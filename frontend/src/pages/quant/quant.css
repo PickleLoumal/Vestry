@@ -1,0 +1,75 @@
+/* Quant Page Specific Styles */
+
+/* Terminal Cursor */
+.loading-cursor::after {
+  content: "█";
+  animation: blink 1s step-end infinite;
+  color: #8C6B50;
+  margin-left: 4px;
+}
+
+@keyframes blink { 
+  50% { opacity: 0; } 
+}
+
+/* Dashboard fade in */
+.dashboard-ready {
+  opacity: 1;
+  transition: opacity 1s ease;
+}
+
+.dashboard-loading {
+  opacity: 0.5;
+  transition: opacity 1s ease;
+}
+
+/* Metric Card Indicators */
+.indicator-critical {
+  background-color: #dc2626;
+}
+
+.indicator-warning {
+  background-color: #eab308;
+}
+
+.indicator-safe {
+  background-color: #16a34a;
+}
+
+/* Chart Container */
+.chart-container {
+  position: relative;
+  width: 100%;
+  height: 16rem;
+}
+
+/* Console Output */
+.console-output {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 0.75rem;
+  line-height: 1.5;
+}
+
+.console-line {
+  border-left: 2px solid transparent;
+  padding-left: 0.5rem;
+  padding-top: 0.125rem;
+  padding-bottom: 0.125rem;
+}
+
+.console-line-error {
+  color: #b91c1c;
+  font-weight: bold;
+  border-color: #fca5a5;
+}
+
+.console-line-success {
+  color: #15803d;
+  font-weight: 500;
+}
+
+.console-line-process {
+  color: #8C6B50;
+  border-color: #C4B5A8;
+}
+

@@ -1,0 +1,128 @@
+@import "tailwindcss";
+@import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Playfair+Display:ital,wght@0,400;0,600;1,400&family=Inter:wght@300;400;500&display=swap');
+
+@theme {
+  --color-paper: #EAE0D5;
+  --color-paper-light: #F5EFE6;
+  --color-paper-lighter: #FAF7F2;
+  --color-brown-900: #261C19;
+  --color-brown-800: #4A3B32;
+  --color-brown-600: #8C6B50;
+  --color-brown-400: #C4B5A8;
+  --color-brown-100: #E6DDD3;
+  --color-brown-50: #F0EBE5;
+  --color-brown-20: rgba(38, 28, 25, 0.05);
+  
+  --font-family-serif: "Playfair Display", serif;
+  --font-family-mono: "JetBrains Mono", monospace;
+  --font-family-sans: "Inter", sans-serif;
+
+  --animate-fade-in-up: fadeInUp 1s ease-out forwards;
+}
+
+@keyframes fadeInUp {
+  0% { opacity: 0; transform: translateY(20px); }
+  100% { opacity: 1; transform: translateY(0); }
+}
+
+body { 
+  background-color: #EAE0D5; 
+  color: #261C19;
+}
+
+/* Paper Card Style */
+.vestry-card {
+  background-color: rgba(245, 239, 230, 0.6);
+  border: 1px solid rgba(255, 255, 255, 0.4);
+  box-shadow: 0 4px 20px rgba(38, 28, 25, 0.05);
+  backdrop-filter: blur(10px);
+  transition: all 0.3s ease;
+}
+.vestry-card:hover {
+  background-color: rgba(245, 239, 230, 0.8);
+  box-shadow: 0 8px 30px rgba(38, 28, 25, 0.08);
+}
+
+/* Button Style */
+.vestry-btn {
+  background-color: #261C19;
+  color: #F5EFE6;
+  border: none; 
+  transition: all 0.2s;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  font-size: 0.75rem;
+  font-family: 'JetBrains Mono', monospace;
+  cursor: pointer;
+}
+.vestry-btn:hover {
+  background-color: #4A3B32;
+  transform: translateY(-1px);
+  box-shadow: 0 4px 12px rgba(38, 28, 25, 0.15);
+}
+.vestry-btn:disabled {
+  background-color: #C4B5A8;
+  cursor: not-allowed;
+  transform: none;
+  box-shadow: none;
+}
+
+/* Inputs */
+.vestry-input {
+  background-color: rgba(255, 255, 255, 0.5);
+  border: 1px solid rgba(38, 28, 25, 0.1);
+  color: #261C19;
+  font-family: 'JetBrains Mono', monospace;
+  transition: all 0.2s;
+}
+.vestry-input:focus {
+  border-color: #8C6B50;
+  background-color: rgba(255, 255, 255, 0.8);
+  outline: none;
+}
+
+/* Terminal Cursor */
+.loading-cursor::after {
+  content: "█";
+  animation: blink 1s step-end infinite;
+  color: #8C6B50;
+  margin-left: 4px;
+}
+@keyframes blink { 50% { opacity: 0; } }
+
+/* Scrollbar */
+::-webkit-scrollbar { width: 6px; }
+::-webkit-scrollbar-track { background: rgba(38, 28, 25, 0.05); }
+::-webkit-scrollbar-thumb { background: rgba(38, 28, 25, 0.2); border-radius: 3px; }
+::-webkit-scrollbar-thumb:hover { background: rgba(38, 28, 25, 0.4); }
+
+/* Background noise pattern */
+.bg-noise {
+  background-image: url('data:image/svg+xml,%3Csvg viewBox=%220 0 200 200%22 xmlns=%22http://www.w3.org/2000/svg%22%3E%3Cfilter id=%22noiseFilter%22%3E%3CfeTurbulence type=%22fractalNoise%22 baseFrequency=%220.8%22 numOctaves=%223%22 stitchTiles=%22stitch%22/%3E%3C/filter%3E%3Crect width=%22100%25%22 height=%22100%25%22 filter=%22url(%23noiseFilter)%22 opacity=%220.07%22/%3E%3C/svg%3E');
+}
+
+/* Grid pattern for hero */
+.bg-grid-pattern {
+  background-size: 60px 60px;
+  background-image: linear-gradient(to right, rgba(74, 59, 50, 0.03) 1px, transparent 1px),
+                    linear-gradient(to bottom, rgba(74, 59, 50, 0.03) 1px, transparent 1px);
+  mask-image: linear-gradient(to bottom, black 40%, transparent 100%);
+}
+
+/* Glass panel effect */
+.glass-panel {
+  background-color: rgba(245, 239, 230, 0.6);
+  backdrop-filter: blur(12px);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  box-shadow: 0 8px 32px rgba(38, 28, 25, 0.05);
+}
+
+/* Text balance utility */
+.text-balance {
+  text-wrap: balance;
+}
+
+/* Animation */
+.animate-fade-in-up {
+  animation: fadeInUp 1s ease-out forwards;
+}

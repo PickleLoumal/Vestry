@@ -1,0 +1,1 @@
+# Vestry package init placeholder.

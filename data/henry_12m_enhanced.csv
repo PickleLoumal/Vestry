@@ -1,0 +1,551 @@
+type,date,description,amount,currency_code,source_account,destination_account,category,tags,external_id,status,opposing_account
+deposit,2025-01-01,Opening Balance,80000,HKD,Opening Balances,HSBC HKD Wallet,Opening,"opening,balance",open-HSBC HKD Wallet-HKD,cleared,Opening Balances
+deposit,2025-01-01,Opening Balance,40000,CNY,Opening Balances,ICBC CNY Wallet,Opening,"opening,balance",open-ICBC CNY Wallet-CNY,cleared,Opening Balances
+deposit,2025-01-01,Opening Balance,15000,USD,Opening Balances,Chase USD Wallet,Opening,"opening,balance",open-Chase USD Wallet-USD,cleared,Opening Balances
+deposit,2025-01-01,Opening Balance,200000,HKD,Opening Balances,HSBC Time Deposit,Opening,"opening,balance",open-HSBC Time Deposit-HKD,cleared,Opening Balances
+transfer,2025-01-01,Opening Balance,5000,HKD,Opening Balances,Amex Platinum HKD,Opening,"opening,balance",open-Amex Platinum HKD-HKD,cleared,Amex Platinum HKD
+transfer,2025-01-01,Opening Balance,3000,CNY,Opening Balances,CMB CNY Credit,Opening,"opening,balance",open-CMB CNY Credit-CNY,cleared,CMB CNY Credit
+deposit,2025-01-01,Monthly Salary,38000,HKD,Salary,HSBC HKD Wallet,Salary,"income,recurring",salary-2025-01-01,cleared,Employer
+withdrawal,2025-01-01,Shopping spend,260.39,HKD,HSBC HKD Wallet,Zara,Shopping,"shopping,spend,location:HK",txn-2025-01-01-2ed94124,cleared,Zara
+withdrawal,2025-01-02,Shopping spend,446.59,CNY,CMB CNY Credit,Zara,Shopping,"shopping,spend,location:HK",txn-2025-01-02-be917103,cleared,Zara
+withdrawal,2025-01-03,Shopping spend,455.06,USD,Chase USD Wallet,Taobao,Shopping,"shopping,spend,location:HK",txn-2025-01-03-a3d2cceb,cleared,Taobao
+withdrawal,2025-01-04,Groceries spend,241.57,CNY,ICBC CNY Wallet,CitySuper,Groceries,"groceries,spend,location:HK",txn-2025-01-04-7725ff01,cleared,CitySuper
+transfer,2025-01-05,Top-up Time Deposit,20000,HKD,HSBC HKD Wallet,HSBC Time Deposit,Savings,"savings,td",td-2025-01-05,cleared,HSBC Time Deposit
+withdrawal,2025-01-05,Healthcare spend,165.49,USD,Chase USD Wallet,Pharmacy,Healthcare,"healthcare,spend,location:HK",txn-2025-01-05-dc3a0869,cleared,Pharmacy
+withdrawal,2025-01-06,Groceries spend,293.14,CNY,ICBC CNY Wallet,CitySuper,Groceries,"groceries,spend,location:HK",txn-2025-01-06-119f4ca0,cleared,CitySuper
+withdrawal,2025-01-07,Groceries spend,212.87,USD,Chase USD Wallet,ParknShop,Groceries,"groceries,spend,location:HK",txn-2025-01-07-fd76912e,cleared,ParknShop
+withdrawal,2025-01-08,Subscriptions spend,41.97,USD,Chase USD Wallet,Spotify,Subscriptions,"subscriptions,spend,location:HK",txn-2025-01-08-1bb21a8f,cleared,Spotify
+withdrawal,2025-01-09,Healthcare spend,207.55,USD,Chase USD Wallet,Clinic,Healthcare,"healthcare,spend,location:HK",txn-2025-01-09-30f9c364,cleared,Clinic
+transfer,2025-01-10,CNY to HKD transfer,5000,CNY,ICBC CNY Wallet,HSBC HKD Wallet,FX,"fx,transfer",fx-2025-01-10,cleared,HSBC HKD Wallet
+withdrawal,2025-01-10,Dining spend,179.31,HKD,HSBC HKD Wallet,DimSum Garden,Dining,"dining,spend,location:HK",txn-2025-01-10-48337b98,cleared,DimSum Garden
+withdrawal,2025-01-11,Shopping spend,431.81,USD,Chase USD Wallet,Zara,Shopping,"shopping,spend,location:HK",txn-2025-01-11-62136151,cleared,Zara
+withdrawal,2025-01-12,Healthcare spend,269.31,USD,Chase USD Wallet,Pharmacy,Healthcare,"healthcare,spend,location:HK",txn-2025-01-12-19f8b698,cleared,Pharmacy
+withdrawal,2025-01-13,Transport spend,29.33,CNY,CMB CNY Credit,Uber,Transport,"transport,spend,location:HK",txn-2025-01-13-e4b22c4e,cleared,Uber
+withdrawal,2025-01-14,Shopping spend,241.66,HKD,HSBC HKD Wallet,Zara,Shopping,"shopping,spend,location:HK",txn-2025-01-14-39e0ce4e,cleared,Zara
+withdrawal,2025-01-15,Healthcare spend,396.69,USD,Chase USD Wallet,Pharmacy,Healthcare,"healthcare,spend,location:HK",txn-2025-01-15-90d8b8c3,cleared,Pharmacy
+withdrawal,2025-01-16,Dining spend,83.11,CNY,ICBC CNY Wallet,Soho Cafe,Dining,"dining,spend,location:HK",txn-2025-01-16-0dfc46bd,cleared,Soho Cafe
+withdrawal,2025-01-17,Healthcare spend,129.26,HKD,Amex Platinum HKD,Pharmacy,Healthcare,"healthcare,spend,location:HK",txn-2025-01-17-53e6b228,cleared,Pharmacy
+withdrawal,2025-01-18,Shopping spend,151.87,USD,Chase USD Wallet,Zara,Shopping,"shopping,spend,location:HK",txn-2025-01-18-896d41d6,cleared,Zara
+withdrawal,2025-01-19,Dining spend,156.07,HKD,Amex Platinum HKD,Soho Cafe,Dining,"dining,spend,location:HK",txn-2025-01-19-d1174d30,cleared,Soho Cafe
+withdrawal,2025-01-20,Transport spend,32.92,CNY,ICBC CNY Wallet,MTR,Transport,"transport,spend,location:HK",txn-2025-01-20-9dd0b813,cleared,MTR
+withdrawal,2025-01-21,Subscriptions spend,20.14,HKD,Amex Platinum HKD,Netflix,Subscriptions,"subscriptions,spend,location:HK",txn-2025-01-21-5c7a6d0f,cleared,Netflix
+withdrawal,2025-01-22,Dining spend,149.04,USD,Chase USD Wallet,Soho Cafe,Dining,"dining,spend,location:HK",txn-2025-01-22-0cf43401,cleared,Soho Cafe
+withdrawal,2025-01-23,Shopping spend,439.78,HKD,Amex Platinum HKD,Zara,Shopping,"shopping,spend,location:HK",txn-2025-01-23-5aca1ff6,cleared,Zara
+withdrawal,2025-01-24,Transport spend,74.26,CNY,CMB CNY Credit,Uber,Transport,"transport,spend,location:HK",txn-2025-01-24-558342e2,cleared,Uber
+withdrawal,2025-01-25,Transport spend,49.69,HKD,Amex Platinum HKD,MTR,Transport,"transport,spend,location:HK",txn-2025-01-25-efb50bf4,cleared,MTR
+withdrawal,2025-01-26,Transport spend,43.06,USD,Chase USD Wallet,MTR,Transport,"transport,spend,location:HK",txn-2025-01-26-bbe7d6d8,cleared,MTR
+withdrawal,2025-01-27,Healthcare spend,253.55,CNY,ICBC CNY Wallet,Pharmacy,Healthcare,"healthcare,spend,location:HK",txn-2025-01-27-e8bd4f4f,cleared,Pharmacy
+transfer,2025-01-28,Credit Card Repayment,8000,HKD,HSBC HKD Wallet,Amex Platinum HKD,Repayment,"repayment,card",repay-2025-01-28,cleared,Amex Platinum HKD
+withdrawal,2025-01-28,Groceries spend,171.53,HKD,Amex Platinum HKD,CitySuper,Groceries,"groceries,spend,location:HK",txn-2025-01-28-e91fd953,cleared,CitySuper
+withdrawal,2025-01-29,Healthcare spend,163.54,HKD,HSBC HKD Wallet,Pharmacy,Healthcare,"healthcare,spend,location:HK",txn-2025-01-29-5d0fc8f2,cleared,Pharmacy
+withdrawal,2025-01-30,Transport spend,26.39,HKD,Amex Platinum HKD,Uber,Transport,"transport,spend,location:HK",txn-2025-01-30-d3a42924,cleared,Uber
+withdrawal,2025-01-31,Shopping spend,553.42,CNY,ICBC CNY Wallet,Taobao,Shopping,"shopping,spend,location:HK",txn-2025-01-31-322478d5,cleared,Taobao
+deposit,2025-02-01,Monthly Salary,38000,HKD,Salary,HSBC HKD Wallet,Salary,"income,recurring",salary-2025-02-01,cleared,Employer
+withdrawal,2025-02-01,Dining spend,151.47,USD,Chase USD Wallet,Soho Cafe,Dining,"dining,spend,location:HK",txn-2025-02-01-e0dcca71,cleared,Soho Cafe
+withdrawal,2025-02-02,Groceries spend,117.86,CNY,ICBC CNY Wallet,ParknShop,Groceries,"groceries,spend,location:HK",txn-2025-02-02-f475f6df,cleared,ParknShop
+withdrawal,2025-02-03,Groceries spend,258.07,CNY,ICBC CNY Wallet,CitySuper,Groceries,"groceries,spend,location:HK",txn-2025-02-03-24ba65a9,cleared,CitySuper
+withdrawal,2025-02-04,Shopping spend,246.62,CNY,CMB CNY Credit,Taobao,Shopping,"shopping,spend,location:HK",txn-2025-02-04-f7c4b33e,cleared,Taobao
+withdrawal,2025-02-05,Transport spend,26.25,CNY,ICBC CNY Wallet,MTR,Transport,"transport,spend,location:HK",txn-2025-02-05-f3620db1,cleared,MTR
+withdrawal,2025-02-06,Groceries spend,156.43,USD,Chase USD Wallet,CitySuper,Groceries,"groceries,spend,location:HK",txn-2025-02-06-35bbef83,cleared,CitySuper
+withdrawal,2025-02-07,Subscriptions spend,46.76,CNY,ICBC CNY Wallet,Spotify,Subscriptions,"subscriptions,spend,location:HK",txn-2025-02-07-8c0a0d9f,cleared,Spotify
+withdrawal,2025-02-08,Healthcare spend,219.81,CNY,CMB CNY Credit,Pharmacy,Healthcare,"healthcare,spend,location:HK",txn-2025-02-08-cd03ce46,cleared,Pharmacy
+withdrawal,2025-02-09,Subscriptions spend,21.0,CNY,ICBC CNY Wallet,Spotify,Subscriptions,"subscriptions,spend,location:HK",txn-2025-02-09-cf3513e4,cleared,Spotify
+transfer,2025-02-10,CNY to HKD transfer,5000,CNY,ICBC CNY Wallet,HSBC HKD Wallet,FX,"fx,transfer",fx-2025-02-10,cleared,HSBC HKD Wallet
+withdrawal,2025-02-10,Dining spend,191.63,USD,Chase USD Wallet,DimSum Garden,Dining,"dining,spend,location:HK",txn-2025-02-10-ba2825a6,cleared,DimSum Garden
+withdrawal,2025-02-11,Subscriptions spend,30.3,USD,Chase USD Wallet,Netflix,Subscriptions,"subscriptions,spend,location:HK",txn-2025-02-11-31d0e827,cleared,Netflix
+withdrawal,2025-02-12,Groceries spend,262.52,USD,Chase USD Wallet,ParknShop,Groceries,"groceries,spend,location:HK",txn-2025-02-12-9924f49e,cleared,ParknShop
+withdrawal,2025-02-13,Groceries spend,243.26,USD,Chase USD Wallet,CitySuper,Groceries,"groceries,spend,location:HK",txn-2025-02-13-1e3a90a4,cleared,CitySuper
+withdrawal,2025-02-14,Healthcare spend,236.66,USD,Chase USD Wallet,Pharmacy,Healthcare,"healthcare,spend,location:HK",txn-2025-02-14-0877006d,cleared,Pharmacy
+withdrawal,2025-02-15,Healthcare spend,265.77,USD,Chase USD Wallet,Clinic,Healthcare,"healthcare,spend,location:HK",txn-2025-02-15-a6da8eca,cleared,Clinic
+withdrawal,2025-02-16,Shopping spend,250.67,CNY,ICBC CNY Wallet,Taobao,Shopping,"shopping,spend,location:HK",txn-2025-02-16-81f4a8f9,cleared,Taobao
+withdrawal,2025-02-17,Subscriptions spend,28.18,HKD,HSBC HKD Wallet,Netflix,Subscriptions,"subscriptions,spend,location:HK",txn-2025-02-17-9e162d56,cleared,Netflix
+withdrawal,2025-02-18,Healthcare spend,149.92,USD,Chase USD Wallet,Pharmacy,Healthcare,"healthcare,spend,location:HK",txn-2025-02-18-cd963acd,cleared,Pharmacy
+withdrawal,2025-02-19,Healthcare spend,273.84,USD,Chase USD Wallet,Clinic,Healthcare,"healthcare,spend,location:HK",txn-2025-02-19-7b45ed31,cleared,Clinic
+withdrawal,2025-02-20,Healthcare spend,151.21,HKD,HSBC HKD Wallet,Clinic,Healthcare,"healthcare,spend,location:HK",txn-2025-02-20-23d3bccd,cleared,Clinic
+withdrawal,2025-02-21,Transport spend,39.91,USD,Chase USD Wallet,MTR,Transport,"transport,spend,location:HK",txn-2025-02-21-493b83ef,cleared,MTR
+withdrawal,2025-02-22,Shopping spend,152.5,HKD,Amex Platinum HKD,Taobao,Shopping,"shopping,spend,location:HK",txn-2025-02-22-73638e18,cleared,Taobao
+withdrawal,2025-02-23,Transport spend,76.76,USD,Chase USD Wallet,Uber,Transport,"transport,spend,location:HK",txn-2025-02-23-1e4f3d02,cleared,Uber
+withdrawal,2025-02-24,Subscriptions spend,13.31,CNY,ICBC CNY Wallet,Netflix,Subscriptions,"subscriptions,spend,location:HK",txn-2025-02-24-0e5800d7,cleared,Netflix
+withdrawal,2025-02-25,Subscriptions spend,28.73,CNY,ICBC CNY Wallet,Spotify,Subscriptions,"subscriptions,spend,location:HK",txn-2025-02-25-2fa99c9f,cleared,Spotify
+withdrawal,2025-02-26,Groceries spend,197.06,HKD,HSBC HKD Wallet,CitySuper,Groceries,"groceries,spend,location:HK",txn-2025-02-26-6742280e,cleared,CitySuper
+withdrawal,2025-02-27,Groceries spend,264.21,USD,Chase USD Wallet,CitySuper,Groceries,"groceries,spend,location:HK",txn-2025-02-27-978c2b30,cleared,CitySuper
+transfer,2025-02-28,Credit Card Repayment,8000,HKD,HSBC HKD Wallet,Amex Platinum HKD,Repayment,"repayment,card",repay-2025-02-28,cleared,Amex Platinum HKD
+withdrawal,2025-02-28,Groceries spend,255.96,HKD,Amex Platinum HKD,ParknShop,Groceries,"groceries,spend,location:HK",txn-2025-02-28-1d1ba4ed,cleared,ParknShop
+deposit,2025-03-01,Monthly Salary,38000,HKD,Salary,HSBC HKD Wallet,Salary,"income,recurring",salary-2025-03-01,cleared,Employer
+deposit,2025-03-01,Quarterly Bonus,3000,USD,Bonus,Chase USD Wallet,Bonus,"income,bonus",bonus-2025-03-01,cleared,Employer
+withdrawal,2025-03-01,Dining spend,100.07,HKD,HSBC HKD Wallet,DimSum Garden,Dining,"dining,spend,location:HK",txn-2025-03-01-aa77ff0f,cleared,DimSum Garden
+withdrawal,2025-03-02,Shopping spend,178.24,CNY,CMB CNY Credit,Taobao,Shopping,"shopping,spend,location:HK",txn-2025-03-02-93e3fd21,cleared,Taobao
+withdrawal,2025-03-03,Groceries spend,92.36,CNY,ICBC CNY Wallet,CitySuper,Groceries,"groceries,spend,location:HK",txn-2025-03-03-0a221851,cleared,CitySuper
+withdrawal,2025-03-04,Healthcare spend,172.75,HKD,Amex Platinum HKD,Pharmacy,Healthcare,"healthcare,spend,location:HK",txn-2025-03-04-e36f0a97,cleared,Pharmacy
+withdrawal,2025-03-05,Transport spend,59.43,HKD,HSBC HKD Wallet,MTR,Transport,"transport,spend,location:HK",txn-2025-03-05-50a72e9d,cleared,MTR
+withdrawal,2025-03-06,Dining spend,68.85,USD,Chase USD Wallet,Soho Cafe,Dining,"dining,spend,location:HK",txn-2025-03-06-26fbf9ec,cleared,Soho Cafe
+withdrawal,2025-03-07,Groceries spend,193.82,CNY,CMB CNY Credit,CitySuper,Groceries,"groceries,spend,location:HK",txn-2025-03-07-a999a0cc,cleared,CitySuper
+withdrawal,2025-03-08,Groceries spend,271.8,CNY,ICBC CNY Wallet,ParknShop,Groceries,"groceries,spend,location:HK",txn-2025-03-08-43569354,cleared,ParknShop
+withdrawal,2025-03-09,Healthcare spend,324.12,USD,Chase USD Wallet,Pharmacy,Healthcare,"healthcare,spend,location:HK",txn-2025-03-09-ab8d9a54,cleared,Pharmacy
+transfer,2025-03-10,CNY to HKD transfer,5000,CNY,ICBC CNY Wallet,HSBC HKD Wallet,FX,"fx,transfer",fx-2025-03-10,cleared,HSBC HKD Wallet
+withdrawal,2025-03-10,Subscriptions spend,27.56,USD,Chase USD Wallet,Netflix,Subscriptions,"subscriptions,spend,location:HK",txn-2025-03-10-56c414e6,cleared,Netflix
+withdrawal,2025-03-11,Groceries spend,175.24,USD,Chase USD Wallet,ParknShop,Groceries,"groceries,spend,location:HK",txn-2025-03-11-282d009a,cleared,ParknShop
+withdrawal,2025-03-12,Healthcare spend,316.63,USD,Chase USD Wallet,Pharmacy,Healthcare,"healthcare,spend,location:HK",txn-2025-03-12-c3ea9f3f,cleared,Pharmacy
+withdrawal,2025-03-13,Subscriptions spend,10.24,CNY,ICBC CNY Wallet,Spotify,Subscriptions,"subscriptions,spend,location:HK",txn-2025-03-13-d139a4db,cleared,Spotify
+withdrawal,2025-03-14,Dining spend,145.48,CNY,CMB CNY Credit,Soho Cafe,Dining,"dining,spend,location:HK",txn-2025-03-14-2f699ffc,cleared,Soho Cafe
+withdrawal,2025-03-15,Groceries spend,294.48,HKD,HSBC HKD Wallet,CitySuper,Groceries,"groceries,spend,location:HK",txn-2025-03-15-b21cbbca,cleared,CitySuper
+withdrawal,2025-03-16,Subscriptions spend,31.27,CNY,ICBC CNY Wallet,Netflix,Subscriptions,"subscriptions,spend,location:HK",txn-2025-03-16-56afe86e,cleared,Netflix
+withdrawal,2025-03-17,Shopping spend,559.51,USD,Chase USD Wallet,Taobao,Shopping,"shopping,spend,location:HK",txn-2025-03-17-aec39e44,cleared,Taobao
+withdrawal,2025-03-18,Subscriptions spend,33.47,CNY,CMB CNY Credit,Netflix,Subscriptions,"subscriptions,spend,location:HK",txn-2025-03-18-04e99121,cleared,Netflix
+withdrawal,2025-03-19,Groceries spend,158.54,CNY,ICBC CNY Wallet,CitySuper,Groceries,"groceries,spend,location:HK",txn-2025-03-19-5b151e65,cleared,CitySuper
+withdrawal,2025-03-20,Transport spend,24.92,USD,Chase USD Wallet,Uber,Transport,"transport,spend,location:HK",txn-2025-03-20-1d45b7f4,cleared,Uber
+withdrawal,2025-03-21,Healthcare spend,297.08,HKD,Amex Platinum HKD,Clinic,Healthcare,"healthcare,spend,location:HK",txn-2025-03-21-692401ec,cleared,Clinic
+withdrawal,2025-03-22,Healthcare spend,297.49,USD,Chase USD Wallet,Clinic,Healthcare,"healthcare,spend,location:HK",txn-2025-03-22-ae57116f,cleared,Clinic
+withdrawal,2025-03-23,Shopping spend,585.68,USD,Chase USD Wallet,Zara,Shopping,"shopping,spend,location:HK",txn-2025-03-23-d7b0816c,cleared,Zara
+withdrawal,2025-03-24,Healthcare spend,214.62,CNY,ICBC CNY Wallet,Pharmacy,Healthcare,"healthcare,spend,location:HK",txn-2025-03-24-658a577f,cleared,Pharmacy
+withdrawal,2025-03-25,Groceries spend,213.76,USD,Chase USD Wallet,ParknShop,Groceries,"groceries,spend,location:HK",txn-2025-03-25-5168c17c,cleared,ParknShop
+withdrawal,2025-03-26,Groceries spend,238.7,USD,Chase USD Wallet,ParknShop,Groceries,"groceries,spend,location:HK",txn-2025-03-26-5dc4f036,cleared,ParknShop
+withdrawal,2025-03-27,Groceries spend,113.68,USD,Chase USD Wallet,CitySuper,Groceries,"groceries,spend,location:HK",txn-2025-03-27-37af9689,cleared,CitySuper
+transfer,2025-03-28,Credit Card Repayment,8000,HKD,HSBC HKD Wallet,Amex Platinum HKD,Repayment,"repayment,card",repay-2025-03-28,cleared,Amex Platinum HKD
+withdrawal,2025-03-28,Healthcare spend,309.07,USD,Chase USD Wallet,Pharmacy,Healthcare,"healthcare,spend,location:HK",txn-2025-03-28-081b41f1,cleared,Pharmacy
+withdrawal,2025-03-29,Shopping spend,547.39,HKD,HSBC HKD Wallet,Zara,Shopping,"shopping,spend,location:HK",txn-2025-03-29-068078c7,cleared,Zara
+withdrawal,2025-03-30,Dining spend,142.93,HKD,HSBC HKD Wallet,Soho Cafe,Dining,"dining,spend,location:HK",txn-2025-03-30-cf34ecd4,cleared,Soho Cafe
+withdrawal,2025-03-31,Dining spend,135.84,HKD,HSBC HKD Wallet,Soho Cafe,Dining,"dining,spend,location:HK",txn-2025-03-31-43f4850d,cleared,Soho Cafe
+deposit,2025-04-01,Monthly Salary,38000,HKD,Salary,HSBC HKD Wallet,Salary,"income,recurring",salary-2025-04-01,cleared,Employer
+withdrawal,2025-04-01,Groceries spend,212.51,CNY,ICBC CNY Wallet,CitySuper,Groceries,"groceries,spend,location:HK",txn-2025-04-01-441fec55,cleared,CitySuper
+withdrawal,2025-04-02,Healthcare spend,277.33,CNY,ICBC CNY Wallet,Pharmacy,Healthcare,"healthcare,spend,location:HK",txn-2025-04-02-c44f3da3,cleared,Pharmacy
+withdrawal,2025-04-03,Subscriptions spend,18.36,CNY,CMB CNY Credit,Netflix,Subscriptions,"subscriptions,spend,location:HK",txn-2025-04-03-ceecde7a,cleared,Netflix
+withdrawal,2025-04-04,Transport spend,64.89,HKD,Amex Platinum HKD,MTR,Transport,"transport,spend,location:HK",txn-2025-04-04-9a6fb092,cleared,MTR
+transfer,2025-04-05,Top-up Time Deposit,20000,HKD,HSBC HKD Wallet,HSBC Time Deposit,Savings,"savings,td",td-2025-04-05,cleared,HSBC Time Deposit
+withdrawal,2025-04-05,Dining spend,170.29,HKD,HSBC HKD Wallet,DimSum Garden,Dining,"dining,spend,location:HK",txn-2025-04-05-60f6c36f,cleared,DimSum Garden
+withdrawal,2025-04-06,Subscriptions spend,15.11,CNY,ICBC CNY Wallet,Netflix,Subscriptions,"subscriptions,spend,location:HK",txn-2025-04-06-b51924ac,cleared,Netflix
+withdrawal,2025-04-07,Groceries spend,149.77,HKD,HSBC HKD Wallet,ParknShop,Groceries,"groceries,spend,location:HK",txn-2025-04-07-285c522e,cleared,ParknShop
+withdrawal,2025-04-08,Dining spend,80.03,USD,Chase USD Wallet,Soho Cafe,Dining,"dining,spend,location:HK",txn-2025-04-08-99e5be64,cleared,Soho Cafe
+withdrawal,2025-04-09,Dining spend,125.64,CNY,ICBC CNY Wallet,Soho Cafe,Dining,"dining,spend,location:HK",txn-2025-04-09-112118f8,cleared,Soho Cafe
+transfer,2025-04-10,CNY to HKD transfer,5000,CNY,ICBC CNY Wallet,HSBC HKD Wallet,FX,"fx,transfer",fx-2025-04-10,cleared,HSBC HKD Wallet
+withdrawal,2025-04-10,Shopping spend,178.3,HKD,HSBC HKD Wallet,Taobao,Shopping,"shopping,spend,location:HK",txn-2025-04-10-1ec92501,cleared,Taobao
+withdrawal,2025-04-11,Subscriptions spend,16.19,USD,Chase USD Wallet,Spotify,Subscriptions,"subscriptions,spend,location:HK",txn-2025-04-11-91e5ce1b,cleared,Spotify
+withdrawal,2025-04-12,Transport spend,21.43,HKD,HSBC HKD Wallet,Uber,Transport,"transport,spend,location:HK",txn-2025-04-12-835921af,cleared,Uber
+withdrawal,2025-04-13,Dining spend,123.07,USD,Chase USD Wallet,Soho Cafe,Dining,"dining,spend,location:HK",txn-2025-04-13-2548282c,cleared,Soho Cafe
+withdrawal,2025-04-14,Shopping spend,273.49,CNY,ICBC CNY Wallet,Zara,Shopping,"shopping,spend,location:HK",txn-2025-04-14-c3b26be8,cleared,Zara
+withdrawal,2025-04-15,Dining spend,196.42,HKD,HSBC HKD Wallet,DimSum Garden,Dining,"dining,spend,location:HK",txn-2025-04-15-39074da2,cleared,DimSum Garden
+withdrawal,2025-04-16,Shopping spend,569.25,CNY,ICBC CNY Wallet,Zara,Shopping,"shopping,spend,location:HK",txn-2025-04-16-0d08b044,cleared,Zara
+withdrawal,2025-04-17,Shopping spend,556.98,USD,Chase USD Wallet,Taobao,Shopping,"shopping,spend,location:HK",txn-2025-04-17-d1bec8ce,cleared,Taobao
+withdrawal,2025-04-18,Transport spend,20.96,HKD,HSBC HKD Wallet,Uber,Transport,"transport,spend,location:HK",txn-2025-04-18-ef04757c,cleared,Uber
+withdrawal,2025-04-19,Subscriptions spend,18.17,USD,Chase USD Wallet,Spotify,Subscriptions,"subscriptions,spend,location:HK",txn-2025-04-19-29d47bfb,cleared,Spotify
+withdrawal,2025-04-20,Healthcare spend,144.82,HKD,HSBC HKD Wallet,Pharmacy,Healthcare,"healthcare,spend,location:HK",txn-2025-04-20-2d24fc2a,cleared,Pharmacy
+withdrawal,2025-04-21,Dining spend,130.84,HKD,HSBC HKD Wallet,Soho Cafe,Dining,"dining,spend,location:HK",txn-2025-04-21-5c28d61e,cleared,Soho Cafe
+withdrawal,2025-04-22,Healthcare spend,269.93,USD,Chase USD Wallet,Pharmacy,Healthcare,"healthcare,spend,location:HK",txn-2025-04-22-b9be98a7,cleared,Pharmacy
+withdrawal,2025-04-23,Healthcare spend,257.98,USD,Chase USD Wallet,Clinic,Healthcare,"healthcare,spend,location:HK",txn-2025-04-23-3aeab35d,cleared,Clinic
+withdrawal,2025-04-24,Shopping spend,192.19,USD,Chase USD Wallet,Zara,Shopping,"shopping,spend,location:HK",txn-2025-04-24-d3ae1428,cleared,Zara
+withdrawal,2025-04-25,Groceries spend,189.58,CNY,ICBC CNY Wallet,CitySuper,Groceries,"groceries,spend,location:HK",txn-2025-04-25-b7ee65c5,cleared,CitySuper
+withdrawal,2025-04-26,Transport spend,57.66,USD,Chase USD Wallet,MTR,Transport,"transport,spend,location:HK",txn-2025-04-26-48526f1e,cleared,MTR
+withdrawal,2025-04-27,Dining spend,97.99,CNY,CMB CNY Credit,Soho Cafe,Dining,"dining,spend,location:HK",txn-2025-04-27-85712942,cleared,Soho Cafe
+transfer,2025-04-28,Credit Card Repayment,8000,HKD,HSBC HKD Wallet,Amex Platinum HKD,Repayment,"repayment,card",repay-2025-04-28,cleared,Amex Platinum HKD
+withdrawal,2025-04-28,Shopping spend,289.66,USD,Chase USD Wallet,Taobao,Shopping,"shopping,spend,location:HK",txn-2025-04-28-59ef1516,cleared,Taobao
+withdrawal,2025-04-29,Transport spend,27.56,CNY,CMB CNY Credit,MTR,Transport,"transport,spend,location:HK",txn-2025-04-29-4bc0c91d,cleared,MTR
+withdrawal,2025-04-30,Subscriptions spend,47.53,CNY,ICBC CNY Wallet,Spotify,Subscriptions,"subscriptions,spend,location:HK",txn-2025-04-30-244729d5,cleared,Spotify
+deposit,2025-05-01,Monthly Salary,38000,HKD,Salary,HSBC HKD Wallet,Salary,"income,recurring",salary-2025-05-01,cleared,Employer
+withdrawal,2025-05-01,Shopping spend,185.28,USD,Chase USD Wallet,Taobao,Shopping,"shopping,spend,location:HK",txn-2025-05-01-b8dac28d,cleared,Taobao
+withdrawal,2025-05-02,Dining spend,92.34,HKD,Amex Platinum HKD,DimSum Garden,Dining,"dining,spend,location:HK",txn-2025-05-02-9fc0859e,cleared,DimSum Garden
+withdrawal,2025-05-03,Shopping spend,498.1,USD,Chase USD Wallet,Taobao,Shopping,"shopping,spend,location:HK",txn-2025-05-03-d16feeb2,cleared,Taobao
+withdrawal,2025-05-04,Subscriptions spend,13.92,HKD,Amex Platinum HKD,Netflix,Subscriptions,"subscriptions,spend,location:HK",txn-2025-05-04-c2308188,cleared,Netflix
+withdrawal,2025-05-05,Dining spend,111.99,HKD,Amex Platinum HKD,DimSum Garden,Dining,"dining,spend,location:HK",txn-2025-05-05-6b2339fc,cleared,DimSum Garden
+withdrawal,2025-05-06,Transport spend,41.41,USD,Chase USD Wallet,MTR,Transport,"transport,spend,location:HK",txn-2025-05-06-44b449b3,cleared,MTR
+withdrawal,2025-05-07,Subscriptions spend,15.47,CNY,ICBC CNY Wallet,Netflix,Subscriptions,"subscriptions,spend,location:HK",txn-2025-05-07-1824dc7e,cleared,Netflix
+withdrawal,2025-05-08,Healthcare spend,206.98,CNY,CMB CNY Credit,Clinic,Healthcare,"healthcare,spend,location:HK",txn-2025-05-08-004af851,cleared,Clinic
+withdrawal,2025-05-09,Shopping spend,231.5,CNY,ICBC CNY Wallet,Zara,Shopping,"shopping,spend,location:HK",txn-2025-05-09-973195dc,cleared,Zara
+transfer,2025-05-10,CNY to HKD transfer,5000,CNY,ICBC CNY Wallet,HSBC HKD Wallet,FX,"fx,transfer",fx-2025-05-10,cleared,HSBC HKD Wallet
+withdrawal,2025-05-10,Shopping spend,169.28,USD,Chase USD Wallet,Taobao,Shopping,"shopping,spend,location:HK",txn-2025-05-10-568eb8de,cleared,Taobao
+withdrawal,2025-05-11,Dining spend,129.73,HKD,HSBC HKD Wallet,Soho Cafe,Dining,"dining,spend,location:HK",txn-2025-05-11-7d2960d8,cleared,Soho Cafe
+withdrawal,2025-05-12,Shopping spend,515.88,USD,Chase USD Wallet,Zara,Shopping,"shopping,spend,location:HK",txn-2025-05-12-1b075888,cleared,Zara
+withdrawal,2025-05-13,Dining spend,151.28,HKD,Amex Platinum HKD,DimSum Garden,Dining,"dining,spend,location:HK",txn-2025-05-13-cab0c583,cleared,DimSum Garden
+withdrawal,2025-05-14,Transport spend,22.73,USD,Chase USD Wallet,MTR,Transport,"transport,spend,location:HK",txn-2025-05-14-29c189f6,cleared,MTR
+withdrawal,2025-05-15,Healthcare spend,327.74,CNY,CMB CNY Credit,Pharmacy,Healthcare,"healthcare,spend,location:HK",txn-2025-05-15-30c6df43,cleared,Pharmacy
+withdrawal,2025-05-16,Transport spend,29.42,HKD,Amex Platinum HKD,MTR,Transport,"transport,spend,location:HK",txn-2025-05-16-fb778058,cleared,MTR
+withdrawal,2025-05-17,Transport spend,33.94,USD,Chase USD Wallet,MTR,Transport,"transport,spend,location:HK",txn-2025-05-17-06a12a41,cleared,MTR
+withdrawal,2025-05-18,Groceries spend,211.91,HKD,Amex Platinum HKD,ParknShop,Groceries,"groceries,spend,location:HK",txn-2025-05-18-b74c2b02,cleared,ParknShop
+withdrawal,2025-05-19,Transport spend,69.83,USD,Chase USD Wallet,MTR,Transport,"transport,spend,location:HK",txn-2025-05-19-122987ce,cleared,MTR
+withdrawal,2025-05-20,Subscriptions spend,21.09,HKD,Amex Platinum HKD,Spotify,Subscriptions,"subscriptions,spend,location:HK",txn-2025-05-20-74c12a4f,cleared,Spotify
+withdrawal,2025-05-21,Groceries spend,194.01,CNY,CMB CNY Credit,ParknShop,Groceries,"groceries,spend,location:HK",txn-2025-05-21-67f14737,cleared,ParknShop
+withdrawal,2025-05-22,Shopping spend,299.03,CNY,ICBC CNY Wallet,Zara,Shopping,"shopping,spend,location:HK",txn-2025-05-22-15fbbfdc,cleared,Zara
+withdrawal,2025-05-23,Subscriptions spend,17.69,USD,Chase USD Wallet,Spotify,Subscriptions,"subscriptions,spend,location:HK",txn-2025-05-23-1664b3b8,cleared,Spotify
+withdrawal,2025-05-24,Healthcare spend,233.85,HKD,HSBC HKD Wallet,Pharmacy,Healthcare,"healthcare,spend,location:HK",txn-2025-05-24-130e3c2b,cleared,Pharmacy
+withdrawal,2025-05-25,Healthcare spend,152.39,USD,Chase USD Wallet,Pharmacy,Healthcare,"healthcare,spend,location:HK",txn-2025-05-25-aee9ac0b,cleared,Pharmacy
+withdrawal,2025-05-26,Dining spend,65.62,CNY,ICBC CNY Wallet,DimSum Garden,Dining,"dining,spend,location:HK",txn-2025-05-26-17361117,cleared,DimSum Garden
+withdrawal,2025-05-27,Healthcare spend,378.77,CNY,ICBC CNY Wallet,Clinic,Healthcare,"healthcare,spend,location:HK",txn-2025-05-27-bdcb934b,cleared,Clinic
+transfer,2025-05-28,Credit Card Repayment,8000,HKD,HSBC HKD Wallet,Amex Platinum HKD,Repayment,"repayment,card",repay-2025-05-28,cleared,Amex Platinum HKD
+withdrawal,2025-05-28,Transport spend,76.37,HKD,HSBC HKD Wallet,Uber,Transport,"transport,spend,location:HK",txn-2025-05-28-3d1fe502,cleared,Uber
+withdrawal,2025-05-29,Subscriptions spend,29.65,CNY,ICBC CNY Wallet,Netflix,Subscriptions,"subscriptions,spend,location:HK",txn-2025-05-29-f11fac72,cleared,Netflix
+withdrawal,2025-05-30,Subscriptions spend,36.65,CNY,CMB CNY Credit,Netflix,Subscriptions,"subscriptions,spend,location:HK",txn-2025-05-30-bd5a1267,cleared,Netflix
+withdrawal,2025-05-31,Transport spend,72.6,HKD,HSBC HKD Wallet,Uber,Transport,"transport,spend,location:HK",txn-2025-05-31-b595e03a,cleared,Uber
+deposit,2025-06-01,Monthly Salary,38000,HKD,Salary,HSBC HKD Wallet,Salary,"income,recurring",salary-2025-06-01,cleared,Employer
+deposit,2025-06-01,Quarterly Bonus,3000,USD,Bonus,Chase USD Wallet,Bonus,"income,bonus",bonus-2025-06-01,cleared,Employer
+withdrawal,2025-06-01,Groceries spend,230.69,CNY,ICBC CNY Wallet,ParknShop,Groceries,"groceries,spend,location:HK",txn-2025-06-01-02eb4407,cleared,ParknShop
+withdrawal,2025-06-02,Shopping spend,484.83,USD,Chase USD Wallet,Zara,Shopping,"shopping,spend,location:HK",txn-2025-06-02-1f623135,cleared,Zara
+withdrawal,2025-06-03,Groceries spend,149.36,HKD,Amex Platinum HKD,CitySuper,Groceries,"groceries,spend,location:HK",txn-2025-06-03-75e05bd7,cleared,CitySuper
+withdrawal,2025-06-04,Dining spend,192.27,HKD,Amex Platinum HKD,Soho Cafe,Dining,"dining,spend,location:HK",txn-2025-06-04-f6f99828,cleared,Soho Cafe
+withdrawal,2025-06-05,Groceries spend,176.43,HKD,HSBC HKD Wallet,CitySuper,Groceries,"groceries,spend,location:HK",txn-2025-06-05-0f919480,cleared,CitySuper
+withdrawal,2025-06-06,Subscriptions spend,25.28,HKD,HSBC HKD Wallet,Spotify,Subscriptions,"subscriptions,spend,location:HK",txn-2025-06-06-161f0364,cleared,Spotify
+withdrawal,2025-06-07,Transport spend,23.32,USD,Chase USD Wallet,Uber,Transport,"transport,spend,location:HK",txn-2025-06-07-07652fb0,cleared,Uber
+withdrawal,2025-06-08,Dining spend,154.52,USD,Chase USD Wallet,Soho Cafe,Dining,"dining,spend,location:HK",txn-2025-06-08-48f81cee,cleared,Soho Cafe
+withdrawal,2025-06-09,Shopping spend,592.26,CNY,ICBC CNY Wallet,Zara,Shopping,"shopping,spend,location:HK",txn-2025-06-09-c0054a6d,cleared,Zara
+transfer,2025-06-10,CNY to HKD transfer,5000,CNY,ICBC CNY Wallet,HSBC HKD Wallet,FX,"fx,transfer",fx-2025-06-10,cleared,HSBC HKD Wallet
+withdrawal,2025-06-10,Groceries spend,274.2,HKD,HSBC HKD Wallet,ParknShop,Groceries,"groceries,spend,location:HK",txn-2025-06-10-54eda049,cleared,ParknShop
+withdrawal,2025-06-11,Subscriptions spend,17.91,CNY,CMB CNY Credit,Spotify,Subscriptions,"subscriptions,spend,location:HK",txn-2025-06-11-b7da0a24,cleared,Spotify
+withdrawal,2025-06-12,Transport spend,51.24,CNY,CMB CNY Credit,MTR,Transport,"transport,spend,location:HK",txn-2025-06-12-15f4fbec,cleared,MTR
+withdrawal,2025-06-13,Groceries spend,281.31,CNY,ICBC CNY Wallet,CitySuper,Groceries,"groceries,spend,location:HK",txn-2025-06-13-24ca1410,cleared,CitySuper
+withdrawal,2025-06-14,Transport spend,65.48,CNY,CMB CNY Credit,MTR,Transport,"transport,spend,location:HK",txn-2025-06-14-4262053f,cleared,MTR
+withdrawal,2025-06-15,Subscriptions spend,20.66,USD,Chase USD Wallet,Spotify,Subscriptions,"subscriptions,spend,location:HK",txn-2025-06-15-bb11468b,cleared,Spotify
+withdrawal,2025-06-16,Dining spend,183.88,CNY,CMB CNY Credit,DimSum Garden,Dining,"dining,spend,location:HK",txn-2025-06-16-eaaccbb1,cleared,DimSum Garden
+withdrawal,2025-06-17,Transport spend,46.65,CNY,ICBC CNY Wallet,MTR,Transport,"transport,spend,location:HK",txn-2025-06-17-8e091324,cleared,MTR
+withdrawal,2025-06-18,Shopping spend,417.6,USD,Chase USD Wallet,Taobao,Shopping,"shopping,spend,location:HK",txn-2025-06-18-5047ec0f,cleared,Taobao
+withdrawal,2025-06-19,Transport spend,21.72,CNY,CMB CNY Credit,MTR,Transport,"transport,spend,location:HK",txn-2025-06-19-479036f2,cleared,MTR
+withdrawal,2025-06-20,Healthcare spend,76.35,USD,Chase USD Wallet,Pharmacy,Healthcare,"healthcare,spend,location:HK",txn-2025-06-20-be5a0311,cleared,Pharmacy
+withdrawal,2025-06-21,Shopping spend,361.55,USD,Chase USD Wallet,Taobao,Shopping,"shopping,spend,location:HK",txn-2025-06-21-9b7d4fce,cleared,Taobao
+withdrawal,2025-06-22,Transport spend,37.3,CNY,ICBC CNY Wallet,Uber,Transport,"transport,spend,location:HK",txn-2025-06-22-e98f856d,cleared,Uber
+withdrawal,2025-06-23,Healthcare spend,373.48,HKD,HSBC HKD Wallet,Pharmacy,Healthcare,"healthcare,spend,location:HK",txn-2025-06-23-d7735ad6,cleared,Pharmacy
+withdrawal,2025-06-24,Groceries spend,144.67,USD,Chase USD Wallet,CitySuper,Groceries,"groceries,spend,location:HK",txn-2025-06-24-2df3c9ff,cleared,CitySuper
+withdrawal,2025-06-25,Subscriptions spend,46.21,HKD,Amex Platinum HKD,Netflix,Subscriptions,"subscriptions,spend,location:HK",txn-2025-06-25-4bc91555,cleared,Netflix
+withdrawal,2025-06-26,Dining spend,91.21,HKD,Amex Platinum HKD,Soho Cafe,Dining,"dining,spend,location:HK",txn-2025-06-26-c386b343,cleared,Soho Cafe
+withdrawal,2025-06-27,Transport spend,59.45,USD,Chase USD Wallet,MTR,Transport,"transport,spend,location:HK",txn-2025-06-27-7fc2ecfb,cleared,MTR
+transfer,2025-06-28,Credit Card Repayment,8000,HKD,HSBC HKD Wallet,Amex Platinum HKD,Repayment,"repayment,card",repay-2025-06-28,cleared,Amex Platinum HKD
+withdrawal,2025-06-28,Shopping spend,527.08,CNY,ICBC CNY Wallet,Taobao,Shopping,"shopping,spend,location:HK",txn-2025-06-28-55eeac03,cleared,Taobao
+withdrawal,2025-06-29,Healthcare spend,384.58,CNY,ICBC CNY Wallet,Clinic,Healthcare,"healthcare,spend,location:HK",txn-2025-06-29-84c69394,cleared,Clinic
+withdrawal,2025-06-30,Transport spend,65.05,USD,Chase USD Wallet,MTR,Transport,"transport,spend,location:HK",txn-2025-06-30-9dbd103e,cleared,MTR
+deposit,2025-07-01,Monthly Salary,38000,HKD,Salary,HSBC HKD Wallet,Salary,"income,recurring",salary-2025-07-01,cleared,Employer
+withdrawal,2025-07-01,Transport spend,30.31,HKD,Amex Platinum HKD,MTR,Transport,"transport,spend,location:HK",txn-2025-07-01-58755e11,cleared,MTR
+withdrawal,2025-07-02,Shopping spend,522.88,HKD,HSBC HKD Wallet,Zara,Shopping,"shopping,spend,location:HK",txn-2025-07-02-5de61b0d,cleared,Zara
+withdrawal,2025-07-03,Dining spend,142.78,CNY,ICBC CNY Wallet,Soho Cafe,Dining,"dining,spend,location:HK",txn-2025-07-03-db6b89ac,cleared,Soho Cafe
+withdrawal,2025-07-04,Healthcare spend,290.08,USD,Chase USD Wallet,Clinic,Healthcare,"healthcare,spend,location:HK",txn-2025-07-04-2d3f7df5,cleared,Clinic
+transfer,2025-07-05,Top-up Time Deposit,20000,HKD,HSBC HKD Wallet,HSBC Time Deposit,Savings,"savings,td",td-2025-07-05,cleared,HSBC Time Deposit
+withdrawal,2025-07-05,Subscriptions spend,44.33,USD,Chase USD Wallet,Netflix,Subscriptions,"subscriptions,spend,location:HK",txn-2025-07-05-2e6c26b5,cleared,Netflix
+withdrawal,2025-07-06,Subscriptions spend,27.73,USD,Chase USD Wallet,Spotify,Subscriptions,"subscriptions,spend,location:HK",txn-2025-07-06-0f731c89,cleared,Spotify
+withdrawal,2025-07-07,Groceries spend,169.29,CNY,ICBC CNY Wallet,CitySuper,Groceries,"groceries,spend,location:HK",txn-2025-07-07-2b39ec42,cleared,CitySuper
+withdrawal,2025-07-08,Subscriptions spend,30.97,CNY,ICBC CNY Wallet,Spotify,Subscriptions,"subscriptions,spend,location:HK",txn-2025-07-08-2a0ee990,cleared,Spotify
+withdrawal,2025-07-09,Groceries spend,282.81,HKD,HSBC HKD Wallet,CitySuper,Groceries,"groceries,spend,location:HK",txn-2025-07-09-719340f5,cleared,CitySuper
+transfer,2025-07-10,CNY to HKD transfer,5000,CNY,ICBC CNY Wallet,HSBC HKD Wallet,FX,"fx,transfer",fx-2025-07-10,cleared,HSBC HKD Wallet
+withdrawal,2025-07-10,Transport spend,24.36,HKD,HSBC HKD Wallet,MTR,Transport,"transport,spend,location:HK",txn-2025-07-10-f5c5c6ba,cleared,MTR
+withdrawal,2025-07-11,Subscriptions spend,45.49,HKD,HSBC HKD Wallet,Spotify,Subscriptions,"subscriptions,spend,location:HK",txn-2025-07-11-b6e3e1fb,cleared,Spotify
+withdrawal,2025-07-12,Dining spend,142.41,CNY,ICBC CNY Wallet,Soho Cafe,Dining,"dining,spend,location:HK",txn-2025-07-12-2408c954,cleared,Soho Cafe
+withdrawal,2025-07-13,Healthcare spend,323.12,HKD,HSBC HKD Wallet,Clinic,Healthcare,"healthcare,spend,location:HK",txn-2025-07-13-b44b39e5,cleared,Clinic
+withdrawal,2025-07-14,Healthcare spend,298.76,CNY,ICBC CNY Wallet,Clinic,Healthcare,"healthcare,spend,location:HK",txn-2025-07-14-c66fad60,cleared,Clinic
+withdrawal,2025-07-15,Dining spend,65.52,USD,Chase USD Wallet,Soho Cafe,Dining,"dining,spend,location:HK",txn-2025-07-15-1e5db990,cleared,Soho Cafe
+withdrawal,2025-07-16,Dining spend,114.61,CNY,ICBC CNY Wallet,Soho Cafe,Dining,"dining,spend,location:HK",txn-2025-07-16-face5128,cleared,Soho Cafe
+withdrawal,2025-07-17,Shopping spend,432.54,USD,Chase USD Wallet,Taobao,Shopping,"shopping,spend,location:HK",txn-2025-07-17-d13ffe4e,cleared,Taobao
+withdrawal,2025-07-18,Healthcare spend,313.35,HKD,Amex Platinum HKD,Pharmacy,Healthcare,"healthcare,spend,location:HK",txn-2025-07-18-04cdbb24,cleared,Pharmacy
+withdrawal,2025-07-19,Groceries spend,124.41,CNY,CMB CNY Credit,ParknShop,Groceries,"groceries,spend,location:HK",txn-2025-07-19-369104be,cleared,ParknShop
+withdrawal,2025-07-20,Healthcare spend,258.12,USD,Chase USD Wallet,Clinic,Healthcare,"healthcare,spend,location:HK",txn-2025-07-20-893c237f,cleared,Clinic
+withdrawal,2025-07-21,Groceries spend,82.01,HKD,HSBC HKD Wallet,CitySuper,Groceries,"groceries,spend,location:HK",txn-2025-07-21-d5dddada,cleared,CitySuper
+withdrawal,2025-07-22,Dining spend,193.84,CNY,CMB CNY Credit,Soho Cafe,Dining,"dining,spend,location:HK",txn-2025-07-22-0c18e6c8,cleared,Soho Cafe
+withdrawal,2025-07-23,Transport spend,27.91,HKD,Amex Platinum HKD,Uber,Transport,"transport,spend,location:HK",txn-2025-07-23-14238785,cleared,Uber
+withdrawal,2025-07-24,Dining spend,114.55,CNY,ICBC CNY Wallet,DimSum Garden,Dining,"dining,spend,location:HK",txn-2025-07-24-e608a5a0,cleared,DimSum Garden
+withdrawal,2025-07-25,Transport spend,25.15,HKD,HSBC HKD Wallet,MTR,Transport,"transport,spend,location:HK",txn-2025-07-25-8345b336,cleared,MTR
+withdrawal,2025-07-26,Dining spend,135.43,USD,Chase USD Wallet,Soho Cafe,Dining,"dining,spend,location:HK",txn-2025-07-26-bf9d7e0c,cleared,Soho Cafe
+withdrawal,2025-07-27,Subscriptions spend,12.8,HKD,HSBC HKD Wallet,Netflix,Subscriptions,"subscriptions,spend,location:HK",txn-2025-07-27-5810e79f,cleared,Netflix
+transfer,2025-07-28,Credit Card Repayment,8000,HKD,HSBC HKD Wallet,Amex Platinum HKD,Repayment,"repayment,card",repay-2025-07-28,cleared,Amex Platinum HKD
+withdrawal,2025-07-28,Subscriptions spend,19.1,HKD,HSBC HKD Wallet,Spotify,Subscriptions,"subscriptions,spend,location:HK",txn-2025-07-28-ba4a6fb4,cleared,Spotify
+withdrawal,2025-07-29,Dining spend,146.48,HKD,HSBC HKD Wallet,DimSum Garden,Dining,"dining,spend,location:HK",txn-2025-07-29-73cddd4c,cleared,DimSum Garden
+withdrawal,2025-07-30,Dining spend,132.75,HKD,HSBC HKD Wallet,DimSum Garden,Dining,"dining,spend,location:HK",txn-2025-07-30-894c1ea5,cleared,DimSum Garden
+withdrawal,2025-07-31,Groceries spend,291.12,CNY,ICBC CNY Wallet,CitySuper,Groceries,"groceries,spend,location:HK",txn-2025-07-31-27944aaf,cleared,CitySuper
+deposit,2025-08-01,Monthly Salary,38000,HKD,Salary,HSBC HKD Wallet,Salary,"income,recurring",salary-2025-08-01,cleared,Employer
+withdrawal,2025-08-01,Healthcare spend,132.41,HKD,HSBC HKD Wallet,Clinic,Healthcare,"healthcare,spend,location:HK",txn-2025-08-01-1fe6f224,cleared,Clinic
+withdrawal,2025-08-02,Transport spend,27.71,HKD,Amex Platinum HKD,MTR,Transport,"transport,spend,location:HK",txn-2025-08-02-02b957fd,cleared,MTR
+withdrawal,2025-08-03,Shopping spend,331.45,CNY,ICBC CNY Wallet,Zara,Shopping,"shopping,spend,location:HK",txn-2025-08-03-144de7f1,cleared,Zara
+withdrawal,2025-08-04,Healthcare spend,112.19,USD,Chase USD Wallet,Pharmacy,Healthcare,"healthcare,spend,location:HK",txn-2025-08-04-d98345ef,cleared,Pharmacy
+withdrawal,2025-08-05,Healthcare spend,397.77,CNY,ICBC CNY Wallet,Clinic,Healthcare,"healthcare,spend,location:HK",txn-2025-08-05-818a3713,cleared,Clinic
+withdrawal,2025-08-06,Subscriptions spend,30.98,USD,Chase USD Wallet,Netflix,Subscriptions,"subscriptions,spend,location:HK",txn-2025-08-06-afe92bde,cleared,Netflix
+withdrawal,2025-08-07,Healthcare spend,204.62,CNY,CMB CNY Credit,Clinic,Healthcare,"healthcare,spend,location:HK",txn-2025-08-07-264c2dda,cleared,Clinic
+withdrawal,2025-08-08,Dining spend,89.3,HKD,HSBC HKD Wallet,DimSum Garden,Dining,"dining,spend,location:HK",txn-2025-08-08-1ffe7bd9,cleared,DimSum Garden
+withdrawal,2025-08-09,Groceries spend,121.9,USD,Chase USD Wallet,ParknShop,Groceries,"groceries,spend,location:HK",txn-2025-08-09-24a9aeee,cleared,ParknShop
+transfer,2025-08-10,CNY to HKD transfer,5000,CNY,ICBC CNY Wallet,HSBC HKD Wallet,FX,"fx,transfer",fx-2025-08-10,cleared,HSBC HKD Wallet
+withdrawal,2025-08-10,Subscriptions spend,29.8,HKD,Amex Platinum HKD,Netflix,Subscriptions,"subscriptions,spend,location:HK",txn-2025-08-10-e0769fac,cleared,Netflix
+withdrawal,2025-08-11,Dining spend,159.87,CNY,CMB CNY Credit,Soho Cafe,Dining,"dining,spend,location:HK",txn-2025-08-11-e5ede1af,cleared,Soho Cafe
+withdrawal,2025-08-12,Subscriptions spend,32.95,CNY,ICBC CNY Wallet,Spotify,Subscriptions,"subscriptions,spend,location:HK",txn-2025-08-12-01fb00f1,cleared,Spotify
+withdrawal,2025-08-13,Healthcare spend,243.77,HKD,HSBC HKD Wallet,Pharmacy,Healthcare,"healthcare,spend,location:HK",txn-2025-08-13-3f25c86b,cleared,Pharmacy
+withdrawal,2025-08-14,Healthcare spend,184.15,CNY,CMB CNY Credit,Clinic,Healthcare,"healthcare,spend,location:HK",txn-2025-08-14-71a3f440,cleared,Clinic
+withdrawal,2025-08-15,Transport spend,21.52,USD,Chase USD Wallet,Uber,Transport,"transport,spend,location:HK",txn-2025-08-15-fd2f1c7b,cleared,Uber
+withdrawal,2025-08-16,Groceries spend,175.35,USD,Chase USD Wallet,CitySuper,Groceries,"groceries,spend,location:HK",txn-2025-08-16-2c55d2b1,cleared,CitySuper
+withdrawal,2025-08-17,Healthcare spend,287.29,HKD,Amex Platinum HKD,Pharmacy,Healthcare,"healthcare,spend,location:HK",txn-2025-08-17-73ec5d04,cleared,Pharmacy
+withdrawal,2025-08-18,Healthcare spend,255.36,USD,Chase USD Wallet,Clinic,Healthcare,"healthcare,spend,location:HK",txn-2025-08-18-bec76018,cleared,Clinic
+withdrawal,2025-08-19,Shopping spend,215.14,HKD,Amex Platinum HKD,Zara,Shopping,"shopping,spend,location:HK",txn-2025-08-19-9ea505eb,cleared,Zara
+withdrawal,2025-08-20,Subscriptions spend,17.55,USD,Chase USD Wallet,Spotify,Subscriptions,"subscriptions,spend,location:HK",txn-2025-08-20-a0e2fde1,cleared,Spotify
+withdrawal,2025-08-21,Transport spend,50.33,HKD,Amex Platinum HKD,MTR,Transport,"transport,spend,location:HK",txn-2025-08-21-247c01ec,cleared,MTR
+withdrawal,2025-08-22,Groceries spend,297.79,CNY,ICBC CNY Wallet,ParknShop,Groceries,"groceries,spend,location:HK",txn-2025-08-22-899db084,cleared,ParknShop
+withdrawal,2025-08-23,Subscriptions spend,48.49,HKD,HSBC HKD Wallet,Netflix,Subscriptions,"subscriptions,spend,location:HK",txn-2025-08-23-74648f90,cleared,Netflix
+withdrawal,2025-08-24,Healthcare spend,319.81,HKD,Amex Platinum HKD,Clinic,Healthcare,"healthcare,spend,location:HK",txn-2025-08-24-6c1a1d89,cleared,Clinic
+withdrawal,2025-08-25,Shopping spend,556.72,HKD,Amex Platinum HKD,Zara,Shopping,"shopping,spend,location:HK",txn-2025-08-25-0be7d1c9,cleared,Zara
+withdrawal,2025-08-26,Shopping spend,386.87,CNY,ICBC CNY Wallet,Taobao,Shopping,"shopping,spend,location:HK",txn-2025-08-26-8730b783,cleared,Taobao
+withdrawal,2025-08-27,Healthcare spend,100.57,HKD,HSBC HKD Wallet,Pharmacy,Healthcare,"healthcare,spend,location:HK",txn-2025-08-27-84015d91,cleared,Pharmacy
+transfer,2025-08-28,Credit Card Repayment,8000,HKD,HSBC HKD Wallet,Amex Platinum HKD,Repayment,"repayment,card",repay-2025-08-28,cleared,Amex Platinum HKD
+withdrawal,2025-08-28,Groceries spend,206.96,USD,Chase USD Wallet,ParknShop,Groceries,"groceries,spend,location:HK",txn-2025-08-28-ffa01f11,cleared,ParknShop
+withdrawal,2025-08-29,Subscriptions spend,41.22,CNY,CMB CNY Credit,Spotify,Subscriptions,"subscriptions,spend,location:HK",txn-2025-08-29-c4d2312d,cleared,Spotify
+withdrawal,2025-08-30,Transport spend,63.5,USD,Chase USD Wallet,MTR,Transport,"transport,spend,location:HK",txn-2025-08-30-d23e81b3,cleared,MTR
+withdrawal,2025-08-31,Shopping spend,552.46,CNY,CMB CNY Credit,Taobao,Shopping,"shopping,spend,location:HK",txn-2025-08-31-585ac1aa,cleared,Taobao
+deposit,2025-09-01,Monthly Salary,38000,HKD,Salary,HSBC HKD Wallet,Salary,"income,recurring",salary-2025-09-01,cleared,Employer
+deposit,2025-09-01,Quarterly Bonus,3000,USD,Bonus,Chase USD Wallet,Bonus,"income,bonus",bonus-2025-09-01,cleared,Employer
+withdrawal,2025-09-01,Shopping spend,446.92,CNY,ICBC CNY Wallet,Zara,Shopping,"shopping,spend,location:HK",txn-2025-09-01-403fd4c0,cleared,Zara
+withdrawal,2025-09-02,Dining spend,194.95,USD,Chase USD Wallet,DimSum Garden,Dining,"dining,spend,location:HK",txn-2025-09-02-f4b5f1dc,cleared,DimSum Garden
+withdrawal,2025-09-03,Groceries spend,253.37,HKD,HSBC HKD Wallet,ParknShop,Groceries,"groceries,spend,location:HK",txn-2025-09-03-159f9705,cleared,ParknShop
+withdrawal,2025-09-04,Healthcare spend,314.68,CNY,ICBC CNY Wallet,Pharmacy,Healthcare,"healthcare,spend,location:HK",txn-2025-09-04-bd6bda19,cleared,Pharmacy
+withdrawal,2025-09-05,Groceries spend,193.0,HKD,HSBC HKD Wallet,CitySuper,Groceries,"groceries,spend,location:HK",txn-2025-09-05-56a1c4ef,cleared,CitySuper
+withdrawal,2025-09-06,Healthcare spend,380.03,HKD,HSBC HKD Wallet,Pharmacy,Healthcare,"healthcare,spend,location:HK",txn-2025-09-06-921ea980,cleared,Pharmacy
+withdrawal,2025-09-07,Groceries spend,87.71,USD,Chase USD Wallet,CitySuper,Groceries,"groceries,spend,location:HK",txn-2025-09-07-99d70d01,cleared,CitySuper
+withdrawal,2025-09-08,Shopping spend,190.94,CNY,ICBC CNY Wallet,Taobao,Shopping,"shopping,spend,location:HK",txn-2025-09-08-ac3bcee2,cleared,Taobao
+withdrawal,2025-09-09,Healthcare spend,202.09,HKD,HSBC HKD Wallet,Pharmacy,Healthcare,"healthcare,spend,location:HK",txn-2025-09-09-f3fc1866,cleared,Pharmacy
+transfer,2025-09-10,CNY to HKD transfer,5000,CNY,ICBC CNY Wallet,HSBC HKD Wallet,FX,"fx,transfer",fx-2025-09-10,cleared,HSBC HKD Wallet
+withdrawal,2025-09-10,Transport spend,53.32,USD,Chase USD Wallet,MTR,Transport,"transport,spend,location:HK",txn-2025-09-10-eed17659,cleared,MTR
+withdrawal,2025-09-11,Shopping spend,444.43,USD,Chase USD Wallet,Taobao,Shopping,"shopping,spend,location:HK",txn-2025-09-11-e58cbf96,cleared,Taobao
+withdrawal,2025-09-12,Healthcare spend,205.73,HKD,Amex Platinum HKD,Pharmacy,Healthcare,"healthcare,spend,location:HK",txn-2025-09-12-b5208104,cleared,Pharmacy
+withdrawal,2025-09-13,Shopping spend,385.52,HKD,HSBC HKD Wallet,Zara,Shopping,"shopping,spend,location:HK",txn-2025-09-13-c49a6ffd,cleared,Zara
+withdrawal,2025-09-14,Transport spend,44.49,USD,Chase USD Wallet,MTR,Transport,"transport,spend,location:HK",txn-2025-09-14-d5886ced,cleared,MTR
+withdrawal,2025-09-15,Transport spend,64.74,HKD,HSBC HKD Wallet,Uber,Transport,"transport,spend,location:HK",txn-2025-09-15-45eff7f9,cleared,Uber
+withdrawal,2025-09-16,Subscriptions spend,16.32,HKD,HSBC HKD Wallet,Netflix,Subscriptions,"subscriptions,spend,location:HK",txn-2025-09-16-453559cf,cleared,Netflix
+withdrawal,2025-09-17,Dining spend,67.63,CNY,CMB CNY Credit,DimSum Garden,Dining,"dining,spend,location:HK",txn-2025-09-17-76d0522d,cleared,DimSum Garden
+withdrawal,2025-09-18,Shopping spend,333.15,CNY,ICBC CNY Wallet,Zara,Shopping,"shopping,spend,location:HK",txn-2025-09-18-22ebf2aa,cleared,Zara
+withdrawal,2025-09-19,Subscriptions spend,27.47,USD,Chase USD Wallet,Spotify,Subscriptions,"subscriptions,spend,location:HK",txn-2025-09-19-864069fa,cleared,Spotify
+withdrawal,2025-09-20,Healthcare spend,293.56,USD,Chase USD Wallet,Pharmacy,Healthcare,"healthcare,spend,location:HK",txn-2025-09-20-b68a1ca6,cleared,Pharmacy
+withdrawal,2025-09-21,Transport spend,48.5,HKD,Amex Platinum HKD,Uber,Transport,"transport,spend,location:HK",txn-2025-09-21-aa57b8b3,cleared,Uber
+withdrawal,2025-09-22,Shopping spend,430.81,USD,Chase USD Wallet,Taobao,Shopping,"shopping,spend,location:HK",txn-2025-09-22-5e44ed14,cleared,Taobao
+withdrawal,2025-09-23,Dining spend,135.09,USD,Chase USD Wallet,DimSum Garden,Dining,"dining,spend,location:HK",txn-2025-09-23-998eaeb9,cleared,DimSum Garden
+withdrawal,2025-09-24,Healthcare spend,337.51,USD,Chase USD Wallet,Pharmacy,Healthcare,"healthcare,spend,location:HK",txn-2025-09-24-f67469ad,cleared,Pharmacy
+withdrawal,2025-09-25,Transport spend,24.73,CNY,ICBC CNY Wallet,Uber,Transport,"transport,spend,location:HK",txn-2025-09-25-d0aabe2d,cleared,Uber
+withdrawal,2025-09-26,Groceries spend,275.03,USD,Chase USD Wallet,ParknShop,Groceries,"groceries,spend,location:HK",txn-2025-09-26-d09dd0db,cleared,ParknShop
+withdrawal,2025-09-27,Shopping spend,322.25,HKD,HSBC HKD Wallet,Taobao,Shopping,"shopping,spend,location:HK",txn-2025-09-27-00126465,cleared,Taobao
+transfer,2025-09-28,Credit Card Repayment,8000,HKD,HSBC HKD Wallet,Amex Platinum HKD,Repayment,"repayment,card",repay-2025-09-28,cleared,Amex Platinum HKD
+withdrawal,2025-09-28,Groceries spend,263.9,USD,Chase USD Wallet,ParknShop,Groceries,"groceries,spend,location:HK",txn-2025-09-28-6e361c29,cleared,ParknShop
+withdrawal,2025-09-29,Transport spend,65.0,USD,Chase USD Wallet,MTR,Transport,"transport,spend,location:HK",txn-2025-09-29-295d127f,cleared,MTR
+withdrawal,2025-09-30,Healthcare spend,166.91,CNY,ICBC CNY Wallet,Clinic,Healthcare,"healthcare,spend,location:HK",txn-2025-09-30-6c04e263,cleared,Clinic
+deposit,2025-10-01,Monthly Salary,38000,HKD,Salary,HSBC HKD Wallet,Salary,"income,recurring",salary-2025-10-01,cleared,Employer
+withdrawal,2025-10-01,Groceries spend,289.21,USD,Chase USD Wallet,CitySuper,Groceries,"groceries,spend,location:HK",txn-2025-10-01-dc4d537f,cleared,CitySuper
+withdrawal,2025-10-02,Healthcare spend,336.01,CNY,ICBC CNY Wallet,Clinic,Healthcare,"healthcare,spend,location:HK",txn-2025-10-02-7266b906,cleared,Clinic
+withdrawal,2025-10-03,Dining spend,80.65,HKD,Amex Platinum HKD,Soho Cafe,Dining,"dining,spend,location:HK",txn-2025-10-03-58f100f4,cleared,Soho Cafe
+withdrawal,2025-10-04,Transport spend,41.83,HKD,HSBC HKD Wallet,MTR,Transport,"transport,spend,location:HK",txn-2025-10-04-7227243b,cleared,MTR
+transfer,2025-10-05,Top-up Time Deposit,20000,HKD,HSBC HKD Wallet,HSBC Time Deposit,Savings,"savings,td",td-2025-10-05,cleared,HSBC Time Deposit
+withdrawal,2025-10-05,Groceries spend,138.62,HKD,HSBC HKD Wallet,ParknShop,Groceries,"groceries,spend,location:HK",txn-2025-10-05-d916bf73,cleared,ParknShop
+withdrawal,2025-10-06,Shopping spend,253.29,CNY,ICBC CNY Wallet,Zara,Shopping,"shopping,spend,location:HK",txn-2025-10-06-733d72ae,cleared,Zara
+withdrawal,2025-10-07,Groceries spend,266.79,HKD,HSBC HKD Wallet,ParknShop,Groceries,"groceries,spend,location:HK",txn-2025-10-07-3966dbfd,cleared,ParknShop
+withdrawal,2025-10-08,Groceries spend,157.8,USD,Chase USD Wallet,CitySuper,Groceries,"groceries,spend,location:HK",txn-2025-10-08-82898696,cleared,CitySuper
+withdrawal,2025-10-09,Dining spend,166.5,HKD,Amex Platinum HKD,Soho Cafe,Dining,"dining,spend,location:HK",txn-2025-10-09-6b77dca9,cleared,Soho Cafe
+transfer,2025-10-10,CNY to HKD transfer,5000,CNY,ICBC CNY Wallet,HSBC HKD Wallet,FX,"fx,transfer",fx-2025-10-10,cleared,HSBC HKD Wallet
+withdrawal,2025-10-10,Groceries spend,121.01,CNY,ICBC CNY Wallet,ParknShop,Groceries,"groceries,spend,location:HK",txn-2025-10-10-b775e8dd,cleared,ParknShop
+withdrawal,2025-10-11,Subscriptions spend,20.28,USD,Chase USD Wallet,Netflix,Subscriptions,"subscriptions,spend,location:HK",txn-2025-10-11-5538ef9c,cleared,Netflix
+withdrawal,2025-10-12,Dining spend,151.21,CNY,ICBC CNY Wallet,Soho Cafe,Dining,"dining,spend,location:HK",txn-2025-10-12-f1f56b49,cleared,Soho Cafe
+withdrawal,2025-10-13,Shopping spend,508.58,CNY,ICBC CNY Wallet,Taobao,Shopping,"shopping,spend,location:HK",txn-2025-10-13-a897c389,cleared,Taobao
+withdrawal,2025-10-14,Transport spend,51.82,CNY,ICBC CNY Wallet,Uber,Transport,"transport,spend,location:HK",txn-2025-10-14-d3fdca57,cleared,Uber
+withdrawal,2025-10-15,Subscriptions spend,24.99,CNY,ICBC CNY Wallet,Netflix,Subscriptions,"subscriptions,spend,location:HK",txn-2025-10-15-48237298,cleared,Netflix
+withdrawal,2025-10-16,Subscriptions spend,28.02,HKD,HSBC HKD Wallet,Spotify,Subscriptions,"subscriptions,spend,location:HK",txn-2025-10-16-1b359e70,cleared,Spotify
+withdrawal,2025-10-17,Shopping spend,547.66,CNY,CMB CNY Credit,Taobao,Shopping,"shopping,spend,location:HK",txn-2025-10-17-848b7ace,cleared,Taobao
+withdrawal,2025-10-18,Shopping spend,227.8,USD,Chase USD Wallet,Taobao,Shopping,"shopping,spend,location:HK",txn-2025-10-18-78b353a0,cleared,Taobao
+withdrawal,2025-10-19,Healthcare spend,252.77,HKD,HSBC HKD Wallet,Pharmacy,Healthcare,"healthcare,spend,location:HK",txn-2025-10-19-cef6fefd,cleared,Pharmacy
+withdrawal,2025-10-20,Transport spend,29.32,USD,Chase USD Wallet,MTR,Transport,"transport,spend,location:HK",txn-2025-10-20-be84cb0c,cleared,MTR
+withdrawal,2025-10-21,Dining spend,185.04,HKD,HSBC HKD Wallet,Soho Cafe,Dining,"dining,spend,location:HK",txn-2025-10-21-debbb69d,cleared,Soho Cafe
+withdrawal,2025-10-22,Subscriptions spend,38.88,CNY,ICBC CNY Wallet,Spotify,Subscriptions,"subscriptions,spend,location:HK",txn-2025-10-22-158bd4e0,cleared,Spotify
+withdrawal,2025-10-23,Subscriptions spend,25.88,HKD,HSBC HKD Wallet,Netflix,Subscriptions,"subscriptions,spend,location:HK",txn-2025-10-23-8653228d,cleared,Netflix
+withdrawal,2025-10-24,Dining spend,169.54,USD,Chase USD Wallet,Soho Cafe,Dining,"dining,spend,location:HK",txn-2025-10-24-07c2fd57,cleared,Soho Cafe
+withdrawal,2025-10-25,Shopping spend,458.27,CNY,ICBC CNY Wallet,Zara,Shopping,"shopping,spend,location:HK",txn-2025-10-25-2b4618fe,cleared,Zara
+withdrawal,2025-10-26,Groceries spend,164.53,USD,Chase USD Wallet,ParknShop,Groceries,"groceries,spend,location:HK",txn-2025-10-26-0aeb46d7,cleared,ParknShop
+withdrawal,2025-10-27,Groceries spend,195.77,USD,Chase USD Wallet,CitySuper,Groceries,"groceries,spend,location:HK",txn-2025-10-27-ace70700,cleared,CitySuper
+transfer,2025-10-28,Credit Card Repayment,8000,HKD,HSBC HKD Wallet,Amex Platinum HKD,Repayment,"repayment,card",repay-2025-10-28,cleared,Amex Platinum HKD
+withdrawal,2025-10-28,Healthcare spend,187.81,CNY,ICBC CNY Wallet,Pharmacy,Healthcare,"healthcare,spend,location:HK",txn-2025-10-28-cd0e9444,cleared,Pharmacy
+withdrawal,2025-10-29,Dining spend,139.24,HKD,HSBC HKD Wallet,DimSum Garden,Dining,"dining,spend,location:HK",txn-2025-10-29-0a34204d,cleared,DimSum Garden
+withdrawal,2025-10-30,Shopping spend,562.58,HKD,HSBC HKD Wallet,Zara,Shopping,"shopping,spend,location:HK",txn-2025-10-30-fbb33949,cleared,Zara
+withdrawal,2025-10-31,Healthcare spend,322.53,USD,Chase USD Wallet,Clinic,Healthcare,"healthcare,spend,location:HK",txn-2025-10-31-264ceb4d,cleared,Clinic
+deposit,2025-11-01,Monthly Salary,38000,HKD,Salary,HSBC HKD Wallet,Salary,"income,recurring",salary-2025-11-01,cleared,Employer
+withdrawal,2025-11-01,Subscriptions spend,27.95,USD,Chase USD Wallet,Netflix,Subscriptions,"subscriptions,spend,location:HK",txn-2025-11-01-eef95095,cleared,Netflix
+withdrawal,2025-11-02,Dining spend,110.46,HKD,HSBC HKD Wallet,DimSum Garden,Dining,"dining,spend,location:HK",txn-2025-11-02-2b1a3e9b,cleared,DimSum Garden
+withdrawal,2025-11-03,Healthcare spend,334.08,CNY,CMB CNY Credit,Pharmacy,Healthcare,"healthcare,spend,location:HK",txn-2025-11-03-2d3e1107,cleared,Pharmacy
+withdrawal,2025-11-04,Subscriptions spend,36.62,HKD,HSBC HKD Wallet,Netflix,Subscriptions,"subscriptions,spend,location:HK",txn-2025-11-04-73b5ea6a,cleared,Netflix
+withdrawal,2025-11-05,Dining spend,144.08,CNY,ICBC CNY Wallet,Soho Cafe,Dining,"dining,spend,location:HK",txn-2025-11-05-8ea1c9a3,cleared,Soho Cafe
+withdrawal,2025-11-06,Subscriptions spend,10.81,USD,Chase USD Wallet,Netflix,Subscriptions,"subscriptions,spend,location:HK",txn-2025-11-06-9af22546,cleared,Netflix
+withdrawal,2025-11-07,Dining spend,163.69,HKD,Amex Platinum HKD,DimSum Garden,Dining,"dining,spend,location:HK",txn-2025-11-07-547c75a5,cleared,DimSum Garden
+withdrawal,2025-11-08,Healthcare spend,210.05,USD,Chase USD Wallet,Pharmacy,Healthcare,"healthcare,spend,location:HK",txn-2025-11-08-bf2df82e,cleared,Pharmacy
+withdrawal,2025-11-09,Groceries spend,219.94,HKD,HSBC HKD Wallet,ParknShop,Groceries,"groceries,spend,location:HK",txn-2025-11-09-4762ea4c,cleared,ParknShop
+transfer,2025-11-10,CNY to HKD transfer,5000,CNY,ICBC CNY Wallet,HSBC HKD Wallet,FX,"fx,transfer",fx-2025-11-10,cleared,HSBC HKD Wallet
+withdrawal,2025-11-10,Healthcare spend,202.78,CNY,ICBC CNY Wallet,Pharmacy,Healthcare,"healthcare,spend,location:HK",txn-2025-11-10-e7a8ec64,cleared,Pharmacy
+withdrawal,2025-11-11,Dining spend,175.48,USD,Chase USD Wallet,Soho Cafe,Dining,"dining,spend,location:HK",txn-2025-11-11-10c8f7ad,cleared,Soho Cafe
+withdrawal,2025-11-12,Dining spend,199.48,HKD,HSBC HKD Wallet,Soho Cafe,Dining,"dining,spend,location:HK",txn-2025-11-12-10b7ceb9,cleared,Soho Cafe
+withdrawal,2025-11-13,Healthcare spend,258.13,HKD,HSBC HKD Wallet,Pharmacy,Healthcare,"healthcare,spend,location:HK",txn-2025-11-13-5b51bd97,cleared,Pharmacy
+withdrawal,2025-11-14,Groceries spend,190.01,CNY,CMB CNY Credit,ParknShop,Groceries,"groceries,spend,location:HK",txn-2025-11-14-4bedb744,cleared,ParknShop
+withdrawal,2025-11-15,Subscriptions spend,14.0,HKD,HSBC HKD Wallet,Netflix,Subscriptions,"subscriptions,spend,location:HK",txn-2025-11-15-3a6744cf,cleared,Netflix
+withdrawal,2025-11-16,Dining spend,167.75,USD,Chase USD Wallet,Soho Cafe,Dining,"dining,spend,location:HK",txn-2025-11-16-da9a4383,cleared,Soho Cafe
+withdrawal,2025-11-17,Healthcare spend,299.49,CNY,ICBC CNY Wallet,Clinic,Healthcare,"healthcare,spend,location:HK",txn-2025-11-17-b092327a,cleared,Clinic
+withdrawal,2025-11-18,Shopping spend,402.03,HKD,HSBC HKD Wallet,Taobao,Shopping,"shopping,spend,location:HK",txn-2025-11-18-da7d47cc,cleared,Taobao
+withdrawal,2025-11-19,Groceries spend,89.07,HKD,HSBC HKD Wallet,ParknShop,Groceries,"groceries,spend,location:HK",txn-2025-11-19-d4310a7f,cleared,ParknShop
+withdrawal,2025-11-20,Transport spend,51.6,USD,Chase USD Wallet,MTR,Transport,"transport,spend,location:HK",txn-2025-11-20-77563b9f,cleared,MTR
+withdrawal,2025-11-21,Subscriptions spend,13.69,CNY,ICBC CNY Wallet,Netflix,Subscriptions,"subscriptions,spend,location:HK",txn-2025-11-21-ee3c92c3,cleared,Netflix
+withdrawal,2025-11-22,Transport spend,59.26,USD,Chase USD Wallet,MTR,Transport,"transport,spend,location:HK",txn-2025-11-22-6a30512e,cleared,MTR
+withdrawal,2025-11-23,Transport spend,58.96,CNY,ICBC CNY Wallet,MTR,Transport,"transport,spend,location:HK",txn-2025-11-23-60628b7f,cleared,MTR
+withdrawal,2025-11-24,Healthcare spend,231.89,CNY,ICBC CNY Wallet,Clinic,Healthcare,"healthcare,spend,location:HK",txn-2025-11-24-04484062,cleared,Clinic
+withdrawal,2025-11-25,Healthcare spend,346.47,HKD,HSBC HKD Wallet,Pharmacy,Healthcare,"healthcare,spend,location:HK",txn-2025-11-25-233cdb1f,cleared,Pharmacy
+withdrawal,2025-11-26,Groceries spend,217.75,USD,Chase USD Wallet,ParknShop,Groceries,"groceries,spend,location:HK",txn-2025-11-26-85649027,cleared,ParknShop
+withdrawal,2025-11-27,Shopping spend,364.6,USD,Chase USD Wallet,Zara,Shopping,"shopping,spend,location:HK",txn-2025-11-27-6a444976,cleared,Zara
+transfer,2025-11-28,Credit Card Repayment,8000,HKD,HSBC HKD Wallet,Amex Platinum HKD,Repayment,"repayment,card",repay-2025-11-28,cleared,Amex Platinum HKD
+withdrawal,2025-11-28,Healthcare spend,74.7,CNY,ICBC CNY Wallet,Pharmacy,Healthcare,"healthcare,spend,location:HK",txn-2025-11-28-d53c0a12,cleared,Pharmacy
+withdrawal,2025-11-29,Transport spend,33.59,HKD,HSBC HKD Wallet,Uber,Transport,"transport,spend,location:HK",txn-2025-11-29-8c493aed,cleared,Uber
+withdrawal,2025-11-30,Dining spend,128.73,CNY,ICBC CNY Wallet,DimSum Garden,Dining,"dining,spend,location:HK",txn-2025-11-30-3eeffc65,cleared,DimSum Garden
+deposit,2025-12-01,Monthly Salary,38000,HKD,Salary,HSBC HKD Wallet,Salary,"income,recurring",salary-2025-12-01,cleared,Employer
+deposit,2025-12-01,Quarterly Bonus,3000,USD,Bonus,Chase USD Wallet,Bonus,"income,bonus",bonus-2025-12-01,cleared,Employer
+withdrawal,2025-12-01,Shopping spend,313.43,USD,Chase USD Wallet,Taobao,Shopping,"shopping,spend,location:HK",txn-2025-12-01-5ca9ea0a,cleared,Taobao
+withdrawal,2025-12-02,Groceries spend,277.0,HKD,HSBC HKD Wallet,ParknShop,Groceries,"groceries,spend,location:HK",txn-2025-12-02-ff6df059,cleared,ParknShop
+withdrawal,2025-12-03,Healthcare spend,277.83,CNY,ICBC CNY Wallet,Pharmacy,Healthcare,"healthcare,spend,location:HK",txn-2025-12-03-258c52d9,cleared,Pharmacy
+withdrawal,2025-12-04,Transport spend,44.8,USD,Chase USD Wallet,MTR,Transport,"transport,spend,location:HK",txn-2025-12-04-b36bfeee,cleared,MTR
+withdrawal,2025-12-05,Shopping spend,402.84,CNY,ICBC CNY Wallet,Taobao,Shopping,"shopping,spend,location:HK",txn-2025-12-05-20b1b62e,cleared,Taobao
+withdrawal,2025-12-06,Shopping spend,172.12,HKD,HSBC HKD Wallet,Taobao,Shopping,"shopping,spend,location:HK",txn-2025-12-06-a85b1164,cleared,Taobao
+withdrawal,2025-12-07,Subscriptions spend,46.63,CNY,CMB CNY Credit,Netflix,Subscriptions,"subscriptions,spend,location:HK",txn-2025-12-07-8b4af45d,cleared,Netflix
+withdrawal,2025-12-08,Subscriptions spend,28.47,USD,Chase USD Wallet,Spotify,Subscriptions,"subscriptions,spend,location:HK",txn-2025-12-08-6ea4b967,cleared,Spotify
+withdrawal,2025-12-09,Transport spend,31.11,CNY,ICBC CNY Wallet,MTR,Transport,"transport,spend,location:HK",txn-2025-12-09-7ddb8679,cleared,MTR
+transfer,2025-12-10,CNY to HKD transfer,5000,CNY,ICBC CNY Wallet,HSBC HKD Wallet,FX,"fx,transfer",fx-2025-12-10,cleared,HSBC HKD Wallet
+withdrawal,2025-12-10,Healthcare spend,171.78,HKD,HSBC HKD Wallet,Pharmacy,Healthcare,"healthcare,spend,location:HK",txn-2025-12-10-0a1e2391,cleared,Pharmacy
+withdrawal,2025-12-11,Groceries spend,293.01,CNY,ICBC CNY Wallet,ParknShop,Groceries,"groceries,spend,location:HK",txn-2025-12-11-062e7ee8,cleared,ParknShop
+withdrawal,2025-12-12,Subscriptions spend,21.23,HKD,HSBC HKD Wallet,Netflix,Subscriptions,"subscriptions,spend,location:HK",txn-2025-12-12-09ee0ec8,cleared,Netflix
+withdrawal,2025-12-13,Shopping spend,329.34,HKD,HSBC HKD Wallet,Taobao,Shopping,"shopping,spend,location:HK",txn-2025-12-13-f23ccbcb,cleared,Taobao
+withdrawal,2025-12-14,Shopping spend,192.39,USD,Chase USD Wallet,Taobao,Shopping,"shopping,spend,location:HK",txn-2025-12-14-15deaa7a,cleared,Taobao
+withdrawal,2025-12-15,Transport spend,72.92,HKD,HSBC HKD Wallet,Uber,Transport,"transport,spend,location:HK",txn-2025-12-15-da5dd457,cleared,Uber
+withdrawal,2025-12-16,Transport spend,67.78,HKD,Amex Platinum HKD,Uber,Transport,"transport,spend,location:HK",txn-2025-12-16-4a71190d,cleared,Uber
+withdrawal,2025-12-17,Transport spend,76.14,USD,Chase USD Wallet,Uber,Transport,"transport,spend,location:HK",txn-2025-12-17-baca38f8,cleared,Uber
+withdrawal,2025-12-18,Shopping spend,310.52,HKD,HSBC HKD Wallet,Zara,Shopping,"shopping,spend,location:HK",txn-2025-12-18-b67f5bdb,cleared,Zara
+withdrawal,2025-12-19,Groceries spend,127.78,HKD,HSBC HKD Wallet,CitySuper,Groceries,"groceries,spend,location:HK",txn-2025-12-19-cc1e04f1,cleared,CitySuper
+withdrawal,2025-12-20,Subscriptions spend,27.64,HKD,HSBC HKD Wallet,Netflix,Subscriptions,"subscriptions,spend,location:HK",txn-2025-12-20-2b44c2fa,cleared,Netflix
+withdrawal,2025-12-21,Healthcare spend,312.5,HKD,HSBC HKD Wallet,Clinic,Healthcare,"healthcare,spend,location:HK",txn-2025-12-21-85413727,cleared,Clinic
+withdrawal,2025-12-22,Transport spend,32.44,HKD,HSBC HKD Wallet,MTR,Transport,"transport,spend,location:HK",txn-2025-12-22-f183362f,cleared,MTR
+withdrawal,2025-12-23,Subscriptions spend,47.69,CNY,CMB CNY Credit,Spotify,Subscriptions,"subscriptions,spend,location:HK",txn-2025-12-23-4bfce04d,cleared,Spotify
+withdrawal,2025-12-24,Groceries spend,262.67,USD,Chase USD Wallet,CitySuper,Groceries,"groceries,spend,location:HK",txn-2025-12-24-f71a58c0,cleared,CitySuper
+withdrawal,2025-12-25,Transport spend,52.91,USD,Chase USD Wallet,Uber,Transport,"transport,spend,location:HK",txn-2025-12-25-ed4bf6c9,cleared,Uber
+withdrawal,2025-12-26,Dining spend,86.28,USD,Chase USD Wallet,Soho Cafe,Dining,"dining,spend,location:HK",txn-2025-12-26-f0082ec6,cleared,Soho Cafe
+withdrawal,2025-12-27,Shopping spend,403.32,USD,Chase USD Wallet,Zara,Shopping,"shopping,spend,location:HK",txn-2025-12-27-cfeaba96,cleared,Zara
+transfer,2025-12-28,Credit Card Repayment,8000,HKD,HSBC HKD Wallet,Amex Platinum HKD,Repayment,"repayment,card",repay-2025-12-28,cleared,Amex Platinum HKD
+withdrawal,2025-12-28,Transport spend,40.77,HKD,HSBC HKD Wallet,Uber,Transport,"transport,spend,location:HK",txn-2025-12-28-9ad3bccd,cleared,Uber
+withdrawal,2025-12-29,Dining spend,169.0,CNY,ICBC CNY Wallet,Soho Cafe,Dining,"dining,spend,location:HK",txn-2025-12-29-5a228ded,cleared,Soho Cafe
+withdrawal,2025-12-30,Dining spend,194.35,USD,Chase USD Wallet,Soho Cafe,Dining,"dining,spend,location:HK",txn-2025-12-30-7e72f476,cleared,Soho Cafe
+withdrawal,2025-12-31,Transport spend,50.53,USD,Chase USD Wallet,MTR,Transport,"transport,spend,location:HK",txn-2025-12-31-1731a285,cleared,MTR
+#
+# ============================================================================
+# HENRY ENHANCEMENT DATA - Assets, Liabilities, Investments & Edge Cases
+# ============================================================================
+#
+# --- Section 1: Opening Balances (Assets & Liabilities) ---
+deposit,2025-01-01,Opening Balance - Mortgage Loan,8000000,HKD,Liabilities:Mortgage_Loan,Opening Balances,Opening,"liability,mortgage,fixed",open-Mortgage-HKD,cleared,Liabilities:Mortgage_Loan
+deposit,2025-01-01,Opening Balance - US Stocks (IBKR),150000,USD,Opening Balances,Assets:IBKR_USD_Brokerage,Opening,"asset,investment,equity",open-IBKR-USD,cleared,Opening Balances
+deposit,2025-01-01,Opening Balance - Crypto Cold Wallet,2.5,BTC,Opening Balances,Assets:Ledger_BTC,Opening,"asset,investment,crypto",open-Ledger-BTC,cleared,Opening Balances
+deposit,2025-01-01,Opening Balance - MPF Vested,350000,HKD,Opening Balances,Assets:MPF_Vested,Opening,"asset,retirement,mandatory",open-MPF-HKD,cleared,Opening Balances
+deposit,2025-01-01,Opening Balance - Student Loan,120000,HKD,Liabilities:Student_Loan,Opening Balances,Opening,"liability,loan,fixed",open-StudentLoan-HKD,cleared,Liabilities:Student_Loan
+#
+# --- Section 2: Lifestyle Creep Trap (Bonus -> Splurge) ---
+deposit,2025-06-15,Performance Bonus Q2,120000,HKD,Income:Bonus,Assets:HSBC_HKD_Wallet,Bonus,"income,bonus,windfall",txn-bonus-2025-q2,cleared,HSBC HKD Wallet
+withdrawal,2025-06-16,Luxury Watch Deposit,20000,HKD,Assets:HSBC_HKD_Wallet,Merchant:Rolex_Boutique,Shopping,"shopping,luxury,discretionary",txn-creep-01,cleared,Rolex Boutique
+withdrawal,2025-06-18,Business Class Upgrade,15000,HKD,Assets:HSBC_HKD_Wallet,Merchant:Cathay_Pacific,Travel,"travel,luxury,discretionary",txn-creep-02,cleared,Cathay Pacific
+withdrawal,2025-06-20,Fine Dining Omakase,4500,HKD,Assets:HSBC_HKD_Wallet,Merchant:Sushi_Saito,Dining,"dining,luxury,discretionary",txn-creep-03,cleared,Sushi Saito
+withdrawal,2025-06-22,Weekend Staycation Four Seasons,8500,HKD,Assets:HSBC_HKD_Wallet,Merchant:Four_Seasons_HK,Travel,"travel,luxury,discretionary",txn-creep-04,cleared,Four Seasons HK
+withdrawal,2025-06-25,Golf Club Membership Deposit,25000,HKD,Assets:HSBC_HKD_Wallet,Merchant:Clearwater_Bay_Golf,Lifestyle,"lifestyle,luxury,discretionary",txn-creep-05,cleared,Clearwater Bay Golf
+#
+# --- Section 3: DCA Investment Flow (Monthly Stock Purchases) ---
+transfer,2025-01-26,Monthly Stock Investment,20000,HKD,Assets:HSBC_HKD_Wallet,Assets:IBKR_USD_Brokerage,Investment,"investment,dca,mandatory",txn-inv-01,cleared,IBKR USD Brokerage
+transfer,2025-02-26,Monthly Stock Investment,20000,HKD,Assets:HSBC_HKD_Wallet,Assets:IBKR_USD_Brokerage,Investment,"investment,dca,mandatory",txn-inv-02,cleared,IBKR USD Brokerage
+transfer,2025-03-26,Monthly Stock Investment,20000,HKD,Assets:HSBC_HKD_Wallet,Assets:IBKR_USD_Brokerage,Investment,"investment,dca,mandatory",txn-inv-03,cleared,IBKR USD Brokerage
+transfer,2025-04-26,Monthly Stock Investment,20000,HKD,Assets:HSBC_HKD_Wallet,Assets:IBKR_USD_Brokerage,Investment,"investment,dca,mandatory",txn-inv-04,cleared,IBKR USD Brokerage
+transfer,2025-05-26,Monthly Stock Investment,20000,HKD,Assets:HSBC_HKD_Wallet,Assets:IBKR_USD_Brokerage,Investment,"investment,dca,mandatory",txn-inv-05,cleared,IBKR USD Brokerage
+transfer,2025-06-26,Monthly Stock Investment,25000,HKD,Assets:HSBC_HKD_Wallet,Assets:IBKR_USD_Brokerage,Investment,"investment,dca,mandatory",txn-inv-06,cleared,IBKR USD Brokerage
+transfer,2025-07-26,Monthly Stock Investment,20000,HKD,Assets:HSBC_HKD_Wallet,Assets:IBKR_USD_Brokerage,Investment,"investment,dca,mandatory",txn-inv-07,cleared,IBKR USD Brokerage
+transfer,2025-08-26,Monthly Stock Investment,20000,HKD,Assets:HSBC_HKD_Wallet,Assets:IBKR_USD_Brokerage,Investment,"investment,dca,mandatory",txn-inv-08,cleared,IBKR USD Brokerage
+transfer,2025-09-26,Monthly Stock Investment,20000,HKD,Assets:HSBC_HKD_Wallet,Assets:IBKR_USD_Brokerage,Investment,"investment,dca,mandatory",txn-inv-09,cleared,IBKR USD Brokerage
+transfer,2025-10-26,Monthly Stock Investment,20000,HKD,Assets:HSBC_HKD_Wallet,Assets:IBKR_USD_Brokerage,Investment,"investment,dca,mandatory",txn-inv-10,cleared,IBKR USD Brokerage
+transfer,2025-11-26,Monthly Stock Investment,20000,HKD,Assets:HSBC_HKD_Wallet,Assets:IBKR_USD_Brokerage,Investment,"investment,dca,mandatory",txn-inv-11,cleared,IBKR USD Brokerage
+transfer,2025-12-26,Monthly Stock Investment,20000,HKD,Assets:HSBC_HKD_Wallet,Assets:IBKR_USD_Brokerage,Investment,"investment,dca,mandatory",txn-inv-12,cleared,IBKR USD Brokerage
+#
+# --- Section 4: Crypto DCA (Monthly BTC Purchases) ---
+transfer,2025-01-15,Monthly BTC Purchase,5000,HKD,Assets:HSBC_HKD_Wallet,Assets:Ledger_BTC,Investment,"investment,dca,crypto,discretionary",txn-btc-01,cleared,Ledger BTC
+transfer,2025-02-15,Monthly BTC Purchase,5000,HKD,Assets:HSBC_HKD_Wallet,Assets:Ledger_BTC,Investment,"investment,dca,crypto,discretionary",txn-btc-02,cleared,Ledger BTC
+transfer,2025-03-15,Monthly BTC Purchase,5000,HKD,Assets:HSBC_HKD_Wallet,Assets:Ledger_BTC,Investment,"investment,dca,crypto,discretionary",txn-btc-03,cleared,Ledger BTC
+transfer,2025-04-15,Monthly BTC Purchase,5000,HKD,Assets:HSBC_HKD_Wallet,Assets:Ledger_BTC,Investment,"investment,dca,crypto,discretionary",txn-btc-04,cleared,Ledger BTC
+transfer,2025-05-15,Monthly BTC Purchase,5000,HKD,Assets:HSBC_HKD_Wallet,Assets:Ledger_BTC,Investment,"investment,dca,crypto,discretionary",txn-btc-05,cleared,Ledger BTC
+transfer,2025-06-15,Monthly BTC Purchase,8000,HKD,Assets:HSBC_HKD_Wallet,Assets:Ledger_BTC,Investment,"investment,dca,crypto,discretionary",txn-btc-06,cleared,Ledger BTC
+transfer,2025-07-15,Monthly BTC Purchase,5000,HKD,Assets:HSBC_HKD_Wallet,Assets:Ledger_BTC,Investment,"investment,dca,crypto,discretionary",txn-btc-07,cleared,Ledger BTC
+transfer,2025-08-15,Monthly BTC Purchase,5000,HKD,Assets:HSBC_HKD_Wallet,Assets:Ledger_BTC,Investment,"investment,dca,crypto,discretionary",txn-btc-08,cleared,Ledger BTC
+transfer,2025-09-15,Monthly BTC Purchase,5000,HKD,Assets:HSBC_HKD_Wallet,Assets:Ledger_BTC,Investment,"investment,dca,crypto,discretionary",txn-btc-09,cleared,Ledger BTC
+transfer,2025-10-15,Monthly BTC Purchase,5000,HKD,Assets:HSBC_HKD_Wallet,Assets:Ledger_BTC,Investment,"investment,dca,crypto,discretionary",txn-btc-10,cleared,Ledger BTC
+transfer,2025-11-15,Monthly BTC Purchase,5000,HKD,Assets:HSBC_HKD_Wallet,Assets:Ledger_BTC,Investment,"investment,dca,crypto,discretionary",txn-btc-11,cleared,Ledger BTC
+transfer,2025-12-15,Monthly BTC Purchase,5000,HKD,Assets:HSBC_HKD_Wallet,Assets:Ledger_BTC,Investment,"investment,dca,crypto,discretionary",txn-btc-12,cleared,Ledger BTC
+#
+# --- Section 5: Tax & Mandatory Payments ---
+withdrawal,2025-01-20,Provisional Tax Payment 1,45000,HKD,Assets:HSBC_HKD_Wallet,Expenses:Tax:Income_Tax,Tax,"tax,mandatory,pain",txn-tax-01,cleared,Inland Revenue Department
+withdrawal,2025-04-20,Provisional Tax Payment 2,45000,HKD,Assets:HSBC_HKD_Wallet,Expenses:Tax:Income_Tax,Tax,"tax,mandatory,pain",txn-tax-02,cleared,Inland Revenue Department
+withdrawal,2025-01-05,MPF Contribution (Employee),1500,HKD,Assets:HSBC_HKD_Wallet,Assets:MPF_Vested,Retirement,"retirement,mandatory,savings",txn-mpf-01,cleared,MPF Trustee
+withdrawal,2025-02-05,MPF Contribution (Employee),1500,HKD,Assets:HSBC_HKD_Wallet,Assets:MPF_Vested,Retirement,"retirement,mandatory,savings",txn-mpf-02,cleared,MPF Trustee
+withdrawal,2025-03-05,MPF Contribution (Employee),1500,HKD,Assets:HSBC_HKD_Wallet,Assets:MPF_Vested,Retirement,"retirement,mandatory,savings",txn-mpf-03,cleared,MPF Trustee
+withdrawal,2025-04-05,MPF Contribution (Employee),1500,HKD,Assets:HSBC_HKD_Wallet,Assets:MPF_Vested,Retirement,"retirement,mandatory,savings",txn-mpf-04,cleared,MPF Trustee
+withdrawal,2025-05-05,MPF Contribution (Employee),1500,HKD,Assets:HSBC_HKD_Wallet,Assets:MPF_Vested,Retirement,"retirement,mandatory,savings",txn-mpf-05,cleared,MPF Trustee
+withdrawal,2025-06-05,MPF Contribution (Employee),1500,HKD,Assets:HSBC_HKD_Wallet,Assets:MPF_Vested,Retirement,"retirement,mandatory,savings",txn-mpf-06,cleared,MPF Trustee
+withdrawal,2025-07-05,MPF Contribution (Employee),1500,HKD,Assets:HSBC_HKD_Wallet,Assets:MPF_Vested,Retirement,"retirement,mandatory,savings",txn-mpf-07,cleared,MPF Trustee
+withdrawal,2025-08-05,MPF Contribution (Employee),1500,HKD,Assets:HSBC_HKD_Wallet,Assets:MPF_Vested,Retirement,"retirement,mandatory,savings",txn-mpf-08,cleared,MPF Trustee
+withdrawal,2025-09-05,MPF Contribution (Employee),1500,HKD,Assets:HSBC_HKD_Wallet,Assets:MPF_Vested,Retirement,"retirement,mandatory,savings",txn-mpf-09,cleared,MPF Trustee
+withdrawal,2025-10-05,MPF Contribution (Employee),1500,HKD,Assets:HSBC_HKD_Wallet,Assets:MPF_Vested,Retirement,"retirement,mandatory,savings",txn-mpf-10,cleared,MPF Trustee
+withdrawal,2025-11-05,MPF Contribution (Employee),1500,HKD,Assets:HSBC_HKD_Wallet,Assets:MPF_Vested,Retirement,"retirement,mandatory,savings",txn-mpf-11,cleared,MPF Trustee
+withdrawal,2025-12-05,MPF Contribution (Employee),1500,HKD,Assets:HSBC_HKD_Wallet,Assets:MPF_Vested,Retirement,"retirement,mandatory,savings",txn-mpf-12,cleared,MPF Trustee
+withdrawal,2025-03-15,Student Loan Repayment,2500,HKD,Assets:HSBC_HKD_Wallet,Liabilities:Student_Loan,Debt,"debt,mandatory,fixed",txn-loan-01,cleared,Student Loan Authority
+withdrawal,2025-06-15,Student Loan Repayment,2500,HKD,Assets:HSBC_HKD_Wallet,Liabilities:Student_Loan,Debt,"debt,mandatory,fixed",txn-loan-02,cleared,Student Loan Authority
+withdrawal,2025-09-15,Student Loan Repayment,2500,HKD,Assets:HSBC_HKD_Wallet,Liabilities:Student_Loan,Debt,"debt,mandatory,fixed",txn-loan-03,cleared,Student Loan Authority
+withdrawal,2025-12-15,Student Loan Repayment,2500,HKD,Assets:HSBC_HKD_Wallet,Liabilities:Student_Loan,Debt,"debt,mandatory,fixed",txn-loan-04,cleared,Student Loan Authority
+withdrawal,2025-01-01,Mortgage Payment,28000,HKD,Assets:HSBC_HKD_Wallet,Liabilities:Mortgage_Loan,Housing,"housing,mortgage,mandatory,fixed",txn-mort-01,cleared,HSBC Mortgage
+withdrawal,2025-02-01,Mortgage Payment,28000,HKD,Assets:HSBC_HKD_Wallet,Liabilities:Mortgage_Loan,Housing,"housing,mortgage,mandatory,fixed",txn-mort-02,cleared,HSBC Mortgage
+withdrawal,2025-03-01,Mortgage Payment,28000,HKD,Assets:HSBC_HKD_Wallet,Liabilities:Mortgage_Loan,Housing,"housing,mortgage,mandatory,fixed",txn-mort-03,cleared,HSBC Mortgage
+withdrawal,2025-04-01,Mortgage Payment,28000,HKD,Assets:HSBC_HKD_Wallet,Liabilities:Mortgage_Loan,Housing,"housing,mortgage,mandatory,fixed",txn-mort-04,cleared,HSBC Mortgage
+withdrawal,2025-05-01,Mortgage Payment,28000,HKD,Assets:HSBC_HKD_Wallet,Liabilities:Mortgage_Loan,Housing,"housing,mortgage,mandatory,fixed",txn-mort-05,cleared,HSBC Mortgage
+withdrawal,2025-06-01,Mortgage Payment,28000,HKD,Assets:HSBC_HKD_Wallet,Liabilities:Mortgage_Loan,Housing,"housing,mortgage,mandatory,fixed",txn-mort-06,cleared,HSBC Mortgage
+withdrawal,2025-07-01,Mortgage Payment,28000,HKD,Assets:HSBC_HKD_Wallet,Liabilities:Mortgage_Loan,Housing,"housing,mortgage,mandatory,fixed",txn-mort-07,cleared,HSBC Mortgage
+withdrawal,2025-08-01,Mortgage Payment,28000,HKD,Assets:HSBC_HKD_Wallet,Liabilities:Mortgage_Loan,Housing,"housing,mortgage,mandatory,fixed",txn-mort-08,cleared,HSBC Mortgage
+withdrawal,2025-09-01,Mortgage Payment,28000,HKD,Assets:HSBC_HKD_Wallet,Liabilities:Mortgage_Loan,Housing,"housing,mortgage,mandatory,fixed",txn-mort-09,cleared,HSBC Mortgage
+withdrawal,2025-10-01,Mortgage Payment,28000,HKD,Assets:HSBC_HKD_Wallet,Liabilities:Mortgage_Loan,Housing,"housing,mortgage,mandatory,fixed",txn-mort-10,cleared,HSBC Mortgage
+withdrawal,2025-11-01,Mortgage Payment,28000,HKD,Assets:HSBC_HKD_Wallet,Liabilities:Mortgage_Loan,Housing,"housing,mortgage,mandatory,fixed",txn-mort-11,cleared,HSBC Mortgage
+withdrawal,2025-12-01,Mortgage Payment,28000,HKD,Assets:HSBC_HKD_Wallet,Liabilities:Mortgage_Loan,Housing,"housing,mortgage,mandatory,fixed",txn-mort-12,cleared,HSBC Mortgage
+#
+# --- Section 6: Insurance (Annual/Quarterly) ---
+withdrawal,2025-01-10,Annual Health Insurance Premium,18000,HKD,Assets:HSBC_HKD_Wallet,Expenses:Insurance:Health,Insurance,"insurance,mandatory,annual",txn-ins-health,cleared,AIA
+withdrawal,2025-02-20,Annual Life Insurance Premium,12000,HKD,Assets:HSBC_HKD_Wallet,Expenses:Insurance:Life,Insurance,"insurance,discretionary,annual",txn-ins-life,cleared,Prudential
+withdrawal,2025-06-01,Property Insurance,4500,HKD,Assets:HSBC_HKD_Wallet,Expenses:Insurance:Property,Insurance,"insurance,mandatory,annual",txn-ins-prop,cleared,MSIG
+#
+# --- Section 7: Anomaly Detection Bait ---
+withdrawal,2025-11-11,Spotify Premium,58,HKD,Assets:HSBC_HKD_Wallet,Merchant:Spotify,Subscriptions,"subscription,fixed",txn-anomaly-01,cleared,Spotify
+withdrawal,2025-11-11,Spotify Premium,58,HKD,Assets:HSBC_HKD_Wallet,Merchant:Spotify,Subscriptions,"subscription,fixed",txn-anomaly-02,cleared,Spotify
+withdrawal,2025-08-05,Netflix Subscription,98,HKD,Assets:HSBC_HKD_Wallet,Merchant:Netflix,Subscriptions,"subscription,fixed",txn-anomaly-03,cleared,Netflix
+withdrawal,2025-08-05,Netflix Subscription,98,HKD,Assets:HSBC_HKD_Wallet,Merchant:Netflix,Subscriptions,"subscription,fixed",txn-anomaly-04,cleared,Netflix
+#
+# --- Section 8: Year-End Splurge (December Lifestyle Creep) ---
+withdrawal,2025-12-20,Christmas Shopping Spree,35000,HKD,Assets:HSBC_HKD_Wallet,Merchant:Lane_Crawford,Shopping,"shopping,luxury,discretionary,seasonal",txn-xmas-01,cleared,Lane Crawford
+withdrawal,2025-12-24,NYE Party Supplies,8000,HKD,Assets:HSBC_HKD_Wallet,Merchant:Various,Entertainment,"entertainment,discretionary,seasonal",txn-xmas-02,cleared,Various
+withdrawal,2025-12-28,Ski Trip Deposit Niseko,45000,HKD,Assets:HSBC_HKD_Wallet,Merchant:Travel_Agent,Travel,"travel,luxury,discretionary",txn-xmas-03,cleared,Travel Agent
+#
+# --- Section 9: Utilities (Fixed Monthly) ---
+withdrawal,2025-01-08,Electricity Bill,850,HKD,Assets:HSBC_HKD_Wallet,Expenses:Utilities:Electric,Utilities,"utilities,fixed,mandatory",txn-util-elec-01,cleared,CLP
+withdrawal,2025-02-08,Electricity Bill,920,HKD,Assets:HSBC_HKD_Wallet,Expenses:Utilities:Electric,Utilities,"utilities,fixed,mandatory",txn-util-elec-02,cleared,CLP
+withdrawal,2025-03-08,Electricity Bill,780,HKD,Assets:HSBC_HKD_Wallet,Expenses:Utilities:Electric,Utilities,"utilities,fixed,mandatory",txn-util-elec-03,cleared,CLP
+withdrawal,2025-04-08,Electricity Bill,650,HKD,Assets:HSBC_HKD_Wallet,Expenses:Utilities:Electric,Utilities,"utilities,fixed,mandatory",txn-util-elec-04,cleared,CLP
+withdrawal,2025-05-08,Electricity Bill,720,HKD,Assets:HSBC_HKD_Wallet,Expenses:Utilities:Electric,Utilities,"utilities,fixed,mandatory",txn-util-elec-05,cleared,CLP
+withdrawal,2025-06-08,Electricity Bill,1100,HKD,Assets:HSBC_HKD_Wallet,Expenses:Utilities:Electric,Utilities,"utilities,fixed,mandatory",txn-util-elec-06,cleared,CLP
+withdrawal,2025-07-08,Electricity Bill,1350,HKD,Assets:HSBC_HKD_Wallet,Expenses:Utilities:Electric,Utilities,"utilities,fixed,mandatory",txn-util-elec-07,cleared,CLP
+withdrawal,2025-08-08,Electricity Bill,1420,HKD,Assets:HSBC_HKD_Wallet,Expenses:Utilities:Electric,Utilities,"utilities,fixed,mandatory",txn-util-elec-08,cleared,CLP
+withdrawal,2025-09-08,Electricity Bill,1280,HKD,Assets:HSBC_HKD_Wallet,Expenses:Utilities:Electric,Utilities,"utilities,fixed,mandatory",txn-util-elec-09,cleared,CLP
+withdrawal,2025-10-08,Electricity Bill,950,HKD,Assets:HSBC_HKD_Wallet,Expenses:Utilities:Electric,Utilities,"utilities,fixed,mandatory",txn-util-elec-10,cleared,CLP
+withdrawal,2025-11-08,Electricity Bill,820,HKD,Assets:HSBC_HKD_Wallet,Expenses:Utilities:Electric,Utilities,"utilities,fixed,mandatory",txn-util-elec-11,cleared,CLP
+withdrawal,2025-12-08,Electricity Bill,880,HKD,Assets:HSBC_HKD_Wallet,Expenses:Utilities:Electric,Utilities,"utilities,fixed,mandatory",txn-util-elec-12,cleared,CLP
+withdrawal,2025-01-12,Internet & Mobile,450,HKD,Assets:HSBC_HKD_Wallet,Expenses:Utilities:Telecom,Utilities,"utilities,fixed,mandatory",txn-util-tel-01,cleared,PCCW
+withdrawal,2025-02-12,Internet & Mobile,450,HKD,Assets:HSBC_HKD_Wallet,Expenses:Utilities:Telecom,Utilities,"utilities,fixed,mandatory",txn-util-tel-02,cleared,PCCW
+withdrawal,2025-03-12,Internet & Mobile,450,HKD,Assets:HSBC_HKD_Wallet,Expenses:Utilities:Telecom,Utilities,"utilities,fixed,mandatory",txn-util-tel-03,cleared,PCCW
+withdrawal,2025-04-12,Internet & Mobile,450,HKD,Assets:HSBC_HKD_Wallet,Expenses:Utilities:Telecom,Utilities,"utilities,fixed,mandatory",txn-util-tel-04,cleared,PCCW
+withdrawal,2025-05-12,Internet & Mobile,450,HKD,Assets:HSBC_HKD_Wallet,Expenses:Utilities:Telecom,Utilities,"utilities,fixed,mandatory",txn-util-tel-05,cleared,PCCW
+withdrawal,2025-06-12,Internet & Mobile,450,HKD,Assets:HSBC_HKD_Wallet,Expenses:Utilities:Telecom,Utilities,"utilities,fixed,mandatory",txn-util-tel-06,cleared,PCCW
+withdrawal,2025-07-12,Internet & Mobile,450,HKD,Assets:HSBC_HKD_Wallet,Expenses:Utilities:Telecom,Utilities,"utilities,fixed,mandatory",txn-util-tel-07,cleared,PCCW
+withdrawal,2025-08-12,Internet & Mobile,450,HKD,Assets:HSBC_HKD_Wallet,Expenses:Utilities:Telecom,Utilities,"utilities,fixed,mandatory",txn-util-tel-08,cleared,PCCW
+withdrawal,2025-09-12,Internet & Mobile,450,HKD,Assets:HSBC_HKD_Wallet,Expenses:Utilities:Telecom,Utilities,"utilities,fixed,mandatory",txn-util-tel-09,cleared,PCCW
+withdrawal,2025-10-12,Internet & Mobile,450,HKD,Assets:HSBC_HKD_Wallet,Expenses:Utilities:Telecom,Utilities,"utilities,fixed,mandatory",txn-util-tel-10,cleared,PCCW
+withdrawal,2025-11-12,Internet & Mobile,450,HKD,Assets:HSBC_HKD_Wallet,Expenses:Utilities:Telecom,Utilities,"utilities,fixed,mandatory",txn-util-tel-11,cleared,PCCW
+withdrawal,2025-12-12,Internet & Mobile,450,HKD,Assets:HSBC_HKD_Wallet,Expenses:Utilities:Telecom,Utilities,"utilities,fixed,mandatory",txn-util-tel-12,cleared,PCCW
+#
+# --- Section 10: Domestic Helper (Fixed Monthly) ---
+withdrawal,2025-01-28,Domestic Helper Salary,5500,HKD,Assets:HSBC_HKD_Wallet,Expenses:Household:Helper,Household,"household,fixed,mandatory",txn-helper-01,cleared,Domestic Helper
+withdrawal,2025-02-28,Domestic Helper Salary,5500,HKD,Assets:HSBC_HKD_Wallet,Expenses:Household:Helper,Household,"household,fixed,mandatory",txn-helper-02,cleared,Domestic Helper
+withdrawal,2025-03-28,Domestic Helper Salary,5500,HKD,Assets:HSBC_HKD_Wallet,Expenses:Household:Helper,Household,"household,fixed,mandatory",txn-helper-03,cleared,Domestic Helper
+withdrawal,2025-04-28,Domestic Helper Salary,5500,HKD,Assets:HSBC_HKD_Wallet,Expenses:Household:Helper,Household,"household,fixed,mandatory",txn-helper-04,cleared,Domestic Helper
+withdrawal,2025-05-28,Domestic Helper Salary,5500,HKD,Assets:HSBC_HKD_Wallet,Expenses:Household:Helper,Household,"household,fixed,mandatory",txn-helper-05,cleared,Domestic Helper
+withdrawal,2025-06-28,Domestic Helper Salary,5500,HKD,Assets:HSBC_HKD_Wallet,Expenses:Household:Helper,Household,"household,fixed,mandatory",txn-helper-06,cleared,Domestic Helper
+withdrawal,2025-07-28,Domestic Helper Salary,5500,HKD,Assets:HSBC_HKD_Wallet,Expenses:Household:Helper,Household,"household,fixed,mandatory",txn-helper-07,cleared,Domestic Helper
+withdrawal,2025-08-28,Domestic Helper Salary,5500,HKD,Assets:HSBC_HKD_Wallet,Expenses:Household:Helper,Household,"household,fixed,mandatory",txn-helper-08,cleared,Domestic Helper
+withdrawal,2025-09-28,Domestic Helper Salary,5500,HKD,Assets:HSBC_HKD_Wallet,Expenses:Household:Helper,Household,"household,fixed,mandatory",txn-helper-09,cleared,Domestic Helper
+withdrawal,2025-10-28,Domestic Helper Salary,5500,HKD,Assets:HSBC_HKD_Wallet,Expenses:Household:Helper,Household,"household,fixed,mandatory",txn-helper-10,cleared,Domestic Helper
+withdrawal,2025-11-28,Domestic Helper Salary,5500,HKD,Assets:HSBC_HKD_Wallet,Expenses:Household:Helper,Household,"household,fixed,mandatory",txn-helper-11,cleared,Domestic Helper
+withdrawal,2025-12-28,Domestic Helper Salary,5500,HKD,Assets:HSBC_HKD_Wallet,Expenses:Household:Helper,Household,"household,fixed,mandatory",txn-helper-12,cleared,Domestic Helper

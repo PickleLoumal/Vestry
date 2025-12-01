@@ -1,0 +1,80 @@
+version: "3.9"
+
+services:
+  ledger_db:
+    image: mariadb:10.10
+    container_name: vestry-ledger-db
+    command:
+      - --transaction-isolation=READ-COMMITTED
+      - --binlog-format=ROW
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+    restart: unless-stopped
+    environment:
+      MYSQL_RANDOM_ROOT_PASSWORD: "yes"
+      MYSQL_DATABASE: firefly
+      MYSQL_USER: firefly
+      MYSQL_PASSWORD: ${DB_PASSWORD:-12b9c92323d1b6deb79c2c723309c70e}
+    volumes:
+      - ledger_db_data:/var/lib/mysql
+    networks:
+      - vestry_internal_net
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+
+  ledger_core:
+    image: fireflyiii/core:latest
+    container_name: vestry-ledger-core
+    restart: unless-stopped
+    depends_on:
+      ledger_db:
+        condition: service_healthy
+    env_file:
+      - ./config/firefly-headless.env
+    environment:
+      DB_CONNECTION: mysql
+      DB_HOST: ledger_db
+      DB_PORT: 3306
+      DB_DATABASE: firefly
+      DB_USERNAME: firefly
+      DB_PASSWORD: ${DB_PASSWORD:-12b9c92323d1b6deb79c2c723309c70e}
+      TRUSTED_PROXIES: "**"
+      DISABLE_FRAME_HEADERS: "true"
+    volumes:
+      - firefly_upload:/var/www/html/storage/upload
+      - firefly_export:/var/www/html/storage/export
+    networks:
+      - vestry_internal_net
+    ports:
+      - "127.0.0.1:8080:8080" # container listens on 8080; expose only on localhost
+
+  vestry_brain:
+    build:
+      context: .
+      dockerfile: Dockerfile.brain
+    container_name: vestry-brain
+    restart: unless-stopped
+    depends_on:
+      - ledger_core
+    env_file:
+      - ./config/.env.local
+    environment:
+      # Override for Docker network
+      FIREFLY_API_URL: http://ledger_core:8080
+    networks:
+      - vestry_internal_net
+    ports:
+      - "127.0.0.1:8000:8000"
+    command: uvicorn vestry.brain.main:app --host 0.0.0.0 --port 8000
+
+networks:
+  vestry_internal_net:
+    driver: bridge
+
+volumes:
+  ledger_db_data:
+  firefly_upload:
+  firefly_export:

@@ -1,0 +1,66 @@
+/* Landing Page Specific Styles */
+
+/* Grid pattern for hero */
+.bg-grid-pattern {
+  background-size: 60px 60px;
+  background-image: linear-gradient(to right, rgba(74, 59, 50, 0.03) 1px, transparent 1px),
+                    linear-gradient(to bottom, rgba(74, 59, 50, 0.03) 1px, transparent 1px);
+  mask-image: linear-gradient(to bottom, black 40%, transparent 100%);
+}
+
+/* Glass panel effect */
+.glass-panel {
+  background-color: rgba(245, 239, 230, 0.6);
+  backdrop-filter: blur(12px);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  box-shadow: 0 8px 32px rgba(38, 28, 25, 0.05);
+}
+
+/* Text balance utility */
+.text-balance {
+  text-wrap: balance;
+}
+
+/* Animation */
+.animate-fade-in-up {
+  animation: fadeInUp 1s ease-out forwards;
+}
+
+@keyframes fadeInUp {
+  0% { opacity: 0; transform: translateY(20px); }
+  100% { opacity: 1; transform: translateY(0); }
+}
+
+/* Feature Card Dark Variant */
+.feature-card-dark {
+  background-color: #261C19;
+  color: #F5EFE6;
+}
+
+/* Pricing Card Hover */
+.pricing-card {
+  transition: all 0.3s ease;
+}
+.pricing-card:hover {
+  transform: translateY(-4px);
+  box-shadow: 0 12px 40px rgba(38, 28, 25, 0.1);
+}
+
+/* Timeline Connector */
+.timeline-dot {
+  position: absolute;
+  left: -55px;
+  top: 4px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  ring: 4px solid #261C19;
+}
+.timeline-dot-active {
+  background-color: white;
+}
+.timeline-dot-inactive {
+  background-color: transparent;
+  border: 1px solid white;
+}
+
