@@ -294,6 +294,45 @@ def query_net_worth(entries, options_map, rates: Dict[str, float] = DEFAULT_RATE
     }
 
 
+def query_liquid_assets(entries, options_map, rates: Dict[str, float] = DEFAULT_RATES) -> Dict[str, Any]:
+    """
+    Calculate Net Liquid Assets (Cash, Bank, Brokerage).
+    Strictly excludes Illiquid Assets (MPF, Real Estate, Time Deposits).
+    """
+    from vestry.firefly_client import fetch_account_balances
+    balances = fetch_account_balances()
+    
+    liquid_assets = 0.0
+    illiquid_assets = 0.0
+    
+    # Keywords indicating illiquidity
+    illiquid_keywords = ["mpf", "pension", "real estate", "property", "home", "time deposit", "locked", "mortgage"]
+    
+    for name, info in balances.items():
+        if info["type"] != "asset":
+            continue
+            
+        # Calculate HKD value
+        currency = info.get("currency", "HKD")
+        rate = rates.get(currency, 1.0)
+        value = info["balance"] * rate
+        
+        if value <= 0: continue # Ignore debts/negative assets here
+        
+        is_illiquid = any(k in name.lower() for k in illiquid_keywords)
+        
+        if is_illiquid:
+            illiquid_assets += value
+        else:
+            liquid_assets += value
+            
+    return {
+        "liquid_assets": liquid_assets,
+        "illiquid_assets": illiquid_assets,
+        "total_assets": liquid_assets + illiquid_assets
+    }
+
+
 def calculate_rebalancing(assets_breakdown: List[Dict[str, Any]], total_assets: float) -> Dict[str, Any]:
     """
     Calculate portfolio drift against target allocation.

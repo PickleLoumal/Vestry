@@ -1,5 +1,5 @@
 import { BrowserRouter, Routes, Route } from 'react-router-dom'
-import { LandingPage, QuantPage } from './pages'
+import { LandingPage, QuantPage, ChatDemoPage } from './pages'
 
 function App() {
   return (
@@ -7,6 +7,7 @@ function App() {
       <Routes>
         <Route path="/" element={<LandingPage />} />
         <Route path="/quant" element={<QuantPage />} />
+        <Route path="/chat" element={<ChatDemoPage />} />
       </Routes>
     </BrowserRouter>
   )

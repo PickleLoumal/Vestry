@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Vestry | Strategic Intelligence</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script crossorigin src="https://unpkg.com/react@18/umd/react.development.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <!-- Google Fonts: Oswald for bold headers (Sporty), Inter for body (Clean), JetBrains Mono for data -->
+    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Inter:wght@400;500;600&family=Oswald:wght@500;700&display=swap" rel="stylesheet">
+
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        canvas: '#FFFFFF',     // PPT Slide White
+                        ink: '#000000',        // Pure Black
+                        subtle: '#F3F4F6',     // Light Gray Area
+                        border: '#E5E7EB',     // Grid Lines
+                        // The 4-Color Palette from the Slide Deck
+                        accent_cyan: '#00E5FF',   // Jacky (Segmentation) -> Scout
+                        accent_pink: '#FF4081',   // Lydia (Positioning) -> Guardian
+                        accent_yellow: '#FFEA00', // Katrina (Endorsement) -> Quant
+                        accent_green: '#00E676',  // Felix (Conclusion) -> Strategist
+                    },
+                    fontFamily: {
+                        header: ['Oswald', 'sans-serif'], // Sporty/Bold Headers
+                        sans: ['Inter', 'sans-serif'],    // Clean Body
+                        mono: ['"JetBrains Mono"', 'monospace'],
+                    },
+                    boxShadow: {
+                        'hard': '4px 4px 0px 0px rgba(0,0,0,1)', // Retro/Sporty Hard Shadow
+                        'hard-sm': '2px 2px 0px 0px rgba(0,0,0,1)',
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        body { background-color: #FFFFFF; color: #000000; }
+        /* Grid Pattern Background */
+        .bg-grid {
+            background-size: 40px 40px;
+            background-image: linear-gradient(to right, #f0f0f0 1px, transparent 1px),
+                              linear-gradient(to bottom, #f0f0f0 1px, transparent 1px);
+        }
+        /* Custom Scrollbar */
+        ::-webkit-scrollbar { width: 6px; }
+        ::-webkit-scrollbar-track { background: #fff; border-left: 1px solid #000; }
+        ::-webkit-scrollbar-thumb { background: #000; }
+    </style>
+</head>
+<body class="bg-canvas text-ink antialiased">
+    <div id="root"></div>
+
+    <script type="text/babel">
+        // 1. Structural Card (The "Slide Box")
+        // 模仿 PPT 中的文本框：白底、黑边、硬阴影
+        const ReportCard = ({ title, color = "bg-ink", children, className = "", active = false }) => (
+            <div className={`
+                relative bg-white border-2 border-black transition-all duration-300
+                ${active ? 'shadow-hard translate-x-[-2px] translate-y-[-2px]' : 'hover:shadow-hard hover:translate-x-[-2px] hover:translate-y-[-2px]'}
+                ${className}
+            `}>
+                {/* Header Strip (Color Coded) */}
+                <div className={`h-1 w-full ${color}`}></div>
+                
+                <div className="p-6 h-full flex flex-col">
+                    <div className="flex justify-between items-start mb-4 border-b border-gray-100 pb-2">
+                        <span className="font-header uppercase tracking-wider text-sm font-bold">{title}</span>
+                        <div className="flex gap-1">
+                            <div className="w-1.5 h-1.5 bg-black rounded-full"></div>
+                            <div className="w-1.5 h-1.5 bg-gray-300 rounded-full"></div>
+                        </div>
+                    </div>
+                    <div className="flex-1">
+                        {children}
+                    </div>
+                </div>
+            </div>
+        );
+
+        // 2. Metric Row (The "Table Row")
+        const MetricRow = ({ label, value, sub }) => (
+            <div className="flex justify-between items-center py-3 border-b border-dashed border-gray-300 last:border-0">
+                <span className="font-mono text-xs text-gray-500 uppercase">{label}</span>
+                <div className="text-right">
+                    <div className="font-header text-xl font-bold">{value}</div>
+                    {sub && <div className="font-sans text-[10px] font-medium text-gray-400 bg-gray-100 px-1 inline-block">{sub}</div>}
+                </div>
+            </div>
+        );
+
+        // 3. Agent Badge
+        const AgentBadge = ({ name, color, initial }) => (
+            <div className="flex items-center gap-2 px-3 py-1.5 border border-black bg-white shadow-hard-sm">
+                <div className={`w-3 h-3 ${color}`}></div>
+                <span className="font-header text-xs uppercase tracking-wide">{name}</span>
+            </div>
+        );
+
+        const App = () => {
+            return (
+                <div className="min-h-screen bg-grid font-sans flex flex-col">
+                    
+                    {/* Top Bar: Brand & Nav */}
+                    <header className="border-b-2 border-black bg-white sticky top-0 z-50">
+                        <div className="max-w-7xl mx-auto px-6 h-16 flex justify-between items-center">
+                            <div className="flex items-center gap-4">
+                                {/* Logo: Bold, Sporty */}
+                                <div className="bg-black text-white px-3 py-1 font-header text-2xl font-bold tracking-tighter italic">
+                                    VESTRY ///
+                                </div>
+                                <span className="hidden md:inline font-mono text-[10px] bg-gray-100 px-2 py-1 border border-gray-200">
+                                    STRATEGIC INTELLIGENCE UNIT
+                                </span>
+                            </div>
+                            
+                            <div className="flex gap-6 font-header text-sm tracking-wide">
+                                <a href="#" className="hover:underline decoration-2 underline-offset-4">ANALYSIS</a>
+                                <a href="#" className="hover:underline decoration-2 underline-offset-4">POSITIONING</a>
+                                <a href="#" className="hover:underline decoration-2 underline-offset-4">STRATEGY</a>
+                            </div>
+                        </div>
+                    </header>
+
+                    {/* Main Workspace */}
+                    <main className="flex-1 max-w-7xl mx-auto w-full p-6 md:p-12">
+                        
+                        {/* Section 1: Agent Roster (The Team Slide) */}
+                        <div className="mb-8 flex flex-wrap gap-4">
+                            <AgentBadge name="Scout" color="bg-accent_cyan" />
+                            <AgentBadge name="Guardian" color="bg-accent_pink" />
+                            <AgentBadge name="Quant" color="bg-accent_yellow" />
+                            <AgentBadge name="Strategist" color="bg-accent_green" />
+                        </div>
+
+                        <div className="grid grid-cols-1 md:grid-cols-12 gap-8">
+                            
+                            {/* LEFT: The "Black Box" Terminal (Contrast Element) */}
+                            {/* This keeps the "Terminal" feel but fits the high-contrast aesthetic */}
+                            <div className="md:col-span-8">
+                                <div className="bg-black text-white p-1 border-2 border-black shadow-hard h-[500px] flex flex-col">
+                                    {/* Terminal Bar */}
+                                    <div className="bg-[#1a1a1a] h-8 flex justify-between items-center px-4 border-b border-gray-800">
+                                        <span className="font-mono text-[10px] text-gray-500">ROOT_ACCESS // VESTRY_CORE</span>
+                                        <div className="flex gap-1">
+                                            <div className="w-2 h-2 bg-gray-600"></div>
+                                            <div className="w-2 h-2 bg-gray-600"></div>
+                                        </div>
+                                    </div>
+
+                                    {/* Terminal Output */}
+                                    <div className="flex-1 p-6 font-mono text-xs overflow-y-auto space-y-6">
+                                        {/* User Input */}
+                                        <div className="flex gap-3">
+                                            <span className="text-accent_cyan font-bold">➜</span>
+                                            <span className="text-white font-bold border-b border-gray-600 pb-1 w-full">
+                                                Check liquidity for Tokyo trip next month ($50k budget)
+                                            </span>
+                                        </div>
+
+                                        {/* Agent Processing Block */}
+                                        <div className="pl-6 border-l-2 border-dashed border-gray-700 space-y-3 py-2">
+                                            <div className="flex items-center gap-3">
+                                                <span className="text-accent_cyan font-bold text-[10px]">[SCOUT]</span>
+                                                <span className="text-gray-400">Retrieving JPY/HKD FX rates (current: 0.052)...</span>
+                                            </div>
+                                            <div className="flex items-center gap-3">
+                                                <span className="text-accent_yellow font-bold text-[10px]">[QUANT]</span>
+                                                <span className="text-gray-400">Simulating cash flow shock (-$50,000)...</span>
+                                            </div>
+                                            <div className="flex items-center gap-3">
+                                                <span className="text-accent_pink font-bold text-[10px]">[GUARD]</span>
+                                                <span className="text-gray-400">Verifying expenditure limits...</span>
+                                            </div>
+                                        </div>
+
+                                        {/* Final Result Card (Embedded in Terminal) */}
+                                        <div className="bg-[#111] border border-gray-700 p-4 relative overflow-hidden">
+                                            <div className="absolute top-0 left-0 w-1 h-full bg-accent_green"></div>
+                                            <div className="flex justify-between items-start mb-2">
+                                                <span className="text-accent_green font-bold uppercase tracking-wider">Approved</span>
+                                                <span className="text-gray-600 text-[10px]">ID: #8842</span>
+                                            </div>
+                                            <p className="leading-relaxed text-gray-300 mb-4">
+                                                Liquidity is sufficient. Your runway remains healthy at <span className="text-white font-bold bg-gray-800 px-1">14.2 months</span>.
+                                            </p>
+                                            <div className="grid grid-cols-2 gap-4 text-[10px] text-gray-500 border-t border-gray-800 pt-3">
+                                                <div>
+                                                    <span className="block mb-1">PROJECTION</span>
+                                                    <span className="text-white">Runway: 14.2mo -> 13.8mo</span>
+                                                </div>
+                                                <div>
+                                                    <span className="block mb-1">RECOMMENDATION</span>
+                                                    <span className="text-white">Pre-book hotels to lock FX rate.</span>
+                                                </div>
+                                            </div>
+                                        </div>
+                                        
+                                        <div className="flex items-center gap-2 pt-4 opacity-50">
+                                            <span className="text-accent_cyan">➜</span>
+                                            <div className="w-2 h-4 bg-accent_cyan animate-pulse"></div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            {/* RIGHT: Data Dashboard (The "Analysis" Slide) */}
+                            <div className="md:col-span-4 flex flex-col gap-6">
+                                
+                                {/* Status Box */}
+                                <ReportCard title="Financial Health" color="bg-black" active={true}>
+                                    <div className="text-center py-4">
+                                        <div className="text-5xl font-header font-bold tracking-tighter mb-2">94<span className="text-2xl text-gray-400">/100</span></div>
+                                        <div className="inline-block bg-accent_green text-black px-2 py-0.5 text-[10px] font-bold uppercase tracking-widest border border-black shadow-sm">
+                                            Strong Position
+                                        </div>
+                                    </div>
+                                </ReportCard>
+
+                                {/* Metrics List */}
+                                <ReportCard title="Key Performance" color="bg-gray-800">
+                                    <div className="space-y-1">
+                                        <MetricRow label="Net Worth" value="$2.48M" sub="+12% YOY" />
+                                        <MetricRow label="Burn Rate" value="$58k/mo" sub="Stable" />
+                                        <MetricRow label="Runway" value="14.2 Mo" sub="Safe" />
+                                    </div>
+                                </ReportCard>
+
+                                {/* Action Box */}
+                                <div className="bg-accent_yellow border-2 border-black p-6 shadow-hard flex flex-col justify-between cursor-pointer hover:bg-yellow-300 transition-colors">
+                                    <div className="font-header font-bold text-lg uppercase leading-none mb-4">
+                                        Rebalancing<br/>Opportunity
+                                    </div>
+                                    <div className="flex justify-between items-end">
+                                        <span className="font-mono text-xs border-b border-black">View 3 Suggestions</span>
+                                        <span className="text-2xl">→</span>
+                                    </div>
+                                </div>
+
+                            </div>
+                        </div>
+
+                    </main>
+
+                    {/* Footer */}
+                    <footer className="border-t-2 border-black mt-12 bg-subtle">
+                        <div className="max-w-7xl mx-auto px-6 py-12 flex justify-between items-end">
+                            <div>
+                                <div className="font-header font-bold text-4xl mb-2">VESTRY ///</div>
+                                <div className="font-mono text-xs text-gray-500">© 2025 FINANCIAL LABS.</div>
+                            </div>
+                            <div className="text-right">
+                                <div className="font-mono text-[10px] uppercase tracking-widest mb-1 text-gray-400">System Status</div>
+                                <div className="flex items-center gap-2">
+                                    <div className="w-2 h-2 bg-green-500 rounded-full animate-pulse"></div>
+                                    <span className="font-bold text-sm">OPERATIONAL</span>
+                                </div>
+                            </div>
+                        </div>
+                    </footer>
+
+                </div>
+            );
+        };
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+</html>

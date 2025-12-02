@@ -32,12 +32,13 @@ def simulate_runway(
         # Positive cash flow: calculate how long until we run out if income stops
         if monthly_expense > 0:
             months_without_income = current_cash / monthly_expense
-            status = "Healthy" if months_without_income >= 12 else ("Safe" if months_without_income >= 6 else "Warning")
+            # But if net_flow is positive, true runway is infinite
             return {
-                "months": round(months_without_income, 1),
-                "status": status,
+                "months": float("inf"),
+                "status": "Safe",
                 "net_flow": round(net_flow, 2),
-                "scenario": "months_without_income",
+                "scenario": "positive_cash_flow",
+                "months_without_income": round(months_without_income, 1)
             }
         else:
             return {
@@ -48,9 +49,16 @@ def simulate_runway(
             }
     else:
         # Negative cash flow: burning cash
-        if monthly_burn > 0:
-            months = current_cash / monthly_burn
-            status = "Critical" if months < 3 else ("Warning" if months < 6 else "Safe")
+        burn_amt = abs(net_flow) # Use actual net flow gap as burn
+        if burn_amt > 0:
+            # Only calculate if cash is positive
+            if current_cash > 0:
+                months = current_cash / burn_amt
+                status = "Critical" if months < 3 else ("Warning" if months < 6 else "Safe")
+            else:
+                months = 0.0
+                status = "Debt"
+                
             return {
                 "months": round(months, 1),
                 "status": status,
@@ -101,6 +109,66 @@ def simulate_shock(
         "shock_burn": round(shock_burn, 2),
         "income_drop_pct": income_drop_pct,
         "expense_increase_pct": expense_increase_pct,
+    }
+
+
+def simulate_discrete_expense(
+    current_liquid_assets: float,
+    monthly_burn: float,
+    expense_amount: float,
+    expense_currency: str = "HKD",
+    fx_rate: float = 1.0,
+    safety_margin_pct: float = 0.05
+) -> Dict[str, Any]:
+    """
+    Simulate a one-off (discrete) expense impact on liquidity and runway.
+    Includes FX buffer logic.
+    
+    Args:
+        current_liquid_assets: Net liquid assets (cash + liquid investments)
+        monthly_burn: Average monthly burn rate (positive number). If 0 (saving), use avg_expense as proxy.
+        expense_amount: The one-off expense amount in original currency.
+        fx_rate: Exchange rate to Base Currency (e.g. JPY/HKD).
+        safety_margin_pct: Buffer for FX volatility or underestimation (default 5%).
+    """
+    # 1. Calculate Total Cost with Safety Margin
+    base_cost = expense_amount * fx_rate
+    buffered_cost = base_cost * (1 + safety_margin_pct)
+    
+    # 2. Pre-Expense State
+    runway_pre = float("inf")
+    if monthly_burn > 0:
+        runway_pre = current_liquid_assets / monthly_burn
+        
+    # 3. Post-Expense State
+    liquid_post = current_liquid_assets - buffered_cost
+    runway_post = float("inf")
+    
+    status = "Safe"
+    
+    if liquid_post <= 0:
+        runway_post = 0.0
+        status = "Bankrupt"
+    elif monthly_burn > 0:
+        runway_post = liquid_post / monthly_burn
+        
+        # Status Logic based on 6-month safety line
+        if runway_post < 3: status = "Critical"
+        elif runway_post < 6: status = "Warning"
+        else: status = "Safe"
+        
+    return {
+        "expense_original": expense_amount,
+        "expense_currency": expense_currency,
+        "fx_rate_used": fx_rate,
+        "expense_base_hkd": round(base_cost, 2),
+        "expense_buffered_hkd": round(buffered_cost, 2),
+        "safety_margin_pct": safety_margin_pct,
+        "liquid_assets_pre": round(current_liquid_assets, 2),
+        "liquid_assets_post": round(liquid_post, 2),
+        "runway_pre_months": round(runway_pre, 1) if runway_pre != float("inf") else "Inf",
+        "runway_post_months": round(runway_post, 1) if runway_post != float("inf") else "Inf",
+        "status": status
     }
 
 

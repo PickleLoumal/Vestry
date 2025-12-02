@@ -64,6 +64,8 @@ services:
     environment:
       # Override for Docker network
       FIREFLY_API_URL: http://ledger_core:8080
+    volumes:
+      - ./vestry:/app/vestry
     networks:
       - vestry_internal_net
     ports:

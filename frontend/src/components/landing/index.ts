@@ -7,4 +7,4 @@ export { PricingSection } from './PricingSection'
 export { Footer } from './Footer'
 export { FeatureCard } from './FeatureCard'
 export { SectionHeader } from './SectionHeader'
-
+export { AgentChatDemo } from './AgentChatDemo'

@@ -15,12 +15,13 @@ from vestry.agents.quant.analytics import (
     query_expenses,
     query_income,
     query_net_worth,
+    query_liquid_assets, # New
     sum_assets,
     DEFAULT_RATES
 )
 from vestry.agents.quant.loader import hydrate_ledger
 from vestry.agents.quant.reports import build_report
-from vestry.agents.quant.simulations import run_monte_carlo, simulate_runway, simulate_shock
+from vestry.agents.quant.simulations import run_monte_carlo, simulate_runway, simulate_shock, simulate_discrete_expense # New
 
 
 class QuantAgent:
@@ -68,22 +69,23 @@ class QuantAgent:
         
         if cash_flow_series:
             burn_series = [float(x) for x in cash_flow_series]
-
+            
         burn_stats = calculate_burn_stats(burn_series)
         
+        # --- Net Worth (Moved Up for Runway Calc) ---
+        net_worth = query_net_worth(entries, options_map, rates=rates)
+
         # 5. Assets & Runway
-        derived_cash = sum_assets(entries, options_map, rates=rates)
+        # Use Total Assets (Liquid) as proxy for cash buffer
+        derived_cash = net_worth.get("total_assets", 0.0)
         cash_for_runway = current_cash if current_cash else derived_cash
         
-        # Important Logic: If historic burn is 0 (always saving), use 'Expense' as proxy for 
-        # runway risk (assuming income goes to 0).
-        burn_metric = burn_stats["mean"]
-        if burn_metric == 0 and avg_expense > 0:
-            burn_metric = avg_expense # "Scenario: Income stops completely"
+        # Use actual average burn (expense > income) for projection
+        current_burn = abs(avg_net) if avg_net < 0 else 0.0
 
         runway = simulate_runway(
             current_cash=cash_for_runway,
-            monthly_burn=burn_metric,
+            monthly_burn=current_burn,
             monthly_expense=avg_expense,
             monthly_income=avg_income,
         )
@@ -100,9 +102,7 @@ class QuantAgent:
             "duplicate_transactions": detect_duplicate_transactions(entries, rates=rates),
         }
 
-        # --- Net Worth, Rebalancing, Monte Carlo ---
-        net_worth = query_net_worth(entries, options_map, rates=rates)
-        
+        # --- Rebalancing & Monte Carlo ---
         rebalancing = calculate_rebalancing(
             assets_breakdown=net_worth["assets_breakdown"],
             total_assets=net_worth["total_assets"]
@@ -129,3 +129,54 @@ class QuantAgent:
             rebalancing=rebalancing,
             monte_carlo=monte_carlo,
         )
+
+    def simulate_spending_plan(
+        self,
+        expense_amount: float,
+        expense_currency: str = "HKD",
+        fx_rate: float = 1.0,
+        safety_margin_pct: float = 0.05
+    ) -> Dict[str, Any]:
+        """
+        Simulate a specific spending plan (discrete event) with rigorous liquidity checks.
+        """
+        # 1. Hydrate
+        entries, options_map, _ = hydrate_ledger(self.limit, self.max_pages)
+        
+        # 2. Get Liquid Assets (Strict)
+        liquid_data = query_liquid_assets(entries, options_map)
+        liquid_assets = liquid_data["liquid_assets"]
+        
+        # 3. Get Burn Rate Context
+        cash_flow = monthly_cash_flow(entries, options_map, months=12)
+        if cash_flow:
+            avg_expense = sum(cf["expense"] for cf in cash_flow) / len(cash_flow)
+            avg_income = sum(cf["income"] for cf in cash_flow) / len(cash_flow)
+            avg_net = avg_income - avg_expense
+        else:
+            avg_expense = 0.0
+            avg_income = 0.0
+            avg_net = 0.0
+            
+        # Survival Burn: "If income stops, how long do I last?"
+        survival_burn = avg_expense
+        
+        # 4. Run Simulation
+        simulation = simulate_discrete_expense(
+            current_liquid_assets=liquid_assets,
+            monthly_burn=survival_burn,
+            expense_amount=expense_amount,
+            expense_currency=expense_currency,
+            fx_rate=fx_rate,
+            safety_margin_pct=safety_margin_pct
+        )
+        
+        return {
+            "simulation": simulation,
+            "metrics": {
+                "liquid_assets_breakdown": liquid_data,
+                "avg_monthly_income": avg_income,
+                "avg_monthly_expense": avg_expense,
+                "avg_monthly_net_flow": avg_net
+            }
+        }

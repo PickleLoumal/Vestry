@@ -6,6 +6,7 @@ Exposes:
 - /transactions/raw
 - /beancount/entries
 - /beancount/query
+- /chat/analyze (New: Scout + Quant integration)
 """
 from __future__ import annotations
 
@@ -21,8 +22,9 @@ from beancount.query import query as bq_query
 from vestry.beancount_adapter import firefly_to_beancount_text
 from vestry.firefly_client import fetch_transactions, fetch_transactions_page
 from vestry.brain.deps import verify_bearer_token
-from vestry.brain.models import QueryRequest, QueryResponse, DeepScanRequest
+from vestry.brain.models import QueryRequest, QueryResponse, DeepScanRequest, ChatAnalysisRequest
 from vestry.agents.pipeline import run_pipeline
+from vestry.brain.services.chat import analyze_spending_scenario_service
 
 app = FastAPI(title="Vestry Brain", version="0.1.0")
 
@@ -124,10 +126,32 @@ def beancount_query(body: QueryRequest) -> QueryResponse:
 
 
 @app.post("/agents/deepscan", dependencies=[Depends(verify_bearer_token)])
-def agents_deepscan(body: DeepScanRequest = Body(default=DeepScanRequest())) -> Dict[str, Any]:
+async def agents_deepscan(body: DeepScanRequest = Body(default=DeepScanRequest())) -> Dict[str, Any]:
     """Minimal LLM Family placeholder: runs Scout -> Quant -> Guardian -> Strategist."""
     try:
-        result = run_pipeline(portfolio=body.portfolio)
+        result = await run_pipeline(portfolio=body.portfolio, query=body.query)
     except Exception as exc:
         raise HTTPException(status_code=500, detail=str(exc))
     return result
+
+
+@app.post("/chat/analyze", dependencies=[Depends(verify_bearer_token)])
+async def chat_analyze(body: ChatAnalysisRequest) -> Dict[str, Any]:
+    """
+    Scout + Quant spending analysis endpoint.
+    Analyzes user query, gathers market data, and checks financial impact.
+    """
+    try:
+        result = await analyze_spending_scenario_service(
+            scenario_query=body.query,
+            proposed_expense=body.proposed_expense,
+            expense_currency=body.expense_currency,
+            portfolio_context=body.portfolio_context
+        )
+        return result
+    except Exception as exc:
+        # Log full traceback locally if needed, but return clean error
+        print(f"Chat Analysis Error: {exc}")
+        import traceback
+        traceback.print_exc()
+        raise HTTPException(status_code=500, detail=str(exc))

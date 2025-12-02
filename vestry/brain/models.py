@@ -22,6 +22,14 @@ class QueryResponse(BaseModel):
 
 class DeepScanRequest(BaseModel):
     portfolio: List[str] = Field(default_factory=list, description="Optional list of portfolio tickers")
+    query: Optional[str] = Field(default="Portfolio and macro watch", description="User query for Scout to determine intent")
+
+
+class ChatAnalysisRequest(BaseModel):
+    query: str = Field(..., description="User scenario query")
+    proposed_expense: float = Field(..., description="Amount of expense")
+    expense_currency: str = Field("HKD", description="Currency code")
+    portfolio_context: List[str] = Field(default_factory=lambda: ["HKD", "USD", "JPY"])
 
 
 # --- Quant Metrics Models ---
@@ -85,6 +93,7 @@ class ShockCase(BaseModel):
     shock_income: float
     shock_expense: float
     shock_net: float
+    shock_burn: float
 
 class ExpenseSpike(BaseModel):
     period: str
@@ -115,7 +124,7 @@ class QuantMetrics(BaseModel):
 
 class QuantMeta(BaseModel):
     transactions_analyzed: int
-    date_range: Dict[str, str]
+    date_range: Optional[Dict[str, str]] = None
 
 class QuantData(BaseModel):
     metrics: QuantMetrics

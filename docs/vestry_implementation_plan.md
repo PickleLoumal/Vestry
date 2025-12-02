@@ -39,7 +39,7 @@
 - **目标**：将 AI 能力模块化，先跑通最小“生成→验证”闭环。
 - **交付物**：
   - `agents/` 目录：`scout.py`（占位，可先返回 mock 新闻/价格）、`guardian.py`（规则校验 + 价格对比）、`quant.py`（调用 hydrate + BQL + 简单 numpy 计算）、`strategist.py`（聚合输出）。
-  - 配置：`.env.local` 增加 `LLM_API_URL`、模型名（已存在），在代码中可热切换。
+  - 配置：`.env.local` 增加 `GROK_LLM_BASE_URL`、模型名（已存在），在代码中可热切换。
   - 日志/审计：每次调用记录输入输出与来源（本地文件/SQLite）。
 - **验收**：
   - 一条“月度现金流评估”任务可跑通：Scout 提供市场假设（可 mock）→ Quant 计算 → Guardian 校验数字 → Strategist 返回建议。
