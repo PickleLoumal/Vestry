@@ -64,13 +64,19 @@ export function QuantPage() {
       const data = await deepScan()
       
       log("Data stream received. Rendering dashboard...", "success")
-      setQuantData(data.quant)
+      // New API returns data directly, not wrapped in {quant: ...}
+      setQuantData(data)
       setDashboardReady(true)
       setIsConnected(true)
       // Auto-hide console after success (optional, maybe keep it if user wants)
       // setShowConsole(false) 
     } catch (e) {
-      log(`CRITICAL FAILURE: ${e instanceof Error ? e.message : 'Unknown error'}`, "error")
+      const msg = e instanceof Error ? e.message : 'Unknown error'
+      log(`CRITICAL FAILURE: ${msg}`, "error")
+      
+      if (msg.includes('All connection attempts failed')) {
+        log("HINT: Check if Firefly III is running and accessible.", "warning")
+      }
     } finally {
       setIsScanning(false)
       clearProcessing()

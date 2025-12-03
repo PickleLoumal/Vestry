@@ -1,0 +1,67 @@
+# Python
+venv/
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+*.egg-info/
+.eggs/
+dist/
+build/
+*.so
+
+# Node.js
+node_modules/
+frontend/node_modules/
+frontend/dist/
+
+# Lock files (high noise, low signal for AI)
+package-lock.json
+yarn.lock
+pnpm-lock.yaml
+poetry.lock
+Pipfile.lock
+
+# IDE and editor
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+
+# Test coverage
+coverage/
+htmlcov/
+.coverage
+.pytest_cache/
+
+# Build artifacts
+*.min.js
+*.min.css
+*.map
+*.bundle.js
+
+# Data files (large, not source code)
+data/chroma_db/
+data/*.csv
+*.sqlite3
+
+# Logs
+*.log
+logs/
+
+# Environment files (sensitive)
+.env
+.env.local
+.env.*.local
+config/*.env
+
+# Git
+.git/
+
+# Misc
+.DS_Store
+Thumbs.db
+*.tmp
+*.temp
+

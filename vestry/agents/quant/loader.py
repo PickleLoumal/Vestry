@@ -3,15 +3,15 @@ Data loading for QuantAgent: fetch Firefly transactions and hydrate into Beancou
 """
 from __future__ import annotations
 
-from typing import Any, Dict, List, Tuple
+from typing import Any
 
-from beancount.loader import load_string
-
-from vestry.beancount_adapter import firefly_to_beancount_text
-from vestry.firefly_client import fetch_transactions
+from vestry.infrastructure.repositories.beancount import BeancountRepository
+from vestry.infrastructure.repositories.firefly import FireflyTransactionRepository
 
 
-def hydrate_ledger(limit: int, max_pages: int) -> Tuple[List[Any], Dict[str, Any], int]:
+async def hydrate_ledger(
+    limit: int, max_pages: int
+) -> tuple[list[Any], dict[str, Any], int]:
     """
     Fetch transactions from Firefly, convert to Beancount entries.
 
@@ -20,9 +20,12 @@ def hydrate_ledger(limit: int, max_pages: int) -> Tuple[List[Any], Dict[str, Any
         options_map: Beancount options
         tx_count: number of transactions fetched
     """
-    txs = fetch_transactions(limit=limit, max_pages=max_pages)
-    bc_text = firefly_to_beancount_text(txs)
-    entries, errors, options_map = load_string(bc_text)
-    if errors:
-        raise RuntimeError(f"Beancount parse errors: {[str(e) for e in errors]}")
-    return entries, options_map, len(txs)
+    # Fetch transactions using new repository
+    firefly_repo = FireflyTransactionRepository()
+    transactions = await firefly_repo.get_all(limit=limit, max_pages=max_pages)
+
+    # Convert to Beancount entries using new repository
+    beancount_repo = BeancountRepository()
+    entries, options_map = await beancount_repo.get_entries(transactions)
+
+    return entries, options_map, len(transactions)

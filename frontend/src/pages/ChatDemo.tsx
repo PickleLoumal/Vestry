@@ -251,7 +251,7 @@ export default function ChatDemoPage() {
     ];
 
     // 3. Start API Call Immediately (Parallel)
-    const apiPromise = fetch('http://localhost:8000/chat/analyze', {
+    const apiPromise = fetch('http://127.0.0.1:8000/agents/chat/analyze', {
         method: 'POST',
         headers: {
             'Content-Type': 'application/json',

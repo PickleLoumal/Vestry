@@ -34,7 +34,7 @@ def simulate_runway(
             months_without_income = current_cash / monthly_expense
             # But if net_flow is positive, true runway is infinite
             return {
-                "months": float("inf"),
+                "months": 9999.0,
                 "status": "Safe",
                 "net_flow": round(net_flow, 2),
                 "scenario": "positive_cash_flow",
@@ -42,7 +42,7 @@ def simulate_runway(
             }
         else:
             return {
-                "months": float("inf"),
+                "months": 9999.0,
                 "status": "Infinite",
                 "net_flow": round(net_flow, 2),
                 "scenario": "no_expenses",
@@ -67,7 +67,7 @@ def simulate_runway(
             }
         else:
             return {
-                "months": float("inf"),
+                "months": 9999.0,
                 "status": "Unknown",
                 "net_flow": round(net_flow, 2),
                 "scenario": "unknown",
@@ -136,13 +136,13 @@ def simulate_discrete_expense(
     buffered_cost = base_cost * (1 + safety_margin_pct)
     
     # 2. Pre-Expense State
-    runway_pre = float("inf")
+    runway_pre = 9999.0
     if monthly_burn > 0:
         runway_pre = current_liquid_assets / monthly_burn
         
     # 3. Post-Expense State
     liquid_post = current_liquid_assets - buffered_cost
-    runway_post = float("inf")
+    runway_post = 9999.0
     
     status = "Safe"
     
@@ -166,8 +166,8 @@ def simulate_discrete_expense(
         "safety_margin_pct": safety_margin_pct,
         "liquid_assets_pre": round(current_liquid_assets, 2),
         "liquid_assets_post": round(liquid_post, 2),
-        "runway_pre_months": round(runway_pre, 1) if runway_pre != float("inf") else "Inf",
-        "runway_post_months": round(runway_post, 1) if runway_post != float("inf") else "Inf",
+        "runway_pre_months": round(runway_pre, 1) if runway_pre != 9999.0 else "Inf",
+        "runway_post_months": round(runway_post, 1) if runway_post != 9999.0 else "Inf",
         "status": status
     }
 

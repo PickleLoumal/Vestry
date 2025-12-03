@@ -4,9 +4,10 @@ Includes logic fixes for empty data and multi-currency normalization.
 """
 from __future__ import annotations
 
-from typing import Any, Dict, List, Tuple
+from typing import Any
 
 from vestry.agents.quant.analytics import (
+    DEFAULT_RATES,
     calculate_burn_stats,
     calculate_rebalancing,
     detect_duplicate_transactions,
@@ -14,14 +15,18 @@ from vestry.agents.quant.analytics import (
     monthly_cash_flow,
     query_expenses,
     query_income,
+    query_liquid_assets,
     query_net_worth,
-    query_liquid_assets, # New
     sum_assets,
-    DEFAULT_RATES
 )
 from vestry.agents.quant.loader import hydrate_ledger
 from vestry.agents.quant.reports import build_report
-from vestry.agents.quant.simulations import run_monte_carlo, simulate_runway, simulate_shock, simulate_discrete_expense # New
+from vestry.agents.quant.simulations import (
+    run_monte_carlo,
+    simulate_discrete_expense,
+    simulate_runway,
+    simulate_shock,
+)
 
 
 class QuantAgent:
@@ -29,15 +34,15 @@ class QuantAgent:
         self.limit = limit
         self.max_pages = max_pages
 
-    def perform_deep_scan(
+    async def perform_deep_scan(
         self,
-        cash_flow_series: List[float] | None = None,
+        cash_flow_series: list[float] | None = None,
         current_cash: float = 0.0,
         cash_flow_months: int = 12,
         shock_income_drop_pct: float = 0.2,
         shock_expense_increase_pct: float = 0.15,
-        fx_rates: Dict[str, float] | None = None
-    ) -> Dict[str, Any]:
+        fx_rates: dict[str, float] | None = None,
+    ) -> dict[str, Any]:
         """
         Execute a full scan with currency normalization.
         """
@@ -45,8 +50,8 @@ class QuantAgent:
         rates = fx_rates or DEFAULT_RATES
 
         # 1. Hydrate
-        entries, options_map, tx_count = hydrate_ledger(self.limit, self.max_pages)
-        
+        entries, options_map, tx_count = await hydrate_ledger(self.limit, self.max_pages)
+
         # 2. Analyze (Pass rates for normalization)
         expenses = query_expenses(entries, options_map, rates=rates)
         incomes = query_income(entries, options_map, rates=rates)
@@ -73,7 +78,7 @@ class QuantAgent:
         burn_stats = calculate_burn_stats(burn_series)
         
         # --- Net Worth (Moved Up for Runway Calc) ---
-        net_worth = query_net_worth(entries, options_map, rates=rates)
+        net_worth = await query_net_worth(entries, options_map, rates=rates)
 
         # 5. Assets & Runway
         # Use Total Assets (Liquid) as proxy for cash buffer
@@ -130,21 +135,21 @@ class QuantAgent:
             monte_carlo=monte_carlo,
         )
 
-    def simulate_spending_plan(
+    async def simulate_spending_plan(
         self,
         expense_amount: float,
         expense_currency: str = "HKD",
         fx_rate: float = 1.0,
-        safety_margin_pct: float = 0.05
-    ) -> Dict[str, Any]:
+        safety_margin_pct: float = 0.05,
+    ) -> dict[str, Any]:
         """
         Simulate a specific spending plan (discrete event) with rigorous liquidity checks.
         """
         # 1. Hydrate
-        entries, options_map, _ = hydrate_ledger(self.limit, self.max_pages)
-        
+        entries, options_map, _ = await hydrate_ledger(self.limit, self.max_pages)
+
         # 2. Get Liquid Assets (Strict)
-        liquid_data = query_liquid_assets(entries, options_map)
+        liquid_data = await query_liquid_assets(entries, options_map)
         liquid_assets = liquid_data["liquid_assets"]
         
         # 3. Get Burn Rate Context

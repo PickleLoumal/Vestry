@@ -234,7 +234,7 @@ def detect_duplicate_transactions(entries: List[Any], rates: Dict[str, float] = 
     return duplicates
 
 
-def query_net_worth(entries, options_map, rates: Dict[str, float] = DEFAULT_RATES) -> Dict[str, Any]:
+async def query_net_worth(entries, options_map, rates: Dict[str, float] = DEFAULT_RATES) -> Dict[str, Any]:
     """
     Calculate Total Assets, Liabilities, Net Worth and Breakdown.
     Uses Firefly API directly for accurate account balances (includes opening balances).
@@ -242,10 +242,11 @@ def query_net_worth(entries, options_map, rates: Dict[str, float] = DEFAULT_RATE
     
     Note: Credit cards with negative balance are treated as liabilities.
     """
-    from vestry.firefly_client import fetch_account_balances
+    from vestry.infrastructure.repositories.firefly import FireflyTransactionRepository
     
     # Fetch current balances directly from Firefly
-    balances = fetch_account_balances()
+    repo = FireflyTransactionRepository()
+    balances = await repo.get_account_balances()
     
     breakdown = []
     total_assets = 0.0
@@ -294,13 +295,14 @@ def query_net_worth(entries, options_map, rates: Dict[str, float] = DEFAULT_RATE
     }
 
 
-def query_liquid_assets(entries, options_map, rates: Dict[str, float] = DEFAULT_RATES) -> Dict[str, Any]:
+async def query_liquid_assets(entries, options_map, rates: Dict[str, float] = DEFAULT_RATES) -> Dict[str, Any]:
     """
     Calculate Net Liquid Assets (Cash, Bank, Brokerage).
     Strictly excludes Illiquid Assets (MPF, Real Estate, Time Deposits).
     """
-    from vestry.firefly_client import fetch_account_balances
-    balances = fetch_account_balances()
+    from vestry.infrastructure.repositories.firefly import FireflyTransactionRepository
+    repo = FireflyTransactionRepository()
+    balances = await repo.get_account_balances()
     
     liquid_assets = 0.0
     illiquid_assets = 0.0

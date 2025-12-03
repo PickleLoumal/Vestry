@@ -6,13 +6,13 @@ Usage:
 """
 from __future__ import annotations
 
+import asyncio
 import sys
 
-from beancount.loader import load_string
 from beancount.query import query
 
-from vestry.beancount_adapter import firefly_to_beancount_text
-from vestry.firefly_client import fetch_transactions
+from vestry.infrastructure.repositories.beancount import BeancountRepository
+from vestry.infrastructure.repositories.firefly import FireflyTransactionRepository
 
 
 def run_sample_query(entries, options_map) -> None:
@@ -27,24 +27,22 @@ def run_sample_query(entries, options_map) -> None:
         print(f"  {account:40} {balance}")
 
 
-def main() -> None:
-    transactions = fetch_transactions(limit=100, max_pages=200)
+async def main() -> None:
+    # Fetch transactions using new repository
+    firefly_repo = FireflyTransactionRepository()
+    transactions = await firefly_repo.get_all(limit=100, max_pages=200)
+    
     if not transactions:
         print("[vestry] No transactions fetched from Firefly.")
         sys.exit(0)
 
-    beancount_text = firefly_to_beancount_text(transactions)
-    entries, errors, options_map = load_string(beancount_text)
-
-    if errors:
-        print("[vestry] Beancount parse errors:")
-        for err in errors:
-            print(f"  {err}")
-        sys.exit(1)
+    # Convert to Beancount entries using new repository
+    beancount_repo = BeancountRepository()
+    entries, options_map = await beancount_repo.get_entries(transactions)
 
     print(f"[vestry] Loaded {len(entries)} entries from Firefly.")
     run_sample_query(entries, options_map)
 
 
 if __name__ == "__main__":
-    main()
+    asyncio.run(main())

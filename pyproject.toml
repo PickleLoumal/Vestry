@@ -1,0 +1,126 @@
+[project]
+name = "vestry"
+version = "0.1.0"
+description = "AI-powered personal finance intelligence platform"
+requires-python = ">=3.11"
+readme = "README.md"
+
+[tool.ruff]
+# Target Python 3.11+
+target-version = "py311"
+line-length = 100
+
+# Exclude paths
+exclude = [
+    ".git",
+    ".venv",
+    "venv",
+    "__pycache__",
+    "node_modules",
+    "dist",
+    "build",
+    ".eggs",
+    "*.egg-info",
+]
+
+[tool.ruff.lint]
+# Enable rule sets as per LLM_update.md recommendations
+select = [
+    "E",      # pycodestyle errors
+    "W",      # pycodestyle warnings
+    "F",      # Pyflakes
+    "I",      # isort - import sorting
+    "N",      # pep8-naming
+    "B",      # flake8-bugbear - common bugs
+    "UP",     # pyupgrade - modern Python syntax
+    "ANN",    # flake8-annotations - type hints
+    "ASYNC",  # flake8-async - async best practices
+    "S",      # flake8-bandit - security
+    "C4",     # flake8-comprehensions
+    "DTZ",    # flake8-datetimez - timezone awareness
+    "T10",    # flake8-debugger - no debugger statements
+    "FA",     # flake8-future-annotations
+    "ISC",    # flake8-implicit-str-concat
+    "ICN",    # flake8-import-conventions
+    "PIE",    # flake8-pie - misc lints
+    "PT",     # flake8-pytest-style
+    "Q",      # flake8-quotes
+    "RSE",    # flake8-raise
+    "RET",    # flake8-return
+    "SLF",    # flake8-self - private member access
+    "SIM",    # flake8-simplify
+    "TID",    # flake8-tidy-imports
+    "TCH",    # flake8-type-checking
+    "ARG",    # flake8-unused-arguments
+    "PTH",    # flake8-use-pathlib
+    "PL",     # Pylint
+    "TRY",    # tryceratops - exception handling
+    "FLY",    # flynt - f-string conversion
+    "PERF",   # Perflint - performance
+    "RUF",    # Ruff-specific rules
+]
+
+ignore = [
+    "ANN101",  # Missing type annotation for self
+    "ANN102",  # Missing type annotation for cls
+    "ANN401",  # Dynamically typed expressions (Any)
+    "S101",    # Use of assert (needed for tests)
+    "PLR0913", # Too many arguments
+    "TRY003",  # Long exception messages
+]
+
+# Allow autofix for all enabled rules
+fixable = ["ALL"]
+unfixable = []
+
+[tool.ruff.lint.per-file-ignores]
+# Tests can use assert and have more relaxed rules
+"tests/**/*.py" = ["S101", "ANN", "PLR2004"]
+# Scripts may have simpler patterns
+"scripts/**/*.py" = ["T201", "ANN"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["vestry"]
+force-single-line = false
+combine-as-imports = true
+
+[tool.ruff.lint.pep8-naming]
+# Allow Pydantic model names
+classmethod-decorators = ["pydantic.validator", "pydantic.root_validator"]
+
+[tool.ruff.format]
+# Use double quotes for strings
+quote-style = "double"
+# Indent with spaces
+indent-style = "space"
+# Unix line endings
+line-ending = "lf"
+# Enable auto-formatting of docstrings
+docstring-code-format = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+python_files = ["test_*.py", "*_test.py"]
+python_functions = ["test_*"]
+asyncio_mode = "auto"
+addopts = "-v --tb=short"
+
+[tool.mypy]
+python_version = "3.11"
+warn_return_any = true
+warn_unused_ignores = true
+disallow_untyped_defs = true
+disallow_incomplete_defs = true
+check_untyped_defs = true
+strict_optional = true
+plugins = ["pydantic.mypy"]
+
+[[tool.mypy.overrides]]
+module = [
+    "beancount.*",
+    "yfinance.*",
+    "openbb.*",
+    "chromadb.*",
+]
+ignore_missing_imports = true
+

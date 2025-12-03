@@ -30,7 +30,7 @@ async def run_pipeline(portfolio: list[str] | None = None, query: str = "Portfol
         # Convert model to dict for compatibility with other agents if needed
         scout_payload = scout_payload_obj.model_dump()
 
-        # 2. Quant (Sync) - Dynamic Dispatch based on Intent
+        # 2. Quant (Async) - Dynamic Dispatch based on Intent
         intent = scout_payload_obj.intent
         
         if intent.intent_type == "simulation" and intent.simulation_params:
@@ -59,14 +59,14 @@ async def run_pipeline(portfolio: list[str] | None = None, query: str = "Portfol
                 elif currency == "JPY":
                     fx_rate = 0.05 # Approx 1 HKD = 20 JPY
             
-            quant_report = quant_agent.simulate_spending_plan(
+            quant_report = await quant_agent.simulate_spending_plan(
                 expense_amount=amount,
                 expense_currency=currency,
                 fx_rate=fx_rate
             )
         else:
             # Default to deep scan
-            quant_report = quant_agent.perform_deep_scan()
+            quant_report = await quant_agent.perform_deep_scan()
         
         # 3. Guardian (Sync)
         # Guardian needs to handle different report structures

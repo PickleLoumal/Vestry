@@ -2,16 +2,16 @@
 Quant Agent Test Script
 用于验证 '精算师' 智能体是否能正确连接 Firefly、计算指标并生成风控报告。
 """
+import asyncio
 import json
-import sys
 import os
+import sys
 import argparse
 
 # 确保能找到 vestry 包
 sys.path.append(os.getcwd())
 
 from vestry.agents.quant.agent import QuantAgent
-from vestry.firefly_client import load_env
 
 
 def print_section(title: str) -> None:
@@ -33,7 +33,7 @@ def format_currency(amount: float, currency: str = "") -> str:
     return f"{amount:,.2f}"
 
 
-def main():
+async def main():
     parser = argparse.ArgumentParser(description="Quant Agent Deep Scan Test")
     parser.add_argument("--limit", type=int, default=500, help="Transaction fetch limit per page")
     parser.add_argument("--max-pages", type=int, default=10, help="Maximum pages to fetch")
@@ -46,7 +46,16 @@ def main():
 
     print_section("🔍 环境配置检查")
     try:
-        load_env()
+        # Load environment variables from config files
+        from dotenv import load_dotenv
+        config_files = [
+            "config/.env.local",
+            "config/firefly-headless.env",
+        ]
+        for config_file in config_files:
+            if os.path.exists(config_file):
+                load_dotenv(config_file)
+        
         url = os.getenv("FIREFLY_API_URL")
         token = os.getenv("FIREFLY_API_TOKEN")
         
@@ -73,7 +82,7 @@ def main():
     print("   ↳ 4. 运行压力测试模拟 (Shock Simulation)")
     
     try:
-        report = agent.perform_deep_scan(
+        report = await agent.perform_deep_scan(
             cash_flow_months=args.cash_flow_months,
             shock_income_drop_pct=args.shock_income_drop,
             shock_expense_increase_pct=args.shock_expense_increase,
@@ -189,4 +198,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    asyncio.run(main())
