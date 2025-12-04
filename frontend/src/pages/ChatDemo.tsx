@@ -6,6 +6,12 @@ import { formatTextWithHighlights } from '../components/landing/AgentChatDemo';
 // API INTERFACE
 // ------------------------------------------------------------------
 
+interface ExecutionLogEntry {
+  agent: string;
+  action: string;
+  timestamp: number;
+}
+
 interface ChatResponse {
   query: string;
   proposed_expense: {
@@ -37,6 +43,7 @@ interface ChatResponse {
     signals: any[];
     market_data: any;
   };
+  execution_logs?: ExecutionLogEntry[];
 }
 
 const AGENTS = [
@@ -239,71 +246,111 @@ export default function ChatDemoPage() {
     const amountMatch = query.match(/(\d+)[kK]?/);
     const amount = amountMatch ? parseInt(amountMatch[1].replace(/k/i, '000')) : 30000;
 
-    // 2. Define Simulation Sequence
-    const sequence = [
-      { agent: "Scout", action: `Parsing intent: Spend ${amount} HKD in Tokyo...`, delay: 800 },
-      { agent: "Scout", action: "Searching real-time JPY/HKD FX rates...", delay: 1200 },
-      { agent: "Scout", action: "Gathering Tokyo travel cost benchmarks...", delay: 1000 },
-      { agent: "Quant", action: "Hydrating Firefly Ledger (500+ txns)...", delay: 1500 },
-      { agent: "Quant", action: "Calculating current Net Worth & Runway...", delay: 1200 },
-      { agent: "Quant", action: `Simulating -${amount} HKD cash flow shock...`, delay: 1200 },
-      { agent: "Strategist", action: "Synthesizing recommendation...", delay: 1500 },
-    ];
+    // 2. Show initial status
+    setLogs([{ agent: "System", action: `Starting analysis pipeline...` }]);
+    setActiveAgent("System");
 
-    // 3. Start API Call Immediately (Parallel)
-    const apiPromise = fetch('http://127.0.0.1:8000/agents/chat/analyze', {
+    // 3. Log queue for throttled display (minimum 120ms between logs)
+    const LOG_DISPLAY_INTERVAL = 1200; // ms between each log display
+    const logQueue: Array<{agent: string, action: string}> = [];
+    let displayInterval: ReturnType<typeof setInterval> | null = null;
+    let pendingResult: any = null;
+
+    const startLogDisplay = () => {
+      if (displayInterval) return;
+      displayInterval = setInterval(() => {
+        if (logQueue.length > 0) {
+          const log = logQueue.shift()!;
+          setLogs(prev => [...prev, log]);
+          setActiveAgent(log.agent);
+        } else if (pendingResult) {
+          // All logs displayed, now show result
+          setResponse(pendingResult);
+          setLogs(prev => [...prev, { agent: "System", action: "Analysis complete" }]);
+          pendingResult = null;
+          if (displayInterval) {
+            clearInterval(displayInterval);
+            displayInterval = null;
+          }
+          setActiveAgent(null);
+          setIsLoading(false);
+          setInputDisabled(false);
+        }
+      }, LOG_DISPLAY_INTERVAL);
+    };
+
+    try {
+      // 4. Make API Call with Streaming Response
+      const response = await fetch('http://127.0.0.1:8000/agents/chat/analyze', {
         method: 'POST',
         headers: {
-            'Content-Type': 'application/json',
-            'Authorization': 'Bearer dev-token'
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer dev-token'
         },
         body: JSON.stringify({
-            query: query,
-            proposed_expense: amount,
-            expense_currency: "HKD",
-            portfolio_context: ["HKD", "JPY", "USD"]
+          query: query,
+          proposed_expense: amount,
+          expense_currency: "HKD",
+          portfolio_context: ["HKD", "JPY", "USD"]
         })
-    }).then(res => {
-        if (!res.ok) throw new Error(res.statusText);
-        return res.json();
-    });
+      });
 
-    // 4. Run Visual Sequence
-    let step = 0;
-    
-    const runStep = () => {
-        if (step < sequence.length) {
-            const op = sequence[step];
-            setActiveAgent(op.agent);
-            setLogs(prev => [...prev, { agent: op.agent, action: op.action }]);
-            step++;
-            setTimeout(runStep, op.delay);
-        } else {
-            // Sequence finished, wait for API
-            checkApi();
+      if (!response.ok) {
+        throw new Error(`API Error: ${response.status} ${response.statusText}`);
+      }
+
+      if (!response.body) {
+        throw new Error("ReadableStream not supported in this browser.");
+      }
+
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
+
+      // Start the display interval
+      startLogDisplay();
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split('\n');
+        buffer = lines.pop() || ''; 
+
+        for (const line of lines) {
+            if (line.trim() === '') continue;
+            try {
+                const msg = JSON.parse(line);
+                
+                if (msg.type === 'log') {
+                    // Add to queue instead of displaying immediately
+                    logQueue.push({ agent: msg.agent, action: msg.action });
+                } else if (msg.type === 'result') {
+                    // Store result to display after all logs are shown
+                    pendingResult = msg.data;
+                } else if (msg.type === 'error') {
+                    logQueue.push({ agent: "System", action: `Error: ${msg.detail}` });
+                }
+            } catch (e) {
+                console.error("Failed to parse JSON chunk", line, e);
+            }
         }
-    };
+      }
 
-    const checkApi = async () => {
-        try {
-            // If API is still pending, show a "Finalizing" state
-            setActiveAgent("Strategist");
-            setLogs(prev => [...prev, { agent: "Strategist", action: "Finalizing report generation..." }]);
-            
-            const data = await apiPromise;
-            setResponse(data);
-        } catch (error) {
-            console.error("Analysis failed", error);
-            setLogs(prev => [...prev, { agent: "System", action: `Error: ${error}` }]);
-        } finally {
-            setIsLoading(false);
-            setInputDisabled(false);
-            setActiveAgent(null);
-        }
-    };
+      // Stream ended - wait for queue to drain
+      // The interval will handle showing the result once queue is empty
 
-    // Kick off
-    runStep();
+    } catch (error) {
+      console.error("Analysis failed", error);
+      if (displayInterval) {
+        clearInterval(displayInterval);
+      }
+      setLogs(prev => [...prev, { agent: "System", action: `Error: ${error}` }]);
+      setActiveAgent(null);
+      setIsLoading(false);
+      setInputDisabled(false);
+    }
   };
 
   return (
@@ -432,29 +479,68 @@ export default function ChatDemoPage() {
                                     </div>
                                 </div>
 
-                                {/* Scout Intel */}
-                                {response.scout_intel.signals.length > 0 && (
+                                {/* Scout Intel - Always show if we have any scout data */}
+                                {response.scout_intel && (
                                     <div className="pt-6 border-t border-[#3a322e]/50">
                                         <div className="text-[10px] text-[#8C6B50]/60 uppercase tracking-widest mb-3 font-mono flex items-center gap-2">
                                             <Icon size={10}>{Icons.Globe}</Icon> Market Intelligence
                                         </div>
-                                        <div className="space-y-2">
-                                            {response.scout_intel.signals.slice(0, 3).map((signal: any, i: number) => (
-                                                <div key={i} className="text-xs text-[#a89f91]/80 flex gap-2 flex-col">
-                                                    <div className="flex gap-2">
-                                                        <span className={signal.type === 'opportunity' ? 'text-green-400' : signal.type === 'risk' ? 'text-red-400' : 'text-amber-400'}>
-                                                            {signal.type === 'opportunity' ? '▲' : signal.type === 'risk' ? '▼' : '⚠️'}
-                                                        </span>
-                                                        <span>{signal.description}</span>
+                                        
+                                        {/* Summary */}
+                                        {response.scout_intel.summary && response.scout_intel.summary !== "Scout data unavailable" && (
+                                            <div className="text-xs text-[#a89f91]/80 mb-4 leading-relaxed">
+                                                {response.scout_intel.summary}
+                                            </div>
+                                        )}
+                                        
+                                        {/* Market Data (FX Rates) */}
+                                        {response.scout_intel.market_data && Object.keys(response.scout_intel.market_data).length > 0 && (
+                                            <div className="mb-4 flex flex-wrap gap-3">
+                                                {Object.entries(response.scout_intel.market_data).map(([ticker, data]: [string, any]) => (
+                                                    <div key={ticker} className="bg-[#13100e] px-3 py-2 rounded border border-[#3a322e]/50">
+                                                        <div className="text-[9px] text-[#8C6B50]/50 uppercase">{ticker.replace('=X', '')}</div>
+                                                        <div className="text-sm text-[#EAE0D5] font-mono">
+                                                            {data.price?.toFixed(4) || 'N/A'}
+                                                            {data.change_percent && (
+                                                                <span className={`ml-2 text-xs ${data.change_percent > 0 ? 'text-green-400' : 'text-red-400'}`}>
+                                                                    {data.change_percent > 0 ? '+' : ''}{data.change_percent.toFixed(2)}%
+                                                                </span>
+                                                            )}
+                                                        </div>
                                                     </div>
-                                                    {signal.citation && signal.citation.startsWith('http') && (
-                                                        <a href={signal.citation} target="_blank" rel="noreferrer" className="text-[9px] text-[#8C6B50]/50 pl-5 hover:text-[#8C6B50] transition-colors truncate">
-                                                            SOURCE: {(() => { try { return new URL(signal.citation).hostname.replace('www.', '').toUpperCase(); } catch { return signal.citation.substring(0, 30).toUpperCase(); } })()}
-                                                        </a>
-                                                    )}
-                                                </div>
-                                            ))}
-                                        </div>
+                                                ))}
+                                            </div>
+                                        )}
+                                        
+                                        {/* Signals */}
+                                        {response.scout_intel.signals && response.scout_intel.signals.length > 0 && (
+                                            <div className="space-y-2">
+                                                {response.scout_intel.signals.slice(0, 3).map((signal: any, i: number) => (
+                                                    <div key={i} className="text-xs text-[#a89f91]/80 flex gap-2 flex-col">
+                                                        <div className="flex gap-2">
+                                                            <span className={signal.type === 'opportunity' ? 'text-green-400' : signal.type === 'risk' ? 'text-red-400' : 'text-amber-400'}>
+                                                                {signal.type === 'opportunity' ? '▲' : signal.type === 'risk' ? '▼' : '⚠️'}
+                                                            </span>
+                                                            <span>{signal.description}</span>
+                                                        </div>
+                                                        {signal.citation && signal.citation.startsWith('http') && (
+                                                            <a href={signal.citation} target="_blank" rel="noreferrer" className="text-[9px] text-[#8C6B50]/50 pl-5 hover:text-[#8C6B50] transition-colors truncate">
+                                                                SOURCE: {(() => { try { return new URL(signal.citation).hostname.replace('www.', '').toUpperCase(); } catch { return signal.citation.substring(0, 30).toUpperCase(); } })()}
+                                                            </a>
+                                                        )}
+                                                    </div>
+                                                ))}
+                                            </div>
+                                        )}
+                                        
+                                        {/* Empty state */}
+                                        {(!response.scout_intel.summary || response.scout_intel.summary === "Scout data unavailable") && 
+                                         (!response.scout_intel.market_data || Object.keys(response.scout_intel.market_data).length === 0) &&
+                                         (!response.scout_intel.signals || response.scout_intel.signals.length === 0) && (
+                                            <div className="text-xs text-[#8C6B50]/40 italic">
+                                                No external market data available for this query.
+                                            </div>
+                                        )}
                                     </div>
                                 )}
                             </div>

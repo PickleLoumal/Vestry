@@ -154,6 +154,12 @@ class AsyncMarketDataClient:
         return market_data
 
     async def _fetch_ticker_data(self, ticker: str) -> Optional[MarketDataSnapshot]:
+        # Use asyncio.to_thread inside the specific fetch methods if needed, 
+        # or wrap the entire synchronous fetch logic here
+        return await self._fetch_async_wrapper(ticker)
+
+    async def _fetch_async_wrapper(self, ticker: str) -> Optional[MarketDataSnapshot]:
+        """Wrapper to run sync fetch logic in a thread."""
         return await asyncio.to_thread(self._fetch_sync, ticker)
 
     def _classify_ticker(self, ticker: str) -> tuple[str, str, bool]:
@@ -199,13 +205,23 @@ class AsyncMarketDataClient:
         
         # ========== FX Path ==========
         if is_fx:
-            # 1. Try OpenBB Currency API first
-            result = self._fetch_fx_openbb(original, yf_ticker)
+            # We'll handle the async/timeout logic for OpenBB inside _fetch_ticker_data wrapper
+            # But since _fetch_sync is running in a thread, we can't await here easily 
+            # without redesigning. 
+            # Ideally, _fetch_sync should just call sync methods.
+            # The timeout for OpenBB was causing the 30s hang.
+            
+            # Attempt OpenBB with a strict timeout? OpenBB calls are sync.
+            # We rely on the wrapper to handle overall timeouts if we wanted,
+            # or we skip OpenBB if it's known to be slow/broken for FX.
+            
+            # FAST FIX: Prefer yfinance for FX as it is generally faster/more reliable for free data
+            result = self._fetch_fx_yfinance(original, yf_ticker)
             if result:
                 return result
             
-            # 2. Fallback to yfinance FX
-            result = self._fetch_fx_yfinance(original, yf_ticker)
+            # Only try OpenBB if yfinance fails
+            result = self._fetch_fx_openbb(original, yf_ticker)
             if result:
                 return result
         

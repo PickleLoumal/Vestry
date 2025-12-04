@@ -1,15 +1,14 @@
 """
-Async LLM wrapper with Pydantic validation.
-Implements Intent Parsing and Intelligence Synthesis.
+Scout Intelligence Synthesizer.
+Domain-specific logic for Planning and Synthesis using Infrastructure LLM.
 """
 from __future__ import annotations
 
 import json
-import os
 import re
 from typing import Dict, List, Optional, Any
 
-import httpx
+from vestry.infrastructure.clients.llm import AsyncLLMClient
 from .models import (
     ScoutTask, 
     ScoutIntent, 
@@ -18,86 +17,9 @@ from .models import (
     MarketDataSnapshot,
     Signal
 )
-# Import MemoryItem for type hinting only (avoid circular import if possible, 
-# or rely on 'from __future__ import annotations')
 from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from .memory import MemoryItem
-
-
-class AsyncLLMClient:
-    def __init__(
-        self,
-        base_url: str | None = None,
-        model: str | None = None,
-        api_key: str | None = None,
-        timeout: int = 30,
-    ):
-        # Prioritize local configuration for LLM
-        # Default to localhost:11434 (Ollama) if not specified
-        self.base_url = (
-            base_url 
-            or os.getenv("LOCAL_LLM_BASE_URL") 
-            or os.getenv("OPENAI_BASE_URL") 
-            or "http://localhost:11434/v1"
-        ).rstrip("/")
-        
-        # Default to qwen/qwen3-8b as requested
-        self.model = (
-            model 
-            or os.getenv("LOCAL_LLM_MODEL") 
-            or os.getenv("OPENAI_MODEL") 
-            or "qwen/qwen3-8b"
-        )
-        
-        self.api_key = api_key or os.getenv("LOCAL_LLM_API_KEY") or "ollama"
-        self.timeout = timeout
-        self.client = httpx.AsyncClient(timeout=float(timeout))
-        
-        print(f"LLM Client initialized: {self.model} at {self.base_url}")
-
-    async def close(self):
-        await self.client.aclose()
-
-    @property
-    def enabled(self) -> bool:
-        return bool(self.base_url)
-
-    async def chat(self, messages: List[Dict[str, str]], max_tokens: int = 512, temperature: float = 0.2, json_mode: bool = False) -> str:
-        if not self.enabled:
-            raise RuntimeError("Local LLM endpoint not configured")
-
-        # Handle base_url ensuring /v1/chat/completions is correctly formed
-        # If base_url ends with /v1, strip it temporarily to avoid duplication
-        base = self.base_url
-        if base.endswith("/v1"):
-            base = base[:-3]
-        
-        url = f"{base}/v1/chat/completions"
-        
-        # Debug print to trace the actual URL being called
-        print(f"DEBUG: LLM Request URL: {url}")
-
-        headers = {"Content-Type": "application/json"}
-        if self.api_key:
-            headers["Authorization"] = f"Bearer {self.api_key}"
-
-        payload = {
-            "model": self.model,
-            "messages": messages,
-            "max_tokens": max_tokens,
-            "temperature": temperature,
-        }
-        if json_mode:
-            payload["response_format"] = {"type": "json_object"}
-
-        resp = await self.client.post(url, json=payload, headers=headers)
-        resp.raise_for_status()
-        data = resp.json()
-        choices = data.get("choices") or []
-        if not choices:
-            raise RuntimeError("LLM returned no choices")
-        return choices[0]["message"]["content"]
 
 
 class IntelligenceSynthesizer:
@@ -123,7 +45,7 @@ class IntelligenceSynthesizer:
         system_prompt = (
             "You are Vestry Scout Planner. "
             "Analyze the user's query, context, and history. "
-            "Output a JSON object strictly following this schema: "
+            "Output ONLY a raw JSON object (no markdown, no code blocks) strictly following this schema: "
             "{'intent_type': 'macro'|'company'|'crypto'|'general'|'simulation', "
             "'search_queries': [list of 1-3 specific search strings], "
             "'tickers': [list of relevant tickers e.g. AAPL, BTC-USD], "
@@ -144,11 +66,14 @@ class IntelligenceSynthesizer:
         try:
             completion = await self.llm.chat(
                 [{"role": "system", "content": system_prompt}, {"role": "user", "content": user_prompt}],
-                max_tokens=256,
+                max_tokens=1024,
                 temperature=0.1,
                 json_mode=True
             )
             data = self._parse_json_block(completion)
+            if not data:
+                print(f"Planner Warning: LLM returned empty/invalid JSON. Using fallback.")
+                return fallback
             return ScoutIntent.model_validate(data)
         except Exception as e:
             print(f"Planner Error: {e}")
@@ -177,7 +102,8 @@ class IntelligenceSynthesizer:
             "Output JSON strictly matching the schema: "
             "{'summary': 'concise summary', "
             "'signals': [{'type': 'risk'|'opportunity'|'info', 'level': 'low'|'medium'|'high', "
-            "'description': '...', 'citation': 'url_from_source'}]}"
+            "'description': '...', 'citation': 'EXACT_URL_FROM_SOURCE'}]}"
+            "\nIMPORTANT: For every signal, you MUST provide a 'citation' field with the exact URL where the information came from. Do not leave it null."
         )
 
         user_prompt = self._build_synthesis_prompt(task, search_results, market_data, macro_data, memory_context)
@@ -185,7 +111,7 @@ class IntelligenceSynthesizer:
         try:
             completion = await self.llm.chat(
                 [{"role": "system", "content": system_prompt}, {"role": "user", "content": user_prompt}],
-                max_tokens=1024,
+                max_tokens=20480,
                 temperature=0.1,
                 json_mode=True
             )
@@ -252,10 +178,83 @@ class IntelligenceSynthesizer:
         )
 
     def _parse_json_block(self, text: str) -> Dict[str, Any]:
+        """Parse JSON from LLM output with multiple fallback strategies."""
+        if not text or not text.strip():
+            print("[Scout LLM] Empty response from LLM")
+            return {}
+            
+        # Strategy 1: Direct parse
         try:
             return json.loads(text)
-        except:
-            match = re.search(r"\{.*\}", text, flags=re.S)
-            if match:
-                return json.loads(match.group(0))
-            return {}
+        except json.JSONDecodeError as e:
+            print(f"[Scout LLM] Direct parse failed: {e}")
+        
+        # Strategy 2: Strip markdown code blocks
+        clean_text = re.sub(r"^```(?:json)?\s*|\s*```$", "", text.strip(), flags=re.MULTILINE)
+        try:
+            return json.loads(clean_text)
+        except json.JSONDecodeError as e:
+            print(f"[Scout LLM] Clean parse failed: {e}")
+        
+        # Strategy 3: Extract JSON object with regex
+        match = re.search(r"\{.*\}", text, flags=re.S)
+        if match:
+            json_str = match.group(0)
+            try:
+                return json.loads(json_str)
+            except json.JSONDecodeError as e:
+                print(f"[Scout LLM] Regex extract failed: {e}")
+                
+                # Strategy 4: Try to repair truncated JSON
+                repaired = self._repair_truncated_json(json_str)
+                if repaired:
+                    try:
+                        return json.loads(repaired)
+                    except json.JSONDecodeError:
+                        pass
+        
+        print(f"[Scout LLM] All parse strategies failed. Raw output ({len(text)} chars):")
+        print(f"[Scout LLM] {text[:800]}...")
+        return {}
+    
+    def _repair_truncated_json(self, text: str) -> str | None:
+        """Attempt to repair truncated JSON by closing open brackets."""
+        # Count brackets
+        open_braces = text.count('{') - text.count('}')
+        open_brackets = text.count('[') - text.count(']')
+        
+        if open_braces <= 0 and open_brackets <= 0:
+            return None  # Not a truncation issue
+            
+        # Find the last complete value (ends with ", or ] or })
+        # Remove incomplete trailing content
+        repaired = text.rstrip()
+        
+        # Remove incomplete string value
+        if repaired.endswith('"'):
+            # Find the opening quote
+            last_quote = repaired.rfind('"', 0, len(repaired) - 1)
+            if last_quote > 0:
+                # Check if this is a key or value
+                before = repaired[:last_quote].rstrip()
+                if before.endswith(':'):
+                    # It's an incomplete value, remove from the key
+                    colon_pos = before.rfind(':')
+                    key_start = repaired.rfind('"', 0, colon_pos)
+                    if key_start > 0:
+                        repaired = repaired[:key_start].rstrip().rstrip(',')
+        
+        # Remove trailing incomplete content after last comma
+        for ending in [',"', ', "', ',"', ': "', ':"']:
+            if ending in repaired:
+                last_pos = repaired.rfind(ending)
+                if last_pos > len(repaired) // 2:  # Only if in latter half
+                    repaired = repaired[:last_pos]
+                    break
+        
+        # Close remaining brackets
+        repaired = repaired.rstrip().rstrip(',')
+        repaired += ']' * open_brackets + '}' * open_braces
+        
+        print(f"[Scout LLM] Attempted JSON repair: added {open_brackets}x']' and {open_braces}x'}}'")
+        return repaired

@@ -11,7 +11,7 @@ Vestry Brain 将 Firefly 账本注水为 Beancount，并提供 BQL 查询接口�
 本地开发：
 ```bash
 source venv/bin/activate
-uvicorn vestry.brain.main:app --reload --port 8000
+uvicorn vestry.presentation.app:app --reload --port 8000
 ```
 
 （可在 `docker-compose.yml` 中添加 `vestry_brain` 服务，端口建议映射 `127.0.0.1:8000:8000`。）

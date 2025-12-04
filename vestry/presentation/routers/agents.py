@@ -9,6 +9,7 @@ from __future__ import annotations
 from typing import Any
 
 from fastapi import APIRouter, Body, Depends, HTTPException
+from fastapi.responses import StreamingResponse
 
 from vestry.application.services.analysis import AnalysisService
 from vestry.application.services.chat import ChatAnalysisService
@@ -46,35 +47,32 @@ async def agents_deepscan(
 
 
 @router.post("/chat/analyze", dependencies=[Depends(verify_bearer_token)])
-async def chat_analyze(body: ChatAnalysisRequest) -> dict[str, Any]:
+async def chat_analyze(body: ChatAnalysisRequest) -> StreamingResponse:
     """
-    Analyze spending scenario with Scout + Quant + Strategist.
+    Analyze spending scenario with Scout + Quant + Strategist (Streaming).
 
-    Args:
-        body: Chat analysis parameters.
-
-    Returns:
-        Comprehensive analysis including:
-        - current_position: Current financial status
-        - post_trip_projection: Projected impact
-        - assessment: Strategist's recommendation
-        - scout_intel: Market intelligence data
+    Returns NDJSON stream of logs followed by final result.
     """
-    try:
-        service = ChatAnalysisService()
-        result = await service.analyze_spending_scenario(
-            scenario_query=body.query,
-            proposed_expense=body.proposed_expense,
-            expense_currency=body.expense_currency,
-            portfolio_context=body.portfolio_context,
-        )
-    except Exception as exc:
-        import sys
-        import traceback
+    service = ChatAnalysisService()
+    
+    async def generate():
+        try:
+            async for chunk in service.stream_spending_scenario(
+                scenario_query=body.query,
+                proposed_expense=body.proposed_expense,
+                expense_currency=body.expense_currency,
+                portfolio_context=body.portfolio_context,
+            ):
+                yield chunk
+        except Exception as e:
+            # Last ditch error handling if generator fails
+            import json
+            import traceback
+            traceback.print_exc()
+            yield json.dumps({"type": "error", "detail": str(e)}) + "\n"
 
-        print(f"Chat Analysis Error: {exc}", file=sys.stderr)
-        traceback.print_exc()
-        raise HTTPException(status_code=500, detail=str(exc)) from exc
-
-    return result
+    return StreamingResponse(
+        generate(), 
+        media_type="application/x-ndjson"
+    )
 

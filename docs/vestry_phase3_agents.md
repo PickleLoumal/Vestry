@@ -14,7 +14,7 @@
 1) 启动 vestry-brain（确保 `.env.local` 有 Firefly API 配置）：
    ```bash
    source venv/bin/activate
-   uvicorn vestry.brain.main:app --reload --port 8000
+   uvicorn vestry.presentation.app:app --reload --port 8000
    ```
 2) 调用占位接口：
    ```bash

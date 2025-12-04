@@ -23,9 +23,136 @@ print_banner() {
     echo -e "${NC}"
 }
 
+check_docker_status() {
+    # ============================================================
+    # Docker 守护进程存活检查 (Defensive Programming)
+    # 
+    # 逻辑：
+    # 1. 先检查 Docker 是否可用
+    # 2. 如果不可用，给用户明确指示并优雅退出
+    # 3. 如果可用，处理容器冲突
+    # ============================================================
+    
+    echo -e "${BLUE}[Docker]${NC} Checking Docker status..."
+    
+    # 尝试连接 Docker daemon (最多等待 5 秒)
+    local docker_ready=false
+    for i in {1..5}; do
+        if docker info >/dev/null 2>&1; then
+            docker_ready=true
+            break
+        fi
+        sleep 1
+    done
+    
+    if [ "$docker_ready" = false ]; then
+        echo ""
+        echo -e "${RED}════════════════════════════════════════════════════════════${NC}"
+        echo -e "${RED}  ⚠️  Docker Desktop 未运行或已崩溃${NC}"
+        echo -e "${RED}════════════════════════════════════════════════════════════${NC}"
+        echo ""
+        echo -e "${YELLOW}请执行以下步骤：${NC}"
+        echo -e "  1. 打开 Docker Desktop 应用"
+        echo -e "  2. 等待 Docker 图标停止动画（约 60 秒）"
+        echo -e "  3. 重新运行此脚本"
+        echo ""
+        echo -e "${YELLOW}如果 Docker 反复崩溃，尝试：${NC}"
+        echo -e "  sudo killall -9 Docker && sleep 5 && open -a Docker"
+        echo ""
+        echo -e "${RED}脚本终止。${NC}"
+        exit 1
+    fi
+    
+    echo -e "${GREEN}[Docker]${NC} Docker daemon is running ✓"
+    
+    # ============================================================
+    # 容器冲突检查
+    # ============================================================
+    
+    # 检查 vestry_brain 是否占用端口 8000
+    if docker ps --format '{{.Names}}' 2>/dev/null | grep -q "vestry-brain"; then
+        echo -e "${YELLOW}[Docker]${NC} Stopping vestry_brain (port 8000 conflict)..."
+        docker stop vestry-brain >/dev/null 2>&1 || true
+        sleep 2
+        echo -e "${GREEN}[Docker]${NC} vestry_brain stopped ✓"
+    fi
+    
+    # ============================================================
+    # 确保 Firefly III 运行 (后端依赖)
+    # ============================================================
+    
+    # 检查 Firefly 容器状态
+    local firefly_container_running=false
+    local firefly_api_ready=false
+    
+    if docker ps --format '{{.Names}}' 2>/dev/null | grep -q "vestry-ledger-core"; then
+        firefly_container_running=true
+        # 快速检查 API 是否响应
+        if curl -s --max-time 3 http://localhost:8080 >/dev/null 2>&1; then
+            firefly_api_ready=true
+        fi
+    fi
+    
+    if [ "$firefly_api_ready" = true ]; then
+        echo -e "${GREEN}[Docker]${NC} Firefly III is running and ready ✓"
+    elif [ "$firefly_container_running" = true ]; then
+        echo -e "${YELLOW}[Docker]${NC} Firefly III container running, waiting for API..."
+        # 短暂等待 API 就绪
+        for i in {1..10}; do
+            if curl -s --max-time 2 http://localhost:8080 >/dev/null 2>&1; then
+                echo -e "${GREEN}[Docker]${NC} Firefly III API is ready ✓"
+                break
+            fi
+            sleep 1
+        done
+    else
+        echo -e "${YELLOW}[Docker]${NC} Starting Firefly III (required for data)..."
+        
+        # 静默启动，只显示最终结果
+        if docker-compose up -d ledger_db ledger_core >/dev/null 2>&1; then
+            echo -e "${YELLOW}[Docker]${NC} Waiting for Firefly III to be ready (30s)..."
+            
+            # 进度条
+            for i in {1..30}; do
+                echo -ne "\r[Docker] Progress: ["
+                for j in $(seq 1 $i); do echo -n "="; done
+                for j in $(seq $i 29); do echo -n " "; done
+                echo -ne "] ${i}/30s"
+                sleep 1
+            done
+            echo ""
+            
+            # 验证 Firefly 是否真正就绪
+            if curl -s http://localhost:8080 >/dev/null 2>&1; then
+                echo -e "${GREEN}[Docker]${NC} Firefly III is ready ✓"
+            else
+                echo -e "${YELLOW}[Docker]${NC} Firefly III may still be starting..."
+            fi
+        else
+            echo -e "${RED}[Docker]${NC} Failed to start Firefly III"
+            echo -e "${YELLOW}[Docker]${NC} Backend will run but cannot fetch transaction data"
+        fi
+    fi
+    
+    echo ""
+}
+
 start_backend() {
-    echo -e "${GREEN}[Backend]${NC} Starting FastAPI server on port ${BACKEND_PORT}..."
     cd "$PROJECT_ROOT"
+    
+    # 检查后端是否已经在运行
+    if lsof -i:${BACKEND_PORT} >/dev/null 2>&1; then
+        local existing_pid=$(lsof -ti:${BACKEND_PORT} 2>/dev/null | head -1)
+        echo -e "${GREEN}[Backend]${NC} Already running on port ${BACKEND_PORT} (PID: $existing_pid) ✓"
+        echo -e "${GREEN}[Backend]${NC} API Docs: http://localhost:${BACKEND_PORT}/docs"
+        BACKEND_PID=$existing_pid
+        return 0
+    fi
+    
+    echo -e "${GREEN}[Backend]${NC} Starting FastAPI server on port ${BACKEND_PORT}..."
+    
+    # Check Docker status and handle conflicts
+    check_docker_status
     
     if [ ! -d "venv" ]; then
         echo -e "${RED}Error: Virtual environment not found. Run 'python3 -m venv venv' first.${NC}"
@@ -40,12 +167,39 @@ start_backend() {
 }
 
 start_frontend() {
-    echo -e "${YELLOW}[Frontend]${NC} Starting Vite dev server on port ${FRONTEND_PORT}..."
     cd "$PROJECT_ROOT/frontend"
+    
+    # 检查前端是否已经在运行 (检查 5173, 5174, 5175)
+    local running_port=""
+    for port in 5173 5174 5175; do
+        if lsof -i:${port} >/dev/null 2>&1; then
+            running_port=$port
+            break
+        fi
+    done
+    
+    if [ -n "$running_port" ]; then
+        local existing_pid=$(lsof -ti:${running_port} 2>/dev/null | head -1)
+        echo -e "${YELLOW}[Frontend]${NC} Already running on port ${running_port} (PID: $existing_pid) ✓"
+        echo -e "${YELLOW}[Frontend]${NC} URL: http://localhost:${running_port}"
+        FRONTEND_PID=$existing_pid
+        FRONTEND_PORT=$running_port
+        return 0
+    fi
+    
+    echo -e "${YELLOW}[Frontend]${NC} Starting Vite dev server on port ${FRONTEND_PORT}..."
     
     if [ ! -d "node_modules" ]; then
         echo -e "${YELLOW}[Frontend]${NC} Installing dependencies..."
         npm install
+    fi
+    
+    # Sync TypeScript types from backend OpenAPI spec
+    echo -e "${YELLOW}[Frontend]${NC} Syncing TypeScript types from backend..."
+    if curl -s http://localhost:${BACKEND_PORT}/openapi.json > /dev/null 2>&1; then
+        npm run codegen 2>/dev/null && echo -e "${GREEN}[Frontend]${NC} Types synced successfully ✓" || echo -e "${YELLOW}[Frontend]${NC} Type sync skipped (codegen failed)"
+    else
+        echo -e "${YELLOW}[Frontend]${NC} Type sync skipped (backend not ready)"
     fi
     
     npm run dev &

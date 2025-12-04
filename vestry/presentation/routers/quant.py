@@ -2,25 +2,35 @@
 Quant router.
 
 Handles direct Quant agent endpoints for financial analysis.
+
+Architecture Note:
+- Service Layer (QuantAgent): Returns Pydantic Model objects
+- Router Layer (here): Declares response_model, lets FastAPI handle serialization
+- This maintains type safety and clean separation of concerns
 """
 
 from __future__ import annotations
 
-from typing import Any
-
 from fastapi import APIRouter, Body, Depends, HTTPException
+from fastapi.responses import JSONResponse
 
 from vestry.agents.quant import QuantAgent
+from vestry.agents.quant.models import QuantReport
 from vestry.presentation.dependencies import verify_bearer_token
 from vestry.presentation.schemas.quant import QuantDeepScanRequest
 
 router = APIRouter()
 
 
-@router.post("/deepscan", dependencies=[Depends(verify_bearer_token)])
+@router.post(
+    "/deepscan",
+    response_model=QuantReport,
+    response_model_exclude_none=True,
+    dependencies=[Depends(verify_bearer_token)],
+)
 async def quant_deepscan(
     body: QuantDeepScanRequest = Body(default=QuantDeepScanRequest()),
-) -> dict[str, Any]:
+) -> QuantReport:
     """
     Run Quant deep scan analysis directly.
 
@@ -31,7 +41,7 @@ async def quant_deepscan(
         body: Deep scan parameters (cash_flow_months, shock percentages, etc.).
 
     Returns:
-        Quant analysis results with metrics and meta information.
+        QuantReport: Strongly-typed Quant analysis results.
     """
     try:
         agent = QuantAgent(
@@ -39,14 +49,14 @@ async def quant_deepscan(
             max_pages=body.max_pages,
         )
         
-        result = await agent.perform_deep_scan(
+        # Service layer returns Pydantic model
+        # FastAPI handles serialization via response_model
+        return await agent.perform_deep_scan(
             cash_flow_months=body.cash_flow_months,
             shock_income_drop_pct=body.shock_income_drop_pct,
             shock_expense_increase_pct=body.shock_expense_increase_pct,
             fx_rates=body.fx_rates,
         )
-        
-        return result
         
     except Exception as exc:
         import sys

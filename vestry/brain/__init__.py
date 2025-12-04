@@ -1,1 +1,0 @@
-# Vestry Brain package

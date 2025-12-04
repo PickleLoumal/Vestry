@@ -6,6 +6,7 @@ Creates and configures the FastAPI application.
 
 from __future__ import annotations
 
+import logging
 import os
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -18,6 +19,17 @@ from vestry.presentation.routers import agents, beancount, health, quant, transa
 
 if TYPE_CHECKING:
     pass
+
+# ============================================================
+# Logging Configuration
+# Suppress verbose third-party loggers to keep output clean
+# ============================================================
+logging.getLogger("httpcore").setLevel(logging.WARNING)
+logging.getLogger("httpx").setLevel(logging.WARNING)
+logging.getLogger("yfinance").setLevel(logging.WARNING)
+logging.getLogger("peewee").setLevel(logging.WARNING)
+logging.getLogger("urllib3").setLevel(logging.WARNING)
+logging.getLogger("asyncio").setLevel(logging.WARNING)
 
 
 def create_app() -> FastAPI:
@@ -70,15 +82,25 @@ def _configure_cors(app: FastAPI) -> None:
         # Production: use configured origins
         allowed_origins = [o.strip() for o in allowed_origins_str.split(",") if o.strip()]
     else:
-        # Development fallback - log warning
+        # Development fallback - explicit localhost origins
+        # Note: Cannot use "*" with allow_credentials=True
         import sys
 
         print(
             "[vestry] Warning: ALLOWED_ORIGINS not set. "
-            "Using permissive CORS for development.",
+            "Using development CORS settings.",
             file=sys.stderr,
         )
-        allowed_origins = ["*"]
+        allowed_origins = [
+            "http://localhost:5173",
+            "http://localhost:5174",
+            "http://localhost:5175",
+            "http://127.0.0.1:5173",
+            "http://127.0.0.1:5174",
+            "http://127.0.0.1:5175",
+            "http://localhost:3000",
+            "http://127.0.0.1:3000",
+        ]
 
     app.add_middleware(
         CORSMiddleware,

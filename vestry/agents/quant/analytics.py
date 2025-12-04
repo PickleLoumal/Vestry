@@ -147,17 +147,18 @@ def sum_assets(entries, options_map, rates: Dict[str, float] = DEFAULT_RATES) ->
 def calculate_burn_stats(burn_series: List[float]) -> Dict[str, Any]:
     """Compute burn rate statistics."""
     if not burn_series:
-        return {"mean": 0.0, "std": 0.0, "volatility": "Unknown"}
+        return {"mean": 0.0, "median": 0.0, "std": 0.0, "volatility": "Unknown"}
     
     arr = np.array(burn_series, dtype=float)
     mean = float(arr.mean())
+    median = float(np.median(arr))
     std = float(arr.std())
     
     # Protect against zero mean division
     vol_ratio = (std / mean) if mean > 0 else 0.0
     volatility = "High" if vol_ratio > 0.2 else "Low"
     
-    return {"mean": round(mean, 2), "std": round(std, 2), "volatility": volatility}
+    return {"mean": round(mean, 2), "median": round(median, 2), "std": round(std, 2), "volatility": volatility}
 
 
 def detect_monthly_anomalies(cash_flow: List[Dict[str, float]]) -> List[Dict[str, Any]]:

@@ -29,8 +29,8 @@ class ScoutIntent(BaseModel):
         description="Primary category of the request"
     )
     search_queries: List[str] = Field(
-        description="Specific queries for web search engine",
-        min_items=1
+        default_factory=list,
+        description="Specific queries for web search engine"
     )
     tickers: List[str] = Field(
         default_factory=list,

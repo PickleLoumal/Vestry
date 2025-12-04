@@ -4,6 +4,12 @@ Reporting helpers for QuantAgent.
 from __future__ import annotations
 
 from typing import Any, Dict, List, Tuple, Optional
+from vestry.agents.quant.models import (
+    QuantReport, QuantMetrics, BurnRate, SurvivalRunway, 
+    CashFlowItem, ShockCase, NetWorth, RebalancingResult, 
+    MonteCarloResult, AnomalyReport, AssetBreakdownItem,
+    RebalancingTarget, Anomaly
+)
 
 
 def build_report(
@@ -18,27 +24,71 @@ def build_report(
     net_worth: Optional[Dict[str, Any]] = None,
     monte_carlo: Optional[Dict[str, Any]] = None,
     rebalancing: Optional[Dict[str, Any]] = None,
-) -> Dict[str, Any]:
+) -> QuantReport:
     """Assemble a structured report for Strategist consumption."""
-    metrics = {
-        "top_expenses": expenses[:10],
-        "income_summary": incomes[:10],
-        "cash_flow": cash_flow,
-        "burn_rate": burn_stats,
-        "survival_runway": runway,
-        "shock_case": shock_case,
-        "anomalies": anomalies,
-    }
     
+    # Convert dicts to Pydantic models
+    
+    burn_rate_model = BurnRate(**burn_stats)
+    
+    # Handle potential "Inf" in runway
+    # Pydantic handles "Inf" string to float conversion
+    runway_model = SurvivalRunway(**runway)
+    
+    cash_flow_models = [CashFlowItem(**item) for item in cash_flow]
+    shock_case_model = ShockCase(**shock_case)
+    
+    net_worth_model = None
     if net_worth:
-        metrics["net_worth"] = net_worth
-    if monte_carlo:
-        metrics["monte_carlo"] = monte_carlo
-    if rebalancing:
-        metrics["rebalancing"] = rebalancing
+        items = [AssetBreakdownItem(**i) for i in net_worth.get("assets_breakdown", [])]
+        net_worth_model = NetWorth(
+            total_assets=net_worth["total_assets"],
+            total_liabilities=net_worth["total_liabilities"],
+            net_worth=net_worth["net_worth"],
+            assets_breakdown=items
+        )
 
-    return {
-        "focus": "Financial Health",
-        "metrics": metrics,
-        "meta": {"transactions_analyzed": tx_count},
-    }
+    rebalancing_model = None
+    if rebalancing:
+        targets = [RebalancingTarget(**t) for t in rebalancing.get("targets", [])]
+        rebalancing_model = RebalancingResult(
+            targets=targets,
+            total_rebalance_amount=rebalancing.get("total_rebalance_amount", 0.0)
+        )
+
+    monte_carlo_model = None
+    if monte_carlo:
+        monte_carlo_model = MonteCarloResult(**monte_carlo)
+
+    anomaly_report = None
+    if anomalies:
+        spikes = [Anomaly(**a) for a in anomalies.get("monthly_expense_spikes", [])]
+        dups = [Anomaly(**a) for a in anomalies.get("duplicate_transactions", [])]
+        anomaly_report = AnomalyReport(monthly_expense_spikes=spikes, duplicate_transactions=dups)
+
+    # Calculate averages
+    avg_inc = sum(c.income for c in cash_flow_models)/len(cash_flow_models) if cash_flow_models else 0.0
+    avg_exp = sum(c.expense for c in cash_flow_models)/len(cash_flow_models) if cash_flow_models else 0.0
+    avg_net = sum(c.net for c in cash_flow_models)/len(cash_flow_models) if cash_flow_models else 0.0
+
+    metrics = QuantMetrics(
+        burn_rate=burn_rate_model,
+        survival_runway=runway_model,
+        cash_flow=cash_flow_models,
+        shock_case=shock_case_model,
+        top_expenses=expenses[:10],
+        income_summary=incomes[:10],
+        net_worth=net_worth_model,
+        rebalancing=rebalancing_model,
+        monte_carlo=monte_carlo_model,
+        anomalies=anomaly_report,
+        
+        avg_monthly_income=avg_inc,
+        avg_monthly_expense=avg_exp,
+        avg_monthly_net_flow=avg_net
+    )
+
+    return QuantReport(
+        metrics=metrics,
+        meta={"transactions_analyzed": tx_count}
+    )
