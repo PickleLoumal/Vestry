@@ -130,3 +130,55 @@ When adding a new feature (e.g., "Add Stock Price Check"), follow this flow:
 - ❌ **Logic in Routers**: Keep routers thin. Move logic to Services.
 - ❌ **Direct API Calls in Components**: Always use the API hook/layer.
 - ❌ **Blocking I/O**: Never use synchronous `requests` or `time.sleep` in Backend; use `httpx` and `asyncio.sleep`.
+
+## 7. Logging & Observability
+
+Vestry uses **Structured Logging** (via `structlog`) to ensure logs are machine-readable and queryable.
+
+### 📝 Logging Rules
+
+1.  **ALWAYS** use `vestry.logging.get_logger` instead of Python's standard `logging`.
+2.  **ALWAYS** use key-value pairs for context, **NEVER** format strings in the message.
+3.  **NEVER** log sensitive data (PII, API keys, passwords).
+
+### ✅ DO: Structured Logging
+
+```python
+from vestry.logging import get_logger
+
+logger = get_logger(__name__)
+
+# ✅ Correct: Key-value pairs
+logger.info(
+    "payment_processed",
+    user_id=user.id,
+    amount=100.50,
+    currency="USD",
+    duration_ms=150
+)
+
+# ✅ Correct: Exception with context
+try:
+    process_payment()
+except Exception as e:
+    logger.exception("payment_failed", error=str(e), user_id=user.id)
+```
+
+### ❌ DON'T: String Interpolation
+
+```python
+# ❌ Wrong: Hard to grep, hard to analyze
+logger.info(f"User {user.id} processed payment of {amount} {currency}")
+
+# ❌ Wrong: Missing context
+logger.error("Something went wrong")
+```
+
+### 🔑 Required Context Keys
+
+When logging specific events, try to include these standard keys:
+
+-   `event`: The machine-readable event name (snake_case), e.g., `agent_start`, `db_query`.
+-   `user_id`: If applicable.
+-   `duration_ms`: For performance-critical operations.
+-   `error`: String representation of exceptions.

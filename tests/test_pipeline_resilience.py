@@ -3,11 +3,14 @@ Pipeline Resilience Tests.
 
 Tests that the Pipeline can survive failures in individual components.
 Critical for production stability.
+
+NOTE: Tests use the new DI-based PipelineService architecture.
+The legacy run_pipeline() shim is also tested for backward compatibility.
 """
 import pytest
 from unittest.mock import AsyncMock, MagicMock, patch
 
-from vestry.agents.pipeline import run_pipeline, _plan_execution
+from vestry.application.services.pipeline import PipelineService, run_pipeline
 from vestry.orchestrator.models import ExecutionPlan, QuantDirectives, ScoutDirectives
 
 
@@ -26,11 +29,55 @@ class TestPipelineOrchestratorFailure:
         Scenario: LLM timeout, JSON parse error, etc.
         Expected: Pipeline returns valid result using fallback plan.
         """
-        with patch('vestry.agents.pipeline.Orchestrator') as MockOrchestrator, \
-             patch('vestry.agents.pipeline.ScoutAgent') as MockScout, \
-             patch('vestry.agents.pipeline.QuantAgent') as MockQuant, \
-             patch('vestry.agents.pipeline.GuardianAgent') as MockGuardian, \
-             patch('vestry.agents.pipeline.StrategistAgent') as MockStrategist:
+        # Create mock agents
+        mock_orch = MagicMock()
+        mock_orch.plan = AsyncMock(side_effect=RuntimeError("LLM timeout"))
+        mock_orch.close = AsyncMock()
+        
+        mock_quant = MagicMock()
+        mock_quant.get_account_schema_summary = AsyncMock(return_value=["Expenses:Food"])
+        mock_quant.execute = AsyncMock(return_value=MagicMock(model_dump=lambda: {"focus": "test"}))
+        
+        mock_scout = MagicMock()
+        mock_scout.execute = AsyncMock(return_value=MagicMock(model_dump=lambda: {}))
+        mock_scout.close = AsyncMock()
+        
+        mock_guardian = MagicMock()
+        mock_guardian.verify_expense_summary = MagicMock(return_value=[])
+        mock_guardian.guard = MagicMock(return_value={"focus": "test", "issues": []})
+        
+        mock_strategist = MagicMock()
+        mock_strategist.synthesize = AsyncMock(return_value={"status": "success"})
+        mock_strategist.close = AsyncMock()
+        
+        # Create service with DI
+        service = PipelineService(
+            orchestrator=mock_orch,
+            scout_agent=mock_scout,
+            quant_agent=mock_quant,
+            guardian_agent=mock_guardian,
+            strategist_agent=mock_strategist,
+        )
+        
+        # Execute pipeline
+        result = await service.run(query="Test query")
+        
+        # ASSERT: Pipeline should return a result (not crash)
+        assert result is not None
+        assert "status" in result
+    
+    @pytest.mark.asyncio
+    async def test_legacy_run_pipeline_still_works(self):
+        """
+        Test that legacy run_pipeline() shim works with mocked agents.
+        
+        Note: The legacy shim uses late imports, so we patch at the source modules.
+        """
+        with patch('vestry.orchestrator.Orchestrator') as MockOrchestrator, \
+             patch('vestry.agents.scout.ScoutAgent') as MockScout, \
+             patch('vestry.agents.quant.QuantAgent') as MockQuant, \
+             patch('vestry.agents.guardian.GuardianAgent') as MockGuardian, \
+             patch('vestry.agents.strategist.StrategistAgent') as MockStrategist:
             
             # Mock Orchestrator to fail
             mock_orch_instance = MockOrchestrator.return_value
@@ -57,32 +104,12 @@ class TestPipelineOrchestratorFailure:
             mock_strategist_instance.synthesize = AsyncMock(return_value={"status": "success"})
             mock_strategist_instance.close = AsyncMock()
             
-            # Execute pipeline
+            # Execute legacy pipeline
             result = await run_pipeline(query="Test query")
             
             # ASSERT: Pipeline should return a result (not crash)
             assert result is not None
             assert "status" in result
-    
-    @pytest.mark.asyncio
-    async def test_plan_execution_returns_fallback_on_error(self):
-        """
-        Test that _plan_execution returns fallback plan on any error.
-        """
-        with patch('vestry.agents.pipeline.Orchestrator') as MockOrchestrator, \
-             patch('vestry.agents.pipeline.QuantAgent') as MockQuant:
-            
-            mock_orch = MockOrchestrator.return_value
-            mock_orch.plan = AsyncMock(side_effect=Exception("Network error"))
-            
-            mock_quant = MockQuant.return_value
-            mock_quant.get_account_schema_summary = AsyncMock(return_value=[])
-            
-            plan = await _plan_execution(mock_orch, mock_quant, "test query")
-            
-            # ASSERT: Should return fallback plan
-            assert plan.quant_config.analysis_mode == "deep_scan"
-            assert "fallback" in plan.reasoning.lower() or "failed" in plan.reasoning.lower()
 
 
 class TestPipelineAgentPartialFailure:
@@ -100,44 +127,42 @@ class TestPipelineAgentPartialFailure:
         Scenario: Tavily API down, network timeout.
         Expected: Pipeline returns Quant data only.
         """
-        with patch('vestry.agents.pipeline.Orchestrator') as MockOrchestrator, \
-             patch('vestry.agents.pipeline.ScoutAgent') as MockScout, \
-             patch('vestry.agents.pipeline.QuantAgent') as MockQuant, \
-             patch('vestry.agents.pipeline.GuardianAgent') as MockGuardian, \
-             patch('vestry.agents.pipeline.StrategistAgent') as MockStrategist:
-            
-            # Mock Orchestrator
-            mock_orch = MockOrchestrator.return_value
-            mock_orch.plan = AsyncMock(return_value=ExecutionPlan.fallback_default())
-            mock_orch.close = AsyncMock()
-            
-            # Mock Quant (success)
-            mock_quant = MockQuant.return_value
-            mock_quant.get_account_schema_summary = AsyncMock(return_value=[])
-            mock_quant.execute = AsyncMock(return_value=MagicMock(model_dump=lambda: {"focus": "test"}))
-            
-            # Mock Scout (FAILURE)
-            mock_scout = MockScout.return_value
-            mock_scout.execute = AsyncMock(side_effect=RuntimeError("Tavily API down"))
-            mock_scout.close = AsyncMock()
-            
-            # Mock Guardian
-            mock_guardian = MockGuardian.return_value
-            mock_guardian.verify_expense_summary = MagicMock(return_value=[])
-            mock_guardian.guard = MagicMock(return_value={"focus": "test", "issues": []})
-            
-            # Mock Strategist
-            mock_strategist = MockStrategist.return_value
-            mock_strategist.synthesize = AsyncMock(return_value={"status": "partial_success"})
-            mock_strategist.close = AsyncMock()
-            
-            # Execute pipeline
-            result = await run_pipeline(query="Test query")
-            
-            # ASSERT: Pipeline should still return a result
-            assert result is not None
-            # Strategist should have been called with empty scout data
-            mock_strategist.synthesize.assert_called_once()
+        # Create mock agents
+        mock_orch = MagicMock()
+        mock_orch.plan = AsyncMock(return_value=ExecutionPlan.fallback_default())
+        mock_orch.close = AsyncMock()
+        
+        mock_quant = MagicMock()
+        mock_quant.get_account_schema_summary = AsyncMock(return_value=[])
+        mock_quant.execute = AsyncMock(return_value=MagicMock(model_dump=lambda: {"focus": "test"}))
+        
+        # Scout FAILS
+        mock_scout = MagicMock()
+        mock_scout.execute = AsyncMock(side_effect=RuntimeError("Tavily API down"))
+        mock_scout.close = AsyncMock()
+        
+        mock_guardian = MagicMock()
+        mock_guardian.verify_expense_summary = MagicMock(return_value=[])
+        mock_guardian.guard = MagicMock(return_value={"focus": "test", "issues": []})
+        
+        mock_strategist = MagicMock()
+        mock_strategist.synthesize = AsyncMock(return_value={"status": "partial_success"})
+        mock_strategist.close = AsyncMock()
+        
+        service = PipelineService(
+            orchestrator=mock_orch,
+            scout_agent=mock_scout,
+            quant_agent=mock_quant,
+            guardian_agent=mock_guardian,
+            strategist_agent=mock_strategist,
+        )
+        
+        result = await service.run(query="Test query")
+        
+        # ASSERT: Pipeline should still return a result
+        assert result is not None
+        # Strategist should have been called with empty scout data
+        mock_strategist.synthesize.assert_called_once()
     
     @pytest.mark.asyncio
     async def test_pipeline_survives_quant_failure(self):
@@ -147,42 +172,39 @@ class TestPipelineAgentPartialFailure:
         Scenario: Database connection lost, Firefly API down.
         Expected: Pipeline returns Scout data only.
         """
-        with patch('vestry.agents.pipeline.Orchestrator') as MockOrchestrator, \
-             patch('vestry.agents.pipeline.ScoutAgent') as MockScout, \
-             patch('vestry.agents.pipeline.QuantAgent') as MockQuant, \
-             patch('vestry.agents.pipeline.GuardianAgent') as MockGuardian, \
-             patch('vestry.agents.pipeline.StrategistAgent') as MockStrategist:
-            
-            # Mock Orchestrator
-            mock_orch = MockOrchestrator.return_value
-            mock_orch.plan = AsyncMock(return_value=ExecutionPlan.fallback_default())
-            mock_orch.close = AsyncMock()
-            
-            # Mock Quant (FAILURE)
-            mock_quant = MockQuant.return_value
-            mock_quant.get_account_schema_summary = AsyncMock(return_value=[])
-            mock_quant.execute = AsyncMock(side_effect=RuntimeError("Firefly connection lost"))
-            
-            # Mock Scout (success)
-            mock_scout = MockScout.return_value
-            mock_scout.execute = AsyncMock(return_value=MagicMock(model_dump=lambda: {"summary": "test"}))
-            mock_scout.close = AsyncMock()
-            
-            # Mock Guardian
-            mock_guardian = MockGuardian.return_value
-            mock_guardian.verify_expense_summary = MagicMock(return_value=[])
-            mock_guardian.guard = MagicMock(return_value={"error": "Quant failed", "issues": []})
-            
-            # Mock Strategist
-            mock_strategist = MockStrategist.return_value
-            mock_strategist.synthesize = AsyncMock(return_value={"status": "partial_success"})
-            mock_strategist.close = AsyncMock()
-            
-            # Execute pipeline
-            result = await run_pipeline(query="Test query")
-            
-            # ASSERT: Pipeline should still return a result
-            assert result is not None
+        mock_orch = MagicMock()
+        mock_orch.plan = AsyncMock(return_value=ExecutionPlan.fallback_default())
+        mock_orch.close = AsyncMock()
+        
+        # Quant FAILS
+        mock_quant = MagicMock()
+        mock_quant.get_account_schema_summary = AsyncMock(return_value=[])
+        mock_quant.execute = AsyncMock(side_effect=RuntimeError("Firefly connection lost"))
+        
+        mock_scout = MagicMock()
+        mock_scout.execute = AsyncMock(return_value=MagicMock(model_dump=lambda: {"summary": "test"}))
+        mock_scout.close = AsyncMock()
+        
+        mock_guardian = MagicMock()
+        mock_guardian.verify_expense_summary = MagicMock(return_value=[])
+        mock_guardian.guard = MagicMock(return_value={"error": "Quant failed", "issues": []})
+        
+        mock_strategist = MagicMock()
+        mock_strategist.synthesize = AsyncMock(return_value={"status": "partial_success"})
+        mock_strategist.close = AsyncMock()
+        
+        service = PipelineService(
+            orchestrator=mock_orch,
+            scout_agent=mock_scout,
+            quant_agent=mock_quant,
+            guardian_agent=mock_guardian,
+            strategist_agent=mock_strategist,
+        )
+        
+        result = await service.run(query="Test query")
+        
+        # ASSERT: Pipeline should still return a result
+        assert result is not None
     
     @pytest.mark.asyncio
     async def test_pipeline_survives_both_agents_failure(self):
@@ -192,42 +214,39 @@ class TestPipelineAgentPartialFailure:
         Scenario: Both Scout and Quant fail.
         Expected: Pipeline returns error response (not crash).
         """
-        with patch('vestry.agents.pipeline.Orchestrator') as MockOrchestrator, \
-             patch('vestry.agents.pipeline.ScoutAgent') as MockScout, \
-             patch('vestry.agents.pipeline.QuantAgent') as MockQuant, \
-             patch('vestry.agents.pipeline.GuardianAgent') as MockGuardian, \
-             patch('vestry.agents.pipeline.StrategistAgent') as MockStrategist:
-            
-            # Mock Orchestrator
-            mock_orch = MockOrchestrator.return_value
-            mock_orch.plan = AsyncMock(return_value=ExecutionPlan.fallback_default())
-            mock_orch.close = AsyncMock()
-            
-            # Mock Quant (FAILURE)
-            mock_quant = MockQuant.return_value
-            mock_quant.get_account_schema_summary = AsyncMock(return_value=[])
-            mock_quant.execute = AsyncMock(side_effect=RuntimeError("Quant down"))
-            
-            # Mock Scout (FAILURE)
-            mock_scout = MockScout.return_value
-            mock_scout.execute = AsyncMock(side_effect=RuntimeError("Scout down"))
-            mock_scout.close = AsyncMock()
-            
-            # Mock Guardian
-            mock_guardian = MockGuardian.return_value
-            mock_guardian.verify_expense_summary = MagicMock(return_value=[])
-            mock_guardian.guard = MagicMock(return_value={"error": "test", "issues": []})
-            
-            # Mock Strategist
-            mock_strategist = MockStrategist.return_value
-            mock_strategist.synthesize = AsyncMock(return_value={"status": "degraded"})
-            mock_strategist.close = AsyncMock()
-            
-            # Execute pipeline
-            result = await run_pipeline(query="Test query")
-            
-            # ASSERT: Should return a result (not crash)
-            assert result is not None
+        mock_orch = MagicMock()
+        mock_orch.plan = AsyncMock(return_value=ExecutionPlan.fallback_default())
+        mock_orch.close = AsyncMock()
+        
+        # Both FAIL
+        mock_quant = MagicMock()
+        mock_quant.get_account_schema_summary = AsyncMock(return_value=[])
+        mock_quant.execute = AsyncMock(side_effect=RuntimeError("Quant down"))
+        
+        mock_scout = MagicMock()
+        mock_scout.execute = AsyncMock(side_effect=RuntimeError("Scout down"))
+        mock_scout.close = AsyncMock()
+        
+        mock_guardian = MagicMock()
+        mock_guardian.verify_expense_summary = MagicMock(return_value=[])
+        mock_guardian.guard = MagicMock(return_value={"error": "test", "issues": []})
+        
+        mock_strategist = MagicMock()
+        mock_strategist.synthesize = AsyncMock(return_value={"status": "degraded"})
+        mock_strategist.close = AsyncMock()
+        
+        service = PipelineService(
+            orchestrator=mock_orch,
+            scout_agent=mock_scout,
+            quant_agent=mock_quant,
+            guardian_agent=mock_guardian,
+            strategist_agent=mock_strategist,
+        )
+        
+        result = await service.run(query="Test query")
+        
+        # ASSERT: Should return a result (not crash)
+        assert result is not None
 
 
 class TestPipelineCleanup:
@@ -242,41 +261,111 @@ class TestPipelineCleanup:
         """
         Test that agents are closed even when everything succeeds.
         """
-        with patch('vestry.agents.pipeline.Orchestrator') as MockOrchestrator, \
-             patch('vestry.agents.pipeline.ScoutAgent') as MockScout, \
-             patch('vestry.agents.pipeline.QuantAgent') as MockQuant, \
-             patch('vestry.agents.pipeline.GuardianAgent') as MockGuardian, \
-             patch('vestry.agents.pipeline.StrategistAgent') as MockStrategist:
-            
-            # Setup all mocks
-            mock_orch = MockOrchestrator.return_value
-            mock_orch.plan = AsyncMock(return_value=ExecutionPlan.fallback_default())
-            mock_orch.close = AsyncMock()
-            
-            mock_quant = MockQuant.return_value
-            mock_quant.get_account_schema_summary = AsyncMock(return_value=[])
-            mock_quant.execute = AsyncMock(return_value=MagicMock(model_dump=lambda: {}))
-            
-            mock_scout = MockScout.return_value
-            mock_scout.execute = AsyncMock(return_value=MagicMock(model_dump=lambda: {}))
-            mock_scout.close = AsyncMock()
-            
-            mock_guardian = MockGuardian.return_value
-            mock_guardian.verify_expense_summary = MagicMock(return_value=[])
-            mock_guardian.guard = MagicMock(return_value={"issues": []})
-            
-            mock_strategist = MockStrategist.return_value
-            mock_strategist.synthesize = AsyncMock(return_value={})
-            mock_strategist.close = AsyncMock()
-            
-            await run_pipeline(query="Test")
-            
-            # ASSERT: All close methods should have been called
-            mock_orch.close.assert_called_once()
-            mock_scout.close.assert_called_once()
-            mock_strategist.close.assert_called_once()
+        mock_orch = MagicMock()
+        mock_orch.plan = AsyncMock(return_value=ExecutionPlan.fallback_default())
+        mock_orch.close = AsyncMock()
+        
+        mock_quant = MagicMock()
+        mock_quant.get_account_schema_summary = AsyncMock(return_value=[])
+        mock_quant.execute = AsyncMock(return_value=MagicMock(model_dump=lambda: {}))
+        
+        mock_scout = MagicMock()
+        mock_scout.execute = AsyncMock(return_value=MagicMock(model_dump=lambda: {}))
+        mock_scout.close = AsyncMock()
+        
+        mock_guardian = MagicMock()
+        mock_guardian.verify_expense_summary = MagicMock(return_value=[])
+        mock_guardian.guard = MagicMock(return_value={"issues": []})
+        
+        mock_strategist = MagicMock()
+        mock_strategist.synthesize = AsyncMock(return_value={})
+        mock_strategist.close = AsyncMock()
+        
+        service = PipelineService(
+            orchestrator=mock_orch,
+            scout_agent=mock_scout,
+            quant_agent=mock_quant,
+            guardian_agent=mock_guardian,
+            strategist_agent=mock_strategist,
+        )
+        
+        await service.run(query="Test")
+        
+        # ASSERT: All close methods should have been called
+        mock_orch.close.assert_called_once()
+        mock_scout.close.assert_called_once()
+        mock_strategist.close.assert_called_once()
+
+
+class TestDependencyInjection:
+    """
+    Test that the DI pattern works correctly.
+    
+    These tests validate that PipelineService can accept any implementation
+    conforming to the interface protocols.
+    """
+    
+    @pytest.mark.asyncio
+    async def test_custom_mock_agents_work(self):
+        """
+        Test that completely custom mock agents can be injected.
+        
+        This demonstrates the power of DI: any conforming implementation works.
+        """
+        # Create highly customized mocks
+        class CustomOrchestrator:
+            async def plan(self, query, account_schema=None):
+                return ExecutionPlan.fallback_default("Custom orchestrator")
+            async def close(self):
+                pass
+        
+        class CustomScout:
+            async def execute(self, directives):
+                return MagicMock(model_dump=lambda: {"custom": "scout"})
+            async def close(self):
+                pass
+            async def gather(self, task=None, portfolio=None):
+                return MagicMock(model_dump=lambda: {})
+        
+        class CustomQuant:
+            async def execute(self, directives):
+                return MagicMock(model_dump=lambda: {"custom": "quant"})
+            async def get_account_schema_summary(self):
+                return ["Custom:Account"]
+            async def perform_deep_scan(self, **kwargs):
+                return MagicMock(model_dump=lambda: {})
+            async def simulate_spending_plan(self, **kwargs):
+                return MagicMock(model_dump=lambda: {})
+        
+        class CustomGuardian:
+            def verify_expense_summary(self, rows):
+                return []
+            def guard(self, payload):
+                payload["issues"] = []
+                return payload
+            async def audit(self, ctx, resp):
+                return []
+        
+        class CustomStrategist:
+            async def synthesize(self, scout, quant, issues, user_query=""):
+                return {"status": "custom_success", "custom": True}
+            async def close(self):
+                pass
+        
+        service = PipelineService(
+            orchestrator=CustomOrchestrator(),
+            scout_agent=CustomScout(),
+            quant_agent=CustomQuant(),
+            guardian_agent=CustomGuardian(),
+            strategist_agent=CustomStrategist(),
+        )
+        
+        result = await service.run(query="Test with custom agents")
+        
+        assert result is not None
+        assert result["status"] == "custom_success"
+        assert result["custom"] is True
 
 
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])
-

@@ -1,19 +1,19 @@
 """
 Agents router.
 
-Handles AI agent pipeline endpoints.
+Handles AI agent pipeline endpoints with Dependency Injection.
 """
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Body, Depends, HTTPException
 from fastapi.responses import StreamingResponse
 
 from vestry.application.services.analysis import AnalysisService
 from vestry.application.services.chat import ChatAnalysisService
-from vestry.presentation.dependencies import verify_bearer_token
+from vestry.presentation.dependencies import get_analysis_service, verify_bearer_token
 from vestry.presentation.schemas.agents import ChatAnalysisRequest, DeepScanRequest
 
 router = APIRouter()
@@ -21,6 +21,7 @@ router = APIRouter()
 
 @router.post("/deepscan", dependencies=[Depends(verify_bearer_token)])
 async def agents_deepscan(
+    service: Annotated[AnalysisService, Depends(get_analysis_service)],
     body: DeepScanRequest = Body(default=DeepScanRequest()),
 ) -> dict[str, Any]:
     """
@@ -29,13 +30,13 @@ async def agents_deepscan(
     Executes Scout -> Quant -> Guardian -> Strategist pipeline.
 
     Args:
+        service: AnalysisService injected via DI.
         body: Deep scan parameters.
 
     Returns:
         Analysis results from agent pipeline.
     """
     try:
-        service = AnalysisService()
         result = await service.deep_scan(
             portfolio=body.portfolio,
             query=body.query,
@@ -52,9 +53,12 @@ async def chat_analyze(body: ChatAnalysisRequest) -> StreamingResponse:
     Analyze spending scenario with Scout + Quant + Strategist (Streaming).
 
     Returns NDJSON stream of logs followed by final result.
+
+    Note: ChatAnalysisService is instantiated directly as it has complex
+    streaming state management. Future refactoring may inject this via DI.
     """
     service = ChatAnalysisService()
-    
+
     async def generate():
         try:
             async for chunk in service.stream_spending_scenario(
@@ -68,11 +72,8 @@ async def chat_analyze(body: ChatAnalysisRequest) -> StreamingResponse:
             # Last ditch error handling if generator fails
             import json
             import traceback
+
             traceback.print_exc()
             yield json.dumps({"type": "error", "detail": str(e)}) + "\n"
 
-    return StreamingResponse(
-        generate(), 
-        media_type="application/x-ndjson"
-    )
-
+    return StreamingResponse(generate(), media_type="application/x-ndjson")

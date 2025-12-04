@@ -9,11 +9,29 @@ from vestry.domain.interfaces.repositories import (
     IBeancountRepository,
     ITransactionRepository,
 )
-from vestry.domain.interfaces.clients import IMarketDataClient
+from vestry.domain.interfaces.clients import IMarketDataClient, ILLMClient
+from vestry.domain.interfaces.agents import (
+    IGuardianAgent,
+    IOrchestrator,
+    IPipelineService,
+    IQuantAgent,
+    IScoutAgent,
+    IStrategistAgent,
+)
 
 __all__ = [
+    # Repositories
     "IBeancountRepository",
-    "IMarketDataClient",
     "ITransactionRepository",
+    # Clients
+    "ILLMClient",
+    "IMarketDataClient",
+    # Agents
+    "IGuardianAgent",
+    "IOrchestrator",
+    "IPipelineService",
+    "IQuantAgent",
+    "IScoutAgent",
+    "IStrategistAgent",
 ]
 
