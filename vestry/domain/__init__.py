@@ -30,4 +30,3 @@ __all__ = [
     "IMarketDataClient",
     "ITransactionRepository",
 ]
-

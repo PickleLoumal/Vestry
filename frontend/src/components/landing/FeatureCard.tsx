@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { cn } from '../../lib/utils'
 
-interface FeatureCardProps {
+export interface FeatureCardProps {
   title: string
   subtitle: string
   children: ReactNode

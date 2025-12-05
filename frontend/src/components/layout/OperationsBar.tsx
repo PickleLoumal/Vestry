@@ -1,6 +1,6 @@
 import { Button } from '../ui'
 
-interface OperationsBarProps {
+export interface OperationsBarProps {
   shockIncome: number
   shockExpense: number
   onShockIncomeChange: (value: number) => void

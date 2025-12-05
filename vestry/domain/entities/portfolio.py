@@ -51,9 +51,9 @@ class Portfolio:
 
         class_values: dict[str, Decimal] = {}
         for asset in self.assets:
-            class_values[asset.asset_class] = class_values.get(
-                asset.asset_class, Decimal("0")
-            ) + asset.market_value
+            class_values[asset.asset_class] = (
+                class_values.get(asset.asset_class, Decimal("0")) + asset.market_value
+            )
 
         return [
             AssetClass(
@@ -82,4 +82,3 @@ class Portfolio:
             if asset.symbol == symbol:
                 return asset
         return None
-

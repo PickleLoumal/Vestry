@@ -12,16 +12,17 @@ Architecture Note:
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import time
-import json
-from typing import Any, AsyncGenerator
+from collections.abc import AsyncGenerator
+from typing import Any
 
 from vestry.agents.quant.agent import QuantAgent
 from vestry.agents.quant.models import SpendingSimulationReport
 from vestry.agents.scout.agent import ScoutAgent
 from vestry.agents.strategist import StrategistAgent
-from vestry.orchestrator import Orchestrator, ExecutionPlan
+from vestry.orchestrator import ExecutionPlan, Orchestrator
 from vestry.orchestrator.models import QuantDirectives, ScoutDirectives
 
 logger = logging.getLogger(__name__)
@@ -53,14 +54,14 @@ class ChatAnalysisService:
     ) -> AsyncGenerator[str, None]:
         """
         Stream analysis of a spending scenario with real-time logs.
-        
+
         Yields NDJSON strings:
         - {"type": "log", "agent": "...", "action": "..."}
         - {"type": "result", "data": {...}}
         - {"type": "error", "detail": "..."}
         """
         queue: asyncio.Queue = asyncio.Queue()
-        
+
         # Helper to add logs to queue
         async def log(agent: str, action: str):
             await queue.put({"type": "log", "agent": agent, "action": action})
@@ -68,9 +69,16 @@ class ChatAnalysisService:
 
         # Start the pipeline in background
         pipeline_task = asyncio.create_task(
-            self._run_pipeline(queue, log, scenario_query, proposed_expense, expense_currency, portfolio_context)
+            self._run_pipeline(
+                queue,
+                log,
+                scenario_query,
+                proposed_expense,
+                expense_currency,
+                portfolio_context,
+            )
         )
-        
+
         try:
             while True:
                 # Wait for next message from queue with a timeout
@@ -78,17 +86,19 @@ class ChatAnalysisService:
                 try:
                     msg = await asyncio.wait_for(queue.get(), timeout=0.5)
                     yield json.dumps(msg) + "\n"
-                    
+
                     # Stop if we got the final result or error
                     if msg.get("type") in ["result", "error"]:
                         break
-                        
+
                 except asyncio.TimeoutError:
                     # Check if pipeline task crashed
                     if pipeline_task.done():
                         exc = pipeline_task.exception()
                         if exc:
-                            yield json.dumps({"type": "error", "detail": str(exc)}) + "\n"
+                            yield (
+                                json.dumps({"type": "error", "detail": str(exc)}) + "\n"
+                            )
                         break
                     # Otherwise, continue waiting for more messages
                     continue
@@ -102,7 +112,7 @@ class ChatAnalysisService:
                     pass
 
     async def _run_pipeline(
-        self, 
+        self,
         queue: asyncio.Queue,
         log_func,
         scenario_query: str,
@@ -112,22 +122,22 @@ class ChatAnalysisService:
     ):
         """Internal pipeline execution logic."""
         total_start = time.time()
-        execution_logs = [] # Keep track for final result if needed
-        
+        execution_logs = []  # Keep track for final result if needed
+
         # Wrapper to collect logs locally too
         async def log(agent: str, action: str):
             execution_logs.append({"agent": agent, "action": action})
             await log_func(agent, action)
 
-        print(f"\n{'='*60}")
-        print(f"[ChatService] 🚀 START stream_spending_scenario")
-        
+        print(f"\n{'=' * 60}")
+        print("[ChatService] 🚀 START stream_spending_scenario")
+
         # Initialize agents
         init_start = time.time()
-        await log("System", f"Starting analysis pipeline")
-        await log("System", f"Query: \"{scenario_query[:50]}...\"")
+        await log("System", "Starting analysis pipeline")
+        await log("System", f'Query: "{scenario_query[:50]}..."')
         await log("System", f"Expense: {expense_currency} {proposed_expense:,.0f}")
-        
+
         await log("System", "Initializing agent swarm...")
         orchestrator = Orchestrator()
         scout = ScoutAgent()
@@ -139,9 +149,12 @@ class ChatAnalysisService:
         try:
             # Phase 1: Plan
             plan_start = time.time()
-            await log("Scout", f"Phase 1: Intent Analysis")
-            await log("Scout", f"Parsing: {expense_currency} {proposed_expense:,.0f} expense scenario")
-            
+            await log("Scout", "Phase 1: Intent Analysis")
+            await log(
+                "Scout",
+                f"Parsing: {expense_currency} {proposed_expense:,.0f} expense scenario",
+            )
+
             plan = await self._create_chat_plan(
                 orchestrator=orchestrator,
                 scenario_query=scenario_query,
@@ -151,79 +164,94 @@ class ChatAnalysisService:
             )
             plan_time = time.time() - plan_start
             await log("Scout", f"Intent parsed ({plan_time:.2f}s)")
-            
+
             if plan.scout_config.target_tickers:
-                await log("Scout", f"Target FX pairs: {', '.join(plan.scout_config.target_tickers)}")
+                await log(
+                    "Scout",
+                    f"Target FX pairs: {', '.join(plan.scout_config.target_tickers)}",
+                )
             if plan.scout_config.should_search:
-                await log("Scout", f"Web search: enabled")
+                await log("Scout", "Web search: enabled")
 
             # Phase 2: Parallel Execution
             exec_start = time.time()
-            await log("System", f"Phase 2: Parallel Data Fetch")
+            await log("System", "Phase 2: Parallel Data Fetch")
             await log("Scout", "Fetching real-time market data...")
             await log("Quant", "Connecting to Firefly III ledger...")
-            
+
             scout_task = asyncio.create_task(
                 self._execute_scout_with_queue(scout, plan.scout_config, log_func),
-                name="scout_chat"
+                name="scout_chat",
             )
             quant_task = asyncio.create_task(
                 self._execute_quant_with_queue(quant, plan.quant_config, log_func),
-                name="quant_chat"
+                name="quant_chat",
             )
-            
+
             results = await asyncio.gather(
-                scout_task, 
-                quant_task, 
-                return_exceptions=True
+                scout_task, quant_task, return_exceptions=True
             )
             exec_time = time.time() - exec_start
             await log("System", f"Data fetch complete ({exec_time:.1f}s)")
-            
+
             scout_result, quant_result = results
 
             # Phase 3: Processing
-            await log("System", f"Phase 3: Processing Results")
-            
+            await log("System", "Phase 3: Processing Results")
+
             # Handle Scout
             if isinstance(scout_result, Exception):
                 logger.error(f"Scout failed: {scout_result}")
-                await log("Scout", f"Market data unavailable: {type(scout_result).__name__}")
+                await log(
+                    "Scout", f"Market data unavailable: {type(scout_result).__name__}"
+                )
                 scout_intel = None
                 scout_payload = {}
             else:
                 scout_intel = scout_result
                 scout_payload = scout_result.model_dump()
                 if scout_result.market_data:
-                    await log("Scout", f"Received {len(scout_result.market_data)} FX rate(s):")
+                    await log(
+                        "Scout", f"Received {len(scout_result.market_data)} FX rate(s):"
+                    )
                     for ticker, data in scout_result.market_data.items():
-                        change_str = f" ({data.change_percent:+.2f}%)" if data.change_percent else ""
+                        change_str = (
+                            f" ({data.change_percent:+.2f}%)"
+                            if data.change_percent
+                            else ""
+                        )
                         await log("Scout", f"   {ticker}: {data.price:.4f}{change_str}")
                 if scout_result.signals:
                     await log("Scout", f"{len(scout_result.signals)} market signal(s):")
                     for sig in scout_result.signals[:3]:
                         await log("Scout", f"   {sig.description[:50]}")
-            
+
             # Handle Quant
             if isinstance(quant_result, Exception):
                 logger.error(f"Quant failed: {quant_result}")
-                await log("Quant", f"Ledger analysis failed: {type(quant_result).__name__}")
+                await log(
+                    "Quant", f"Ledger analysis failed: {type(quant_result).__name__}"
+                )
                 raise quant_result
-            
+
             # Extract simulation data
             if isinstance(quant_result, SpendingSimulationReport):
                 sim = quant_result.simulation.model_dump()
                 metrics = quant_result.metrics
-                runway_pre = sim.get('runway_pre_months', 0)
-                runway_post = sim.get('runway_post_months', 0)
-                status = sim.get('status', 'Unknown')
-                liquid_pre = sim.get('liquid_assets_pre', 0)
-                expense_hkd = sim.get('expense_base_hkd', proposed_expense)
-                
-                await log("Quant", f"Ledger loaded: {liquid_pre:,.0f} HKD liquid assets")
-                await log("Quant", f"Running simulation...")
+                runway_pre = sim.get("runway_pre_months", 0)
+                runway_post = sim.get("runway_post_months", 0)
+                status = sim.get("status", "Unknown")
+                liquid_pre = sim.get("liquid_assets_pre", 0)
+                expense_hkd = sim.get("expense_base_hkd", proposed_expense)
+
+                await log(
+                    "Quant", f"Ledger loaded: {liquid_pre:,.0f} HKD liquid assets"
+                )
+                await log("Quant", "Running simulation...")
                 await log("Quant", f"   Expense impact: -{expense_hkd:,.0f} HKD")
-                await log("Quant", f"   Runway: {runway_pre:.1f} → {runway_post:.1f} months")
+                await log(
+                    "Quant", f"   Runway: {runway_pre:.1f} → {runway_post:.1f} months"
+                )
                 await log("Quant", f"   Status: {status}")
             else:
                 await log("Quant", "Using fallback simulation")
@@ -233,48 +261,63 @@ class ChatAnalysisService:
             # Phase 4: Strategist
             strat_start = time.time()
             from vestry.config import settings
-            llm_model = settings.gemini_model if settings.google_api_key else settings.grok_model
-            
-            await log("System", f"Phase 4: AI Synthesis")
+
+            llm_model = (
+                settings.gemini_model
+                if settings.google_api_key
+                else settings.grok_model
+            )
+
+            await log("System", "Phase 4: AI Synthesis")
             await log("Strategist", f"Invoking LLM: {llm_model}")
             await log("Strategist", "Analyzing financial data...")
             await log("Strategist", "Generating tactical recommendations...")
-            
+
             strat_report = await strategist.synthesize(
                 scout=scout_payload,
-                quant=quant_result.model_dump() if hasattr(quant_result, 'model_dump') else {},
+                quant=quant_result.model_dump()
+                if hasattr(quant_result, "model_dump")
+                else {},
                 issues=[],
                 user_query=scenario_query,
             )
             strat_time = time.time() - strat_start
-            
+
             strat_status = strat_report.get("status", "unknown")
-            
+
             # Check if fallback was used (no tactical_options or assessment has UNKNOWN)
             assessment = strat_report.get("assessment", {})
             is_fallback = (
-                assessment.get("cash_flow_status") == "UNKNOWN" or
-                assessment.get("runway_status") == "UNKNOWN"
+                assessment.get("cash_flow_status") == "UNKNOWN"
+                or assessment.get("runway_status") == "UNKNOWN"
             )
-            
+
             if is_fallback:
                 await log("Strategist", f"Using fallback analysis ({strat_time:.1f}s)")
             else:
                 await log("Strategist", f"LLM response received ({strat_time:.1f}s)")
             await log("Strategist", f"   Assessment: {strat_status.upper()}")
-            
+
             tactics = strat_report.get("tactical_options", [])
             if tactics:
-                await log("Strategist", f"   Generated {len(tactics)} tactical option(s)")
+                await log(
+                    "Strategist", f"   Generated {len(tactics)} tactical option(s)"
+                )
 
             # Build response
             total_time = time.time() - total_start
-            await log("System", f"Building response...")
+            await log("System", "Building response...")
             await log("System", f"Pipeline complete in {total_time:.1f}s")
-            await log("System", f"   Scout: {len(scout_payload.get('market_data', {}))} FX rates")
-            await log("System", f"   Quant: Simulation ready")
-            await log("System", f"   Strategist: {len(strat_report.get('tactical_options', []))} recommendations")
-            
+            await log(
+                "System",
+                f"   Scout: {len(scout_payload.get('market_data', {}))} FX rates",
+            )
+            await log("System", "   Quant: Simulation ready")
+            await log(
+                "System",
+                f"   Strategist: {len(strat_report.get('tactical_options', []))} recommendations",
+            )
+
             response = self._build_response(
                 scenario_query=scenario_query,
                 proposed_expense=proposed_expense,
@@ -285,7 +328,7 @@ class ChatAnalysisService:
                 scout_intel=scout_intel,
                 execution_logs=execution_logs,
             )
-            
+
             await queue.put({"type": "result", "data": response})
 
         except Exception as e:
@@ -295,9 +338,11 @@ class ChatAnalysisService:
         finally:
             await self._cleanup(orchestrator, scout, strategist)
 
-    async def _execute_scout_with_queue(self, scout: ScoutAgent, config, log_func) -> Any:
+    async def _execute_scout_with_queue(
+        self, scout: ScoutAgent, config, log_func
+    ) -> Any:
         start = time.time()
-        await log_func("Scout", f"Starting...")
+        await log_func("Scout", "Starting...")
         try:
             result = await scout.execute(config)
             await log_func("Scout", f"Done ({time.time() - start:.2f}s)")
@@ -306,9 +351,11 @@ class ChatAnalysisService:
             await log_func("Scout", f"Error: {e}")
             raise
 
-    async def _execute_quant_with_queue(self, quant: QuantAgent, config, log_func) -> Any:
+    async def _execute_quant_with_queue(
+        self, quant: QuantAgent, config, log_func
+    ) -> Any:
         start = time.time()
-        await log_func("Quant", f"Starting...")
+        await log_func("Quant", "Starting...")
         try:
             result = await quant.execute(config)
             await log_func("Quant", f"Done ({time.time() - start:.2f}s)")
@@ -316,7 +363,7 @@ class ChatAnalysisService:
         except Exception as e:
             await log_func("Quant", f"Error: {e}")
             raise
-    
+
     async def _create_chat_plan(
         self,
         orchestrator: Orchestrator,
@@ -329,7 +376,7 @@ class ChatAnalysisService:
         Create execution plan for chat scenario.
         """
         from datetime import datetime
-        
+
         # Determine tickers to fetch for FX rates
         target_tickers = []
         if expense_currency == "JPY":
@@ -338,14 +385,24 @@ class ChatAnalysisService:
             target_tickers.append("USDHKD=X")
         elif expense_currency == "CNY":
             target_tickers.append("USDCNY=X")
-        
+
         if portfolio_context:
             for item in portfolio_context:
                 item_upper = item.upper().strip()
                 if "=X" in item or len(item) > 4:
                     if item not in target_tickers:
                         target_tickers.append(item)
-                elif item_upper in ["JPY", "EUR", "GBP", "CNY", "HKD", "SGD", "AUD", "CAD", "CHF"]:
+                elif item_upper in [
+                    "JPY",
+                    "EUR",
+                    "GBP",
+                    "CNY",
+                    "HKD",
+                    "SGD",
+                    "AUD",
+                    "CAD",
+                    "CHF",
+                ]:
                     fx_ticker = f"USD{item_upper}=X"
                     if fx_ticker not in target_tickers:
                         target_tickers.append(fx_ticker)
@@ -353,7 +410,7 @@ class ChatAnalysisService:
                     pass
                 elif item not in target_tickers:
                     target_tickers.append(item)
-        
+
         plan = ExecutionPlan(
             intent_summary=f"Chat: Spending simulation for {expense_currency} {proposed_expense}",
             current_date_context=datetime.now().strftime("%Y-%m-%d"),
@@ -364,31 +421,24 @@ class ChatAnalysisService:
                 simulation_params={
                     "amount": proposed_expense,
                     "currency": expense_currency,
-                    "frequency": "one-off"
-                }
+                    "frequency": "one-off",
+                },
             ),
             scout_config=ScoutDirectives(
                 should_search=True,
                 search_topic=scenario_query[:100],
                 target_tickers=target_tickers,
-                fetch_macro=False
+                fetch_macro=False,
             ),
-            reasoning=f"Chat scenario: User wants to simulate spending {expense_currency} {proposed_expense}."
+            reasoning=f"Chat scenario: User wants to simulate spending {expense_currency} {proposed_expense}.",
         )
         return plan
-    
+
     async def _cleanup(
-        self, 
-        orchestrator: Orchestrator, 
-        scout: ScoutAgent, 
-        strategist: StrategistAgent
+        self, orchestrator: Orchestrator, scout: ScoutAgent, strategist: StrategistAgent
     ):
         """Clean up agent resources."""
-        cleanup_tasks = [
-            orchestrator.close(),
-            scout.close(),
-            strategist.close()
-        ]
+        cleanup_tasks = [orchestrator.close(), scout.close(), strategist.close()]
         await asyncio.gather(*cleanup_tasks, return_exceptions=True)
 
     def _build_response(
@@ -403,10 +453,22 @@ class ChatAnalysisService:
         execution_logs: list[dict] | None = None,
     ) -> dict[str, Any]:
         """Build the final API response structure."""
-        avg_income = metrics.get("avg_monthly_income", 0) if isinstance(metrics, dict) else getattr(metrics, "avg_monthly_income", 0)
-        avg_expense = metrics.get("avg_monthly_expense", 0) if isinstance(metrics, dict) else getattr(metrics, "avg_monthly_expense", 0)
-        avg_net = metrics.get("avg_monthly_net_flow", 0) if isinstance(metrics, dict) else getattr(metrics, "avg_monthly_net_flow", 0)
-        
+        avg_income = (
+            metrics.get("avg_monthly_income", 0)
+            if isinstance(metrics, dict)
+            else getattr(metrics, "avg_monthly_income", 0)
+        )
+        avg_expense = (
+            metrics.get("avg_monthly_expense", 0)
+            if isinstance(metrics, dict)
+            else getattr(metrics, "avg_monthly_expense", 0)
+        )
+        avg_net = (
+            metrics.get("avg_monthly_net_flow", 0)
+            if isinstance(metrics, dict)
+            else getattr(metrics, "avg_monthly_net_flow", 0)
+        )
+
         if scout_intel is not None:
             scout_section = {
                 "summary": scout_intel.summary,
@@ -421,7 +483,7 @@ class ChatAnalysisService:
                 "signals": [],
                 "market_data": {},
             }
-        
+
         return {
             "query": scenario_query,
             "proposed_expense": {

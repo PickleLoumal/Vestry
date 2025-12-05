@@ -7,14 +7,17 @@ Architecture Note:
 - FastAPI uses these via response_model for automatic serialization
 - Custom serializers handle numpy types for JSON compatibility
 """
+
 from __future__ import annotations
-from typing import List, Tuple, Dict, Any, Optional
-from pydantic import BaseModel, Field, ConfigDict, field_serializer
-import numpy as np
+
+from typing import Any
+
+from pydantic import BaseModel, ConfigDict, Field, field_serializer
 
 
 class BurnRate(BaseModel):
     """Monthly burn rate statistics."""
+
     mean: float = Field(..., description="Average monthly burn rate")
     median: float = Field(..., description="Median monthly burn rate")
     std: float = Field(..., description="Standard deviation")
@@ -22,12 +25,14 @@ class BurnRate(BaseModel):
 
 class SurvivalRunway(BaseModel):
     """Financial runway calculation."""
+
     months: float = Field(..., description="Months until cash depletion")
     status: str = Field(..., description="Status: Safe, Warning, Critical")
 
 
 class CashFlowItem(BaseModel):
     """Single month cash flow entry."""
+
     period: str = Field(..., description="Period identifier (YYYY-MM)")
     income: float = Field(..., description="Total income for the period")
     expense: float = Field(..., description="Total expenses for the period")
@@ -36,6 +41,7 @@ class CashFlowItem(BaseModel):
 
 class ShockCase(BaseModel):
     """Stress test simulation results."""
+
     baseline_income: float
     baseline_expense: float
     baseline_net: float
@@ -49,6 +55,7 @@ class ShockCase(BaseModel):
 
 class SimulationResult(BaseModel):
     """Discrete expense simulation output."""
+
     expense_original: float
     expense_currency: str
     fx_rate_used: float
@@ -72,7 +79,7 @@ class NetWorth(BaseModel):
     total_assets: float
     total_liabilities: float
     net_worth: float
-    assets_breakdown: List[AssetBreakdownItem]
+    assets_breakdown: list[AssetBreakdownItem]
 
 
 class RebalancingTarget(BaseModel):
@@ -85,35 +92,38 @@ class RebalancingTarget(BaseModel):
 
 
 class RebalancingResult(BaseModel):
-    targets: List[RebalancingTarget]
+    targets: list[RebalancingTarget]
     total_rebalance_amount: float
 
 
 class MonteCarloResult(BaseModel):
     """Monte Carlo simulation results with numpy-safe serialization."""
+
     model_config = ConfigDict(arbitrary_types_allowed=True)
-    
+
     iterations: int
     confidence_interval_95: tuple
     median_outcome: float
     success_rate: float
     simulated_paths: list
-    
-    @field_serializer('confidence_interval_95')
+
+    @field_serializer("confidence_interval_95")
     def serialize_confidence_interval(self, v: tuple) -> tuple:
         """Convert numpy floats to Python floats for JSON serialization."""
-        return tuple(float(x) if hasattr(x, 'item') else x for x in v)
-    
-    @field_serializer('simulated_paths')
+        return tuple(float(x) if hasattr(x, "item") else x for x in v)
+
+    @field_serializer("simulated_paths")
     def serialize_paths(self, v: list) -> list:
         """Convert numpy floats in paths to Python floats."""
         result = []
         for item in v:
             if isinstance(item, dict):
-                result.append({
-                    k: float(val) if hasattr(val, 'item') else val 
-                    for k, val in item.items()
-                })
+                result.append(
+                    {
+                        k: float(val) if hasattr(val, "item") else val
+                        for k, val in item.items()
+                    }
+                )
             else:
                 result.append(item)
         return result
@@ -121,58 +131,64 @@ class MonteCarloResult(BaseModel):
 
 class Anomaly(BaseModel):
     # Expense spikes
-    period: Optional[str] = None
-    expense: Optional[float] = None
-    zscore: Optional[float] = None
+    period: str | None = None
+    expense: float | None = None
+    zscore: float | None = None
     # Duplicates
-    date: Optional[str] = None
-    description: Optional[str] = None
-    amount: Optional[float] = None
+    date: str | None = None
+    description: str | None = None
+    amount: float | None = None
 
 
 class AnomalyReport(BaseModel):
-    monthly_expense_spikes: List[Anomaly]
-    duplicate_transactions: List[Anomaly]
+    monthly_expense_spikes: list[Anomaly]
+    duplicate_transactions: list[Anomaly]
 
 
 class QuantMetrics(BaseModel):
     """Aggregated Quant metrics for deep scan."""
+
     burn_rate: BurnRate
     survival_runway: SurvivalRunway
-    cash_flow: List[CashFlowItem]
+    cash_flow: list[CashFlowItem]
     shock_case: ShockCase
-    top_expenses: List[Tuple[str, str]]
-    income_summary: List[Tuple[str, str]]
-    
+    top_expenses: list[tuple[str, str]]
+    income_summary: list[tuple[str, str]]
+
     # New typed fields
-    net_worth: Optional[NetWorth] = None
-    rebalancing: Optional[RebalancingResult] = None
-    monte_carlo: Optional[MonteCarloResult] = None
-    anomalies: Optional[AnomalyReport] = None
+    net_worth: NetWorth | None = None
+    rebalancing: RebalancingResult | None = None
+    monte_carlo: MonteCarloResult | None = None
+    anomalies: AnomalyReport | None = None
 
     # Legacy/Optional fields
-    liquid_assets_breakdown: Optional[Dict[str, Any]] = None
-    avg_monthly_income: Optional[float] = None
-    avg_monthly_expense: Optional[float] = None
-    avg_monthly_net_flow: Optional[float] = None
+    liquid_assets_breakdown: dict[str, Any] | None = None
+    avg_monthly_income: float | None = None
+    avg_monthly_expense: float | None = None
+    avg_monthly_net_flow: float | None = None
 
 
 class QuantReport(BaseModel):
     """
     Complete Quant Analysis Report.
-    
+
     This is the canonical response model for /quant/deepscan endpoint.
     FastAPI uses this via response_model for automatic JSON serialization.
     """
+
     model_config = ConfigDict(
         arbitrary_types_allowed=True,
-        ser_json_inf_nan='constants',  # Serialize Inf/NaN as JSON constants
+        ser_json_inf_nan="constants",  # Serialize Inf/NaN as JSON constants
     )
-    
+
     focus: str = "Financial Health"
     metrics: QuantMetrics
-    meta: Dict[str, Any] = Field(default_factory=dict, description="Metadata (timestamp, tx_count, etc.)")
-    issues: List[str] = Field(default_factory=list, description="Data integrity warnings")
+    meta: dict[str, Any] = Field(
+        default_factory=dict, description="Metadata (timestamp, tx_count, etc.)"
+    )
+    issues: list[str] = Field(
+        default_factory=list, description="Data integrity warnings"
+    )
 
 
 class SpendingSimulationReport(BaseModel):
@@ -180,5 +196,6 @@ class SpendingSimulationReport(BaseModel):
     Report for discrete spending simulation.
     Used by ChatAnalysisService.
     """
+
     simulation: SimulationResult
-    metrics: Dict[str, Any]  # Can be refined further if needed
+    metrics: dict[str, Any]  # Can be refined further if needed

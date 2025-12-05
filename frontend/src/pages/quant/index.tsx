@@ -16,7 +16,7 @@ import { formatCurrency, delay } from '../../lib/utils'
 import type { QuantData } from '../../types/quant'
 
 export function QuantPage() {
-  const { config, healthCheck, deepScan } = useApi() // Removed updateConfig/ConfigPanel
+  const { healthCheck, deepScan } = useApi() // Removed updateConfig/ConfigPanel
   const { logs, log, clearProcessing } = useConsole()
   
   const [isConnected, setIsConnected] = useState(false)
@@ -65,7 +65,7 @@ export function QuantPage() {
       
       log("Data stream received. Rendering dashboard...", "success")
       // New API returns data directly, not wrapped in {quant: ...}
-      setQuantData(data)
+      setQuantData(data.quant)
       setDashboardReady(true)
       setIsConnected(true)
       // Auto-hide console after success (optional, maybe keep it if user wants)

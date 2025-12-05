@@ -1,20 +1,26 @@
 """
 TTL cache with optional Redis backend for Scout queries.
 """
+
 from __future__ import annotations
 
 import json
 import os
 import time
-from typing import Any, Dict, Optional
+from typing import Any
 
 
 class TTLCache:
-    def __init__(self, ttl_seconds: int = 3600, prefix: str = "scout", redis_url: Optional[str] = None):
+    def __init__(
+        self,
+        ttl_seconds: int = 3600,
+        prefix: str = "scout",
+        redis_url: str | None = None,
+    ):
         self.ttl = ttl_seconds
         self.prefix = prefix
         self.redis_url = redis_url or os.getenv("REDIS_URL")
-        self._memory: Dict[str, Dict[str, Any]] = {}
+        self._memory: dict[str, dict[str, Any]] = {}
         self._redis = self._connect_redis()
 
     def _connect_redis(self):
@@ -30,7 +36,7 @@ class TTLCache:
     def _prefixed(self, key: str) -> str:
         return f"{self.prefix}:{key}"
 
-    def get(self, key: str) -> Optional[Any]:
+    def get(self, key: str) -> Any | None:
         cache_key = self._prefixed(key)
         now = time.time()
 

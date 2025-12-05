@@ -4,11 +4,12 @@ Quick Vestry probe to verify Firefly-Headless is reachable and returning data.
 Reads FIREFLY_API_URL and FIREFLY_API_TOKEN from env (defaults to config/.env.local),
 hits /api/v1/transactions, and prints a short summary.
 """
+
 from __future__ import annotations
 
 import os
 import sys
-from typing import Any, Dict
+from typing import Any
 
 import requests
 from dotenv import load_dotenv
@@ -28,7 +29,7 @@ def require_env(name: str) -> str:
     return value
 
 
-def fetch_transactions(api_url: str, token: str) -> Dict[str, Any]:
+def fetch_transactions(api_url: str, token: str) -> dict[str, Any]:
     url = api_url.rstrip("/") + "/api/v1/transactions?limit=1"
     headers = {
         "Authorization": f"Bearer {token}",
@@ -49,7 +50,7 @@ def fetch_transactions(api_url: str, token: str) -> Dict[str, Any]:
     return resp.json()
 
 
-def format_first_transaction(payload: Dict[str, Any]) -> str:
+def format_first_transaction(payload: dict[str, Any]) -> str:
     data = payload.get("data") or []
     if not data:
         return "No transactions returned (empty ledger)."

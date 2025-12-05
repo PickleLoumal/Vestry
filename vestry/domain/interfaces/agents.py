@@ -15,13 +15,13 @@ from abc import abstractmethod
 from typing import TYPE_CHECKING, Any, Protocol
 
 if TYPE_CHECKING:
+    from vestry.agents.quant.models import QuantReport, SpendingSimulationReport
+    from vestry.agents.scout.models import IntelligencePayload, ScoutTask
     from vestry.orchestrator.models import (
         ExecutionPlan,
         QuantDirectives,
         ScoutDirectives,
     )
-    from vestry.agents.quant.models import QuantReport, SpendingSimulationReport
-    from vestry.agents.scout.models import IntelligencePayload, ScoutTask
 
 
 class IOrchestrator(Protocol):
@@ -273,4 +273,3 @@ class IPipelineService(Protocol):
             Strategic synthesis results from the pipeline.
         """
         ...
-

@@ -6,13 +6,13 @@ Orchestrates ledger analysis with security-first design:
 - Directive-based execution
 - Graceful degradation
 """
+
 from __future__ import annotations
 
 import logging
-import re
 import time
 from difflib import SequenceMatcher
-from typing import Any, List, Set
+from typing import Any
 
 from vestry.agents.quant.analytics import (
     DEFAULT_RATES,
@@ -25,7 +25,6 @@ from vestry.agents.quant.analytics import (
     query_income,
     query_liquid_assets,
     query_net_worth,
-    sum_assets,
 )
 from vestry.agents.quant.loader import hydrate_ledger
 from vestry.agents.quant.models import (
@@ -48,14 +47,14 @@ logger = logging.getLogger(__name__)
 class CategorySanitizer:
     """
     Security component: Validates and sanitizes category intents against real accounts.
-    
+
     Implements fuzzy matching to map user intent keywords to actual BQL account paths.
     Prevents injection attacks and reduces hallucination risk.
     """
-    
+
     SIMILARITY_THRESHOLD = 0.4  # Minimum match ratio for fuzzy matching
-    
-    def __init__(self, real_accounts: Set[str]):
+
+    def __init__(self, real_accounts: set[str]):
         """
         Args:
             real_accounts: Set of actual account paths from the ledger
@@ -64,10 +63,10 @@ class CategorySanitizer:
         self.real_accounts = real_accounts
         # Build keyword index for faster matching
         self._account_keywords = self._build_keyword_index()
-    
-    def _build_keyword_index(self) -> dict[str, Set[str]]:
+
+    def _build_keyword_index(self) -> dict[str, set[str]]:
         """Build reverse index: keyword -> accounts containing it."""
-        index: dict[str, Set[str]] = {}
+        index: dict[str, set[str]] = {}
         for account in self.real_accounts:
             # Split account path and extract keywords
             parts = account.replace(":", " ").split()
@@ -77,80 +76,92 @@ class CategorySanitizer:
                     index[keyword] = set()
                 index[keyword].add(account)
         return index
-    
-    def sanitize(self, intent_keywords: List[str]) -> List[str]:
+
+    def sanitize(self, intent_keywords: list[str]) -> list[str]:
         """
         Match intent keywords against real accounts.
-        
+
         Args:
             intent_keywords: User intent keywords from Orchestrator
                             (e.g., ["Coffee", "Starbucks"])
-        
+
         Returns:
             List of validated, real account paths that matched.
             Empty list if no matches found.
         """
-        matched_accounts: Set[str] = set()
-        
+        matched_accounts: set[str] = set()
+
         for intent in intent_keywords:
             intent_lower = intent.lower().strip()
-            
+
             if not intent_lower:
                 continue
-            
+
             # 1. Exact keyword match (fast path)
             if intent_lower in self._account_keywords:
                 matched_accounts.update(self._account_keywords[intent_lower])
-                logger.debug(f"CategorySanitizer: Exact match '{intent}' -> {self._account_keywords[intent_lower]}")
+                logger.debug(
+                    f"CategorySanitizer: Exact match '{intent}' -> {self._account_keywords[intent_lower]}"
+                )
                 continue
-            
+
             # 2. Fuzzy match against all accounts
             for account in self.real_accounts:
                 # Check if intent appears as substring in account path
                 if intent_lower in account.lower():
                     matched_accounts.add(account)
-                    logger.debug(f"CategorySanitizer: Substring match '{intent}' in '{account}'")
+                    logger.debug(
+                        f"CategorySanitizer: Substring match '{intent}' in '{account}'"
+                    )
                     continue
-                
+
                 # Check similarity against account parts
                 for part in account.split(":"):
-                    similarity = SequenceMatcher(None, intent_lower, part.lower()).ratio()
+                    similarity = SequenceMatcher(
+                        None, intent_lower, part.lower()
+                    ).ratio()
                     if similarity >= self.SIMILARITY_THRESHOLD:
                         matched_accounts.add(account)
-                        logger.debug(f"CategorySanitizer: Fuzzy match '{intent}' ~ '{part}' ({similarity:.2f})")
+                        logger.debug(
+                            f"CategorySanitizer: Fuzzy match '{intent}' ~ '{part}' ({similarity:.2f})"
+                        )
                         break
-        
+
         if not matched_accounts and intent_keywords:
-            logger.warning(f"CategorySanitizer: No matches for intents {intent_keywords}")
-        
+            logger.warning(
+                f"CategorySanitizer: No matches for intents {intent_keywords}"
+            )
+
         return list(matched_accounts)
 
 
 class QuantAgent:
     """
     Quant Agent (v2.0): Directive-driven ledger analysis.
-    
+
     Execution modes:
     - deep_scan: Full financial health scan (expensive)
     - specific_query: Targeted category query (cheap)
     - simulation: Future scenario projection
     - balance_check: Simple balance lookup (cheapest)
     """
-    
+
     def __init__(self, limit: int = 1000, max_pages: int = 50):
         self.limit = limit
         self.max_pages = max_pages
         self._entries_cache = None
         self._options_cache = None
-        self._account_set: Set[str] | None = None
-    
-    async def execute(self, directives: QuantDirectives) -> QuantReport | SpendingSimulationReport:
+        self._account_set: set[str] | None = None
+
+    async def execute(
+        self, directives: QuantDirectives
+    ) -> QuantReport | SpendingSimulationReport:
         """
         Main entry point: Execute analysis based on directives from Orchestrator.
-        
+
         Args:
             directives: Structured directives from Orchestrator
-        
+
         Returns:
             QuantReport or SpendingSimulationReport depending on mode
         """
@@ -158,85 +169,103 @@ class QuantAgent:
         mode = directives.analysis_mode
         print(f"[Quant] 📈 execute() START: mode={mode}")
         logger.info(f"QuantAgent executing mode: {mode}")
-        
+
         try:
             if mode == "deep_scan":
-                print(f"[Quant]   Running deep_scan (months={directives.time_window_months})...")
+                print(
+                    f"[Quant]   Running deep_scan (months={directives.time_window_months})..."
+                )
                 result = await self.perform_deep_scan(
                     cash_flow_months=directives.time_window_months
                 )
-            
+
             elif mode == "specific_query":
-                print(f"[Quant]   Running specific_query...")
+                print("[Quant]   Running specific_query...")
                 result = await self._execute_specific_query(directives)
-            
+
             elif mode == "simulation":
-                print(f"[Quant]   Running simulation...")
+                print("[Quant]   Running simulation...")
                 print(f"[Quant]   Params: {directives.simulation_params}")
                 result = await self._execute_simulation(directives)
-            
+
             elif mode == "balance_check":
-                print(f"[Quant]   Running balance_check...")
+                print("[Quant]   Running balance_check...")
                 result = await self._execute_balance_check(directives)
-            
+
             else:
                 # Unknown mode: fallback to deep_scan
                 print(f"[Quant] ⚠️ Unknown mode '{mode}', falling back to deep_scan")
-                logger.warning(f"QuantAgent: Unknown mode '{mode}', falling back to deep_scan")
+                logger.warning(
+                    f"QuantAgent: Unknown mode '{mode}', falling back to deep_scan"
+                )
                 result = await self.perform_deep_scan()
-            
+
             total_time = time.time() - total_start
             print(f"[Quant] ✅ execute() COMPLETE ({total_time:.2f}s)")
             return result
-                
+
         except Exception as e:
             total_time = time.time() - total_start
-            print(f"[Quant] ❌ execute() FAILED ({total_time:.2f}s): {type(e).__name__}: {e}")
+            print(
+                f"[Quant] ❌ execute() FAILED ({total_time:.2f}s): {type(e).__name__}: {e}"
+            )
             logger.error(f"QuantAgent execution failed: {e}")
             # Return minimal report on error
             raise
-    
+
     async def _execute_specific_query(self, directives: QuantDirectives) -> QuantReport:
         """
         Execute specific category query with sanitization.
-        
+
         Security: Intent keywords are fuzzy-matched against real accounts.
         """
         # Hydrate ledger first
-        entries, options_map, tx_count = await hydrate_ledger(self.limit, self.max_pages)
-        
+        entries, options_map, tx_count = await hydrate_ledger(
+            self.limit, self.max_pages
+        )
+
         # Build account set from entries
         account_set = self._extract_accounts_from_entries(entries)
-        
+
         # Sanitize intent keywords
         sanitizer = CategorySanitizer(account_set)
         sanitized_accounts = sanitizer.sanitize(directives.target_categories_intent)
-        
+
         if not sanitized_accounts:
-            logger.warning("QuantAgent: No valid accounts after sanitization, degrading to deep_scan")
-            return await self.perform_deep_scan(cash_flow_months=directives.time_window_months)
-        
-        logger.info(f"QuantAgent specific_query: Querying {len(sanitized_accounts)} accounts")
-        
+            logger.warning(
+                "QuantAgent: No valid accounts after sanitization, degrading to deep_scan"
+            )
+            return await self.perform_deep_scan(
+                cash_flow_months=directives.time_window_months
+            )
+
+        logger.info(
+            f"QuantAgent specific_query: Querying {len(sanitized_accounts)} accounts"
+        )
+
         # Build targeted BQL query
         # Filter expenses/income to matched accounts only
         expenses = query_expenses(entries, options_map, rates=DEFAULT_RATES)
         incomes = query_income(entries, options_map, rates=DEFAULT_RATES)
-        
+
         # Filter results to sanitized accounts
         filtered_expenses = [
-            (acct, val) for acct, val in expenses 
+            (acct, val)
+            for acct, val in expenses
             if any(s.lower() in acct.lower() for s in sanitized_accounts)
         ]
         filtered_incomes = [
-            (acct, val) for acct, val in incomes 
+            (acct, val)
+            for acct, val in incomes
             if any(s.lower() in acct.lower() for s in sanitized_accounts)
         ]
-        
+
         # Build minimal report
-        cash_flow = monthly_cash_flow(entries, options_map, months=directives.time_window_months)
+        cash_flow = monthly_cash_flow(
+            entries, options_map, months=directives.time_window_months
+        )
         burn_stats = calculate_burn_stats([max(-cf["net"], 0.0) for cf in cash_flow])
-        
+
         return build_report(
             expenses=filtered_expenses if filtered_expenses else expenses[:5],
             incomes=filtered_incomes if filtered_incomes else incomes[:5],
@@ -244,40 +273,55 @@ class QuantAgent:
             burn_stats=burn_stats,
             runway={"months": 0, "status": "N/A - Specific Query"},
             shock_case={
-                "baseline_net": 0, "shocked_net": 0,
-                "income_drop_pct": 0, "expense_increase_pct": 0
+                "baseline_net": 0,
+                "shocked_net": 0,
+                "income_drop_pct": 0,
+                "expense_increase_pct": 0,
             },
             anomalies={"monthly_expense_spikes": [], "duplicate_transactions": []},
             tx_count=tx_count,
-            net_worth={"total_assets": 0, "total_liabilities": 0, "net_worth": 0, "assets_breakdown": []},
+            net_worth={
+                "total_assets": 0,
+                "total_liabilities": 0,
+                "net_worth": 0,
+                "assets_breakdown": [],
+            },
             rebalancing={"targets": [], "total_rebalance_amount": 0},
-            monte_carlo={"success_rate": 0, "median_outcome": 0, "worst_case": 0, "best_case": 0, "simulations": 0}
+            monte_carlo={
+                "success_rate": 0,
+                "median_outcome": 0,
+                "worst_case": 0,
+                "best_case": 0,
+                "simulations": 0,
+            },
         )
-    
-    async def _execute_simulation(self, directives: QuantDirectives) -> SpendingSimulationReport:
+
+    async def _execute_simulation(
+        self, directives: QuantDirectives
+    ) -> SpendingSimulationReport:
         """Execute spending simulation."""
         params = directives.simulation_params or {}
-        
+
         amount = float(params.get("amount", 0))
         currency = params.get("currency", "HKD")
-        
+
         # Get FX rate (simplified - in production, get from Scout)
         fx_rates = {"HKD": 1.0, "USD": 7.8, "CNY": 1.08, "JPY": 0.05}
         fx_rate = fx_rates.get(currency, 1.0)
-        
+
         return await self.simulate_spending_plan(
-            expense_amount=amount,
-            expense_currency=currency,
-            fx_rate=fx_rate
+            expense_amount=amount, expense_currency=currency, fx_rate=fx_rate
         )
-    
+
     async def _execute_balance_check(self, directives: QuantDirectives) -> QuantReport:
         """Execute simple balance check (minimal computation)."""
-        entries, options_map, tx_count = await hydrate_ledger(self.limit, self.max_pages)
-        
+        entries, options_map, tx_count = await hydrate_ledger(
+            self.limit, self.max_pages
+        )
+
         # Only compute net worth - skip expensive operations
         net_worth = await query_net_worth(entries, options_map, rates=DEFAULT_RATES)
-        
+
         # Minimal report
         return build_report(
             expenses=[],
@@ -286,20 +330,28 @@ class QuantAgent:
             burn_stats={"mean": 0, "std": 0, "volatility": "N/A"},
             runway={"months": 0, "status": "N/A - Balance Check Only"},
             shock_case={
-                "baseline_net": 0, "shocked_net": 0,
-                "income_drop_pct": 0, "expense_increase_pct": 0
+                "baseline_net": 0,
+                "shocked_net": 0,
+                "income_drop_pct": 0,
+                "expense_increase_pct": 0,
             },
             anomalies={"monthly_expense_spikes": [], "duplicate_transactions": []},
             tx_count=tx_count,
             net_worth=net_worth,
             rebalancing={"targets": [], "total_rebalance_amount": 0},
-            monte_carlo={"success_rate": 0, "median_outcome": 0, "worst_case": 0, "best_case": 0, "simulations": 0}
+            monte_carlo={
+                "success_rate": 0,
+                "median_outcome": 0,
+                "worst_case": 0,
+                "best_case": 0,
+                "simulations": 0,
+            },
         )
-    
-    def _extract_accounts_from_entries(self, entries: List[Any]) -> Set[str]:
+
+    def _extract_accounts_from_entries(self, entries: list[Any]) -> set[str]:
         """Extract all unique account names from Beancount entries."""
-        accounts: Set[str] = set()
-        
+        accounts: set[str] = set()
+
         for entry in entries:
             # Check if it's an Open directive
             if hasattr(entry, "account"):
@@ -309,34 +361,34 @@ class QuantAgent:
                 for posting in entry.postings:
                     if hasattr(posting, "account"):
                         accounts.add(posting.account)
-        
+
         return accounts
-    
-    async def get_account_schema_summary(self) -> List[str]:
+
+    async def get_account_schema_summary(self) -> list[str]:
         """
         Get Top-2 Level account names for Router context injection.
-        
+
         Returns:
             List of account prefixes like ["Assets:Bank", "Expenses:Food", "Income:Salary"]
         """
         entries, options_map, _ = await hydrate_ledger(self.limit, self.max_pages)
         all_accounts = self._extract_accounts_from_entries(entries)
-        
+
         # Extract top 2 levels
-        top2_accounts: Set[str] = set()
+        top2_accounts: set[str] = set()
         for account in all_accounts:
             parts = account.split(":")
             if len(parts) >= 2:
                 top2_accounts.add(f"{parts[0]}:{parts[1]}")
             elif len(parts) == 1:
                 top2_accounts.add(parts[0])
-        
+
         return sorted(list(top2_accounts))
-    
+
     # =====================================================
     # Legacy Methods (preserved for backward compatibility)
     # =====================================================
-    
+
     async def perform_deep_scan(
         self,
         cash_flow_series: list[float] | None = None,
@@ -352,12 +404,16 @@ class QuantAgent:
         rates = fx_rates or DEFAULT_RATES
 
         # 1. Hydrate
-        entries, options_map, tx_count = await hydrate_ledger(self.limit, self.max_pages)
+        entries, options_map, tx_count = await hydrate_ledger(
+            self.limit, self.max_pages
+        )
 
         # 2. Analyze
         expenses = query_expenses(entries, options_map, rates=rates)
         incomes = query_income(entries, options_map, rates=rates)
-        cash_flow = monthly_cash_flow(entries, options_map, months=cash_flow_months, rates=rates)
+        cash_flow = monthly_cash_flow(
+            entries, options_map, months=cash_flow_months, rates=rates
+        )
 
         # 3. Safe Averages
         count = len(cash_flow)
@@ -367,17 +423,17 @@ class QuantAgent:
         else:
             avg_income = 0.0
             avg_expense = 0.0
-        
+
         avg_net = avg_income - avg_expense
 
         # 4. Burn Logic
         burn_series = [max(-cf["net"], 0.0) for cf in cash_flow]
-        
+
         if cash_flow_series:
             burn_series = [float(x) for x in cash_flow_series]
-            
+
         burn_stats = calculate_burn_stats(burn_series)
-        
+
         # Net Worth
         net_worth = await query_net_worth(entries, options_map, rates=rates)
 
@@ -392,27 +448,28 @@ class QuantAgent:
             monthly_expense=avg_expense,
             monthly_income=avg_income,
         )
-        
+
         shock_case = simulate_shock(
             monthly_income=avg_income,
             monthly_expense=avg_expense,
             income_drop_pct=shock_income_drop_pct,
             expense_increase_pct=shock_expense_increase_pct,
         )
-        
+
         anomalies = {
             "monthly_expense_spikes": detect_monthly_anomalies(cash_flow),
-            "duplicate_transactions": detect_duplicate_transactions(entries, rates=rates),
+            "duplicate_transactions": detect_duplicate_transactions(
+                entries, rates=rates
+            ),
         }
 
         rebalancing = calculate_rebalancing(
             assets_breakdown=net_worth["assets_breakdown"],
-            total_assets=net_worth["total_assets"]
+            total_assets=net_worth["total_assets"],
         )
-        
+
         monte_carlo = run_monte_carlo(
-            current_net_worth=net_worth["total_assets"], 
-            monthly_net_flow=avg_net
+            current_net_worth=net_worth["total_assets"], monthly_net_flow=avg_net
         )
 
         return build_report(
@@ -440,25 +497,31 @@ class QuantAgent:
         Simulate a specific spending plan with rigorous liquidity checks.
         """
         total_start = time.time()
-        print(f"[Quant]     📊 simulate_spending_plan() START")
-        print(f"[Quant]     Expense: {expense_currency} {expense_amount}, FX: {fx_rate}")
-        
+        print("[Quant]     📊 simulate_spending_plan() START")
+        print(
+            f"[Quant]     Expense: {expense_currency} {expense_amount}, FX: {fx_rate}"
+        )
+
         # 1. Hydrate ledger
         hydrate_start = time.time()
-        print(f"[Quant]     ⏳ Hydrating ledger from Firefly...")
+        print("[Quant]     ⏳ Hydrating ledger from Firefly...")
         entries, options_map, _ = await hydrate_ledger(self.limit, self.max_pages)
-        print(f"[Quant]     ✓ Ledger hydrated ({time.time() - hydrate_start:.2f}s) - {len(entries)} entries")
+        print(
+            f"[Quant]     ✓ Ledger hydrated ({time.time() - hydrate_start:.2f}s) - {len(entries)} entries"
+        )
 
         # 2. Query liquid assets
         liquid_start = time.time()
-        print(f"[Quant]     ⏳ Querying liquid assets...")
+        print("[Quant]     ⏳ Querying liquid assets...")
         liquid_data = await query_liquid_assets(entries, options_map)
         liquid_assets = liquid_data["liquid_assets"]
-        print(f"[Quant]     ✓ Liquid assets: {liquid_assets:,.0f} ({time.time() - liquid_start:.2f}s)")
-        
+        print(
+            f"[Quant]     ✓ Liquid assets: {liquid_assets:,.0f} ({time.time() - liquid_start:.2f}s)"
+        )
+
         # 3. Calculate cash flow
         cf_start = time.time()
-        print(f"[Quant]     ⏳ Calculating cash flow (12 months)...")
+        print("[Quant]     ⏳ Calculating cash flow (12 months)...")
         cash_flow = monthly_cash_flow(entries, options_map, months=12)
         if cash_flow:
             avg_expense = sum(cf["expense"] for cf in cash_flow) / len(cash_flow)
@@ -468,37 +531,43 @@ class QuantAgent:
             avg_expense = 0.0
             avg_income = 0.0
             avg_net = 0.0
-        print(f"[Quant]     ✓ Cash flow: income={avg_income:,.0f}, expense={avg_expense:,.0f} ({time.time() - cf_start:.2f}s)")
-            
+        print(
+            f"[Quant]     ✓ Cash flow: income={avg_income:,.0f}, expense={avg_expense:,.0f} ({time.time() - cf_start:.2f}s)"
+        )
+
         survival_burn = avg_expense
-        
+
         # 4. Run simulation
         sim_start = time.time()
-        print(f"[Quant]     ⏳ Running discrete expense simulation...")
-        logger.info(f"[Quant] Simulating: Cash={liquid_assets}, Burn={survival_burn}, Expense={expense_amount}")
+        print("[Quant]     ⏳ Running discrete expense simulation...")
+        logger.info(
+            f"[Quant] Simulating: Cash={liquid_assets}, Burn={survival_burn}, Expense={expense_amount}"
+        )
         simulation = simulate_discrete_expense(
             current_liquid_assets=liquid_assets,
             monthly_burn=survival_burn if survival_burn > 0 else 1.0,
             expense_amount=expense_amount,
             expense_currency=expense_currency,
             fx_rate=fx_rate,
-            safety_margin_pct=safety_margin_pct
+            safety_margin_pct=safety_margin_pct,
         )
         print(f"[Quant]     ✓ Simulation complete ({time.time() - sim_start:.2f}s)")
-        print(f"[Quant]     Status: {simulation.get('status', 'N/A')}, Runway: {simulation.get('runway_post_months', 0):.1f} months")
+        print(
+            f"[Quant]     Status: {simulation.get('status', 'N/A')}, Runway: {simulation.get('runway_post_months', 0):.1f} months"
+        )
         logger.info(f"[Quant] Result: {simulation}")
-        
+
         sim_result = SimulationResult(**simulation)
-        
+
         total_time = time.time() - total_start
         print(f"[Quant]     ✅ simulate_spending_plan() COMPLETE ({total_time:.2f}s)")
-        
+
         return SpendingSimulationReport(
             simulation=sim_result,
             metrics={
                 "liquid_assets_breakdown": liquid_data,
                 "avg_monthly_income": avg_income,
                 "avg_monthly_expense": avg_expense,
-                "avg_monthly_net_flow": avg_net
-            }
+                "avg_monthly_net_flow": avg_net,
+            },
         )

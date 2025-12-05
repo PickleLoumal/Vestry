@@ -8,8 +8,6 @@ Full implementation with account type inference from Firefly metadata.
 from __future__ import annotations
 
 import re
-from datetime import datetime
-from decimal import Decimal, InvalidOperation
 from typing import TYPE_CHECKING, Any
 
 from beancount.loader import load_string
@@ -210,10 +208,15 @@ class BeancountRepository:
             return "Expenses"
         elif "asset" in acc_type_lower:
             return "Assets"
-        elif "liabilit" in acc_type_lower or "loan" in acc_type_lower or "mortgage" in acc_type_lower:
-            return "Liabilities"
-        # Also check account name for liability indicators
-        elif "loan" in acc_name_lower or "mortgage" in acc_name_lower or "credit" in acc_name_lower:
+        elif (
+            "liabilit" in acc_type_lower
+            or "loan" in acc_type_lower
+            or "mortgage" in acc_type_lower
+        ) or (
+            "loan" in acc_name_lower
+            or "mortgage" in acc_name_lower
+            or "credit" in acc_name_lower
+        ):
             return "Liabilities"
         return default
 
@@ -227,9 +230,9 @@ class BeancountRepository:
         cleaned = re.sub(r"\s+", "-", cleaned)
         # Replace underscores with dashes
         cleaned = cleaned.replace("_", "-")
-        
+
         # Ensure it starts with a letter (Beancount requirement)
         if not cleaned or not cleaned[0].isalpha():
             cleaned = f"A{cleaned or 'Unknown'}"
-            
+
         return cleaned

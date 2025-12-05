@@ -121,4 +121,3 @@ class BeancountService:
     def clear_cache(self) -> None:
         """Clear the internal cache."""
         self._cache.clear()
-

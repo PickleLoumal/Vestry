@@ -7,16 +7,17 @@ Output: data/2025_jan-oct_enhanced.csv
 Output columns:
 type,date,description,amount,currency_code,source_account,destination_account,category,tags,external_id,status,opposing_account
 """
+
 from __future__ import annotations
 
 import csv
 import os
-import re
 import uuid
-from typing import Dict, Tuple
 
 INPUT_PATH = os.path.join(os.path.dirname(__file__), "..", "data", "2025_jan-oct.csv")
-OUTPUT_PATH = os.path.join(os.path.dirname(__file__), "..", "data", "2025_jan-oct_enhanced.csv")
+OUTPUT_PATH = os.path.join(
+    os.path.dirname(__file__), "..", "data", "2025_jan-oct_enhanced.csv"
+)
 
 HEADER = [
     "type",
@@ -34,7 +35,7 @@ HEADER = [
 ]
 
 
-def parse_amount(amt: str) -> Tuple[float, str]:
+def parse_amount(amt: str) -> tuple[float, str]:
     """Extract numeric amount and currency code from strings like 'HK$69', 'CN¥2,548.46'."""
     amt = amt.strip()
     cur = None
@@ -66,7 +67,7 @@ def main() -> None:
         raw = list(csv.reader(f))
     header = raw[1]
     rows_data = raw[2:]  # skip title line and header line
-    rows = [dict(zip(header, row)) for row in rows_data if row]
+    rows = [dict(zip(header, row, strict=False)) for row in rows_data if row]
 
     out_rows = []
     for idx, r in enumerate(rows, 1):
@@ -83,7 +84,12 @@ def main() -> None:
         destination = desc.split("，")[0].split(" ")[0]
 
         # Tags
-        tags = ",".join(filter(None, [clean_text(r.get("账本标签", "")), clean_text(r.get("普通标签", ""))]))
+        tags = ",".join(
+            filter(
+                None,
+                [clean_text(r.get("账本标签", "")), clean_text(r.get("普通标签", ""))],
+            )
+        )
 
         # Type mapping
         if flow == "支出":

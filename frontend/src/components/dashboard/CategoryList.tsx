@@ -1,7 +1,7 @@
 import { Card } from '../ui'
 import { formatCurrency, parseBeancountAmount } from '../../lib/utils'
 
-interface CategoryListProps {
+export interface CategoryListProps {
   title: string
   data: [string, string][] | null
   type: 'income' | 'expense'

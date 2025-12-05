@@ -1,8 +1,10 @@
 from __future__ import annotations
+
 import json
-from typing import Dict, Any
+
+from vestry.agents.guardian.models import Issue, IssueSeverity, ValidationResult
 from vestry.infrastructure.clients.llm import AsyncLLMClient
-from vestry.agents.guardian.models import ValidationResult, Issue, IssueSeverity
+
 
 class Auditor:
     def __init__(self, llm_client: AsyncLLMClient | None = None):
@@ -25,16 +27,19 @@ class Auditor:
             "issues": [{"code": str, "message": str, "severity": "warning"|"critical"}]
         }
         """
-        
+
         messages = [
             {"role": "system", "content": system_prompt},
-            {"role": "user", "content": f"CONTEXT:\n{context}\n\nRESPONSE:\n{response}"}
+            {
+                "role": "user",
+                "content": f"CONTEXT:\n{context}\n\nRESPONSE:\n{response}",
+            },
         ]
-        
+
         try:
             raw_json = await self.llm.chat(messages, json_mode=True)
             data = json.loads(raw_json)
-            
+
             issues = []
             for iss in data.get("issues", []):
                 # Safe conversion of severity string to Enum
@@ -44,17 +49,15 @@ class Auditor:
                 except ValueError:
                     severity = IssueSeverity.WARNING
 
-                issues.append(Issue(
-                    code=iss.get("code", "AUDIT_FAIL"),
-                    message=iss.get("message", "Unknown issue"),
-                    severity=severity
-                ))
-                
-            return ValidationResult(
-                is_valid=data.get("valid", True),
-                issues=issues
-            )
+                issues.append(
+                    Issue(
+                        code=iss.get("code", "AUDIT_FAIL"),
+                        message=iss.get("message", "Unknown issue"),
+                        severity=severity,
+                    )
+                )
+
+            return ValidationResult(is_valid=data.get("valid", True), issues=issues)
         except Exception as e:
             print(f"Auditor check failed: {e}")
-            return ValidationResult(is_valid=True, issues=[]) # Fail open if LLM fails
-
+            return ValidationResult(is_valid=True, issues=[])  # Fail open if LLM fails

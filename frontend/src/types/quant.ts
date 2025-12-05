@@ -122,7 +122,7 @@ export interface HealthResponse {
   firefly_ok: boolean
 }
 
-export type LogType = 'info' | 'error' | 'success' | 'process'
+export type LogType = 'info' | 'error' | 'success' | 'process' | 'warning'
 
 export interface LogEntry {
   id: string

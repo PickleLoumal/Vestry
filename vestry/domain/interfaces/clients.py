@@ -106,4 +106,3 @@ class ILLMClient(Protocol):
     async def close(self) -> None:
         """Clean up resources."""
         ...
-

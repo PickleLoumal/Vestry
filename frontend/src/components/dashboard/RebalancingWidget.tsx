@@ -2,7 +2,7 @@ import { Card } from '../ui'
 import { formatCurrency } from '../../lib/utils'
 import type { Rebalancing } from '../../types/quant'
 
-interface RebalancingWidgetProps {
+export interface RebalancingWidgetProps {
   data: Rebalancing | undefined
 }
 

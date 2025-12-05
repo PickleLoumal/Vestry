@@ -37,8 +37,11 @@
     "globals": "^16.5.0",
     "openapi-typescript": "^7.4.0",
     "postcss": "^8.5.6",
+    "skott": "^0.33.0",
     "tailwindcss": "^4.1.17",
-    "typescript": "~5.9.3",
+    "typedoc": "0.25.13",
+    "typedoc-plugin-markdown": "3.17.1",
+    "typescript": "~5.4.5",
     "vite": "^7.2.4"
   }
 }

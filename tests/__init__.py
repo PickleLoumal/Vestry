@@ -1,2 +1,1 @@
 """Vestry Test Suite."""
-

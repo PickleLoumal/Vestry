@@ -6,14 +6,16 @@ DEPRECATED: Use vestry.application.services.pipeline.PipelineService instead.
 This module exists only for backward compatibility.
 All functionality has been moved to the Application layer with proper DI.
 """
+
 from __future__ import annotations
 
 import warnings
 from typing import Any
 
+from vestry.application.services.pipeline import PipelineService
+
 # Re-export the legacy function from its new home
 from vestry.application.services.pipeline import run_pipeline as _run_pipeline
-from vestry.application.services.pipeline import PipelineService
 
 
 async def run_pipeline(
@@ -68,4 +70,4 @@ async def run_pipeline_legacy(
     return await _run_pipeline(portfolio=portfolio, query=query)
 
 
-__all__ = ["run_pipeline", "run_pipeline_legacy", "PipelineService"]
+__all__ = ["PipelineService", "run_pipeline", "run_pipeline_legacy"]

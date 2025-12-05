@@ -2,7 +2,7 @@ import { Card } from '../ui'
 import { formatCurrency } from '../../lib/utils'
 import type { Anomalies, Rebalancing } from '../../types/quant'
 
-interface InsightsPanelProps {
+export interface InsightsPanelProps {
   anomalies: Anomalies | null | undefined
   rebalancing: Rebalancing | null | undefined
 }

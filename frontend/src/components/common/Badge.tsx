@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { cn } from '../../lib/utils'
 
-interface BadgeProps {
+export interface BadgeProps {
   children: ReactNode
   dark?: boolean
 }

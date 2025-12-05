@@ -202,13 +202,13 @@ class FireflyTransactionRepository:
         for item in data:
             attrs = item.get("attributes", {})
             group_type = attrs.get("type", "")
-            
+
             legs = attrs.get("transactions", [])
 
             for leg in legs:
                 # Prefer type from the leg/split itself, fall back to group type
                 raw_type = leg.get("type") or group_type
-                
+
                 tx_type = self._map_transaction_type(raw_type)
                 tx_date = self._parse_date(leg.get("date") or attrs.get("date"))
 
@@ -223,7 +223,7 @@ class FireflyTransactionRepository:
                     or leg.get("destination_iban")
                     or str(leg.get("destination_id") or "")
                 )
-                
+
                 # Robust description extraction with fallbacks
                 description = (
                     leg.get("description")
@@ -231,7 +231,7 @@ class FireflyTransactionRepository:
                     or raw_type
                     or "txn"
                 )
-                
+
                 # Robust amount normalization
                 amount = self._normalize_amount(leg.get("amount", 0))
 
@@ -265,16 +265,19 @@ class FireflyTransactionRepository:
             "opening balance": TransactionType.TRANSFER,
             "reconciliation": TransactionType.TRANSFER,
         }
-        
+
         if t_lower not in mapping:
-            print(f"[DEBUG] Unknown Firefly transaction type: '{firefly_type}' -> defaulting to EXPENSE", file=sys.stderr)
-            
+            print(
+                f"[DEBUG] Unknown Firefly transaction type: '{firefly_type}' -> defaulting to EXPENSE",
+                file=sys.stderr,
+            )
+
         return mapping.get(t_lower, TransactionType.EXPENSE)
 
     def _normalize_amount(self, raw: Any) -> Decimal:
         """
         Normalize amount to Decimal with error handling.
-        
+
         Matches legacy _normalize_amount logic from beancount_adapter.py.
         """
         try:

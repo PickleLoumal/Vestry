@@ -1,43 +1,54 @@
 """
 Reporting helpers for QuantAgent.
 """
+
 from __future__ import annotations
 
-from typing import Any, Dict, List, Tuple, Optional
+from typing import Any
+
 from vestry.agents.quant.models import (
-    QuantReport, QuantMetrics, BurnRate, SurvivalRunway, 
-    CashFlowItem, ShockCase, NetWorth, RebalancingResult, 
-    MonteCarloResult, AnomalyReport, AssetBreakdownItem,
-    RebalancingTarget, Anomaly
+    Anomaly,
+    AnomalyReport,
+    AssetBreakdownItem,
+    BurnRate,
+    CashFlowItem,
+    MonteCarloResult,
+    NetWorth,
+    QuantMetrics,
+    QuantReport,
+    RebalancingResult,
+    RebalancingTarget,
+    ShockCase,
+    SurvivalRunway,
 )
 
 
 def build_report(
-    expenses: List[Tuple[str, str]],
-    incomes: List[Tuple[str, str]],
-    cash_flow: List[Dict[str, float]],
-    burn_stats: Dict[str, Any],
-    runway: Dict[str, Any],
-    shock_case: Dict[str, Any],
-    anomalies: Dict[str, Any],
+    expenses: list[tuple[str, str]],
+    incomes: list[tuple[str, str]],
+    cash_flow: list[dict[str, float]],
+    burn_stats: dict[str, Any],
+    runway: dict[str, Any],
+    shock_case: dict[str, Any],
+    anomalies: dict[str, Any],
     tx_count: int,
-    net_worth: Optional[Dict[str, Any]] = None,
-    monte_carlo: Optional[Dict[str, Any]] = None,
-    rebalancing: Optional[Dict[str, Any]] = None,
+    net_worth: dict[str, Any] | None = None,
+    monte_carlo: dict[str, Any] | None = None,
+    rebalancing: dict[str, Any] | None = None,
 ) -> QuantReport:
     """Assemble a structured report for Strategist consumption."""
-    
+
     # Convert dicts to Pydantic models
-    
+
     burn_rate_model = BurnRate(**burn_stats)
-    
+
     # Handle potential "Inf" in runway
     # Pydantic handles "Inf" string to float conversion
     runway_model = SurvivalRunway(**runway)
-    
+
     cash_flow_models = [CashFlowItem(**item) for item in cash_flow]
     shock_case_model = ShockCase(**shock_case)
-    
+
     net_worth_model = None
     if net_worth:
         items = [AssetBreakdownItem(**i) for i in net_worth.get("assets_breakdown", [])]
@@ -45,7 +56,7 @@ def build_report(
             total_assets=net_worth["total_assets"],
             total_liabilities=net_worth["total_liabilities"],
             net_worth=net_worth["net_worth"],
-            assets_breakdown=items
+            assets_breakdown=items,
         )
 
     rebalancing_model = None
@@ -53,7 +64,7 @@ def build_report(
         targets = [RebalancingTarget(**t) for t in rebalancing.get("targets", [])]
         rebalancing_model = RebalancingResult(
             targets=targets,
-            total_rebalance_amount=rebalancing.get("total_rebalance_amount", 0.0)
+            total_rebalance_amount=rebalancing.get("total_rebalance_amount", 0.0),
         )
 
     monte_carlo_model = None
@@ -64,12 +75,26 @@ def build_report(
     if anomalies:
         spikes = [Anomaly(**a) for a in anomalies.get("monthly_expense_spikes", [])]
         dups = [Anomaly(**a) for a in anomalies.get("duplicate_transactions", [])]
-        anomaly_report = AnomalyReport(monthly_expense_spikes=spikes, duplicate_transactions=dups)
+        anomaly_report = AnomalyReport(
+            monthly_expense_spikes=spikes, duplicate_transactions=dups
+        )
 
     # Calculate averages
-    avg_inc = sum(c.income for c in cash_flow_models)/len(cash_flow_models) if cash_flow_models else 0.0
-    avg_exp = sum(c.expense for c in cash_flow_models)/len(cash_flow_models) if cash_flow_models else 0.0
-    avg_net = sum(c.net for c in cash_flow_models)/len(cash_flow_models) if cash_flow_models else 0.0
+    avg_inc = (
+        sum(c.income for c in cash_flow_models) / len(cash_flow_models)
+        if cash_flow_models
+        else 0.0
+    )
+    avg_exp = (
+        sum(c.expense for c in cash_flow_models) / len(cash_flow_models)
+        if cash_flow_models
+        else 0.0
+    )
+    avg_net = (
+        sum(c.net for c in cash_flow_models) / len(cash_flow_models)
+        if cash_flow_models
+        else 0.0
+    )
 
     metrics = QuantMetrics(
         burn_rate=burn_rate_model,
@@ -82,13 +107,9 @@ def build_report(
         rebalancing=rebalancing_model,
         monte_carlo=monte_carlo_model,
         anomalies=anomaly_report,
-        
         avg_monthly_income=avg_inc,
         avg_monthly_expense=avg_exp,
-        avg_monthly_net_flow=avg_net
+        avg_monthly_net_flow=avg_net,
     )
 
-    return QuantReport(
-        metrics=metrics,
-        meta={"transactions_analyzed": tx_count}
-    )
+    return QuantReport(metrics=metrics, meta={"transactions_analyzed": tx_count})

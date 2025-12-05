@@ -1,0 +1,634 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="确定性代码知识库与架构可视化">
+      
+      
+      
+        <link rel="canonical" href="https://your-repo-url/fireflyIII_beancount/">
+      
+      
+      
+      
+        
+      
+      
+      <link rel="icon" href="../assets/images/favicon.png">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.7.0">
+    
+    
+      
+        <title>fireflyIII beancount - Vestry Second Brain</title>
+      
+    
+    
+      <link rel="stylesheet" href="../assets/stylesheets/main.618322db.min.css">
+      
+        
+        <link rel="stylesheet" href="../assets/stylesheets/palette.ab4e12ef.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Roboto:300,300i,400,400i,700,700i%7CRoboto+Mono:400,400i,700,700i&display=fallback">
+        <style>:root{--md-text-font:"Roboto";--md-code-font:"Roboto Mono"}</style>
+      
+    
+    
+      <link rel="stylesheet" href="../assets/_mkdocstrings.css">
+    
+    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="indigo" data-md-color-accent="blue">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#1-on-the-fly-hydration" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+    
+      
+
+  
+
+<header class="md-header md-header--shadow" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href=".." title="Vestry Second Brain" class="md-header__button md-logo" aria-label="Vestry Second Brain" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            Vestry Second Brain
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              fireflyIII beancount
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="" data-md-color-scheme="default" data-md-color-primary="indigo" data-md-color-accent="blue"  aria-hidden="true"  type="radio" name="__palette" id="__palette_0">
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="" data-md-color-scheme="slate" data-md-color-primary="indigo" data-md-color-accent="blue"  aria-label="Switch to light mode"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="Switch to light mode" for="__palette_0" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 18c-.89 0-1.74-.2-2.5-.55C11.56 16.5 13 14.42 13 12s-1.44-4.5-3.5-5.45C10.26 6.2 11.11 6 12 6a6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+        <div class="md-search__suggest" data-md-component="search-suggest"></div>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+
+<nav class="md-nav md-nav--primary" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href=".." title="Vestry Second Brain" class="md-nav__button md-logo" aria-label="Vestry Second Brain" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    Vestry Second Brain
+  </label>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href=".." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Home
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../static/graphs/backend_architecture.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Architecture Map
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reference/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Backend API
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../frontend/api/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Frontend API
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../development/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Development Guide
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#1-on-the-fly-hydration" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        1. 核心机制：即时“注水” (On-the-Fly Hydration)
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="1. 核心机制：即时“注水” (On-the-Fly Hydration)">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#_1" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        工作流步骤：
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#2" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        2. 场景演示：它们如何处理复杂任务
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="2. 场景演示：它们如何处理复杂任务">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#a-the-portfolio-deep-dive" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        场景 A：投资组合深度分析 (The Portfolio Deep Dive)
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#b-what-if-simulation" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        场景 B：未来沙箱模拟 (What-If Simulation)
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#3" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        3. 代码层面的伪代码实现
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#_2" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        总结
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+
+
+  <h1>fireflyIII beancount</h1>
+
+<p>作为您的技术顾问，我为您设计了一套 <strong>"主从分离，按需转化"</strong> 的协作模式。</p>
+<p>在这种架构下，<strong>Firefly III 是“数据库”（Source of Truth）</strong>，而 <strong>Beancount 是“计算运行时”（Runtime Environment）</strong>。它们绝不是简单的同步关系，而是<strong>数据源</strong>与<strong>分析引擎</strong>的关系。</p>
+<p>以下是它们配合的具体技术流（Pipeline）：</p>
+<h3 id="1-on-the-fly-hydration">1. 核心机制：即时“注水” (On-the-Fly Hydration)<a class="headerlink" href="#1-on-the-fly-hydration" title="Permanent link">&para;</a></h3>
+<p>为了避免数据冲突，我们<strong>不维护</strong>两份完全一样的永久账本。相反，当 <strong>Quant (精算师)</strong> 需要工作时，Python-Brain 会动态地将 Firefly 的数据“翻译”给 Beancount 吃。</p>
+<h4 id="_1">工作流步骤：<a class="headerlink" href="#_1" title="Permanent link">&para;</a></h4>
+<ol>
+<li>[cite_start]<strong>Extract (提取)</strong>: Quant 智能体通过 API (<code>GET /api/v1/transactions</code>) 从 <strong>Firefly</strong> 拉取特定时间段或账户的 JSON 数据 [cite: 169, 170]。</li>
+<li><strong>Transform (转化)</strong>: Python-Brain 中的一个转换器函数（Adapter）将 Firefly 的 JSON 对象转化为 Beancount 的 Python 对象结构（或纯文本格式）。<ul>
+<li><em>Firefly:</em> <code>{"amount": "100", "currency_code": "USD", "destination_name": "Apple Inc"}</code></li>
+<li><em>Beancount:</em> <code>2025-11-30 * "Apple Inc" ... Assets:Cash -100 USD ... Expenses:Tech 100 USD</code></li>
+</ul>
+</li>
+<li><strong>Load &amp; Compute (加载与计算)</strong>: 这些数据被加载到内存中的 Beancount 上下文 (<code>entries</code>)。</li>
+<li><strong>Execute (执行)</strong>: Quant 在内存中对这份 Beancount 数据运行 BQL (Bean Query Language) 或进行税务计算。</li>
+<li><strong>Discard (销毁)</strong>: 计算完成后，内存释放，结果返回给 <strong>Strategist</strong>。Firefly 里的数据保持不变。</li>
+</ol>
+<h3 id="2">2. 场景演示：它们如何处理复杂任务<a class="headerlink" href="#2" title="Permanent link">&para;</a></h3>
+<h4 id="a-the-portfolio-deep-dive">场景 A：投资组合深度分析 (The Portfolio Deep Dive)<a class="headerlink" href="#a-the-portfolio-deep-dive" title="Permanent link">&para;</a></h4>
+<p><strong>痛点</strong>：Firefly 只能记录“花了多少钱买股票”，很难计算“这笔股票现在的精确收益率（XIRR）和每笔买入的成本基准（Cost Basis）”。</p>
+<ul>
+<li><strong>配合流程</strong>：<ol>
+<li><strong>Firefly</strong> 记录资金流出：<code>2024-01-01 Transfer $10,000 to Interactive Brokers</code>.</li>
+<li>[cite_start]<strong>Scout (搜集者)</strong> 抓取最新的股票价格和拆股信息 [cite: 37, 230]。</li>
+<li><strong>Python-Brain</strong> 将 Firefly 的资金流记录转化为 Beancount 的 <code>pad</code> 和 <code>balance</code> 指令。</li>
+<li><strong>Quant</strong> 调用 <strong>Beancount</strong> 库特定的函数（如 <code>beancount.plugins.unrealized</code>），结合 Scout 抓回来的实时股价。</li>
+<li><strong>输出</strong>：Quant 生成一张包含未实现盈亏、税务负担的精确报表。</li>
+</ol>
+</li>
+</ul>
+<h4 id="b-what-if-simulation">场景 B：未来沙箱模拟 (What-If Simulation)<a class="headerlink" href="#b-what-if-simulation" title="Permanent link">&para;</a></h4>
+<p><strong>用户提问</strong>：“如果我明年辞职去创业，现金流能撑多久？”</p>
+<ul>
+<li><strong>配合流程</strong>：<ol>
+<li><strong>Quant</strong> 从 <strong>Firefly</strong> 拉取过去 12 个月的真实支出数据（基准线）。</li>
+<li><strong>Quant</strong> 在内存中构建一个 Beancount 环境，<strong>注入</strong>假设的未来交易：<ul>
+<li><code>2026-01-01 * "Quit Job" ... Income:Salary 0 USD</code></li>
+<li><code>2026-02-01 * "Server Cost" ... Expenses:Hosting 200 USD</code></li>
+</ul>
+</li>
+<li><strong>Beancount</strong> 运行检查 (<code>bean-check</code>) 并按月推演余额。</li>
+<li><strong>Quant</strong> 找到余额变为负数的那个日期，返回给 <strong>Strategist</strong>。</li>
+<li><strong>安全机制</strong>：因为这是在 Beancount 的内存沙箱中进行的，<strong>Firefly 中的真实账本完全不会被弄脏</strong>。</li>
+</ol>
+</li>
+</ul>
+<h3 id="3">3. 代码层面的伪代码实现<a class="headerlink" href="#3" title="Permanent link">&para;</a></h3>
+<p>这就是 <strong>Python-Brain</strong> 内部如何指挥两者配合的逻辑：</p>
+<div class="highlight"><pre><span></span><code><span class="c1"># python_brain/agents/quant.py</span>
+
+<span class="kn">import</span><span class="w"> </span><span class="nn">firefly_client</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">beancount</span><span class="w"> </span><span class="kn">import</span> <span class="n">loader</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">beancount.query</span><span class="w"> </span><span class="kn">import</span> <span class="n">query</span>
+
+<span class="k">class</span><span class="w"> </span><span class="nc">QuantAgent</span><span class="p">:</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">analyze_financial_health</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">user_id</span><span class="p">):</span>
+        <span class="c1"># 1. 从 Firefly (左脑) 获取原始数据</span>
+        <span class="c1"># 这是“绝对事实”</span>
+        <span class="n">raw_transactions</span> <span class="o">=</span> <span class="n">firefly_client</span><span class="o">.</span><span class="n">get_transactions</span><span class="p">(</span><span class="n">start_date</span><span class="o">=</span><span class="s2">&quot;2024-01-01&quot;</span><span class="p">)</span>
+
+        <span class="c1"># 2. 转化为 Beancount 格式 (内存中)</span>
+        <span class="c1"># 这是为了让 Beancount 能读懂</span>
+        <span class="n">beancount_entries</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">transform_json_to_beancount</span><span class="p">(</span><span class="n">raw_transactions</span><span class="p">)</span>
+
+        <span class="c1"># 3. 注入 Scout 搜集的市场数据 (如今日汇率、股价)</span>
+        <span class="n">market_prices</span> <span class="o">=</span> <span class="n">scout_agent</span><span class="o">.</span><span class="n">get_latest_prices</span><span class="p">()</span>
+        <span class="n">beancount_entries</span><span class="o">.</span><span class="n">extend</span><span class="p">(</span><span class="n">market_prices</span><span class="p">)</span>
+
+        <span class="c1"># 4. 利用 Beancount (右脑工具) 进行复杂计算</span>
+        <span class="c1"># 例如：计算不同币种下的总净资产</span>
+        <span class="n">bql_query</span> <span class="o">=</span> <span class="s2">&quot;SELECT sum(convert(position, &#39;USD&#39;))&quot;</span>
+        <span class="n">rtypes</span><span class="p">,</span> <span class="n">rrows</span> <span class="o">=</span> <span class="n">query</span><span class="o">.</span><span class="n">run_query</span><span class="p">(</span><span class="n">beancount_entries</span><span class="p">,</span> <span class="n">query_string</span><span class="p">)</span>
+
+        <span class="c1"># 5. 返回结果，不写入 Firefly</span>
+        <span class="k">return</span> <span class="n">rrows</span>
+</code></pre></div>
+<h3 id="_2">总结<a class="headerlink" href="#_2" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>Firefly III</strong> 是 <strong>仓库</strong>：负责进货、出货、盘点（CRUD、API、持久化）。</li>
+<li><strong>Beancount</strong> 是 <strong>加工车间</strong>：负责把原材料拿出来进行精细加工、拆解、组装（复币种计算、模拟、税务分析）。</li>
+<li><strong>Python-Brain</strong> 是 <strong>传送带</strong>：负责把仓库的东西搬到车间，加工完再把报告送给老板（用户）。</li>
+</ul>
+<p>这种配合既保留了 Firefly 的易用性和 API 优势，又完美利用了 Beancount 在您需要的 <strong>Quant (量化)</strong> 领域的强大计算能力。</p>
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "..", "features": ["navigation.instant", "navigation.tracking", "navigation.sections", "navigation.expand", "search.highlight", "search.suggest"], "search": "../assets/javascripts/workers/search.7a47a382.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
+    
+    
+      <script src="../assets/javascripts/bundle.e71a0d61.min.js"></script>
+      
+    
+  </body>
+</html>

@@ -4,6 +4,7 @@ Hydrate Firefly data into Beancount entries in-memory and run a sample BQL query
 Usage:
   python -m vestry.hydrate_and_query
 """
+
 from __future__ import annotations
 
 import asyncio
@@ -31,7 +32,7 @@ async def main() -> None:
     # Fetch transactions using new repository
     firefly_repo = FireflyTransactionRepository()
     transactions = await firefly_repo.get_all(limit=100, max_pages=200)
-    
+
     if not transactions:
         print("[vestry] No transactions fetched from Firefly.")
         sys.exit(0)

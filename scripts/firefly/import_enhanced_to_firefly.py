@@ -6,13 +6,13 @@ Import enhanced multi-currency CSV into Firefly III with full account setup.
 - Imports transactions with external_id/tags/category/status.
 - Handles FX transfers by setting foreign_amount/foreign_currency_code.
 """
+
 from __future__ import annotations
 
 import csv
 import os
 import sys
 from collections import defaultdict
-from typing import Dict, Tuple
 
 import requests
 from dotenv import load_dotenv
@@ -35,7 +35,7 @@ HEADERS = {
 }
 
 # Simple FX rates for foreign_amount; adjust if needed.
-FX_RATES: Dict[Tuple[str, str], float] = {
+FX_RATES: dict[tuple[str, str], float] = {
     ("CNY", "HKD"): 1.1,
     ("USD", "HKD"): 7.8,
     ("HKD", "USD"): 1 / 7.8,
@@ -46,26 +46,38 @@ FX_RATES: Dict[Tuple[str, str], float] = {
 def clear_firefly() -> None:
     print("[firefly] Clearing transactions...")
     while True:
-        resp = requests.get(f"{API_URL}/api/v1/transactions?limit=50", headers=HEADERS, timeout=30)
+        resp = requests.get(
+            f"{API_URL}/api/v1/transactions?limit=50", headers=HEADERS, timeout=30
+        )
         if resp.status_code != 200:
             break
         data = resp.json().get("data", [])
         if not data:
             break
         for tx in data:
-            requests.delete(f"{API_URL}/api/v1/transactions/{tx['id']}", headers=HEADERS, timeout=10)
+            requests.delete(
+                f"{API_URL}/api/v1/transactions/{tx['id']}", headers=HEADERS, timeout=10
+            )
 
     print("[firefly] Clearing accounts...")
     for acc_type in ["asset", "expense", "revenue", "liabilities"]:
         while True:
-            resp = requests.get(f"{API_URL}/api/v1/accounts?type={acc_type}&limit=50", headers=HEADERS, timeout=30)
+            resp = requests.get(
+                f"{API_URL}/api/v1/accounts?type={acc_type}&limit=50",
+                headers=HEADERS,
+                timeout=30,
+            )
             if resp.status_code != 200:
                 break
             data = resp.json().get("data", [])
             if not data:
                 break
             for acc in data:
-                requests.delete(f"{API_URL}/api/v1/accounts/{acc['id']}", headers=HEADERS, timeout=10)
+                requests.delete(
+                    f"{API_URL}/api/v1/accounts/{acc['id']}",
+                    headers=HEADERS,
+                    timeout=10,
+                )
     print("[firefly] Clear done.")
 
 
@@ -95,7 +107,7 @@ def determine_account_type(name: str) -> str:
     return "asset"
 
 
-def pick_currency(name: str, acc_cur: Dict[str, set]) -> str | None:
+def pick_currency(name: str, acc_cur: dict[str, set]) -> str | None:
     if name in acc_cur and len(acc_cur[name]) == 1:
         return list(acc_cur[name])[0]
     if "HKD" in name:
@@ -107,16 +119,16 @@ def pick_currency(name: str, acc_cur: Dict[str, set]) -> str | None:
     return None
 
 
-def ensure_accounts(rows: list[dict]) -> Dict[str, str]:
+def ensure_accounts(rows: list[dict]) -> dict[str, str]:
     acc_currency = defaultdict(set)
     for r in rows:
         acc_currency[r["source_account"]].add(r["currency_code"])
         acc_currency[r["destination_account"]].add(r["currency_code"])
 
-    created: Dict[str, str] = {}
+    created: dict[str, str] = {}
     for name in sorted(acc_currency.keys()):
         acc_type = determine_account_type(name)
-        payload: Dict[str, str] = {"name": name, "type": acc_type}
+        payload: dict[str, str] = {"name": name, "type": acc_type}
         cur = pick_currency(name, acc_currency)
         if cur:
             payload["currency_code"] = cur
@@ -130,7 +142,9 @@ def ensure_accounts(rows: list[dict]) -> Dict[str, str]:
             payload["credit_card_type"] = "monthlyFull"
             payload["monthly_payment_date"] = "2025-01-15"
 
-        resp = requests.post(f"{API_URL}/api/v1/accounts", headers=HEADERS, json=payload, timeout=15)
+        resp = requests.post(
+            f"{API_URL}/api/v1/accounts", headers=HEADERS, json=payload, timeout=15
+        )
         if resp.status_code not in (200, 201):
             print(f"[firefly] account create failed {name}: {resp.text}")
             print(f"   Payload was: {payload}")
@@ -189,7 +203,9 @@ def import_csv() -> None:
                 tx["foreign_currency_code"] = dest_cur
 
         payload = {"transactions": [tx], "error_if_duplicate_hash": False}
-        resp = requests.post(f"{API_URL}/api/v1/transactions", headers=HEADERS, json=payload, timeout=20)
+        resp = requests.post(
+            f"{API_URL}/api/v1/transactions", headers=HEADERS, json=payload, timeout=20
+        )
         if resp.status_code not in (200, 201):
             fail += 1
             print(f"[firefly] failed {r['date']} {r['description']}: {resp.text}")

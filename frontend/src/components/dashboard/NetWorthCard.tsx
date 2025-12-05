@@ -6,7 +6,7 @@ import type { NetWorth } from '../../types/quant'
 
 ChartJS.register(ArcElement, Tooltip, Legend)
 
-interface NetWorthCardProps {
+export interface NetWorthCardProps {
   data: NetWorth | undefined
 }
 

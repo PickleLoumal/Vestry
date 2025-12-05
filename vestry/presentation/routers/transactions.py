@@ -34,4 +34,3 @@ async def transactions_raw(
         return await repo.get_raw_page(page=page, limit=limit)
     except Exception as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
-

@@ -1,4 +1,4 @@
-interface HeaderProps {
+export interface HeaderProps {
   isConnected: boolean
   transactionCount: number | null
 }

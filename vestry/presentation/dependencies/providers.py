@@ -29,7 +29,6 @@ from vestry.domain.interfaces import (
     IStrategistAgent,
 )
 
-
 # =====================================================
 # Agent Factories (Singletons via lru_cache)
 # =====================================================
@@ -155,4 +154,3 @@ QuantAgentDep = Annotated[IQuantAgent, Depends(get_quant_agent)]
 GuardianAgentDep = Annotated[IGuardianAgent, Depends(get_guardian_agent)]
 StrategistAgentDep = Annotated[IStrategistAgent, Depends(get_strategist_agent)]
 PipelineServiceDep = Annotated[IPipelineService, Depends(get_pipeline_service)]
-

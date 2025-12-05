@@ -6,7 +6,6 @@ Common settings for all Pydantic models.
 
 from pydantic import ConfigDict
 
-
 # Strict mode configuration for all schemas
 STRICT_CONFIG = ConfigDict(
     strict=True,
@@ -15,4 +14,3 @@ STRICT_CONFIG = ConfigDict(
     extra="forbid",
     str_strip_whitespace=True,
 )
-

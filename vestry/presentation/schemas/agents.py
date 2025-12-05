@@ -73,4 +73,3 @@ class ChatAnalysisRequest(BaseModel):
         description="List of currencies/tickers in user's portfolio",
         max_length=20,
     )
-

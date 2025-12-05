@@ -1,7 +1,7 @@
 import { useState, useCallback } from 'react'
 import type { DeepScanResponse, HealthResponse } from '../types/quant'
 
-interface ApiConfig {
+export interface ApiConfig {
   url: string
   token: string
 }

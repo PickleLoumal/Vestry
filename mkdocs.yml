@@ -1,0 +1,98 @@
+site_name: Vestry Second Brain
+site_description: 确定性代码知识库与架构可视化
+site_url: https://your-repo-url/
+docs_dir: second_brain
+site_dir: second_brain_site
+use_directory_urls: false  # 允许直接打开本地 HTML 文件
+
+theme:
+  name: material
+  language: en  # 简体中文界面
+  # 启用自定义 CSS
+  icon:
+    repo: fontawesome/brands/git-alt
+  features:
+    - navigation.instant
+    - navigation.tracking
+    - navigation.sections
+    - navigation.expand
+    - navigation.top
+    - search.highlight
+    - search.suggest
+    - content.code.copy
+  palette:
+    - scheme: default
+      primary: indigo
+      accent: blue
+      toggle:
+        icon: material/brightness-7
+        name: 切换到深色模式
+    - scheme: slate
+      primary: indigo
+      accent: blue
+      toggle:
+        icon: material/brightness-4
+        name: 切换到浅色模式
+  font: false # 字体由 extra.css 管理 (Playfair Display, Inter, JetBrains Mono)
+
+extra_css:
+  - stylesheets/extra.css
+
+plugins:
+  - search:
+      lang: zh  # 中文搜索支持
+  - mkdocstrings:
+      handlers:
+        python:
+          paths: [.]
+          options:
+            docstring_style: google
+            show_source: true
+            show_root_heading: true
+  - gen-files:
+      scripts:
+        - scripts/gen_pages.py
+  - autorefs:
+      resolve_closest: true
+
+markdown_extensions:
+  - admonition
+  - pymdownx.details
+  - pymdownx.superfences
+  - pymdownx.tabbed:
+      alternate_style: true
+  - toc:
+      permalink: true
+
+nav:
+  - Home: index.md
+  - Backend API:
+    - Domain Layer:
+      - Overview: reference/vestry/domain/index.md
+      - Entities: reference/vestry/domain/entities/index.md
+      - Interfaces: reference/vestry/domain/interfaces/index.md
+    - Application Layer:
+      - Overview: reference/vestry/application/index.md
+      - Services: reference/vestry/application/services/index.md
+    - Infrastructure Layer:
+      - Overview: reference/vestry/infrastructure/index.md
+      - Repositories: reference/vestry/infrastructure/repositories/index.md
+      - Clients: reference/vestry/infrastructure/clients/index.md
+    - Presentation Layer:
+      - Overview: reference/vestry/presentation/index.md
+      - Routers: reference/vestry/presentation/routers/index.md
+      - Schemas: reference/vestry/presentation/schemas/index.md
+    - AI Agents:
+      - Overview: reference/vestry/agents/index.md
+      - Scout Agent: reference/vestry/agents/scout/index.md
+      - Quant Analyst: reference/vestry/agents/quant/index.md
+      - Guardian Agent: reference/vestry/agents/guardian/index.md
+      - Strategist Agent: reference/vestry/agents/strategist/index.md
+    - Test Factories: reference/tests/factories/index.md
+  - Frontend API:
+    - Overview: frontend/api/README.md
+    - Module Index: frontend/api/modules.md
+  - Architecture Visualization:
+    - Backend Dependency Graph: static/graphs/backend_architecture.html
+  - Development Guide: development.md
+

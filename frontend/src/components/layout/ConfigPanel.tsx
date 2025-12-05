@@ -1,6 +1,6 @@
 import { Input } from '../ui'
 
-interface ConfigPanelProps {
+export interface ConfigPanelProps {
   apiUrl: string
   apiToken: string
   onUrlChange: (url: string) => void

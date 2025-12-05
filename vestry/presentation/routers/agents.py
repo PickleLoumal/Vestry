@@ -22,7 +22,7 @@ router = APIRouter()
 @router.post("/deepscan", dependencies=[Depends(verify_bearer_token)])
 async def agents_deepscan(
     service: Annotated[AnalysisService, Depends(get_analysis_service)],
-    body: DeepScanRequest = Body(default=DeepScanRequest()),
+    body: DeepScanRequest = Body(default_factory=DeepScanRequest),
 ) -> dict[str, Any]:
     """
     Run comprehensive deep scan analysis.

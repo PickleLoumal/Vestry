@@ -12,7 +12,6 @@ Key Features:
 
 import logging
 import sys
-from typing import Any
 
 import structlog
 from structlog.types import Processor
@@ -25,16 +24,16 @@ def configure_logging() -> None:
     Configure structured logging for the application.
     Call this once at application startup.
     """
-    
+
     # Shared processors for both structlog and stdlib logging
     shared_processors: list[Processor] = [
         structlog.contextvars.merge_contextvars,  # Merge context (e.g. request_id)
-        structlog.stdlib.add_logger_name,         # Add logger name
-        structlog.stdlib.add_log_level,           # Add log level
+        structlog.stdlib.add_logger_name,  # Add logger name
+        structlog.stdlib.add_log_level,  # Add log level
         structlog.stdlib.PositionalArgumentsFormatter(),
         structlog.processors.StackInfoRenderer(),
-        structlog.processors.format_exc_info,     # Format exceptions
-        structlog.processors.TimeStamper(fmt="iso"), # ISO 8601 timestamps
+        structlog.processors.format_exc_info,  # Format exceptions
+        structlog.processors.TimeStamper(fmt="iso"),  # ISO 8601 timestamps
     ]
 
     # Development: Pretty printing
@@ -67,24 +66,25 @@ def configure_logging() -> None:
 
     handler = logging.StreamHandler(sys.stdout)
     handler.setFormatter(formatter)
-    
+
     root_logger = logging.getLogger()
     root_logger.addHandler(handler)
     root_logger.setLevel(settings.log_level)
 
     # Silence noisy libraries
-    logging.getLogger("uvicorn.access").propagate = False # Handle access logs separately if needed
+    logging.getLogger(
+        "uvicorn.access"
+    ).propagate = False  # Handle access logs separately if needed
     logging.getLogger("httpx").setLevel(logging.WARNING)
 
 
 def get_logger(name: str | None = None) -> structlog.stdlib.BoundLogger:
     """
     Get a structured logger instance.
-    
+
     Usage:
         from vestry.logging import get_logger
         logger = get_logger(__name__)
         logger.info("event_name", key="value")
     """
     return structlog.get_logger(name)
-

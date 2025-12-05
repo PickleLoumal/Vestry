@@ -1,0 +1,920 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="确定性代码知识库与架构可视化">
+      
+      
+      
+        <link rel="canonical" href="https://your-repo-url/second_brain_implementation_guide/">
+      
+      
+      
+      
+        
+      
+      
+      <link rel="icon" href="../assets/images/favicon.png">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.7.0">
+    
+    
+      
+        <title>Vestry 第二大脑 (Developer Second Brain) 实施指南 - Vestry Second Brain</title>
+      
+    
+    
+      <link rel="stylesheet" href="../assets/stylesheets/main.618322db.min.css">
+      
+        
+        <link rel="stylesheet" href="../assets/stylesheets/palette.ab4e12ef.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Roboto:300,300i,400,400i,700,700i%7CRoboto+Mono:400,400i,700,700i&display=fallback">
+        <style>:root{--md-text-font:"Roboto";--md-code-font:"Roboto Mono"}</style>
+      
+    
+    
+      <link rel="stylesheet" href="../assets/_mkdocstrings.css">
+    
+    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="indigo" data-md-color-accent="blue">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#vestry-developer-second-brain" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+    
+      
+
+  
+
+<header class="md-header md-header--shadow" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href=".." title="Vestry Second Brain" class="md-header__button md-logo" aria-label="Vestry Second Brain" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            Vestry Second Brain
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              Vestry 第二大脑 (Developer Second Brain) 实施指南
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="" data-md-color-scheme="default" data-md-color-primary="indigo" data-md-color-accent="blue"  aria-hidden="true"  type="radio" name="__palette" id="__palette_0">
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="" data-md-color-scheme="slate" data-md-color-primary="indigo" data-md-color-accent="blue"  aria-label="Switch to light mode"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="Switch to light mode" for="__palette_0" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 18c-.89 0-1.74-.2-2.5-.55C11.56 16.5 13 14.42 13 12s-1.44-4.5-3.5-5.45C10.26 6.2 11.11 6 12 6a6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+        <div class="md-search__suggest" data-md-component="search-suggest"></div>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+
+<nav class="md-nav md-nav--primary" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href=".." title="Vestry Second Brain" class="md-nav__button md-logo" aria-label="Vestry Second Brain" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    Vestry Second Brain
+  </label>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href=".." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Home
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../static/graphs/backend_architecture.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Architecture Map
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reference/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Backend API
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../frontend/api/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Frontend API
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../development/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Development Guide
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#0" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0. 准备工作与依赖安装
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="0. 准备工作与依赖安装">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#01-python" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.1 后端依赖 (Python)
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#02-nodejs" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.2 前端依赖 (Node.js)
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#1" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        1. 项目目录结构配置
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#2" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        2. 核心构建脚本实现
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="2. 核心构建脚本实现">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#21-scriptsgen_pagespy" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        2.1 递归文档生成器 (scripts/gen_pages.py)
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#22-scriptsbuild_graphpy" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        2.2 架构图谱构建器 (scripts/build_graph.py)
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#3-mkdocs-mkdocsyml" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        3. MkDocs 配置 (mkdocs.yml)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#4" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        4. 前端文档生成管道
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="4. 前端文档生成管道">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#41-typedoc" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        4.1 TypeDoc 配置
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#42-skott" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        4.2 Skott 依赖分析
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#5-polyfactory-ruff" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        5. 特别定制：展示 Polyfactory 和 Ruff
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="5. 特别定制：展示 Polyfactory 和 Ruff">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#51-polyfactory" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        5.1 展示 Polyfactory (测试数据工厂)
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#52-ruff" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        5.2 展示 Ruff (开发规范)
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#6" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        6. 运行与验证
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#7-cicd-github-actions" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        7. CI/CD 自动化 (GitHub Actions)
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+
+
+<h1 id="vestry-developer-second-brain">Vestry 第二大脑 (Developer Second Brain) 实施指南<a class="headerlink" href="#vestry-developer-second-brain" title="Permanent link">&para;</a></h1>
+<p>这份文档基于 <code>docs/2025-12-05/second_brain.md</code>，为您提供一份从零构建“确定性代码知识库”的详细分步实施指南。本指南涵盖了后端 (FastAPI)、前端 (React) 的文档自动化，以及架构可视化图谱的构建。</p>
+<h2 id="0">0. 准备工作与依赖安装<a class="headerlink" href="#0" title="Permanent link">&para;</a></h2>
+<p>首先，我们需要在项目中安装用于文档生成、静态分析和可视化的核心依赖。</p>
+<h3 id="01-python">0.1 后端依赖 (Python)<a class="headerlink" href="#01-python" title="Permanent link">&para;</a></h3>
+<p>在 <code>requirements.txt</code> 中添加以下库，然后运行 <code>pip install -r requirements.txt</code>：</p>
+<div class="highlight"><pre><span></span><code># 文档核心
+mkdocs-material&gt;=9.5.0
+mkdocstrings[python]&gt;=0.24.0
+mkdocs-gen-files&gt;=0.5.0
+mkdocs-literate-nav&gt;=0.6.1
+mkdocs-swagger-ui-tag&gt;=0.4.0
+
+# 静态分析与可视化
+pydeps&gt;=1.12.1
+networkx&gt;=3.2.1
+pyvis&gt;=0.3.2
+</code></pre></div>
+<h3 id="02-nodejs">0.2 前端依赖 (Node.js)<a class="headerlink" href="#02-nodejs" title="Permanent link">&para;</a></h3>
+<p>在 <code>frontend/package.json</code> 中添加 <code>devDependencies</code>，然后运行 <code>npm install</code>：</p>
+<div class="highlight"><pre><span></span><code><span class="p">{</span>
+<span class="w">  </span><span class="nt">&quot;devDependencies&quot;</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="nt">&quot;typedoc&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;^0.25.0&quot;</span><span class="p">,</span>
+<span class="w">    </span><span class="nt">&quot;typedoc-plugin-markdown&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;^3.17.0&quot;</span><span class="p">,</span>
+<span class="w">    </span><span class="nt">&quot;skott&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;^0.33.0&quot;</span>
+<span class="w">  </span><span class="p">}</span>
+<span class="p">}</span>
+</code></pre></div>
+<hr />
+<h2 id="1">1. 项目目录结构配置<a class="headerlink" href="#1" title="Permanent link">&para;</a></h2>
+<p>在项目根目录下创建必要的目录结构，用于存放文档配置和脚本。</p>
+<div class="highlight"><pre><span></span><code>mkdir<span class="w"> </span>-p<span class="w"> </span>docs/reference<span class="w">      </span><span class="c1"># 存放生成的 API 参考文档</span>
+mkdir<span class="w"> </span>-p<span class="w"> </span>docs/frontend/api<span class="w">   </span><span class="c1"># 存放前端 API 文档</span>
+mkdir<span class="w"> </span>-p<span class="w"> </span>docs/static/graphs<span class="w">  </span><span class="c1"># 存放架构图谱 HTML</span>
+mkdir<span class="w"> </span>-p<span class="w"> </span>scripts<span class="w">             </span><span class="c1"># 存放构建脚本</span>
+</code></pre></div>
+<hr />
+<h2 id="2">2. 核心构建脚本实现<a class="headerlink" href="#2" title="Permanent link">&para;</a></h2>
+<p>我们需要创建两个关键的 Python 脚本，分别用于递归生成文档页面和构建架构图谱。</p>
+<h3 id="21-scriptsgen_pagespy">2.1 递归文档生成器 (<code>scripts/gen_pages.py</code>)<a class="headerlink" href="#21-scriptsgen_pagespy" title="Permanent link">&para;</a></h3>
+<p>此脚本负责扫描 <code>vestry/</code> 目录下的所有 Python 模块（包括 Pydantic 模型），并生成 Markdown 页面。</p>
+<p><strong>文件位置</strong>: <code>scripts/gen_pages.py</code></p>
+<div class="highlight"><pre><span></span><code><span class="sd">&quot;&quot;&quot;</span>
+<span class="sd">功能：递归遍历 vestry 目录，为每个 Python 模块生成对应的 Markdown 文档文件。</span>
+<span class="sd">支持 Pydantic 模型解析。</span>
+<span class="sd">&quot;&quot;&quot;</span>
+
+<span class="kn">import</span><span class="w"> </span><span class="nn">mkdocs_gen_files</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pathlib</span><span class="w"> </span><span class="kn">import</span> <span class="n">Path</span>
+
+<span class="c1"># 配置源代码根目录 (根据实际项目结构调整，这里假设是 vestry)</span>
+<span class="n">src_root</span> <span class="o">=</span> <span class="n">Path</span><span class="p">(</span><span class="s2">&quot;vestry&quot;</span><span class="p">)</span>
+
+<span class="c1"># 递归遍历所有 .py 文件</span>
+<span class="k">for</span> <span class="n">path</span> <span class="ow">in</span> <span class="nb">sorted</span><span class="p">(</span><span class="n">src_root</span><span class="o">.</span><span class="n">rglob</span><span class="p">(</span><span class="s2">&quot;*.py&quot;</span><span class="p">)):</span>
+    <span class="c1"># 排除测试代码、迁移脚本和缓存</span>
+    <span class="k">if</span> <span class="s2">&quot;tests&quot;</span> <span class="ow">in</span> <span class="n">path</span><span class="o">.</span><span class="n">parts</span> <span class="ow">or</span> <span class="s2">&quot;migrations&quot;</span> <span class="ow">in</span> <span class="n">path</span><span class="o">.</span><span class="n">parts</span> <span class="ow">or</span> <span class="s2">&quot;__pycache__&quot;</span> <span class="ow">in</span> <span class="n">path</span><span class="o">.</span><span class="n">parts</span><span class="p">:</span>
+        <span class="k">continue</span>
+
+    <span class="c1"># 构建模块路径 (vestry.domain.entities.portfolio)</span>
+    <span class="n">module_path</span> <span class="o">=</span> <span class="n">path</span><span class="o">.</span><span class="n">relative_to</span><span class="p">(</span><span class="n">src_root</span><span class="o">.</span><span class="n">parent</span><span class="p">)</span><span class="o">.</span><span class="n">with_suffix</span><span class="p">(</span><span class="s2">&quot;&quot;</span><span class="p">)</span>
+    <span class="n">doc_path</span> <span class="o">=</span> <span class="n">path</span><span class="o">.</span><span class="n">relative_to</span><span class="p">(</span><span class="n">src_root</span><span class="o">.</span><span class="n">parent</span><span class="p">)</span><span class="o">.</span><span class="n">with_suffix</span><span class="p">(</span><span class="s2">&quot;.md&quot;</span><span class="p">)</span>
+    <span class="n">full_doc_path</span> <span class="o">=</span> <span class="n">Path</span><span class="p">(</span><span class="s2">&quot;reference&quot;</span><span class="p">,</span> <span class="n">doc_path</span><span class="p">)</span>
+
+    <span class="c1"># 处理 __init__.py</span>
+    <span class="n">parts</span> <span class="o">=</span> <span class="nb">list</span><span class="p">(</span><span class="n">module_path</span><span class="o">.</span><span class="n">parts</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">parts</span><span class="p">[</span><span class="o">-</span><span class="mi">1</span><span class="p">]</span> <span class="o">==</span> <span class="s2">&quot;__init__&quot;</span><span class="p">:</span>
+        <span class="n">parts</span> <span class="o">=</span> <span class="n">parts</span><span class="p">[:</span><span class="o">-</span><span class="mi">1</span><span class="p">]</span>
+        <span class="n">doc_path</span> <span class="o">=</span> <span class="n">doc_path</span><span class="o">.</span><span class="n">with_name</span><span class="p">(</span><span class="s2">&quot;index.md&quot;</span><span class="p">)</span>
+        <span class="n">full_doc_path</span> <span class="o">=</span> <span class="n">full_doc_path</span><span class="o">.</span><span class="n">with_name</span><span class="p">(</span><span class="s2">&quot;index.md&quot;</span><span class="p">)</span>
+    <span class="k">elif</span> <span class="n">parts</span><span class="p">[</span><span class="o">-</span><span class="mi">1</span><span class="p">]</span> <span class="o">==</span> <span class="s2">&quot;__main__&quot;</span><span class="p">:</span>
+        <span class="k">continue</span>
+
+    <span class="c1"># 写入虚拟 Markdown 文件</span>
+    <span class="k">with</span> <span class="n">mkdocs_gen_files</span><span class="o">.</span><span class="n">open</span><span class="p">(</span><span class="n">full_doc_path</span><span class="p">,</span> <span class="s2">&quot;w&quot;</span><span class="p">)</span> <span class="k">as</span> <span class="n">fd</span><span class="p">:</span>
+        <span class="n">identifier</span> <span class="o">=</span> <span class="s2">&quot;.&quot;</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">parts</span><span class="p">)</span>
+        <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;::: </span><span class="si">{</span><span class="n">identifier</span><span class="si">}</span><span class="s2">&quot;</span><span class="p">,</span> <span class="n">file</span><span class="o">=</span><span class="n">fd</span><span class="p">)</span>
+
+    <span class="c1"># 设置编辑路径</span>
+    <span class="n">mkdocs_gen_files</span><span class="o">.</span><span class="n">set_edit_path</span><span class="p">(</span><span class="n">full_doc_path</span><span class="p">,</span> <span class="n">path</span><span class="p">)</span>
+</code></pre></div>
+<h3 id="22-scriptsbuild_graphpy">2.2 架构图谱构建器 (<code>scripts/build_graph.py</code>)<a class="headerlink" href="#22-scriptsbuild_graphpy" title="Permanent link">&para;</a></h3>
+<p>此脚本分析模块依赖关系，生成交互式网络图。</p>
+<p><strong>文件位置</strong>: <code>scripts/build_graph.py</code></p>
+<div class="highlight"><pre><span></span><code><span class="sd">&quot;&quot;&quot;</span>
+<span class="sd">功能：解析项目依赖，生成 NetworkX 图，并利用 PyVis 导出交互式 HTML。</span>
+<span class="sd">&quot;&quot;&quot;</span>
+
+<span class="kn">import</span><span class="w"> </span><span class="nn">networkx</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">nx</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pyvis.network</span><span class="w"> </span><span class="kn">import</span> <span class="n">Network</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydeps.pydeps</span><span class="w"> </span><span class="kn">import</span> <span class="n">pydeps</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">os</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">json</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">sys</span>
+
+<span class="k">def</span><span class="w"> </span><span class="nf">build_backend_graph</span><span class="p">():</span>
+    <span class="nb">print</span><span class="p">(</span><span class="s2">&quot;正在构建后端架构图谱...&quot;</span><span class="p">)</span>
+
+    <span class="c1"># 使用 pydeps 分析依赖，输出为 JSON 格式</span>
+    <span class="c1"># 注意：这里使用 pydeps 的命令行参数模拟调用，或者你可以直接解析代码</span>
+    <span class="c1"># 为了简化，这里演示如何初始化图结构</span>
+
+    <span class="n">G</span> <span class="o">=</span> <span class="n">nx</span><span class="o">.</span><span class="n">DiGraph</span><span class="p">()</span>
+
+    <span class="c1"># 示例：实际项目中应解析 import 语句动态添加</span>
+    <span class="c1"># 这里作为占位符，你可以后续集成 pydeps 的 json 输出</span>
+    <span class="n">modules</span> <span class="o">=</span> <span class="p">[</span><span class="s2">&quot;vestry.domain&quot;</span><span class="p">,</span> <span class="s2">&quot;vestry.application&quot;</span><span class="p">,</span> <span class="s2">&quot;vestry.infrastructure&quot;</span><span class="p">,</span> <span class="s2">&quot;vestry.presentation&quot;</span><span class="p">]</span>
+    <span class="k">for</span> <span class="n">m</span> <span class="ow">in</span> <span class="n">modules</span><span class="p">:</span>
+        <span class="n">G</span><span class="o">.</span><span class="n">add_node</span><span class="p">(</span><span class="n">m</span><span class="p">,</span> <span class="n">title</span><span class="o">=</span><span class="n">m</span><span class="p">,</span> <span class="n">group</span><span class="o">=</span><span class="n">m</span><span class="o">.</span><span class="n">split</span><span class="p">(</span><span class="s2">&quot;.&quot;</span><span class="p">)[</span><span class="mi">1</span><span class="p">]</span> <span class="k">if</span> <span class="s2">&quot;.&quot;</span> <span class="ow">in</span> <span class="n">m</span> <span class="k">else</span> <span class="s2">&quot;root&quot;</span><span class="p">)</span>
+
+    <span class="n">G</span><span class="o">.</span><span class="n">add_edge</span><span class="p">(</span><span class="s2">&quot;vestry.presentation&quot;</span><span class="p">,</span> <span class="s2">&quot;vestry.application&quot;</span><span class="p">)</span>
+    <span class="n">G</span><span class="o">.</span><span class="n">add_edge</span><span class="p">(</span><span class="s2">&quot;vestry.application&quot;</span><span class="p">,</span> <span class="s2">&quot;vestry.domain&quot;</span><span class="p">)</span>
+    <span class="n">G</span><span class="o">.</span><span class="n">add_edge</span><span class="p">(</span><span class="s2">&quot;vestry.infrastructure&quot;</span><span class="p">,</span> <span class="s2">&quot;vestry.domain&quot;</span><span class="p">)</span>
+
+    <span class="c1"># 根据连接数计算节点大小</span>
+    <span class="n">d</span> <span class="o">=</span> <span class="nb">dict</span><span class="p">(</span><span class="n">G</span><span class="o">.</span><span class="n">degree</span><span class="p">)</span>
+    <span class="k">for</span> <span class="n">node</span> <span class="ow">in</span> <span class="n">G</span><span class="o">.</span><span class="n">nodes</span><span class="p">:</span>
+        <span class="n">G</span><span class="o">.</span><span class="n">nodes</span><span class="p">[</span><span class="n">node</span><span class="p">][</span><span class="s1">&#39;size&#39;</span><span class="p">]</span> <span class="o">=</span> <span class="p">(</span><span class="n">d</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">node</span><span class="p">,</span> <span class="mi">0</span><span class="p">)</span> <span class="o">*</span> <span class="mi">5</span><span class="p">)</span> <span class="o">+</span> <span class="mi">10</span>
+
+    <span class="c1"># PyVis 可视化配置</span>
+    <span class="n">net</span> <span class="o">=</span> <span class="n">Network</span><span class="p">(</span><span class="n">height</span><span class="o">=</span><span class="s2">&quot;800px&quot;</span><span class="p">,</span> <span class="n">width</span><span class="o">=</span><span class="s2">&quot;100%&quot;</span><span class="p">,</span> <span class="n">bgcolor</span><span class="o">=</span><span class="s2">&quot;#222222&quot;</span><span class="p">,</span> <span class="n">font_color</span><span class="o">=</span><span class="s2">&quot;white&quot;</span><span class="p">,</span> <span class="n">select_menu</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">net</span><span class="o">.</span><span class="n">from_nx</span><span class="p">(</span><span class="n">G</span><span class="p">)</span>
+
+    <span class="c1"># 启用物理引擎控制面板</span>
+    <span class="n">net</span><span class="o">.</span><span class="n">show_buttons</span><span class="p">(</span><span class="n">filter_</span><span class="o">=</span><span class="p">[</span><span class="s1">&#39;physics&#39;</span><span class="p">])</span>
+
+    <span class="c1"># 输出 HTML</span>
+    <span class="n">output_dir</span> <span class="o">=</span> <span class="s2">&quot;docs/static/graphs&quot;</span>
+    <span class="n">os</span><span class="o">.</span><span class="n">makedirs</span><span class="p">(</span><span class="n">output_dir</span><span class="p">,</span> <span class="n">exist_ok</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">output_path</span> <span class="o">=</span> <span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">output_dir</span><span class="p">,</span> <span class="s2">&quot;backend_architecture.html&quot;</span><span class="p">)</span>
+    <span class="n">net</span><span class="o">.</span><span class="n">save_graph</span><span class="p">(</span><span class="n">output_path</span><span class="p">)</span>
+    <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;架构图已生成: </span><span class="si">{</span><span class="n">output_path</span><span class="si">}</span><span class="s2">&quot;</span><span class="p">)</span>
+
+<span class="k">if</span> <span class="vm">__name__</span> <span class="o">==</span> <span class="s2">&quot;__main__&quot;</span><span class="p">:</span>
+    <span class="n">build_backend_graph</span><span class="p">()</span>
+</code></pre></div>
+<hr />
+<h2 id="3-mkdocs-mkdocsyml">3. MkDocs 配置 (<code>mkdocs.yml</code>)<a class="headerlink" href="#3-mkdocs-mkdocsyml" title="Permanent link">&para;</a></h2>
+<p>在项目根目录创建 <code>mkdocs.yml</code>，这是核心配置文件。</p>
+<div class="highlight"><pre><span></span><code><span class="nt">site_name</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">Vestry Second Brain</span>
+<span class="nt">site_description</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">确定性代码知识库与架构可视化</span>
+<span class="nt">site_url</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">https://your-repo-url/</span>
+
+<span class="nt">theme</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">material</span>
+<span class="w">  </span><span class="nt">features</span><span class="p">:</span>
+<span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">navigation.instant</span>
+<span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">navigation.tracking</span>
+<span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">navigation.sections</span>
+<span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">navigation.expand</span>
+<span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">search.highlight</span>
+<span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">search.suggest</span>
+<span class="w">  </span><span class="nt">palette</span><span class="p">:</span>
+<span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">scheme</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">default</span>
+<span class="w">      </span><span class="nt">primary</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">indigo</span>
+<span class="w">      </span><span class="nt">accent</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">blue</span>
+<span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">scheme</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">slate</span>
+<span class="w">      </span><span class="nt">primary</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">indigo</span>
+<span class="w">      </span><span class="nt">accent</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">blue</span>
+<span class="w">      </span><span class="nt">toggle</span><span class="p">:</span>
+<span class="w">        </span><span class="nt">icon</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">material/brightness-4</span>
+<span class="w">        </span><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">Switch to light mode</span>
+
+<span class="nt">plugins</span><span class="p">:</span>
+<span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">search</span>
+<span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">mkdocstrings</span><span class="p">:</span>
+<span class="w">      </span><span class="nt">handlers</span><span class="p">:</span>
+<span class="w">        </span><span class="nt">python</span><span class="p">:</span>
+<span class="w">          </span><span class="nt">paths</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">.</span><span class="p p-Indicator">]</span>
+<span class="w">          </span><span class="nt">options</span><span class="p">:</span>
+<span class="w">            </span><span class="nt">docstring_style</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">google</span>
+<span class="w">            </span><span class="nt">show_source</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">true</span>
+<span class="w">            </span><span class="nt">show_root_heading</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">true</span>
+<span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">gen-files</span><span class="p">:</span>
+<span class="w">      </span><span class="nt">scripts</span><span class="p">:</span>
+<span class="w">        </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">scripts/gen_pages.py</span>
+<span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">literate-nav</span><span class="p">:</span>
+<span class="w">      </span><span class="nt">nav_file</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">SUMMARY.md</span>
+
+<span class="nt">nav</span><span class="p">:</span>
+<span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">Home</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">index.md</span>
+<span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">Architecture Map</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">static/graphs/backend_architecture.html</span>
+<span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">Backend API</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">reference/</span>
+<span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">Frontend API</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">frontend/api/</span>
+<span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">Development Guide</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">development.md</span>
+</code></pre></div>
+<hr />
+<h2 id="4">4. 前端文档生成管道<a class="headerlink" href="#4" title="Permanent link">&para;</a></h2>
+<p>配置 NPM 脚本以生成 React 组件文档和依赖图。</p>
+<h3 id="41-typedoc">4.1 TypeDoc 配置<a class="headerlink" href="#41-typedoc" title="Permanent link">&para;</a></h3>
+<p>在 <code>frontend/tsconfig.json</code> 旁创建 <code>typedoc.json</code> (可选)，或者直接使用命令行参数。我们将在 Makefile 或 CI 脚本中统一管理。</p>
+<h3 id="42-skott">4.2 Skott 依赖分析<a class="headerlink" href="#42-skott" title="Permanent link">&para;</a></h3>
+<p>Skott 用于生成前端组件的依赖图。</p>
+<p>在 <code>justfile</code> (推荐) 或 <code>package.json</code> 中添加命令：</p>
+<div class="highlight"><pre><span></span><code><span class="c1"># 生成前端文档</span>
+generate-frontend-docs:
+<span class="w">    </span><span class="nb">cd</span><span class="w"> </span>frontend<span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span>npx<span class="w"> </span>typedoc<span class="w"> </span>src<span class="w"> </span>--out<span class="w"> </span>../docs/frontend/api<span class="w"> </span>--plugin<span class="w"> </span>typedoc-plugin-markdown
+
+<span class="c1"># 生成前端依赖图</span>
+generate-frontend-graph:
+<span class="w">    </span><span class="nb">cd</span><span class="w"> </span>frontend<span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span>npx<span class="w"> </span>skott<span class="w"> </span>src<span class="w"> </span>--displayMode<span class="o">=</span>webapp<span class="w"> </span>--out<span class="w"> </span>../docs/static/graphs/frontend_graph.html
+</code></pre></div>
+<hr />
+<h2 id="5-polyfactory-ruff">5. 特别定制：展示 Polyfactory 和 Ruff<a class="headerlink" href="#5-polyfactory-ruff" title="Permanent link">&para;</a></h2>
+<p>根据你的需求，我们添加特定的展示配置。</p>
+<h3 id="51-polyfactory">5.1 展示 Polyfactory (测试数据工厂)<a class="headerlink" href="#51-polyfactory" title="Permanent link">&para;</a></h3>
+<p>修改 <code>scripts/gen_pages.py</code>，添加对 <code>tests/factories</code> 的扫描支持（如果你希望展示测试数据结构）。</p>
+<div class="highlight"><pre><span></span><code><span class="c1"># 在 gen_pages.py 中添加逻辑</span>
+<span class="c1"># 如果路径包含 tests/factories，则允许生成</span>
+<span class="k">if</span> <span class="s2">&quot;tests&quot;</span> <span class="ow">in</span> <span class="n">path</span><span class="o">.</span><span class="n">parts</span><span class="p">:</span>
+    <span class="k">if</span> <span class="s2">&quot;factories&quot;</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">path</span><span class="o">.</span><span class="n">parts</span><span class="p">:</span>
+        <span class="k">continue</span> <span class="c1"># 依然跳过普通测试，但保留 factories</span>
+</code></pre></div>
+<h3 id="52-ruff">5.2 展示 Ruff (开发规范)<a class="headerlink" href="#52-ruff" title="Permanent link">&para;</a></h3>
+<p>创建一个 <code>docs/development.md</code> 文件，手动维护工具链说明。</p>
+<p><div class="highlight"><pre><span></span><code><span class="gh"># 开发指南与工具链</span>
+
+<span class="gu">## 代码质量标准</span>
+
+本项目采用 <span class="gs">**Ruff**</span> 进行严格的静态分析与格式化。
+
+<span class="k">-</span><span class="w"> </span><span class="gs">**Ruff**</span>: <span class="sb">`pyproject.toml`</span> 中配置，替代了 Flake8, Black, Isort。
+<span class="k">-</span><span class="w"> </span><span class="gs">**Pydantic**</span>: 核心数据模型，所有 API 输入输出均通过 Pydantic 验证。
+<span class="k">-</span><span class="w"> </span><span class="gs">**Polyfactory**</span>: 用于生成测试用的 Mock 数据。
+
+<span class="gu">## 如何运行检查</span>
+```bash
+ruff check .
+ruff format .
+</code></pre></div>
+```</p>
+<hr />
+<h2 id="6">6. 运行与验证<a class="headerlink" href="#6" title="Permanent link">&para;</a></h2>
+<p>完成上述配置后，你可以通过以下命令在本地启动“第二大脑”：</p>
+<ol>
+<li>
+<p><strong>生成图谱与前端文档</strong>：
+    <code>bash
+    python scripts/build_graph.py
+    cd frontend &amp;&amp; npx typedoc src --out ../docs/frontend/api --plugin typedoc-plugin-markdown</code></p>
+</li>
+<li>
+<p><strong>启动文档服务</strong>：
+    <code>bash
+    mkdocs serve</code></p>
+</li>
+<li>
+<p><strong>访问</strong>：打开浏览器访问 <code>http://127.0.0.1:8000</code>。</p>
+<ul>
+<li>查看 <strong>Backend API</strong>：确认 Pydantic 模型是否正确渲染表格。</li>
+<li>查看 <strong>Architecture Map</strong>：确认交互式图谱是否可用。</li>
+</ul>
+</li>
+</ol>
+<hr />
+<h2 id="7-cicd-github-actions">7. CI/CD 自动化 (GitHub Actions)<a class="headerlink" href="#7-cicd-github-actions" title="Permanent link">&para;</a></h2>
+<p>最后，创建 <code>.github/workflows/docs.yml</code> 确保每次提交代码时文档自动更新（参考 <code>second_brain.md</code> 第 7 节）。</p>
+<p>这个实施计划将你的代码库变成了一个活的、可视化的知识系统。</p>
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "..", "features": ["navigation.instant", "navigation.tracking", "navigation.sections", "navigation.expand", "search.highlight", "search.suggest"], "search": "../assets/javascripts/workers/search.7a47a382.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
+    
+    
+      <script src="../assets/javascripts/bundle.e71a0d61.min.js"></script>
+      
+    
+  </body>
+</html>

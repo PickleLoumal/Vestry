@@ -2,7 +2,7 @@ import { Card } from '../ui'
 import { formatCurrency } from '../../lib/utils'
 import type { Anomalies } from '../../types/quant'
 
-interface AnomaliesListProps {
+export interface AnomaliesListProps {
   anomalies: Anomalies | null
 }
 

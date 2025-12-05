@@ -41,4 +41,3 @@ class CashFlowItem:
     def is_negative(self) -> bool:
         """Check if cash flow is negative (deficit)."""
         return self.net < 0
-

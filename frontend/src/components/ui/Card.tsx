@@ -1,7 +1,7 @@
 import { cn } from '../../lib/utils'
 import type { ReactNode } from 'react'
 
-interface CardProps {
+export interface CardProps {
   children: ReactNode
   className?: string
   hover?: boolean
@@ -19,7 +19,7 @@ export function Card({ children, className, hover = true }: CardProps) {
   )
 }
 
-interface CardHeaderProps {
+export interface CardHeaderProps {
   children: ReactNode
   className?: string
 }
@@ -32,7 +32,7 @@ export function CardHeader({ children, className }: CardHeaderProps) {
   )
 }
 
-interface CardContentProps {
+export interface CardContentProps {
   children: ReactNode
   className?: string
 }

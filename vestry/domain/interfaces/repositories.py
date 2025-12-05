@@ -116,4 +116,3 @@ class IBeancountRepository(Protocol):
             Tuple of (headers, rows) where rows are string-formatted values.
         """
         ...
-

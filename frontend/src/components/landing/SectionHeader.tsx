@@ -1,6 +1,6 @@
 import { Badge } from '../common'
 
-interface SectionHeaderProps {
+export interface SectionHeaderProps {
   badge?: string
   title: string
   desc: string

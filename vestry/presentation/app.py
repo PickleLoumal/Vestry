@@ -7,7 +7,8 @@ Creates and configures the FastAPI application.
 from __future__ import annotations
 
 import uuid
-from typing import TYPE_CHECKING, Awaitable, Callable
+from collections.abc import Awaitable, Callable
+from typing import TYPE_CHECKING
 
 from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
@@ -42,13 +43,15 @@ def create_app() -> FastAPI:
 
     # Configure CORS from environment
     _configure_cors(app)
-    
+
     # Add structured logging middleware
     app.middleware("http")(_logging_middleware)
 
     # Include routers
     app.include_router(health.router, tags=["Health"])
-    app.include_router(transactions.router, prefix="/transactions", tags=["Transactions"])
+    app.include_router(
+        transactions.router, prefix="/transactions", tags=["Transactions"]
+    )
     app.include_router(beancount.router, prefix="/beancount", tags=["Beancount"])
     app.include_router(quant.router, prefix="/quant", tags=["Quant"])
     app.include_router(agents.router, prefix="/agents", tags=["Agents"])
@@ -63,28 +66,28 @@ async def _logging_middleware(
 ) -> Response:
     """
     Middleware to add correlation ID and log requests.
-    
+
     1. Generates unique request_id.
     2. Binds it to structlog context (so all logs in this request have it).
     3. Logs request entry and exit (with duration).
     """
     clear_contextvars()
-    
+
     request_id = request.headers.get("X-Request-ID") or str(uuid.uuid4())
     bind_contextvars(request_id=request_id)
-    
+
     # Bind other useful context
     bind_contextvars(
         path=request.url.path,
         method=request.method,
         client_ip=request.client.host if request.client else "unknown",
     )
-    
+
     response = await call_next(request)
-    
+
     # In production, we might want to log every request
     # For now, let's rely on specific agent logs to avoid noise
-    
+
     return response
 
 
@@ -101,13 +104,13 @@ def _configure_cors(app: FastAPI) -> None:
         "http://localhost:3000",
         "http://127.0.0.1:5173",
     ]
-    
+
     # Add configured origins
     # (Simplified logic for brevity, relying on defaults for now)
 
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=["*"], # Simplified for dev, tighten for prod
+        allow_origins=["*"],  # Simplified for dev, tighten for prod
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],

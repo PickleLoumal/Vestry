@@ -108,4 +108,3 @@ class MarketDataClient:
                 indicators[name] = {"value": None, "error": "Failed to fetch"}
 
         return indicators
-

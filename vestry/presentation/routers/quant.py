@@ -12,7 +12,6 @@ Architecture Note:
 from __future__ import annotations
 
 from fastapi import APIRouter, Body, Depends, HTTPException
-from fastapi.responses import JSONResponse
 
 from vestry.agents.quant import QuantAgent
 from vestry.agents.quant.models import QuantReport
@@ -29,7 +28,7 @@ router = APIRouter()
     dependencies=[Depends(verify_bearer_token)],
 )
 async def quant_deepscan(
-    body: QuantDeepScanRequest = Body(default=QuantDeepScanRequest()),
+    body: QuantDeepScanRequest = Body(default_factory=QuantDeepScanRequest),
 ) -> QuantReport:
     """
     Run Quant deep scan analysis directly.
@@ -48,7 +47,7 @@ async def quant_deepscan(
             limit=body.limit,
             max_pages=body.max_pages,
         )
-        
+
         # Service layer returns Pydantic model
         # FastAPI handles serialization via response_model
         return await agent.perform_deep_scan(
@@ -57,7 +56,7 @@ async def quant_deepscan(
             shock_expense_increase_pct=body.shock_expense_increase_pct,
             fx_rates=body.fx_rates,
         )
-        
+
     except Exception as exc:
         import sys
         import traceback
@@ -65,4 +64,3 @@ async def quant_deepscan(
         print(f"Quant Deep Scan Error: {exc}", file=sys.stderr)
         traceback.print_exc()
         raise HTTPException(status_code=500, detail=str(exc)) from exc
-

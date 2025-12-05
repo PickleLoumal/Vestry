@@ -73,4 +73,3 @@ class Asset:
         if self.cost_basis is None or self.cost_basis == 0:
             return None
         return float((self.market_value - self.cost_basis) / self.cost_basis * 100)
-

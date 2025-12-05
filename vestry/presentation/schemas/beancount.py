@@ -72,4 +72,3 @@ class QueryResponse(BaseModel):
         ...,
         description="Hydration source parameters used",
     )
-

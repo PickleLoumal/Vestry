@@ -6,20 +6,29 @@ Implements directive-based execution with strict cost controls.
 - Ticker Trust: Uses provided tickers directly
 - Planning logic moved to Orchestrator
 """
+
 from __future__ import annotations
 
 import asyncio
 import logging
 import time
+from collections.abc import Sequence
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Sequence
+from typing import Any
+
+from vestry.orchestrator.models import ScoutDirectives
 
 from .cache import TTLCache
-from .llm import IntelligenceSynthesizer, AsyncLLMClient
-from .models import ScoutTask, ScoutIntent, IntelligencePayload, Signal, MarketDataSnapshot
+from .llm import AsyncLLMClient, IntelligenceSynthesizer
+from .memory import ScoutMemory
+from .models import (
+    IntelligencePayload,
+    MarketDataSnapshot,
+    ScoutIntent,
+    ScoutTask,
+    Signal,
+)
 from .sources import AsyncMarketDataClient, AsyncTavilyClient
-from .memory import ScoutMemory, MemoryItem
-from vestry.orchestrator.models import ScoutDirectives
 
 logger = logging.getLogger(__name__)
 
@@ -27,13 +36,13 @@ logger = logging.getLogger(__name__)
 class ScoutAgent:
     """
     Scout Agent (v2.0): Directive-driven intelligence gathering.
-    
+
     Key changes from v1:
     - execute() method accepts ScoutDirectives from Orchestrator
     - Strict early return when should_search=False
     - No internal intent parsing (delegated to Orchestrator)
     """
-    
+
     def __init__(self, cache_ttl_seconds: int = 3600):
         self.cache = TTLCache(ttl_seconds=cache_ttl_seconds)
         self.memory = ScoutMemory()
@@ -49,32 +58,40 @@ class ScoutAgent:
     async def execute(self, directives: ScoutDirectives) -> IntelligencePayload:
         """
         Execute intelligence gathering based on Orchestrator directives.
-        
+
         Args:
             directives: Structured directives from Orchestrator
-        
+
         Returns:
             IntelligencePayload with gathered intelligence
-        
+
         COST CONTROL:
         - should_search=False -> NO Tavily API call (saves ~$0.01 per call)
         - fetch_macro=False -> NO macro data fetch
         - Empty target_tickers -> NO market data fetch
         """
         total_start = time.time()
-        print(f"[Scout] 🔍 execute() START: search={directives.should_search}, tickers={directives.target_tickers}")
-        logger.info(f"ScoutAgent executing: search={directives.should_search}, tickers={len(directives.target_tickers)}")
-        
+        print(
+            f"[Scout] 🔍 execute() START: search={directives.should_search}, tickers={directives.target_tickers}"
+        )
+        logger.info(
+            f"ScoutAgent executing: search={directives.should_search}, tickers={len(directives.target_tickers)}"
+        )
+
         # STRICT EARLY RETURN: If nothing to do, return empty payload
-        if not directives.should_search and not directives.target_tickers and not directives.fetch_macro:
-            print(f"[Scout] ⚡ EARLY RETURN: No external data needed")
+        if (
+            not directives.should_search
+            and not directives.target_tickers
+            and not directives.fetch_macro
+        ):
+            print("[Scout] ⚡ EARLY RETURN: No external data needed")
             logger.info("ScoutAgent: No external data needed, returning empty payload")
             return self._create_empty_payload(directives)
-        
+
         # Prepare coroutines based on directives
         tasks = []
         task_names = []
-        
+
         # 1. Web Search (conditional)
         if directives.should_search and directives.search_topic:
             print(f"[Scout]   📡 Will search: '{directives.search_topic[:50]}...'")
@@ -83,7 +100,7 @@ class ScoutAgent:
         else:
             tasks.append(self._empty_list())
             task_names.append("search_skip")
-        
+
         # 2. Market Data (conditional)
         if directives.target_tickers:
             print(f"[Scout]   📊 Will fetch market: {directives.target_tickers}")
@@ -92,63 +109,71 @@ class ScoutAgent:
         else:
             tasks.append(self._empty_dict())
             task_names.append("market_skip")
-        
+
         # 3. Macro Data (conditional)
         if directives.fetch_macro:
-            print(f"[Scout]   🌍 Will fetch macro data")
+            print("[Scout]   🌍 Will fetch macro data")
             tasks.append(self._timed_macro_fetch())
             task_names.append("macro")
         else:
             tasks.append(self._empty_dict())
             task_names.append("macro_skip")
-        
+
         # Execute in parallel
         parallel_start = time.time()
         print(f"[Scout]   ⏳ Starting parallel tasks: {task_names}")
         results = await asyncio.gather(*tasks, return_exceptions=True)
-        print(f"[Scout]   ✓ Parallel tasks complete ({time.time() - parallel_start:.2f}s)")
-        
+        print(
+            f"[Scout]   ✓ Parallel tasks complete ({time.time() - parallel_start:.2f}s)"
+        )
+
         # Unpack results with error handling
         search_results = self._safe_unpack(results[0], [])
         market_data = self._safe_unpack(results[1], {})
         macro_data = self._safe_unpack(results[2], {})
-        
+
         # Log what was fetched
-        print(f"[Scout]   Results: search={len(search_results)}, market={len(market_data)}, macro={len(macro_data)}")
-        logger.info(f"ScoutAgent results: {len(search_results)} search, {len(market_data)} market, {len(macro_data)} macro")
-        
+        print(
+            f"[Scout]   Results: search={len(search_results)}, market={len(market_data)}, macro={len(macro_data)}"
+        )
+        logger.info(
+            f"ScoutAgent results: {len(search_results)} search, {len(market_data)} market, {len(macro_data)} macro"
+        )
+
         # Build payload
         # Create a minimal ScoutIntent for compatibility
         intent = ScoutIntent(
             intent_type="general",
             search_queries=[directives.search_topic] if directives.search_topic else [],
             tickers=directives.target_tickers,
-            requires_macro=directives.fetch_macro
+            requires_macro=directives.fetch_macro,
         )
-        
+
         # Create task for synthesis
         task = ScoutTask(
             query=directives.search_topic or "Directive-based intelligence gathering",
             context=[f"ticker:{t}" for t in directives.target_tickers],
-            depth="shallow"
+            depth="shallow",
         )
-        
+
         # Only synthesize if we have search results (otherwise skip LLM call)
         if search_results:
             synth_start = time.time()
-            print(f"[Scout]   🧠 Starting LLM synthesis (search results found)...")
+            print("[Scout]   🧠 Starting LLM synthesis (search results found)...")
             payload = await self.synthesizer.synthesize(
                 task=task,
                 intent=intent,
                 search_results=search_results,
                 market_data=market_data,
                 macro_data=macro_data,
-                memory_context=[]
+                memory_context=[],
             )
-            print(f"[Scout]   ✓ LLM synthesis complete ({time.time() - synth_start:.2f}s)")
+            print(
+                f"[Scout]   ✓ LLM synthesis complete ({time.time() - synth_start:.2f}s)"
+            )
         else:
             # Build payload directly without LLM synthesis
-            print(f"[Scout]   ⚡ Skipping LLM synthesis (no search results)")
+            print("[Scout]   ⚡ Skipping LLM synthesis (no search results)")
             payload = IntelligencePayload(
                 source="scout:directive",
                 timestamp=datetime.now(timezone.utc).isoformat(),
@@ -158,52 +183,60 @@ class ScoutAgent:
                 signals=self._extract_market_signals(market_data),
                 market_data=market_data,
                 macro_data=macro_data,
-                source_urls=[]
+                source_urls=[],
             )
-        
+
         payload.timestamp = datetime.now(timezone.utc).isoformat()
-        
+
         total_time = time.time() - total_start
         print(f"[Scout] ✅ execute() COMPLETE ({total_time:.2f}s)")
-        
+
         return payload
-    
-    async def _timed_search(self, topic: str) -> List:
+
+    async def _timed_search(self, topic: str) -> list:
         """Web search with timing."""
         start = time.time()
-        print(f"[Scout]     🌐 Web search starting...")
+        print("[Scout]     🌐 Web search starting...")
         try:
             result = await self.web_search.search([topic], depth="shallow")
-            print(f"[Scout]     ✓ Web search done ({time.time() - start:.2f}s) - {len(result)} results")
+            print(
+                f"[Scout]     ✓ Web search done ({time.time() - start:.2f}s) - {len(result)} results"
+            )
             return result
         except Exception as e:
             print(f"[Scout]     ❌ Web search failed ({time.time() - start:.2f}s): {e}")
             raise
-    
-    async def _timed_market_snapshot(self, tickers: List[str]) -> Dict:
+
+    async def _timed_market_snapshot(self, tickers: list[str]) -> dict:
         """Market snapshot with timing."""
         start = time.time()
         print(f"[Scout]     📈 Market snapshot starting for {tickers}...")
         try:
             result = await self.market.snapshot(tickers)
-            print(f"[Scout]     ✓ Market snapshot done ({time.time() - start:.2f}s) - {len(result)} tickers")
+            print(
+                f"[Scout]     ✓ Market snapshot done ({time.time() - start:.2f}s) - {len(result)} tickers"
+            )
             return result
         except Exception as e:
-            print(f"[Scout]     ❌ Market snapshot failed ({time.time() - start:.2f}s): {e}")
+            print(
+                f"[Scout]     ❌ Market snapshot failed ({time.time() - start:.2f}s): {e}"
+            )
             raise
-    
-    async def _timed_macro_fetch(self) -> Dict:
+
+    async def _timed_macro_fetch(self) -> dict:
         """Macro data fetch with timing."""
         start = time.time()
-        print(f"[Scout]     🌍 Macro fetch starting...")
+        print("[Scout]     🌍 Macro fetch starting...")
         try:
             result = await self.market.fetch_macro_data()
             print(f"[Scout]     ✓ Macro fetch done ({time.time() - start:.2f}s)")
             return result
         except Exception as e:
-            print(f"[Scout]     ❌ Macro fetch failed ({time.time() - start:.2f}s): {e}")
+            print(
+                f"[Scout]     ❌ Macro fetch failed ({time.time() - start:.2f}s): {e}"
+            )
             raise
-    
+
     def _create_empty_payload(self, directives: ScoutDirectives) -> IntelligencePayload:
         """Create an empty payload when no external data is needed."""
         return IntelligencePayload(
@@ -214,68 +247,80 @@ class ScoutAgent:
                 intent_type="general",
                 search_queries=[],
                 tickers=[],
-                requires_macro=False
+                requires_macro=False,
             ),
             summary="No external intelligence was requested for this query.",
             signals=[],
             market_data={},
             macro_data={},
-            source_urls=[]
+            source_urls=[],
         )
-    
-    def _build_summary(self, market_data: Dict[str, MarketDataSnapshot], macro_data: Dict[str, Any]) -> str:
+
+    def _build_summary(
+        self, market_data: dict[str, MarketDataSnapshot], macro_data: dict[str, Any]
+    ) -> str:
         """Build a simple summary from market and macro data."""
         parts = []
-        
+
         if market_data:
             ticker_summaries = []
             for ticker, data in market_data.items():
                 if isinstance(data, MarketDataSnapshot):
-                    change = f" ({data.change_percent:+.2f}%)" if data.change_percent else ""
-                    ticker_summaries.append(f"{ticker}: {data.price} {data.currency}{change}")
+                    change = (
+                        f" ({data.change_percent:+.2f}%)" if data.change_percent else ""
+                    )
+                    ticker_summaries.append(
+                        f"{ticker}: {data.price} {data.currency}{change}"
+                    )
                 elif isinstance(data, dict):
-                    price = data.get('price', 'N/A')
-                    currency = data.get('currency', '')
+                    price = data.get("price", "N/A")
+                    currency = data.get("currency", "")
                     ticker_summaries.append(f"{ticker}: {price} {currency}")
             if ticker_summaries:
                 parts.append("Market Data: " + ", ".join(ticker_summaries))
-        
+
         if macro_data:
             parts.append(f"Macro indicators: {', '.join(macro_data.keys())}")
-        
+
         return " | ".join(parts) if parts else "No external data available."
-    
-    def _extract_market_signals(self, market_data: Dict[str, MarketDataSnapshot]) -> List[Signal]:
+
+    def _extract_market_signals(
+        self, market_data: dict[str, MarketDataSnapshot]
+    ) -> list[Signal]:
         """Extract simple signals from market data."""
         signals = []
-        
+
         for ticker, data in market_data.items():
             if isinstance(data, MarketDataSnapshot):
                 change = data.change_percent or 0
                 if abs(change) > 5:
                     level = "high" if abs(change) > 10 else "medium"
                     signal_type = "risk" if change < 0 else "opportunity"
-                    signals.append(Signal(
-                        type=signal_type,
-                        level=level,
-                        description=f"{ticker} moved {change:+.2f}% today",
-                        citation=None
-                    ))
-        
+                    signals.append(
+                        Signal(
+                            type=signal_type,
+                            level=level,
+                            description=f"{ticker} moved {change:+.2f}% today",
+                            citation=None,
+                        )
+                    )
+
         return signals
-    
+
     def _safe_unpack(self, result: Any, default: Any) -> Any:
         """Safely unpack a result, returning default if it's an exception."""
         if isinstance(result, Exception):
-            logger.warning(f"ScoutAgent: Task failed with {type(result).__name__}: {result}")
+            logger.warning(
+                f"ScoutAgent: Task failed with {type(result).__name__}: {result}"
+            )
             return default
         return result
-    
-    async def _empty_list(self) -> List:
+
+    async def _empty_list(self) -> list:
         """Return empty list (for skipped search)."""
         return []
-    
-    async def _empty_dict(self) -> Dict:
+
+    async def _empty_dict(self) -> dict:
         """Return empty dict (for skipped market/macro)."""
         return {}
 
@@ -283,11 +328,13 @@ class ScoutAgent:
     # Legacy Methods (preserved for backward compatibility)
     # =====================================================
 
-    async def gather(self, task: ScoutTask | None = None, portfolio: List[str] | None = None) -> IntelligencePayload:
+    async def gather(
+        self, task: ScoutTask | None = None, portfolio: list[str] | None = None
+    ) -> IntelligencePayload:
         """
         Legacy orchestration pipeline.
         Flow: Input -> Normalize -> Cache -> RAG -> Plan -> Execute -> Synthesize -> Memorize -> Output
-        
+
         DEPRECATED: Use execute(directives) for new code.
         """
         # 1. Normalize Input
@@ -304,19 +351,28 @@ class ScoutAgent:
 
         # 4. Intent Planning (legacy - internal to Scout)
         intent = await self.synthesizer.plan(normalized_task, memory_context)
-        
+
         # 5. Async Execution (Parallel)
-        search_coro = self.web_search.search(intent.search_queries, depth=normalized_task.depth)
-        
-        all_tickers = list(set(intent.tickers + self._extract_tickers(portfolio, normalized_task.context)))
+        search_coro = self.web_search.search(
+            intent.search_queries, depth=normalized_task.depth
+        )
+
+        all_tickers = list(
+            set(
+                intent.tickers
+                + self._extract_tickers(portfolio, normalized_task.context)
+            )
+        )
         market_coro = self.market.snapshot(all_tickers)
-        
-        macro_coro = self.market.fetch_macro_data() if intent.requires_macro else self._empty_macro()
+
+        macro_coro = (
+            self.market.fetch_macro_data()
+            if intent.requires_macro
+            else self._empty_macro()
+        )
 
         web_results, market_data, macro_data = await asyncio.gather(
-            search_coro, 
-            market_coro, 
-            macro_coro
+            search_coro, market_coro, macro_coro
         )
 
         # 6. Synthesis
@@ -326,9 +382,9 @@ class ScoutAgent:
             search_results=web_results,
             market_data=market_data,
             macro_data=macro_data,
-            memory_context=memory_context
+            memory_context=memory_context,
         )
-        
+
         payload.timestamp = datetime.now(timezone.utc).isoformat()
 
         # 7. Memorize (Long-term Storage)
@@ -344,31 +400,38 @@ class ScoutAgent:
         if not payload.summary or len(payload.summary) < 10:
             return
 
-        important_signals = [s for s in payload.signals if s.level in ("medium", "high")]
-        
+        important_signals = [
+            s for s in payload.signals if s.level in ("medium", "high")
+        ]
+
         content_parts = [
             f"Date: {payload.timestamp}",
             f"Query: {payload.query}",
-            f"Summary: {payload.summary}"
+            f"Summary: {payload.summary}",
         ]
         if important_signals:
             content_parts.append("Signals:")
             for s in important_signals:
                 content_parts.append(f"- [{s.type.upper()}] {s.description}")
-        
-        full_content = "\n".join(content_parts)
-        
-        self.memory.add(full_content, meta={
-            "source": "scout_report",
-            "query": payload.query,
-            "intent_type": intent.intent_type,
-            "has_signals": len(important_signals) > 0
-        })
 
-    async def _empty_macro(self) -> Dict[str, Any]:
+        full_content = "\n".join(content_parts)
+
+        self.memory.add(
+            full_content,
+            meta={
+                "source": "scout_report",
+                "query": payload.query,
+                "intent_type": intent.intent_type,
+                "has_signals": len(important_signals) > 0,
+            },
+        )
+
+    async def _empty_macro(self) -> dict[str, Any]:
         return {}
 
-    def _normalize_task(self, task: ScoutTask | None, portfolio: List[str] | None) -> ScoutTask:
+    def _normalize_task(
+        self, task: ScoutTask | None, portfolio: list[str] | None
+    ) -> ScoutTask:
         if task:
             return task
 
@@ -376,13 +439,17 @@ class ScoutAgent:
         context = [f"portfolio:{ticker}" for ticker in portfolio or []]
         return ScoutTask(query=query, context=context, depth="shallow")
 
-    def _extract_tickers(self, portfolio: Sequence[str] | None, context: List[str]) -> List[str]:
-        tickers: List[str] = []
+    def _extract_tickers(
+        self, portfolio: Sequence[str] | None, context: list[str]
+    ) -> list[str]:
+        tickers: list[str] = []
         if portfolio:
             tickers.extend([t.strip() for t in portfolio if t])
 
         for item in context:
-            if item.lower().startswith("ticker:") or item.lower().startswith("portfolio:"):
+            if item.lower().startswith("ticker:") or item.lower().startswith(
+                "portfolio:"
+            ):
                 try:
                     tickers.append(item.split(":", 1)[1].strip())
                 except IndexError:

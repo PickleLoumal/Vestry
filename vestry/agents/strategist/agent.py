@@ -3,103 +3,129 @@ agents/strategist/agent.py
 StrategistAgent: CFO Orchestrator.
 Aggregates Scout, Guardian, Quant outputs, generates advice via LLM with Pydantic validation.
 """
+
 from __future__ import annotations
 
 import json
 import re
 import time
-from typing import Any, Dict, List
+from typing import Any
 
 from vestry.infrastructure.clients.llm import AsyncLLMClient
-from .models import StrategistOutput, Assessment
+
+from .models import Assessment, StrategistOutput
 from .prompts import SYSTEM_PROMPT, build_synthesis_prompt
+
 
 class StrategistAgent:
     def __init__(self):
         self.llm = AsyncLLMClient()
 
     async def synthesize(
-        self, 
-        scout: Dict[str, Any], 
-        quant: Dict[str, Any], 
-        issues: List[str], 
-        user_query: str = ""
-    ) -> Dict[str, Any]:
+        self,
+        scout: dict[str, Any],
+        quant: dict[str, Any],
+        issues: list[str],
+        user_query: str = "",
+    ) -> dict[str, Any]:
         """
         Generate synthesized advice.
         Returns a dictionary to maintain compatibility with the Pipeline.
         """
         total_start = time.time()
-        print(f"[Strategist] 🧠 synthesize() START")
-        print(f"[Strategist]   Query: '{user_query[:50]}...'" if user_query else "[Strategist]   Query: (empty)")
+        print("[Strategist] 🧠 synthesize() START")
+        print(
+            f"[Strategist]   Query: '{user_query[:50]}...'"
+            if user_query
+            else "[Strategist]   Query: (empty)"
+        )
         print(f"[Strategist]   Scout data: {len(scout)} keys")
         print(f"[Strategist]   Quant data: {len(quant)} keys")
         print(f"[Strategist]   Issues: {len(issues)}")
-        
+
         # 1. Fast Path / Fallback
         if not self.llm.enabled:
-            print(f"[Strategist] ⚡ LLM disabled, using fallback")
+            print("[Strategist] ⚡ LLM disabled, using fallback")
             result = self._fallback_synthesize(scout, quant, issues).model_dump()
-            print(f"[Strategist] ✅ synthesize() COMPLETE (fallback) ({time.time() - total_start:.2f}s)")
+            print(
+                f"[Strategist] ✅ synthesize() COMPLETE (fallback) ({time.time() - total_start:.2f}s)"
+            )
             return result
 
         # 2. Build Prompt
         prompt_start = time.time()
-        print(f"[Strategist]   📝 Building prompt...")
+        print("[Strategist]   📝 Building prompt...")
         user_prompt = build_synthesis_prompt(user_query, scout, quant, issues)
-        print(f"[Strategist]   ✓ Prompt built ({time.time() - prompt_start:.2f}s) - {len(user_prompt)} chars")
+        print(
+            f"[Strategist]   ✓ Prompt built ({time.time() - prompt_start:.2f}s) - {len(user_prompt)} chars"
+        )
 
         # 3. LLM Inference
         try:
             llm_start = time.time()
-            print(f"[Strategist]   🤖 Calling LLM...")
+            print("[Strategist]   🤖 Calling LLM...")
             completion = await self.llm.chat(
                 messages=[
                     {"role": "system", "content": SYSTEM_PROMPT},
-                    {"role": "user", "content": user_prompt}
+                    {"role": "user", "content": user_prompt},
                 ],
                 max_tokens=20480,
-                temperature=0.2, # Low temperature for consistent CFO persona
-                json_mode=True
+                temperature=0.2,  # Low temperature for consistent CFO persona
+                json_mode=True,
             )
-            print(f"[Strategist]   ✓ LLM response received ({time.time() - llm_start:.2f}s) - {len(completion)} chars")
-            
+            print(
+                f"[Strategist]   ✓ LLM response received ({time.time() - llm_start:.2f}s) - {len(completion)} chars"
+            )
+
             # 4. Parse and Validate
             parse_start = time.time()
-            print(f"[Strategist]   📊 Parsing response...")
+            print("[Strategist]   📊 Parsing response...")
             parsed_data = self._parse_json_block(completion)
-            
+
             # Strong typing validation with Pydantic
             output = StrategistOutput(
                 status=parsed_data.get("status", "ok"),
-                advice=parsed_data.get("advice") or parsed_data.get("recommendation", "Review financials."),
+                advice=parsed_data.get("advice")
+                or parsed_data.get("recommendation", "Review financials."),
                 assessment=Assessment(
-                    cash_flow_status=parsed_data.get("assessment", {}).get("cash_flow_status", "UNKNOWN"),
-                    runway_status=parsed_data.get("assessment", {}).get("runway_status", "UNKNOWN"),
-                    recommendation=parsed_data.get("assessment", {}).get("recommendation", "No data.")
+                    cash_flow_status=parsed_data.get("assessment", {}).get(
+                        "cash_flow_status", "UNKNOWN"
+                    ),
+                    runway_status=parsed_data.get("assessment", {}).get(
+                        "runway_status", "UNKNOWN"
+                    ),
+                    recommendation=parsed_data.get("assessment", {}).get(
+                        "recommendation", "No data."
+                    ),
                 ),
                 tactical_options=parsed_data.get("tactical_options", []),
                 scout_data=scout,
                 quant_data=quant,
-                data_integrity_issues=issues
+                data_integrity_issues=issues,
             )
-            print(f"[Strategist]   ✓ Parsed ({time.time() - parse_start:.2f}s) - status={output.status}")
-            
+            print(
+                f"[Strategist]   ✓ Parsed ({time.time() - parse_start:.2f}s) - status={output.status}"
+            )
+
             total_time = time.time() - total_start
             print(f"[Strategist] ✅ synthesize() COMPLETE ({total_time:.2f}s)")
-            
+
             return output.model_dump()
 
         except Exception as e:
             total_time = time.time() - total_start
-            print(f"[Strategist] ❌ Synthesis Error after {total_time:.2f}s: {type(e).__name__}: {e}")
+            print(
+                f"[Strategist] ❌ Synthesis Error after {total_time:.2f}s: {type(e).__name__}: {e}"
+            )
             # Return structured fallback data on error
             return self._fallback_synthesize(scout, quant, issues).model_dump()
-    
+
     async def close(self):
         await self.llm.close()
 
-    def _fallback_synthesize(self, scout: dict, quant: dict, issues: list[str]) -> StrategistOutput:
+    def _fallback_synthesize(
+        self, scout: dict, quant: dict, issues: list[str]
+    ) -> StrategistOutput:
         """
         Deterministic fallback logic, must return a Pydantic object.
         """
@@ -112,7 +138,7 @@ class StrategistAgent:
             sim = quant["simulation"]
             sim_status = sim.get("status", "Unknown")
             runway_post = sim.get("runway_post_months", 0.0)
-            
+
             if sim_status == "Safe":
                 status = "ok"
                 cf_status = "SAFE"
@@ -138,33 +164,38 @@ class StrategistAgent:
             assessment=Assessment(
                 cash_flow_status=cf_status,
                 runway_status=runway_status,
-                recommendation=advice
+                recommendation=advice,
             ),
-            tactical_options=["Review expense necessity", "Check alternative funding sources"],
+            tactical_options=[
+                "Review expense necessity",
+                "Check alternative funding sources",
+            ],
             scout_data=scout,
             quant_data=quant,
-            data_integrity_issues=issues
+            data_integrity_issues=issues,
         )
 
-    def _parse_json_block(self, text: str) -> Dict[str, Any]:
+    def _parse_json_block(self, text: str) -> dict[str, Any]:
         """Parse JSON from LLM output with multiple fallback strategies."""
         if not text or not text.strip():
             print("[Strategist] Empty response from LLM")
             return {}
-            
+
         # Strategy 1: Direct parse
         try:
             return json.loads(text)
         except json.JSONDecodeError as e:
             print(f"[Strategist] Direct parse failed: {e}")
-        
+
         # Strategy 2: Strip markdown code blocks
-        clean_text = re.sub(r"^```(?:json)?\s*|\s*```$", "", text.strip(), flags=re.MULTILINE)
+        clean_text = re.sub(
+            r"^```(?:json)?\s*|\s*```$", "", text.strip(), flags=re.MULTILINE
+        )
         try:
             return json.loads(clean_text)
         except json.JSONDecodeError as e:
             print(f"[Strategist] Clean parse failed: {e}")
-        
+
         # Strategy 3: Extract JSON object with regex
         match = re.search(r"\{.*\}", text, flags=re.S)
         if match:
@@ -173,31 +204,33 @@ class StrategistAgent:
                 return json.loads(json_str)
             except json.JSONDecodeError as e:
                 print(f"[Strategist] Regex extract failed: {e}")
-                
+
                 # Strategy 4: Try to repair truncated JSON
                 repaired = self._repair_truncated_json(json_str)
                 if repaired:
                     try:
                         result = json.loads(repaired)
-                        print(f"[Strategist] JSON repair succeeded!")
+                        print("[Strategist] JSON repair succeeded!")
                         return result
                     except json.JSONDecodeError:
                         pass
-        
-        print(f"[Strategist] All parse strategies failed. Raw output ({len(text)} chars):")
+
+        print(
+            f"[Strategist] All parse strategies failed. Raw output ({len(text)} chars):"
+        )
         print(f"[Strategist] {text[:800]}...")
         return {}
-    
+
     def _repair_truncated_json(self, text: str) -> str | None:
         """Attempt to repair truncated JSON by closing open brackets."""
-        open_braces = text.count('{') - text.count('}')
-        open_brackets = text.count('[') - text.count(']')
-        
+        open_braces = text.count("{") - text.count("}")
+        open_brackets = text.count("[") - text.count("]")
+
         if open_braces <= 0 and open_brackets <= 0:
             return None
-            
+
         repaired = text.rstrip()
-        
+
         # Remove trailing incomplete content
         for ending in [',"', ', "', ',"', ': "', ':"', '": "']:
             if ending in repaired:
@@ -205,10 +238,12 @@ class StrategistAgent:
                 if last_pos > len(repaired) // 2:
                     repaired = repaired[:last_pos]
                     break
-        
+
         # Close remaining brackets
-        repaired = repaired.rstrip().rstrip(',')
-        repaired += ']' * open_brackets + '}' * open_braces
-        
-        print(f"[Strategist] Attempted JSON repair: added {open_brackets}x']' and {open_braces}x'}}'")
+        repaired = repaired.rstrip().rstrip(",")
+        repaired += "]" * open_brackets + "}" * open_braces
+
+        print(
+            f"[Strategist] Attempted JSON repair: added {open_brackets}x']' and {open_braces}x'}}'"
+        )
         return repaired

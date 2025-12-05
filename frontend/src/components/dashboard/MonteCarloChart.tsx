@@ -6,7 +6,7 @@ import type { MonteCarloResult } from '../../types/quant'
 
 Chart.register(...registerables)
 
-interface MonteCarloChartProps {
+export interface MonteCarloChartProps {
   data: MonteCarloResult | undefined
 }
 

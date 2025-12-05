@@ -1,7 +1,7 @@
 import { Card } from '../ui'
 import { Button } from '../ui'
 
-interface OperationsPanelProps {
+export interface OperationsPanelProps {
   shockIncome: number
   shockExpense: number
   onShockIncomeChange: (value: number) => void

@@ -6,7 +6,7 @@ import type { CashFlowItem } from '../../types/quant'
 
 Chart.register(...registerables)
 
-interface CashFlowChartProps {
+export interface CashFlowChartProps {
   cashFlow: CashFlowItem[]
 }
 

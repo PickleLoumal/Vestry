@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Card } from '../ui'
 import { formatCurrency, parseBeancountAmount } from '../../lib/utils'
 
-interface BreakdownPanelProps {
+export interface BreakdownPanelProps {
   income: [string, string][] | null | undefined
   expense: [string, string][] | null | undefined
 }

@@ -53,7 +53,9 @@ async def beancount_entries(
     }
 
 
-@router.post("/query", response_model=QueryResponse, dependencies=[Depends(verify_bearer_token)])
+@router.post(
+    "/query", response_model=QueryResponse, dependencies=[Depends(verify_bearer_token)]
+)
 async def beancount_query(
     body: QueryRequest,
     service: BeancountService = Depends(get_beancount_service),
@@ -83,4 +85,3 @@ async def beancount_query(
         generated_at=datetime.now(timezone.utc),
         source={"limit": body.limit, "max_pages": body.max_pages},
     )
-

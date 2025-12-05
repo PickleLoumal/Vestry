@@ -33,10 +33,12 @@ async def verify_bearer_token(
     token = authorization[7:]  # Remove "Bearer " prefix
 
     expected_token = os.getenv("VESTRY_API_TOKEN", "")
-    
+
     # DEBUG: Print token status
     if expected_token:
-        print(f"[AUTH DEBUG] VESTRY_API_TOKEN is set (len={len(expected_token)}). Received: {token[:3]}...")
+        print(
+            f"[AUTH DEBUG] VESTRY_API_TOKEN is set (len={len(expected_token)}). Received: {token[:3]}..."
+        )
     else:
         print("[AUTH DEBUG] VESTRY_API_TOKEN is NOT set. Allowing access.")
 
@@ -48,4 +50,3 @@ async def verify_bearer_token(
         raise HTTPException(status_code=401, detail="Invalid token")
 
     return token
-

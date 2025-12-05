@@ -41,4 +41,3 @@ async def health() -> dict[str, Any]:
         "firefly_ok": firefly_ok,
         "firefly_sample": firefly_sample,
     }
-

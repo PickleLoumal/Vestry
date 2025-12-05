@@ -6,12 +6,12 @@
 
 import { config } from '@/shared/config'
 
-interface ApiClientConfig {
+export interface ApiClientConfig {
   baseUrl: string
   token: string
 }
 
-class ApiClient {
+export class ApiClient {
   private config: ApiClientConfig
 
   constructor() {

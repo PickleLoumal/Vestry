@@ -301,4 +301,3 @@ class QuantDeepScanRequest(BaseModel):
         default=None,
         description="Custom FX rates (currency -> HKD rate)",
     )
-

@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import { Badge, Icon, Icons } from '../common'
+import { Badge } from '../common'
 import { AgentChatDemo } from './AgentChatDemo'
 
 function FeatureTicker() {

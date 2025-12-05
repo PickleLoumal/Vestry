@@ -6,7 +6,7 @@ import type { ShockCase } from '../../types/quant'
 
 Chart.register(...registerables)
 
-interface StressTestChartProps {
+export interface StressTestChartProps {
   shockCase: ShockCase | null
   baseBurn: number
 }

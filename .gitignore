@@ -1,0 +1,13 @@
+
+# Second Brain Documentation Site
+second_brain_site/
+second_brain/
+docs/
+
+.cursorignore
+.cursor/
+.cursorrules
+.cursor/rules/
+pytest_cache/
+.pytest_cache/
+.pytest_cache/  

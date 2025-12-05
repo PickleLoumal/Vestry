@@ -10,6 +10,7 @@ Key Design Changes (v2.1):
 - Protocol-based: Depends on interfaces, not concrete implementations
 - Testable: Easy to mock agents for unit testing
 """
+
 from __future__ import annotations
 
 import asyncio
@@ -138,12 +139,16 @@ class PipelineService:
                 logger.error("agent_failed", agent="scout", error=str(scout_result))
             else:
                 scout_payload = scout_result.model_dump()
-                logger.info("agent_success", agent="scout", summary_len=len(scout_payload.get("summary", "")))
+                logger.info(
+                    "agent_success",
+                    agent="scout",
+                    summary_len=len(scout_payload.get("summary", "")),
+                )
 
             # Handle Quant result
             quant_dict: dict[str, Any] = {}
             quant_report_obj: Any = None
-            
+
             if isinstance(quant_result, Exception):
                 logger.error("agent_failed", agent="quant", error=str(quant_result))
                 quant_dict = {
@@ -155,7 +160,9 @@ class PipelineService:
             else:
                 quant_report_obj = quant_result
                 quant_dict = quant_result.model_dump()
-                logger.info("agent_success", agent="quant", focus=quant_dict.get("focus"))
+                logger.info(
+                    "agent_success", agent="quant", focus=quant_dict.get("focus")
+                )
 
             # =====================================================
             # Phase 4: Guardian Validation
@@ -170,9 +177,11 @@ class PipelineService:
 
             quant_dict = self._guardian.guard(quant_dict)
             all_issues = issues + quant_dict.get("issues", [])
-            
+
             if all_issues:
-                logger.warning("guardian_issues_detected", count=len(all_issues), issues=all_issues)
+                logger.warning(
+                    "guardian_issues_detected", count=len(all_issues), issues=all_issues
+                )
 
             # =====================================================
             # Phase 5: Strategist Synthesis
@@ -186,12 +195,12 @@ class PipelineService:
 
             total_duration = time.perf_counter() - start_time
             logger.info(
-                "pipeline_complete", 
-                duration_s=round(total_duration, 2), 
+                "pipeline_complete",
+                duration_s=round(total_duration, 2),
                 execution_duration_s=round(execution_duration, 2),
-                status=final_result.get("status")
+                status=final_result.get("status"),
             )
-            
+
             return final_result
 
         except Exception as e:
@@ -220,7 +229,7 @@ class PipelineService:
             # Get account schema for context injection
             logger.info("pipeline_fetch_schema_start")
             account_schema = await self._quant.get_account_schema_summary()
-            logger.info(f"pipeline_schema_fetched", count=len(account_schema))
+            logger.info("pipeline_schema_fetched", count=len(account_schema))
 
             # Generate plan
             logger.info("pipeline_orchestrator_plan_start")

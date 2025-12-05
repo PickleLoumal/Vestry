@@ -1,7 +1,7 @@
 import { Card } from '../ui'
 import { cn } from '../../lib/utils'
 
-interface MetricCardProps {
+export interface MetricCardProps {
   label: string
   value: string
   subtitle?: string

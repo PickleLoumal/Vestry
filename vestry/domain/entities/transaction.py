@@ -84,4 +84,3 @@ class Transaction:
     def __str__(self) -> str:
         """Human-readable representation."""
         return f"{self.date} | {self.transaction_type.value} | {self.currency} {self.amount} | {self.description}"
-
