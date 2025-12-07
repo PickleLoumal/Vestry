@@ -21,6 +21,7 @@ class BurnRate(BaseModel):
     mean: float = Field(..., description="Average monthly burn rate")
     median: float = Field(..., description="Median monthly burn rate")
     std: float = Field(..., description="Standard deviation")
+    volatility: str = Field(default="Unknown", description="Volatility level: Low, High, Unknown")
 
 
 class SurvivalRunway(BaseModel):

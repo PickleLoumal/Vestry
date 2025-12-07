@@ -1,8 +1,0 @@
-
- Running skott from entrypoint: src/main.tsx
-
- Processed 46 files (157.308ms)
-
- ✓ no circular dependencies found (depth=Infinity)
-
- skott exited with code 0

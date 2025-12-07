@@ -153,12 +153,35 @@ export interface paths {
          *     Executes Scout -> Quant -> Guardian -> Strategist pipeline.
          *
          *     Args:
+         *         service: AnalysisService injected via DI.
          *         body: Deep scan parameters.
          *
          *     Returns:
          *         Analysis results from agent pipeline.
          */
         post: operations["agents_deepscan_agents_deepscan_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/agents/chat/stream": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Chat Stream
+         * @description Generic RAG-enhanced chat stream (v2.0).
+         *
+         *     Pipeline: RAG -> Orchestrator -> Agents -> Strategist
+         */
+        post: operations["chat_stream_agents_chat_stream_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -176,17 +199,12 @@ export interface paths {
         put?: never;
         /**
          * Chat Analyze
-         * @description Analyze spending scenario with Scout + Quant + Strategist.
+         * @description Analyze spending scenario with Scout + Quant + Strategist (Streaming).
          *
-         *     Args:
-         *         body: Chat analysis parameters.
+         *     Returns NDJSON stream of logs followed by final result.
          *
-         *     Returns:
-         *         Comprehensive analysis including:
-         *         - current_position: Current financial status
-         *         - post_trip_projection: Projected impact
-         *         - assessment: Strategist's recommendation
-         *         - scout_intel: Market intelligence data
+         *     Note: ChatAnalysisService is instantiated directly as it has complex
+         *     streaming state management. Future refactoring may inject this via DI.
          */
         post: operations["chat_analyze_agents_chat_analyze_post"];
         delete?: never;
@@ -250,6 +268,12 @@ export interface components {
              * @description Standard deviation
              */
             std: number;
+            /**
+             * Volatility
+             * @description Volatility level: Low, High, Unknown
+             * @default Unknown
+             */
+            volatility: string;
         };
         /**
          * CashFlowItem
@@ -313,6 +337,20 @@ export interface components {
              * @description List of currencies/tickers in user's portfolio
              */
             portfolio_context?: string[];
+        };
+        /**
+         * ChatStreamRequest
+         * @description Request schema for generic chat streaming (v2.0).
+         * @example {
+         *       "query": "How is my portfolio doing compared to inflation?"
+         *     }
+         */
+        ChatStreamRequest: {
+            /**
+             * Query
+             * @description User's question or command
+             */
+            query: string;
         };
         /**
          * DeepScanRequest
@@ -845,6 +883,42 @@ export interface operations {
             };
         };
     };
+    chat_stream_agents_chat_stream_post: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Bearer token for authentication */
+                authorization: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChatStreamRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     chat_analyze_agents_chat_analyze_post: {
         parameters: {
             query?: never;
@@ -867,9 +941,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": unknown;
                 };
             };
             /** @description Validation Error */

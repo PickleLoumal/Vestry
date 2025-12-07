@@ -2,7 +2,7 @@ import { Chart as ChartJS, ArcElement, Tooltip, Legend } from 'chart.js'
 import { Doughnut } from 'react-chartjs-2'
 import { Card } from '../ui'
 import { formatCurrency } from '../../lib/utils'
-import type { NetWorth } from '../../types/quant'
+import type { NetWorth } from '@/shared/api/types'
 
 ChartJS.register(ArcElement, Tooltip, Legend)
 

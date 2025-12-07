@@ -73,3 +73,24 @@ class ChatAnalysisRequest(BaseModel):
         description="List of currencies/tickers in user's portfolio",
         max_length=20,
     )
+
+
+class ChatStreamRequest(BaseModel):
+    """Request schema for generic chat streaming (v2.0)."""
+
+    model_config = ConfigDict(
+        strict=True,
+        extra="forbid",
+        json_schema_extra={
+            "example": {
+                "query": "How is my portfolio doing compared to inflation?",
+            }
+        },
+    )
+
+    query: str = Field(
+        ...,
+        description="User's question or command",
+        min_length=1,
+        max_length=4000,
+    )

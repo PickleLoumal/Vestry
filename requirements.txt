@@ -26,3 +26,5 @@ mkdocs-swagger-ui-tag>=0.4.0
 pydeps>=1.12.1
 networkx>=3.2.1
 pyvis>=0.3.2
+aiomysql>=0.2.0
+sqlalchemy>=2.0.0

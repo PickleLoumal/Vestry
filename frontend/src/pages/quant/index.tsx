@@ -13,7 +13,13 @@ import {
 } from '../../components/dashboard'
 import { useApi, useConsole } from '../../hooks'
 import { formatCurrency, delay } from '../../lib/utils'
-import type { QuantData } from '../../types/quant'
+import type { 
+  QuantReport, 
+  MonteCarloResult, 
+  NetWorth, 
+  AnomalyReport, 
+  RebalancingResult 
+} from '@/shared/api/types'
 
 export function QuantPage() {
   const { healthCheck, deepScan } = useApi() // Removed updateConfig/ConfigPanel
@@ -22,7 +28,7 @@ export function QuantPage() {
   const [isConnected, setIsConnected] = useState(false)
   const [isScanning, setIsScanning] = useState(false)
   const [dashboardReady, setDashboardReady] = useState(false)
-  const [quantData, setQuantData] = useState<QuantData | null>(null)
+  const [quantData, setQuantData] = useState<QuantReport | null>(null)
   
   const [shockIncome, setShockIncome] = useState(20)
   const [shockExpense, setShockExpense] = useState(10)
@@ -64,8 +70,8 @@ export function QuantPage() {
       const data = await deepScan()
       
       log("Data stream received. Rendering dashboard...", "success")
-      // New API returns data directly, not wrapped in {quant: ...}
-      setQuantData(data.quant)
+      // /quant/deepscan returns QuantReport directly (not wrapped)
+      setQuantData(data)
       setDashboardReady(true)
       setIsConnected(true)
       // Auto-hide console after success (optional, maybe keep it if user wants)
@@ -84,7 +90,7 @@ export function QuantPage() {
   }
 
   const metrics = quantData?.metrics
-  const meta = quantData?.meta
+  const meta = quantData?.meta as { transactions_analyzed?: number } | undefined
 
   const netWorth = metrics?.net_worth
   const monteCarlo = metrics?.monte_carlo
@@ -92,6 +98,11 @@ export function QuantPage() {
 
   let burnRate = metrics?.burn_rate.mean ?? 0
   let burnLabel = 'Monthly Burn Rate'
+  // Compute volatility label from std if not provided
+  const burnVolatility = (metrics?.burn_rate as { volatility?: string })?.volatility 
+    ?? (metrics?.burn_rate.std && metrics.burn_rate.mean 
+      ? (metrics.burn_rate.std / metrics.burn_rate.mean > 0.2 ? 'High' : 'Low') 
+      : '--')
   if (burnRate === 0 && metrics?.cash_flow && metrics.cash_flow.length > 0) {
     const totalExp = metrics.cash_flow.reduce((sum, item) => sum + item.expense, 0)
     burnRate = totalExp / metrics.cash_flow.length
@@ -173,7 +184,7 @@ export function QuantPage() {
             <MetricCard
               label={burnLabel}
               value={metrics ? formatCurrency(burnRate) : '--'}
-              subtitle={`Volatility: ${metrics?.burn_rate.volatility ?? '--'}`}
+              subtitle={`Volatility: ${burnVolatility}`}
             />
             <MetricCard
               label="Net Cash Flow"
@@ -186,10 +197,10 @@ export function QuantPage() {
           {/* Row 2: Wealth & Projections */}
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
             <div className="lg:col-span-2">
-              <MonteCarloChart data={monteCarlo} />
+              <MonteCarloChart data={monteCarlo as MonteCarloResult | undefined} />
             </div>
             <div className="lg:col-span-1">
-              <NetWorthCard data={netWorth} />
+              <NetWorthCard data={netWorth as NetWorth | undefined} />
             </div>
           </div>
 
@@ -212,8 +223,8 @@ export function QuantPage() {
             </div>
             <div className="h-96">
               <InsightsPanel 
-                anomalies={metrics?.anomalies} 
-                rebalancing={rebalancing} 
+                anomalies={metrics?.anomalies as AnomalyReport | undefined} 
+                rebalancing={rebalancing as RebalancingResult | undefined} 
               />
             </div>
           </div>

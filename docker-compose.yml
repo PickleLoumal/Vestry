@@ -19,6 +19,8 @@ services:
       - ledger_db_data:/var/lib/mysql
     networks:
       - vestry_internal_net
+    ports:
+      - "127.0.0.1:3306:3306"  # Expose for local development SQL access
     healthcheck:
       test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
       interval: 10s

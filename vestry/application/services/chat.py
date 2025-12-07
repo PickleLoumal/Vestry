@@ -45,6 +45,186 @@ class ChatAnalysisService:
     - Full observability (streaming logs)
     """
 
+    async def stream_chat(
+        self,
+        query: str,
+    ) -> AsyncGenerator[str, None]:
+        """
+        Stream generic chat analysis (RAG + Orchestrator + Agents).
+
+        Yields NDJSON logs and final result.
+        """
+        queue: asyncio.Queue = asyncio.Queue()
+
+        async def log(agent: str, action: str):
+            await queue.put({"type": "log", "agent": agent, "action": action})
+            print(f"[{agent}] {action}")
+
+        # Start pipeline
+        pipeline_task = asyncio.create_task(self._run_chat_pipeline(queue, log, query))
+
+        try:
+            while True:
+                try:
+                    msg = await asyncio.wait_for(queue.get(), timeout=0.5)
+                    yield json.dumps(msg) + "\n"
+                    if msg.get("type") in ["result", "error"]:
+                        break
+                except asyncio.TimeoutError:
+                    if pipeline_task.done():
+                        exc = pipeline_task.exception()
+                        if exc:
+                            yield (
+                                json.dumps({"type": "error", "detail": str(exc)}) + "\n"
+                            )
+                        break
+                    continue
+        finally:
+            if not pipeline_task.done():
+                pipeline_task.cancel()
+                try:
+                    await pipeline_task
+                except asyncio.CancelledError:
+                    pass
+
+    async def _run_chat_pipeline(self, queue: asyncio.Queue, log_func, query: str):
+        """
+        Generic Chat Pipeline:
+        1. RAG Retrieve (ScoutMemory)
+        2. Orchestrator Plan
+        3. Execute Agents (Parallel)
+        4. Synthesize (Strategist)
+        5. Memorize
+        """
+        total_start = time.time()
+        execution_logs = []
+
+        async def log(agent: str, action: str):
+            execution_logs.append({"agent": agent, "action": action})
+            await log_func(agent, action)
+
+        print(f"\n{'=' * 60}")
+        print("[ChatService] 🚀 START stream_chat")
+
+        # Initialize agents
+        init_start = time.time()
+        await log("System", "Initializing agent swarm...")
+        orchestrator = Orchestrator()
+        scout = ScoutAgent()
+        quant = QuantAgent()
+        strategist = StrategistAgent()
+        init_time = time.time() - init_start
+        await log("System", f"Agents ready ({init_time:.2f}s)")
+
+        try:
+            # Phase 0: RAG Retrieval
+            rag_start = time.time()
+            await log("Scout", "Phase 0: Memory Retrieval (RAG)")
+            memory_items = scout.memory.query(query, n_results=3)
+            memory_context = [item.content for item in memory_items]
+            if memory_context:
+                await log("Scout", f"Found {len(memory_context)} relevant memories")
+            else:
+                await log("Scout", "No relevant memory found")
+            rag_time = time.time() - rag_start
+
+            # Phase 1: Planning
+            plan_start = time.time()
+            await log("Orchestrator", "Phase 1: Intent Analysis & Planning")
+            
+            # Get account schema for context
+            account_schema = await quant.get_account_schema_summary()
+            
+            plan = await orchestrator.plan(
+                user_query=query,
+                account_schema=account_schema,
+                memory_context=memory_context
+            )
+            plan_time = time.time() - plan_start
+            await log("Orchestrator", f"Plan generated ({plan_time:.2f}s)")
+            await log("Orchestrator", f"   Reasoning: {plan.reasoning}")
+
+            # Phase 2: Execution
+            exec_start = time.time()
+            await log("System", "Phase 2: Parallel Execution")
+
+            scout_task = asyncio.create_task(
+                self._execute_scout_with_queue(scout, plan.scout_config, log_func),
+                name="scout_chat",
+            )
+            quant_task = asyncio.create_task(
+                self._execute_quant_with_queue(quant, plan.quant_config, log_func),
+                name="quant_chat",
+            )
+
+            results = await asyncio.gather(
+                scout_task, quant_task, return_exceptions=True
+            )
+            exec_time = time.time() - exec_start
+            await log("System", f"Execution complete ({exec_time:.2f}s)")
+
+            scout_result, quant_result = results
+
+            # Handle Results
+            scout_payload = {}
+            quant_payload = {}
+            scout_intel = None
+
+            if not isinstance(scout_result, Exception):
+                scout_intel = scout_result
+                scout_payload = scout_result.model_dump()
+            else:
+                logger.error(f"Scout failed: {scout_result}")
+                await log("Scout", "Failed to gather intelligence")
+
+            if not isinstance(quant_result, Exception):
+                if hasattr(quant_result, "model_dump"):
+                    quant_payload = quant_result.model_dump()
+            else:
+                logger.error(f"Quant failed: {quant_result}")
+                await log("Quant", "Failed to analyze ledger")
+
+            # Phase 3: Synthesis
+            strat_start = time.time()
+            await log("Strategist", "Phase 3: Synthesis")
+            
+            strat_report = await strategist.synthesize(
+                scout=scout_payload,
+                quant=quant_payload,
+                issues=[],
+                user_query=query,
+            )
+            strat_time = time.time() - strat_start
+            await log("Strategist", f"Synthesis complete ({strat_time:.2f}s)")
+
+            # Phase 4: Memorize
+            await log("Scout", "Phase 4: Memorization")
+            summary = strat_report.get("assessment", "")
+            if summary:
+                 scout.memory.add(
+                    text=f"User Query: {query}\nAnalysis: {summary}",
+                    meta={"type": "chat_interaction", "intent": plan.intent_summary}
+                )
+                 await log("Scout", "Interaction memorized")
+
+            # Build final response
+            response = {
+                "query": query,
+                "plan": plan.model_dump(),
+                "result": strat_report,
+                "scout_data": scout_payload,
+                "quant_data": quant_payload,
+                "execution_logs": execution_logs
+            }
+
+            await queue.put({"type": "result", "data": response})
+
+        except Exception as e:
+            logger.exception("Chat pipeline failed")
+            await queue.put({"type": "error", "detail": str(e)})
+        finally:
+            await self._cleanup(orchestrator, scout, strategist)
+
     async def stream_spending_scenario(
         self,
         scenario_query: str,
@@ -377,39 +557,51 @@ class ChatAnalysisService:
         """
         from datetime import datetime
 
-        # Determine tickers to fetch for FX rates
         target_tickers = []
+
+        # 1. Add FX ticker based on expense currency
         if expense_currency == "JPY":
             target_tickers.append("USDJPY=X")
         elif expense_currency == "USD":
             target_tickers.append("USDHKD=X")
         elif expense_currency == "CNY":
             target_tickers.append("USDCNY=X")
+        elif expense_currency in ["EUR", "GBP", "AUD", "CAD", "SGD"]:
+            target_tickers.append(f"USD{expense_currency}=X")
 
+        # 2. Portfolio context - only add if mentioned in query
         if portfolio_context:
             for item in portfolio_context:
                 item_upper = item.upper().strip()
-                if "=X" in item or len(item) > 4:
-                    if item not in target_tickers:
-                        target_tickers.append(item)
-                elif item_upper in [
-                    "JPY",
-                    "EUR",
-                    "GBP",
-                    "CNY",
-                    "HKD",
-                    "SGD",
-                    "AUD",
-                    "CAD",
-                    "CHF",
-                ]:
-                    fx_ticker = f"USD{item_upper}=X"
-                    if fx_ticker not in target_tickers:
-                        target_tickers.append(fx_ticker)
-                elif item_upper == "USD":
-                    pass
-                elif item not in target_tickers:
-                    target_tickers.append(item)
+                if item_upper == "HKD":
+                    continue
+                is_mentioned = item_upper in scenario_query.upper()
+                if is_mentioned:
+                    if "=X" in item or len(item) > 4:
+                        if item not in target_tickers:
+                            target_tickers.append(item)
+                    elif item_upper in ["JPY", "EUR", "GBP", "CNY", "SGD", "AUD", "CAD", "CHF"]:
+                        fx_ticker = f"USD{item_upper}=X"
+                        if fx_ticker not in target_tickers:
+                            target_tickers.append(fx_ticker)
+                    elif item_upper == "USD":
+                        if "USDHKD=X" not in target_tickers:
+                            target_tickers.append("USDHKD=X")
+
+        # 3. Keyword-based tickers
+        query_lower = scenario_query.lower()
+        if "bitcoin" in query_lower or "btc" in query_lower:
+            target_tickers.append("BTC-USD")
+        if "ethereum" in query_lower or "eth" in query_lower:
+            target_tickers.append("ETH-USD")
+        if "gold" in query_lower:
+            target_tickers.append("GC=F")
+        if "oil" in query_lower:
+            target_tickers.append("CL=F")
+        if "sp500" in query_lower or "s&p" in query_lower:
+            target_tickers.append("^GSPC")
+        if "nasdaq" in query_lower:
+            target_tickers.append("^IXIC")
 
         plan = ExecutionPlan(
             intent_summary=f"Chat: Spending simulation for {expense_currency} {proposed_expense}",

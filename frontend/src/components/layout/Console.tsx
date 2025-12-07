@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { cn } from '../../lib/utils'
-import type { LogEntry } from '../../types/quant'
+import type { LogEntry } from '@/shared/api/types'
 
 export interface ConsoleProps {
   logs: LogEntry[]

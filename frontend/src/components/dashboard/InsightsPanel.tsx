@@ -1,10 +1,10 @@
 import { Card } from '../ui'
 import { formatCurrency } from '../../lib/utils'
-import type { Anomalies, Rebalancing } from '../../types/quant'
+import type { AnomalyReport, RebalancingResult } from '@/shared/api/types'
 
 export interface InsightsPanelProps {
-  anomalies: Anomalies | null | undefined
-  rebalancing: Rebalancing | null | undefined
+  anomalies: AnomalyReport | null | undefined
+  rebalancing: RebalancingResult | null | undefined
 }
 
 export function InsightsPanel({ anomalies, rebalancing }: InsightsPanelProps) {

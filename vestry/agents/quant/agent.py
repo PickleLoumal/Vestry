@@ -39,6 +39,7 @@ from vestry.agents.quant.simulations import (
     simulate_runway,
     simulate_shock,
 )
+from vestry.infrastructure.repositories.firefly_db import FireflySQLRepository
 from vestry.orchestrator.models import QuantDirectives
 
 logger = logging.getLogger(__name__)
@@ -152,6 +153,7 @@ class QuantAgent:
         self._entries_cache = None
         self._options_cache = None
         self._account_set: set[str] | None = None
+        self.sql_repo = FireflySQLRepository()
 
     async def execute(
         self, directives: QuantDirectives
@@ -273,10 +275,15 @@ class QuantAgent:
             burn_stats=burn_stats,
             runway={"months": 0, "status": "N/A - Specific Query"},
             shock_case={
-                "baseline_net": 0,
-                "shocked_net": 0,
-                "income_drop_pct": 0,
-                "expense_increase_pct": 0,
+                "baseline_income": 0.0,
+                "baseline_expense": 0.0,
+                "baseline_net": 0.0,
+                "shock_income": 0.0,
+                "shock_expense": 0.0,
+                "shock_net": 0.0,
+                "shock_burn": 0.0,
+                "income_drop_pct": 0.0,
+                "expense_increase_pct": 0.0,
             },
             anomalies={"monthly_expense_spikes": [], "duplicate_transactions": []},
             tx_count=tx_count,
@@ -327,13 +334,18 @@ class QuantAgent:
             expenses=[],
             incomes=[],
             cash_flow=[],
-            burn_stats={"mean": 0, "std": 0, "volatility": "N/A"},
+            burn_stats={"mean": 0, "median": 0, "std": 0, "volatility": "N/A"},
             runway={"months": 0, "status": "N/A - Balance Check Only"},
             shock_case={
-                "baseline_net": 0,
-                "shocked_net": 0,
-                "income_drop_pct": 0,
-                "expense_increase_pct": 0,
+                "baseline_income": 0.0,
+                "baseline_expense": 0.0,
+                "baseline_net": 0.0,
+                "shock_income": 0.0,
+                "shock_expense": 0.0,
+                "shock_net": 0.0,
+                "shock_burn": 0.0,
+                "income_drop_pct": 0.0,
+                "expense_increase_pct": 0.0,
             },
             anomalies={"monthly_expense_spikes": [], "duplicate_transactions": []},
             tx_count=tx_count,
@@ -397,11 +409,102 @@ class QuantAgent:
         shock_income_drop_pct: float = 0.2,
         shock_expense_increase_pct: float = 0.15,
         fx_rates: dict[str, float] | None = None,
+        use_sql: bool = True,
     ) -> QuantReport:
         """
         Execute a full scan with currency normalization.
+        Tries Direct SQL first, falls back to API hydration.
         """
         rates = fx_rates or DEFAULT_RATES
+
+        # 0. SQL Fast Path
+        if use_sql:
+            try:
+                print("[Quant] 🚀 Starting SQL Deep Scan...")
+                sql_start = time.time()
+                import asyncio
+
+                net_worth_task = self.sql_repo.get_net_worth()
+                cash_flow_task = self.sql_repo.get_monthly_cashflow(cash_flow_months)
+                expenses_task = self.sql_repo.get_category_breakdown("Expense")
+                incomes_task = self.sql_repo.get_category_breakdown("Revenue")
+
+                net_worth, cash_flow, expenses, incomes = await asyncio.gather(
+                    net_worth_task, cash_flow_task, expenses_task, incomes_task
+                )
+
+                print(
+                    f"[Quant] ✓ SQL Data Fetch Complete ({time.time() - sql_start:.2f}s)"
+                )
+
+                # Calculations
+                count = len(cash_flow)
+                if count > 0:
+                    avg_income = sum(cf["income"] for cf in cash_flow) / count
+                    avg_expense = sum(cf["expense"] for cf in cash_flow) / count
+                else:
+                    avg_income = 0.0
+                    avg_expense = 0.0
+
+                avg_net = avg_income - avg_expense
+
+                burn_series = [max(-cf["net"], 0.0) for cf in cash_flow]
+                if cash_flow_series:
+                    burn_series = [float(x) for x in cash_flow_series]
+
+                burn_stats = calculate_burn_stats(burn_series)
+
+                derived_cash = net_worth.get("total_assets", 0.0)
+                cash_for_runway = current_cash if current_cash else derived_cash
+                current_burn = abs(avg_net) if avg_net < 0 else 0.0
+
+                runway = simulate_runway(
+                    current_cash=cash_for_runway,
+                    monthly_burn=current_burn,
+                    monthly_expense=avg_expense,
+                    monthly_income=avg_income,
+                )
+
+                shock_case = simulate_shock(
+                    monthly_income=avg_income,
+                    monthly_expense=avg_expense,
+                    income_drop_pct=shock_income_drop_pct,
+                    expense_increase_pct=shock_expense_increase_pct,
+                )
+
+                rebalancing = calculate_rebalancing(
+                    assets_breakdown=net_worth.get("assets_breakdown", []),
+                    total_assets=net_worth.get("total_assets", 0.0),
+                )
+
+                monte_carlo = run_monte_carlo(
+                    current_net_worth=net_worth.get("total_assets", 0.0),
+                    monthly_net_flow=avg_net,
+                )
+
+                anomalies = {
+                    "monthly_expense_spikes": detect_monthly_anomalies(cash_flow),
+                    "duplicate_transactions": [],  # Skipped in SQL mode
+                }
+
+                return build_report(
+                    expenses=expenses[:10],
+                    incomes=incomes[:10],
+                    cash_flow=cash_flow,
+                    burn_stats=burn_stats,
+                    runway=runway,
+                    shock_case=shock_case,
+                    anomalies=anomalies,
+                    tx_count=-1,
+                    net_worth=net_worth,
+                    rebalancing=rebalancing,
+                    monte_carlo=monte_carlo,
+                )
+
+            except Exception as e:
+                logger.error(f"SQL Deep Scan failed: {e}. Falling back to API mode.")
+                print(f"[Quant] ⚠️ SQL Mode failed ({e}), falling back to API/BQL...")
+                # Fall through to legacy code
 
         # 1. Hydrate
         entries, options_map, tx_count = await hydrate_ledger(
@@ -492,82 +595,142 @@ class QuantAgent:
         expense_currency: str = "HKD",
         fx_rate: float = 1.0,
         safety_margin_pct: float = 0.05,
+        source: str = "sql",
     ) -> SpendingSimulationReport:
         """
         Simulate a specific spending plan with rigorous liquidity checks.
+
+        Args:
+            expense_amount: Amount of the expense
+            expense_currency: Currency of the expense
+            fx_rate: Exchange rate to HKD
+            safety_margin_pct: Safety margin percentage
+            source: Data source - "sql" (fast) or "api" (fallback)
         """
         total_start = time.time()
         print("[Quant]     📊 simulate_spending_plan() START")
         print(
-            f"[Quant]     Expense: {expense_currency} {expense_amount}, FX: {fx_rate}"
+            f"[Quant]     Expense: {expense_currency} {expense_amount}, FX: {fx_rate}, Source: {source}"
         )
 
-        # 1. Hydrate ledger
-        hydrate_start = time.time()
-        print("[Quant]     ⏳ Hydrating ledger from Firefly...")
-        entries, options_map, _ = await hydrate_ledger(self.limit, self.max_pages)
-        print(
-            f"[Quant]     ✓ Ledger hydrated ({time.time() - hydrate_start:.2f}s) - {len(entries)} entries"
-        )
+        # =====================================================
+        # SQL Fast Path (default)
+        # =====================================================
+        if source == "sql":
+            try:
+                sql_start = time.time()
+                print("[Quant]     ⚡ Using SQL Fast Path...")
 
-        # 2. Query liquid assets
-        liquid_start = time.time()
-        print("[Quant]     ⏳ Querying liquid assets...")
-        liquid_data = await query_liquid_assets(entries, options_map)
-        liquid_assets = liquid_data["liquid_assets"]
-        print(
-            f"[Quant]     ✓ Liquid assets: {liquid_assets:,.0f} ({time.time() - liquid_start:.2f}s)"
-        )
+                # Connect to SQL
+                await self.sql_repo.connect()
 
-        # 3. Calculate cash flow
-        cf_start = time.time()
-        print("[Quant]     ⏳ Calculating cash flow (12 months)...")
-        cash_flow = monthly_cash_flow(entries, options_map, months=12)
-        if cash_flow:
-            avg_expense = sum(cf["expense"] for cf in cash_flow) / len(cash_flow)
-            avg_income = sum(cf["income"] for cf in cash_flow) / len(cash_flow)
-            avg_net = avg_income - avg_expense
-        else:
-            avg_expense = 0.0
-            avg_income = 0.0
-            avg_net = 0.0
-        print(
-            f"[Quant]     ✓ Cash flow: income={avg_income:,.0f}, expense={avg_expense:,.0f} ({time.time() - cf_start:.2f}s)"
-        )
+                # 1. Get net worth (includes liquid assets)
+                nw_start = time.time()
+                net_worth_data = await self.sql_repo.get_net_worth()
+                liquid_assets = net_worth_data.get("total_assets", 0)
+                liquid_data = {
+                    "liquid_assets": liquid_assets,
+                    "breakdown": net_worth_data.get("assets_breakdown", {}),
+                }
+                print(
+                    f"[Quant]     ✓ SQL Net Worth: {liquid_assets:,.0f} ({time.time() - nw_start:.2f}s)"
+                )
 
-        survival_burn = avg_expense
+                # 2. Get cash flow
+                cf_start = time.time()
+                cash_flow_data = await self.sql_repo.get_monthly_cashflow(months=12)
+                cash_flow_list = cash_flow_data.get("monthly_data", [])
 
-        # 4. Run simulation
-        sim_start = time.time()
-        print("[Quant]     ⏳ Running discrete expense simulation...")
-        logger.info(
-            f"[Quant] Simulating: Cash={liquid_assets}, Burn={survival_burn}, Expense={expense_amount}"
-        )
-        simulation = simulate_discrete_expense(
-            current_liquid_assets=liquid_assets,
-            monthly_burn=survival_burn if survival_burn > 0 else 1.0,
-            expense_amount=expense_amount,
-            expense_currency=expense_currency,
-            fx_rate=fx_rate,
-            safety_margin_pct=safety_margin_pct,
-        )
-        print(f"[Quant]     ✓ Simulation complete ({time.time() - sim_start:.2f}s)")
-        print(
-            f"[Quant]     Status: {simulation.get('status', 'N/A')}, Runway: {simulation.get('runway_post_months', 0):.1f} months"
-        )
-        logger.info(f"[Quant] Result: {simulation}")
+                if cash_flow_list:
+                    avg_income = sum(cf.get("income", 0) for cf in cash_flow_list) / len(cash_flow_list)
+                    avg_expense = sum(cf.get("expense", 0) for cf in cash_flow_list) / len(cash_flow_list)
+                    avg_net = avg_income - avg_expense
+                else:
+                    avg_income = 0.0
+                    avg_expense = 0.0
+                    avg_net = 0.0
+                print(
+                    f"[Quant]     ✓ SQL Cash Flow: income={avg_income:,.0f}, expense={avg_expense:,.0f} ({time.time() - cf_start:.2f}s)"
+                )
 
-        sim_result = SimulationResult(**simulation)
+                sql_time = time.time() - sql_start
+                print(f"[Quant]     ✓ SQL data fetch complete ({sql_time:.2f}s)")
 
-        total_time = time.time() - total_start
-        print(f"[Quant]     ✅ simulate_spending_plan() COMPLETE ({total_time:.2f}s)")
+            except Exception as e:
+                print(f"[Quant]     ⚠️ SQL failed: {e}, falling back to API")
+                logger.warning(f"SQL simulation failed, falling back to API: {e}")
+                source = "api"
 
-        return SpendingSimulationReport(
-            simulation=sim_result,
-            metrics={
-                "liquid_assets_breakdown": liquid_data,
-                "avg_monthly_income": avg_income,
-                "avg_monthly_expense": avg_expense,
-                "avg_monthly_net_flow": avg_net,
-            },
-        )
+        # =====================================================
+        # API Fallback Path
+        # =====================================================
+        if source == "api":
+            # 1. Hydrate ledger
+            hydrate_start = time.time()
+            print("[Quant]     ⏳ Hydrating ledger from Firefly API...")
+            entries, options_map, _ = await hydrate_ledger(self.limit, self.max_pages)
+            print(
+                f"[Quant]     ✓ Ledger hydrated ({time.time() - hydrate_start:.2f}s) - {len(entries)} entries"
+            )
+
+            # 2. Query liquid assets
+            liquid_start = time.time()
+            print("[Quant]     ⏳ Querying liquid assets...")
+            liquid_data = await query_liquid_assets(entries, options_map)
+            liquid_assets = liquid_data["liquid_assets"]
+            print(
+                f"[Quant]     ✓ Liquid assets: {liquid_assets:,.0f} ({time.time() - liquid_start:.2f}s)"
+            )
+
+            # 3. Calculate cash flow
+            cf_start = time.time()
+            print("[Quant]     ⏳ Calculating cash flow (12 months)...")
+            cash_flow = monthly_cash_flow(entries, options_map, months=12)
+            if cash_flow:
+                avg_expense = sum(cf["expense"] for cf in cash_flow) / len(cash_flow)
+                avg_income = sum(cf["income"] for cf in cash_flow) / len(cash_flow)
+                avg_net = avg_income - avg_expense
+            else:
+                avg_expense = 0.0
+                avg_income = 0.0
+                avg_net = 0.0
+            print(
+                f"[Quant]     ✓ Cash flow: income={avg_income:,.0f}, expense={avg_expense:,.0f} ({time.time() - cf_start:.2f}s)"
+            )
+
+            survival_burn = avg_expense
+
+            # 4. Run simulation
+            sim_start = time.time()
+            print("[Quant]     ⏳ Running discrete expense simulation...")
+            logger.info(
+                f"[Quant] Simulating: Cash={liquid_assets}, Burn={survival_burn}, Expense={expense_amount}"
+            )
+            simulation = simulate_discrete_expense(
+                current_liquid_assets=liquid_assets,
+                monthly_burn=survival_burn if survival_burn > 0 else 1.0,
+                expense_amount=expense_amount,
+                expense_currency=expense_currency,
+                fx_rate=fx_rate,
+                safety_margin_pct=safety_margin_pct,
+            )
+            print(f"[Quant]     ✓ Simulation complete ({time.time() - sim_start:.2f}s)")
+            print(
+                f"[Quant]     Status: {simulation.get('status', 'N/A')}, Runway: {simulation.get('runway_post_months', 0):.1f} months"
+            )
+            logger.info(f"[Quant] Result: {simulation}")
+
+            sim_result = SimulationResult(**simulation)
+
+            total_time = time.time() - total_start
+            print(f"[Quant]     ✅ simulate_spending_plan() COMPLETE ({total_time:.2f}s)")
+
+            return SpendingSimulationReport(
+                simulation=sim_result,
+                metrics={
+                    "liquid_assets_breakdown": liquid_data,
+                    "avg_monthly_income": avg_income,
+                    "avg_monthly_expense": avg_expense,
+                    "avg_monthly_net_flow": avg_net,
+                },
+            )

@@ -1,5 +1,5 @@
 import { useState, useCallback } from 'react'
-import type { DeepScanResponse, HealthResponse } from '../types/quant'
+import type { HealthResponse, QuantReport } from '@/shared/api/types'
 
 export interface ApiConfig {
   url: string
@@ -29,7 +29,7 @@ export function useApi() {
     return res.json()
   }, [config])
 
-  const deepScan = useCallback(async (): Promise<DeepScanResponse> => {
+  const deepScan = useCallback(async (): Promise<QuantReport> => {
     const res = await fetch(`${config.url.replace(/\/$/, '')}/quant/deepscan`, {
       method: 'POST',
       headers: { 

@@ -14,35 +14,44 @@ interface ExecutionLogEntry {
 
 interface ChatResponse {
   query: string;
-  proposed_expense: {
-    amount: number;
-    currency: string;
-    hkd_equivalent: number;
-  };
-  current_position: {
-    liquid_assets: number;
-    avg_monthly_income: number;
-    avg_monthly_expense: number;
-    avg_net_flow: number;
-    current_runway_months: number | string;
-  };
-  post_trip_projection: {
-    simulated_expense: number;
-    simulated_net_flow: number;
-    new_runway_months: number | string;
-    cash_after_trip: number;
-  };
+  plan?: any;
+  result?: {
+    status: string;
+    advice: string;
   assessment: {
     cash_flow_status: string;
     runway_status: string;
     recommendation: string;
   };
   tactical_options: string[];
-  scout_intel: {
+  };
+  scout_data?: {
     summary: string;
     signals: any[];
     market_data: any;
   };
+  quant_data?: {
+    simulation?: {
+        liquid_assets_pre: number;
+        liquid_assets_post: number;
+        runway_pre_months: number;
+        runway_post_months: number;
+        expense_buffered_hkd: number;
+    };
+    metrics?: {
+        avg_monthly_income: number;
+        avg_monthly_expense: number;
+        avg_monthly_net_flow: number;
+    };
+  };
+  // Legacy fields support (optional)
+  proposed_expense?: any;
+  current_position?: any;
+  post_trip_projection?: any;
+  assessment?: any;
+  tactical_options?: any;
+  scout_intel?: any;
+  
   execution_logs?: ExecutionLogEntry[];
 }
 
@@ -132,8 +141,27 @@ const formatRunway = (val: any) => {
 };
 
 const LiveLedger = ({ data }: { data?: ChatResponse }) => {
-    const liquidAssets = data?.current_position.liquid_assets || 0;
-    const runway = data?.current_position.current_runway_months;
+    // Adapt new generic response to UI model
+    const liquidAssets = data?.quant_data?.simulation?.liquid_assets_pre ?? 
+                         data?.current_position?.liquid_assets ?? 0;
+                         
+    const runway = data?.quant_data?.simulation?.runway_pre_months ?? 
+                   data?.current_position?.current_runway_months;
+
+    // Post-trip data
+    const newRunway = data?.quant_data?.simulation?.runway_post_months ?? 
+                      data?.post_trip_projection?.new_runway_months;
+                      
+    // Calculate net flow impact
+    const avgNet = data?.quant_data?.metrics?.avg_monthly_net_flow ?? 
+                   data?.current_position?.avg_net_flow ?? 0;
+    const expense = data?.quant_data?.simulation?.expense_buffered_hkd ?? 
+                    data?.post_trip_projection?.simulated_expense ?? 0;
+    const simulatedNetFlow = avgNet - expense;
+
+    // Status
+    const runwayStatus = data?.result?.assessment?.runway_status ?? 
+                         data?.assessment?.runway_status;
 
     return (
     <div className="w-80 bg-[#1c1917] border-l border-[#3a322e] flex-col hidden xl:flex relative z-20 shrink-0">
@@ -157,23 +185,23 @@ const LiveLedger = ({ data }: { data?: ChatResponse }) => {
         </div>
 
         {/* Post Trip Preview (If data exists) */}
-        {data && (
+        {data && newRunway !== undefined && (
             <div className="pt-8 border-t border-[#3a322e] opacity-80">
                  <div className="text-[10px] text-[#8C6B50]/60 uppercase tracking-widest mb-3">Post-Trip Simulation</div>
                  <div className="space-y-3">
                     <div>
                          <div className="text-[10px] text-[#a89f91]">Projected Runway</div>
                          <div className={`text-xl font-serif ${
-                             data.assessment.runway_status === 'CRITICAL' ? 'text-red-400' : 
-                             data.assessment.runway_status === 'TIGHT' ? 'text-amber-400' : 'text-[#EAE0D5]'
+                             runwayStatus === 'CRITICAL' ? 'text-red-400' : 
+                             runwayStatus === 'TIGHT' ? 'text-amber-400' : 'text-[#EAE0D5]'
                          }`}>
-                            {formatRunway(data.post_trip_projection.new_runway_months)} Months
+                            {formatRunway(newRunway)} Months
                          </div>
                     </div>
                     <div>
                          <div className="text-[10px] text-[#a89f91]">Net Cash Flow Impact</div>
-                         <div className={`text-sm font-mono ${data.post_trip_projection.simulated_net_flow < 0 ? 'text-red-400' : 'text-green-400'}`}>
-                            HK$ {data.post_trip_projection.simulated_net_flow > 0 ? '+' : ''}{Math.round(data.post_trip_projection.simulated_net_flow).toLocaleString()}
+                         <div className={`text-sm font-mono ${simulatedNetFlow < 0 ? 'text-red-400' : 'text-green-400'}`}>
+                            HK$ {simulatedNetFlow > 0 ? '+' : ''}{Math.round(simulatedNetFlow).toLocaleString()}
                          </div>
                     </div>
                  </div>
@@ -242,10 +270,6 @@ export default function ChatDemoPage() {
     setResponse(null);
     setActiveAgent(null);
 
-    // 1. Parse Amount
-    const amountMatch = query.match(/(\d+)[kK]?/);
-    const amount = amountMatch ? parseInt(amountMatch[1].replace(/k/i, '000')) : 30000;
-
     // 2. Show initial status
     setLogs([{ agent: "System", action: `Starting analysis pipeline...` }]);
     setActiveAgent("System");
@@ -280,18 +304,15 @@ export default function ChatDemoPage() {
     };
 
     try {
-      // 4. Make API Call with Streaming Response
-      const response = await fetch('http://127.0.0.1:8000/agents/chat/analyze', {
+      // 4. Make API Call with Streaming Response (New Generic Endpoint)
+      const response = await fetch('http://127.0.0.1:8000/agents/chat/stream', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           'Authorization': 'Bearer dev-token'
         },
         body: JSON.stringify({
-          query: query,
-          proposed_expense: amount,
-          expense_currency: "HKD",
-          portfolio_context: ["HKD", "JPY", "USD"]
+          query: query
         })
       });
 
@@ -433,11 +454,11 @@ export default function ChatDemoPage() {
                             <div className="px-6 py-4 border-b border-[#3a322e] flex justify-between items-center bg-[#2a2420]">
                                 <div className="flex items-center gap-3">
                                     <div className={`w-2 h-2 rounded-full ${
-                                        response.assessment.cash_flow_status === 'STRAINED' ? 'bg-red-500 shadow-[0_0_8px_rgba(239,68,68,0.5)]' : 
-                                        response.assessment.cash_flow_status === 'MANAGEABLE' ? 'bg-yellow-500' : 
+                                        (response.result?.assessment.cash_flow_status ?? response.assessment?.cash_flow_status) === 'STRAINED' ? 'bg-red-500 shadow-[0_0_8px_rgba(239,68,68,0.5)]' : 
+                                        (response.result?.assessment.cash_flow_status ?? response.assessment?.cash_flow_status) === 'MANAGEABLE' ? 'bg-yellow-500' : 
                                         'bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.5)]'
                                     }`}></div>
-                                    <span className="font-bold text-[#EAE0D5] tracking-wide uppercase text-xs">{response.assessment.cash_flow_status}</span>
+                                    <span className="font-bold text-[#EAE0D5] tracking-wide uppercase text-xs">{response.result?.assessment.cash_flow_status ?? response.assessment?.cash_flow_status}</span>
                                 </div>
                                 <div className="text-[#8C6B50] text-[10px] font-mono">QUANT ENGINE v2.1</div>
                             </div>
@@ -445,32 +466,34 @@ export default function ChatDemoPage() {
                             <div className="p-6 lg:p-8 space-y-8">
                                 {/* Main Recommendation */}
                                 <div className="font-serif text-xl text-[#EAE0D5] leading-relaxed italic border-l-2 border-[#8C6B50] pl-6">
-                                    "{response.assessment.recommendation}"
+                                    "{response.result?.assessment.recommendation ?? response.assessment?.recommendation}"
                                 </div>
 
-                                {/* Metrics Grid */}
+                                {/* Metrics Grid - Only show if simulation data exists */}
+                                {(response.quant_data?.simulation || response.post_trip_projection) && (
                                 <div className="grid grid-cols-2 gap-4 bg-[#1a1614] p-4 rounded border border-[#3a322e]/50">
                                     <div>
                                         <div className="text-[10px] text-[#8C6B50]/60 uppercase tracking-widest mb-1">Post-Trip Net Flow</div>
-                                        <div className={`text-lg font-mono ${response.post_trip_projection.simulated_net_flow < 0 ? 'text-red-400' : 'text-green-400'}`}>
-                                            HK$ {Math.round(response.post_trip_projection.simulated_net_flow).toLocaleString()}
+                                        <div className={`text-lg font-mono ${(response.quant_data?.metrics?.avg_monthly_net_flow ?? response.current_position?.avg_net_flow ?? 0) - (response.quant_data?.simulation?.expense_buffered_hkd ?? response.post_trip_projection?.simulated_expense ?? 0) < 0 ? 'text-red-400' : 'text-green-400'}`}>
+                                            HK$ {Math.round((response.quant_data?.metrics?.avg_monthly_net_flow ?? response.current_position?.avg_net_flow ?? 0) - (response.quant_data?.simulation?.expense_buffered_hkd ?? response.post_trip_projection?.simulated_expense ?? 0)).toLocaleString()}
                                         </div>
                                     </div>
                                     <div>
                                         <div className="text-[10px] text-[#8C6B50]/60 uppercase tracking-widest mb-1">Runway Impact</div>
                                         <div className="text-lg font-mono text-[#EAE0D5]">
-                                            {formatRunway(response.current_position.current_runway_months)}
+                                            {formatRunway(response.quant_data?.simulation?.runway_pre_months ?? response.current_position?.current_runway_months)}
                                             <span className="text-[#8C6B50]/40 mx-2">→</span>
-                                            {formatRunway(response.post_trip_projection.new_runway_months)} mo
+                                            {formatRunway(response.quant_data?.simulation?.runway_post_months ?? response.post_trip_projection?.new_runway_months)} mo
                                         </div>
                                     </div>
                                 </div>
+                                )}
 
                                 {/* Tactical Options */}
                                 <div>
                                     <div className="text-[10px] text-[#8C6B50]/60 uppercase tracking-widest mb-3 font-mono">Tactical Options</div>
                                     <div className="space-y-2">
-                                        {response.tactical_options.map((opt, i) => (
+                                        {(response.result?.tactical_options ?? response.tactical_options ?? []).map((opt: string, i: number) => (
                                             <div key={i} className="flex gap-3 items-start text-sm text-[#a89f91] font-light">
                                                 <span className="text-[#8C6B50] font-mono text-xs pt-0.5">0{i+1}</span>
                                                 <span>{formatTextWithHighlights(opt)}</span>
@@ -480,23 +503,32 @@ export default function ChatDemoPage() {
                                 </div>
 
                                 {/* Scout Intel - Always show if we have any scout data */}
-                                {response.scout_intel && (
+                                {(response.scout_data || response.scout_intel) && (
                                     <div className="pt-6 border-t border-[#3a322e]/50">
                                         <div className="text-[10px] text-[#8C6B50]/60 uppercase tracking-widest mb-3 font-mono flex items-center gap-2">
                                             <Icon size={10}>{Icons.Globe}</Icon> Market Intelligence
                                         </div>
                                         
                                         {/* Summary */}
-                                        {response.scout_intel.summary && response.scout_intel.summary !== "Scout data unavailable" && (
+                                        {(() => {
+                                            const summary = response.scout_data?.summary ?? response.scout_intel?.summary;
+                                            if (summary && summary !== "Scout data unavailable") {
+                                                return (
                                             <div className="text-xs text-[#a89f91]/80 mb-4 leading-relaxed">
-                                                {response.scout_intel.summary}
+                                                        {summary}
                                             </div>
-                                        )}
+                                                );
+                                            }
+                                            return null;
+                                        })()}
                                         
                                         {/* Market Data (FX Rates) */}
-                                        {response.scout_intel.market_data && Object.keys(response.scout_intel.market_data).length > 0 && (
+                                        {(() => {
+                                            const marketData = response.scout_data?.market_data ?? response.scout_intel?.market_data;
+                                            if (marketData && Object.keys(marketData).length > 0) {
+                                                return (
                                             <div className="mb-4 flex flex-wrap gap-3">
-                                                {Object.entries(response.scout_intel.market_data).map(([ticker, data]: [string, any]) => (
+                                                        {Object.entries(marketData).map(([ticker, data]: [string, any]) => (
                                                     <div key={ticker} className="bg-[#13100e] px-3 py-2 rounded border border-[#3a322e]/50">
                                                         <div className="text-[9px] text-[#8C6B50]/50 uppercase">{ticker.replace('=X', '')}</div>
                                                         <div className="text-sm text-[#EAE0D5] font-mono">
@@ -510,12 +542,18 @@ export default function ChatDemoPage() {
                                                     </div>
                                                 ))}
                                             </div>
-                                        )}
+                                                );
+                                            }
+                                            return null;
+                                        })()}
                                         
                                         {/* Signals */}
-                                        {response.scout_intel.signals && response.scout_intel.signals.length > 0 && (
+                                        {(() => {
+                                            const signals = response.scout_data?.signals ?? response.scout_intel?.signals;
+                                            if (signals && signals.length > 0) {
+                                                return (
                                             <div className="space-y-2">
-                                                {response.scout_intel.signals.slice(0, 3).map((signal: any, i: number) => (
+                                                        {signals.slice(0, 3).map((signal: any, i: number) => (
                                                     <div key={i} className="text-xs text-[#a89f91]/80 flex gap-2 flex-col">
                                                         <div className="flex gap-2">
                                                             <span className={signal.type === 'opportunity' ? 'text-green-400' : signal.type === 'risk' ? 'text-red-400' : 'text-amber-400'}>
@@ -531,16 +569,10 @@ export default function ChatDemoPage() {
                                                     </div>
                                                 ))}
                                             </div>
-                                        )}
-                                        
-                                        {/* Empty state */}
-                                        {(!response.scout_intel.summary || response.scout_intel.summary === "Scout data unavailable") && 
-                                         (!response.scout_intel.market_data || Object.keys(response.scout_intel.market_data).length === 0) &&
-                                         (!response.scout_intel.signals || response.scout_intel.signals.length === 0) && (
-                                            <div className="text-xs text-[#8C6B50]/40 italic">
-                                                No external market data available for this query.
-                                            </div>
-                                        )}
+                                                );
+                                            }
+                                            return null;
+                                        })()}
                                     </div>
                                 )}
                             </div>

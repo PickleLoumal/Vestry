@@ -1,9 +1,9 @@
 import { Card } from '../ui'
 import { formatCurrency } from '../../lib/utils'
-import type { Anomalies } from '../../types/quant'
+import type { AnomalyReport } from '@/shared/api/types'
 
 export interface AnomaliesListProps {
-  anomalies: Anomalies | null
+  anomalies: AnomalyReport | null
 }
 
 export function AnomaliesList({ anomalies }: AnomaliesListProps) {

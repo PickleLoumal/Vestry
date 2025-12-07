@@ -75,17 +75,17 @@ def build_synthesis_prompt(
     # 4. Instructions
     prompt_parts.append("\n--- Analysis Instructions ---")
     prompt_parts.append(
-        "1. If spending is significant, check if Runway impact is > 10%. Warn severely if so."
+        "1. Assess Financial Impact: If spending reduces Runway by > 10%, warn severely. If trivial (<1% impact), approve quickly."
     )
     prompt_parts.append(
-        "2. FX Arbitrage: If JPY/EUR is historically cheap in Market Data, explicitly suggest pre-booking."
+        "2. RELEVANCE CHECK: Only suggest FX actions if the user's query OR the market data explicitly relates to foreign spending (e.g. Travel, Imports). If buying a local asset (e.g. Car in HK), IGNORE FX rates unless they impact the asset price."
     )
     prompt_parts.append(
-        "3. Provide 3 distinct tactical options SPECIFIC to the numbers (e.g. 'Swap 20k HKD to JPY at 0.051')."
+        "3. Provide 3 distinct tactical options. Options must be mutually exclusive and logically sound."
     )
     prompt_parts.append("4. Determine the final verdict (Safe/Caution/High Risk).")
     prompt_parts.append(
-        "5. 'recommendation' field must be a short, punchy, one-sentence executive summary (e.g., 'Green Light: Budget is well within safety limits, but hedge JPY exposure now.')."
+        "5. 'recommendation' field must be a short, punchy, one-sentence executive summary."
     )
 
     # Inject JSON Schema Hint (Compatible with models.py)

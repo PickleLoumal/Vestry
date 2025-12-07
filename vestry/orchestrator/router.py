@@ -41,7 +41,10 @@ class Orchestrator:
             await self.llm.close()
 
     async def plan(
-        self, user_query: str, account_schema: list[str] | None = None
+        self,
+        user_query: str,
+        account_schema: list[str] | None = None,
+        memory_context: list[str] | None = None,
     ) -> ExecutionPlan:
         """
         Generate an execution plan from user query.
@@ -49,7 +52,7 @@ class Orchestrator:
         Args:
             user_query: Natural language query from user
             account_schema: Top-2 level account names from the ledger
-                           (e.g., ["Assets:Bank", "Expenses:Food", "Liabilities:CreditCard"])
+            memory_context: Relevant context retrieved from ScoutMemory (RAG)
 
         Returns:
             ExecutionPlan with directives for Scout and Quant agents
@@ -64,7 +67,9 @@ class Orchestrator:
             return ExecutionPlan.fallback_default("LLM not configured")
 
         # Build context-aware system prompt
-        system_prompt = self._build_system_prompt(current_date, account_schema or [])
+        system_prompt = self._build_system_prompt(
+            current_date, account_schema or [], memory_context or []
+        )
 
         messages = [
             {"role": "system", "content": system_prompt},
@@ -98,13 +103,16 @@ class Orchestrator:
             logger.error(f"Orchestrator planning failed: {e}")
             return ExecutionPlan.fallback_default(f"Fallback due to error: {e}")
 
-    def _build_system_prompt(self, current_date: str, account_schema: list[str]) -> str:
+    def _build_system_prompt(
+        self, current_date: str, account_schema: list[str], memory_context: list[str]
+    ) -> str:
         """
         Build the context-injected system prompt.
 
         Injects:
         - Current date (for temporal understanding)
         - Account schema (for category awareness)
+        - Memory context (for user personalization)
         """
         schema_context = ""
         if account_schema:
@@ -113,10 +121,18 @@ AVAILABLE ACCOUNT CATEGORIES (use these as reference for target_categories_inten
 {", ".join(account_schema[:50])}  # Limit to prevent context overflow
 """
 
+        memory_section = ""
+        if memory_context:
+            memory_section = f"""
+USER CONTEXT (from memory):
+{chr(10).join(f"- {m}" for m in memory_context)}
+"""
+
         return f"""You are the Chief of Staff (Orchestrator) for Vestry, a personal finance intelligence system.
 
 TODAY'S DATE: {current_date}
 {schema_context}
+{memory_section}
 
 YOUR ROLE:
 - Analyze the user's financial query
@@ -126,16 +142,22 @@ YOUR ROLE:
 
 CRITICAL RULES:
 1. You do NOT answer the question. You only PLAN what data to gather.
-2. MINIMIZE COSTS:
-   - Set scout_config.should_search=false unless external data is truly needed
-   - Use 'specific_query' mode for targeted questions, not 'deep_scan'
+2. SEARCH STRATEGY:
+   - **DEFAULT: should_search=true** (always enable search unless explicitly unnecessary)
+   - Only set should_search=false for EXACT historical ledger queries like:
+     * "how much did I spend on coffee last month?" (pure internal data)
+     * "what's my net worth?" (balance check only)
+   - For ANY other query, keep should_search=true and provide a relevant search_topic
+   - search_topic examples: "average car price Hong Kong 2024", "Japan travel cost", "stock market outlook"
 3. INTENT KEYWORDS ONLY:
    - For target_categories_intent, provide simple keywords like ["Coffee", "Travel"]
    - Do NOT generate full account paths like "Expenses:Food:Coffee"
 4. TIME AWARENESS:
    - "Last month" means 1 month from today ({current_date})
    - "This year" means from January to now
-5. Be CONCISE in reasoning.
+5. MEMORY AWARENESS:
+   - Use USER CONTEXT to infer implicit needs (e.g., if user likes "Tech Stocks", include tech tickers).
+6. Be CONCISE in reasoning.
 
 OUTPUT FORMAT (strict JSON):
 {{
@@ -148,10 +170,10 @@ OUTPUT FORMAT (strict JSON):
         "simulation_params": null | {{"amount": float, "currency": "HKD", "frequency": "one-off"}}
     }},
     "scout_config": {{
-        "should_search": true | false,
-        "search_topic": "exact search query or empty string",
+        "should_search": true,
+        "search_topic": "relevant search query based on user intent",
         "target_tickers": ["AAPL", "BTC-USD"],
-        "fetch_macro": true | false
+        "fetch_macro": false
     }},
     "reasoning": "Brief explanation of why this plan was chosen"
 }}

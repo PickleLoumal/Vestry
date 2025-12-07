@@ -1,5 +1,5 @@
 import { useState, useCallback } from 'react'
-import type { LogEntry, LogType } from '../types/quant'
+import type { LogEntry, LogType } from '@/shared/api/types'
 
 export function useConsole() {
   const [logs, setLogs] = useState<LogEntry[]>([

@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react'
 import { Chart, registerables } from 'chart.js'
 import { Card } from '../ui'
 import { formatCurrency } from '../../lib/utils'
-import type { ShockCase } from '../../types/quant'
+import type { ShockCase } from '@/shared/api/types'
 
 Chart.register(...registerables)
 

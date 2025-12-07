@@ -14,7 +14,11 @@ from fastapi.responses import StreamingResponse
 from vestry.application.services.analysis import AnalysisService
 from vestry.application.services.chat import ChatAnalysisService
 from vestry.presentation.dependencies import get_analysis_service, verify_bearer_token
-from vestry.presentation.schemas.agents import ChatAnalysisRequest, DeepScanRequest
+from vestry.presentation.schemas.agents import (
+    ChatAnalysisRequest,
+    ChatStreamRequest,
+    DeepScanRequest,
+)
 
 router = APIRouter()
 
@@ -45,6 +49,28 @@ async def agents_deepscan(
         raise HTTPException(status_code=500, detail=str(exc)) from exc
 
     return result
+
+
+@router.post("/chat/stream", dependencies=[Depends(verify_bearer_token)])
+async def chat_stream(body: ChatStreamRequest) -> StreamingResponse:
+    """
+    Generic RAG-enhanced chat stream (v2.0).
+    
+    Pipeline: RAG -> Orchestrator -> Agents -> Strategist
+    """
+    service = ChatAnalysisService()
+
+    async def generate():
+        try:
+            async for chunk in service.stream_chat(query=body.query):
+                yield chunk
+        except Exception as e:
+            import json
+            import traceback
+            traceback.print_exc()
+            yield json.dumps({"type": "error", "detail": str(e)}) + "\n"
+
+    return StreamingResponse(generate(), media_type="application/x-ndjson")
 
 
 @router.post("/chat/analyze", dependencies=[Depends(verify_bearer_token)])

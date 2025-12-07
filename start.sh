@@ -194,12 +194,30 @@ start_frontend() {
         npm install
     fi
     
-    # Sync TypeScript types from backend OpenAPI spec
-    echo -e "${YELLOW}[Frontend]${NC} Syncing TypeScript types from backend..."
-    if curl -s http://localhost:${BACKEND_PORT}/openapi.json > /dev/null 2>&1; then
-        npm run codegen 2>/dev/null && echo -e "${GREEN}[Frontend]${NC} Types synced successfully ✓" || echo -e "${YELLOW}[Frontend]${NC} Type sync skipped (codegen failed)"
-    else
-        echo -e "${YELLOW}[Frontend]${NC} Type sync skipped (backend not ready)"
+    # ============================================================
+    # OpenAPI Codegen - 自动同步后端类型到前端
+    # ============================================================
+    echo -e "${YELLOW}[Codegen]${NC} Waiting for backend OpenAPI spec..."
+    
+    local codegen_success=false
+    for i in {1..15}; do
+        if curl -s --max-time 2 http://localhost:${BACKEND_PORT}/openapi.json > /dev/null 2>&1; then
+            echo -e "${YELLOW}[Codegen]${NC} Backend ready, generating TypeScript types..."
+            if npm run codegen 2>/dev/null; then
+                echo -e "${GREEN}[Codegen]${NC} Types synced: frontend/src/shared/api/schema.ts ✓"
+                codegen_success=true
+            else
+                echo -e "${RED}[Codegen]${NC} Generation failed (check npm run codegen manually)"
+            fi
+            break
+        fi
+        echo -ne "\r${YELLOW}[Codegen]${NC} Waiting for backend... ${i}/15s"
+        sleep 1
+    done
+    echo ""
+    
+    if [ "$codegen_success" = false ]; then
+        echo -e "${YELLOW}[Codegen]${NC} Skipped - backend not ready. Run manually: cd frontend && npm run codegen"
     fi
     
     npm run dev &
@@ -266,14 +284,35 @@ case "${1:-all}" in
         lsof -ti:$FRONTEND_PORT | xargs kill -9 2>/dev/null || true
         echo -e "${GREEN}Done.${NC}"
         ;;
+    codegen)
+        echo -e "${YELLOW}[Codegen]${NC} Generating TypeScript types from OpenAPI spec..."
+        
+        # Check if backend is running
+        if ! curl -s --max-time 2 http://localhost:${BACKEND_PORT}/openapi.json > /dev/null 2>&1; then
+            echo -e "${RED}[Codegen]${NC} Backend not running on port ${BACKEND_PORT}"
+            echo -e "${YELLOW}[Codegen]${NC} Start backend first: ./start.sh backend"
+            exit 1
+        fi
+        
+        cd "$PROJECT_ROOT/frontend"
+        if npm run codegen; then
+            echo -e "${GREEN}[Codegen]${NC} Success! Types updated in:"
+            echo -e "${GREEN}         ${NC} frontend/src/shared/api/schema.ts"
+            echo -e "${GREEN}         ${NC} Re-export from: frontend/src/shared/api/types.ts"
+        else
+            echo -e "${RED}[Codegen]${NC} Failed. Check npm run codegen output."
+            exit 1
+        fi
+        ;;
     *)
-        echo "Usage: $0 [backend|frontend|all|stop]"
+        echo "Usage: $0 [backend|frontend|all|stop|codegen]"
         echo ""
         echo "Commands:"
         echo "  backend   - Start only the FastAPI backend"
         echo "  frontend  - Start only the Vite frontend"
         echo "  all       - Start both services (default)"
         echo "  stop      - Stop all running services"
+        echo "  codegen   - Regenerate TypeScript types from backend OpenAPI"
         exit 1
         ;;
 esac

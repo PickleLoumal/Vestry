@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react'
 import { Chart, registerables } from 'chart.js'
 import { Card } from '../ui'
 import { formatCurrency } from '../../lib/utils'
-import type { MonteCarloResult } from '../../types/quant'
+import type { MonteCarloResult } from '@/shared/api/types'
 
 Chart.register(...registerables)
 

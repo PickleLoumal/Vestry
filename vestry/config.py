@@ -91,6 +91,27 @@ class Settings(BaseSettings):
         description="Firefly III personal access token",
     )
 
+    firefly_db_host: str = Field(
+        default="ledger_db",
+        description="Firefly III Database Host",
+    )
+    firefly_db_port: int = Field(
+        default=3306,
+        description="Firefly III Database Port",
+    )
+    firefly_db_name: str = Field(
+        default="firefly",
+        description="Firefly III Database Name",
+    )
+    firefly_db_user: str = Field(
+        default="firefly",
+        description="Firefly III Database User",
+    )
+    firefly_db_password: str = Field(
+        default="firefly_password",
+        description="Firefly III Database Password",
+    )
+
     # =====================================================
     # Quant Configuration
     # =====================================================
