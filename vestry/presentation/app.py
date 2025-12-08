@@ -6,6 +6,7 @@ Creates and configures the FastAPI application.
 
 from __future__ import annotations
 
+import os
 import uuid
 from collections.abc import Awaitable, Callable
 from typing import TYPE_CHECKING
@@ -17,6 +18,21 @@ from structlog.contextvars import bind_contextvars, clear_contextvars
 from vestry.config import settings
 from vestry.logging import configure_logging, get_logger
 from vestry.presentation.routers import agents, beancount, health, quant, transactions
+
+# OpenTelemetry Imports
+try:
+    from opentelemetry import trace
+    from opentelemetry.exporter.otlp.proto.grpc.trace_exporter import OTLPSpanExporter
+    from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
+    from opentelemetry.instrumentation.httpx import HTTPXClientInstrumentor
+    from opentelemetry.sdk.resources import Resource
+    from opentelemetry.sdk.trace import TracerProvider
+    from opentelemetry.sdk.trace.export import BatchSpanProcessor
+
+    OTEL_AVAILABLE = True
+except ImportError:
+    OTEL_AVAILABLE = False
+    print("OpenTelemetry libraries not found. Skipping instrumentation.")
 
 if TYPE_CHECKING:
     pass
@@ -43,6 +59,9 @@ def create_app() -> FastAPI:
 
     # Configure CORS from environment
     _configure_cors(app)
+
+    # Configure OpenTelemetry
+    _configure_telemetry(app)
 
     # Add structured logging middleware
     app.middleware("http")(_logging_middleware)
@@ -115,6 +134,39 @@ def _configure_cors(app: FastAPI) -> None:
         allow_methods=["*"],
         allow_headers=["*"],
     )
+
+
+def _configure_telemetry(app: FastAPI) -> None:
+    """
+    Configure OpenTelemetry instrumentation.
+    """
+    if not OTEL_AVAILABLE:
+        return
+
+    # Only enable if endpoint is configured
+    otel_endpoint = os.getenv("OTEL_EXPORTER_OTLP_ENDPOINT")
+    if not otel_endpoint:
+        logger.info("telemetry_skipped", reason="OTEL_EXPORTER_OTLP_ENDPOINT not set")
+        return
+
+    logger.info("telemetry_initializing", endpoint=otel_endpoint)
+
+    try:
+        resource = Resource.create(attributes={"service.name": "vestry-brain"})
+        provider = TracerProvider(resource=resource)
+        processor = BatchSpanProcessor(OTLPSpanExporter(endpoint=otel_endpoint, insecure=True))
+        provider.add_span_processor(processor)
+        trace.set_tracer_provider(provider)
+
+        # Instrument FastAPI
+        FastAPIInstrumentor.instrument_app(app)
+
+        # Instrument httpx globally
+        HTTPXClientInstrumentor().instrument()
+
+        logger.info("telemetry_initialized")
+    except Exception as e:
+        logger.error("telemetry_failed", error=str(e))
 
 
 # Create app instance for uvicorn

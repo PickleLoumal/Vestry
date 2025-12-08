@@ -4,6 +4,11 @@ version = "0.2.0"
 description = "AI-powered personal finance intelligence"
 requires-python = ">=3.10"
 
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["vestry*"]
+exclude = ["tests*", "docs*", "scripts*"]
+
 [tool.ruff]
 # Exclude common directories
 exclude = [

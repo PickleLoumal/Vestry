@@ -1,32 +1,45 @@
+"""
+Guardian Auditor.
+
+Performs adversarial validation of AI-generated responses.
+
+Architecture (v2.1 - Atomic Prompts):
+- Uses PromptAssembler for centralized prompt management
+- Supports component composition from shared atoms
+"""
+
 from __future__ import annotations
 
 import json
 
 from vestry.agents.guardian.models import Issue, IssueSeverity, ValidationResult
 from vestry.infrastructure.clients.llm import AsyncLLMClient
+from vestry.prompts import PromptAssembler, get_prompt_assembler
+from vestry.prompts.guardian import GUARDIAN_AUDITOR
 
 
 class Auditor:
-    def __init__(self, llm_client: AsyncLLMClient | None = None):
+    def __init__(
+        self,
+        llm_client: AsyncLLMClient | None = None,
+        prompt_assembler: PromptAssembler | None = None,
+    ):
         self.llm = llm_client or AsyncLLMClient()
+        self.prompts = prompt_assembler or get_prompt_assembler()
 
     async def audit_response(self, context: str, response: str) -> ValidationResult:
         """
         Adversarial check: Does the response accurately reflect the context?
         """
-        system_prompt = """You are an adversarial auditor for a financial AI.
-        Your job is to verify that the generated response is factually supported by the provided data context.
-        Check for:
-        1. Hallucinations (claims not in data)
-        2. Numeric inconsistencies
-        3. tone/safety issues
-        
-        Return JSON:
-        {
-            "valid": boolean,
-            "issues": [{"code": str, "message": str, "severity": "warning"|"critical"}]
-        }
-        """
+        # Build system prompt from atomic components
+        system_prompt = self.prompts.build(
+            "guardian-auditor",
+            components=[
+                "shared/persona/skeptic-auditor-v1",
+                "shared/rules/json-output-strict",
+            ],
+            fallback=GUARDIAN_AUDITOR,
+        )
 
         messages = [
             {"role": "system", "content": system_prompt},

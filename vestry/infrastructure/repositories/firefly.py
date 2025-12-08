@@ -18,6 +18,12 @@ from dotenv import load_dotenv
 from vestry.domain.entities import Transaction
 from vestry.domain.entities.transaction import TransactionType
 
+try:
+    from opentelemetry import trace
+    OTEL_AVAILABLE = True
+except ImportError:
+    OTEL_AVAILABLE = False
+
 
 class FireflyTransactionRepository:
     """
@@ -69,11 +75,25 @@ class FireflyTransactionRepository:
     @property
     def _headers(self) -> dict[str, str]:
         """Get HTTP headers for API requests."""
-        return {
+        headers = {
             "Authorization": f"Bearer {self._api_token}",
             "Accept": "application/json",
             "Content-Type": "application/json",
         }
+
+        if OTEL_AVAILABLE:
+            try:
+                span = trace.get_current_span()
+                span_ctx = span.get_span_context()
+                if span_ctx.is_valid:
+                    # Standard W3C traceparent is handled by auto-instrumentation,
+                    # but user requested explicit X-Trace-Id injection for correlation visibility.
+                    trace_id_hex = format(span_ctx.trace_id, "032x")
+                    headers["X-Trace-Id"] = trace_id_hex
+            except Exception:
+                pass
+
+        return headers
 
     async def get_all(
         self,

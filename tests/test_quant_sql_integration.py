@@ -44,8 +44,9 @@ async def test_deep_scan_sql_mode(mock_sql_repo):
         mock_hydrate.assert_not_called()
         
         # Verify report content from mocked data
-        assert report.net_worth.net_worth == 1000000.0
-        assert len(report.cash_flow) == 1
+        # QuantReport.metrics.net_worth is the correct path
+        assert report.metrics.net_worth.net_worth == 1000000.0
+        assert len(report.metrics.cash_flow) == 1
         assert report.metrics.cash_flow[0].net == 30000.0
 
 @pytest.mark.asyncio

@@ -1,6 +1,11 @@
 """
 Scout Intelligence Synthesizer.
 Domain-specific logic for Planning and Synthesis using Infrastructure LLM.
+
+Architecture (v2.1 - Atomic Prompts):
+- Uses PromptAssembler for centralized prompt management
+- Supports component composition from shared atoms
+- Fallback handling via prompt_fallbacks registry
 """
 
 from __future__ import annotations
@@ -10,6 +15,8 @@ import re
 from typing import TYPE_CHECKING, Any
 
 from vestry.infrastructure.clients.llm import AsyncLLMClient
+from vestry.prompts import PromptAssembler, get_prompt_assembler
+from vestry.prompts.scout import SCOUT_PLANNER, SCOUT_SYNTHESIZER
 
 from .models import (
     IntelligencePayload,
@@ -25,8 +32,13 @@ if TYPE_CHECKING:
 
 
 class IntelligenceSynthesizer:
-    def __init__(self, llm_client: AsyncLLMClient):
+    def __init__(
+        self,
+        llm_client: AsyncLLMClient,
+        prompt_assembler: PromptAssembler | None = None,
+    ):
         self.llm = llm_client
+        self.prompts = prompt_assembler or get_prompt_assembler()
 
     async def plan(
         self, task: ScoutTask, memory_context: list[MemoryItem] = None
@@ -46,17 +58,13 @@ class IntelligenceSynthesizer:
         if not self.llm.enabled:
             return fallback
 
-        system_prompt = (
-            "You are Vestry Scout Planner. "
-            "Analyze the user's query, context, and history. "
-            "Output ONLY a raw JSON object (no markdown, no code blocks) strictly following this schema: "
-            "{'intent_type': 'macro'|'company'|'crypto'|'general'|'simulation', "
-            "'search_queries': [list of 1-3 specific search strings], "
-            "'tickers': [list of relevant tickers e.g. AAPL, BTC-USD], "
-            "'requires_macro': boolean, "
-            "'simulation_params': {'amount': float, 'currency': 'str'} or null}"
-            "\nIf the user asks about spending, travel costs, or future expenses, set intent_type='simulation' "
-            "and extract amount and currency (default currency to 'HKD' if not specified)."
+        # Build system prompt from atomic components
+        system_prompt = self.prompts.build(
+            "scout-planner",
+            components=[
+                "shared/rules/json-output-strict",
+            ],
+            fallback=SCOUT_PLANNER,
         )
 
         user_prompt = f"Query: {task.query}\nContext: {task.context}\n"
@@ -107,14 +115,14 @@ class IntelligenceSynthesizer:
                 task, intent, search_results, market_data, macro_data
             )
 
-        system_prompt = (
-            "You are Vestry Scout. "
-            "Synthesize the provided data (Web, Market, Macro, Memory) into a concise intelligence report. "
-            "Output JSON strictly matching the schema: "
-            "{'summary': 'concise summary', "
-            "'signals': [{'type': 'risk'|'opportunity'|'info', 'level': 'low'|'medium'|'high', "
-            "'description': '...', 'citation': 'EXACT_URL_FROM_SOURCE'}]}"
-            "\nIMPORTANT: For every signal, you MUST provide a 'citation' field with the exact URL where the information came from. Do not leave it null."
+        # Build system prompt from atomic components
+        system_prompt = self.prompts.build(
+            "scout-synthesizer",
+            components=[
+                "shared/rules/json-output-strict",
+                "shared/rules/citation-required",
+            ],
+            fallback=SCOUT_SYNTHESIZER,
         )
 
         user_prompt = self._build_synthesis_prompt(

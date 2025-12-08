@@ -1,0 +1,5 @@
+Metadata-Version: 2.4
+Name: vestry
+Version: 0.2.0
+Summary: AI-powered personal finance intelligence
+Requires-Python: >=3.10

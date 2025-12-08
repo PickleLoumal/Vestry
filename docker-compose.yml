@@ -28,7 +28,9 @@ services:
       retries: 3
 
   ledger_core:
-    image: fireflyiii/core:latest
+    build:
+      context: .
+      dockerfile: Dockerfile.ledger
     container_name: vestry-ledger-core
     restart: unless-stopped
     depends_on:
@@ -45,6 +47,12 @@ services:
       DB_PASSWORD: ${DB_PASSWORD:-12b9c92323d1b6deb79c2c723309c70e}
       TRUSTED_PROXIES: "**"
       DISABLE_FRAME_HEADERS: "true"
+      # OpenTelemetry Configuration
+      OTEL_PHP_AUTOLOAD_ENABLED: "true"
+      OTEL_SERVICE_NAME: "vestry-ledger-core"
+      OTEL_TRACES_EXPORTER: "otlp"
+      OTEL_EXPORTER_OTLP_ENDPOINT: "http://otel-collector:4318"
+      OTEL_EXPORTER_OTLP_PROTOCOL: "http/protobuf"
     volumes:
       - firefly_upload:/var/www/html/storage/upload
       - firefly_export:/var/www/html/storage/export

@@ -17,6 +17,8 @@ import asyncio
 import time
 from typing import Any
 
+from langfuse import observe
+
 from vestry.agents.quant.models import QuantReport
 from vestry.domain.interfaces import (
     IGuardianAgent,
@@ -71,6 +73,7 @@ class PipelineService:
         self._guardian = guardian_agent
         self._strategist = strategist_agent
 
+    @observe(name="pipeline_run")
     async def run(
         self,
         portfolio: list[str] | None = None,

@@ -14,6 +14,8 @@ import time
 from difflib import SequenceMatcher
 from typing import Any
 
+from langfuse import observe
+
 from vestry.agents.quant.analytics import (
     DEFAULT_RATES,
     calculate_burn_stats,
@@ -155,6 +157,7 @@ class QuantAgent:
         self._account_set: set[str] | None = None
         self.sql_repo = FireflySQLRepository()
 
+    @observe(name="quant_execute")
     async def execute(
         self, directives: QuantDirectives
     ) -> QuantReport | SpendingSimulationReport:

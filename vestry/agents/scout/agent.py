@@ -16,6 +16,7 @@ from collections.abc import Sequence
 from datetime import datetime, timezone
 from typing import Any
 
+from langfuse import observe
 from vestry.orchestrator.models import ScoutDirectives
 
 from .cache import TTLCache
@@ -55,6 +56,7 @@ class ScoutAgent:
         await self.web_search.close()
         await self.synthesizer.llm.close()
 
+    @observe(name="scout_execute")
     async def execute(self, directives: ScoutDirectives) -> IntelligencePayload:
         """
         Execute intelligence gathering based on Orchestrator directives.

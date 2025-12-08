@@ -131,6 +131,20 @@ class Settings(BaseSettings):
     )
 
     # =====================================================
+    # LangFuse Configuration (Prompt Management)
+    # =====================================================
+
+    langfuse_environment: Literal["production", "staging", "latest"] = Field(
+        default="production",
+        description="LangFuse prompt label environment. "
+        "'production' for stable prompts, 'staging' for testing, 'latest' for development.",
+    )
+    langfuse_cache_ttl: int = Field(
+        default=300,
+        description="Prompt cache TTL in seconds (default: 5 minutes)",
+    )
+
+    # =====================================================
     # Application Configuration
     # =====================================================
 

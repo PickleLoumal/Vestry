@@ -292,7 +292,8 @@ class TestContextInjection:
         orchestrator = Orchestrator()
 
         today = datetime.now().strftime("%Y-%m-%d")
-        prompt = orchestrator._build_system_prompt(today, [])
+        # _build_system_prompt(current_date, account_schema, memory_context)
+        prompt = orchestrator._build_system_prompt(today, [], [])
 
         assert today in prompt
         assert "TODAY'S DATE" in prompt
@@ -302,7 +303,8 @@ class TestContextInjection:
         orchestrator = Orchestrator()
 
         accounts = ["Expenses:Food", "Expenses:Transport", "Assets:Bank:HSBC"]
-        prompt = orchestrator._build_system_prompt("2025-12-04", accounts)
+        # _build_system_prompt(current_date, account_schema, memory_context)
+        prompt = orchestrator._build_system_prompt("2025-12-04", accounts, [])
 
         assert "Expenses:Food" in prompt
         assert "Assets:Bank:HSBC" in prompt
@@ -314,7 +316,8 @@ class TestContextInjection:
 
         # Create 100 fake accounts
         accounts = [f"Category:{i}:SubCategory" for i in range(100)]
-        prompt = orchestrator._build_system_prompt("2025-12-04", accounts)
+        # _build_system_prompt(current_date, account_schema, memory_context)
+        prompt = orchestrator._build_system_prompt("2025-12-04", accounts, [])
 
         # Should be limited to 50
         account_count = prompt.count("Category:")

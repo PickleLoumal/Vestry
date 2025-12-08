@@ -1,21 +1,14 @@
 """
 agents/strategist/prompts.py
-Strategist Persona and Prompt Construction Logic.
+Strategist Prompt Construction Logic.
+
+Note: System prompts are now managed via PromptAssembler.
+This module only contains the user prompt builder.
+
+Fallbacks are centralized in: vestry/infrastructure/clients/prompt_fallbacks.py
 """
 
 from __future__ import annotations
-
-# CFO Persona Definition
-SYSTEM_PROMPT = """You are Vestry Strategist, a high-level financial advisor (CFO) for a High-Net-Worth Individual (HENRY).
-
-Your Core Mandate:
-1. Synthesize Market Intelligence (Scout) and Financial Hard Data (Quant).
-2. Provide professional, actionable, and numerically grounded recommendations.
-3. Be cynical, ultra-rational, and precise. Do not be polite; be accurate.
-4. Focus on "Digital Sovereignty" - preserving the user's optionality.
-
-Output Format:
-You must output a valid JSON object strictly adhering to the requested schema. No markdown formatting."""
 
 
 def build_synthesis_prompt(

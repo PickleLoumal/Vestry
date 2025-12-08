@@ -69,3 +69,53 @@ doc-serve:
 
 # Generate all documentation
 doc-all: doc-frontend doc-backend
+
+# =====================================================
+# Docker Commands
+# =====================================================
+
+# Build all Docker images
+docker-build:
+    docker-compose build
+
+# Build and start all services
+docker-up:
+    docker-compose up -d --build
+
+# Start services without rebuilding
+docker-start:
+    docker-compose up -d
+
+# Stop all services
+docker-stop:
+    docker-compose down
+
+# Rebuild only the ledger_core (Firefly) image
+docker-build-ledger:
+    docker-compose build ledger_core
+
+# Rebuild only the vestry_brain image
+docker-build-brain:
+    docker-compose build vestry_brain
+
+# View logs (all services)
+docker-logs:
+    docker-compose logs -f
+
+# View logs for vestry_brain only
+docker-logs-brain:
+    docker-compose logs -f vestry_brain
+
+# View logs for ledger_core only
+docker-logs-ledger:
+    docker-compose logs -f ledger_core
+
+# Full Docker rebuild (clean + build + start)
+docker-rebuild:
+    docker-compose down
+    docker-compose build --no-cache
+    docker-compose up -d
+
+# Restart a specific service (e.g., just docker-restart vestry_brain)
+docker-restart service:
+    docker-compose restart {{service}}

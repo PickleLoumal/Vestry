@@ -2,6 +2,11 @@
 agents/strategist/agent.py
 StrategistAgent: CFO Orchestrator.
 Aggregates Scout, Guardian, Quant outputs, generates advice via LLM with Pydantic validation.
+
+Architecture (v2.1 - Atomic Prompts):
+- Uses PromptAssembler for centralized prompt management
+- Supports component composition from shared atoms
+- Fallback handling via prompt_fallbacks registry
 """
 
 from __future__ import annotations
@@ -11,16 +16,22 @@ import re
 import time
 from typing import Any
 
+from langfuse import observe
+
 from vestry.infrastructure.clients.llm import AsyncLLMClient
+from vestry.prompts import PromptAssembler, get_prompt_assembler
+from vestry.prompts.strategist import STRATEGIST_CFO
 
 from .models import Assessment, StrategistOutput
-from .prompts import SYSTEM_PROMPT, build_synthesis_prompt
+from .prompts import build_synthesis_prompt
 
 
 class StrategistAgent:
-    def __init__(self):
+    def __init__(self, prompt_assembler: PromptAssembler | None = None):
         self.llm = AsyncLLMClient()
+        self.prompts = prompt_assembler or get_prompt_assembler()
 
+    @observe(name="strategist_synthesize")
     async def synthesize(
         self,
         scout: dict[str, Any],
@@ -64,9 +75,21 @@ class StrategistAgent:
         try:
             llm_start = time.time()
             print("[Strategist]   🤖 Calling LLM...")
+
+            # Build system prompt from atomic components
+            system_prompt = self.prompts.build(
+                "strategist-cfo",
+                components=[
+                    "shared/persona/vestry-core-v1",
+                    "shared/rules/json-output-strict",
+                    "shared/rules/safety-rails-v1",
+                ],
+                fallback=STRATEGIST_CFO,
+            )
+
             completion = await self.llm.chat(
                 messages=[
-                    {"role": "system", "content": SYSTEM_PROMPT},
+                    {"role": "system", "content": system_prompt},
                     {"role": "user", "content": user_prompt},
                 ],
                 max_tokens=20480,
