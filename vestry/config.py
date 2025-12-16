@@ -11,7 +11,7 @@ Uses pydantic-settings for robust environment variable handling:
 from functools import lru_cache
 from typing import Literal
 
-from pydantic import Field, field_validator
+from pydantic import AliasChoices, Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -26,7 +26,7 @@ class Settings(BaseSettings):
 
     Usage:
         from vestry.config import settings
-        api_key = settings.google_api_key
+        api_key = settings.grok_api_key
     """
 
     model_config = SettingsConfigDict(
@@ -40,42 +40,58 @@ class Settings(BaseSettings):
     )
 
     # =====================================================
-    # LLM Configuration
+    # LLM Configuration (Grok / x.ai)
     # =====================================================
-
-    google_api_key: str | None = Field(
-        default=None,
-        description="Google AI (Gemini) API key",
-    )
-    gemini_model: str = Field(
-        default="gemini-2.0-flash",
-        description="Gemini model name",
-    )
 
     grok_api_key: str | None = Field(
         default=None,
+        validation_alias=AliasChoices("grok_api_key", "GROK_API_KEY", "grok_llm_api_key", "GROK_LLM_API_KEY"),
         description="Grok (xAI) API key",
     )
     grok_base_url: str = Field(
         default="https://api.x.ai/v1",
+        validation_alias=AliasChoices("grok_base_url", "GROK_BASE_URL", "grok_llm_base_url", "GROK_LLM_BASE_URL"),
         description="Grok API base URL",
     )
     grok_model: str = Field(
         default="grok-beta",
+        validation_alias=AliasChoices("grok_model", "GROK_MODEL", "grok_llm_model", "GROK_LLM_MODEL"),
         description="Grok model name",
     )
 
     # =====================================================
-    # Market Data Configuration
+    # x.ai Agent Tools Configuration (Search & Research)
     # =====================================================
 
-    tavily_api_key: str | None = Field(
+    xai_api_key: str | None = Field(
         default=None,
-        description="Tavily search API key",
+        description="x.ai API Key (XAI_API_KEY) for Agent Tools",
     )
-    tavily_base_url: str = Field(
-        default="https://api.tavily.com/search",
-        description="Tavily API base URL",
+    xai_model: str = Field(
+        default="grok-4-1-fast",
+        description="x.ai agent model (grok-4-1-fast recommended for agent tools)",
+    )
+    xai_search_enabled: bool = Field(
+        default=True,
+        description="Enable x.ai agent search (requires xai_api_key)",
+    )
+    xai_x_search_enabled: bool = Field(
+        default=False,
+        description="Enable X/Twitter search for real-time sentiment",
+    )
+    xai_inline_citations_enabled: bool = Field(
+        default=True,
+        description="Enable inline citations in agent responses",
+    )
+    xai_agentic_mode: bool = Field(
+        default=False,
+        description="Enable full agentic multi-turn execution mode",
+    )
+    xai_max_turns: int = Field(
+        default=5,
+        ge=1,
+        le=20,
+        description="Maximum agent turns (each turn can have parallel tool calls)",
     )
 
     # =====================================================
@@ -176,13 +192,18 @@ class Settings(BaseSettings):
 
     @property
     def is_llm_configured(self) -> bool:
-        """Check if at least one LLM provider is configured."""
-        return bool(self.google_api_key or self.grok_api_key)
+        """Check if LLM (Grok) is configured."""
+        return bool(self.grok_api_key)
 
     @property
     def is_search_configured(self) -> bool:
-        """Check if search API is configured."""
-        return bool(self.tavily_api_key)
+        """Check if x.ai search is configured."""
+        return bool(self.xai_api_key)
+
+    @property
+    def is_xai_configured(self) -> bool:
+        """Check if x.ai Agent Tools is configured."""
+        return bool(self.xai_api_key)
 
     @property
     def is_firefly_configured(self) -> bool:
@@ -213,38 +234,6 @@ settings = get_settings()
 # =====================================================
 
 
-def require_google_api_key() -> str:
-    """
-    Get Google API key, raising if not configured.
-
-    Raises:
-        ValueError: If GOOGLE_API_KEY is not set.
-    """
-    key = settings.google_api_key
-    if not key:
-        raise ValueError(
-            "GOOGLE_API_KEY environment variable is required. "
-            "Set it in config/.env.local or as an environment variable."
-        )
-    return key
-
-
-def require_tavily_api_key() -> str:
-    """
-    Get Tavily API key, raising if not configured.
-
-    Raises:
-        ValueError: If TAVILY_API_KEY is not set.
-    """
-    key = settings.tavily_api_key
-    if not key:
-        raise ValueError(
-            "TAVILY_API_KEY environment variable is required. "
-            "Set it in config/.env.local or as an environment variable."
-        )
-    return key
-
-
 def require_firefly_token() -> str:
     """
     Get Firefly III token, raising if not configured.
@@ -259,3 +248,19 @@ def require_firefly_token() -> str:
             "Set it in config/.env.local or as an environment variable."
         )
     return token
+
+
+def require_xai_api_key() -> str:
+    """
+    Get x.ai API key, raising if not configured.
+
+    Raises:
+        ValueError: If XAI_API_KEY is not set.
+    """
+    key = settings.xai_api_key
+    if not key:
+        raise ValueError(
+            "XAI_API_KEY environment variable is required for x.ai Agent Tools. "
+            "Set it in config/.env.local or as an environment variable."
+        )
+    return key

@@ -442,14 +442,8 @@ class ChatAnalysisService:
             strat_start = time.time()
             from vestry.config import settings
 
-            llm_model = (
-                settings.gemini_model
-                if settings.google_api_key
-                else settings.grok_model
-            )
-
             await log("System", "Phase 4: AI Synthesis")
-            await log("Strategist", f"Invoking LLM: {llm_model}")
+            await log("Strategist", f"Invoking LLM: {settings.grok_model}")
             await log("Strategist", "Analyzing financial data...")
             await log("Strategist", "Generating tactical recommendations...")
 

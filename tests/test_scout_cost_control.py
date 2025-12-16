@@ -1,7 +1,7 @@
 """
 Scout Agent Cost Control Tests.
 
-Critical tests to ensure external API calls (Tavily, Market Data) are only made when necessary.
+Critical tests to ensure external API calls (Search, Market Data) are only made when necessary.
 Every unnecessary API call = wasted money.
 """
 
@@ -23,9 +23,9 @@ class TestScoutCostControl:
     @pytest.mark.asyncio
     async def test_scout_skips_search_when_flag_is_false(self):
         """
-        Test that should_search=False prevents Tavily API call.
+        Test that should_search=False prevents search API call.
 
-        Cost Impact: Each Tavily search costs ~$0.01
+        Cost Impact: Each search API call costs tokens/credits.
         """
         agent = ScoutAgent()
 
@@ -51,7 +51,7 @@ class TestScoutCostControl:
     @pytest.mark.asyncio
     async def test_scout_calls_search_when_flag_is_true(self):
         """
-        Test that should_search=True DOES call Tavily API.
+        Test that should_search=True DOES call search API.
 
         This ensures the flag works both ways.
         """

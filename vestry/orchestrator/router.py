@@ -1,8 +1,13 @@
 """
-Orchestrator Router (v2.0 - Hardened).
+Orchestrator Router (v2.1 - x.ai Integration).
 
 The Chief of Staff for Vestry: translates user queries into structured directives.
 Implements Context Injection, Resilience, and Zero-Trust principles.
+
+v2.1 Update:
+- Added agentic_mode decision logic for complex research tasks
+- Added X/Twitter search recommendations for sentiment-sensitive queries
+- Integrated x.ai Agent Tools configuration awareness
 """
 
 from __future__ import annotations
@@ -12,6 +17,7 @@ import logging
 import re
 from datetime import datetime
 
+from vestry.config import settings
 from vestry.infrastructure.clients.llm import AsyncLLMClient
 from vestry.orchestrator.models import ExecutionPlan
 
@@ -173,10 +179,20 @@ OUTPUT FORMAT (strict JSON):
         "should_search": true,
         "search_topic": "relevant search query based on user intent",
         "target_tickers": ["AAPL", "BTC-USD"],
-        "fetch_macro": false
+        "fetch_macro": false,
+        "use_x_search": false,
+        "x_search_focus": "",
+        "use_agentic_mode": false,
+        "max_turns": 5
     }},
     "reasoning": "Brief explanation of why this plan was chosen"
 }}
+
+ADVANCED SEARCH OPTIONS (x.ai Agent Tools):
+- use_x_search: Set true for sentiment-sensitive queries involving stocks, crypto, or market events
+- x_search_focus: Twitter search syntax (e.g., "$AAPL earnings", "from:elonmusk crypto")
+- use_agentic_mode: Set true for complex research requiring multi-step reasoning (higher cost but deeper analysis)
+- max_turns: 1-3 for quick queries, 5-7 for comprehensive research, 10+ for deep dives
 """
 
     def _parse_response(self, response_text: str, current_date: str) -> ExecutionPlan:
@@ -203,5 +219,104 @@ OUTPUT FORMAT (strict JSON):
         if "current_date_context" not in data:
             data["current_date_context"] = current_date
 
+        # Apply x.ai feature gating based on configuration
+        if "scout_config" in data:
+            data["scout_config"] = self._apply_xai_feature_gating(data["scout_config"])
+
         # Validate and construct ExecutionPlan
         return ExecutionPlan.model_validate(data)
+
+    def _apply_xai_feature_gating(self, scout_config: dict) -> dict:
+        """
+        Apply feature gating for x.ai Agent Tools based on configuration.
+
+        Ensures features are only enabled when properly configured.
+        """
+        # Gate X search feature
+        if scout_config.get("use_x_search") and not settings.xai_x_search_enabled:
+            logger.info("X search requested but xai_x_search_enabled is False")
+            scout_config["use_x_search"] = False
+            scout_config["x_search_focus"] = ""
+
+        # Gate agentic mode feature
+        if scout_config.get("use_agentic_mode") and not settings.xai_agentic_mode:
+            logger.info("Agentic mode requested but xai_agentic_mode is False")
+            scout_config["use_agentic_mode"] = False
+
+        # Apply max_turns limit from settings
+        if scout_config.get("max_turns"):
+            scout_config["max_turns"] = min(
+                scout_config["max_turns"],
+                settings.xai_max_turns,
+            )
+
+        # Disable x.ai features entirely if no API key
+        if not settings.xai_api_key:
+            scout_config["use_x_search"] = False
+            scout_config["use_agentic_mode"] = False
+            scout_config["x_search_focus"] = ""
+
+        return scout_config
+
+    def should_use_agentic_mode(self, user_query: str) -> bool:
+        """
+        Heuristic to determine if agentic mode should be recommended.
+
+        Use for complex queries that benefit from multi-turn research.
+        """
+        if not settings.xai_agentic_mode or not settings.xai_api_key:
+            return False
+
+        # Keywords suggesting complex research needs
+        complex_indicators = [
+            "research",
+            "analyze in depth",
+            "comprehensive",
+            "detailed analysis",
+            "compare",
+            "investment thesis",
+            "due diligence",
+            "risk assessment",
+            "market outlook",
+            "trends",
+        ]
+
+        query_lower = user_query.lower()
+        return any(indicator in query_lower for indicator in complex_indicators)
+
+    def should_use_x_search(self, user_query: str, tickers: list[str]) -> bool:
+        """
+        Heuristic to determine if X/Twitter search should be recommended.
+
+        Use for sentiment-sensitive queries involving stocks, crypto, or news.
+        """
+        if not settings.xai_x_search_enabled or not settings.xai_api_key:
+            return False
+
+        # Crypto and meme stocks benefit most from Twitter sentiment
+        sentiment_tickers = {"BTC", "ETH", "DOGE", "GME", "AMC", "TSLA"}
+        has_sentiment_ticker = any(
+            ticker.split("-")[0] in sentiment_tickers for ticker in tickers
+        )
+
+        # Keywords suggesting sentiment relevance
+        sentiment_indicators = [
+            "sentiment",
+            "twitter",
+            "social",
+            "trending",
+            "news",
+            "announcement",
+            "earnings",
+            "breaking",
+            "rumor",
+            "crypto",
+            "meme stock",
+        ]
+
+        query_lower = user_query.lower()
+        has_sentiment_keyword = any(
+            indicator in query_lower for indicator in sentiment_indicators
+        )
+
+        return has_sentiment_ticker or has_sentiment_keyword

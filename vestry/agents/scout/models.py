@@ -79,6 +79,28 @@ class Signal(BaseModel):
     description: str
     citation: str | None = None
 
+    # Phase 3: Enhanced citation fields for x.ai integration
+    citation_url: str | None = None
+    citation_type: Literal["web", "x", None] = None
+    citation_id: str | None = None  # Corresponds to [[N]] in x.ai inline citations
+
+
+class SocialSignal(BaseModel):
+    """
+    Signal derived from X/Twitter social media.
+
+    Captures real-time market sentiment from social media discussions.
+    Used when x_search is enabled in ScoutDirectives.
+    """
+
+    type: Literal["sentiment", "news", "rumor", "analysis"]
+    level: Literal["low", "medium", "high"]
+    description: str
+    source_url: str | None = None
+    author: str | None = None
+    engagement_score: float = 0.0  # Normalized engagement (likes, retweets)
+    timestamp: str | None = None  # ISO format tweet timestamp
+
 
 class IntelligencePayload(BaseModel):
     """The final output contract for Scout."""
@@ -92,3 +114,15 @@ class IntelligencePayload(BaseModel):
     market_data: dict[str, MarketDataSnapshot] = Field(default_factory=dict)
     macro_data: dict[str, Any] = Field(default_factory=dict)
     source_urls: list[str] = Field(default_factory=list)
+
+    # Phase 2: Social signals from X/Twitter
+    social_signals: list[SocialSignal] = Field(
+        default_factory=list,
+        description="Signals derived from X/Twitter search (requires use_x_search=True)",
+    )
+
+    # Phase 3: Structured citations from x.ai
+    structured_citations: list[dict[str, Any]] = Field(
+        default_factory=list,
+        description="Parsed inline citations from x.ai agent responses",
+    )

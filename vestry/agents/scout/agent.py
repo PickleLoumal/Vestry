@@ -1,10 +1,15 @@
 """
-ScoutAgent (v2.0 - Hardened): The Disciplined Falcon.
+ScoutAgent (v2.2 - x.ai Native): The Disciplined Falcon.
 
 Implements directive-based execution with strict cost controls.
 - Strict Early Return: No API calls if not needed
 - Ticker Trust: Uses provided tickers directly
 - Planning logic moved to Orchestrator
+- x.ai Agent Tools integration for all search operations
+
+Search Provider:
+- x.ai Agent Tools (primary - requires XAI_API_KEY)
+- DuckDuckGo (free fallback when x.ai unavailable)
 """
 
 from __future__ import annotations
@@ -14,9 +19,11 @@ import logging
 import time
 from collections.abc import Sequence
 from datetime import datetime, timezone
-from typing import Any
+from typing import TYPE_CHECKING, Any, Protocol
 
 from langfuse import observe
+
+from vestry.config import settings
 from vestry.orchestrator.models import ScoutDirectives
 
 from .cache import TTLCache
@@ -27,33 +34,102 @@ from .models import (
     MarketDataSnapshot,
     ScoutIntent,
     ScoutTask,
+    SearchResult,
     Signal,
 )
-from .sources import AsyncMarketDataClient, AsyncTavilyClient
+from .sources import AsyncMarketDataClient, DuckDuckGoSearchClient, XAISearchClient
+
+if TYPE_CHECKING:
+    from typing import Literal
 
 logger = logging.getLogger(__name__)
 
 
+class SearchClientProtocol(Protocol):
+    """Protocol for search clients used by ScoutAgent."""
+
+    async def search(
+        self,
+        queries: list[str],
+        depth: str = "basic",
+    ) -> list[SearchResult]:
+        ...
+
+    async def close(self) -> None:
+        ...
+
+
 class ScoutAgent:
     """
-    Scout Agent (v2.0): Directive-driven intelligence gathering.
+    Scout Agent (v2.2): Directive-driven intelligence gathering.
 
-    Key changes from v1:
-    - execute() method accepts ScoutDirectives from Orchestrator
-    - Strict early return when should_search=False
-    - No internal intent parsing (delegated to Orchestrator)
+    Key changes from v2.1:
+    - x.ai Agent Tools is the primary search provider
+    - Dependency injection for search client
+    - Support for X/Twitter search via x_search() tool
+    - DuckDuckGo as free fallback when x.ai unavailable
     """
 
-    def __init__(self, cache_ttl_seconds: int = 3600):
+    def __init__(
+        self,
+        cache_ttl_seconds: int = 3600,
+        search_client: SearchClientProtocol | None = None,
+    ):
+        """
+        Initialize Scout Agent.
+
+        Args:
+            cache_ttl_seconds: TTL for intelligence cache.
+            search_client: Optional search client for DI. If None, uses
+                           default search factory based on settings.
+        """
         self.cache = TTLCache(ttl_seconds=cache_ttl_seconds)
         self.memory = ScoutMemory()
-        self.web_search = AsyncTavilyClient()
         self.market = AsyncMarketDataClient()
         self.synthesizer = IntelligenceSynthesizer(AsyncLLMClient())
 
+        # Initialize search clients based on settings or use injected client
+        self._search_client = search_client
+        self._xai_client: XAISearchClient | None = None
+        self._ddg_client: DuckDuckGoSearchClient | None = None
+
+    @property
+    def web_search(self) -> SearchClientProtocol:
+        """
+        Get the primary search client.
+
+        Returns appropriate search client based on configuration:
+        1. Injected client (if provided via DI)
+        2. x.ai client (if xai_api_key configured)
+        3. DuckDuckGo client (free fallback)
+        """
+        if self._search_client is not None:
+            return self._search_client
+
+        # Check if x.ai is configured
+        if settings.xai_api_key:
+            if self._xai_client is None:
+                self._xai_client = XAISearchClient()
+                logger.info("ScoutAgent: Using x.ai Agent Tools for search")
+            return self._xai_client
+
+        # Fall back to DuckDuckGo (free)
+        if self._ddg_client is None:
+            self._ddg_client = DuckDuckGoSearchClient()
+            logger.info("ScoutAgent: Using DuckDuckGo for search (no XAI_API_KEY)")
+        return self._ddg_client
+
     async def close(self):
         """Clean up resources."""
-        await self.web_search.close()
+        # Close search clients
+        if self._xai_client:
+            await self._xai_client.close()
+        if self._ddg_client:
+            await self._ddg_client.close()
+        if self._search_client:
+            await self._search_client.close()
+
+        # Close synthesizer
         await self.synthesizer.llm.close()
 
     @observe(name="scout_execute")
@@ -68,7 +144,7 @@ class ScoutAgent:
             IntelligencePayload with gathered intelligence
 
         COST CONTROL:
-        - should_search=False -> NO Tavily API call (saves ~$0.01 per call)
+        - should_search=False -> NO search API call
         - fetch_macro=False -> NO macro data fetch
         - Empty target_tickers -> NO market data fetch
         """
@@ -80,11 +156,16 @@ class ScoutAgent:
             f"ScoutAgent executing: search={directives.should_search}, tickers={len(directives.target_tickers)}"
         )
 
+        # Check for X search intent
+        use_x_search = getattr(directives, "use_x_search", False)
+        x_search_focus = getattr(directives, "x_search_focus", "")
+
         # STRICT EARLY RETURN: If nothing to do, return empty payload
         if (
             not directives.should_search
             and not directives.target_tickers
             and not directives.fetch_macro
+            and not use_x_search
         ):
             print("[Scout] ⚡ EARLY RETURN: No external data needed")
             logger.info("ScoutAgent: No external data needed, returning empty payload")
@@ -94,11 +175,28 @@ class ScoutAgent:
         tasks = []
         task_names = []
 
-        # 1. Web Search (conditional)
+        # 1. Web Search (conditional) - now with X search support
         if directives.should_search and directives.search_topic:
-            print(f"[Scout]   📡 Will search: '{directives.search_topic[:50]}...'")
-            tasks.append(self._timed_search(directives.search_topic))
-            task_names.append("search")
+            # Determine if we should use combined web+X search
+            if use_x_search and settings.xai_x_search_enabled and settings.xai_api_key:
+                print(
+                    f"[Scout]   📡 Will search (web+X): '{directives.search_topic[:50]}...'"
+                )
+                tasks.append(
+                    self._timed_social_search(
+                        directives.search_topic, x_search_focus
+                    )
+                )
+                task_names.append("social_search")
+            else:
+                print(f"[Scout]   📡 Will search: '{directives.search_topic[:50]}...'")
+                tasks.append(self._timed_search(directives.search_topic))
+                task_names.append("search")
+        elif use_x_search and x_search_focus and settings.xai_x_search_enabled:
+            # X-only search when search_topic is empty but x_search_focus is set
+            print(f"[Scout]   📱 Will X-search: '{x_search_focus[:50]}...'")
+            tasks.append(self._timed_social_search(x_search_focus, x_search_focus))
+            task_names.append("x_search")
         else:
             tasks.append(self._empty_list())
             task_names.append("search_skip")
@@ -196,18 +294,96 @@ class ScoutAgent:
         return payload
 
     async def _timed_search(self, topic: str) -> list:
-        """Web search with timing."""
+        """
+        Web search with timing and fallback to DuckDuckGo.
+
+        Fallback priority:
+        1. x.ai Agent Tools (if configured)
+        2. DuckDuckGo (free fallback)
+        """
         start = time.time()
-        print("[Scout]     🌐 Web search starting...")
+        provider_name = "x.ai" if settings.xai_api_key else "DuckDuckGo"
+        print(f"[Scout]     🌐 Web search starting ({provider_name})...")
+
         try:
-            result = await self.web_search.search([topic], depth="shallow")
+            result = await self.web_search.search([topic], depth="basic")
+
+            # If x.ai returns empty, try DuckDuckGo fallback
+            if not result and settings.xai_api_key:
+                print("[Scout]     ⚠️ x.ai returned empty, trying DuckDuckGo fallback...")
+                if self._ddg_client is None:
+                    self._ddg_client = DuckDuckGoSearchClient()
+                result = await self._ddg_client.search([topic], depth="basic")
+
             print(
                 f"[Scout]     ✓ Web search done ({time.time() - start:.2f}s) - {len(result)} results"
             )
             return result
+
         except Exception as e:
-            print(f"[Scout]     ❌ Web search failed ({time.time() - start:.2f}s): {e}")
+            print(f"[Scout]     ⚠️ Primary search failed: {e}")
+            logger.warning(f"Primary search failed: {e}, attempting DuckDuckGo fallback")
+
+            # Fallback to DuckDuckGo
+            try:
+                print("[Scout]     🔄 Trying DuckDuckGo fallback...")
+                if self._ddg_client is None:
+                    self._ddg_client = DuckDuckGoSearchClient()
+                result = await self._ddg_client.search([topic], depth="basic")
+                print(
+                    f"[Scout]     ✓ DuckDuckGo fallback succeeded ({time.time() - start:.2f}s)"
+                )
+                return result
+            except Exception as ddg_error:
+                print(f"[Scout]     ⚠️ DuckDuckGo fallback failed: {ddg_error}")
+                logger.warning(f"DuckDuckGo fallback failed: {ddg_error}")
+
+            print(f"[Scout]     ❌ All search providers failed ({time.time() - start:.2f}s)")
             raise
+
+    async def _timed_social_search(self, topic: str, x_focus: str = "") -> list:
+        """
+        Combined web + X/Twitter search with timing.
+
+        Uses x.ai agent with both web_search and x_search tools enabled.
+        Falls back to regular web search if X search is unavailable.
+        """
+        start = time.time()
+        print(f"[Scout]     🌐+📱 Social search starting (web + X)...")
+
+        # Ensure XAI client is available
+        if self._xai_client is None:
+            self._xai_client = XAISearchClient()
+
+        try:
+            # Build combined query with X focus
+            query = topic
+            if x_focus and x_focus != topic:
+                query = f"{topic} (X/Twitter focus: {x_focus})"
+
+            # Use search_with_social for combined results
+            result = await self._xai_client.search_with_social(
+                queries=[query],
+                include_x=True,
+                depth="basic",
+            )
+
+            print(
+                f"[Scout]     ✓ Social search done ({time.time() - start:.2f}s) - {len(result)} results"
+            )
+            return result
+
+        except Exception as e:
+            print(f"[Scout]     ⚠️ Social search failed: {e}")
+            logger.warning(f"Social search failed: {e}, falling back to web-only")
+
+            # Fall back to regular web search
+            try:
+                result = await self._timed_search(topic)
+                return result
+            except Exception as fallback_error:
+                print(f"[Scout]     ❌ Fallback web search also failed: {fallback_error}")
+                raise
 
     async def _timed_market_snapshot(self, tickers: list[str]) -> dict:
         """Market snapshot with timing."""
@@ -325,6 +501,185 @@ class ScoutAgent:
     async def _empty_dict(self) -> dict:
         """Return empty dict (for skipped market/macro)."""
         return {}
+
+    # =====================================================
+    # Phase 4: Agentic Execution Mode
+    # =====================================================
+
+    @observe(name="scout_execute_agentic")
+    async def execute_agentic(
+        self,
+        directives: ScoutDirectives,
+        on_progress: Any | None = None,
+    ) -> IntelligencePayload:
+        """
+        Execute full agentic research task using x.ai Agent Tools.
+
+        This is the most powerful mode, allowing the agent to autonomously
+        research complex financial questions using multiple tool calls across
+        multiple turns.
+
+        Args:
+            directives: Structured directives from Orchestrator with use_agentic_mode=True.
+            on_progress: Optional callback for progress updates.
+
+        Returns:
+            IntelligencePayload with comprehensive research results.
+
+        COST NOTE: Agentic mode can use significantly more tokens and make
+        multiple tool calls. Use with caution and set appropriate max_turns.
+        """
+        from vestry.infrastructure.clients.xai_agent import AgentProgress, XAIAgentClient
+        from vestry.utils.citations import (
+            citations_to_dict,
+            get_citation_metadata,
+            parse_inline_citations,
+        )
+
+        total_start = time.time()
+        max_turns = getattr(directives, "max_turns", settings.xai_max_turns)
+
+        print(f"[Scout] 🤖 execute_agentic() START (max_turns={max_turns})")
+        logger.info(
+            f"ScoutAgent agentic execution: topic={directives.search_topic[:50] if directives.search_topic else 'N/A'}"
+        )
+
+        # Validate prerequisites
+        if not settings.xai_api_key:
+            logger.warning("Agentic mode requested but XAI_API_KEY not configured")
+            return self._create_empty_payload(directives)
+
+        # Initialize x.ai agent client
+        agent = XAIAgentClient()
+
+        # Build tools list based on directives
+        tools = ["web_search"]
+        if getattr(directives, "use_x_search", False) and settings.xai_x_search_enabled:
+            tools.append("x_search")
+
+        # Build query
+        query = directives.search_topic or "Comprehensive financial intelligence analysis"
+        x_focus = getattr(directives, "x_search_focus", "")
+        if x_focus:
+            query = f"{query} (X/Twitter focus: {x_focus})"
+
+        print(f"[Scout]   🔍 Query: '{query[:80]}...'")
+        print(f"[Scout]   🔧 Tools: {tools}")
+
+        # Progress wrapper
+        def progress_wrapper(progress: AgentProgress):
+            print(
+                f"[Scout]     Turn {progress.turn}: "
+                f"{len(progress.tool_calls)} tool calls, "
+                f"{progress.reasoning_tokens} reasoning tokens"
+            )
+            if on_progress:
+                on_progress(progress)
+
+        try:
+            # Execute agentic task
+            result = await agent.execute_agentic(
+                query=query,
+                tools=tools,
+                max_turns=max_turns,
+                enable_citations=settings.xai_inline_citations_enabled,
+                on_progress=progress_wrapper,
+            )
+
+            print(
+                f"[Scout]   ✓ Agentic execution complete: "
+                f"{result.turns_used} turns, {len(result.tool_calls)} tool calls"
+            )
+
+            # Parse citations
+            _, parsed_citations = parse_inline_citations(
+                result.content,
+                result.inline_citations,
+            )
+            citation_meta = get_citation_metadata(parsed_citations)
+
+            # Build signals from citations
+            signals = self._extract_signals_from_agentic(result, parsed_citations)
+
+            # Build intent
+            intent = ScoutIntent(
+                intent_type="general",
+                search_queries=[query],
+                tickers=directives.target_tickers,
+                requires_macro=directives.fetch_macro,
+            )
+
+            # Create payload
+            payload = IntelligencePayload(
+                source="scout:xai_agentic",
+                timestamp=datetime.now(timezone.utc).isoformat(),
+                query=query,
+                intent=intent,
+                summary=result.content,
+                signals=signals,
+                market_data={},  # TODO: Could add market data fetch in parallel
+                macro_data={},
+                source_urls=result.citations,
+                structured_citations=citations_to_dict(parsed_citations),
+            )
+
+            total_time = time.time() - total_start
+            print(f"[Scout] ✅ execute_agentic() COMPLETE ({total_time:.2f}s)")
+            print(
+                f"[Scout]   📊 Stats: {citation_meta.total_count} citations "
+                f"({citation_meta.web_count} web, {citation_meta.x_count} X)"
+            )
+
+            return payload
+
+        except Exception as e:
+            total_time = time.time() - total_start
+            print(f"[Scout] ❌ Agentic execution failed ({total_time:.2f}s): {e}")
+            logger.error(f"Agentic execution failed: {e}")
+
+            # Fall back to regular execute
+            logger.info("Falling back to regular execute()")
+            return await self.execute(directives)
+
+        finally:
+            await agent.close()
+
+    def _extract_signals_from_agentic(
+        self, result: Any, citations: list[Any]
+    ) -> list[Signal]:
+        """Extract signals from agentic execution result."""
+        signals = []
+
+        # Create a high-level signal about the research quality
+        if result.turns_used > 1:
+            signals.append(
+                Signal(
+                    type="info",
+                    level="medium",
+                    description=f"Deep research completed: {result.turns_used} turns, {len(result.citations)} sources",
+                    citation=result.citations[0] if result.citations else None,
+                )
+            )
+
+        # Create signals from citation sources
+        for i, citation in enumerate(citations[:5]):  # Top 5 citations
+            source_type = getattr(citation, "source_type", "web")
+            url = getattr(citation, "url", "")
+
+            if source_type == "x":
+                signals.append(
+                    Signal(
+                        type="info",
+                        level="low",
+                        description=f"Social insight from X/Twitter",
+                        citation=url,
+                        citation_url=url,
+                        citation_type="x",
+                        citation_id=str(i + 1),
+                    )
+                )
+
+        return signals
 
     # =====================================================
     # Legacy Methods (preserved for backward compatibility)

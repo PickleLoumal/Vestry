@@ -1,22 +1,20 @@
 """
 Data source clients for Scout.
 Implements Resiliency (Retries) and Async IO.
+
+Search Providers:
+- XAISearchClient: x.ai Agent Tools (primary)
+- DuckDuckGo: Free fallback (via XAISearchClient when x.ai unavailable)
 """
 
 from __future__ import annotations
 
 import asyncio
-import os
 from collections.abc import Sequence
-from typing import Any
+from typing import Any, Literal
 
-import httpx
-from tenacity import (
-    retry,
-    retry_if_exception_type,
-    stop_after_attempt,
-    wait_exponential,
-)
+from vestry.config import settings
+from vestry.logging import get_logger
 
 # Fallback search
 try:
@@ -25,6 +23,8 @@ except ImportError:
     DDGS = None
 
 from .models import MarketDataSnapshot, SearchResult
+
+logger = get_logger(__name__)
 
 try:
     import yfinance as yf  # type: ignore
@@ -37,96 +37,261 @@ except ImportError:
     obb = None
 
 
-class AsyncTavilyClient:
-    def __init__(
+class XAISearchClient:
+    """
+    x.ai Agent Search Client implementing ISearchClient interface.
+
+    Uses x.ai Agent Tools with streaming mode for web search.
+    Maps x.ai agent responses to SearchResult format.
+
+    Features:
+    - Web search via web_search() tool
+    - X/Twitter search via x_search() tool (when enabled)
+    - Inline citations extraction
+    - Automatic fallback to DuckDuckGo on failure
+    """
+
+    def __init__(self):
+        """Initialize x.ai search client."""
+        self._agent = None
+
+    @property
+    def agent(self):
+        """Lazy-load XAIAgentClient."""
+        if self._agent is None:
+            from vestry.infrastructure.clients.xai_agent import XAIAgentClient
+
+            self._agent = XAIAgentClient()
+        return self._agent
+
+    async def search(
         self,
-        api_key: str | None = None,
-        base_url: str | None = None,
-        max_results: int = 5,
-    ):
-        self.api_key = api_key or os.getenv("TAVILY_API_KEY")
-        self.base_url = base_url or os.getenv(
-            "TAVILY_BASE_URL", "https://api.tavily.com/search"
+        queries: list[str],
+        depth: Literal["basic", "advanced"] = "basic",
+    ) -> list[SearchResult]:
+        """
+        Execute web search using x.ai agent.
+
+        Maps x.ai agent response to SearchResult format for compatibility
+        with existing Scout pipeline.
+
+        Args:
+            queries: List of search queries.
+            depth: "basic" for quick results (max_turns=3),
+                   "advanced" for deeper analysis (max_turns=7).
+
+        Returns:
+            List of SearchResult objects.
+        """
+        if not settings.xai_api_key:
+            logger.warning(
+                "xai_search_no_key",
+                msg="XAI_API_KEY not configured, returning empty results",
+            )
+            return []
+
+        # Combine queries for efficient agent execution
+        # x.ai agent can handle complex multi-part queries
+        if len(queries) > 1:
+            combined_query = f"Research the following topics: {'; '.join(queries)}"
+        else:
+            combined_query = queries[0]
+
+        # Set max_turns based on depth
+        max_turns = 3 if depth == "basic" else 7
+
+        logger.info(
+            "xai_search_start",
+            query_count=len(queries),
+            depth=depth,
+            max_turns=max_turns,
         )
+
+        try:
+            result = await self.agent.search_with_agent(
+                query=combined_query,
+                max_turns=max_turns,
+                enable_citations=settings.xai_inline_citations_enabled,
+            )
+
+            # Map citations to SearchResult format
+            search_results = []
+
+            # Create results from citations (URLs with relevance ordering)
+            for i, url in enumerate(result.citations[:10]):
+                search_results.append(
+                    SearchResult(
+                        title=f"Source {i + 1}",  # x.ai doesn't return titles
+                        url=url,
+                        content=result.content,  # Shared summary content
+                        score=1.0 - (i * 0.1),  # Decreasing score by order
+                        source="xai_web_search",
+                    )
+                )
+
+            # If no citations, create a single result with the content
+            if not search_results and result.content:
+                search_results.append(
+                    SearchResult(
+                        title="x.ai Agent Summary",
+                        url="",
+                        content=result.content,
+                        score=1.0,
+                        source="xai_web_search",
+                    )
+                )
+
+            logger.info(
+                "xai_search_complete",
+                results_count=len(search_results),
+                citations_count=len(result.citations),
+                tool_calls=len(result.tool_calls),
+            )
+
+            return search_results
+
+        except Exception as e:
+            logger.error(
+                "xai_search_error",
+                error=str(e),
+                query=combined_query[:100],
+            )
+            return []
+
+    async def search_with_social(
+        self,
+        queries: list[str],
+        include_x: bool = True,
+        depth: Literal["basic", "advanced"] = "basic",
+    ) -> list[SearchResult]:
+        """
+        Execute search with both web and X/Twitter sources.
+
+        Args:
+            queries: List of search queries.
+            include_x: Enable X/Twitter search.
+            depth: Search depth.
+
+        Returns:
+            List of SearchResult objects from both sources.
+        """
+        if not settings.xai_api_key:
+            return []
+
+        combined_query = (
+            f"Research the following topics: {'; '.join(queries)}"
+            if len(queries) > 1
+            else queries[0]
+        )
+
+        max_turns = 3 if depth == "basic" else 7
+
+        logger.info(
+            "xai_social_search_start",
+            query_count=len(queries),
+            include_x=include_x,
+        )
+
+        try:
+            result = await self.agent.search_with_social(
+                query=combined_query,
+                include_web=True,
+                include_x=include_x and settings.xai_x_search_enabled,
+                max_turns=max_turns,
+            )
+
+            # Map to SearchResult with source differentiation
+            search_results = []
+
+            # Parse inline citations for source type
+            for i, ic in enumerate(result.inline_citations[:10]):
+                source_type = ic.get("source_type", "web")
+                url = ic.get("url", "")
+
+                search_results.append(
+                    SearchResult(
+                        title=f"{'X' if source_type == 'x' else 'Web'} Source {i + 1}",
+                        url=url,
+                        content=result.content,
+                        score=1.0 - (i * 0.1),
+                        source=f"xai_{source_type}_search",
+                    )
+                )
+
+            # Fallback to plain citations
+            if not search_results:
+                for i, url in enumerate(result.citations[:10]):
+                    search_results.append(
+                        SearchResult(
+                            title=f"Source {i + 1}",
+                            url=url,
+                            content=result.content,
+                            score=1.0 - (i * 0.1),
+                            source="xai_web_search",
+                        )
+                    )
+
+            # Ensure at least one result if content exists
+            if not search_results and result.content:
+                search_results.append(
+                    SearchResult(
+                        title="x.ai Agent Summary",
+                        url="",
+                        content=result.content,
+                        score=1.0,
+                        source="xai_agent",
+                    )
+                )
+
+            logger.info(
+                "xai_social_search_complete",
+                results_count=len(search_results),
+                web_calls=result.metadata.get("web_search_calls", 0),
+                x_calls=result.metadata.get("x_search_calls", 0),
+            )
+
+            return search_results
+
+        except Exception as e:
+            logger.error(
+                "xai_social_search_error",
+                error=str(e),
+            )
+            return []
+
+    async def close(self) -> None:
+        """Clean up resources."""
+        if self._agent:
+            await self._agent.close()
+            self._agent = None
+
+
+class DuckDuckGoSearchClient:
+    """
+    DuckDuckGo search client as a free fallback.
+
+    Used when x.ai is not configured or unavailable.
+    """
+
+    def __init__(self, max_results: int = 5):
         self.max_results = max_results
-        self.client = httpx.AsyncClient(timeout=15.0)
 
-    async def close(self):
-        await self.client.aclose()
-
-    @retry(
-        stop=stop_after_attempt(3),
-        wait=wait_exponential(multiplier=1, min=2, max=10),
-        retry=retry_if_exception_type(
-            (httpx.ConnectError, httpx.TimeoutException, httpx.HTTPStatusError)
-        ),
-    )
     async def search(
         self, queries: list[str], depth: str = "basic"
     ) -> list[SearchResult]:
-        """
-        Executes searches for multiple queries concurrently.
-        """
-        if not self.api_key:
-            print("Warning: No TAVILY_API_KEY, falling back to DDG.")
-            return await self._fallback_search(queries)
-
-        tasks = [self._single_search(q, depth) for q in queries]
-        results_list = await asyncio.gather(*tasks, return_exceptions=True)
-
-        flattened: list[SearchResult] = []
-        for res in results_list:
-            if isinstance(res, list):
-                flattened.extend(res)
-            elif isinstance(res, Exception):
-                print(f"Search error: {res}")
-
-        # If Tavily failed completely (empty results), try fallback
-        if not flattened and DDGS:
-            return await self._fallback_search(queries)
-
-        return flattened
-
-    async def _single_search(self, query: str, depth: str) -> list[SearchResult]:
-        payload = {
-            "api_key": self.api_key,
-            "query": query,
-            "search_depth": "advanced" if depth == "deep" else "basic",
-            "max_results": self.max_results,
-        }
-
-        resp = await self.client.post(self.base_url, json=payload)
-        resp.raise_for_status()
-        data = resp.json()
-
-        cleaned: list[SearchResult] = []
-        for entry in data.get("results", []):
-            cleaned.append(
-                SearchResult(
-                    title=entry.get("title") or query,
-                    url=entry.get("url") or "",
-                    content=entry.get("content") or entry.get("snippet") or "",
-                    score=float(entry.get("score", 0.0)),
-                    source="tavily",
-                )
-            )
-        return cleaned
-
-    async def _fallback_search(self, queries: list[str]) -> list[SearchResult]:
-        """DuckDuckGo fallback logic."""
+        """Execute search using DuckDuckGo."""
         if not DDGS:
+            logger.warning("duckduckgo_search not installed, returning empty results")
             return []
 
-        print("Engaging DuckDuckGo fallback...")
         results = []
 
-        # DDGS is synchronous, run in thread
-        def run_ddg(q):
+        def run_ddg(q: str) -> list:
             try:
                 with DDGS() as ddgs:
-                    return list(ddgs.text(q, max_results=3))
+                    return list(ddgs.text(q, max_results=self.max_results))
             except Exception as e:
-                print(f"DDG error: {e}")
+                logger.error(f"DDG search error: {e}")
                 return []
 
         for q in queries:
@@ -140,7 +305,12 @@ class AsyncTavilyClient:
                         source="duckduckgo",
                     )
                 )
+
         return results
+
+    async def close(self) -> None:
+        """No cleanup needed for DuckDuckGo."""
+        pass
 
 
 class AsyncMarketDataClient:

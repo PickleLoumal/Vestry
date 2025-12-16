@@ -17,7 +17,7 @@ from structlog.contextvars import bind_contextvars, clear_contextvars
 
 from vestry.config import settings
 from vestry.logging import configure_logging, get_logger
-from vestry.presentation.routers import agents, beancount, health, quant, transactions
+from vestry.presentation.routers import agents, beancount, health, market, quant, transactions
 
 # OpenTelemetry Imports
 try:
@@ -74,6 +74,7 @@ def create_app() -> FastAPI:
     app.include_router(beancount.router, prefix="/beancount", tags=["Beancount"])
     app.include_router(quant.router, prefix="/quant", tags=["Quant"])
     app.include_router(agents.router, prefix="/agents", tags=["Agents"])
+    app.include_router(market.router, tags=["Market Data"])
 
     logger.info("application_startup", env=settings.model_dump())
 

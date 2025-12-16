@@ -641,8 +641,8 @@ class QuantAgent:
 
                 # 2. Get cash flow
                 cf_start = time.time()
-                cash_flow_data = await self.sql_repo.get_monthly_cashflow(months=12)
-                cash_flow_list = cash_flow_data.get("monthly_data", [])
+                cash_flow_list = await self.sql_repo.get_monthly_cashflow(months=12)
+                # Note: get_monthly_cashflow returns list[dict] directly, not {"monthly_data": [...]}
 
                 if cash_flow_list:
                     avg_income = sum(cf.get("income", 0) for cf in cash_flow_list) / len(cash_flow_list)
@@ -665,7 +665,7 @@ class QuantAgent:
                 source = "api"
 
         # =====================================================
-        # API Fallback Path
+        # API Fallback Path (only if SQL failed)
         # =====================================================
         if source == "api":
             # 1. Hydrate ledger
@@ -701,39 +701,41 @@ class QuantAgent:
                 f"[Quant]     ✓ Cash flow: income={avg_income:,.0f}, expense={avg_expense:,.0f} ({time.time() - cf_start:.2f}s)"
             )
 
-            survival_burn = avg_expense
+        # =====================================================
+        # Run simulation (works for both SQL and API paths)
+        # =====================================================
+        survival_burn = avg_expense
 
-            # 4. Run simulation
-            sim_start = time.time()
-            print("[Quant]     ⏳ Running discrete expense simulation...")
-            logger.info(
-                f"[Quant] Simulating: Cash={liquid_assets}, Burn={survival_burn}, Expense={expense_amount}"
-            )
-            simulation = simulate_discrete_expense(
-                current_liquid_assets=liquid_assets,
-                monthly_burn=survival_burn if survival_burn > 0 else 1.0,
-                expense_amount=expense_amount,
-                expense_currency=expense_currency,
-                fx_rate=fx_rate,
-                safety_margin_pct=safety_margin_pct,
-            )
-            print(f"[Quant]     ✓ Simulation complete ({time.time() - sim_start:.2f}s)")
-            print(
-                f"[Quant]     Status: {simulation.get('status', 'N/A')}, Runway: {simulation.get('runway_post_months', 0):.1f} months"
-            )
-            logger.info(f"[Quant] Result: {simulation}")
+        sim_start = time.time()
+        print("[Quant]     ⏳ Running discrete expense simulation...")
+        logger.info(
+            f"[Quant] Simulating: Cash={liquid_assets}, Burn={survival_burn}, Expense={expense_amount}"
+        )
+        simulation = simulate_discrete_expense(
+            current_liquid_assets=liquid_assets,
+            monthly_burn=survival_burn if survival_burn > 0 else 1.0,
+            expense_amount=expense_amount,
+            expense_currency=expense_currency,
+            fx_rate=fx_rate,
+            safety_margin_pct=safety_margin_pct,
+        )
+        print(f"[Quant]     ✓ Simulation complete ({time.time() - sim_start:.2f}s)")
+        print(
+            f"[Quant]     Status: {simulation.get('status', 'N/A')}, Runway: {simulation.get('runway_post_months', 0):.1f} months"
+        )
+        logger.info(f"[Quant] Result: {simulation}")
 
-            sim_result = SimulationResult(**simulation)
+        sim_result = SimulationResult(**simulation)
 
-            total_time = time.time() - total_start
-            print(f"[Quant]     ✅ simulate_spending_plan() COMPLETE ({total_time:.2f}s)")
+        total_time = time.time() - total_start
+        print(f"[Quant]     ✅ simulate_spending_plan() COMPLETE ({total_time:.2f}s)")
 
-            return SpendingSimulationReport(
-                simulation=sim_result,
-                metrics={
-                    "liquid_assets_breakdown": liquid_data,
-                    "avg_monthly_income": avg_income,
-                    "avg_monthly_expense": avg_expense,
-                    "avg_monthly_net_flow": avg_net,
-                },
-            )
+        return SpendingSimulationReport(
+            simulation=sim_result,
+            metrics={
+                "liquid_assets_breakdown": liquid_data,
+                "avg_monthly_income": avg_income,
+                "avg_monthly_expense": avg_expense,
+                "avg_monthly_net_flow": avg_net,
+            },
+        )

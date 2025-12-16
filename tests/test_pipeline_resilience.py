@@ -148,7 +148,7 @@ class TestPipelineAgentPartialFailure:
         """
         Test that Pipeline continues when Scout fails.
 
-        Scenario: Tavily API down, network timeout.
+        Scenario: Search API down, network timeout.
         Expected: Pipeline returns Quant data only.
         """
         # Create mock agents
@@ -164,7 +164,7 @@ class TestPipelineAgentPartialFailure:
 
         # Scout FAILS
         mock_scout = MagicMock()
-        mock_scout.execute = AsyncMock(side_effect=RuntimeError("Tavily API down"))
+        mock_scout.execute = AsyncMock(side_effect=RuntimeError("Search API down"))
         mock_scout.close = AsyncMock()
 
         mock_guardian = MagicMock()
