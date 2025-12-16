@@ -119,3 +119,24 @@ docker-rebuild:
 # Restart a specific service (e.g., just docker-restart vestry_brain)
 docker-restart service:
     docker-compose restart {{service}}
+
+# =====================================================
+# Database Commands
+# =====================================================
+
+# Fix MariaDB external connection permissions
+db-fix-permissions:
+    chmod +x scripts/fix_mariadb_permissions.sh
+    ./scripts/fix_mariadb_permissions.sh
+
+# Connect to MariaDB CLI
+db-cli:
+    docker exec -it vestry-ledger-db mysql -u firefly -p12b9c92323d1b6deb79c2c723309c70e firefly
+
+# Reset database (WARNING: destroys all data)
+db-reset:
+    docker-compose down -v
+    docker-compose up -d ledger_db
+    @echo "⏳ Waiting for database to initialize..."
+    sleep 10
+    docker-compose up -d

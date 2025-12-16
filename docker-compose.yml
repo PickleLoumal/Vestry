@@ -1,5 +1,3 @@
-version: "3.9"
-
 services:
   ledger_db:
     image: mariadb:10.10
@@ -11,12 +9,13 @@ services:
       - --collation-server=utf8mb4_unicode_ci
     restart: unless-stopped
     environment:
-      MYSQL_RANDOM_ROOT_PASSWORD: "yes"
+      MYSQL_ROOT_PASSWORD: "12b9c92323d1b6deb79c2c723309c70e"
       MYSQL_DATABASE: firefly
       MYSQL_USER: firefly
-      MYSQL_PASSWORD: ${DB_PASSWORD:-12b9c92323d1b6deb79c2c723309c70e}
+      MYSQL_PASSWORD: "12b9c92323d1b6deb79c2c723309c70e"
     volumes:
       - ledger_db_data:/var/lib/mysql
+      - ./config/mariadb/init-permissions.sql:/docker-entrypoint-initdb.d/init-permissions.sql:ro
     networks:
       - vestry_internal_net
     ports:
@@ -44,7 +43,7 @@ services:
       DB_PORT: 3306
       DB_DATABASE: firefly
       DB_USERNAME: firefly
-      DB_PASSWORD: ${DB_PASSWORD:-12b9c92323d1b6deb79c2c723309c70e}
+      DB_PASSWORD: "12b9c92323d1b6deb79c2c723309c70e"
       TRUSTED_PROXIES: "**"
       DISABLE_FRAME_HEADERS: "true"
       # OpenTelemetry Configuration
@@ -74,6 +73,7 @@ services:
     environment:
       # Override for Docker network
       FIREFLY_API_URL: http://ledger_core:8080
+      FIREFLY_DB_HOST: ledger_db
     volumes:
       - ./vestry:/app/vestry
     networks:

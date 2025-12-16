@@ -55,28 +55,42 @@ class FireflySQLRepository:
         """
         Calculate Net Worth directly from DB.
         Returns detailed breakdown and totals normalized to Base Currency.
+        
+        Firefly III Schema:
+        - transaction_journals: Main transaction record (date, description)
+        - transactions: Amount entries (account_id, amount)
+        - accounts -> account_types: Account classification
+        - transaction_currencies: Currency info
         """
         if not self.pool:
             await self.connect()
 
+        # Asset types: 1=Asset, 3=Cash, 6=Default
+        # Liability types: 4=Credit card, 5=Debt, 10=Liability credit, 11=Loan, 12=Mortgage
         sql = """
         SELECT 
             a.name,
-            a.type,
+            at.type as account_type,
             c.code,
-            SUM(j.amount) as balance
+            SUM(t.amount) as balance
         FROM accounts a
-        JOIN journal_entries j ON j.account_id = a.id
-        JOIN transactions t ON j.transaction_id = t.id
-        LEFT JOIN currencies c ON j.currency_id = c.id
-        WHERE a.type IN ('Asset', 'Liability') 
-          AND t.deleted_at IS NULL
-        GROUP BY a.id, c.code, a.name, a.type;
+        JOIN account_types at ON a.account_type_id = at.id
+        JOIN transactions t ON t.account_id = a.id
+        JOIN transaction_journals tj ON t.transaction_journal_id = tj.id
+        LEFT JOIN transaction_currencies c ON t.transaction_currency_id = c.id
+        WHERE at.id IN (1, 3, 4, 5, 6, 10, 11, 12)
+          AND tj.deleted_at IS NULL
+          AND a.deleted_at IS NULL
+        GROUP BY a.id, c.code, a.name, at.type;
         """
 
         total_assets = 0.0
         total_liabilities = 0.0
         breakdown = []
+
+        # Asset type names in Firefly III
+        asset_types = {'Asset account', 'Cash account', 'Default account'}
+        liability_types = {'Credit card', 'Debt', 'Liability credit account', 'Loan', 'Mortgage'}
 
         async with self.pool.acquire() as conn:
             async with conn.cursor() as cur:
@@ -87,10 +101,10 @@ class FireflySQLRepository:
                     # Normalize balance
                     currency = currency_code or settings.default_base_currency
                     rate = self._rates.get(currency, 1.0)
-                    balance_float = float(balance)
+                    balance_float = float(balance or 0)
                     balance_base = balance_float * rate
 
-                    if acct_type == "Asset":
+                    if acct_type in asset_types:
                         if balance_base > 0:
                             total_assets += balance_base
                             breakdown.append(
@@ -103,7 +117,7 @@ class FireflySQLRepository:
                         elif balance_base < 0:
                             total_liabilities += abs(balance_base)
                     
-                    elif acct_type == "Liability":
+                    elif acct_type in liability_types:
                         total_liabilities += abs(balance_base)
 
         # Calculate allocations
@@ -124,23 +138,28 @@ class FireflySQLRepository:
     async def get_monthly_cashflow(self, months: int = 12) -> list[dict[str, Any]]:
         """
         Aggregate monthly income and expense.
+        
+        Firefly III Schema:
+        - Revenue account (id=14): Income sources
+        - Expense account (id=7): Expense destinations
         """
         if not self.pool:
             await self.connect()
 
         sql = """
         SELECT 
-            DATE_FORMAT(t.transaction_date, '%Y-%m') as month,
+            DATE_FORMAT(tj.date, '%%Y-%%m') as month,
             c.code,
-            SUM(CASE WHEN a.type = 'Revenue' THEN j.amount ELSE 0 END) as income_raw,
-            SUM(CASE WHEN a.type = 'Expense' THEN j.amount ELSE 0 END) as expense_raw
-        FROM transactions t
-        JOIN journal_entries j ON j.transaction_id = t.id
-        JOIN accounts a ON j.account_id = a.id
-        LEFT JOIN currencies c ON j.currency_id = c.id
-        WHERE t.transaction_date >= DATE_SUB(NOW(), INTERVAL %s MONTH)
-          AND t.deleted_at IS NULL
-          AND a.type IN ('Revenue', 'Expense')
+            SUM(CASE WHEN at.id = 14 THEN t.amount ELSE 0 END) as income_raw,
+            SUM(CASE WHEN at.id = 7 THEN t.amount ELSE 0 END) as expense_raw
+        FROM transaction_journals tj
+        JOIN transactions t ON t.transaction_journal_id = tj.id
+        JOIN accounts a ON t.account_id = a.id
+        JOIN account_types at ON a.account_type_id = at.id
+        LEFT JOIN transaction_currencies c ON t.transaction_currency_id = c.id
+        WHERE tj.date >= DATE_SUB(NOW(), INTERVAL %s MONTH)
+          AND tj.deleted_at IS NULL
+          AND at.id IN (7, 14)
         GROUP BY month, c.code
         ORDER BY month DESC;
         """
@@ -180,22 +199,29 @@ class FireflySQLRepository:
         """
         Get breakdown by account for a specific type (Expense/Revenue).
         Returns list of (account_name, formatted_amount_base_currency).
+        
+        account_type: 'Expense' (id=7) or 'Revenue' (id=14)
         """
         if not self.pool:
             await self.connect()
+        
+        # Map friendly names to Firefly III account_type IDs
+        type_id_map = {'Expense': 7, 'Revenue': 14}
+        type_id = type_id_map.get(account_type, 7)
         
         sql = """
         SELECT 
             a.name,
             c.code,
-            SUM(j.amount) as total
-        FROM transactions t
-        JOIN journal_entries j ON j.transaction_id = t.id
-        JOIN accounts a ON j.account_id = a.id
-        LEFT JOIN currencies c ON j.currency_id = c.id
-        WHERE a.type = %s
-          AND t.deleted_at IS NULL
-          AND t.transaction_date >= DATE_SUB(NOW(), INTERVAL 12 MONTH)
+            SUM(t.amount) as total
+        FROM transaction_journals tj
+        JOIN transactions t ON t.transaction_journal_id = tj.id
+        JOIN accounts a ON t.account_id = a.id
+        JOIN account_types at ON a.account_type_id = at.id
+        LEFT JOIN transaction_currencies c ON t.transaction_currency_id = c.id
+        WHERE at.id = %s
+          AND tj.deleted_at IS NULL
+          AND tj.date >= DATE_SUB(NOW(), INTERVAL 12 MONTH)
         GROUP BY a.name, c.code;
         """
         
@@ -203,7 +229,7 @@ class FireflySQLRepository:
 
         async with self.pool.acquire() as conn:
             async with conn.cursor() as cur:
-                await cur.execute(sql, (account_type,))
+                await cur.execute(sql, (type_id,))
                 rows = await cur.fetchall()
                 
                 for name, currency_code, total in rows:
