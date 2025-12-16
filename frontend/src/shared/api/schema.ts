@@ -213,6 +213,85 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/market/dashboard": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Dashboard Market Data
+         * @description Get market data for the dashboard header.
+         *
+         *     Returns real-time quotes for:
+         *     - FX rates (USD/HKD, CNY/HKD)
+         *     - Major indices (S&P 500, VIX)
+         *     - Crypto (BTC/USD, ETH/USD)
+         *
+         *     Uses yfinance for data fetching with parallel requests.
+         */
+        get: operations["get_dashboard_market_data_market_dashboard_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/market/quote/{symbol}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Single Quote
+         * @description Get a single market quote.
+         *
+         *     Args:
+         *         symbol: Ticker symbol (e.g., "AAPL", "BTC-USD", "HKD=X")
+         *
+         *     Returns:
+         *         MarketQuote with price and change data.
+         */
+        get: operations["get_single_quote_market_quote__symbol__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/market/quotes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Get Multiple Quotes
+         * @description Get quotes for multiple symbols.
+         *
+         *     Args:
+         *         symbols: List of {"symbol": "...", "label": "..."} objects.
+         *
+         *     Returns:
+         *         List of MarketQuote objects.
+         */
+        post: operations["get_multiple_quotes_market_quotes_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -381,6 +460,41 @@ export interface components {
         HTTPValidationError: {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
+        };
+        /**
+         * MarketDataResponse
+         * @description Market data response containing multiple quotes.
+         */
+        MarketDataResponse: {
+            /** Indices */
+            indices: components["schemas"]["MarketQuote"][];
+            /** Fx Rates */
+            fx_rates: components["schemas"]["MarketQuote"][];
+            /** Crypto */
+            crypto: components["schemas"]["MarketQuote"][];
+            /** Timestamp */
+            timestamp: string;
+        };
+        /**
+         * MarketQuote
+         * @description Single market quote.
+         */
+        MarketQuote: {
+            /** Symbol */
+            symbol: string;
+            /** Label */
+            label: string;
+            /** Price */
+            price?: number | null;
+            /** Change Percent */
+            change_percent?: number | null;
+            /**
+             * Trend
+             * @default neutral
+             */
+            trend: string;
+            /** Error */
+            error?: string | null;
         };
         /**
          * MonteCarloResult
@@ -942,6 +1056,92 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_dashboard_market_data_market_dashboard_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MarketDataResponse"];
+                };
+            };
+        };
+    };
+    get_single_quote_market_quote__symbol__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                symbol: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MarketQuote"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_multiple_quotes_market_quotes_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    [key: string]: string;
+                }[];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MarketQuote"][];
                 };
             };
             /** @description Validation Error */

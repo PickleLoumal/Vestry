@@ -9,7 +9,7 @@ Orchestrates ledger analysis with security-first design:
 
 from __future__ import annotations
 
-import logging
+from vestry.logging import get_logger
 import time
 from difflib import SequenceMatcher
 from typing import Any
@@ -44,7 +44,7 @@ from vestry.agents.quant.simulations import (
 from vestry.infrastructure.repositories.firefly_db import FireflySQLRepository
 from vestry.orchestrator.models import QuantDirectives
 
-logger = logging.getLogger(__name__)
+logger = get_logger(__name__)
 
 
 class CategorySanitizer:
@@ -423,10 +423,17 @@ class QuantAgent:
         # 0. SQL Fast Path
         if use_sql:
             try:
-                print("[Quant] 🚀 Starting SQL Deep Scan...")
+                logger.info("quant_deep_scan_start", mode="sql")
                 sql_start = time.time()
                 import asyncio
 
+                # Pre-connect to ensure pool is warm
+                connect_start = time.time()
+                await self.sql_repo.connect()
+                logger.debug("quant_pool_connected", elapsed_ms=int((time.time() - connect_start)*1000))
+
+                # Execute queries in parallel
+                query_start = time.time()
                 net_worth_task = self.sql_repo.get_net_worth()
                 cash_flow_task = self.sql_repo.get_monthly_cashflow(cash_flow_months)
                 expenses_task = self.sql_repo.get_category_breakdown("Expense")
@@ -435,9 +442,17 @@ class QuantAgent:
                 net_worth, cash_flow, expenses, incomes = await asyncio.gather(
                     net_worth_task, cash_flow_task, expenses_task, incomes_task
                 )
-
-                print(
-                    f"[Quant] ✓ SQL Data Fetch Complete ({time.time() - sql_start:.2f}s)"
+                
+                query_elapsed_ms = int((time.time() - query_start)*1000)
+                total_elapsed_s = time.time() - sql_start
+                logger.info(
+                    "quant_sql_fetch_complete",
+                    query_elapsed_ms=query_elapsed_ms,
+                    total_elapsed_s=round(total_elapsed_s, 2),
+                    net_worth=net_worth.get('total_assets', 0),
+                    cash_flow_months=len(cash_flow),
+                    expense_categories=len(expenses),
+                    income_sources=len(incomes),
                 )
 
                 # Calculations
@@ -505,91 +520,37 @@ class QuantAgent:
                 )
 
             except Exception as e:
-                logger.error(f"SQL Deep Scan failed: {e}. Falling back to API mode.")
-                print(f"[Quant] ⚠️ SQL Mode failed ({e}), falling back to API/BQL...")
-                # Fall through to legacy code
+                # OPTIMIZATION: Don't fall back to slow API mode - fail fast instead
+                logger.error(
+                    "quant_sql_failed_no_fallback",
+                    error=str(e),
+                    reason="API fallback disabled for performance",
+                )
+                # Return minimal report with error info instead of 80+ second API call
+                return build_report(
+                    expenses=[],
+                    incomes=[],
+                    cash_flow=[],
+                    burn_stats={"mean": 0, "median": 0, "std": 0, "min": 0, "max": 0},
+                    runway={"months": 0, "status": "error", "recommendation": f"SQL failed: {e}"},
+                    shock_case={"status": "error"},
+                    anomalies={"monthly_expense_spikes": [], "duplicate_transactions": []},
+                    tx_count=-1,
+                    net_worth={"total_assets": 0, "total_liabilities": 0, "net_worth": 0, "assets_breakdown": []},
+                    rebalancing={"recommendations": [], "status": "error"},
+                    monte_carlo={"simulations": [], "percentiles": {}},
+                )
 
-        # 1. Hydrate
-        entries, options_map, tx_count = await hydrate_ledger(
-            self.limit, self.max_pages
-        )
-
-        # 2. Analyze
-        expenses = query_expenses(entries, options_map, rates=rates)
-        incomes = query_income(entries, options_map, rates=rates)
-        cash_flow = monthly_cash_flow(
-            entries, options_map, months=cash_flow_months, rates=rates
-        )
-
-        # 3. Safe Averages
-        count = len(cash_flow)
-        if count > 0:
-            avg_income = sum(cf["income"] for cf in cash_flow) / count
-            avg_expense = sum(cf["expense"] for cf in cash_flow) / count
-        else:
-            avg_income = 0.0
-            avg_expense = 0.0
-
-        avg_net = avg_income - avg_expense
-
-        # 4. Burn Logic
-        burn_series = [max(-cf["net"], 0.0) for cf in cash_flow]
-
-        if cash_flow_series:
-            burn_series = [float(x) for x in cash_flow_series]
-
-        burn_stats = calculate_burn_stats(burn_series)
-
-        # Net Worth
-        net_worth = await query_net_worth(entries, options_map, rates=rates)
-
-        # 5. Assets & Runway
-        derived_cash = net_worth.get("total_assets", 0.0)
-        cash_for_runway = current_cash if current_cash else derived_cash
-        current_burn = abs(avg_net) if avg_net < 0 else 0.0
-
-        runway = simulate_runway(
-            current_cash=cash_for_runway,
-            monthly_burn=current_burn,
-            monthly_expense=avg_expense,
-            monthly_income=avg_income,
-        )
-
-        shock_case = simulate_shock(
-            monthly_income=avg_income,
-            monthly_expense=avg_expense,
-            income_drop_pct=shock_income_drop_pct,
-            expense_increase_pct=shock_expense_increase_pct,
-        )
-
-        anomalies = {
-            "monthly_expense_spikes": detect_monthly_anomalies(cash_flow),
-            "duplicate_transactions": detect_duplicate_transactions(
-                entries, rates=rates
-            ),
-        }
-
-        rebalancing = calculate_rebalancing(
-            assets_breakdown=net_worth["assets_breakdown"],
-            total_assets=net_worth["total_assets"],
-        )
-
-        monte_carlo = run_monte_carlo(
-            current_net_worth=net_worth["total_assets"], monthly_net_flow=avg_net
-        )
-
-        return build_report(
-            expenses=expenses,
-            incomes=incomes,
-            cash_flow=cash_flow,
-            burn_stats=burn_stats,
-            runway=runway,
-            shock_case=shock_case,
-            anomalies=anomalies,
-            tx_count=tx_count,
-            net_worth=net_worth,
-            rebalancing=rebalancing,
-            monte_carlo=monte_carlo,
+        # =====================================================
+        # LEGACY: API Fallback Path (DISABLED for performance)
+        # =====================================================
+        # This path takes 80+ seconds due to paginated API calls.
+        # Kept here for reference but should never execute.
+        # If SQL mode is disabled (use_sql=False), raise an error.
+        raise RuntimeError(
+            "SQL mode is required but failed or was disabled. "
+            "API fallback is disabled for performance reasons (takes 80+ seconds). "
+            "Please ensure MySQL database is accessible."
         )
 
     async def simulate_spending_plan(

@@ -11,7 +11,79 @@ import {
   TrendingUp,
   TrendingDown,
   Activity,
+  ExternalLink,
 } from 'lucide-react';
+
+// --- SOURCES STACK COMPONENT (OpenAI-style) ---
+interface SourceItem {
+  url: string;
+  domain: string;
+  favicon: string;
+  initial: string;
+}
+
+const SourcesStack = ({ citations }: { citations: string[] }) => {
+  // Extract unique domains from citation URLs
+  const sources: SourceItem[] = citations
+    .filter(url => url && url.startsWith('http'))
+    .map(url => {
+      try {
+        const domain = new URL(url).hostname.replace('www.', '');
+        return {
+          url,
+          domain,
+          favicon: `https://www.google.com/s2/favicons?domain=${domain}&sz=32`,
+          initial: domain.charAt(0).toUpperCase(),
+        };
+      } catch {
+        return null;
+      }
+    })
+    .filter((s): s is SourceItem => s !== null)
+    .filter((s, i, arr) => arr.findIndex(x => x.domain === s.domain) === i) // unique by domain
+    .slice(0, 5); // max 5 visible
+
+  if (sources.length === 0) return null;
+
+  return (
+    <div className="flex items-center gap-2 group cursor-pointer">
+      {/* Stacked source icons */}
+      <div className="flex items-center">
+        {sources.map((source, i) => (
+          <div
+            key={source.domain}
+            className="w-6 h-6 rounded-full bg-white border border-[#E6E6E6] flex items-center justify-center overflow-hidden shadow-sm hover:z-10 hover:scale-110 transition-transform"
+            style={{ 
+              marginLeft: i > 0 ? '-8px' : '0',
+              zIndex: sources.length - i,
+            }}
+            title={source.domain}
+          >
+            <img
+              src={source.favicon}
+              alt={source.domain}
+              className="w-4 h-4"
+              onError={(e) => {
+                // Fallback to initial letter if favicon fails
+                (e.target as HTMLImageElement).style.display = 'none';
+                (e.target as HTMLImageElement).nextElementSibling?.classList.remove('hidden');
+              }}
+            />
+            <span className="hidden text-[9px] font-bold text-[#666]">{source.initial}</span>
+          </div>
+        ))}
+      </div>
+      
+      {/* Sources count */}
+      <span className="text-[10px] font-mono text-[#888] group-hover:text-black transition-colors">
+        {citations.filter(url => url && url.startsWith('http')).length} sources
+      </span>
+      
+      {/* Expand icon on hover */}
+      <ExternalLink size={10} className="text-[#CCC] group-hover:text-[#888] transition-colors" />
+    </div>
+  );
+};
 
 /**
  * VESTRY TERMINAL - SWISS INTELLIGENCE CHAT
@@ -318,9 +390,21 @@ const TranscriptRow = ({ msg }: { msg: ChatMessage }) => {
         {/* Market Intelligence */}
         {(scoutSummary || (marketData && Object.keys(marketData).length > 0) || (signals && signals.length > 0)) && (
           <div className="border-t border-[#E6E6E6] pt-6 mt-6">
-            <div className="flex items-center gap-3 mb-4">
-              <Globe size={12} className="text-[#666]" />
-              <span className="text-[9px] font-mono text-[#888] uppercase tracking-widest">Market Intelligence</span>
+            <div className="flex items-center justify-between mb-4">
+              <div className="flex items-center gap-3">
+                <Globe size={12} className="text-[#666]" />
+                <span className="text-[9px] font-mono text-[#888] uppercase tracking-widest">Market Intelligence</span>
+              </div>
+              
+              {/* Sources Stack - OpenAI style */}
+              {signals && signals.length > 0 && (
+                <SourcesStack 
+                  citations={signals
+                    .map(s => s.citation)
+                    .filter((c): c is string => !!c)
+                  } 
+                />
+              )}
             </div>
             
             {scoutSummary && scoutSummary !== "Scout data unavailable" && (

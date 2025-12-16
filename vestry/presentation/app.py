@@ -18,6 +18,7 @@ from structlog.contextvars import bind_contextvars, clear_contextvars
 from vestry.config import settings
 from vestry.logging import configure_logging, get_logger
 from vestry.presentation.routers import agents, beancount, health, market, quant, transactions
+from vestry.infrastructure.repositories.firefly_db import get_shared_pool, close_shared_pool
 
 # OpenTelemetry Imports
 try:
@@ -75,6 +76,34 @@ def create_app() -> FastAPI:
     app.include_router(quant.router, prefix="/quant", tags=["Quant"])
     app.include_router(agents.router, prefix="/agents", tags=["Agents"])
     app.include_router(market.router, tags=["Market Data"])
+
+    # =====================================================
+    # Startup/Shutdown Events
+    # =====================================================
+    @app.on_event("startup")
+    async def startup_event():
+        """Pre-warm database connections on startup."""
+        logger.info("startup_prewarm_begin")
+        try:
+            # Pre-warm SQL connection pool (eliminates cold start delay)
+            pool = await get_shared_pool()
+            # Test connection with a simple query
+            async with pool.acquire() as conn:
+                async with conn.cursor() as cur:
+                    await cur.execute("SELECT 1")
+            logger.info("startup_prewarm_complete", pool_size=pool.size)
+        except Exception as e:
+            logger.warning("startup_prewarm_failed", error=str(e))
+
+    @app.on_event("shutdown")
+    async def shutdown_event():
+        """Clean up resources on shutdown."""
+        logger.info("shutdown_cleanup_begin")
+        try:
+            await close_shared_pool()
+            logger.info("shutdown_cleanup_complete")
+        except Exception as e:
+            logger.warning("shutdown_cleanup_failed", error=str(e))
 
     logger.info("application_startup", env=settings.model_dump())
 
