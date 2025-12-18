@@ -26,11 +26,12 @@ from typing import Any
 
 from vestry.logging import get_logger
 from vestry.orchestrator import (
+    ClassificationResult,
     ExecutionPlan,
-    Orchestrator,
-    RouteResult,
+    ScoutDirectives,
+    QuantDirectives,
     detect_quick_reply,
-    get_semantic_router,
+    get_intent_classifier,
 )
 from vestry.orchestrator.graphs import (
     AgentState,
@@ -58,11 +59,11 @@ class ChatAnalysisService:
         """Initialize the service."""
         self._router_initialized = False
 
-    async def _ensure_router_initialized(self) -> None:
-        """Lazily initialize the semantic router."""
+    async def _ensure_classifier_initialized(self) -> None:
+        """Lazily initialize the intent classifier."""
         if not self._router_initialized:
-            router = get_semantic_router()
-            await router.initialize()
+            classifier = get_intent_classifier()
+            await classifier.initialize()
             self._router_initialized = True
 
     async def stream_chat(
@@ -117,32 +118,32 @@ class ChatAnalysisService:
             return
 
         # Phase 1: Initialize Router
-        await self._ensure_router_initialized()
+        await self._ensure_classifier_initialized()
         yield json.dumps({
             "type": "log",
             "agent": "System",
-            "action": "Semantic router ready",
+            "action": "Intent classifier ready",
         }) + "\n"
 
-        # Phase 2: Semantic Routing
-        router = get_semantic_router()
-        route_start = time.perf_counter()
+        # Phase 2: Intent Classification
+        classifier = get_intent_classifier()
+        classify_start = time.perf_counter()
 
-        route_result = await router.route(query)
-        route_duration = int((time.perf_counter() - route_start) * 1000)
+        classification = await classifier.classify(query)
+        classify_duration = int((time.perf_counter() - classify_start) * 1000)
 
         yield json.dumps({
             "type": "log",
-            "agent": "Router",
-            "action": f"Intent: {route_result.intent.code} (confidence: {route_result.confidence:.2f})",
+            "agent": "Classifier",
+            "action": f"Intent: {classification.intent.code} (confidence: {classification.confidence:.2f})",
         }) + "\n"
 
         logger.info(
-            "semantic_route_complete",
-            intent=route_result.intent.code,
-            domain=route_result.intent.domain.value,
-            confidence=route_result.confidence,
-            duration_ms=route_duration,
+            "intent_classification_complete",
+            intent=classification.intent.code,
+            domain=classification.intent.domain.value,
+            confidence=classification.confidence,
+            duration_ms=classify_duration,
         )
 
         # Phase 3: Create Initial State
@@ -151,24 +152,24 @@ class ChatAnalysisService:
             session_id=session_id,
             memory_context=memory_context,
         )
-        state["intent"] = route_result.intent
-        state["intent_code"] = route_result.intent.code
-        state["intent_domain"] = route_result.intent.domain
-        state["route_confidence"] = route_result.confidence
-        state["output_schema"] = route_result.intent.output_schema
-        state["required_agents"] = route_result.intent.required_agents
+        state["intent"] = classification.intent
+        state["intent_code"] = classification.intent.code
+        state["intent_domain"] = classification.intent.domain
+        state["route_confidence"] = classification.confidence
+        state["output_schema"] = classification.intent.output_schema
+        state["required_agents"] = classification.intent.required_agents
 
         yield json.dumps({
             "type": "log",
             "agent": "System",
-            "action": f"Output schema: {route_result.intent.output_schema.value}",
+            "action": f"Output schema: {classification.intent.output_schema.value}",
         }) + "\n"
 
         # Phase 4: Select and Execute Graph
         try:
             final_state = await self._execute_graph(
                 state=state,
-                route_result=route_result,
+                classification=classification,
                 log_callback=lambda agent, action: self._emit_log(agent, action),
             )
 
@@ -194,7 +195,7 @@ class ChatAnalysisService:
         response = self._build_response(
             query=query,
             state=final_state,
-            route_result=route_result,
+            classification=classification,
             total_duration_ms=total_duration,
         )
 
@@ -209,7 +210,7 @@ class ChatAnalysisService:
     async def _execute_graph(
         self,
         state: AgentState,
-        route_result: RouteResult,
+        classification: ClassificationResult,
         log_callback,
     ) -> AgentState:
         """
@@ -217,13 +218,13 @@ class ChatAnalysisService:
 
         Args:
             state: Initial agent state
-            route_result: Result from semantic router
+            classification: Result from intent classifier
             log_callback: Callback for logging
 
         Returns:
             Final state after graph execution
         """
-        intent = route_result.intent
+        intent = classification.intent
 
         # Select graph based on intent code
         if intent.code == "rsu_vesting_strategy":
@@ -257,9 +258,9 @@ class ChatAnalysisService:
         """
         Execute general pipeline for intents without specialized graphs.
 
-        Full pipeline from v2.1:
+        v3.0 Pipeline (No legacy Orchestrator):
         1. RAG Retrieve (ScoutMemory)
-        2. Orchestrator Plan
+        2. Build directives from intent
         3. Execute Agents (Parallel)
         4. Synthesize (Strategist)
         5. Memorize
@@ -272,7 +273,6 @@ class ChatAnalysisService:
         state["status"] = StateStatus.GATHERING
         state["executed_nodes"] = ["general_entry"]
 
-        orchestrator = Orchestrator()
         scout = ScoutAgent()
         quant = QuantAgent()
         strategist = StrategistAgent()
@@ -290,35 +290,31 @@ class ChatAnalysisService:
                 duration_ms=int((time.perf_counter() - rag_start) * 1000),
             )
 
-            # Phase 1: Get account schema for planning context
-            account_schema = await quant.get_account_schema_summary()
-            state["account_schema"] = account_schema
-            state["executed_nodes"].append("quant_schema")
-
-            # Phase 2: Orchestrator Planning
-            plan_start = time.perf_counter()
-            plan = await orchestrator.plan(
-                user_query=state["user_query"],
-                account_schema=account_schema,
-                memory_context=memory_context,
-            )
-            state["executed_nodes"].append("orchestrator_plan")
+            # Phase 1: Build directives from intent (no LLM call needed)
+            intent = state.get("intent")
+            user_query = state["user_query"]
+            
+            scout_config = self._build_scout_directives(user_query, intent)
+            quant_config = self._build_quant_directives(user_query, intent)
+            
+            state["executed_nodes"].append("directives_built")
             logger.info(
-                "orchestrator_plan_complete",
-                reasoning=plan.reasoning[:100],
-                duration_ms=int((time.perf_counter() - plan_start) * 1000),
+                "directives_built",
+                intent_code=intent.code if intent else "unknown",
+                scout_should_search=scout_config.should_search,
+                quant_mode=quant_config.analysis_mode,
             )
 
-            # Phase 3: Parallel Execution
+            # Phase 2: Parallel Execution
             state["status"] = StateStatus.COMPUTING
             exec_start = time.perf_counter()
 
             scout_task = asyncio.create_task(
-                self._execute_scout_safe(scout, plan.scout_config),
+                self._execute_scout_safe(scout, scout_config),
                 name="scout_general",
             )
             quant_task = asyncio.create_task(
-                self._execute_quant_safe(quant, plan.quant_config),
+                self._execute_quant_safe(quant, quant_config),
                 name="quant_general",
             )
 
@@ -384,9 +380,10 @@ class ChatAnalysisService:
             # Phase 5: Memorize interaction
             summary = strat_result.get("assessment", {})
             if summary:
+                intent_code = intent.code if intent else "general"
                 scout.memory.add(
                     text=f"User Query: {state['user_query']}\nAnalysis: {summary}",
-                    meta={"type": "chat_interaction", "intent": plan.intent_summary},
+                    meta={"type": "chat_interaction", "intent": intent_code},
                 )
                 state["executed_nodes"].append("scout_memorize")
 
@@ -400,14 +397,204 @@ class ChatAnalysisService:
 
         finally:
             # Cleanup all agents
-            await asyncio.gather(
-                orchestrator.close(),
-                scout.close(),
-                strategist.close(),
-                return_exceptions=True,
-            )
+            await self._cleanup(scout, quant, strategist)
 
         return state
+    
+    def _build_scout_directives(self, user_query: str, intent) -> ScoutDirectives:
+        """
+        Build ScoutDirectives from intent and query.
+        
+        Deterministic logic based on intent domain - no LLM call needed.
+        """
+        query_lower = user_query.lower()
+        
+        # Default: no external search for internal data queries
+        should_search = False
+        search_topic = ""
+        target_tickers = []
+        fetch_macro = False
+        
+        # Determine if external search is needed based on intent domain
+        if intent:
+            domain = intent.domain.value if hasattr(intent.domain, 'value') else str(intent.domain)
+            
+            # Investment domain often needs market data
+            if domain == "investment":
+                should_search = True
+                # Extract potential tickers from query
+                target_tickers = self._extract_tickers(user_query)
+                search_topic = f"{user_query[:50]} market analysis"
+            
+            # Liquidity domain with affordability needs external price research
+            elif domain == "liquidity" and intent.code == "affordability_check":
+                should_search = True
+                search_topic = self._extract_search_topic(user_query)
+            
+            # Equity comp needs stock prices
+            elif domain == "equity_comp":
+                should_search = True
+                target_tickers = self._extract_tickers(user_query)
+                
+        return ScoutDirectives(
+            should_search=should_search,
+            search_topic=search_topic,
+            target_tickers=target_tickers,
+            fetch_macro=fetch_macro,
+        )
+    
+    def _build_quant_directives(self, user_query: str, intent) -> QuantDirectives:
+        """
+        Build QuantDirectives from intent and query.
+        
+        Deterministic logic based on intent code - no LLM call needed.
+        """
+        query_lower = user_query.lower()
+        
+        # Default mode
+        analysis_mode = "deep_scan"
+        target_categories = []
+        time_window_months = 12
+        simulation_params = None
+        
+        if intent:
+            code = intent.code
+            
+            # Burn rate / expense analysis
+            if code == "analyze_burn_rate":
+                analysis_mode = "deep_scan"
+                time_window_months = 6
+            
+            # Runway check
+            elif code == "check_runway":
+                analysis_mode = "balance_check"
+            
+            # Affordability / simulation
+            elif code == "affordability_check":
+                analysis_mode = "simulation"
+                # Try to extract expense amount from query
+                simulation_params = self._extract_simulation_params(user_query)
+            
+            # Income query (explicit intent)
+            elif code == "check_income":
+                analysis_mode = "specific_query"
+                target_categories = ["Income"]
+                time_window_months = self._extract_time_window(user_query)
+            
+            # Expense query (explicit intent)
+            elif code == "check_expenses":
+                analysis_mode = "specific_query"
+                target_categories = ["Expenses"]
+                time_window_months = self._extract_time_window(user_query)
+            
+            # Fallback: keyword-based category detection for general queries
+            elif "income" in query_lower or "收入" in query_lower or "earn" in query_lower:
+                analysis_mode = "specific_query"
+                target_categories = ["Income"]
+                time_window_months = self._extract_time_window(user_query)
+                
+            elif "expense" in query_lower or "spend" in query_lower or "支出" in query_lower or "花" in query_lower:
+                analysis_mode = "specific_query"
+                target_categories = ["Expenses"]
+                time_window_months = self._extract_time_window(user_query)
+        
+        return QuantDirectives(
+            analysis_mode=analysis_mode,
+            target_categories_intent=target_categories,
+            time_window_months=time_window_months,
+            simulation_params=simulation_params,
+        )
+    
+    def _extract_tickers(self, query: str) -> list[str]:
+        """Extract stock/crypto tickers from query."""
+        import re
+        tickers = []
+        
+        # Common patterns: $AAPL, AAPL, BTC-USD
+        ticker_pattern = r'\$?([A-Z]{1,5})(?:-USD)?'
+        matches = re.findall(ticker_pattern, query.upper())
+        
+        # Filter out common words
+        common_words = {"THE", "AND", "FOR", "CAN", "USD", "HKD", "CNY", "EUR", "GBP"}
+        tickers = [m for m in matches if m not in common_words and len(m) >= 2]
+        
+        # Keyword-based extraction
+        keyword_tickers = {
+            "bitcoin": "BTC-USD",
+            "ethereum": "BTC-USD", 
+            "gold": "GC=F",
+            "sp500": "^GSPC",
+            "nasdaq": "^IXIC",
+            "tesla": "TSLA",
+            "apple": "AAPL",
+            "google": "GOOGL",
+            "nvidia": "NVDA",
+        }
+        
+        query_lower = query.lower()
+        for keyword, ticker in keyword_tickers.items():
+            if keyword in query_lower and ticker not in tickers:
+                tickers.append(ticker)
+        
+        return tickers[:5]  # Limit to 5 tickers
+    
+    def _extract_search_topic(self, query: str) -> str:
+        """Extract search topic from affordability query."""
+        # Remove common prefixes
+        prefixes = ["can i afford", "should i buy", "is it safe to", "我能负担", "我可以买"]
+        topic = query.lower()
+        for prefix in prefixes:
+            topic = topic.replace(prefix, "")
+        return f"average cost of {topic.strip()}"
+    
+    def _extract_time_window(self, query: str) -> int:
+        """Extract time window from query."""
+        query_lower = query.lower()
+        
+        if "last month" in query_lower or "上个月" in query_lower:
+            return 1
+        elif "last 3 months" in query_lower or "past 3 months" in query_lower:
+            return 3
+        elif "last 6 months" in query_lower or "past 6 months" in query_lower:
+            return 6
+        elif "this year" in query_lower or "今年" in query_lower:
+            return 12
+        elif "last year" in query_lower or "去年" in query_lower:
+            return 12
+        else:
+            return 12  # Default to 12 months
+    
+    def _extract_simulation_params(self, query: str) -> dict | None:
+        """Extract simulation parameters from query."""
+        import re
+        
+        # Try to find currency amounts
+        patterns = [
+            r'(?:HK\$|USD\$|¥|€|£)\s*([\d,]+(?:\.\d+)?)',  # $50,000
+            r'([\d,]+(?:\.\d+)?)\s*(?:k|K)',  # 50k
+            r'([\d,]+(?:\.\d+)?)\s*(?:万|萬)',  # 5万
+        ]
+        
+        for pattern in patterns:
+            match = re.search(pattern, query)
+            if match:
+                amount_str = match.group(1).replace(',', '')
+                try:
+                    amount = float(amount_str)
+                    # Handle k/万 multipliers
+                    if 'k' in query.lower() or 'K' in query:
+                        amount *= 1000
+                    if '万' in query or '萬' in query:
+                        amount *= 10000
+                    return {
+                        "amount": amount,
+                        "currency": "HKD",
+                        "frequency": "one-off",
+                    }
+                except ValueError:
+                    pass
+        
+        return None
 
     async def _execute_scout_safe(self, scout, config: ScoutDirectives):
         """Execute Scout with error boundary."""
@@ -438,7 +625,7 @@ class ChatAnalysisService:
         self,
         query: str,
         state: AgentState,
-        route_result: RouteResult,
+        classification: ClassificationResult,
         total_duration_ms: int,
     ) -> dict[str, Any]:
         """Build the final API response from state."""
@@ -467,13 +654,13 @@ class ChatAnalysisService:
         }
 
         # Build quant_data section from state - restructure for frontend compatibility
-        raw_quant = state.get("quant_data", {})
+        raw_quant = state.get("quant_data") or {}
         
         # Extract simulation from nested structure for frontend compatibility
         # Frontend expects: quant_data.simulation.liquid_assets_pre OR current_position.liquid_assets
-        metrics = raw_quant.get("metrics", {})
-        simulation = metrics.get("simulation", {})
-        metrics_data = metrics.get("metrics", {})
+        metrics = raw_quant.get("metrics") or {}
+        simulation = metrics.get("simulation") or {}
+        metrics_data = metrics.get("metrics") or {}
         
         # Build quant_data with proper structure
         quant_data = {
@@ -493,11 +680,11 @@ class ChatAnalysisService:
         return {
             "query": query,
             "is_quick_reply": False,
-            "response_type": route_result.intent.output_schema.value,
+            "response_type": classification.intent.output_schema.value,
             "intent": {
-                "code": route_result.intent.code,
-                "domain": route_result.intent.domain.value,
-                "confidence": route_result.confidence,
+                "code": classification.intent.code,
+                "domain": classification.intent.domain.value,
+                "confidence": classification.confidence,
             },
             "result": final_response,
             # Include scout and quant data for frontend (v2.1 compatibility)
@@ -613,13 +800,12 @@ class ChatAnalysisService:
         await log("System", f"Expense: {expense_currency} {proposed_expense:,.0f}")
         await log("System", "Initializing agent swarm...")
 
-        orchestrator = Orchestrator()
         scout = ScoutAgent()
         quant = QuantAgent()
         strategist = StrategistAgent()
 
         init_time = time.time() - init_start
-        await log("System", f"4 agents ready ({init_time:.2f}s)")
+        await log("System", f"3 agents ready ({init_time:.2f}s)")
 
         try:
             # Phase 1: Planning
@@ -765,12 +951,7 @@ class ChatAnalysisService:
             await queue.put({"type": "error", "detail": str(e)})
 
         finally:
-            await asyncio.gather(
-                orchestrator.close(),
-                scout.close(),
-                strategist.close(),
-                return_exceptions=True,
-            )
+            await self._cleanup(scout, quant, strategist)
 
     async def _create_spending_plan(
         self,

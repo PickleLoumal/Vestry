@@ -125,6 +125,7 @@ def simulate_discrete_expense(
     expense_currency: str = "HKD",
     fx_rate: float = 1.0,
     safety_margin_pct: float = 0.05,
+    monthly_expense: float = 0.0,
 ) -> dict[str, Any]:
     """
     Simulate a one-off (discrete) expense impact on liquidity and runway.
@@ -136,27 +137,31 @@ def simulate_discrete_expense(
         expense_amount: The one-off expense amount in original currency.
         fx_rate: Exchange rate to Base Currency (e.g. JPY/HKD).
         safety_margin_pct: Buffer for FX volatility or underestimation (default 5%).
+        monthly_expense: Average monthly expense (used for emergency runway if income stops).
     """
     # 1. Calculate Total Cost with Safety Margin
     base_cost = expense_amount * fx_rate
     buffered_cost = base_cost * (1 + safety_margin_pct)
 
-    # 2. Pre-Expense State
-    runway_pre = 9999.0
-    if monthly_burn > 0:
-        runway_pre = current_liquid_assets / monthly_burn
+    # 2. Pre-Expense State - use monthly_expense for emergency runway if no burn
+    effective_burn = monthly_burn if monthly_burn > 0 else monthly_expense
+    runway_pre = current_liquid_assets / effective_burn if effective_burn > 0 else 9999.0
+    theoretical_runway_pre = 9999.0 if monthly_burn <= 0 else runway_pre
 
     # 3. Post-Expense State
     liquid_post = current_liquid_assets - buffered_cost
     runway_post = 9999.0
+    theoretical_runway_post = 9999.0
 
     status = "Safe"
 
     if liquid_post <= 0:
         runway_post = 0.0
+        theoretical_runway_post = 0.0
         status = "Bankrupt"
-    elif monthly_burn > 0:
-        runway_post = liquid_post / monthly_burn
+    elif effective_burn > 0:
+        runway_post = liquid_post / effective_burn
+        theoretical_runway_post = 9999.0 if monthly_burn <= 0 else runway_post
 
         # Status Logic based on 6-month safety line
         if runway_post < 3:
@@ -175,8 +180,9 @@ def simulate_discrete_expense(
         "safety_margin_pct": safety_margin_pct,
         "liquid_assets_pre": round(current_liquid_assets, 2),
         "liquid_assets_post": round(liquid_post, 2),
-        "runway_pre_months": round(runway_pre, 1) if runway_pre != 9999.0 else "Inf",
-        "runway_post_months": round(runway_post, 1) if runway_post != 9999.0 else "Inf",
+        "runway_pre_months": round(runway_pre, 1) if runway_pre < 9999.0 else "Inf",
+        "runway_post_months": round(runway_post, 1) if runway_post < 9999.0 else "Inf",
+        "theoretical_runway": theoretical_runway_pre,  # For frontend toggle
         "status": status,
     }
 

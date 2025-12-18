@@ -134,9 +134,11 @@ export interface ScoutData {
 export interface QuantSimulation {
   liquid_assets_pre: number
   liquid_assets_post: number
-  runway_pre_months: number
-  runway_post_months: number
+  runway_pre_months: number | string
+  runway_post_months: number | string
   expense_buffered_hkd: number
+  /** Theoretical runway assuming income continues (9999 = infinite) */
+  theoretical_runway?: number
 }
 
 /**

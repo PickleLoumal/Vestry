@@ -676,13 +676,17 @@ class QuantAgent:
         logger.info(
             f"[Quant] Simulating: Cash={liquid_assets}, Burn={survival_burn}, Expense={expense_amount}"
         )
+        # Calculate actual burn rate (net cash flow if negative)
+        actual_burn = max(0, avg_expense - avg_income)  # Burn only if spending > income
+        
         simulation = simulate_discrete_expense(
             current_liquid_assets=liquid_assets,
-            monthly_burn=survival_burn if survival_burn > 0 else 1.0,
+            monthly_burn=actual_burn,  # Use actual burn rate (0 if saving)
             expense_amount=expense_amount,
             expense_currency=expense_currency,
             fx_rate=fx_rate,
             safety_margin_pct=safety_margin_pct,
+            monthly_expense=avg_expense,  # For emergency runway calculation
         )
         print(f"[Quant]     ✓ Simulation complete ({time.time() - sim_start:.2f}s)")
         print(

@@ -12,6 +12,8 @@ import {
   TrendingDown,
   Activity,
   ExternalLink,
+  ToggleLeft,
+  ToggleRight,
 } from 'lucide-react';
 
 // --- SOURCES STACK COMPONENT (OpenAI-style) ---
@@ -256,10 +258,21 @@ const TranscriptRow = ({ msg }: { msg: ChatMessage }) => {
   const recommendation = assessment?.recommendation ?? 'Processing your request...';
   const tacticalOptions = response.result?.tactical_options ?? response.tactical_options ?? [];
   
+  // Runway mode toggle state (true = include future income, false = emergency mode)
+  const [includeFutureIncome, setIncludeFutureIncome] = useState(false);
+  
   // Quant data
   const liquidAssets = response.quant_data?.simulation?.liquid_assets_pre ?? response.current_position?.liquid_assets ?? 0;
-  const runwayPre = response.quant_data?.simulation?.runway_pre_months ?? response.current_position?.current_runway_months;
-  const runwayPost = response.quant_data?.simulation?.runway_post_months ?? response.post_trip_projection?.new_runway_months;
+  
+  // Extract both runway calculation modes
+  const emergencyRunwayPre = response.quant_data?.simulation?.runway_pre_months ?? response.current_position?.current_runway_months;
+  const emergencyRunwayPost = response.quant_data?.simulation?.runway_post_months ?? response.post_trip_projection?.new_runway_months;
+  const theoreticalRunway = response.quant_data?.simulation?.theoretical_runway ?? 9999.0;
+  
+  // Use appropriate runway based on toggle
+  const runwayPre = includeFutureIncome && theoreticalRunway >= 9999 ? Infinity : emergencyRunwayPre;
+  const runwayPost = includeFutureIncome && theoreticalRunway >= 9999 ? Infinity : emergencyRunwayPost;
+  
   const avgNet = response.quant_data?.metrics?.avg_monthly_net_flow ?? response.current_position?.avg_net_flow ?? 0;
   const expense = response.quant_data?.simulation?.expense_buffered_hkd ?? response.post_trip_projection?.simulated_expense ?? 0;
   const simulatedNetFlow = avgNet - expense;
@@ -300,9 +313,26 @@ const TranscriptRow = ({ msg }: { msg: ChatMessage }) => {
         {/* Metrics Widget - Swiss Style */}
         {(runwayPre !== undefined || liquidAssets > 0) && (
           <div className="border border-[#E6E6E6] bg-[#FAFAFA] p-6 mb-8 max-w-xl">
-            <div className="flex items-center gap-3 mb-6">
-              <Zap size={14} className="text-[#666]" />
-              <span className="text-[10px] font-bold uppercase tracking-[0.25em] text-[#666] font-sans">QUANTITATIVE ANALYSIS</span>
+            <div className="flex items-center justify-between mb-6">
+              <div className="flex items-center gap-3">
+                <Zap size={14} className="text-[#666]" />
+                <span className="text-[10px] font-bold uppercase tracking-[0.25em] text-[#666] font-sans">QUANTITATIVE ANALYSIS</span>
+              </div>
+              {/* Income Toggle Button */}
+              <button
+                onClick={() => setIncludeFutureIncome(!includeFutureIncome)}
+                className="flex items-center gap-2 px-2 py-1 rounded border border-[#E6E6E6] hover:border-[#999] transition-colors group"
+                title={includeFutureIncome ? "Currently showing theoretical runway (with income)" : "Currently showing emergency runway (income stops)"}
+              >
+                {includeFutureIncome ? (
+                  <ToggleRight size={16} className="text-emerald-600" />
+                ) : (
+                  <ToggleLeft size={16} className="text-[#888]" />
+                )}
+                <span className="text-[9px] font-mono text-[#666] group-hover:text-black transition-colors">
+                  {includeFutureIncome ? "With Income" : "No Income"}
+                </span>
+              </button>
             </div>
             
             <div className="grid grid-cols-2 gap-6">

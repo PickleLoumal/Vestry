@@ -1,8 +1,8 @@
 """
-Semantic Router for Intent Classification.
+Intent Classifier using Semantic Embeddings.
 
 Uses Voyage AI embeddings for fast, stable intent classification.
-Falls back to LLM-based classification if Voyage is not configured.
+Falls back to keyword-based classification if Voyage is not configured.
 
 Architecture:
 - Embeds all example queries from IntentTaxonomy at startup
@@ -32,24 +32,31 @@ logger = get_logger(__name__)
 
 
 @dataclass
-class RouteResult:
-    """Result of semantic routing."""
+class ClassificationResult:
+    """Result of intent classification."""
 
     intent: Intent
     confidence: float
     matched_example: str | None = None
 
 
+# Backward compatibility alias (DEPRECATED - will be removed)
+RouteResult = ClassificationResult
+
+
 @dataclass
-class SemanticRouter:
+class IntentClassifier:
     """
-    Semantic Router using Voyage AI embeddings.
+    Intent Classifier using Voyage AI embeddings.
+
+    Classifies user queries into predefined intents using semantic similarity.
+    This is NOT a router - it only classifies intent, not route requests.
 
     Attributes:
         _client: VoyageAI client instance
         _embeddings: Cached embeddings for all example queries
         _examples: List of (query, intent_code) pairs
-        _initialized: Whether the router has been initialized
+        _initialized: Whether the classifier has been initialized
     """
 
     _client: object | None = field(default=None, init=False)
@@ -60,7 +67,7 @@ class SemanticRouter:
 
     async def initialize(self) -> None:
         """
-        Initialize the router by embedding all example queries.
+        Initialize the classifier by embedding all example queries.
 
         This should be called once at application startup.
         """
@@ -72,7 +79,7 @@ class SemanticRouter:
         if not settings.is_voyage_configured:
             logger.warning(
                 "voyage_not_configured",
-                message="Voyage AI not configured, semantic router will use fallback",
+                message="Voyage AI not configured, intent classifier will use fallback",
             )
             self._initialized = True
             return
@@ -103,32 +110,32 @@ class SemanticRouter:
             self._initialized = True
 
             logger.info(
-                "semantic_router_initialized",
+                "intent_classifier_initialized",
                 num_examples=len(self._examples),
                 embedding_dim=self._embeddings.shape[1] if self._embeddings is not None else 0,
             )
 
         except Exception as e:
             logger.exception(
-                "semantic_router_init_failed",
+                "intent_classifier_init_failed",
                 error=str(e),
             )
             self._initialized = True  # Mark as initialized to prevent retry loops
 
-    async def route(
+    async def classify(
         self,
         query: str,
         min_confidence: float = 0.5,
-    ) -> RouteResult:
+    ) -> ClassificationResult:
         """
-        Route a user query to the most appropriate intent.
+        Classify a user query to the most appropriate intent.
 
         Args:
             query: User's natural language query
             min_confidence: Minimum confidence threshold (0-1)
 
         Returns:
-            RouteResult with matched intent and confidence score
+            ClassificationResult with matched intent and confidence score
         """
         if not self._initialized:
             await self.initialize()
@@ -164,27 +171,27 @@ class SemanticRouter:
                     intent = INTENT_REGISTRY[-1]
 
                 logger.info(
-                    "route_fallback",
+                    "classify_fallback",
                     query=query[:100],
                     best_score=best_score,
                     threshold=min_confidence,
                 )
 
-                return RouteResult(
+                return ClassificationResult(
                     intent=intent,
                     confidence=best_score,
                     matched_example=None,
                 )
 
             logger.info(
-                "route_success",
+                "classify_success",
                 query=query[:100],
                 intent=intent.code,
                 confidence=best_score,
                 matched_example=matched_query[:50],
             )
 
-            return RouteResult(
+            return ClassificationResult(
                 intent=intent,
                 confidence=best_score,
                 matched_example=matched_query,
@@ -192,33 +199,33 @@ class SemanticRouter:
 
         except Exception as e:
             logger.exception(
-                "semantic_route_failed",
+                "classify_failed",
                 error=str(e),
                 query=query[:100],
             )
-            return await self._fallback_route(query)
+            return await self._fallback_classify(query)
 
-    async def route_batch(
+    async def classify_batch(
         self,
         queries: list[str],
         min_confidence: float = 0.5,
-    ) -> list[RouteResult]:
+    ) -> list[ClassificationResult]:
         """
-        Route multiple queries in batch (more efficient).
+        Classify multiple queries in batch (more efficient).
 
         Args:
             queries: List of user queries
             min_confidence: Minimum confidence threshold
 
         Returns:
-            List of RouteResults
+            List of ClassificationResults
         """
         if not self._initialized:
             await self.initialize()
 
         if self._client is None or self._embeddings is None:
             # Fallback for all queries
-            return [await self._fallback_route(q) for q in queries]
+            return [await self._fallback_classify(q) for q in queries]
 
         try:
             # Embed all queries at once
@@ -245,11 +252,11 @@ class SemanticRouter:
                     if intent is None:
                         intent = INTENT_REGISTRY[-1]
                     results.append(
-                        RouteResult(intent=intent, confidence=best_score)
+                        ClassificationResult(intent=intent, confidence=best_score)
                     )
                 else:
                     results.append(
-                        RouteResult(
+                        ClassificationResult(
                             intent=intent,
                             confidence=best_score,
                             matched_example=matched_query,
@@ -260,31 +267,39 @@ class SemanticRouter:
 
         except Exception as e:
             logger.exception(
-                "batch_route_failed",
+                "classify_batch_failed",
                 error=str(e),
             )
-            return [await self._fallback_route(q) for q in queries]
+            return [await self._fallback_classify(q) for q in queries]
 
-    async def _fallback_route(self, query: str) -> RouteResult:
+    async def _fallback_classify(self, query: str) -> ClassificationResult:
         """
-        Fallback routing using keyword matching.
+        Fallback classification using keyword matching.
 
         Used when Voyage AI is not configured or fails.
         """
         query_lower = query.lower()
 
-        # Keyword-based fallback routing
+        # Keyword-based fallback classification
         keyword_map: list[tuple[list[str], str]] = [
+            # Income/Expense queries (high priority - check first)
+            (["income", "earn", "salary", "收入", "赚", "工资"], "check_income"),
+            (["expense", "spending", "spent", "支出", "花费", "消费"], "check_expenses"),
+            # Equity compensation
             (["rsu", "restricted stock", "vesting", "归属"], "rsu_vesting_strategy"),
             (["iso", "option", "exercise", "行权", "期权"], "iso_exercise_decision"),
+            # Liquidity
             (["burn rate", "burning", "烧钱"], "analyze_burn_rate"),
             (["runway", "survive", "存活", "跑道"], "check_runway"),
-            (["afford", "spend", "买得起", "负担"], "affordability_check"),
+            (["afford", "买得起", "负担"], "affordability_check"),
+            # Tax optimization
             (["tax loss", "harvest", "亏损收割", "tlh"], "tax_loss_harvesting"),
             (["backdoor roth", "后门"], "mega_backdoor_roth"),
+            # Investment
             (["rebalance", "再平衡", "重新配置"], "portfolio_rebalance"),
             (["buy or rent", "rent or buy", "买房租房", "租还是买"], "buy_vs_rent"),
             (["fire", "retire", "退休", "财务自由"], "fire_planning"),
+            # Concepts
             (["qsbs"], "explain_qsbs"),
             (["wash sale", "洗售"], "explain_wash_sale"),
             (["amt", "alternative minimum"], "explain_amt"),
@@ -296,11 +311,11 @@ class SemanticRouter:
                 intent = get_intent_by_code(intent_code)
                 if intent:
                     logger.info(
-                        "fallback_route_keyword",
+                        "fallback_classify_keyword",
                         query=query[:100],
                         intent=intent.code,
                     )
-                    return RouteResult(
+                    return ClassificationResult(
                         intent=intent,
                         confidence=0.7,  # Fixed confidence for keyword match
                         matched_example=None,
@@ -312,11 +327,11 @@ class SemanticRouter:
             intent = INTENT_REGISTRY[-1]
 
         logger.info(
-            "fallback_route_default",
+            "fallback_classify_default",
             query=query[:100],
         )
 
-        return RouteResult(
+        return ClassificationResult(
             intent=intent,
             confidence=0.3,
             matched_example=None,
@@ -346,19 +361,30 @@ class SemanticRouter:
 
 
 # Singleton instance
-_router_instance: SemanticRouter | None = None
+_classifier_instance: IntentClassifier | None = None
 
 
-def get_semantic_router() -> SemanticRouter:
-    """Get or create the singleton SemanticRouter instance."""
-    global _router_instance
-    if _router_instance is None:
-        _router_instance = SemanticRouter()
-    return _router_instance
+def get_intent_classifier() -> IntentClassifier:
+    """Get or create the singleton IntentClassifier instance."""
+    global _classifier_instance
+    if _classifier_instance is None:
+        _classifier_instance = IntentClassifier()
+    return _classifier_instance
 
 
-async def initialize_router() -> None:
-    """Initialize the semantic router (call at app startup)."""
-    router = get_semantic_router()
-    await router.initialize()
+async def initialize_classifier() -> None:
+    """Initialize the intent classifier (call at app startup)."""
+    classifier = get_intent_classifier()
+    await classifier.initialize()
+
+
+# =============================================================================
+# Backward Compatibility Aliases (DEPRECATED - will be removed in v4.0)
+# =============================================================================
+# These aliases exist only to prevent import errors during migration.
+# Do NOT use these in new code.
+
+SemanticRouter = IntentClassifier
+get_semantic_router = get_intent_classifier
+initialize_router = initialize_classifier
 
