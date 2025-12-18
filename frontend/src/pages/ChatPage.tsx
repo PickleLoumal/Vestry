@@ -139,9 +139,17 @@ interface ChatMessage {
 }
 
 // --- HELPER FUNCTIONS ---
+// Special value to represent infinite runway (avoid magic number confusion)
+const RUNWAY_INFINITE = -1;
+
 const formatRunway = (val: number | string | null | undefined): string => {
-  if (val === 'inf' || val === 'Infinity' || val === Infinity || val === null || val === undefined) return '∞';
-  if (typeof val === 'number') return val > 100 ? '100+' : val.toFixed(1);
+  if (val === 'inf' || val === 'Infinity' || val === Infinity) return '∞';
+  if (val === null || val === undefined) return '—';
+  if (typeof val === 'number') {
+    if (val === RUNWAY_INFINITE || val >= 999) return '∞';
+    if (val > 100) return '100+';
+    return val.toFixed(1);
+  }
   return String(val);
 };
 
@@ -470,7 +478,14 @@ export default function ChatPage() {
           // Survival runway
           if (data.metrics?.survival_runway?.months !== undefined) {
             const months = data.metrics.survival_runway.months;
-            setLiquidityRunway(months === 'inf' || months === Infinity ? 999 : months);
+            // Use RUNWAY_INFINITE constant for infinite values
+            if (months === 'inf' || months === Infinity || months === 'Infinity') {
+              setLiquidityRunway(RUNWAY_INFINITE);
+            } else if (typeof months === 'number' && months >= 999) {
+              setLiquidityRunway(RUNWAY_INFINITE);
+            } else {
+              setLiquidityRunway(typeof months === 'number' ? months : parseFloat(months));
+            }
           }
         }
       } catch (error) {
@@ -579,9 +594,15 @@ export default function ChatPage() {
           
           if (liquidAssets !== undefined) setNetAssetValue(liquidAssets);
           if (runwayMonths !== undefined) {
-            // Coerce string | number to number
-            const numericRunway = typeof runwayMonths === 'string' ? parseFloat(runwayMonths) : runwayMonths;
-            if (!isNaN(numericRunway)) setLiquidityRunway(numericRunway);
+            // Handle infinity and numeric values
+            if (runwayMonths === 'inf' || runwayMonths === Infinity || runwayMonths === 'Infinity') {
+              setLiquidityRunway(RUNWAY_INFINITE);
+            } else {
+              const numericRunway = typeof runwayMonths === 'string' ? parseFloat(runwayMonths) : runwayMonths;
+              if (!isNaN(numericRunway)) {
+                setLiquidityRunway(numericRunway >= 999 ? RUNWAY_INFINITE : numericRunway);
+              }
+            }
           }
           
           setChatHistory(prev => [

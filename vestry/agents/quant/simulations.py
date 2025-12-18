@@ -32,15 +32,16 @@ def simulate_runway(
 
     if net_flow >= 0:
         # Positive cash flow: calculate how long until we run out if income stops
+        # Return "emergency runway" (months_without_income) as primary value for practical use
         if monthly_expense > 0:
             months_without_income = current_cash / monthly_expense
-            # But if net_flow is positive, true runway is infinite
             return {
-                "months": 9999.0,
+                "months": round(months_without_income, 1),  # Practical: how long if income stops
                 "status": "Safe",
                 "net_flow": round(net_flow, 2),
                 "scenario": "positive_cash_flow",
                 "months_without_income": round(months_without_income, 1),
+                "theoretical_runway": 9999.0,  # Theoretical: infinite if income continues
             }
         else:
             return {
@@ -48,6 +49,7 @@ def simulate_runway(
                 "status": "Infinite",
                 "net_flow": round(net_flow, 2),
                 "scenario": "no_expenses",
+                "theoretical_runway": 9999.0,
             }
     else:
         # Negative cash flow: burning cash

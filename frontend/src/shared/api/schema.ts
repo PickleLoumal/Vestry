@@ -177,9 +177,9 @@ export interface paths {
         put?: never;
         /**
          * Chat Stream
-         * @description Generic RAG-enhanced chat stream (v2.0).
+         * @description Generic RAG-enhanced chat stream with semantic routing.
          *
-         *     Pipeline: RAG -> Orchestrator -> Agents -> Strategist
+         *     Pipeline: Quick Reply -> Semantic Router -> LangGraph -> Response
          */
         post: operations["chat_stream_agents_chat_stream_post"];
         delete?: never;
@@ -202,9 +202,6 @@ export interface paths {
          * @description Analyze spending scenario with Scout + Quant + Strategist (Streaming).
          *
          *     Returns NDJSON stream of logs followed by final result.
-         *
-         *     Note: ChatAnalysisService is instantiated directly as it has complex
-         *     streaming state management. Future refactoring may inject this via DI.
          */
         post: operations["chat_analyze_agents_chat_analyze_post"];
         delete?: never;
@@ -1000,7 +997,7 @@ export interface components {
              * Rows
              * @description Query result rows (each row is a list of string-formatted values)
              */
-            rows: unknown[][];
+            rows: (string | number | boolean | null)[][];
             /**
              * Generated At
              * Format: date-time
@@ -1012,7 +1009,7 @@ export interface components {
              * @description Hydration source parameters used
              */
             source: {
-                [key: string]: unknown;
+                [key: string]: string | number | boolean;
             };
         };
         /** RebalancingResult */

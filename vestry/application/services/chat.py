@@ -46,7 +46,7 @@ from vestry.presentation.schemas.contracts import ResponseType
 logger = get_logger(__name__)
 
 
-class ChatAnalysisServiceV3:
+class ChatAnalysisService:
     """
     Chat Analysis Service v3.0.
 
@@ -257,8 +257,12 @@ class ChatAnalysisServiceV3:
         """
         Execute general pipeline for intents without specialized graphs.
 
-        This is a simplified version that doesn't use LangGraph.
-        Will be replaced with a general_graph in future.
+        Full pipeline from v2.1:
+        1. RAG Retrieve (ScoutMemory)
+        2. Orchestrator Plan
+        3. Execute Agents (Parallel)
+        4. Synthesize (Strategist)
+        5. Memorize
         """
         # Import here to avoid circular imports
         from vestry.agents.quant.agent import QuantAgent
@@ -268,41 +272,106 @@ class ChatAnalysisServiceV3:
         state["status"] = StateStatus.GATHERING
         state["executed_nodes"] = ["general_entry"]
 
-        try:
-            # Initialize agents
-            scout = ScoutAgent()
-            quant = QuantAgent()
-            strategist = StrategistAgent()
+        orchestrator = Orchestrator()
+        scout = ScoutAgent()
+        quant = QuantAgent()
+        strategist = StrategistAgent()
 
-            # Gather context
-            state["status"] = StateStatus.GATHERING
+        try:
+            # Phase 0: RAG Retrieval
+            rag_start = time.perf_counter()
             memory_items = scout.memory.query(state["user_query"], n_results=3)
             memory_context = [item.content for item in memory_items]
-
             state["memory_context"] = memory_context
             state["executed_nodes"].append("scout_memory")
+            logger.info(
+                "rag_retrieval_complete",
+                memory_count=len(memory_context),
+                duration_ms=int((time.perf_counter() - rag_start) * 1000),
+            )
 
-            # Get account schema
+            # Phase 1: Get account schema for planning context
             account_schema = await quant.get_account_schema_summary()
             state["account_schema"] = account_schema
             state["executed_nodes"].append("quant_schema")
 
-            # Execute analysis
+            # Phase 2: Orchestrator Planning
+            plan_start = time.perf_counter()
+            plan = await orchestrator.plan(
+                user_query=state["user_query"],
+                account_schema=account_schema,
+                memory_context=memory_context,
+            )
+            state["executed_nodes"].append("orchestrator_plan")
+            logger.info(
+                "orchestrator_plan_complete",
+                reasoning=plan.reasoning[:100],
+                duration_ms=int((time.perf_counter() - plan_start) * 1000),
+            )
+
+            # Phase 3: Parallel Execution
             state["status"] = StateStatus.COMPUTING
-            quant_result = await quant.deep_scan()
+            exec_start = time.perf_counter()
 
-            state["quant_data"] = {
-                "metrics": quant_result.model_dump() if hasattr(quant_result, "model_dump") else {},
-            }
-            state["executed_nodes"].append("quant_analyze")
+            scout_task = asyncio.create_task(
+                self._execute_scout_safe(scout, plan.scout_config),
+                name="scout_general",
+            )
+            quant_task = asyncio.create_task(
+                self._execute_quant_safe(quant, plan.quant_config),
+                name="quant_general",
+            )
 
-            # Synthesize
+            results = await asyncio.gather(scout_task, quant_task, return_exceptions=True)
+            scout_result, quant_result = results
+
+            logger.info(
+                "parallel_execution_complete",
+                duration_ms=int((time.perf_counter() - exec_start) * 1000),
+            )
+
+            # Process Scout result
+            scout_payload = {}
+            scout_intel = None
+            if not isinstance(scout_result, Exception) and scout_result is not None:
+                scout_intel = scout_result
+                scout_payload = scout_result.model_dump()
+                state["scout_data"] = scout_payload
+                state["executed_nodes"].append("scout_execute")
+                if scout_result.market_data:
+                    logger.info("scout_market_data", count=len(scout_result.market_data))
+                if scout_result.signals:
+                    logger.info("scout_signals", count=len(scout_result.signals))
+            else:
+                if isinstance(scout_result, Exception):
+                    logger.warning("scout_execution_failed", error=str(scout_result))
+                state["executed_nodes"].append("scout_skipped")
+
+            # Process Quant result
+            quant_payload = {}
+            if isinstance(quant_result, Exception):
+                logger.error("quant_execution_failed", error=str(quant_result))
+                state["executed_nodes"].append("quant_failed")
+                # Don't raise - continue with empty quant data
+            else:
+                quant_payload = quant_result.model_dump() if hasattr(quant_result, "model_dump") else {}
+                state["quant_data"] = {"metrics": quant_payload}
+                state["executed_nodes"].append("quant_analyze")
+
+            # Phase 4: Strategist Synthesis
             state["status"] = StateStatus.SYNTHESIZING
+            synth_start = time.perf_counter()
+
             strat_result = await strategist.synthesize(
-                scout={},
-                quant=state["quant_data"].get("metrics", {}),
+                scout=scout_payload,
+                quant=quant_payload,
                 issues=[],
                 user_query=state["user_query"],
+            )
+
+            logger.info(
+                "strategist_synthesis_complete",
+                duration_ms=int((time.perf_counter() - synth_start) * 1000),
             )
 
             state["strategist_data"] = {
@@ -311,14 +380,17 @@ class ChatAnalysisServiceV3:
             }
             state["final_response"] = strat_result
             state["executed_nodes"].append("strategist_synthesize")
-            state["status"] = StateStatus.COMPLETED
 
-            # Cleanup
-            await asyncio.gather(
-                scout.close(),
-                strategist.close(),
-                return_exceptions=True,
-            )
+            # Phase 5: Memorize interaction
+            summary = strat_result.get("assessment", {})
+            if summary:
+                scout.memory.add(
+                    text=f"User Query: {state['user_query']}\nAnalysis: {summary}",
+                    meta={"type": "chat_interaction", "intent": plan.intent_summary},
+                )
+                state["executed_nodes"].append("scout_memorize")
+
+            state["status"] = StateStatus.COMPLETED
 
         except Exception as e:
             logger.exception("general_pipeline_failed", error=str(e))
@@ -326,7 +398,41 @@ class ChatAnalysisServiceV3:
             state["last_error"] = str(e)
             state["errors"].append(str(e))
 
+        finally:
+            # Cleanup all agents
+            await asyncio.gather(
+                orchestrator.close(),
+                scout.close(),
+                strategist.close(),
+                return_exceptions=True,
+            )
+
         return state
+
+    async def _execute_scout_safe(self, scout, config: ScoutDirectives):
+        """Execute Scout with error boundary."""
+        try:
+            return await scout.execute(config)
+        except Exception as e:
+            logger.warning("scout_execute_error", error=str(e))
+            return e
+
+    async def _execute_quant_safe(self, quant, config: QuantDirectives):
+        """Execute Quant with error boundary."""
+        try:
+            return await quant.execute(config)
+        except Exception as e:
+            logger.warning("quant_execute_error", error=str(e))
+            return e
+
+    async def _cleanup(self, *agents) -> None:
+        """Clean up agent resources gracefully."""
+        close_tasks = []
+        for agent in agents:
+            if hasattr(agent, "close"):
+                close_tasks.append(agent.close())
+        if close_tasks:
+            await asyncio.gather(*close_tasks, return_exceptions=True)
 
     def _build_response(
         self,
@@ -340,15 +446,49 @@ class ChatAnalysisServiceV3:
         final_response = state.get("final_response")
 
         if final_response is None:
-            strategist_data = state.get("strategist_data", {})
-            final_response = strategist_data.get("structured_output", {
-                "response_type": "general_advice",
-                "status": "error" if state.get("status") == StateStatus.FAILED else "ok",
-                "advice": "Unable to generate analysis.",
-                "assessment": {},
-                "tactical_options": [],
-                "data_sources": [],
-            })
+            strategist_data = state.get("strategist_data") or {}
+            final_response = strategist_data.get("structured_output") if strategist_data else None
+            if final_response is None:
+                final_response = {
+                    "response_type": "general_advice",
+                    "status": "error" if state.get("status") == StateStatus.FAILED else "ok",
+                    "advice": "Unable to generate analysis.",
+                    "assessment": {},
+                    "tactical_options": [],
+                    "data_sources": [],
+                }
+
+        # Build scout_data section from state
+        scout_data = state.get("scout_data", {})
+        scout_section = {
+            "summary": scout_data.get("summary", "Scout data unavailable"),
+            "signals": scout_data.get("signals", []),
+            "market_data": scout_data.get("market_data", {}),
+        }
+
+        # Build quant_data section from state - restructure for frontend compatibility
+        raw_quant = state.get("quant_data", {})
+        
+        # Extract simulation from nested structure for frontend compatibility
+        # Frontend expects: quant_data.simulation.liquid_assets_pre OR current_position.liquid_assets
+        metrics = raw_quant.get("metrics", {})
+        simulation = metrics.get("simulation", {})
+        metrics_data = metrics.get("metrics", {})
+        
+        # Build quant_data with proper structure
+        quant_data = {
+            "simulation": simulation,
+            "metrics": metrics_data,
+        }
+        
+        # Build current_position for additional frontend compatibility
+        current_position = {
+            "liquid_assets": simulation.get("liquid_assets_pre", 0) if isinstance(simulation, dict) else 0,
+            "current_runway_months": simulation.get("runway_pre_months", 0) if isinstance(simulation, dict) else 0,
+            "avg_monthly_income": metrics_data.get("avg_monthly_income", 0) if isinstance(metrics_data, dict) else 0,
+            "avg_monthly_expense": metrics_data.get("avg_monthly_expense", 0) if isinstance(metrics_data, dict) else 0,
+            "avg_net_flow": metrics_data.get("avg_monthly_net_flow", 0) if isinstance(metrics_data, dict) else 0,
+        }
 
         return {
             "query": query,
@@ -360,6 +500,10 @@ class ChatAnalysisServiceV3:
                 "confidence": route_result.confidence,
             },
             "result": final_response,
+            # Include scout and quant data for frontend (v2.1 compatibility)
+            "scout_data": scout_section,
+            "quant_data": quant_data,
+            "current_position": current_position,  # For frontend runway/asset display
             "metadata": {
                 "session_id": state.get("session_id"),
                 "executed_nodes": state.get("executed_nodes", []),
@@ -448,11 +592,12 @@ class ChatAnalysisServiceV3:
         expense_currency: str,
         portfolio_context: list[str] | None,
     ):
-        """Internal pipeline for spending scenario analysis."""
+        """Internal pipeline for spending scenario analysis (v2.1 full logging)."""
         from vestry.agents.quant.agent import QuantAgent
         from vestry.agents.quant.models import SpendingSimulationReport
         from vestry.agents.scout.agent import ScoutAgent
         from vestry.agents.strategist import StrategistAgent
+        from vestry.config import settings
 
         total_start = time.time()
         execution_logs = []
@@ -461,17 +606,27 @@ class ChatAnalysisServiceV3:
             execution_logs.append({"agent": agent, "action": action})
             await log_func(agent, action)
 
+        # Phase 0: Initialize
+        init_start = time.time()
         await log("System", "Starting analysis pipeline")
         await log("System", f'Query: "{scenario_query[:50]}..."')
         await log("System", f"Expense: {expense_currency} {proposed_expense:,.0f}")
+        await log("System", "Initializing agent swarm...")
 
         orchestrator = Orchestrator()
         scout = ScoutAgent()
         quant = QuantAgent()
         strategist = StrategistAgent()
 
+        init_time = time.time() - init_start
+        await log("System", f"4 agents ready ({init_time:.2f}s)")
+
         try:
-            # Create execution plan
+            # Phase 1: Planning
+            plan_start = time.time()
+            await log("Scout", "Phase 1: Intent Analysis")
+            await log("Scout", f"Parsing: {expense_currency} {proposed_expense:,.0f} expense scenario")
+
             plan = await self._create_spending_plan(
                 scenario_query=scenario_query,
                 proposed_expense=proposed_expense,
@@ -479,12 +634,19 @@ class ChatAnalysisServiceV3:
                 portfolio_context=portfolio_context,
             )
 
-            await log("Scout", "Intent parsed")
-            if plan.scout_config.target_tickers:
-                await log("Scout", f"Target FX: {', '.join(plan.scout_config.target_tickers)}")
+            plan_time = time.time() - plan_start
+            await log("Scout", f"Intent parsed ({plan_time:.2f}s)")
 
-            # Parallel execution
+            if plan.scout_config.target_tickers:
+                await log("Scout", f"Target tickers: {', '.join(plan.scout_config.target_tickers)}")
+            if plan.scout_config.should_search:
+                await log("Scout", "Web search: enabled")
+
+            # Phase 2: Parallel Execution
+            exec_start = time.time()
             await log("System", "Phase 2: Parallel Data Fetch")
+            await log("Scout", "Fetching real-time market data...")
+            await log("Quant", "Connecting to ledger...")
 
             scout_task = asyncio.create_task(scout.execute(plan.scout_config))
             quant_task = asyncio.create_task(quant.execute(plan.quant_config))
@@ -492,35 +654,64 @@ class ChatAnalysisServiceV3:
             results = await asyncio.gather(scout_task, quant_task, return_exceptions=True)
             scout_result, quant_result = results
 
+            exec_time = time.time() - exec_start
+            await log("System", f"Data fetch complete ({exec_time:.1f}s)")
+
+            # Phase 3: Process Results
+            await log("System", "Phase 3: Processing Results")
+
             # Process Scout
             scout_payload = {}
             scout_intel = None
-            if not isinstance(scout_result, Exception):
+            if isinstance(scout_result, Exception):
+                logger.error("scout_failed", error=str(scout_result))
+                await log("Scout", f"Market data unavailable: {type(scout_result).__name__}")
+            else:
                 scout_intel = scout_result
                 scout_payload = scout_result.model_dump()
                 if scout_result.market_data:
-                    await log("Scout", f"Received {len(scout_result.market_data)} FX rate(s)")
-            else:
-                logger.error("scout_failed", error=str(scout_result))
-                await log("Scout", "Market data unavailable")
+                    await log("Scout", f"Received {len(scout_result.market_data)} rate(s):")
+                    for ticker, data in scout_result.market_data.items():
+                        change_str = f" ({data.change_percent:+.2f}%)" if data.change_percent else ""
+                        await log("Scout", f"   {ticker}: {data.price:.4f}{change_str}")
+                if scout_result.signals:
+                    await log("Scout", f"{len(scout_result.signals)} market signal(s):")
+                    for sig in scout_result.signals[:3]:
+                        await log("Scout", f"   {sig.description[:50]}")
 
             # Process Quant
             if isinstance(quant_result, Exception):
                 logger.error("quant_failed", error=str(quant_result))
-                await log("Quant", "Ledger analysis failed")
+                await log("Quant", f"Ledger analysis failed: {type(quant_result).__name__}")
                 raise quant_result
 
             # Extract simulation data
             if isinstance(quant_result, SpendingSimulationReport):
                 sim = quant_result.simulation.model_dump()
                 metrics = quant_result.metrics
-                await log("Quant", f"Runway: {sim.get('runway_pre_months', 0):.1f} → {sim.get('runway_post_months', 0):.1f} months")
+                runway_pre = sim.get("runway_pre_months", 0)
+                runway_post = sim.get("runway_post_months", 0)
+                status = sim.get("status", "Unknown")
+                liquid_pre = sim.get("liquid_assets_pre", 0)
+                expense_hkd = sim.get("expense_base_hkd", proposed_expense)
+
+                await log("Quant", f"Ledger loaded: {liquid_pre:,.0f} HKD liquid assets")
+                await log("Quant", "Running simulation...")
+                await log("Quant", f"   Expense impact: -{expense_hkd:,.0f} HKD")
+                await log("Quant", f"   Runway: {runway_pre:.1f} → {runway_post:.1f} months")
+                await log("Quant", f"   Status: {status}")
             else:
-                sim = {}
+                await log("Quant", "Using fallback simulation")
+                sim = {"liquid_assets_pre": 0, "liquid_assets_post": 0}
                 metrics = {}
 
-            # Strategist synthesis
-            await log("Strategist", "Synthesizing recommendation...")
+            # Phase 4: Strategist Synthesis
+            strat_start = time.time()
+            await log("System", "Phase 4: AI Synthesis")
+            await log("Strategist", f"Invoking LLM: {settings.grok_model}")
+            await log("Strategist", "Analyzing financial data...")
+            await log("Strategist", "Generating tactical recommendations...")
+
             strat_report = await strategist.synthesize(
                 scout=scout_payload,
                 quant=quant_result.model_dump() if hasattr(quant_result, "model_dump") else {},
@@ -528,8 +719,33 @@ class ChatAnalysisServiceV3:
                 user_query=scenario_query,
             )
 
+            strat_time = time.time() - strat_start
+            strat_status = strat_report.get("status", "unknown")
+
+            # Check if fallback was used
+            assessment = strat_report.get("assessment", {})
+            is_fallback = (
+                assessment.get("cash_flow_status") == "UNKNOWN"
+                or assessment.get("runway_status") == "UNKNOWN"
+            )
+
+            if is_fallback:
+                await log("Strategist", f"Using fallback analysis ({strat_time:.1f}s)")
+            else:
+                await log("Strategist", f"LLM response received ({strat_time:.1f}s)")
+            await log("Strategist", f"   Assessment: {strat_status.upper()}")
+
+            tactics = strat_report.get("tactical_options", [])
+            if tactics:
+                await log("Strategist", f"   Generated {len(tactics)} tactical option(s)")
+
+            # Build response
             total_time = time.time() - total_start
-            await log("System", f"Pipeline complete ({total_time:.1f}s)")
+            await log("System", "Building response...")
+            await log("System", f"Pipeline complete in {total_time:.1f}s")
+            await log("System", f"   Scout: {len(scout_payload.get('market_data', {}))} rates")
+            await log("System", "   Quant: Simulation ready")
+            await log("System", f"   Strategist: {len(tactics)} recommendations")
 
             response = self._build_spending_response(
                 scenario_query=scenario_query,
@@ -566,7 +782,7 @@ class ChatAnalysisServiceV3:
         """Create execution plan for spending scenario."""
         target_tickers = []
 
-        # Add FX ticker based on expense currency
+        # 1. Add FX ticker based on expense currency
         currency_fx_map = {
             "JPY": "USDJPY=X",
             "USD": "USDHKD=X",
@@ -576,21 +792,43 @@ class ChatAnalysisServiceV3:
             "AUD": "USDAUD=X",
             "CAD": "USDCAD=X",
             "SGD": "USDSGD=X",
+            "CHF": "USDCHF=X",
         }
         if expense_currency in currency_fx_map:
             target_tickers.append(currency_fx_map[expense_currency])
 
-        # Portfolio context
+        # 2. Portfolio context - only add if mentioned in query
         if portfolio_context:
             for item in portfolio_context:
                 item_upper = item.upper().strip()
                 if item_upper == "HKD":
                     continue
-                if item_upper in scenario_query.upper():
-                    if item_upper in currency_fx_map:
+                is_mentioned = item_upper in scenario_query.upper()
+                if is_mentioned:
+                    if "=X" in item or len(item) > 4:
+                        if item not in target_tickers:
+                            target_tickers.append(item)
+                    elif item_upper in currency_fx_map:
                         fx_ticker = f"USD{item_upper}=X"
                         if fx_ticker not in target_tickers:
                             target_tickers.append(fx_ticker)
+
+        # 3. Keyword-based tickers extraction
+        query_lower = scenario_query.lower()
+        keyword_tickers = {
+            ("bitcoin", "btc"): "BTC-USD",
+            ("ethereum", "eth"): "ETH-USD",
+            ("gold",): "GC=F",
+            ("oil",): "CL=F",
+            ("sp500", "s&p", "标普"): "^GSPC",
+            ("nasdaq", "纳斯达克"): "^IXIC",
+            ("hang seng", "恒生", "hsi"): "^HSI",
+            ("shanghai", "上证", "sse"): "000001.SS",
+        }
+        for keywords, ticker in keyword_tickers.items():
+            if any(kw in query_lower for kw in keywords):
+                if ticker not in target_tickers:
+                    target_tickers.append(ticker)
 
         return ExecutionPlan(
             intent_summary=f"Spending simulation: {expense_currency} {proposed_expense}",
@@ -670,6 +908,6 @@ class ChatAnalysisServiceV3:
 
 
 # Convenience function
-def get_chat_service_v3() -> ChatAnalysisServiceV3:
-    """Get a new instance of ChatAnalysisServiceV3."""
-    return ChatAnalysisServiceV3()
+def get_chat_service() -> ChatAnalysisService:
+    """Get a new instance of ChatAnalysisService."""
+    return ChatAnalysisService()

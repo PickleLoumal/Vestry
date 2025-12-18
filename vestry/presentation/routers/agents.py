@@ -12,7 +12,7 @@ from fastapi import APIRouter, Body, Depends, HTTPException
 from fastapi.responses import StreamingResponse
 
 from vestry.application.services.analysis import AnalysisService
-from vestry.application.services.chat_v3 import ChatAnalysisServiceV3
+from vestry.application.services.chat import ChatAnalysisService
 from vestry.presentation.dependencies import get_analysis_service, verify_bearer_token
 from vestry.presentation.schemas.agents import (
     ChatAnalysisRequest,
@@ -66,7 +66,7 @@ async def chat_stream(body: ChatStreamRequest) -> StreamingResponse:
 
     Pipeline: Quick Reply -> Semantic Router -> LangGraph -> Response
     """
-    service = ChatAnalysisServiceV3()
+    service = ChatAnalysisService()
 
     async def generate():
         try:
@@ -89,7 +89,7 @@ async def chat_analyze(body: ChatAnalysisRequest) -> StreamingResponse:
 
     Returns NDJSON stream of logs followed by final result.
     """
-    service = ChatAnalysisServiceV3()
+    service = ChatAnalysisService()
 
     async def generate():
         try:
@@ -166,7 +166,7 @@ async def chat_stream_v3(
     The response_type field determines which widget to render in the frontend.
     All response schemas are available via OpenAPI codegen.
     """
-    service = ChatAnalysisServiceV3()
+    service = ChatAnalysisService()
 
     # Collect full response from stream (for non-streaming endpoint)
     result = None
