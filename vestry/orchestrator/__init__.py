@@ -1,18 +1,19 @@
 """
-Orchestrator Module (v3.0 - Deterministic Intent Classification & LangGraph).
+Orchestrator Module (v3.1 - Intent Classification + LLM Query Analysis).
 
 The brain of Vestry: translates user intent into structured agent directives.
 
-v3.0 Architecture:
+v3.1 Architecture:
 - Orchestrator: Main class integrating IntentClassifier + DirectiveBuilder
-- IntentClassifier: Voyage AI embeddings for intent classification (no LLM)
+- IntentClassifier: Voyage AI embeddings for intent classification
+- QueryAnalyzer: LLM-powered analysis to determine Scout directives
 - IntentTaxonomy: 19+ financial intents across 6 domains
 - LangGraph: State machines for decision flows (RSU, Buy/Rent, etc.)
 
 Key Design:
-- NO LLM calls for planning (deterministic, fast, predictable)
-- Semantic similarity for intent classification
-- Rule-based directive generation based on intent code
+- Semantic similarity for intent classification (fast, no LLM)
+- LLM-powered query analysis for Scout directives (intelligent web search decisions)
+- Rule-based Quant directive generation (internal data only)
 """
 
 # Orchestrator (main entry point)
@@ -26,6 +27,13 @@ from vestry.orchestrator.quick_reply import (
     QuickReplyResult,
     QueryType,
     detect_quick_reply,
+)
+
+# Query Analyzer (LLM-powered Scout directive generation)
+from vestry.orchestrator.query_analyzer import (
+    QueryAnalyzer,
+    QueryAnalysisResult,
+    get_query_analyzer,
 )
 
 # Intent Classifier (primary classification mechanism)
@@ -71,6 +79,10 @@ __all__ = [
     "QuickReplyResult",
     "QueryType",
     "detect_quick_reply",
+    # Query Analyzer
+    "QueryAnalyzer",
+    "QueryAnalysisResult",
+    "get_query_analyzer",
     # Intent Taxonomy
     "Intent",
     "IntentDomain",

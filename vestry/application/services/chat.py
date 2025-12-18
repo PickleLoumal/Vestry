@@ -32,6 +32,7 @@ from vestry.orchestrator import (
     QuantDirectives,
     detect_quick_reply,
     get_intent_classifier,
+    get_query_analyzer,
 )
 from vestry.orchestrator.graphs import (
     AgentState,
@@ -290,19 +291,27 @@ class ChatAnalysisService:
                 duration_ms=int((time.perf_counter() - rag_start) * 1000),
             )
 
-            # Phase 1: Build directives from intent (no LLM call needed)
+            # Phase 1: Build directives using LLM-powered Query Analyzer
             intent = state.get("intent")
             user_query = state["user_query"]
             
-            scout_config = self._build_scout_directives(user_query, intent)
+            # Use QueryAnalyzer for intelligent Scout directive generation
+            analyzer = get_query_analyzer()
+            analyze_start = time.perf_counter()
+            scout_config = await analyzer.analyze(user_query, intent)
+            analyze_duration = int((time.perf_counter() - analyze_start) * 1000)
+            
+            # Quant directives still use deterministic logic (internal data only)
             quant_config = self._build_quant_directives(user_query, intent)
             
-            state["executed_nodes"].append("directives_built")
+            state["executed_nodes"].append("query_analyzed")
             logger.info(
-                "directives_built",
+                "query_analysis_complete",
                 intent_code=intent.code if intent else "unknown",
                 scout_should_search=scout_config.should_search,
+                scout_search_topic=scout_config.search_topic[:50] if scout_config.search_topic else "",
                 quant_mode=quant_config.analysis_mode,
+                duration_ms=analyze_duration,
             )
 
             # Phase 2: Parallel Execution
