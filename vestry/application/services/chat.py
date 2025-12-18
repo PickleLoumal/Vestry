@@ -681,9 +681,15 @@ class ChatAnalysisService:
         raw_quant = state.get("quant_data") or {}
         
         # raw_quant structure from _execute_general_pipeline:
-        # {"metrics": QuantReport.model_dump()} where QuantReport = {focus, metrics: QuantMetrics, meta}
-        # So we have: raw_quant["metrics"]["metrics"] = QuantMetrics (net_worth, survival_runway, etc.)
-        quant_report = raw_quant.get("metrics") or {}  # This is QuantReport
+        # Can be either QuantReport directly (has "focus" key) or wrapped {"metrics": QuantReport}
+        if "focus" in raw_quant:
+            # raw_quant IS the QuantReport directly
+            quant_report = raw_quant
+        else:
+            # raw_quant = {"metrics": QuantReport}
+            quant_report = raw_quant.get("metrics") or {}
+        
+        # quant_report is QuantReport = {focus, metrics: QuantMetrics, meta}
         quant_metrics = quant_report.get("metrics") or {}  # This is QuantMetrics
         
         # Extract net_worth and survival_runway from QuantMetrics
