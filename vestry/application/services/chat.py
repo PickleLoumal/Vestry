@@ -359,9 +359,24 @@ class ChatAnalysisService:
                 state["executed_nodes"].append("quant_failed")
                 # Don't raise - continue with empty quant data
             else:
-                quant_payload = quant_result.model_dump() if hasattr(quant_result, "model_dump") else {}
-                state["quant_data"] = {"metrics": quant_payload}
+                # QuantReport has structure: {focus, metrics: QuantMetrics, meta, issues}
+                # Strategist prompt expects: {metrics: {survival_runway, burn_rate, ...}}
+                raw_payload = quant_result.model_dump() if hasattr(quant_result, "model_dump") else {}
+                
+                # Extract the actual metrics for Strategist consumption
+                if "metrics" in raw_payload:
+                    quant_payload = raw_payload  # Already has metrics key
+                else:
+                    quant_payload = {"metrics": raw_payload}
+                
+                state["quant_data"] = quant_payload
                 state["executed_nodes"].append("quant_analyze")
+                
+                logger.info(
+                    "quant_data_processed",
+                    has_metrics="metrics" in quant_payload,
+                    net_worth=quant_payload.get("metrics", {}).get("net_worth", {}).get("total_assets", 0),
+                )
 
             # Phase 4: Strategist Synthesis
             state["status"] = StateStatus.SYNTHESIZING
@@ -665,25 +680,43 @@ class ChatAnalysisService:
         # Build quant_data section from state - restructure for frontend compatibility
         raw_quant = state.get("quant_data") or {}
         
-        # Extract simulation from nested structure for frontend compatibility
-        # Frontend expects: quant_data.simulation.liquid_assets_pre OR current_position.liquid_assets
-        metrics = raw_quant.get("metrics") or {}
-        simulation = metrics.get("simulation") or {}
-        metrics_data = metrics.get("metrics") or {}
+        # raw_quant structure from _execute_general_pipeline:
+        # {"metrics": QuantReport.model_dump()} where QuantReport = {focus, metrics: QuantMetrics, meta}
+        # So we have: raw_quant["metrics"]["metrics"] = QuantMetrics (net_worth, survival_runway, etc.)
+        quant_report = raw_quant.get("metrics") or {}  # This is QuantReport
+        quant_metrics = quant_report.get("metrics") or {}  # This is QuantMetrics
         
-        # Build quant_data with proper structure
+        # Extract net_worth and survival_runway from QuantMetrics
+        net_worth = quant_metrics.get("net_worth") or {}
+        survival_runway = quant_metrics.get("survival_runway") or {}
+        burn_rate = quant_metrics.get("burn_rate") or {}
+        
+        # Build quant_data with frontend-compatible structure
+        # Frontend expects: quant_data.metrics.net_worth.total_assets
         quant_data = {
-            "simulation": simulation,
-            "metrics": metrics_data,
+            "metrics": {
+                "net_worth": net_worth,
+                "survival_runway": survival_runway,
+                "burn_rate": burn_rate,
+                # Include legacy fields for backward compatibility
+                "avg_monthly_income": quant_metrics.get("avg_monthly_income", 0),
+                "avg_monthly_expense": quant_metrics.get("avg_monthly_expense", 0),
+                "avg_monthly_net_flow": quant_metrics.get("avg_monthly_net_flow", 0),
+            },
+            # Keep simulation for legacy frontend code
+            "simulation": {},
         }
         
         # Build current_position for additional frontend compatibility
+        total_assets = net_worth.get("total_assets", 0) if isinstance(net_worth, dict) else 0
+        runway_months = survival_runway.get("months", 0) if isinstance(survival_runway, dict) else 0
+        
         current_position = {
-            "liquid_assets": simulation.get("liquid_assets_pre", 0) if isinstance(simulation, dict) else 0,
-            "current_runway_months": simulation.get("runway_pre_months", 0) if isinstance(simulation, dict) else 0,
-            "avg_monthly_income": metrics_data.get("avg_monthly_income", 0) if isinstance(metrics_data, dict) else 0,
-            "avg_monthly_expense": metrics_data.get("avg_monthly_expense", 0) if isinstance(metrics_data, dict) else 0,
-            "avg_net_flow": metrics_data.get("avg_monthly_net_flow", 0) if isinstance(metrics_data, dict) else 0,
+            "liquid_assets": total_assets,
+            "current_runway_months": runway_months,
+            "avg_monthly_income": quant_metrics.get("avg_monthly_income", 0),
+            "avg_monthly_expense": quant_metrics.get("avg_monthly_expense", 0),
+            "avg_net_flow": quant_metrics.get("avg_monthly_net_flow", 0),
         }
 
         return {

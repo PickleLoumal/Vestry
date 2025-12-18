@@ -142,12 +142,43 @@ export interface QuantSimulation {
 }
 
 /**
- * Quant metrics summary
+ * Net worth breakdown from QuantMetrics
+ */
+export interface NetWorthData {
+  total_assets: number
+  assets_breakdown?: Array<{ category: string; amount: number }>
+}
+
+/**
+ * Survival runway from QuantMetrics  
+ */
+export interface SurvivalRunwayData {
+  months: number
+  status: string
+}
+
+/**
+ * Burn rate from QuantMetrics
+ */
+export interface BurnRateData {
+  mean: number
+  median?: number
+  std_dev?: number
+}
+
+/**
+ * Quant metrics summary (full structure from QuantMetrics)
  */
 export interface QuantMetricsSummary {
-  avg_monthly_income: number
-  avg_monthly_expense: number
-  avg_monthly_net_flow: number
+  // Legacy fields
+  avg_monthly_income?: number
+  avg_monthly_expense?: number
+  avg_monthly_net_flow?: number
+  
+  // New QuantMetrics fields
+  net_worth?: NetWorthData
+  survival_runway?: SurvivalRunwayData
+  burn_rate?: BurnRateData
 }
 
 /**

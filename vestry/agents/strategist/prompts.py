@@ -40,10 +40,23 @@ def build_synthesis_prompt(
     elif "metrics" in quant:
         m = quant["metrics"]
         prompt_parts.append("--- Financial Health Check ---")
-        prompt_parts.append(
-            f"Runway: {m.get('survival_runway', {}).get('months', 0)} months"
-        )
-        prompt_parts.append(f"Burn Rate: {m.get('burn_rate', {}).get('mean', 0)}\n")
+        
+        # Net Worth / Liquid Assets (from QuantMetrics.net_worth)
+        net_worth = m.get("net_worth", {})
+        total_assets = net_worth.get("total_assets", 0)
+        if total_assets > 0:
+            prompt_parts.append(f"Total Liquid Assets: {total_assets:,.2f} HKD")
+        
+        # Runway
+        survival_runway = m.get("survival_runway", {})
+        runway_months = survival_runway.get("months", 0)
+        runway_status = survival_runway.get("status", "Unknown")
+        prompt_parts.append(f"Runway: {runway_months} months ({runway_status})")
+        
+        # Burn Rate
+        burn_rate = m.get("burn_rate", {})
+        burn_mean = burn_rate.get("mean", 0)
+        prompt_parts.append(f"Monthly Burn Rate: {burn_mean:,.2f} HKD\n")
 
     # 2. Scout Context (Market Intelligence)
     prompt_parts.append("--- Market Intelligence (Scout) ---")

@@ -261,17 +261,34 @@ const TranscriptRow = ({ msg }: { msg: ChatMessage }) => {
   // Runway mode toggle state (true = include future income, false = emergency mode)
   const [includeFutureIncome, setIncludeFutureIncome] = useState(false);
   
-  // Quant data
-  const liquidAssets = response.quant_data?.simulation?.liquid_assets_pre ?? response.current_position?.liquid_assets ?? 0;
+  // Quant data - support both old (simulation) and new (metrics) structures
+  const liquidAssets = 
+    response.quant_data?.metrics?.net_worth?.total_assets ??  // New structure
+    response.quant_data?.simulation?.liquid_assets_pre ??      // Old structure
+    response.current_position?.liquid_assets ?? 
+    0;
   
   // Extract both runway calculation modes
-  const emergencyRunwayPre = response.quant_data?.simulation?.runway_pre_months ?? response.current_position?.current_runway_months;
-  const emergencyRunwayPost = response.quant_data?.simulation?.runway_post_months ?? response.post_trip_projection?.new_runway_months;
+  // New structure: metrics.survival_runway.months
+  // Old structure: simulation.runway_pre_months
+  const emergencyRunwayPre = 
+    response.quant_data?.metrics?.survival_runway?.months ??   // New structure
+    response.quant_data?.simulation?.runway_pre_months ??      // Old structure
+    response.current_position?.current_runway_months;
+  const emergencyRunwayPost = 
+    response.quant_data?.simulation?.runway_post_months ?? 
+    response.post_trip_projection?.new_runway_months;
   const theoreticalRunway = response.quant_data?.simulation?.theoretical_runway ?? 9999.0;
   
   // Use appropriate runway based on toggle
-  const runwayPre = includeFutureIncome && theoreticalRunway >= 9999 ? Infinity : emergencyRunwayPre;
-  const runwayPost = includeFutureIncome && theoreticalRunway >= 9999 ? Infinity : emergencyRunwayPost;
+  // When includeFutureIncome=true: use theoretical runway (converts 9999 sentinel to Infinity)
+  // When includeFutureIncome=false: use emergency runway (burn-only calculation)
+  const runwayPre = includeFutureIncome 
+    ? (theoreticalRunway >= 9999 ? Infinity : theoreticalRunway) 
+    : emergencyRunwayPre;
+  const runwayPost = includeFutureIncome 
+    ? (theoreticalRunway >= 9999 ? Infinity : theoreticalRunway)  // Post uses same theoretical for now
+    : emergencyRunwayPost;
   
   const avgNet = response.quant_data?.metrics?.avg_monthly_net_flow ?? response.current_position?.avg_net_flow ?? 0;
   const expense = response.quant_data?.simulation?.expense_buffered_hkd ?? response.post_trip_projection?.simulated_expense ?? 0;
@@ -616,24 +633,9 @@ export default function ChatPage() {
             response: pendingResult
           };
           
-          // Extract real metrics from response
-          const liquidAssets = pendingResult.quant_data?.simulation?.liquid_assets_pre ?? 
-                               pendingResult.current_position?.liquid_assets;
-          const runwayMonths = pendingResult.quant_data?.simulation?.runway_pre_months ?? 
-                               pendingResult.current_position?.current_runway_months;
-          
-          if (liquidAssets !== undefined) setNetAssetValue(liquidAssets);
-          if (runwayMonths !== undefined) {
-            // Handle infinity and numeric values
-            if (runwayMonths === 'inf' || runwayMonths === Infinity || runwayMonths === 'Infinity') {
-              setLiquidityRunway(RUNWAY_INFINITE);
-            } else {
-              const numericRunway = typeof runwayMonths === 'string' ? parseFloat(runwayMonths) : runwayMonths;
-              if (!isNaN(numericRunway)) {
-                setLiquidityRunway(numericRunway >= 999 ? RUNWAY_INFINITE : numericRunway);
-              }
-            }
-          }
+          // NOTE: Header metrics are now INDEPENDENT of chat responses.
+          // They are fetched via /quant/deepscan on mount and should NOT be overwritten by chat.
+          // This prevents chat responses with incomplete data from corrupting the header display.
           
           setChatHistory(prev => [
             ...prev.filter(m => !m.isLoading),

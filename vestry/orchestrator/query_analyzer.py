@@ -18,6 +18,7 @@ Key Benefits:
 
 from __future__ import annotations
 
+import asyncio
 import json
 from dataclasses import dataclass
 from typing import Any
@@ -68,8 +69,10 @@ class QueryAnalysisResult(BaseModel):
     target_tickers: list[str] = Field(
         default_factory=list,
         description=(
-            "Financial instrument codes to fetch prices for (e.g., AAPL, BTC-USD, USDJPY=X). "
-            "Include FX pairs if currency conversion is relevant to the query."
+            "ONLY real financial instrument codes from major exchanges (e.g., AAPL, BTC-USD, USDJPY=X). "
+            "Include FX pairs if currency conversion is relevant to the query. "
+            "DO NOT include: product names, brand names, shopping-related words, or made-up symbols. "
+            "Leave EMPTY for shopping/product queries - use web search instead."
         )
     )
     
@@ -140,8 +143,23 @@ Your job is to analyze a user's financial query and determine what EXTERNAL INFO
 
 ## Output Requirements
 - Generate a SPECIFIC, ACTIONABLE search_topic when needs_web_search is True
-- Include relevant currency FX tickers if the query involves foreign spending
 - Only set use_x_search=True for truly time-sensitive market/sentiment queries
+
+## CRITICAL: target_tickers Rules
+target_tickers is ONLY for real financial instruments traded on exchanges:
+- Stock symbols: AAPL, GOOGL, TSLA, NVDA
+- Crypto: BTC-USD, ETH-USD
+- FX pairs: USDJPY=X, EURUSD=X
+- Indices: ^GSPC, ^IXIC
+
+DO NOT put these in target_tickers:
+- Product names (bags, laptops, cars, watches)
+- Brand names (Hermès, Louis Vuitton, Apple products)
+- Shopping-related words (buy, bag, purchase)
+- Made-up or guessed symbols
+
+For shopping/product queries: use web search, leave target_tickers EMPTY.
+For travel queries: only add FX pair if foreign currency is explicitly mentioned.
 
 Respond ONLY with valid JSON matching the QueryAnalysisResult schema."""
 
@@ -199,7 +217,7 @@ class QueryAnalyzer:
         self,
         user_query: str,
         intent: Intent | None = None,
-        timeout: float = 5.0,
+        timeout: float = 150.0,  # Increased from 5s - Grok API needs more time
     ) -> ScoutDirectives:
         """
         Analyze a user query and generate optimal Scout directives.
@@ -217,10 +235,16 @@ class QueryAnalyzer:
             try:
                 result = await self._analyze_with_llm(user_query, intent, timeout)
                 return self._result_to_directives(result)
+            except asyncio.TimeoutError:
+                logger.warning(
+                    "query_analyzer_llm_timeout",
+                    timeout_seconds=timeout,
+                    query=user_query[:100],
+                )
             except Exception as e:
                 logger.warning(
                     "query_analyzer_llm_failed",
-                    error=str(e),
+                    error=str(e) or type(e).__name__,
                     query=user_query[:100],
                 )
         
@@ -294,14 +318,93 @@ class QueryAnalyzer:
     
     def _result_to_directives(self, result: QueryAnalysisResult) -> ScoutDirectives:
         """Convert QueryAnalysisResult to ScoutDirectives."""
+        # Validate and filter tickers to prevent garbage symbols
+        valid_tickers = self._validate_tickers(result.target_tickers)
+        
         return ScoutDirectives(
             should_search=result.needs_web_search,
             search_topic=result.search_topic,
-            target_tickers=result.target_tickers,
+            target_tickers=valid_tickers,
             fetch_macro=result.needs_macro_data,
             use_x_search=result.use_x_search,
             x_search_focus=result.x_search_focus,
         )
+    
+    def _validate_tickers(self, tickers: list[str]) -> list[str]:
+        """
+        Validate and filter ticker symbols.
+        
+        Removes obvious non-ticker symbols that LLM might hallucinate.
+        """
+        if not tickers:
+            return []
+        
+        # Known valid ticker patterns
+        import re
+        
+        # Invalid words that are definitely not tickers
+        invalid_words = {
+            # Shopping/product words (common LLM hallucinations)
+            "BAG", "BAGS", "BUY", "SELL", "PRICE", "COST", "SHOP", "STORE",
+            "WATCH", "PHONE", "CAR", "CARS", "HOUSE", "HOTEL", "FLIGHT", "TRIP",
+            "BOOK", "SHOES", "SHOE", "DRESS", "SHIRT", "CLOTHES", "FOOD",
+            "LAPTOP", "TABLET", "CAMERA", "GIFT", "GIFTS", "ITEM", "ITEMS",
+            # Brand names that aren't tickers (or are commonly confused)
+            "HERME", "HERMES", "LV", "GUCCI", "PRADA", "CHANEL", "DIOR",
+            "ROLEX", "OMEGA", "CARTIER", "TIFFANY", "FENDI", "CELINE",
+            "BURBERRY", "BALENCIAGA", "VERSACE", "ARMANI", "ZARA", "HM",
+            "UNIQLO", "MUJI", "IKEA", "DYSON", "SONY", "SAMSUNG",
+            # Common words
+            "THE", "AND", "FOR", "CAN", "BEST", "GOOD", "NEW", "OLD",
+            "HOW", "WHAT", "WHERE", "WHEN", "WHY", "WHICH", "THIS", "THAT",
+            "WITH", "FROM", "ABOUT", "INTO", "OVER", "AFTER", "BEFORE",
+            # Currency codes (not tickers - these go in FX pairs like USDJPY=X)
+            "USD", "HKD", "CNY", "EUR", "GBP", "JPY", "AUD", "CAD", "SGD", "CHF",
+        }
+        
+        # Valid ticker patterns:
+        # - 1-5 uppercase letters (stocks): AAPL, GOOGL
+        # - With -USD suffix (crypto): BTC-USD, ETH-USD
+        # - With =X suffix (forex): USDJPY=X, EURUSD=X (up to 8 chars before =X)
+        # - With ^ prefix (indices): ^GSPC, ^IXIC
+        # - With .XX suffix (international): 0700.HK, 9988.HK
+        valid_pattern = re.compile(
+            r'^(\^)?[A-Z0-9]{1,8}(-USD|=X|\.[A-Z]{1,2})?$'
+        )
+        
+        validated = []
+        for ticker in tickers:
+            ticker_upper = ticker.upper().strip()
+            
+            # Skip if in invalid words
+            if ticker_upper in invalid_words:
+                logger.debug(
+                    "ticker_filtered_invalid_word",
+                    ticker=ticker,
+                )
+                continue
+            
+            # Skip if starts with $ (LLM sometimes adds this incorrectly)
+            if ticker_upper.startswith("$"):
+                ticker_upper = ticker_upper[1:]
+            
+            # Check pattern
+            if valid_pattern.match(ticker_upper):
+                validated.append(ticker_upper)
+            else:
+                logger.debug(
+                    "ticker_filtered_invalid_pattern",
+                    ticker=ticker,
+                )
+        
+        if len(validated) != len(tickers):
+            logger.info(
+                "tickers_filtered",
+                original=tickers,
+                validated=validated,
+            )
+        
+        return validated[:5]  # Limit to 5
     
     def _fallback_analyze(
         self,
