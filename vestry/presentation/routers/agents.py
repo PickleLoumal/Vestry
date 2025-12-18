@@ -12,7 +12,7 @@ from fastapi import APIRouter, Body, Depends, HTTPException
 from fastapi.responses import StreamingResponse
 
 from vestry.application.services.analysis import AnalysisService
-from vestry.application.services.chat import ChatAnalysisService
+from vestry.application.services.chat_v3 import ChatAnalysisServiceV3
 from vestry.presentation.dependencies import get_analysis_service, verify_bearer_token
 from vestry.presentation.schemas.agents import (
     ChatAnalysisRequest,
@@ -62,11 +62,11 @@ async def agents_deepscan(
 @router.post("/chat/stream", dependencies=[Depends(verify_bearer_token)])
 async def chat_stream(body: ChatStreamRequest) -> StreamingResponse:
     """
-    Generic RAG-enhanced chat stream (v2.0).
-    
-    Pipeline: RAG -> Orchestrator -> Agents -> Strategist
+    Generic RAG-enhanced chat stream with semantic routing.
+
+    Pipeline: Quick Reply -> Semantic Router -> LangGraph -> Response
     """
-    service = ChatAnalysisService()
+    service = ChatAnalysisServiceV3()
 
     async def generate():
         try:
@@ -75,6 +75,7 @@ async def chat_stream(body: ChatStreamRequest) -> StreamingResponse:
         except Exception as e:
             import json
             import traceback
+
             traceback.print_exc()
             yield json.dumps({"type": "error", "detail": str(e)}) + "\n"
 
@@ -87,11 +88,8 @@ async def chat_analyze(body: ChatAnalysisRequest) -> StreamingResponse:
     Analyze spending scenario with Scout + Quant + Strategist (Streaming).
 
     Returns NDJSON stream of logs followed by final result.
-
-    Note: ChatAnalysisService is instantiated directly as it has complex
-    streaming state management. Future refactoring may inject this via DI.
     """
-    service = ChatAnalysisService()
+    service = ChatAnalysisServiceV3()
 
     async def generate():
         try:
@@ -103,7 +101,6 @@ async def chat_analyze(body: ChatAnalysisRequest) -> StreamingResponse:
             ):
                 yield chunk
         except Exception as e:
-            # Last ditch error handling if generator fails
             import json
             import traceback
 
@@ -169,8 +166,20 @@ async def chat_stream_v3(
     The response_type field determines which widget to render in the frontend.
     All response schemas are available via OpenAPI codegen.
     """
-    from vestry.application.services.chat_v3 import ChatAnalysisServiceV3
-
     service = ChatAnalysisServiceV3()
-    result = await service.analyze(query=body.query)
-    return result
+
+    # Collect full response from stream (for non-streaming endpoint)
+    result = None
+    async for chunk in service.stream_chat(query=body.query):
+        import json
+
+        msg = json.loads(chunk.strip())
+        if msg.get("type") == "result":
+            result = msg.get("data", {}).get("result", {})
+            break
+        elif msg.get("type") == "error":
+            from fastapi import HTTPException
+
+            raise HTTPException(status_code=500, detail=msg.get("detail"))
+
+    return result or {}
