@@ -5,9 +5,11 @@ Beancount request/response schemas.
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
+
+# BQL query result cell type (Beancount query results are dynamically typed)
+BQLCellValue = str | int | float | bool | None
 
 
 class QueryRequest(BaseModel):
@@ -60,7 +62,7 @@ class QueryResponse(BaseModel):
         ...,
         description="Column headers from the query result",
     )
-    rows: list[list[Any]] = Field(
+    rows: list[list[BQLCellValue]] = Field(
         ...,
         description="Query result rows (each row is a list of string-formatted values)",
     )
@@ -68,7 +70,7 @@ class QueryResponse(BaseModel):
         ...,
         description="Timestamp when the result was generated (UTC)",
     )
-    source: dict[str, Any] = Field(
+    source: dict[str, str | int | bool] = Field(
         ...,
         description="Hydration source parameters used",
     )

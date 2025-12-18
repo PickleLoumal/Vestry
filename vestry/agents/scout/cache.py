@@ -7,7 +7,10 @@ from __future__ import annotations
 import json
 import os
 import time
-from typing import Any
+
+# JSON-serializable value type
+JsonValue = str | int | float | bool | None | list["JsonValue"] | dict[str, "JsonValue"]
+CacheEntry = dict[str, float | JsonValue]
 
 
 class TTLCache:
@@ -20,7 +23,7 @@ class TTLCache:
         self.ttl = ttl_seconds
         self.prefix = prefix
         self.redis_url = redis_url or os.getenv("REDIS_URL")
-        self._memory: dict[str, dict[str, Any]] = {}
+        self._memory: dict[str, CacheEntry] = {}
         self._redis = self._connect_redis()
 
     def _connect_redis(self):
@@ -36,7 +39,7 @@ class TTLCache:
     def _prefixed(self, key: str) -> str:
         return f"{self.prefix}:{key}"
 
-    def get(self, key: str) -> Any | None:
+    def get(self, key: str) -> JsonValue:
         cache_key = self._prefixed(key)
         now = time.time()
 
@@ -55,7 +58,7 @@ class TTLCache:
             return entry["value"]
         return None
 
-    def set(self, key: str, value: Any) -> None:
+    def set(self, key: str, value: JsonValue) -> None:
         cache_key = self._prefixed(key)
         now = time.time()
         self._memory[cache_key] = {"ts": now, "value": value}

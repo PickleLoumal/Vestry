@@ -9,12 +9,16 @@ Orchestrates ledger analysis with security-first design:
 
 from __future__ import annotations
 
-from vestry.logging import get_logger
 import time
 from difflib import SequenceMatcher
-from typing import Any
+from typing import TYPE_CHECKING
 
 from langfuse import observe
+
+from vestry.logging import get_logger
+
+if TYPE_CHECKING:
+    from beancount.core.data import Directive
 
 from vestry.agents.quant.analytics import (
     DEFAULT_RATES,
@@ -363,7 +367,7 @@ class QuantAgent:
             },
         )
 
-    def _extract_accounts_from_entries(self, entries: list[Any]) -> set[str]:
+    def _extract_accounts_from_entries(self, entries: list["Directive"]) -> set[str]:
         """Extract all unique account names from Beancount entries."""
         accounts: set[str] = set()
 

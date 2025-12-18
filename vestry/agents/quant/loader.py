@@ -4,15 +4,22 @@ Data loading for QuantAgent: fetch Firefly transactions and hydrate into Beancou
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING
 
 from vestry.infrastructure.repositories.beancount import BeancountRepository
 from vestry.infrastructure.repositories.firefly import FireflyTransactionRepository
 
+if TYPE_CHECKING:
+    from beancount.core.data import Directive
+
+# Type aliases for Beancount types
+BeancountEntries = list["Directive"]
+BeancountOptions = dict[str, str | list[str]]
+
 
 async def hydrate_ledger(
     limit: int, max_pages: int
-) -> tuple[list[Any], dict[str, Any], int]:
+) -> tuple[BeancountEntries, BeancountOptions, int]:
     """
     Fetch transactions from Firefly, convert to Beancount entries.
 

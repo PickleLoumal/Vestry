@@ -1,59 +1,11 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Icon, Icons } from '../components/common';
 import { formatTextWithHighlights } from '../components/landing/AgentChatDemo';
-
-// ------------------------------------------------------------------
-// API INTERFACE
-// ------------------------------------------------------------------
-
-interface ExecutionLogEntry {
-  agent: string;
-  action: string;
-  timestamp: number;
-}
-
-interface ChatResponse {
-  query: string;
-  plan?: any;
-  result?: {
-    status: string;
-    advice: string;
-  assessment: {
-    cash_flow_status: string;
-    runway_status: string;
-    recommendation: string;
-  };
-  tactical_options: string[];
-  };
-  scout_data?: {
-    summary: string;
-    signals: any[];
-    market_data: any;
-  };
-  quant_data?: {
-    simulation?: {
-        liquid_assets_pre: number;
-        liquid_assets_post: number;
-        runway_pre_months: number;
-        runway_post_months: number;
-        expense_buffered_hkd: number;
-    };
-    metrics?: {
-        avg_monthly_income: number;
-        avg_monthly_expense: number;
-        avg_monthly_net_flow: number;
-    };
-  };
-  // Legacy fields support (optional)
-  proposed_expense?: any;
-  current_position?: any;
-  post_trip_projection?: any;
-  assessment?: any;
-  tactical_options?: any;
-  scout_intel?: any;
-  
-  execution_logs?: ExecutionLogEntry[];
-}
+import type {
+  ChatResponse,
+  ExecutionLogEntry,
+  ScoutSignal,
+} from '@/shared/api/types';
 
 const AGENTS = [
   { id: 'Scout', label: 'Scout', color: 'bg-blue-500', shadow: 'shadow-blue-500/50', desc: 'Data Ingestion' },
@@ -66,7 +18,7 @@ const AGENTS = [
 // LEFT RAIL
 // ------------------------------------------------------------------
 
-const LeftRail = ({ activeAgent, logs }: { activeAgent: string | null, logs: any[] }) => {
+const LeftRail = ({ activeAgent, logs }: { activeAgent: string | null, logs: ExecutionLogEntry[] }) => {
   const scrollRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -134,7 +86,7 @@ const LeftRail = ({ activeAgent, logs }: { activeAgent: string | null, logs: any
 };
 
 
-const formatRunway = (val: any) => {
+const formatRunway = (val: number | string | null | undefined) => {
   if (val === 'inf' || val === 'Infinity' || val === Infinity || val === null || val === undefined) return '99';
   if (typeof val === 'number') return val > 100 ? '100+' : val.toFixed(1);
   return val;
@@ -278,7 +230,7 @@ export default function ChatDemoPage() {
     const LOG_DISPLAY_INTERVAL = 1200; // ms between each log display
     const logQueue: Array<{agent: string, action: string}> = [];
     let displayInterval: ReturnType<typeof setInterval> | null = null;
-    let pendingResult: any = null;
+    let pendingResult: ChatResponse | null = null;
 
     const startLogDisplay = () => {
       if (displayInterval) return;
@@ -348,8 +300,24 @@ export default function ChatDemoPage() {
                     // Add to queue instead of displaying immediately
                     logQueue.push({ agent: msg.agent, action: msg.action });
                 } else if (msg.type === 'result') {
-                    // Store result to display after all logs are shown
-                    pendingResult = msg.data;
+                    // Check if this is a quick reply - display immediately
+                    if (msg.data?.is_quick_reply) {
+                      // Clear the interval if running
+                      if (displayInterval) {
+                        clearInterval(displayInterval);
+                        displayInterval = null;
+                      }
+                      // Show quick response directly
+                      const quickAdvice = msg.data.result?.advice || msg.data.result?.assessment?.recommendation || '';
+                      setResponse(msg.data);
+                      setLogs(prev => [...prev, { agent: "Vestry", action: quickAdvice }]);
+                      setActiveAgent(null);
+                      setIsLoading(false);
+                      setInputDisabled(false);
+                    } else {
+                      // Store result to display after all logs are shown
+                      pendingResult = msg.data;
+                    }
                 } else if (msg.type === 'error') {
                     logQueue.push({ agent: "System", action: `Error: ${msg.detail}` });
                 }
@@ -553,7 +521,7 @@ export default function ChatDemoPage() {
                                             if (signals && signals.length > 0) {
                                                 return (
                                             <div className="space-y-2">
-                                                        {signals.slice(0, 3).map((signal: any, i: number) => (
+                                                        {signals.slice(0, 3).map((signal: ScoutSignal, i: number) => (
                                                     <div key={i} className="text-xs text-[#a89f91]/80 flex gap-2 flex-col">
                                                         <div className="flex gap-2">
                                                             <span className={signal.type === 'opportunity' ? 'text-green-400' : signal.type === 'risk' ? 'text-red-400' : 'text-amber-400'}>

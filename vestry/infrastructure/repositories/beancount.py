@@ -8,13 +8,19 @@ Full implementation with account type inference from Firefly metadata.
 from __future__ import annotations
 
 import re
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from beancount.loader import load_string
 from beancount.query import query as bq_query
 
 if TYPE_CHECKING:
+    from beancount.core.data import Directive
+
     from vestry.domain.entities import Transaction
+
+# Type aliases for Beancount types
+BeancountEntries = list["Directive"]
+BeancountOptions = dict[str, str | list[str]]
 
 
 class BeancountRepository:
@@ -28,7 +34,7 @@ class BeancountRepository:
     async def get_entries(
         self,
         transactions: list[Transaction],
-    ) -> tuple[list[Any], dict[str, Any]]:
+    ) -> tuple[BeancountEntries, BeancountOptions]:
         """
         Convert transactions to Beancount entries and return parsed objects.
 

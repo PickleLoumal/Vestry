@@ -1,11 +1,24 @@
 """
 Orchestrator Contracts (v2.0 - Hardened).
 
+DEPRECATED: This module is deprecated in favor of vestry.orchestrator.graphs.state.
+Use AgentState and LangGraph for new implementations.
+This file is kept for backward compatibility during migration.
+
 These are the legal documents for inter-agent communication.
 All fields have strict types and descriptions to guide LLM output.
 """
 
 from __future__ import annotations
+
+import warnings
+
+warnings.warn(
+    "vestry.orchestrator.models is deprecated. "
+    "Use vestry.orchestrator.graphs.state instead.",
+    DeprecationWarning,
+    stacklevel=2,
+)
 
 from datetime import datetime
 from typing import Literal

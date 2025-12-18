@@ -213,6 +213,35 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/agents/chat/v3/stream": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Chat Stream V3
+         * @description Chat v3.0 with structured financial contract outputs.
+         *
+         *     This endpoint returns strongly-typed responses that can be:
+         *     - TacticalActionProtocol: RSU/TLH/Rebalance decisions
+         *     - StrategicSimulationMatrix: Buy vs Rent / FIRE comparisons
+         *     - DeepContextFramework: Financial concept explanations
+         *     - GeneralAdviceResponse: Fallback for general queries
+         *
+         *     The response_type field determines which widget to render in the frontend.
+         *     All response schemas are available via OpenAPI codegen.
+         */
+        post: operations["chat_stream_v3_agents_chat_v3_stream_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/market/dashboard": {
         parameters: {
             query?: never;
@@ -432,6 +461,157 @@ export interface components {
             query: string;
         };
         /**
+         * ChatStreamRequestV3
+         * @description Request schema for chat streaming v3.0.
+         *
+         *     New features:
+         *     - Session ID for context continuity
+         *     - Memory context injection
+         * @example {
+         *       "query": "Should I sell my RSUs from Google?",
+         *       "session_id": "abc-123-def-456"
+         *     }
+         */
+        ChatStreamRequestV3: {
+            /**
+             * Query
+             * @description User's question or command
+             */
+            query: string;
+            /**
+             * Session Id
+             * @description Optional session ID for context continuity
+             */
+            session_id?: string | null;
+            /**
+             * Memory Context
+             * @description Optional memory entries from previous sessions
+             */
+            memory_context?: string[] | null;
+        };
+        /**
+         * ComplianceAudit
+         * @description Guardian compliance verification result.
+         */
+        ComplianceAudit: {
+            /**
+             * Guardian Verified
+             * @description Whether Guardian has verified this action
+             */
+            guardian_verified: boolean;
+            /**
+             * Verification Timestamp
+             * Format: date-time
+             * @description When verification was performed
+             */
+            verification_timestamp?: string;
+            /**
+             * Disclaimer Codes
+             * @description Applicable regulatory disclaimer codes (e.g., 'SEC_RULE_144')
+             */
+            disclaimer_codes?: string[];
+            /**
+             * Warnings
+             * @description Compliance warnings or red flags
+             */
+            warnings?: string[];
+            /**
+             * Blocked
+             * @description Whether this action is blocked by compliance rules
+             * @default false
+             */
+            blocked: boolean;
+            /**
+             * Block Reason
+             * @description Reason for blocking if blocked=True
+             */
+            block_reason?: string | null;
+        };
+        /**
+         * DecisionMetrics
+         * @description Key decision metrics comparing scenarios.
+         */
+        DecisionMetrics: {
+            /**
+             * Crossover Point
+             * @description When one scenario starts outperforming another
+             */
+            crossover_point?: string | null;
+            /**
+             * Break Even Horizon
+             * @description Break-even time horizon
+             */
+            break_even_horizon?: string | null;
+            /**
+             * Recommended Scenario
+             * @description Recommended scenario ID
+             */
+            recommended_scenario: string;
+            /**
+             * Confidence Level
+             * @description Confidence in recommendation (0-100%)
+             */
+            confidence_level: number;
+        };
+        /**
+         * DeepContextFramework
+         * @description Template C: Deep Context Framework.
+         *
+         *     Used for: Explaining QSBS, Mega Backdoor Roth, RSU taxation,
+         *     complex financial concepts with personalized eligibility checks.
+         *
+         *     Design Metaphor: Interactive encyclopedia with eligibility checker.
+         *     Emphasizes: Education, personalized applicability.
+         */
+        DeepContextFramework: {
+            /**
+             * Response Type
+             * @default deep_context
+             * @constant
+             */
+            response_type: "deep_context";
+            /**
+             * Concept Id
+             * @description Unique concept identifier (e.g., 'MEGA_BACKDOOR_ROTH')
+             */
+            concept_id: string;
+            /**
+             * Concept Name
+             * @description Human-readable concept name
+             */
+            concept_name: string;
+            /**
+             * Eli5 Explanation
+             * @description Explain Like I'm 5 - simple explanation
+             */
+            eli5_explanation: string;
+            /**
+             * Detailed Explanation
+             * @description More detailed technical explanation
+             */
+            detailed_explanation?: string | null;
+            /**
+             * Eligibility Checklist
+             * @description Personalized eligibility requirements
+             */
+            eligibility_checklist?: components["schemas"]["EligibilityItem"][];
+            /**
+             * Guardian Warning
+             * @description Important warnings or caveats from Guardian
+             */
+            guardian_warning?: string | null;
+            /**
+             * Related Concepts
+             * @description Related financial concepts to explore
+             */
+            related_concepts?: string[];
+            /**
+             * External References
+             * @description External resources (IRS publications, etc.)
+             */
+            external_references?: string[];
+        };
+        /**
          * DeepScanRequest
          * @description Request schema for deep scan analysis.
          * @example {
@@ -456,11 +636,112 @@ export interface components {
              */
             query: string;
         };
+        /**
+         * EligibilityItem
+         * @description A single eligibility requirement check.
+         */
+        EligibilityItem: {
+            /**
+             * Requirement
+             * @description Requirement description
+             */
+            requirement: string;
+            /** @description Current status */
+            status: components["schemas"]["EligibilityStatus"];
+            /**
+             * Notes
+             * @description Additional notes or action items
+             */
+            notes?: string | null;
+        };
+        /**
+         * EligibilityStatus
+         * @description Eligibility check status.
+         * @enum {string}
+         */
+        EligibilityStatus: "MET" | "NOT_MET" | "UNKNOWN" | "REQUIRES_VERIFICATION";
+        /**
+         * ExecutionStep
+         * @description A single step in the execution plan.
+         */
+        ExecutionStep: {
+            /**
+             * Step Number
+             * @description Step sequence number
+             */
+            step_number: number;
+            /**
+             * Action
+             * @description Action to perform
+             */
+            action: string;
+            /**
+             * Details
+             * @description Additional details
+             */
+            details?: string | null;
+            /** @description Monetary value involved */
+            estimated_value?: components["schemas"]["MonetaryAmount"] | null;
+            /**
+             * Deadline
+             * @description Deadline or timing consideration
+             */
+            deadline?: string | null;
+        };
+        /**
+         * GeneralAdviceResponse
+         * @description Fallback response for queries that don't fit specialized templates.
+         *
+         *     Used when: Query doesn't match tactical/simulation/context patterns.
+         */
+        GeneralAdviceResponse: {
+            /**
+             * Response Type
+             * @default general_advice
+             * @constant
+             */
+            response_type: "general_advice";
+            /**
+             * Status
+             * @description Overall status
+             * @default ok
+             * @enum {string}
+             */
+            status: "ok" | "warning" | "critical";
+            /**
+             * Advice
+             * @description Main advice content
+             */
+            advice: string;
+            /**
+             * Assessment
+             * @description Assessment details
+             */
+            assessment?: {
+                [key: string]: unknown;
+            };
+            /**
+             * Tactical Options
+             * @description Available tactical options
+             */
+            tactical_options?: string[];
+            /**
+             * Data Sources
+             * @description Data sources used
+             */
+            data_sources?: string[];
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
         };
+        /**
+         * IntentType
+         * @description Tactical action intent types.
+         * @enum {string}
+         */
+        IntentType: "RSU_VESTING" | "TAX_LOSS_HARVEST" | "REBALANCE" | "ISO_EXERCISE" | "MEGA_BACKDOOR_ROTH" | "LIQUIDITY_CHECK" | "EXPENSE_SIMULATION";
         /**
          * MarketDataResponse
          * @description Market data response containing multiple quotes.
@@ -495,6 +776,28 @@ export interface components {
             trend: string;
             /** Error */
             error?: string | null;
+        };
+        /**
+         * MonetaryAmount
+         * @description Standardized monetary value with currency.
+         */
+        MonetaryAmount: {
+            /**
+             * Amount
+             * @description Monetary amount
+             */
+            amount: string;
+            /**
+             * Currency
+             * @description ISO 4217 currency code
+             * @default HKD
+             */
+            currency: string;
+            /**
+             * Confidence Interval
+             * @description Confidence interval (e.g., '±2%')
+             */
+            confidence_interval?: string | null;
         };
         /**
          * MonteCarloResult
@@ -629,6 +932,25 @@ export interface components {
             issues?: string[];
         };
         /**
+         * QuantitativeImpact
+         * @description Numerical impact assessment.
+         */
+        QuantitativeImpact: {
+            /** @description Expected cash inflow */
+            cash_inflow_estimate?: components["schemas"]["MonetaryAmount"] | null;
+            /** @description Expected cash outflow */
+            cash_outflow_estimate?: components["schemas"]["MonetaryAmount"] | null;
+            /** @description Tax liability to reserve */
+            tax_liability_reserved?: components["schemas"]["MonetaryAmount"] | null;
+            /**
+             * Opportunity Cost
+             * @description Opportunity cost description
+             */
+            opportunity_cost?: string | null;
+            /** @description Net financial impact */
+            net_impact?: components["schemas"]["MonetaryAmount"] | null;
+        };
+        /**
          * QueryRequest
          * @description Request schema for BQL queries.
          * @example {
@@ -716,6 +1038,74 @@ export interface components {
             amount: number;
         };
         /**
+         * Scenario
+         * @description A single simulation scenario.
+         */
+        Scenario: {
+            /**
+             * Scenario Id
+             * @description Scenario identifier (e.g., 'A', 'B')
+             */
+            scenario_id: string;
+            /**
+             * Scenario Name
+             * @description Human-readable scenario name
+             */
+            scenario_name: string;
+            /**
+             * Description
+             * @description Scenario description
+             */
+            description: string;
+            /** @description Projected outcome */
+            outcome: components["schemas"]["ScenarioOutcome"];
+        };
+        /**
+         * ScenarioOutcome
+         * @description Outcome metrics for a single scenario.
+         */
+        ScenarioOutcome: {
+            /** @description Projected net worth at end of simulation */
+            net_worth_outcome: components["schemas"]["MonetaryAmount"];
+            /**
+             * Liquidity Score
+             * @description Liquidity score (0-100)
+             */
+            liquidity_score: number;
+            /**
+             * Risk Level
+             * @description Risk classification
+             * @enum {string}
+             */
+            risk_level: "low" | "medium" | "high";
+            /**
+             * Key Assumptions
+             * @description Key assumptions for this scenario
+             */
+            key_assumptions?: string[];
+        };
+        /**
+         * SensitivityAnalysis
+         * @description Sensitivity analysis for key variables.
+         */
+        SensitivityAnalysis: {
+            /**
+             * Variable
+             * @description Variable being analyzed
+             */
+            variable: string;
+            /**
+             * Base Value
+             * @description Base value used
+             */
+            base_value: string;
+            /**
+             * Impact Statement
+             * @description How changes affect the outcome
+             */
+            impact_statement: string;
+        };
+        /**
          * ShockCase
          * @description Stress test simulation results.
          */
@@ -740,6 +1130,74 @@ export interface components {
             expense_increase_pct: number;
         };
         /**
+         * StrategicSimulationMatrix
+         * @description Template B: Strategic Simulation Matrix.
+         *
+         *     Used for: Buy vs Rent, FIRE path planning, career change impact,
+         *     major life decision comparisons.
+         *
+         *     Design Metaphor: Parallel universe comparison view.
+         *     Emphasizes: Long-term outcome differences, sensitivity analysis.
+         */
+        StrategicSimulationMatrix: {
+            /**
+             * Response Type
+             * @default simulation_matrix
+             * @constant
+             */
+            response_type: "simulation_matrix";
+            /**
+             * Simulation Title
+             * @description Title of the simulation
+             */
+            simulation_title: string;
+            /**
+             * Simulation Horizon
+             * @description Time horizon (e.g., '10 years')
+             */
+            simulation_horizon: string;
+            /**
+             * Scenarios
+             * @description Scenarios being compared
+             */
+            scenarios: components["schemas"]["Scenario"][];
+            /** @description Comparison metrics */
+            decision_metrics: components["schemas"]["DecisionMetrics"];
+            /**
+             * Sensitivity Analysis
+             * @description Sensitivity analyses for key variables
+             */
+            sensitivity_analysis?: components["schemas"]["SensitivityAnalysis"][];
+            /**
+             * Monte Carlo Iterations
+             * @description Number of Monte Carlo iterations if used
+             */
+            monte_carlo_iterations?: number | null;
+            /**
+             * Data Sources
+             * @description Data sources used
+             */
+            data_sources?: string[];
+        };
+        /**
+         * SummaryCard
+         * @description Executive summary for tactical actions.
+         */
+        SummaryCard: {
+            /**
+             * Headline
+             * @description One-line action recommendation
+             */
+            headline: string;
+            /** @description How urgent is this action */
+            urgency_level: components["schemas"]["UrgencyLevel"];
+            /**
+             * Primary Rationale
+             * @description Main reason for this recommendation
+             */
+            primary_rationale: string;
+        };
+        /**
          * SurvivalRunway
          * @description Financial runway calculation.
          */
@@ -755,6 +1213,53 @@ export interface components {
              */
             status: string;
         };
+        /**
+         * TacticalActionProtocol
+         * @description Template A: Tactical Action Protocol.
+         *
+         *     Used for: RSU vesting, tax-loss harvesting, portfolio rebalancing,
+         *     ISO exercise decisions.
+         *
+         *     Design Metaphor: Pilot's pre-flight checklist.
+         *     Emphasizes: Accuracy, step-by-step execution, risk disclosure.
+         */
+        TacticalActionProtocol: {
+            /**
+             * Response Type
+             * @default tactical_action
+             * @constant
+             */
+            response_type: "tactical_action";
+            /**
+             * Decision Id
+             * @description Unique decision identifier (UUID)
+             */
+            decision_id: string;
+            /** @description Type of tactical action */
+            intent: components["schemas"]["IntentType"];
+            /** @description Executive summary */
+            summary_card: components["schemas"]["SummaryCard"];
+            /** @description Numerical impact assessment */
+            quantitative_impact: components["schemas"]["QuantitativeImpact"];
+            /**
+             * Execution Plan
+             * @description Ordered list of execution steps
+             */
+            execution_plan: components["schemas"]["ExecutionStep"][];
+            /** @description Guardian verification result */
+            compliance_audit: components["schemas"]["ComplianceAudit"];
+            /**
+             * Data Sources
+             * @description Data sources used for this analysis
+             */
+            data_sources?: string[];
+        };
+        /**
+         * UrgencyLevel
+         * @description Urgency classification for tactical actions.
+         * @enum {string}
+         */
+        UrgencyLevel: "low" | "medium" | "high" | "critical";
         /** ValidationError */
         ValidationError: {
             /** Location */
@@ -1056,6 +1561,42 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    chat_stream_v3_agents_chat_v3_stream_post: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Bearer token for authentication */
+                authorization: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChatStreamRequestV3"];
+            };
+        };
+        responses: {
+            /** @description Structured financial contract response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TacticalActionProtocol"] | components["schemas"]["StrategicSimulationMatrix"] | components["schemas"]["DeepContextFramework"] | components["schemas"]["GeneralAdviceResponse"];
                 };
             };
             /** @description Validation Error */

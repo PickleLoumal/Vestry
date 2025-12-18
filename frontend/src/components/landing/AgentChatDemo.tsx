@@ -1,5 +1,44 @@
 import { useState, useEffect, useRef } from 'react'
 import { Icon, Icons } from '../common'
+import { ContractRenderer } from '../contracts'
+
+// ------------------------------------------------------------------
+// TYPES
+// ------------------------------------------------------------------
+
+interface ThinkingStep {
+  agent: string
+  action: string
+}
+
+/**
+ * Contract output for rendering via ContractRenderer
+ * The data is spread directly on the object (not nested under 'data')
+ */
+interface ContractOutput extends Record<string, unknown> {
+  response_type: 'tactical_action' | 'simulation_matrix' | 'deep_context' | 'general_advice'
+}
+
+interface ScenarioAnswer {
+  verdict: string
+  summary: string
+  details: string[]
+  sources?: string[]
+  actions?: string[]
+  response_type?: 'tactical_action' | 'simulation_matrix' | 'deep_context' | 'general_advice'
+  contract_data?: Record<string, unknown>
+  contractOutput?: ContractOutput
+}
+
+interface DemoScenario {
+  id: string
+  category: string
+  label: string
+  question: string
+  thinking: ThinkingStep[]
+  answer: ScenarioAnswer
+  contractOutput?: ContractOutput
+}
 
 // ------------------------------------------------------------------
 // DATA: AGENTS & SCENARIOS
@@ -19,7 +58,7 @@ const CATEGORIES = [
   { id: 'planning', label: 'Future Planning' },
 ]
 
-const SCENARIOS = [
+const SCENARIOS: DemoScenario[] = [
   // 1. Survival
   {
     id: 'runway',
@@ -261,6 +300,129 @@ const SCENARIOS = [
       sources: ["STRATEGIST_ENGINE", "EXPENSE_ELASTICITY"],
       actions: ["Apply Cuts", "Setup Auto-Transfer"]
     }
+  },
+  // NEW v3.0 Scenarios with Contract Outputs
+  {
+    id: 'rsu_vest',
+    category: 'investment',
+    label: 'RSU Vesting Strategy',
+    question: "Should I sell my RSUs from Google?",
+    thinking: [
+      { agent: "Scout", action: "Fetching real-time GOOGL price and volatility..." },
+      { agent: "Scout", action: "Retrieving vesting schedule from portfolio..." },
+      { agent: "Quant", action: "Calculating concentration risk score..." },
+      { agent: "Quant", action: "Simulating sell-to-cover vs hold-all tax impact..." },
+      { agent: "Guardian", action: "Checking wash sale rule compliance..." },
+      { agent: "Guardian", action: "Verifying SEC Rule 144 applicability..." },
+      { agent: "Strategist", action: "Synthesizing recommendation..." }
+    ],
+    answer: {
+      verdict: "Sell-to-Cover Recommended",
+      summary: "Concentration risk exceeds threshold. Tax-efficient diversification advised.",
+      details: [
+        "Concentration: GOOGL represents 45% of portfolio (threshold: 15%).",
+        "Tax Impact: Sell-to-cover yields HK$42,500 after tax.",
+        "Compliance: No wash sale violations detected."
+      ],
+      sources: ["MARKET_DATA", "PORTFOLIO_TRACKER", "GUARDIAN_RULES"],
+      actions: ["Execute Sale", "View Details"]
+    },
+    // NEW: Contract output for v3 rendering
+    contractOutput: {
+      response_type: "tactical_action",
+      decision_id: "demo-rsu-001",
+      intent: "RSU_VESTING",
+      summary_card: {
+        headline: "建议：卖出以覆盖税费 (Sell-to-Cover)",
+        urgency_level: "high",
+        primary_rationale: "当前科技股持仓集中度已超过 45%，且未来 3 个月有大额现金流需求。"
+      },
+      quantitative_impact: {
+        cash_inflow_estimate: { amount: 42500, currency: "HKD", confidence_interval: "±2%" },
+        tax_liability_reserved: { amount: 12000, currency: "HKD" },
+        opportunity_cost: "持有至年底的潜在波动风险约为 $5,000"
+      },
+      execution_plan: [
+        { step_number: 1, action: "审查归属日期和股数", details: "确认即将归属的RSU数量和日期" },
+        { step_number: 2, action: "选择处置策略", details: "在经纪账户中选择'卖出以覆盖税费'选项" },
+        { step_number: 3, action: "记录税务影响", details: "保留交易记录用于年度报税" }
+      ],
+      compliance_audit: {
+        guardian_verified: true,
+        verification_timestamp: "2025-12-18T10:00:00Z",
+        disclaimer_codes: ["SEC_RULE_144"],
+        warnings: [],
+        blocked: false
+      }
+    }
+  },
+  {
+    id: 'buy_rent',
+    category: 'planning',
+    label: 'Buy vs Rent Analysis',
+    question: "Should I buy an apartment or continue renting?",
+    thinking: [
+      { agent: "Scout", action: "Fetching current mortgage rates (30-year fixed)..." },
+      { agent: "Scout", action: "Retrieving local property price-to-rent ratios..." },
+      { agent: "Quant", action: "Running Monte Carlo simulation (1000 iterations)..." },
+      { agent: "Quant", action: "Calculating breakeven horizon..." },
+      { agent: "Strategist", action: "Analyzing lifestyle flexibility factors..." },
+      { agent: "Strategist", action: "Synthesizing value-aligned recommendation..." }
+    ],
+    answer: {
+      verdict: "Rent Recommended",
+      summary: "Based on 10-year simulation, renting + investing outperforms buying in 65% of scenarios.",
+      details: [
+        "Breakeven: Buying starts outperforming at Year 8.",
+        "Flexibility: Renting preserves job mobility and lifestyle options.",
+        "Net Worth: Rent scenario projects HK$150k higher at 10-year mark."
+      ],
+      sources: ["MORTGAGE_RATES", "PROPERTY_DATA", "MONTE_CARLO_SIM"],
+      actions: ["View Simulation", "Adjust Parameters"]
+    },
+    contractOutput: {
+      response_type: "simulation_matrix",
+      simulation_title: "10年期居住方案财富模拟 (Buy vs Rent)",
+      simulation_horizon: "10 years",
+      scenarios: [
+        {
+          scenario_id: "A",
+          scenario_name: "购房方案",
+          description: "购买房产并长期持有",
+          outcome: {
+            net_worth_outcome: { amount: 2800000, currency: "HKD" },
+            liquidity_score: 35,
+            risk_level: "medium",
+            key_assumptions: ["30年固定利率贷款", "房屋年增值率3%", "维护成本占房价1%/年"]
+          }
+        },
+        {
+          scenario_id: "B",
+          scenario_name: "租房+投资方案",
+          description: "继续租房，将首付资金投资于市场",
+          outcome: {
+            net_worth_outcome: { amount: 2950000, currency: "HKD" },
+            liquidity_score: 85,
+            risk_level: "medium",
+            key_assumptions: ["首付资金投资S&P 500", "股市年化收益7%", "租金年增长2%"]
+          }
+        }
+      ],
+      decision_metrics: {
+        crossover_point: "Year 8 (第8年起买房开始跑赢)",
+        break_even_horizon: "3.8%",
+        recommended_scenario: "B",
+        confidence_level: 65
+      },
+      sensitivity_analysis: [
+        {
+          variable: "房屋年增值率",
+          base_value: "3%",
+          impact_statement: "若房屋年增值率从3%上升至5%，买房方案将在第4年反超。"
+        }
+      ],
+      monte_carlo_iterations: 1000
+    }
   }
 ]
 
@@ -284,7 +446,11 @@ export const formatTextWithHighlights = (text: string) => {
 // ------------------------------------------------------------------
 
 // 0. External Nav (The Dots) - Keeping this outside
-const ScenarioNav = ({ activeScenarioId, setScenarioId }: any) => (
+interface ScenarioNavProps {
+  activeScenarioId: string | null | undefined
+  setScenarioId: (id: string) => void
+}
+const ScenarioNav = ({ activeScenarioId, setScenarioId }: ScenarioNavProps) => (
   <div className="hidden xl:flex flex-col gap-6 pr-8 py-12 justify-center min-w-[200px]">
     {CATEGORIES.map(cat => (
       <div key={cat.id} className="relative pl-4">
@@ -320,7 +486,7 @@ const ScenarioNav = ({ activeScenarioId, setScenarioId }: any) => (
 )
 
 // 1. Left Rail: Agents + System Logs + Status
-const LeftRail = ({ activeAgent, logs }: { activeAgent: string | null, logs: any[] }) => {
+const LeftRail = ({ activeAgent, logs }: { activeAgent: string | null, logs: ThinkingStep[] }) => {
   const scrollRef = useRef<HTMLDivElement>(null)
   
   // Auto-scroll logs
@@ -455,7 +621,13 @@ const LiveLedger = () => (
 )
 
 // 3. Main Area: Dashboard or Reasoning (Now Cleaner)
-const MainArea = ({ scenario, step, setScenario, currentThinkingText }: any) => {
+interface MainAreaProps {
+  scenario: DemoScenario | null
+  step: number
+  setScenario: (scenario: DemoScenario | null) => void
+  currentThinkingText: string
+}
+const MainArea = ({ scenario, step, setScenario, currentThinkingText }: MainAreaProps) => {
   return (
     <div className="flex-1 flex flex-col relative bg-[#1a1614] min-h-0">
       
@@ -529,51 +701,62 @@ const MainArea = ({ scenario, step, setScenario, currentThinkingText }: any) => 
               <div className="flex gap-6 animate-fade-in-up">
                  <div className="w-10 h-10 rounded-full bg-[#8C6B50] flex items-center justify-center text-[#1a1614] font-serif italic text-xl shrink-0 shadow-glow">V</div>
                  
-                 <div className="flex-1 bg-[#221e1c] rounded-sm border border-[#3a322e] overflow-hidden shadow-2xl">
-                    <div className="px-6 py-4 border-b border-[#3a322e] flex justify-between items-center bg-[#2a2420]">
-                      <div className="flex items-center gap-3">
-                        <div className={`w-2 h-2 rounded-full ${
-                          scenario.answer.verdict.includes('Warning') ? 'bg-red-500 shadow-[0_0_8px_rgba(239,68,68,0.5)]' : 
-                          scenario.answer.verdict.includes('Caution') ? 'bg-yellow-500' : 
-                          'bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.5)]'
-                        }`}></div>
-                        <span className="font-bold text-[#EAE0D5] tracking-wide uppercase text-xs">{scenario.answer.verdict}</span>
+                 {/* NEW: Render Contract Output if available (v3.0) */}
+                 {scenario.contractOutput ? (
+                   <div className="flex-1">
+                     <ContractRenderer 
+                       responseType={scenario.contractOutput.response_type}
+                       data={scenario.contractOutput}
+                     />
+                   </div>
+                 ) : (
+                   /* Legacy Answer Format */
+                   <div className="flex-1 bg-[#221e1c] rounded-sm border border-[#3a322e] overflow-hidden shadow-2xl">
+                      <div className="px-6 py-4 border-b border-[#3a322e] flex justify-between items-center bg-[#2a2420]">
+                        <div className="flex items-center gap-3">
+                          <div className={`w-2 h-2 rounded-full ${
+                            scenario.answer.verdict.includes('Warning') ? 'bg-red-500 shadow-[0_0_8px_rgba(239,68,68,0.5)]' : 
+                            scenario.answer.verdict.includes('Caution') ? 'bg-yellow-500' : 
+                            'bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.5)]'
+                          }`}></div>
+                          <span className="font-bold text-[#EAE0D5] tracking-wide uppercase text-xs">{scenario.answer.verdict}</span>
+                        </div>
+                        <div className="text-[#8C6B50] text-[10px] font-mono">CONFIDENCE 99.2%</div>
                       </div>
-                      <div className="text-[#8C6B50] text-[10px] font-mono">CONFIDENCE 99.2%</div>
-                    </div>
-                    <div className="p-6 lg:p-8 space-y-6">
-                      <div className="font-serif text-lg lg:text-xl text-[#EAE0D5] leading-relaxed italic border-l-2 border-[#8C6B50] pl-4">
-                        "{formatTextWithHighlights(scenario.answer.summary)}"
+                      <div className="p-6 lg:p-8 space-y-6">
+                        <div className="font-serif text-lg lg:text-xl text-[#EAE0D5] leading-relaxed italic border-l-2 border-[#8C6B50] pl-4">
+                          "{formatTextWithHighlights(scenario.answer.summary)}"
+                        </div>
+                        <div className="grid gap-4 text-[#a89f91] font-light leading-relaxed text-xs lg:text-sm">
+                          {scenario.answer.details.map((detail: string, i: number) => (
+                            <div key={i} className="flex gap-4 items-start">
+                              <span className="font-mono text-[#8C6B50] text-xs pt-1">0{i+1}</span>
+                              <span>{formatTextWithHighlights(detail)}</span>
+                            </div>
+                          ))}
+                        </div>
                       </div>
-                      <div className="grid gap-4 text-[#a89f91] font-light leading-relaxed text-xs lg:text-sm">
-                        {scenario.answer.details.map((detail: string, i: number) => (
-                          <div key={i} className="flex gap-4 items-start">
-                            <span className="font-mono text-[#8C6B50] text-xs pt-1">0{i+1}</span>
-                            <span>{formatTextWithHighlights(detail)}</span>
-                          </div>
+                      
+                      {/* Citations */}
+                      <div className="px-6 pt-4 pb-2 border-t border-[#3a322e]/50 bg-[#1e1a18]">
+                        <div className="text-[9px] text-[#8C6B50]/40 uppercase tracking-widest flex flex-wrap gap-4 font-mono">
+                           <span>SOURCES:</span>
+                           {scenario.answer.sources?.map((s: string, i: number) => (
+                              <span key={i} className="text-[#8C6B50]/60">{s}</span>
+                           ))}
+                        </div>
+                      </div>
+
+                      {/* Actions */}
+                      <div className="bg-[#13100e] px-6 py-4 flex gap-4">
+                        {scenario.answer.actions?.map((action: string, i: number) => (
+                           <button key={i} className="px-4 py-2 border border-[#3a322e] rounded-sm text-[9px] uppercase tracking-widest text-[#8C6B50] hover:bg-[#EAE0D5] hover:text-[#1a1614] hover:border-[#EAE0D5] transition-all duration-300">
+                              {action}
+                           </button>
                         ))}
                       </div>
-                    </div>
-                    
-                    {/* Citations */}
-                    <div className="px-6 pt-4 pb-2 border-t border-[#3a322e]/50 bg-[#1e1a18]">
-                      <div className="text-[9px] text-[#8C6B50]/40 uppercase tracking-widest flex flex-wrap gap-4 font-mono">
-                         <span>SOURCES:</span>
-                         {scenario.answer.sources?.map((s: string, i: number) => (
-                            <span key={i} className="text-[#8C6B50]/60">{s}</span>
-                         ))}
-                      </div>
-                    </div>
-
-                    {/* Actions */}
-                    <div className="bg-[#13100e] px-6 py-4 flex gap-4">
-                      {scenario.answer.actions?.map((action: string, i: number) => (
-                         <button key={i} className="px-4 py-2 border border-[#3a322e] rounded-sm text-[9px] uppercase tracking-widest text-[#8C6B50] hover:bg-[#EAE0D5] hover:text-[#1a1614] hover:border-[#EAE0D5] transition-all duration-300">
-                            {action}
-                         </button>
-                      ))}
-                    </div>
-                 </div>
+                   </div>
+                 )}
               </div>
             )}
           </div>
@@ -606,7 +789,7 @@ const MainArea = ({ scenario, step, setScenario, currentThinkingText }: any) => 
 // --- MAIN COMPONENT ---
 
 export function AgentChatDemo() {
-  const [activeScenario, setActiveScenario] = useState<any>(null) // Default to Dashboard
+  const [activeScenario, setActiveScenario] = useState<DemoScenario | null>(null) // Default to Dashboard
   const [step, setStep] = useState(0)
   // Add a new state to track reasoning text
   const [reasoningText, setReasoningText] = useState<string>("")

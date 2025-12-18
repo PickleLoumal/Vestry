@@ -7,9 +7,14 @@ Define contracts for external service integrations.
 from __future__ import annotations
 
 from abc import abstractmethod
+from collections.abc import Callable
 from dataclasses import dataclass
 from decimal import Decimal
-from typing import Any, Literal, Protocol
+from typing import Literal, Protocol
+
+# Type aliases for market data (flexible structure from various providers)
+QuoteData = dict[str, float | str | None]
+MacroIndicators = dict[str, float | str | None]
 
 
 @dataclass
@@ -28,6 +33,24 @@ class SearchResultDTO:
 
 
 @dataclass
+class InlineCitation:
+    """Inline citation from agentic search."""
+
+    index: int
+    url: str
+    source_type: str = "web"
+
+
+@dataclass
+class ToolCall:
+    """Record of a tool call made by agent."""
+
+    name: str
+    arguments: dict[str, str]
+    result: str | None = None
+
+
+@dataclass
 class AgentSearchResultDTO:
     """
     Extended search result for agentic clients (x.ai).
@@ -37,8 +60,8 @@ class AgentSearchResultDTO:
 
     content: str
     citations: list[str]
-    inline_citations: list[dict[str, Any]]
-    tool_calls: list[dict[str, Any]]
+    inline_citations: list[InlineCitation]
+    tool_calls: list[ToolCall]
     usage: dict[str, int]
     turns_used: int = 0
 
@@ -51,7 +74,7 @@ class IMarketDataClient(Protocol):
     """
 
     @abstractmethod
-    async def get_quote(self, symbol: str) -> dict[str, Any]:
+    async def get_quote(self, symbol: str) -> QuoteData:
         """
         Get current quote for a symbol.
 
@@ -64,7 +87,7 @@ class IMarketDataClient(Protocol):
         ...
 
     @abstractmethod
-    async def get_quotes(self, symbols: list[str]) -> dict[str, dict[str, Any]]:
+    async def get_quotes(self, symbols: list[str]) -> dict[str, QuoteData]:
         """
         Get current quotes for multiple symbols.
 
@@ -95,7 +118,7 @@ class IMarketDataClient(Protocol):
         ...
 
     @abstractmethod
-    async def get_macro_indicators(self) -> dict[str, Any]:
+    async def get_macro_indicators(self) -> MacroIndicators:
         """
         Get macroeconomic indicators.
 
@@ -187,7 +210,7 @@ class IAgenticSearchClient(Protocol):
         tools: list[str] | None = None,
         max_turns: int | None = None,
         enable_citations: bool = True,
-        on_progress: Any | None = None,
+        on_progress: Callable[[str], None] | None = None,
     ) -> AgentSearchResultDTO:
         """
         Execute an agentic search task.

@@ -5,8 +5,32 @@ Request/Response models for API endpoints.
 All schemas use strict mode for type safety.
 """
 
-from vestry.presentation.schemas.agents import ChatAnalysisRequest, DeepScanRequest
+from vestry.presentation.schemas.agents import (
+    ChatAnalysisRequest,
+    ChatStreamRequest,
+    ChatStreamRequestV3,
+    ChatStreamResponseV3,
+    DeepScanRequest,
+    ExecutionMetadata,
+    IntentInfo,
+)
 from vestry.presentation.schemas.beancount import QueryRequest, QueryResponse
+from vestry.presentation.schemas.contracts import (
+    ChatContractResponse,
+    ComplianceAudit,
+    DeepContextFramework,
+    EligibilityItem,
+    ExecutionStep,
+    GeneralAdviceResponse,
+    IntentType,
+    MonetaryAmount,
+    QuantitativeImpact,
+    ResponseType,
+    Scenario,
+    StrategicSimulationMatrix,
+    SummaryCard,
+    TacticalActionProtocol,
+)
 from vestry.presentation.schemas.quant import (
     Anomalies,
     AssetClass,
@@ -29,10 +53,30 @@ from vestry.presentation.schemas.quant import (
 __all__ = [
     # Agents
     "ChatAnalysisRequest",
+    "ChatStreamRequest",
+    "ChatStreamRequestV3",
+    "ChatStreamResponseV3",
     "DeepScanRequest",
+    "ExecutionMetadata",
+    "IntentInfo",
     # Beancount
     "QueryRequest",
     "QueryResponse",
+    # Contracts (NEW)
+    "ChatContractResponse",
+    "ComplianceAudit",
+    "DeepContextFramework",
+    "EligibilityItem",
+    "ExecutionStep",
+    "GeneralAdviceResponse",
+    "IntentType",
+    "MonetaryAmount",
+    "QuantitativeImpact",
+    "ResponseType",
+    "Scenario",
+    "StrategicSimulationMatrix",
+    "SummaryCard",
+    "TacticalActionProtocol",
     # Quant
     "Anomalies",
     "AssetClass",

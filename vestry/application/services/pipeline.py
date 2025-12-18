@@ -15,7 +15,6 @@ from __future__ import annotations
 
 import asyncio
 import time
-from typing import Any
 
 from langfuse import observe
 
@@ -149,8 +148,8 @@ class PipelineService:
                 )
 
             # Handle Quant result
-            quant_dict: dict[str, Any] = {}
-            quant_report_obj: Any = None
+            quant_dict: dict[str, object] = {}
+            quant_report_obj: QuantReport | None = None
 
             if isinstance(quant_result, Exception):
                 logger.error("agent_failed", agent="quant", error=str(quant_result))

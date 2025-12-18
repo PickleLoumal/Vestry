@@ -121,53 +121,11 @@ interface MarketDataResponse {
 // Metrics will be populated from API response
 
 // --- INTERFACES ---
-interface ExecutionLogEntry {
-  agent: string;
-  action: string;
-  timestamp?: number;
-}
-
-interface ChatResponse {
-  query: string;
-  plan?: unknown;
-  result?: {
-    status: string;
-    advice: string;
-    assessment: {
-      cash_flow_status: string;
-      runway_status: string;
-      recommendation: string;
-    };
-    tactical_options: string[];
-  };
-  scout_data?: {
-    summary: string;
-    signals: Array<{ type: string; description: string; citation?: string }>;
-    market_data: Record<string, { price: number; change_percent: number }>;
-  };
-  quant_data?: {
-    simulation?: {
-      liquid_assets_pre: number;
-      liquid_assets_post: number;
-      runway_pre_months: number;
-      runway_post_months: number;
-      expense_buffered_hkd: number;
-    };
-    metrics?: {
-      avg_monthly_income: number;
-      avg_monthly_expense: number;
-      avg_monthly_net_flow: number;
-    };
-  };
-  // Legacy support
-  proposed_expense?: unknown;
-  current_position?: { liquid_assets?: number; current_runway_months?: number; avg_net_flow?: number };
-  post_trip_projection?: { new_runway_months?: number; simulated_expense?: number };
-  assessment?: { cash_flow_status?: string; runway_status?: string; recommendation?: string };
-  tactical_options?: string[];
-  scout_intel?: { summary?: string; signals?: unknown[]; market_data?: unknown };
-  execution_logs?: ExecutionLogEntry[];
-}
+// Re-use centralized types from @/shared/api/types
+import type { 
+  ChatResponse, 
+  ExecutionLogEntry,
+} from '@/shared/api/types';
 
 interface ChatMessage {
   id: number;
@@ -620,7 +578,11 @@ export default function ChatPage() {
                                pendingResult.current_position?.current_runway_months;
           
           if (liquidAssets !== undefined) setNetAssetValue(liquidAssets);
-          if (runwayMonths !== undefined) setLiquidityRunway(runwayMonths);
+          if (runwayMonths !== undefined) {
+            // Coerce string | number to number
+            const numericRunway = typeof runwayMonths === 'string' ? parseFloat(runwayMonths) : runwayMonths;
+            if (!isNaN(numericRunway)) setLiquidityRunway(numericRunway);
+          }
           
           setChatHistory(prev => [
             ...prev.filter(m => !m.isLoading),
@@ -678,7 +640,34 @@ export default function ChatPage() {
             if (msg.type === 'log') {
               logQueue.push({ agent: msg.agent, action: msg.action });
             } else if (msg.type === 'result') {
-              pendingResult = msg.data;
+              // Check if this is a quick reply - display immediately without animation
+              if (msg.data?.is_quick_reply) {
+                // Clear the interval if running
+                if (displayInterval) {
+                  clearInterval(displayInterval);
+                  displayInterval = null;
+                }
+                
+                // Create simple text response for quick replies
+                const quickResponseMsg: ChatMessage = {
+                  id: Date.now() + 2,
+                  role: 'strategist',
+                  content: msg.data.result?.advice || msg.data.result?.assessment?.recommendation || '',
+                  timestamp: getTimeCode(),
+                  verified: false, // No verification badge for casual responses
+                };
+                
+                setChatHistory(prev => [
+                  ...prev.filter(m => !m.isLoading),
+                  quickResponseMsg
+                ]);
+                
+                setActiveAgent(null);
+                setIsProcessing(false);
+              } else {
+                // Regular response - use the log animation
+                pendingResult = msg.data;
+              }
             } else if (msg.type === 'error') {
               logQueue.push({ agent: "System", action: `Error: ${msg.detail}` });
             }

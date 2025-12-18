@@ -10,7 +10,6 @@ import os
 import sys
 from datetime import date
 from decimal import Decimal, InvalidOperation
-from typing import Any
 
 import httpx
 from dotenv import load_dotenv
@@ -294,7 +293,7 @@ class FireflyTransactionRepository:
 
         return mapping.get(t_lower, TransactionType.EXPENSE)
 
-    def _normalize_amount(self, raw: Any) -> Decimal:
+    def _normalize_amount(self, raw: str | float | int | Decimal | None) -> Decimal:
         """
         Normalize amount to Decimal with error handling.
 

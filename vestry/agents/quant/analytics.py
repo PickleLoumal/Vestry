@@ -6,11 +6,19 @@ Corrects multi-currency aggregation logic.
 from __future__ import annotations
 
 import re
-from typing import Any
+from typing import TYPE_CHECKING
 
 import numpy as np
 from beancount.core.data import Transaction
 from beancount.query import query as bq_query
+
+if TYPE_CHECKING:
+    from beancount.core.data import Directive
+    from beancount.core.inventory import Inventory
+    from beancount.core.position import Position
+
+# Type alias for Beancount Amount-like values
+AmountLike = "Inventory | Position | float | int"
 
 # Default fallback rates (Base: HKD) - In production, these should come from Scout
 DEFAULT_RATES = {
@@ -24,7 +32,7 @@ DEFAULT_RATES = {
 
 
 def _amount_to_float_base(
-    value: Any, rates: dict[str, float] = DEFAULT_RATES, base_currency: str = "HKD"
+    value: AmountLike, rates: dict[str, float] = DEFAULT_RATES, base_currency: str = "HKD"
 ) -> float:
     """
     Smart converter: Sums amounts converting them to base currency.
@@ -154,7 +162,7 @@ def sum_assets(entries, options_map, rates: dict[str, float] = DEFAULT_RATES) ->
     return _amount_to_float_base(rrows[0][0], rates)
 
 
-def calculate_burn_stats(burn_series: list[float]) -> dict[str, Any]:
+def calculate_burn_stats(burn_series: list[float]) -> dict[str, float | str]:
     """Compute burn rate statistics."""
     if not burn_series:
         return {"mean": 0.0, "median": 0.0, "std": 0.0, "volatility": "Unknown"}
@@ -176,7 +184,7 @@ def calculate_burn_stats(burn_series: list[float]) -> dict[str, Any]:
     }
 
 
-def detect_monthly_anomalies(cash_flow: list[dict[str, float]]) -> list[dict[str, Any]]:
+def detect_monthly_anomalies(cash_flow: list[dict[str, float]]) -> list[dict[str, str | float]]:
     """
     Detect expense spikes with zero-division protection.
     Returns list of dicts with period, expense, zscore for frontend.
@@ -209,8 +217,8 @@ def detect_monthly_anomalies(cash_flow: list[dict[str, float]]) -> list[dict[str
 
 
 def detect_duplicate_transactions(
-    entries: list[Any], rates: dict[str, float] = DEFAULT_RATES
-) -> list[dict[str, Any]]:
+    entries: list["Directive"], rates: dict[str, float] = DEFAULT_RATES
+) -> list[dict[str, str | float | None]]:
     """
     Detect potential duplicate transactions.
     Returns list of dicts with date, description, amount (in HKD) for frontend.
@@ -259,7 +267,7 @@ def detect_duplicate_transactions(
 
 async def query_net_worth(
     entries, options_map, rates: dict[str, float] = DEFAULT_RATES
-) -> dict[str, Any]:
+) -> dict[str, float | list[dict[str, str | float]]]:
     """
     Calculate Total Assets, Liabilities, Net Worth and Breakdown.
     Uses Firefly API directly for accurate account balances (includes opening balances).
@@ -322,7 +330,7 @@ async def query_net_worth(
 
 async def query_liquid_assets(
     entries, options_map, rates: dict[str, float] = DEFAULT_RATES
-) -> dict[str, Any]:
+) -> dict[str, float]:
     """
     Calculate Net Liquid Assets (Cash, Bank, Brokerage).
     Strictly excludes Illiquid Assets (MPF, Real Estate, Time Deposits).
@@ -374,8 +382,8 @@ async def query_liquid_assets(
 
 
 def calculate_rebalancing(
-    assets_breakdown: list[dict[str, Any]], total_assets: float
-) -> dict[str, Any]:
+    assets_breakdown: list[dict[str, str | float]], total_assets: float
+) -> dict[str, float | list[dict[str, str | float]]]:
     """
     Calculate portfolio drift against target allocation.
     Only considers investment-type accounts (stocks, retirement, crypto).

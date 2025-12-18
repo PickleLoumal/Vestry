@@ -6,7 +6,7 @@ Handles AI agent pipeline endpoints with Dependency Injection.
 
 from __future__ import annotations
 
-from typing import Annotated, Any
+from typing import Annotated, Any, Union
 
 from fastapi import APIRouter, Body, Depends, HTTPException
 from fastapi.responses import StreamingResponse
@@ -17,7 +17,15 @@ from vestry.presentation.dependencies import get_analysis_service, verify_bearer
 from vestry.presentation.schemas.agents import (
     ChatAnalysisRequest,
     ChatStreamRequest,
+    ChatStreamRequestV3,
     DeepScanRequest,
+)
+from vestry.presentation.schemas.contracts import (
+    ChatContractResponse,
+    DeepContextFramework,
+    GeneralAdviceResponse,
+    StrategicSimulationMatrix,
+    TacticalActionProtocol,
 )
 
 router = APIRouter()
@@ -103,3 +111,66 @@ async def chat_analyze(body: ChatAnalysisRequest) -> StreamingResponse:
             yield json.dumps({"type": "error", "detail": str(e)}) + "\n"
 
     return StreamingResponse(generate(), media_type="application/x-ndjson")
+
+
+# =============================================================================
+# v3 Endpoints - Structured Output with OpenAPI Schema
+# =============================================================================
+
+
+@router.post(
+    "/chat/v3/stream",
+    dependencies=[Depends(verify_bearer_token)],
+    response_model=Union[
+        TacticalActionProtocol,
+        StrategicSimulationMatrix,
+        DeepContextFramework,
+        GeneralAdviceResponse,
+    ],
+    responses={
+        200: {
+            "description": "Structured financial contract response",
+            "content": {
+                "application/json": {
+                    "examples": {
+                        "tactical_action": {
+                            "summary": "RSU Vesting Decision",
+                            "value": {
+                                "response_type": "tactical_action",
+                                "decision_id": "uuid-here",
+                                "intent": "RSU_VESTING",
+                            },
+                        },
+                        "simulation_matrix": {
+                            "summary": "Buy vs Rent Analysis",
+                            "value": {
+                                "response_type": "simulation_matrix",
+                                "simulation_title": "10-Year Housing Decision",
+                            },
+                        },
+                    }
+                }
+            },
+        }
+    },
+)
+async def chat_stream_v3(
+    body: ChatStreamRequestV3,
+) -> ChatContractResponse:
+    """
+    Chat v3.0 with structured financial contract outputs.
+
+    This endpoint returns strongly-typed responses that can be:
+    - TacticalActionProtocol: RSU/TLH/Rebalance decisions
+    - StrategicSimulationMatrix: Buy vs Rent / FIRE comparisons
+    - DeepContextFramework: Financial concept explanations
+    - GeneralAdviceResponse: Fallback for general queries
+
+    The response_type field determines which widget to render in the frontend.
+    All response schemas are available via OpenAPI codegen.
+    """
+    from vestry.application.services.chat_v3 import ChatAnalysisServiceV3
+
+    service = ChatAnalysisServiceV3()
+    result = await service.analyze(query=body.query)
+    return result

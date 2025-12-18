@@ -15,7 +15,6 @@ from __future__ import annotations
 
 import time
 from functools import lru_cache
-from typing import Any
 
 from langfuse import Langfuse
 
@@ -96,7 +95,7 @@ class PromptAssembler:
         prompt_name: str,
         components: list[str] | None = None,
         fallback: str | None = None,
-        **runtime_vars: Any,
+        **runtime_vars: str | int | float | bool | list[str] | dict[str, str],
     ) -> str:
         """
         Assemble final Prompt from components and runtime variables.

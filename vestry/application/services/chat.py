@@ -1,7 +1,12 @@
 """
-Chat Analysis Service (v2.0 - Orchestrator Integrated).
+Chat Analysis Service (v2.1 - Quick Reply Support).
 
 Handles spending scenario analysis using the Orchestrator-driven pipeline.
+
+v2.1 Update:
+- Added quick reply detection for greetings and casual messages
+- Skips full agent pipeline for instant responses on non-analytical queries
+- Improves UX by providing natural, conversational responses
 
 Architecture Note:
 - Uses Orchestrator for planning (consistent with run_pipeline)
@@ -16,13 +21,13 @@ import json
 import logging
 import time
 from collections.abc import AsyncGenerator
-from typing import Any
 
 from vestry.agents.quant.agent import QuantAgent
-from vestry.agents.quant.models import SpendingSimulationReport
+from vestry.agents.quant.models import QuantReport, SpendingSimulationReport
 from vestry.agents.scout.agent import ScoutAgent
+from vestry.agents.scout.models import IntelligencePayload
 from vestry.agents.strategist import StrategistAgent
-from vestry.orchestrator import ExecutionPlan, Orchestrator
+from vestry.orchestrator import ExecutionPlan, Orchestrator, detect_quick_reply
 from vestry.orchestrator.models import QuantDirectives, ScoutDirectives
 
 logger = logging.getLogger(__name__)
@@ -52,8 +57,39 @@ class ChatAnalysisService:
         """
         Stream generic chat analysis (RAG + Orchestrator + Agents).
 
+        v2.1: Now includes quick reply detection for greetings and casual messages.
+        
         Yields NDJSON logs and final result.
         """
+        # Phase 0: Quick Reply Detection (instant response for greetings, etc.)
+        quick_reply = detect_quick_reply(query)
+        if quick_reply:
+            print(f"[ChatService] ⚡ Quick reply triggered: {quick_reply.query_type.value}")
+            # Yield instant response without pipeline
+            response = {
+                "query": query,
+                "is_quick_reply": True,
+                "query_type": quick_reply.query_type.value,
+                "result": {
+                    "status": "ok",
+                    "advice": quick_reply.response,
+                    "assessment": {
+                        "cash_flow_status": None,
+                        "runway_status": None,
+                        "recommendation": quick_reply.response,
+                    },
+                    "tactical_options": [],
+                },
+                "scout_data": {},
+                "quant_data": {},
+                "execution_logs": [
+                    {"agent": "System", "action": "Quick reply - no analysis needed"}
+                ],
+            }
+            yield json.dumps({"type": "result", "data": response}) + "\n"
+            return
+
+        # Full pipeline for analytical queries
         queue: asyncio.Queue = asyncio.Queue()
 
         async def log(agent: str, action: str):
@@ -513,8 +549,8 @@ class ChatAnalysisService:
             await self._cleanup(orchestrator, scout, strategist)
 
     async def _execute_scout_with_queue(
-        self, scout: ScoutAgent, config, log_func
-    ) -> Any:
+        self, scout: ScoutAgent, config: ScoutDirectives, log_func
+    ) -> IntelligencePayload:
         start = time.time()
         await log_func("Scout", "Starting...")
         try:
@@ -526,8 +562,8 @@ class ChatAnalysisService:
             raise
 
     async def _execute_quant_with_queue(
-        self, quant: QuantAgent, config, log_func
-    ) -> Any:
+        self, quant: QuantAgent, config: QuantDirectives, log_func
+    ) -> QuantReport:
         start = time.time()
         await log_func("Quant", "Starting...")
         try:
@@ -632,12 +668,12 @@ class ChatAnalysisService:
         scenario_query: str,
         proposed_expense: float,
         expense_currency: str,
-        sim: dict[str, Any],
-        metrics: dict[str, Any],
-        strat_report: dict[str, Any],
-        scout_intel: Any,
-        execution_logs: list[dict] | None = None,
-    ) -> dict[str, Any]:
+        sim: dict[str, object],
+        metrics: dict[str, object],
+        strat_report: dict[str, object],
+        scout_intel: IntelligencePayload | None,
+        execution_logs: list[dict[str, str]] | None = None,
+    ) -> dict[str, object]:
         """Build the final API response structure."""
         avg_income = (
             metrics.get("avg_monthly_income", 0)

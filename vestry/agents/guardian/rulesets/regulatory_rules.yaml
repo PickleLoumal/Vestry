@@ -1,0 +1,82 @@
+# Regulatory Compliance Rules Configuration
+# These rules are loaded by the Guardian agent at runtime
+
+version: "1.0"
+category: regulatory
+
+rules:
+  sec_rule_144:
+    id: SEC_RULE_144
+    name: "SEC Rule 144 - Insider Trading"
+    description: |
+      Applies to company insiders (officers, directors, 10% holders).
+      Requires Form 4 filing within 2 business days of transaction.
+    enabled: true
+    severity: warning
+    parameters:
+      insider_types:
+        - officer
+        - director
+        - 10_percent_holder
+      form_4_deadline_days: 2
+      # Volume limits for Rule 144
+      volume_limit_formula: "greater of 1% of shares or avg weekly volume"
+    action: warn_and_disclose
+    reference: "SEC Rule 144"
+
+  investment_advice_disclaimer:
+    id: INVESTMENT_ADVICE_DISCLAIMER
+    name: "Investment Advice Disclaimer"
+    description: |
+      Standard disclaimer that analysis is for informational purposes only 
+      and does not constitute investment advice.
+    enabled: true
+    severity: info
+    parameters:
+      always_include: true
+      disclaimer_text: |
+        This analysis is for informational purposes only and does not 
+        constitute investment advice. Consult a qualified financial advisor 
+        before making investment decisions.
+    action: disclose
+    reference: "General compliance"
+
+  fiduciary_standard:
+    id: FIDUCIARY_STANDARD
+    name: "Fiduciary Standard Reminder"
+    description: |
+      Reminder that recommendations should be in client's best interest.
+    enabled: true
+    severity: info
+    parameters:
+      applies_to:
+        - tactical_action
+        - simulation_matrix
+    action: internal_check
+    reference: "SEC Regulation Best Interest"
+
+disclaimers:
+  SEC_RULE_144:
+    short: "Subject to SEC Rule 144 requirements"
+    long: |
+      As a company insider, your transactions are subject to SEC Rule 144 
+      requirements including volume limitations, holding period requirements, 
+      and Form 4 filing obligations. Consult with your company's legal/compliance 
+      department before proceeding.
+
+  NOT_INVESTMENT_ADVICE:
+    short: "Not investment advice"
+    long: |
+      The information provided by Vestry is for educational and informational 
+      purposes only. It should not be construed as personalized investment advice 
+      or a recommendation to buy, sell, or hold any securities. Always consult 
+      with a qualified financial advisor, tax professional, or attorney before 
+      making financial decisions.
+
+  TAX_INFORMATION:
+    short: "Not tax advice"
+    long: |
+      Tax information provided is general in nature and should not be considered 
+      tax advice. Tax laws are complex and subject to change. Consult a qualified 
+      tax professional for advice specific to your situation.
+

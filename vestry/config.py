@@ -147,6 +147,19 @@ class Settings(BaseSettings):
     )
 
     # =====================================================
+    # Voyage AI Configuration (Semantic Router)
+    # =====================================================
+
+    voyage_api_key: str | None = Field(
+        default=None,
+        description="Voyage AI API key for semantic embeddings",
+    )
+    voyage_model: str = Field(
+        default="voyage-3",
+        description="Voyage AI embedding model (voyage-3 or voyage-finance-2)",
+    )
+
+    # =====================================================
     # LangFuse Configuration (Prompt Management)
     # =====================================================
 
@@ -209,6 +222,11 @@ class Settings(BaseSettings):
     def is_firefly_configured(self) -> bool:
         """Check if Firefly III is configured."""
         return bool(self.firefly_api_token)
+
+    @property
+    def is_voyage_configured(self) -> bool:
+        """Check if Voyage AI is configured for semantic routing."""
+        return bool(self.voyage_api_key)
 
 
 @lru_cache(maxsize=1)

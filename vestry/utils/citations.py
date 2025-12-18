@@ -17,9 +17,17 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from typing import Any, Literal
+from typing import Literal, Protocol
 
 from vestry.logging import get_logger
+
+
+class CitationLike(Protocol):
+    """Protocol for x.ai inline citation objects."""
+
+    id: str
+    start_index: int
+    end_index: int
 
 logger = get_logger(__name__)
 
@@ -51,7 +59,7 @@ class CitationMetadata:
 
 def parse_inline_citations(
     content: str,
-    inline_citations: list[Any],
+    inline_citations: list[CitationLike],
 ) -> tuple[str, list[ParsedCitation]]:
     """
     Parse x.ai inline citations from response.
@@ -220,7 +228,7 @@ def get_citation_metadata(citations: list[ParsedCitation]) -> CitationMetadata:
     )
 
 
-def citations_to_dict(citations: list[ParsedCitation]) -> list[dict[str, Any]]:
+def citations_to_dict(citations: list[ParsedCitation]) -> list[dict[str, str | int]]:
     """
     Convert citations to dictionary format for serialization.
 

@@ -52,6 +52,25 @@ info:
     @echo "Pip: $(pip --version)"
     @echo "Just: $(just --version)"
 
+# Generate frontend types from OpenAPI schema
+# Option 1: From running server (requires `just dev` in another terminal)
+codegen:
+    cd frontend && npm run codegen
+    @echo "✅ Frontend types generated from OpenAPI schema"
+
+# Option 2: Export OpenAPI schema to file (no server required)
+openapi-export:
+    . venv/bin/activate && python -c "from vestry.presentation.app import app; import json; print(json.dumps(app.openapi(), indent=2))" > frontend/src/shared/api/openapi.json
+    @echo "✅ OpenAPI schema exported to frontend/src/shared/api/openapi.json"
+
+# Option 3: Generate types from local file
+codegen-local:
+    cd frontend && npx openapi-typescript src/shared/api/openapi.json -o src/shared/api/schema.ts
+    @echo "✅ Frontend types generated from local OpenAPI schema"
+
+# Full codegen workflow (export + generate)
+codegen-offline: openapi-export codegen-local
+
 # Generate frontend documentation (outputs to second_brain/)
 doc-frontend:
     cd frontend && npx typedoc src --entryPointStrategy expand --out ../second_brain/frontend/api --plugin typedoc-plugin-markdown
@@ -140,3 +159,6 @@ db-reset:
     @echo "⏳ Waiting for database to initialize..."
     sleep 10
     docker-compose up -d
+
+start:
+    ./start.sh all

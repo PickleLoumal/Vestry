@@ -1,0 +1,56 @@
+# Tax Compliance Rules Configuration
+# These rules are loaded by the Guardian agent at runtime
+
+version: "1.0"
+category: tax_compliance
+
+rules:
+  wash_sale:
+    id: WASH_SALE_RULE
+    name: "Wash Sale Rule (IRS)"
+    description: |
+      Prevents claiming tax loss if substantially identical security 
+      was purchased within 30 days before or after the sale.
+    enabled: true
+    severity: critical
+    parameters:
+      window_days: 30
+      substantially_identical_mappings:
+        # Stock share classes
+        - ["GOOGL", "GOOG"]
+        - ["BRK.A", "BRK.B"]
+        # S&P 500 ETFs (substantially similar)
+        - ["SPY", "VOO", "IVV"]
+        # Total market ETFs
+        - ["VTI", "ITOT", "SCHB"]
+    action: block_and_warn
+    reference: "IRS Publication 550"
+
+  short_term_gains:
+    id: SHORT_TERM_CAPITAL_GAINS
+    name: "Short-Term Capital Gains Check"
+    description: |
+      Warns when sale would result in short-term capital gains 
+      (higher tax rate) vs long-term.
+    enabled: true
+    severity: warning
+    parameters:
+      long_term_threshold_days: 365
+      # Days until long-term to show warning
+      warning_threshold_days: 30
+    action: warn
+    reference: "IRS Topic 409"
+
+  capital_gains_timing:
+    id: CAPITAL_GAINS_TIMING
+    name: "Year-End Capital Gains Timing"
+    description: |
+      Suggests deferring gains to next tax year if near year-end.
+    enabled: true
+    severity: info
+    parameters:
+      year_end_window_days: 30
+      applies_to: ["sale", "exercise"]
+    action: suggest
+    reference: "Tax planning best practices"
+

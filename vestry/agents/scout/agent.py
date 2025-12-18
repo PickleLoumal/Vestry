@@ -17,9 +17,9 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from datetime import datetime, timezone
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Protocol
 
 from langfuse import observe
 
@@ -41,6 +41,8 @@ from .sources import AsyncMarketDataClient, DuckDuckGoSearchClient, XAISearchCli
 
 if TYPE_CHECKING:
     from typing import Literal
+
+    from vestry.domain.interfaces.clients import AgentSearchResultDTO
 
 logger = logging.getLogger(__name__)
 
@@ -485,7 +487,7 @@ class ScoutAgent:
 
         return signals
 
-    def _safe_unpack(self, result: Any, default: Any) -> Any:
+    def _safe_unpack[T](self, result: T | Exception, default: T) -> T:
         """Safely unpack a result, returning default if it's an exception."""
         if isinstance(result, Exception):
             logger.warning(
@@ -510,7 +512,7 @@ class ScoutAgent:
     async def execute_agentic(
         self,
         directives: ScoutDirectives,
-        on_progress: Any | None = None,
+        on_progress: Callable[[str], None] | None = None,
     ) -> IntelligencePayload:
         """
         Execute full agentic research task using x.ai Agent Tools.
@@ -645,7 +647,7 @@ class ScoutAgent:
             await agent.close()
 
     def _extract_signals_from_agentic(
-        self, result: Any, citations: list[Any]
+        self, result: "AgentSearchResultDTO", citations: list[str]
     ) -> list[Signal]:
         """Extract signals from agentic execution result."""
         signals = []
@@ -752,7 +754,7 @@ class ScoutAgent:
 
         return payload
 
-    def _memorize_insights(self, payload: IntelligencePayload, intent: Any):
+    def _memorize_insights(self, payload: IntelligencePayload, intent: ScoutIntent) -> None:
         """Stores summary and critical signals to long-term memory."""
         if not payload.summary or len(payload.summary) < 10:
             return
