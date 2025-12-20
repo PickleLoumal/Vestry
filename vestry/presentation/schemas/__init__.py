@@ -3,6 +3,11 @@ Pydantic Schemas.
 
 Request/Response models for API endpoints.
 All schemas use strict mode for type safety.
+
+Streaming Types:
+    LogChunk, ProgressChunk, ResultChunk, ErrorChunk, StreamChunk
+    are automatically registered to OpenAPI via @agent_event decorator.
+    Frontend codegen will generate corresponding TypeScript types.
 """
 
 from vestry.presentation.schemas.agents import (
@@ -50,6 +55,21 @@ from vestry.presentation.schemas.quant import (
     SurvivalRunway,
 )
 
+# Streaming (Agent Events - auto-registered to OpenAPI)
+from vestry.presentation.schemas.streaming import (
+    ErrorChunk,
+    LogChunk,
+    ProgressChunk,
+    ResultChunk,
+    StreamChunk,
+)
+
+# Registry (for app.py injection)
+from vestry.presentation.schemas.registry import (
+    agent_event,
+    inject_schemas_to_openapi,
+)
+
 __all__ = [
     # Agents
     "ChatAnalysisRequest",
@@ -94,4 +114,13 @@ __all__ = [
     "RebalancingTarget",
     "ShockCase",
     "SurvivalRunway",
+    # Streaming (Agent Events)
+    "ErrorChunk",
+    "LogChunk",
+    "ProgressChunk",
+    "ResultChunk",
+    "StreamChunk",
+    # Registry
+    "agent_event",
+    "inject_schemas_to_openapi",
 ]

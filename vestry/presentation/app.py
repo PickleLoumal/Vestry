@@ -20,6 +20,10 @@ from vestry.logging import configure_logging, get_logger
 from vestry.presentation.routers import agents, beancount, health, market, quant, transactions
 from vestry.infrastructure.repositories.firefly_db import get_shared_pool, close_shared_pool
 
+# Schema Registry - imports streaming schemas to trigger @agent_event registration
+from vestry.presentation.schemas import inject_schemas_to_openapi
+import vestry.presentation.schemas.streaming  # noqa: F401 - triggers registration
+
 # OpenTelemetry Imports
 try:
     from opentelemetry import trace
@@ -76,6 +80,14 @@ def create_app() -> FastAPI:
     app.include_router(quant.router, prefix="/quant", tags=["Quant"])
     app.include_router(agents.router, prefix="/agents", tags=["Agents"])
     app.include_router(market.router, tags=["Market Data"])
+
+    # =====================================================
+    # Schema Registry Injection
+    # =====================================================
+    # Inject @agent_event decorated models into OpenAPI schema.
+    # This makes streaming types (LogChunk, ResultChunk, etc.)
+    # visible to frontend codegen tools.
+    inject_schemas_to_openapi(app)
 
     # =====================================================
     # Startup/Shutdown Events

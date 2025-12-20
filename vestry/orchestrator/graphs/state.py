@@ -12,10 +12,9 @@ Key Changes from v2.x:
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
 from datetime import datetime
 from enum import Enum
-from typing import Any, Literal, TypedDict
+from typing import Any, TypedDict
 
 from vestry.orchestrator.taxonomy import Intent, IntentDomain
 from vestry.presentation.schemas.contracts import (
@@ -272,63 +271,4 @@ def create_initial_state(
     )
 
 
-# =============================================================================
-# Legacy Compatibility (Migrated from models.py)
-# =============================================================================
-
-
-@dataclass
-class ScoutDirectives:
-    """
-    Directives for the Scout agent.
-
-    Legacy compatibility layer - will be replaced by graph nodes.
-    """
-
-    mode: Literal["deep", "shallow"] = "shallow"
-    web_search_enabled: bool = True
-    focus_areas: list[str] = field(default_factory=list)
-    entity_mentions: list[str] = field(default_factory=list)
-    temporal_window_days: int | None = None
-
-
-@dataclass
-class QuantDirectives:
-    """
-    Directives for the Quant agent.
-
-    Legacy compatibility layer - will be replaced by graph nodes.
-    """
-
-    required_calculations: list[str] = field(default_factory=list)
-    query_focus: list[str] = field(default_factory=list)
-    risk_parameters: dict[str, Any] = field(default_factory=dict)
-
-
-@dataclass
-class ExecutionPlan:
-    """
-    Legacy execution plan from router.
-
-    DEPRECATED: Use AgentState and LangGraph for new implementations.
-    Kept for backward compatibility during migration.
-    """
-
-    intent_summary: str
-    current_date_context: str
-    quant_config: QuantDirectives
-    scout_config: ScoutDirectives
-    reasoning: str
-
-    def to_state(self, user_query: str) -> AgentState:
-        """Convert legacy ExecutionPlan to new AgentState."""
-        state = create_initial_state(user_query=user_query)
-
-        # Map legacy fields
-        state["required_agents"] = ["scout", "quant", "strategist"]
-
-        if self.scout_config.mode == "deep":
-            state["required_agents"].insert(0, "guardian")
-
-        return state
 

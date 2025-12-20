@@ -14,6 +14,8 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, field_serializer
 
+from vestry.domain.health import DataHealthReport
+
 
 class BurnRate(BaseModel):
     """Monthly burn rate statistics."""
@@ -200,3 +202,35 @@ class SpendingSimulationReport(BaseModel):
 
     simulation: SimulationResult
     metrics: dict[str, Any]  # Can be refined further if needed
+
+
+# =============================================================================
+# SDUI v2: Combined Result with Health Report
+# =============================================================================
+
+
+class QuantResultWithHealth(BaseModel):
+    """
+    Combined Quant result with data health metadata.
+
+    This is the new return type for Quant.execute() in SDUI v2 architecture.
+    Enables graceful degradation based on health status instead of exceptions.
+
+    Usage:
+        result = await quant.execute_with_health(directives)
+        if result.health.is_critical():
+            return presenter.render_system_error(result.health)
+        elif result.health.needs_onboarding():
+            return presenter.render_onboarding(result.health)
+        else:
+            # Normal flow with optional warning
+            ...
+    """
+
+    report: QuantReport | SpendingSimulationReport
+    """The actual analysis report (may be partial or empty)."""
+
+    health: DataHealthReport
+    """Health metadata for Pipeline routing decisions."""
+
+    model_config = ConfigDict(arbitrary_types_allowed=True)

@@ -1,9 +1,14 @@
 """
-Pipeline Service (v2.1 - DI-Enabled).
+Pipeline Service (v3.0 - SDUI).
 
-Orchestrator-Driven Multi-Agent Analysis Pipeline.
+Orchestrator-Driven Multi-Agent Analysis Pipeline with SDUI Support.
 
-Flow: User Query -> Orchestrator (Plan) -> Scout + Quant (Parallel) -> Guardian -> Strategist
+Flow: User Query -> Orchestrator (Plan) -> Scout + Quant (Parallel) -> Guardian -> Strategist -> Presenter
+
+Key Design Changes (v3.0 - SDUI):
+- Health-based routing: Routes to Presenters based on DataHealthStatus
+- No exceptions for data issues: EMPTY/PARTIAL/UNAVAILABLE are valid states
+- Presenter layer: Deterministic UI generation from semantic intent
 
 Key Design Changes (v2.1):
 - Dependency Injection: All agents injected via constructor
@@ -19,7 +24,8 @@ from typing import Any
 
 from langfuse import observe
 
-from vestry.agents.quant.models import QuantReport
+from vestry.agents.quant.models import QuantReport, QuantResultWithHealth
+from vestry.domain.health import DataHealthReport, DataHealthStatus
 from vestry.domain.interfaces import (
     IGuardianAgent,
     IOrchestrator,
@@ -29,6 +35,8 @@ from vestry.domain.interfaces import (
 )
 from vestry.logging import get_logger
 from vestry.orchestrator.models import ExecutionPlan
+from vestry.presentation.presenters.router import PresenterRouter
+from vestry.presentation.schemas.widgets import WidgetResponse
 
 logger = get_logger(__name__)
 
@@ -43,6 +51,11 @@ class PipelineService:
     2. Flexible agent substitution
     3. Clear dependency graph
 
+    SDUI v3.0:
+    - New run_sdui() method returns WidgetResponse with deterministic UI
+    - Health-based routing for graceful degradation
+    - Presenter layer for UI generation
+
     Architecture Note:
     - This is an Application layer service
     - It depends only on Domain interfaces (not concrete agents)
@@ -56,6 +69,7 @@ class PipelineService:
         quant_agent: IQuantAgent,
         guardian_agent: IGuardianAgent,
         strategist_agent: IStrategistAgent,
+        presenter_router: PresenterRouter | None = None,
     ) -> None:
         """
         Initialize the Pipeline with injected dependencies.
@@ -66,12 +80,14 @@ class PipelineService:
             quant_agent: Analyzes internal ledger data.
             guardian_agent: Validates data integrity.
             strategist_agent: Synthesizes final response.
+            presenter_router: Optional presenter router for SDUI mode.
         """
         self._orchestrator = orchestrator
         self._scout = scout_agent
         self._quant = quant_agent
         self._guardian = guardian_agent
         self._strategist = strategist_agent
+        self._presenter_router = presenter_router or PresenterRouter()
 
     @observe(name="pipeline_run")
     async def run(
@@ -215,9 +231,141 @@ class PipelineService:
                 "query": query,
             }
 
-        finally:
-            # Ensure resources are cleaned up
-            await self._cleanup()
+        # NOTE: Do NOT call _cleanup() here!
+        # Agents are singletons (via @lru_cache) and should persist across requests.
+        # Closing their HTTP clients would break subsequent requests.
+        # Cleanup should only happen on application shutdown.
+
+    @observe(name="pipeline_run_sdui")
+    async def run_sdui(
+        self,
+        query: str = "Portfolio and macro watch",
+    ) -> WidgetResponse:
+        """
+        Execute the SDUI pipeline with health-based routing.
+
+        SDUI v3.0 Architecture:
+        1. Orchestrator plans execution based on user query
+        2. Quant executes with health reporting (no exceptions for data issues)
+        3. Health-based routing:
+           - UNAVAILABLE -> Error Presenter
+           - EMPTY -> Onboarding Presenter
+           - PARTIAL/HEALTHY -> Strategist -> Intent Router -> Presenter
+        4. Presenter generates deterministic WidgetResponse
+
+        Returns:
+            WidgetResponse: Structured UI response with widgets and layout
+        """
+        start_time = time.perf_counter()
+        logger.info("pipeline_sdui_start", query=query)
+
+        try:
+            # =====================================================
+            # Phase 1: Planning (The Brain)
+            # =====================================================
+            plan = await self._plan_execution(query)
+            logger.info(
+                "pipeline_sdui_plan_generated",
+                reasoning=plan.reasoning,
+                quant_mode=plan.quant_config.analysis_mode,
+            )
+
+            # =====================================================
+            # Phase 2: Quant Execution with Health
+            # =====================================================
+            # Use the new execute_with_health method that never throws
+            quant_result: QuantResultWithHealth = await self._quant.execute_with_health(
+                plan.quant_config
+            )
+            health = quant_result.health
+            quant_report = quant_result.report
+
+            logger.info(
+                "pipeline_sdui_quant_complete",
+                health_status=health.status.value,
+                has_data=health.is_usable(),
+            )
+
+            # =====================================================
+            # Phase 3: Health-Based Routing
+            # =====================================================
+            if health.is_critical():
+                # Data unavailable - render error
+                logger.info("pipeline_sdui_route_error")
+                return self._presenter_router.render_system_error(health)
+
+            if health.needs_onboarding():
+                # New user - render onboarding
+                logger.info("pipeline_sdui_route_onboarding")
+                return self._presenter_router.render_onboarding(health)
+
+            # =====================================================
+            # Phase 4: Strategist Analysis (for usable data)
+            # =====================================================
+            # Scout runs in parallel with Quant for HEALTHY/PARTIAL
+            scout_payload: dict[str, Any] = {}
+            # #endregion
+            
+            if plan.scout_config.should_search:
+                try:
+                    scout_result = await self._scout.execute(plan.scout_config)
+                    scout_payload = scout_result.model_dump()
+                except Exception as e:
+                    logger.warning("pipeline_sdui_scout_failed", error=str(e))
+
+            # Guardian validation
+            quant_dict = quant_report.model_dump()
+            quant_dict = self._guardian.guard(quant_dict)
+
+            # Strategist synthesis (SDUI mode - returns dict with display_intent)
+            strategist_output = await self._strategist.synthesize_sdui(
+                scout=scout_payload,
+                quant=quant_dict,
+                issues=quant_dict.get("issues", []),
+                user_query=query,
+            )
+
+            # Use display_intent from strategist output dict
+            display_intent = strategist_output.get("display_intent", "show_tactical_advice")
+
+            logger.info(
+                "pipeline_sdui_strategist_complete",
+                display_intent=display_intent,
+            )
+
+            # =====================================================
+            # Phase 5: Presenter Routing
+            # =====================================================
+            response = self._presenter_router.route(
+                display_intent=display_intent,
+                quant_data=quant_report,
+                strategist_output=strategist_output,  # Already a dict
+                health=health,
+            )
+
+            total_duration = time.perf_counter() - start_time
+            logger.info(
+                "pipeline_sdui_complete",
+                duration_s=round(total_duration, 2),
+                display_intent=display_intent,
+                widget_count=len(response.layout.sections),
+            )
+
+            return response
+
+        except Exception as e:
+            logger.exception("pipeline_sdui_critical_failure", error=str(e))
+            # Return error widget instead of throwing
+            health = DataHealthReport.unavailable(
+                failed_sources=["pipeline"],
+                error=str(e),
+            )
+            return self._presenter_router.render_system_error(health)
+
+        # NOTE: Do NOT call _cleanup() here!
+        # Agents are singletons (via @lru_cache) and should persist across requests.
+        # Closing their HTTP clients would break subsequent requests.
+        # Cleanup should only happen on application shutdown.
 
     async def _plan_execution(self, query: str) -> ExecutionPlan:
         """

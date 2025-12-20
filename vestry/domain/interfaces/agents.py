@@ -15,13 +15,18 @@ from abc import abstractmethod
 from typing import TYPE_CHECKING, Any, Protocol
 
 if TYPE_CHECKING:
-    from vestry.agents.quant.models import QuantReport, SpendingSimulationReport
+    from vestry.agents.quant.models import (
+        QuantReport,
+        QuantResultWithHealth,
+        SpendingSimulationReport,
+    )
     from vestry.agents.scout.models import IntelligencePayload, ScoutTask
     from vestry.orchestrator.models import (
         ExecutionPlan,
         QuantDirectives,
         ScoutDirectives,
     )
+    from vestry.presentation.schemas.widgets import WidgetResponse
 
 
 class IOrchestrator(Protocol):
@@ -121,6 +126,21 @@ class IQuantAgent(Protocol):
 
         Returns:
             QuantReport or SpendingSimulationReport depending on mode.
+        """
+        ...
+
+    @abstractmethod
+    async def execute_with_health(
+        self, directives: QuantDirectives
+    ) -> QuantResultWithHealth:
+        """
+        SDUI v2: Execute analysis and return result with health metadata.
+
+        Args:
+            directives: Structured directives from Orchestrator
+
+        Returns:
+            QuantResultWithHealth containing both the report and health metadata
         """
         ...
 
@@ -243,6 +263,25 @@ class IStrategistAgent(Protocol):
         ...
 
     @abstractmethod
+    async def synthesize_sdui(
+        self,
+        scout: dict[str, Any],
+        quant: dict[str, Any],
+        issues: list[str],
+        user_query: str = "",
+    ) -> dict[str, Any]:
+        """
+        SDUI v3.0: Generate semantic intent output for Presenter routing.
+
+        Returns a dictionary with:
+        - display_intent: Which Presenter to use
+        - analysis_summary: One-sentence summary
+        - tactical_options: List of options (if applicable)
+        - data_highlights: Key metrics for UI
+        """
+        ...
+
+    @abstractmethod
     async def close(self) -> None:
         """Clean up resources (LLM clients, etc.)."""
         ...
@@ -271,5 +310,18 @@ class IPipelineService(Protocol):
 
         Returns:
             Strategic synthesis results from the pipeline.
+        """
+        ...
+
+    @abstractmethod
+    async def run_sdui(
+        self,
+        query: str = "Portfolio and macro watch",
+    ) -> WidgetResponse:
+        """
+        Execute the SDUI pipeline with health-based routing.
+
+        Returns:
+            WidgetResponse: Structured UI response with widgets and layout
         """
         ...

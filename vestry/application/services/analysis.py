@@ -6,9 +6,12 @@ Orchestrates multi-agent analysis pipelines with Dependency Injection.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from vestry.domain.interfaces import IPipelineService
+
+if TYPE_CHECKING:
+    from vestry.presentation.schemas.widgets import WidgetResponse
 
 
 class AnalysisService:
@@ -51,6 +54,23 @@ class AnalysisService:
         return await self._pipeline.run(
             portfolio=portfolio or [],
             query=query or "Portfolio and macro watch",
+        )
+
+    async def deep_scan_sdui(
+        self,
+        query: str | None = None,
+    ) -> WidgetResponse:
+        """
+        Run deep scan with SDUI response format.
+
+        Args:
+            query: User query for analysis.
+
+        Returns:
+            WidgetResponse with layout and widgets.
+        """
+        return await self._pipeline.run_sdui(
+            query=query or "Financial overview",
         )
 
 

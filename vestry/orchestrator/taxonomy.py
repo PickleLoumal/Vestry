@@ -274,6 +274,25 @@ INTENT_REGISTRY: list[Intent] = [
     # INVESTMENT Domain
     # -------------------------------------------------------------------------
     Intent(
+        code="investment_decision",
+        domain=IntentDomain.INVESTMENT,
+        sub_domain="decision",
+        description="Investment decision analysis for specific assets or amounts",
+        example_queries=[
+            "Should I invest in S&P500?",
+            "Is it ok to invest 3000 in stocks?",
+            "I want to invest in AAPL, is that a good idea?",
+            "Should I buy VOO?",
+            "Is investing 5000 in index funds safe?",
+            "Can I invest 10k in crypto?",
+            "我应该投资标普500吗？",
+            "投资3000块买股票可以吗？",
+        ],
+        required_agents=["scout", "quant", "strategist"],
+        output_schema=ResponseType.TACTICAL_ACTION,
+        priority=25,
+    ),
+    Intent(
         code="portfolio_rebalance",
         domain=IntentDomain.INVESTMENT,
         sub_domain="allocation",

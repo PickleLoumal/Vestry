@@ -50,6 +50,9 @@ data/*.csv
 *.log
 logs/
 
+# Explicitly allow debug log for debugging
+!.cursor/debug.log
+
 # Git
 .git/
 

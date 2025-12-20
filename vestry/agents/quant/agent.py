@@ -1,10 +1,16 @@
 """
-QuantAgent (v2.0 - Hardened): The Gatekeeper.
+QuantAgent (v3.0 - SDUI): The Gatekeeper with Health Reporting.
 
 Orchestrates ledger analysis with security-first design:
 - CategorySanitizer for input validation
 - Directive-based execution
-- Graceful degradation
+- Graceful degradation with DataHealthReport
+- No exceptions for business states (empty data, partial failure)
+
+SDUI v2 Changes:
+- New execute_with_health() returns (QuantReport, DataHealthReport) tuple
+- SQL failures return PARTIAL/UNAVAILABLE status instead of throwing
+- Empty data returns EMPTY status for onboarding flow
 """
 
 from __future__ import annotations
@@ -15,6 +21,7 @@ from typing import TYPE_CHECKING
 
 from langfuse import observe
 
+from vestry.domain.health import DataHealthReport, DataHealthStatus
 from vestry.logging import get_logger
 
 if TYPE_CHECKING:
@@ -35,6 +42,7 @@ from vestry.agents.quant.analytics import (
 from vestry.agents.quant.loader import hydrate_ledger
 from vestry.agents.quant.models import (
     QuantReport,
+    QuantResultWithHealth,
     SimulationResult,
     SpendingSimulationReport,
 )
@@ -221,6 +229,354 @@ class QuantAgent:
             logger.error(f"QuantAgent execution failed: {e}")
             # Return minimal report on error
             raise
+
+    @observe(name="quant_execute_with_health")
+    async def execute_with_health(
+        self, directives: QuantDirectives
+    ) -> QuantResultWithHealth:
+        """
+        SDUI v2: Execute analysis and return result with health metadata.
+
+        This method NEVER throws exceptions for data issues. Instead:
+        - SQL connection failure -> status=UNAVAILABLE
+        - Empty data (new user) -> status=EMPTY
+        - Partial data -> status=PARTIAL
+        - All good -> status=HEALTHY
+
+        Args:
+            directives: Structured directives from Orchestrator
+
+        Returns:
+            QuantResultWithHealth containing both the report and health metadata
+        """
+        total_start = time.time()
+        mode = directives.analysis_mode
+        logger.info("quant_execute_with_health_start", mode=mode)
+
+        # Track data sources for health report
+        available_sources: list[str] = []
+        failed_sources: list[str] = []
+        sql_error: str | None = None
+
+        try:
+            # Attempt SQL connection first
+            await self.sql_repo.connect()
+            available_sources.append("firefly_sql")
+        except Exception as e:
+            failed_sources.append("firefly_sql")
+            sql_error = str(e)
+            logger.error("quant_sql_connection_failed", error=sql_error)
+
+        # If SQL failed, return UNAVAILABLE immediately
+        if "firefly_sql" in failed_sources:
+            empty_report = self._build_empty_report()
+            health = DataHealthReport.unavailable(
+                failed_sources=failed_sources,
+                error=sql_error,
+            )
+            logger.info(
+                "quant_execute_with_health_complete",
+                status=health.status.value,
+                duration_s=round(time.time() - total_start, 2),
+            )
+            return QuantResultWithHealth(report=empty_report, health=health)
+
+        # Execute based on mode
+        try:
+            if mode == "deep_scan":
+                report, health = await self._deep_scan_with_health(
+                    cash_flow_months=directives.time_window_months
+                )
+            elif mode == "simulation":
+                report, health = await self._simulation_with_health(directives)
+            elif mode == "balance_check":
+                report, health = await self._balance_check_with_health(directives)
+            elif mode == "specific_query":
+                # For specific_query, fall back to deep_scan with health for now
+                report, health = await self._deep_scan_with_health(
+                    cash_flow_months=directives.time_window_months
+                )
+            else:
+                # Unknown mode: fallback to deep_scan
+                logger.warning(f"QuantAgent: Unknown mode '{mode}', using deep_scan")
+                report, health = await self._deep_scan_with_health()
+
+            total_time = time.time() - total_start
+            logger.info(
+                "quant_execute_with_health_complete",
+                status=health.status.value,
+                duration_s=round(total_time, 2),
+            )
+            return QuantResultWithHealth(report=report, health=health)
+
+        except Exception as e:
+            # Unexpected error - return UNAVAILABLE
+            logger.exception("quant_execute_with_health_unexpected_error", error=str(e))
+            empty_report = self._build_empty_report()
+            health = DataHealthReport.unavailable(
+                failed_sources=["firefly_sql"],
+                error=str(e),
+            )
+            return QuantResultWithHealth(report=empty_report, health=health)
+
+    async def _deep_scan_with_health(
+        self,
+        cash_flow_months: int = 12,
+    ) -> tuple[QuantReport, DataHealthReport]:
+        """
+        Deep scan with health reporting - no exceptions thrown.
+
+        Returns:
+            Tuple of (QuantReport, DataHealthReport)
+        """
+        try:
+            import asyncio
+
+            # Execute queries in parallel
+            net_worth_task = self.sql_repo.get_net_worth()
+            cash_flow_task = self.sql_repo.get_monthly_cashflow(cash_flow_months)
+            expenses_task = self.sql_repo.get_category_breakdown("Expense")
+            incomes_task = self.sql_repo.get_category_breakdown("Revenue")
+
+            net_worth, cash_flow, expenses, incomes = await asyncio.gather(
+                net_worth_task, cash_flow_task, expenses_task, incomes_task
+            )
+
+            # Check for empty data (new user scenario)
+            total_assets = net_worth.get("total_assets", 0)
+            has_cash_flow = len(cash_flow) > 0
+            has_expenses = len(expenses) > 0
+
+            if total_assets == 0 and not has_cash_flow and not has_expenses:
+                # New user - no data yet
+                empty_report = self._build_empty_report()
+                health = DataHealthReport.empty(action_required="import_transactions")
+                return empty_report, health
+
+            # Build the report (normal flow)
+            count = len(cash_flow)
+            if count > 0:
+                avg_income = sum(cf["income"] for cf in cash_flow) / count
+                avg_expense = sum(cf["expense"] for cf in cash_flow) / count
+            else:
+                avg_income = 0.0
+                avg_expense = 0.0
+
+            avg_net = avg_income - avg_expense
+            burn_series = [max(-cf["net"], 0.0) for cf in cash_flow]
+            burn_stats = calculate_burn_stats(burn_series)
+
+            cash_for_runway = total_assets
+            current_burn = abs(avg_net) if avg_net < 0 else 0.0
+
+            runway = simulate_runway(
+                current_cash=cash_for_runway,
+                monthly_burn=current_burn,
+                monthly_expense=avg_expense,
+                monthly_income=avg_income,
+            )
+
+            shock_case = simulate_shock(
+                monthly_income=avg_income,
+                monthly_expense=avg_expense,
+                income_drop_pct=0.2,
+                expense_increase_pct=0.15,
+            )
+
+            rebalancing = calculate_rebalancing(
+                assets_breakdown=net_worth.get("assets_breakdown", []),
+                total_assets=total_assets,
+            )
+
+            monte_carlo = run_monte_carlo(
+                current_net_worth=total_assets,
+                monthly_net_flow=avg_net,
+            )
+
+            anomalies = {
+                "monthly_expense_spikes": detect_monthly_anomalies(cash_flow),
+                "duplicate_transactions": [],
+            }
+
+            report = build_report(
+                expenses=expenses[:10],
+                incomes=incomes[:10],
+                cash_flow=cash_flow,
+                burn_stats=burn_stats,
+                runway=runway,
+                shock_case=shock_case,
+                anomalies=anomalies,
+                tx_count=-1,
+                net_worth=net_worth,
+                rebalancing=rebalancing,
+                monte_carlo=monte_carlo,
+            )
+
+            # Determine health status
+            # Check for partial data scenarios
+            missing_types: list[str] = []
+            if not has_expenses:
+                missing_types.append("expenses")
+            if avg_income == 0:
+                missing_types.append("income")
+
+            if missing_types:
+                health = DataHealthReport.partial(
+                    available=["firefly_sql"],
+                    failed=[],
+                    missing_types=missing_types,
+                )
+            else:
+                health = DataHealthReport.healthy(sources=["firefly_sql"])
+
+            return report, health
+
+        except Exception as e:
+            logger.error("quant_deep_scan_with_health_failed", error=str(e))
+            empty_report = self._build_empty_report()
+            health = DataHealthReport.unavailable(
+                failed_sources=["firefly_sql"],
+                error=str(e),
+            )
+            return empty_report, health
+
+    async def _simulation_with_health(
+        self, directives: QuantDirectives
+    ) -> tuple[SpendingSimulationReport, DataHealthReport]:
+        """
+        Spending simulation with health reporting.
+        """
+        params = directives.simulation_params or {}
+        amount = float(params.get("amount", 0))
+        currency = params.get("currency", "HKD")
+        fx_rates = {"HKD": 1.0, "USD": 7.8, "CNY": 1.08, "JPY": 0.05}
+        fx_rate = fx_rates.get(currency, 1.0)
+
+        try:
+            report = await self.simulate_spending_plan(
+                expense_amount=amount,
+                expense_currency=currency,
+                fx_rate=fx_rate,
+            )
+            health = DataHealthReport.healthy(sources=["firefly_sql"])
+            return report, health
+        except Exception as e:
+            logger.error("quant_simulation_with_health_failed", error=str(e))
+            # Return minimal simulation report
+            empty_sim = SpendingSimulationReport(
+                simulation=SimulationResult(
+                    expense_original=amount,
+                    expense_currency=currency,
+                    fx_rate_used=fx_rate,
+                    expense_base_hkd=amount * fx_rate,
+                    expense_buffered_hkd=amount * fx_rate * 1.05,
+                    safety_margin_pct=0.05,
+                    liquid_assets_pre=0,
+                    liquid_assets_post=0,
+                    runway_pre_months=0,
+                    runway_post_months=0,
+                    status="Error",
+                ),
+                metrics={},
+            )
+            health = DataHealthReport.unavailable(
+                failed_sources=["firefly_sql"],
+                error=str(e),
+            )
+            return empty_sim, health
+
+    async def _balance_check_with_health(
+        self, directives: QuantDirectives
+    ) -> tuple[QuantReport, DataHealthReport]:
+        """
+        Balance check with health reporting.
+        """
+        try:
+            net_worth = await self.sql_repo.get_net_worth()
+            total_assets = net_worth.get("total_assets", 0)
+
+            if total_assets == 0:
+                empty_report = self._build_empty_report()
+                health = DataHealthReport.empty(action_required="import_transactions")
+                return empty_report, health
+
+            report = build_report(
+                expenses=[],
+                incomes=[],
+                cash_flow=[],
+                burn_stats={"mean": 0, "median": 0, "std": 0, "volatility": "N/A"},
+                runway={"months": 0, "status": "N/A - Balance Check Only"},
+                shock_case={
+                    "baseline_income": 0.0,
+                    "baseline_expense": 0.0,
+                    "baseline_net": 0.0,
+                    "shock_income": 0.0,
+                    "shock_expense": 0.0,
+                    "shock_net": 0.0,
+                    "shock_burn": 0.0,
+                    "income_drop_pct": 0.0,
+                    "expense_increase_pct": 0.0,
+                },
+                anomalies={"monthly_expense_spikes": [], "duplicate_transactions": []},
+                tx_count=-1,
+                net_worth=net_worth,
+                rebalancing={"targets": [], "total_rebalance_amount": 0},
+                monte_carlo={
+                    "success_rate": 0,
+                    "median_outcome": 0,
+                    "worst_case": 0,
+                    "best_case": 0,
+                    "simulations": 0,
+                },
+            )
+            health = DataHealthReport.healthy(sources=["firefly_sql"])
+            return report, health
+
+        except Exception as e:
+            logger.error("quant_balance_check_with_health_failed", error=str(e))
+            empty_report = self._build_empty_report()
+            health = DataHealthReport.unavailable(
+                failed_sources=["firefly_sql"],
+                error=str(e),
+            )
+            return empty_report, health
+
+    def _build_empty_report(self) -> QuantReport:
+        """Build an empty QuantReport for error/empty states."""
+        return build_report(
+            expenses=[],
+            incomes=[],
+            cash_flow=[],
+            burn_stats={"mean": 0, "median": 0, "std": 0, "volatility": "N/A"},
+            runway={"months": 0, "status": "No Data"},
+            shock_case={
+                "baseline_income": 0.0,
+                "baseline_expense": 0.0,
+                "baseline_net": 0.0,
+                "shock_income": 0.0,
+                "shock_expense": 0.0,
+                "shock_net": 0.0,
+                "shock_burn": 0.0,
+                "income_drop_pct": 0.0,
+                "expense_increase_pct": 0.0,
+            },
+            anomalies={"monthly_expense_spikes": [], "duplicate_transactions": []},
+            tx_count=0,
+            net_worth={
+                "total_assets": 0,
+                "total_liabilities": 0,
+                "net_worth": 0,
+                "assets_breakdown": [],
+            },
+            rebalancing={"targets": [], "total_rebalance_amount": 0},
+            monte_carlo={
+                "success_rate": 0,
+                "median_outcome": 0,
+                "worst_case": 0,
+                "best_case": 0,
+                "simulations": 0,
+            },
+        )
 
     async def _execute_specific_query(self, directives: QuantDirectives) -> QuantReport:
         """

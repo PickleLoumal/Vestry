@@ -1,18 +1,19 @@
 """
-Chat Analysis Service v3.1 - Unified Chat Service.
+Chat Analysis Service v4.0 - Entity Extraction Architecture.
 
-Consolidated from v2.1 and v3.0:
-- Semantic routing with Voyage AI embeddings
-- LangGraph decision graphs for complex intents
-- Spending scenario simulation (from v2.1)
-- Full streaming support with execution logs
+Refactored from v3.1 to use the new layered architecture:
+- Layer 0: Quick Reply (regex-based)
+- Layer 1: Intent Classification (Voyage AI embeddings)
+- Layer 2: Entity Extraction (LLM with Chain-of-Thought)
+- Layer 3: Entity Validation (Deterministic whitelist/stopword)
+- Layer 4: Directive Building (Pure functions)
+- Layer 5: Graph Execution (LangGraph)
 
-Architecture:
-1. Quick Reply Check (instant responses for greetings)
-2. Semantic Routing (intent classification via embeddings)
-3. Graph Selection (RSU, BuyRent, Spending, or General)
-4. Graph Execution (LangGraph state machine)
-5. Response Formatting (schema-based output)
+Key Changes from v3.x:
+- Uses EntityExtractor + EntityValidator instead of QueryAnalyzer
+- Single source of truth for directive building (directive_builder.py)
+- Zero-trust validation prevents false positive tickers
+- Better logging and debugging via chain_of_thought
 """
 
 from __future__ import annotations
@@ -26,13 +27,18 @@ from typing import Any
 
 from vestry.logging import get_logger
 from vestry.orchestrator import (
+    # Core components
     ClassificationResult,
     ExecutionPlan,
     ScoutDirectives,
     QuantDirectives,
     detect_quick_reply,
     get_intent_classifier,
-    get_query_analyzer,
+    # v4.0 Entity Processing
+    get_entity_extractor,
+    get_entity_validator,
+    build_scout_directives,
+    build_quant_directives,
 )
 from vestry.orchestrator.graphs import (
     AgentState,
@@ -259,12 +265,14 @@ class ChatAnalysisService:
         """
         Execute general pipeline for intents without specialized graphs.
 
-        v3.0 Pipeline (No legacy Orchestrator):
+        v4.0 Pipeline (Entity Extraction Architecture):
         1. RAG Retrieve (ScoutMemory)
-        2. Build directives from intent
-        3. Execute Agents (Parallel)
-        4. Synthesize (Strategist)
-        5. Memorize
+        2. Entity Extraction (LLM with CoT)
+        3. Entity Validation (Deterministic whitelist)
+        4. Build Directives (Pure functions)
+        5. Execute Agents (Parallel)
+        6. Synthesize (Strategist)
+        7. Memorize
         """
         # Import here to avoid circular imports
         from vestry.agents.quant.agent import QuantAgent
@@ -291,27 +299,52 @@ class ChatAnalysisService:
                 duration_ms=int((time.perf_counter() - rag_start) * 1000),
             )
 
-            # Phase 1: Build directives using LLM-powered Query Analyzer
+            # Phase 1: Entity Extraction (v4.0 - LLM with CoT)
             intent = state.get("intent")
             user_query = state["user_query"]
             
-            # Use QueryAnalyzer for intelligent Scout directive generation
-            analyzer = get_query_analyzer()
-            analyze_start = time.perf_counter()
-            scout_config = await analyzer.analyze(user_query, intent)
-            analyze_duration = int((time.perf_counter() - analyze_start) * 1000)
+            extractor = get_entity_extractor()
+            validator = get_entity_validator()
             
-            # Quant directives still use deterministic logic (internal data only)
-            quant_config = self._build_quant_directives(user_query, intent)
+            extract_start = time.perf_counter()
+            extracted = await extractor.extract(user_query, intent)
+            extract_duration = int((time.perf_counter() - extract_start) * 1000)
+            state["executed_nodes"].append("entity_extracted")
             
-            state["executed_nodes"].append("query_analyzed")
             logger.info(
-                "query_analysis_complete",
+                "entity_extraction_complete",
+                ticker_candidates=len(extracted.ticker_candidates),
+                amounts=len(extracted.amounts),
+                products=len(extracted.products),
+                needs_search=extracted.needs_web_search,
+                duration_ms=extract_duration,
+            )
+            
+            # Phase 2: Entity Validation (v4.0 - Deterministic)
+            validate_start = time.perf_counter()
+            validated = validator.validate(extracted)
+            validate_duration = int((time.perf_counter() - validate_start) * 1000)
+            state["executed_nodes"].append("entity_validated")
+            
+            logger.info(
+                "entity_validation_complete",
+                valid_tickers=len(validated.tickers),
+                rejected_tickers=len(validated.rejected_tickers),
+                duration_ms=validate_duration,
+            )
+            
+            # Phase 3: Build Directives (v4.0 - Pure functions)
+            scout_config = build_scout_directives(validated, intent, user_query)
+            quant_config = build_quant_directives(validated, intent, user_query)
+            
+            state["executed_nodes"].append("directives_built")
+            logger.info(
+                "directives_built",
                 intent_code=intent.code if intent else "unknown",
                 scout_should_search=scout_config.should_search,
                 scout_search_topic=scout_config.search_topic[:50] if scout_config.search_topic else "",
+                scout_tickers=scout_config.target_tickers,
                 quant_mode=quant_config.analysis_mode,
-                duration_ms=analyze_duration,
             )
 
             # Phase 2: Parallel Execution
@@ -425,200 +458,10 @@ class ChatAnalysisService:
 
         return state
     
-    def _build_scout_directives(self, user_query: str, intent) -> ScoutDirectives:
-        """
-        Build ScoutDirectives from intent and query.
-        
-        Deterministic logic based on intent domain - no LLM call needed.
-        """
-        query_lower = user_query.lower()
-        
-        # Default: no external search for internal data queries
-        should_search = False
-        search_topic = ""
-        target_tickers = []
-        fetch_macro = False
-        
-        # Determine if external search is needed based on intent domain
-        if intent:
-            domain = intent.domain.value if hasattr(intent.domain, 'value') else str(intent.domain)
-            
-            # Investment domain often needs market data
-            if domain == "investment":
-                should_search = True
-                # Extract potential tickers from query
-                target_tickers = self._extract_tickers(user_query)
-                search_topic = f"{user_query[:50]} market analysis"
-            
-            # Liquidity domain with affordability needs external price research
-            elif domain == "liquidity" and intent.code == "affordability_check":
-                should_search = True
-                search_topic = self._extract_search_topic(user_query)
-            
-            # Equity comp needs stock prices
-            elif domain == "equity_comp":
-                should_search = True
-                target_tickers = self._extract_tickers(user_query)
-                
-        return ScoutDirectives(
-            should_search=should_search,
-            search_topic=search_topic,
-            target_tickers=target_tickers,
-            fetch_macro=fetch_macro,
-        )
-    
-    def _build_quant_directives(self, user_query: str, intent) -> QuantDirectives:
-        """
-        Build QuantDirectives from intent and query.
-        
-        Deterministic logic based on intent code - no LLM call needed.
-        """
-        query_lower = user_query.lower()
-        
-        # Default mode
-        analysis_mode = "deep_scan"
-        target_categories = []
-        time_window_months = 12
-        simulation_params = None
-        
-        if intent:
-            code = intent.code
-            
-            # Burn rate / expense analysis
-            if code == "analyze_burn_rate":
-                analysis_mode = "deep_scan"
-                time_window_months = 6
-            
-            # Runway check
-            elif code == "check_runway":
-                analysis_mode = "balance_check"
-            
-            # Affordability / simulation
-            elif code == "affordability_check":
-                analysis_mode = "simulation"
-                # Try to extract expense amount from query
-                simulation_params = self._extract_simulation_params(user_query)
-            
-            # Income query (explicit intent)
-            elif code == "check_income":
-                analysis_mode = "specific_query"
-                target_categories = ["Income"]
-                time_window_months = self._extract_time_window(user_query)
-            
-            # Expense query (explicit intent)
-            elif code == "check_expenses":
-                analysis_mode = "specific_query"
-                target_categories = ["Expenses"]
-                time_window_months = self._extract_time_window(user_query)
-            
-            # Fallback: keyword-based category detection for general queries
-            elif "income" in query_lower or "收入" in query_lower or "earn" in query_lower:
-                analysis_mode = "specific_query"
-                target_categories = ["Income"]
-                time_window_months = self._extract_time_window(user_query)
-                
-            elif "expense" in query_lower or "spend" in query_lower or "支出" in query_lower or "花" in query_lower:
-                analysis_mode = "specific_query"
-                target_categories = ["Expenses"]
-                time_window_months = self._extract_time_window(user_query)
-        
-        return QuantDirectives(
-            analysis_mode=analysis_mode,
-            target_categories_intent=target_categories,
-            time_window_months=time_window_months,
-            simulation_params=simulation_params,
-        )
-    
-    def _extract_tickers(self, query: str) -> list[str]:
-        """Extract stock/crypto tickers from query."""
-        import re
-        tickers = []
-        
-        # Common patterns: $AAPL, AAPL, BTC-USD
-        ticker_pattern = r'\$?([A-Z]{1,5})(?:-USD)?'
-        matches = re.findall(ticker_pattern, query.upper())
-        
-        # Filter out common words
-        common_words = {"THE", "AND", "FOR", "CAN", "USD", "HKD", "CNY", "EUR", "GBP"}
-        tickers = [m for m in matches if m not in common_words and len(m) >= 2]
-        
-        # Keyword-based extraction
-        keyword_tickers = {
-            "bitcoin": "BTC-USD",
-            "ethereum": "BTC-USD", 
-            "gold": "GC=F",
-            "sp500": "^GSPC",
-            "nasdaq": "^IXIC",
-            "tesla": "TSLA",
-            "apple": "AAPL",
-            "google": "GOOGL",
-            "nvidia": "NVDA",
-        }
-        
-        query_lower = query.lower()
-        for keyword, ticker in keyword_tickers.items():
-            if keyword in query_lower and ticker not in tickers:
-                tickers.append(ticker)
-        
-        return tickers[:5]  # Limit to 5 tickers
-    
-    def _extract_search_topic(self, query: str) -> str:
-        """Extract search topic from affordability query."""
-        # Remove common prefixes
-        prefixes = ["can i afford", "should i buy", "is it safe to", "我能负担", "我可以买"]
-        topic = query.lower()
-        for prefix in prefixes:
-            topic = topic.replace(prefix, "")
-        return f"average cost of {topic.strip()}"
-    
-    def _extract_time_window(self, query: str) -> int:
-        """Extract time window from query."""
-        query_lower = query.lower()
-        
-        if "last month" in query_lower or "上个月" in query_lower:
-            return 1
-        elif "last 3 months" in query_lower or "past 3 months" in query_lower:
-            return 3
-        elif "last 6 months" in query_lower or "past 6 months" in query_lower:
-            return 6
-        elif "this year" in query_lower or "今年" in query_lower:
-            return 12
-        elif "last year" in query_lower or "去年" in query_lower:
-            return 12
-        else:
-            return 12  # Default to 12 months
-    
-    def _extract_simulation_params(self, query: str) -> dict | None:
-        """Extract simulation parameters from query."""
-        import re
-        
-        # Try to find currency amounts
-        patterns = [
-            r'(?:HK\$|USD\$|¥|€|£)\s*([\d,]+(?:\.\d+)?)',  # $50,000
-            r'([\d,]+(?:\.\d+)?)\s*(?:k|K)',  # 50k
-            r'([\d,]+(?:\.\d+)?)\s*(?:万|萬)',  # 5万
-        ]
-        
-        for pattern in patterns:
-            match = re.search(pattern, query)
-            if match:
-                amount_str = match.group(1).replace(',', '')
-                try:
-                    amount = float(amount_str)
-                    # Handle k/万 multipliers
-                    if 'k' in query.lower() or 'K' in query:
-                        amount *= 1000
-                    if '万' in query or '萬' in query:
-                        amount *= 10000
-                    return {
-                        "amount": amount,
-                        "currency": "HKD",
-                        "frequency": "one-off",
-                    }
-                except ValueError:
-                    pass
-        
-        return None
+    # Note: _build_scout_directives, _build_quant_directives, _extract_tickers,
+    # _extract_search_topic, _extract_time_window, _extract_simulation_params
+    # have been moved to vestry/orchestrator/directive_builder.py
+    # Use build_scout_directives() and build_quant_directives() from there.
 
     async def _execute_scout_safe(self, scout, config: ScoutDirectives):
         """Execute Scout with error boundary."""
@@ -680,21 +523,48 @@ class ChatAnalysisService:
         # Build quant_data section from state - restructure for frontend compatibility
         raw_quant = state.get("quant_data") or {}
         
-        # raw_quant structure from _execute_general_pipeline:
-        # Can be either QuantReport directly (has "focus" key) or wrapped {"metrics": QuantReport}
-        if "focus" in raw_quant:
-            # raw_quant IS the QuantReport directly
-            quant_report = raw_quant
+        # raw_quant can have multiple structures depending on the pipeline:
+        # 1. QuantReport: {focus, metrics: QuantMetrics, meta}
+        # 2. Flat: {simulation: {...}, metrics: {liquid_assets_breakdown, avg_monthly_*}}
+        # 3. Wrapped: {"metrics": QuantReport}
+        
+        # Extract simulation data (has runway and liquid assets directly)
+        simulation = raw_quant.get("simulation") or {}
+        
+        # Get metrics - could be nested QuantReport.metrics or flat metrics dict
+        raw_metrics = raw_quant.get("metrics") or {}
+        
+        # Check if raw_metrics is a QuantReport (has "metrics" key inside) or flat metrics
+        if "metrics" in raw_metrics and isinstance(raw_metrics.get("metrics"), dict):
+            # raw_metrics is QuantReport, extract inner metrics
+            quant_metrics = raw_metrics.get("metrics") or {}
         else:
-            # raw_quant = {"metrics": QuantReport}
-            quant_report = raw_quant.get("metrics") or {}
+            # raw_metrics IS the flat metrics dict directly
+            quant_metrics = raw_metrics
         
-        # quant_report is QuantReport = {focus, metrics: QuantMetrics, meta}
-        quant_metrics = quant_report.get("metrics") or {}  # This is QuantMetrics
-        
-        # Extract net_worth and survival_runway from QuantMetrics
+        # Extract net_worth - check multiple possible locations
         net_worth = quant_metrics.get("net_worth") or {}
+        if not net_worth and "liquid_assets_breakdown" in quant_metrics:
+            # Build net_worth from liquid_assets_breakdown (flat structure)
+            lab = quant_metrics.get("liquid_assets_breakdown") or {}
+            net_worth = {
+                "total_assets": lab.get("liquid_assets", 0),
+                "assets_breakdown": lab.get("breakdown", []),
+            }
+        # Also check simulation for liquid assets as fallback
+        if not net_worth.get("total_assets") and simulation.get("liquid_assets_pre"):
+            net_worth = {"total_assets": simulation.get("liquid_assets_pre", 0)}
+        
+        # Extract survival_runway - check multiple possible locations  
         survival_runway = quant_metrics.get("survival_runway") or {}
+        if not survival_runway and simulation.get("runway_pre_months") is not None:
+            # Build survival_runway from simulation data
+            runway_months = simulation.get("runway_pre_months", 0)
+            survival_runway = {
+                "months": runway_months,
+                "status": simulation.get("status", "Unknown"),
+            }
+        
         burn_rate = quant_metrics.get("burn_rate") or {}
         
         # Build quant_data with frontend-compatible structure
@@ -709,8 +579,8 @@ class ChatAnalysisService:
                 "avg_monthly_expense": quant_metrics.get("avg_monthly_expense", 0),
                 "avg_monthly_net_flow": quant_metrics.get("avg_monthly_net_flow", 0),
             },
-            # Keep simulation for legacy frontend code
-            "simulation": {},
+            # Pass through simulation for legacy frontend code
+            "simulation": simulation,
         }
         
         # Build current_position for additional frontend compatibility

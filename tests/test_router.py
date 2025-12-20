@@ -12,7 +12,7 @@ from unittest.mock import AsyncMock, patch
 import pytest
 
 from vestry.orchestrator.models import ExecutionPlan, QuantDirectives, ScoutDirectives
-from vestry.orchestrator.router import Orchestrator
+from vestry.orchestrator import Orchestrator
 
 
 class TestOrchestratorModels:

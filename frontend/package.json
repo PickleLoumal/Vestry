@@ -11,7 +11,10 @@
     "format": "biome format --write src/",
     "check": "biome check src/",
     "check:fix": "biome check --write src/",
-    "codegen": "openapi-typescript http://localhost:8000/openapi.json -o src/shared/api/schema.ts",
+    "codegen": "npm run codegen:types && npm run codegen:orval",
+    "codegen:types": "openapi-typescript http://localhost:8000/openapi.json -o src/shared/api/schema.ts",
+    "codegen:orval": "orval",
+    "codegen:watch": "orval --watch",
     "preview": "vite preview"
   },
   "dependencies": {
@@ -22,6 +25,7 @@
     "react": "^19.2.0",
     "react-chartjs-2": "^5.3.1",
     "react-dom": "^19.2.0",
+    "react-markdown": "^10.1.0",
     "react-router-dom": "^7.9.6",
     "tailwind-merge": "^3.4.0",
     "zod": "^3.23.8"
@@ -36,6 +40,7 @@
     "autoprefixer": "^10.4.22",
     "globals": "^16.5.0",
     "openapi-typescript": "^7.4.0",
+    "orval": "^7.17.0",
     "postcss": "^8.5.6",
     "skott": "^0.33.0",
     "tailwindcss": "^4.1.17",

@@ -239,6 +239,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/agents/sdui/analyze": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Sdui Analyze
+         * @description SDUI v3.0: Analyze query and return Server-Driven UI response.
+         *
+         *     This endpoint implements the SDUI architecture:
+         *     1. Query → Orchestrator (intent classification)
+         *     2. Quant executes with health reporting
+         *     3. Health-based routing (error/onboarding/normal)
+         *     4. Strategist generates semantic intent
+         *     5. Presenter generates deterministic WidgetResponse
+         *
+         *     The response contains a recursive layout structure with typed widgets
+         *     that the frontend renders directly without additional logic.
+         *
+         *     Returns:
+         *         WidgetResponse with protocol_version, layout (sections + widgets),
+         *         and optional health_warning.
+         */
+        post: operations["sdui_analyze_agents_sdui_analyze_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/market/dashboard": {
         parameters: {
             query?: never;
@@ -352,6 +386,59 @@ export interface components {
             value: number;
             /** Allocation */
             allocation: number;
+        };
+        /**
+         * BarChartWidget
+         * @description Time series or comparison as bar chart.
+         *
+         *     Use for: monthly cash flow, trend over time
+         */
+        BarChartWidget: {
+            /**
+             * Widget
+             * @default bar_chart
+             * @constant
+             */
+            widget: "bar_chart";
+            /**
+             * Id
+             * @description Unique widget ID for React keys
+             */
+            id?: string;
+            /**
+             * Title
+             * @description Optional widget title
+             */
+            title?: string | null;
+            /**
+             * Data
+             * @description Chart data: [{period, value, ...}]
+             */
+            data: {
+                [key: string]: unknown;
+            }[];
+            /**
+             * X Axis
+             * @description Key for X axis values
+             * @default period
+             */
+            x_axis: string;
+            /**
+             * Y Axis
+             * @description Key for Y axis values
+             * @default value
+             */
+            y_axis: string;
+            /**
+             * Bars
+             * @description Multiple bar keys for grouped charts
+             */
+            bars?: string[] | null;
+            /**
+             * Currency
+             * @description Currency for value formatting
+             */
+            currency?: string | null;
         };
         /**
          * BurnRate
@@ -740,6 +827,85 @@ export interface components {
          */
         IntentType: "RSU_VESTING" | "TAX_LOSS_HARVEST" | "REBALANCE" | "ISO_EXERCISE" | "MEGA_BACKDOOR_ROTH" | "LIQUIDITY_CHECK" | "EXPENSE_SIMULATION";
         /**
+         * LineChartWidget
+         * @description Trend line chart for time series data.
+         *
+         *     Use for: net worth over time, projection
+         */
+        LineChartWidget: {
+            /**
+             * Widget
+             * @default line_chart
+             * @constant
+             */
+            widget: "line_chart";
+            /**
+             * Id
+             * @description Unique widget ID for React keys
+             */
+            id?: string;
+            /**
+             * Title
+             * @description Optional widget title
+             */
+            title?: string | null;
+            /**
+             * Data
+             * @description Chart data: [{period, value, ...}]
+             */
+            data: {
+                [key: string]: unknown;
+            }[];
+            /**
+             * X Axis
+             * @description Key for X axis values
+             * @default period
+             */
+            x_axis: string;
+            /**
+             * Lines
+             * @description Keys for line values
+             * @default [
+             *       "value"
+             *     ]
+             */
+            lines: string[];
+            /**
+             * Currency
+             * @description Currency for value formatting
+             */
+            currency?: string | null;
+        };
+        /**
+         * MarkdownWidget
+         * @description Markdown text content.
+         *
+         *     Use for: analysis summary, explanations
+         */
+        MarkdownWidget: {
+            /**
+             * Widget
+             * @default markdown
+             * @constant
+             */
+            widget: "markdown";
+            /**
+             * Id
+             * @description Unique widget ID for React keys
+             */
+            id?: string;
+            /**
+             * Title
+             * @description Optional widget title
+             */
+            title?: string | null;
+            /**
+             * Content
+             * @description Markdown content to render
+             */
+            content: string;
+        };
+        /**
          * MarketDataResponse
          * @description Market data response containing multiple quotes.
          */
@@ -822,6 +988,101 @@ export interface components {
             net_worth: number;
             /** Assets Breakdown */
             assets_breakdown: components["schemas"]["AssetBreakdownItem"][];
+        };
+        /**
+         * OnboardingWidget
+         * @description New user onboarding guidance.
+         *
+         *     Use for: empty state, first-time setup
+         */
+        OnboardingWidget: {
+            /**
+             * Widget
+             * @default onboarding
+             * @constant
+             */
+            widget: "onboarding";
+            /**
+             * Id
+             * @description Unique widget ID for React keys
+             */
+            id?: string;
+            /**
+             * Title
+             * @description Optional widget title
+             */
+            title?: string | null;
+            /**
+             * Steps
+             * @description Onboarding steps: [{title, description, status}]
+             */
+            steps: {
+                [key: string]: string;
+            }[];
+            /**
+             * Current Step
+             * @description Index of current step
+             * @default 0
+             */
+            current_step: number;
+            /**
+             * Cta Label
+             * @description Call-to-action button label
+             */
+            cta_label?: string | null;
+            /**
+             * Cta Href
+             * @description CTA link
+             */
+            cta_href?: string | null;
+        };
+        /**
+         * PieChartWidget
+         * @description Proportional breakdown as pie/donut chart.
+         *
+         *     Use for: expense breakdown, asset allocation
+         */
+        PieChartWidget: {
+            /**
+             * Widget
+             * @default pie_chart
+             * @constant
+             */
+            widget: "pie_chart";
+            /**
+             * Id
+             * @description Unique widget ID for React keys
+             */
+            id?: string;
+            /**
+             * Title
+             * @description Optional widget title
+             */
+            title?: string | null;
+            /**
+             * Data
+             * @description Chart data: [{name, value, color?}]
+             */
+            data: {
+                [key: string]: unknown;
+            }[];
+            /**
+             * Show Legend
+             * @description Show legend below chart
+             * @default true
+             */
+            show_legend: boolean;
+            /**
+             * Donut
+             * @description Render as donut (hole in center)
+             * @default true
+             */
+            donut: boolean;
+            /**
+             * Currency
+             * @description Currency for value formatting
+             */
+            currency?: string | null;
         };
         /**
          * QuantDeepScanRequest
@@ -1082,6 +1343,58 @@ export interface components {
             key_assumptions?: string[];
         };
         /**
+         * Section
+         * @description Layout container for grouping widgets.
+         *
+         *     Supports recursive nesting for complex layouts.
+         */
+        Section: {
+            /**
+             * Id
+             * @description Unique section ID
+             */
+            id: string;
+            /**
+             * Title
+             * @description Optional section header
+             */
+            title?: string | null;
+            /**
+             * Layout
+             * @description Layout mode for child widgets
+             * @default column
+             * @enum {string}
+             */
+            layout: "row" | "column" | "grid" | "tabs" | "full";
+            /**
+             * Widgets
+             * @description Child widgets or nested sections
+             */
+            widgets?: (components["schemas"]["Section"] | components["schemas"]["StatCardWidget"] | components["schemas"]["PieChartWidget"] | components["schemas"]["BarChartWidget"] | components["schemas"]["LineChartWidget"] | components["schemas"]["TableWidget"] | components["schemas"]["MarkdownWidget"] | components["schemas"]["TacticalOptionsWidget"] | components["schemas"]["SystemErrorWidget"] | components["schemas"]["OnboardingWidget"] | components["schemas"]["WarningBannerWidget"] | components["schemas"]["SourceLinksWidget"])[];
+            /**
+             * Collapsed
+             * @description Initially collapsed?
+             * @default false
+             */
+            collapsed: boolean;
+            /**
+             * Columns
+             * @description Grid columns (for layout=grid)
+             */
+            columns?: number | null;
+        };
+        /**
+         * SectionLayout
+         * @description Top-level layout container.
+         */
+        SectionLayout: {
+            /**
+             * Sections
+             * @description Top-level sections
+             */
+            sections?: components["schemas"]["Section"][];
+        };
+        /**
          * SensitivityAnalysis
          * @description Sensitivity analysis for key variables.
          */
@@ -1125,6 +1438,90 @@ export interface components {
             income_drop_pct: number;
             /** Expense Increase Pct */
             expense_increase_pct: number;
+        };
+        /**
+         * SourceLinksWidget
+         * @description Display source links/citations from Scout search.
+         *
+         *     Use for: Showing references for advice or research results.
+         */
+        SourceLinksWidget: {
+            /**
+             * Widget
+             * @default source_links
+             * @constant
+             */
+            widget: "source_links";
+            /**
+             * Id
+             * @description Unique widget ID for React keys
+             */
+            id?: string;
+            /**
+             * Title
+             * @description Section title
+             * @default Sources
+             */
+            title: string;
+            /**
+             * Urls
+             * @description List of source URLs
+             */
+            urls: string[];
+        };
+        /**
+         * StatCardWidget
+         * @description Single numeric value display with optional trend indicator.
+         *
+         *     Use for: balance, runway, total expense, single KPI
+         */
+        StatCardWidget: {
+            /**
+             * Widget
+             * @default stat_card
+             * @constant
+             */
+            widget: "stat_card";
+            /**
+             * Id
+             * @description Unique widget ID for React keys
+             */
+            id?: string;
+            /**
+             * Title
+             * @description Optional widget title
+             */
+            title?: string | null;
+            /**
+             * Value
+             * @description The primary value to display
+             */
+            value: number | string;
+            /**
+             * Unit
+             * @description Unit label (e.g., 'HKD', 'months')
+             */
+            unit?: string | null;
+            /**
+             * Subtitle
+             * @description Secondary text below value
+             */
+            subtitle?: string | null;
+            /**
+             * Trend
+             * @description Trend indicator arrow direction
+             */
+            trend?: ("up" | "down" | "neutral") | null;
+            /**
+             * Trend Value
+             * @description Trend change text (e.g., '+12%', '-5,000')
+             */
+            trend_value?: string | null;
+            /**
+             * Status
+             * @description Status color indicator
+             */
+            status?: ("ok" | "warning" | "critical") | null;
         };
         /**
          * StrategicSimulationMatrix
@@ -1211,6 +1608,105 @@ export interface components {
             status: string;
         };
         /**
+         * SystemErrorWidget
+         * @description Error state with recovery guidance.
+         *
+         *     Use for: data unavailable, connection errors
+         */
+        SystemErrorWidget: {
+            /**
+             * Widget
+             * @default system_error
+             * @constant
+             */
+            widget: "system_error";
+            /**
+             * Id
+             * @description Unique widget ID for React keys
+             */
+            id?: string;
+            /**
+             * Title
+             * @description Optional widget title
+             */
+            title?: string | null;
+            /**
+             * Code
+             * @description Error code (e.g., DATA_UNAVAILABLE)
+             */
+            code: string;
+            /**
+             * Message
+             * @description User-friendly error message
+             */
+            message: string;
+            /**
+             * Action Required
+             * @description Action user should take
+             */
+            action_required?: string | null;
+            /**
+             * Action Label
+             * @description Button label for action
+             */
+            action_label?: string | null;
+            /**
+             * Action Href
+             * @description Link for action button
+             */
+            action_href?: string | null;
+        };
+        /**
+         * TableWidget
+         * @description Tabular data display.
+         *
+         *     Use for: transaction list, detailed breakdown
+         */
+        TableWidget: {
+            /**
+             * Widget
+             * @default table
+             * @constant
+             */
+            widget: "table";
+            /**
+             * Id
+             * @description Unique widget ID for React keys
+             */
+            id?: string;
+            /**
+             * Title
+             * @description Optional widget title
+             */
+            title?: string | null;
+            /**
+             * Columns
+             * @description Column definitions: [{key, label, align?}]
+             */
+            columns: {
+                [key: string]: string;
+            }[];
+            /**
+             * Rows
+             * @description Row data as list of dicts
+             */
+            rows: {
+                [key: string]: unknown;
+            }[];
+            /**
+             * Max Rows
+             * @description Max rows to display initially
+             * @default 10
+             */
+            max_rows: number | null;
+            /**
+             * Show Total
+             * @description Show total row at bottom
+             * @default false
+             */
+            show_total: boolean;
+        };
+        /**
          * TacticalActionProtocol
          * @description Template A: Tactical Action Protocol.
          *
@@ -1252,6 +1748,43 @@ export interface components {
             data_sources?: string[];
         };
         /**
+         * TacticalOptionsWidget
+         * @description List of actionable recommendations.
+         *
+         *     Use for: tactical advice, options to consider
+         */
+        TacticalOptionsWidget: {
+            /**
+             * Widget
+             * @default tactical_options
+             * @constant
+             */
+            widget: "tactical_options";
+            /**
+             * Id
+             * @description Unique widget ID for React keys
+             */
+            id?: string;
+            /**
+             * Title
+             * @description Optional widget title
+             */
+            title?: string | null;
+            /**
+             * Options
+             * @description Options: [{title, description, risk_level?, action?}]
+             */
+            options: {
+                [key: string]: unknown;
+            }[];
+            /**
+             * Show Risk Badge
+             * @description Show risk level badges
+             * @default true
+             */
+            show_risk_badge: boolean;
+        };
+        /**
          * UrgencyLevel
          * @description Urgency classification for tactical actions.
          * @enum {string}
@@ -1265,6 +1798,417 @@ export interface components {
             msg: string;
             /** Error Type */
             type: string;
+        };
+        /**
+         * WarningBannerWidget
+         * @description Warning banner for partial data or stale data.
+         *
+         *     Use for: PARTIAL health status warnings
+         */
+        WarningBannerWidget: {
+            /**
+             * Widget
+             * @default warning_banner
+             * @constant
+             */
+            widget: "warning_banner";
+            /**
+             * Id
+             * @description Unique widget ID for React keys
+             */
+            id?: string;
+            /**
+             * Title
+             * @description Optional widget title
+             */
+            title?: string | null;
+            /**
+             * Message
+             * @description Warning message text
+             */
+            message: string;
+            /**
+             * Dismissible
+             * @description Can user dismiss this?
+             * @default true
+             */
+            dismissible: boolean;
+        };
+        /**
+         * WidgetResponse
+         * @description Complete SDUI response with layout and metadata.
+         *
+         *     This is the canonical response format for SDUI v2.
+         */
+        WidgetResponse: {
+            /**
+             * Protocol Version
+             * @description SDUI protocol version for compatibility
+             * @default 1.0
+             */
+            protocol_version: string;
+            /** @description Widget layout structure */
+            layout: components["schemas"]["SectionLayout"];
+            /**
+             * Health Warning
+             * @description Warning message from DataHealthReport
+             */
+            health_warning?: string | null;
+            /**
+             * Metadata
+             * @description Additional metadata (timing, source, etc.)
+             */
+            metadata?: {
+                [key: string]: unknown;
+            };
+        };
+        /**
+         * LogChunk
+         * @description Agent execution log entry for real-time UI updates.
+         *
+         *     Emitted during agent pipeline execution to show users
+         *     what the AI is currently doing (Anti-Dopamine UX).
+         *
+         *     Frontend Rendering:
+         *         Display as a timestamped activity feed, e.g.:
+         *         "[Scout] Fetching AAPL market data..."
+         *         "[Quant] Analyzing 12-month cash flow..."
+         */
+        LogChunk: {
+            /**
+             * @description Chunk type discriminator for frontend routing (enum property replaced by openapi-typescript)
+             * @enum {string}
+             */
+            type: "log";
+            /**
+             * Agent
+             * @description Agent emitting this log entry
+             * @enum {string}
+             */
+            agent: "orchestrator" | "scout" | "quant" | "guardian" | "strategist";
+            /**
+             * Action
+             * @description Human-readable action description
+             * @example Classifying user intent
+             * @example Fetching AAPL market data
+             * @example Analyzing 12-month cash flow
+             * @example Verifying compliance rules
+             */
+            action: string;
+            /**
+             * Timestamp
+             * @description Unix timestamp in milliseconds (optional)
+             * @default null
+             */
+            timestamp: number | null;
+            /**
+             * Metadata
+             * @description Optional structured metadata for debugging
+             * @default null
+             */
+            metadata: {
+                [key: string]: unknown;
+            } | null;
+        };
+        /**
+         * ProgressChunk
+         * @description Progress update for long-running operations.
+         *
+         *     Used when an agent performs multi-step work that takes time,
+         *     such as Monte Carlo simulations or batch API calls.
+         *
+         *     Frontend Rendering:
+         *         Display as a progress bar with percentage.
+         */
+        ProgressChunk: {
+            /**
+             * @description Chunk type discriminator (enum property replaced by openapi-typescript)
+             * @enum {string}
+             */
+            type: "progress";
+            /**
+             * Agent
+             * @description Agent performing the operation
+             */
+            agent: string;
+            /**
+             * Step
+             * @description Current step number (0-indexed)
+             */
+            step: number;
+            /**
+             * Total Steps
+             * @description Total number of steps
+             */
+            total_steps: number;
+            /**
+             * Message
+             * @description Human-readable progress message
+             * @example Running Monte Carlo iteration 500/1000
+             * @example Fetching historical data for AAPL (3/5)
+             */
+            message: string;
+        };
+        /**
+         * ResultChunk
+         * @description Final result chunk containing the response payload.
+         *
+         *     This is the last chunk emitted in a streaming response.
+         *     The `data` field contains the actual response object.
+         *
+         *     Frontend Handling:
+         *         When type="result" is received, stop the loading state
+         *         and render the appropriate contract widget based on
+         *         data.response_type.
+         */
+        ResultChunk: {
+            /**
+             * @description Chunk type discriminator (enum property replaced by openapi-typescript)
+             * @enum {string}
+             */
+            type: "result";
+            /**
+             * Response Type
+             * @description Type of the response payload for frontend routing
+             * @enum {string}
+             */
+            response_type: "tactical_action" | "simulation_matrix" | "deep_context" | "general_advice";
+            /**
+             * Data
+             * @description The actual response payload. Structure depends on response_type. See TacticalActionProtocol, StrategicSimulationMatrix, etc.
+             */
+            data: {
+                [key: string]: unknown;
+            };
+        };
+        /**
+         * ErrorChunk
+         * @description Error chunk for graceful error handling in streams.
+         *
+         *     Emitted when an error occurs during agent pipeline execution.
+         *     Allows frontend to display user-friendly error messages
+         *     without breaking the streaming connection.
+         *
+         *     Frontend Handling:
+         *         Display error message and allow retry.
+         */
+        ErrorChunk: {
+            /**
+             * @description Chunk type discriminator (enum property replaced by openapi-typescript)
+             * @enum {string}
+             */
+            type: "error";
+            /**
+             * Detail
+             * @description Human-readable error message
+             * @example Failed to fetch market data: API timeout
+             * @example Invalid query: missing required parameter
+             */
+            detail: string;
+            /**
+             * Code
+             * @description Machine-readable error code for frontend handling
+             * @default null
+             * @example MARKET_API_TIMEOUT
+             * @example INVALID_QUERY
+             * @example RATE_LIMITED
+             */
+            code: string | null;
+            /**
+             * Recoverable
+             * @description Whether the user can retry this operation
+             * @default true
+             */
+            recoverable: boolean;
+        };
+        /**
+         * StreamChunk
+         * @description Discriminated union of all streaming chunk types.
+         *
+         *     This model exists primarily for OpenAPI documentation.
+         *     In practice, use the specific chunk types (LogChunk, etc.)
+         *     for type-safe serialization.
+         *
+         *     Frontend Usage (Zod):
+         *         const StreamChunkSchema = z.discriminatedUnion('type', [
+         *             LogChunkSchema,
+         *             ProgressChunkSchema,
+         *             ResultChunkSchema,
+         *             ErrorChunkSchema,
+         *         ])
+         */
+        StreamChunk: {
+            /** Chunk */
+            chunk: components["schemas"]["LogChunk"] | components["schemas"]["ProgressChunk"] | components["schemas"]["ResultChunk"] | components["schemas"]["ErrorChunk"];
+            $defs: {
+                /**
+                 * ErrorChunk
+                 * @description Error chunk for graceful error handling in streams.
+                 *
+                 *     Emitted when an error occurs during agent pipeline execution.
+                 *     Allows frontend to display user-friendly error messages
+                 *     without breaking the streaming connection.
+                 *
+                 *     Frontend Handling:
+                 *         Display error message and allow retry.
+                 */
+                ErrorChunk: {
+                    /**
+                     * Type
+                     * @description Chunk type discriminator
+                     * @default error
+                     * @constant
+                     */
+                    type: "error";
+                    /**
+                     * Detail
+                     * @description Human-readable error message
+                     * @example Failed to fetch market data: API timeout
+                     * @example Invalid query: missing required parameter
+                     */
+                    detail: string;
+                    /**
+                     * Code
+                     * @description Machine-readable error code for frontend handling
+                     * @default null
+                     * @example MARKET_API_TIMEOUT
+                     * @example INVALID_QUERY
+                     * @example RATE_LIMITED
+                     */
+                    code: string | null;
+                    /**
+                     * Recoverable
+                     * @description Whether the user can retry this operation
+                     * @default true
+                     */
+                    recoverable: boolean;
+                };
+                /**
+                 * LogChunk
+                 * @description Agent execution log entry for real-time UI updates.
+                 *
+                 *     Emitted during agent pipeline execution to show users
+                 *     what the AI is currently doing (Anti-Dopamine UX).
+                 *
+                 *     Frontend Rendering:
+                 *         Display as a timestamped activity feed, e.g.:
+                 *         "[Scout] Fetching AAPL market data..."
+                 *         "[Quant] Analyzing 12-month cash flow..."
+                 */
+                LogChunk: {
+                    /**
+                     * Type
+                     * @description Chunk type discriminator for frontend routing
+                     * @default log
+                     * @constant
+                     */
+                    type: "log";
+                    /**
+                     * Agent
+                     * @description Agent emitting this log entry
+                     * @enum {string}
+                     */
+                    agent: "orchestrator" | "scout" | "quant" | "guardian" | "strategist";
+                    /**
+                     * Action
+                     * @description Human-readable action description
+                     * @example Classifying user intent
+                     * @example Fetching AAPL market data
+                     * @example Analyzing 12-month cash flow
+                     * @example Verifying compliance rules
+                     */
+                    action: string;
+                    /**
+                     * Timestamp
+                     * @description Unix timestamp in milliseconds (optional)
+                     * @default null
+                     */
+                    timestamp: number | null;
+                    /**
+                     * Metadata
+                     * @description Optional structured metadata for debugging
+                     * @default null
+                     */
+                    metadata: {
+                        [key: string]: unknown;
+                    } | null;
+                };
+                /**
+                 * ProgressChunk
+                 * @description Progress update for long-running operations.
+                 *
+                 *     Used when an agent performs multi-step work that takes time,
+                 *     such as Monte Carlo simulations or batch API calls.
+                 *
+                 *     Frontend Rendering:
+                 *         Display as a progress bar with percentage.
+                 */
+                ProgressChunk: {
+                    /**
+                     * Type
+                     * @description Chunk type discriminator
+                     * @default progress
+                     * @constant
+                     */
+                    type: "progress";
+                    /**
+                     * Agent
+                     * @description Agent performing the operation
+                     */
+                    agent: string;
+                    /**
+                     * Step
+                     * @description Current step number (0-indexed)
+                     */
+                    step: number;
+                    /**
+                     * Total Steps
+                     * @description Total number of steps
+                     */
+                    total_steps: number;
+                    /**
+                     * Message
+                     * @description Human-readable progress message
+                     * @example Running Monte Carlo iteration 500/1000
+                     * @example Fetching historical data for AAPL (3/5)
+                     */
+                    message: string;
+                };
+                /**
+                 * ResultChunk
+                 * @description Final result chunk containing the response payload.
+                 *
+                 *     This is the last chunk emitted in a streaming response.
+                 *     The `data` field contains the actual response object.
+                 *
+                 *     Frontend Handling:
+                 *         When type="result" is received, stop the loading state
+                 *         and render the appropriate contract widget based on
+                 *         data.response_type.
+                 */
+                ResultChunk: {
+                    /**
+                     * Type
+                     * @description Chunk type discriminator
+                     * @default result
+                     * @constant
+                     */
+                    type: "result";
+                    /**
+                     * Response Type
+                     * @description Type of the response payload for frontend routing
+                     * @enum {string}
+                     */
+                    response_type: "tactical_action" | "simulation_matrix" | "deep_context" | "general_advice";
+                    /**
+                     * Data
+                     * @description The actual response payload. Structure depends on response_type. See TacticalActionProtocol, StrategicSimulationMatrix, etc.
+                     */
+                    data: {
+                        [key: string]: unknown;
+                    };
+                };
+            };
         };
     };
     responses: never;
@@ -1594,6 +2538,42 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TacticalActionProtocol"] | components["schemas"]["StrategicSimulationMatrix"] | components["schemas"]["DeepContextFramework"] | components["schemas"]["GeneralAdviceResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    sdui_analyze_agents_sdui_analyze_post: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Bearer token for authentication */
+                authorization: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChatStreamRequest"];
+            };
+        };
+        responses: {
+            /** @description SDUI Widget Response with layout and widgets */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WidgetResponse"];
                 };
             };
             /** @description Validation Error */

@@ -1,24 +1,15 @@
 """
-Orchestrator Contracts (v2.0 - Hardened).
+Orchestrator Contracts (v4.0).
 
-DEPRECATED: This module is deprecated in favor of vestry.orchestrator.graphs.state.
-Use AgentState and LangGraph for new implementations.
-This file is kept for backward compatibility during migration.
+Core Pydantic schemas for inter-agent communication:
+- QuantDirectives: Configuration for Quant Agent
+- ScoutDirectives: Configuration for Scout Agent
+- ExecutionPlan: Master execution blueprint
 
-These are the legal documents for inter-agent communication.
-All fields have strict types and descriptions to guide LLM output.
+These schemas define the "contracts" between Orchestrator and Agents.
 """
 
 from __future__ import annotations
-
-import warnings
-
-warnings.warn(
-    "vestry.orchestrator.models is deprecated. "
-    "Use vestry.orchestrator.graphs.state instead.",
-    DeprecationWarning,
-    stacklevel=2,
-)
 
 from datetime import datetime
 from typing import Literal

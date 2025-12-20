@@ -27,6 +27,7 @@ from vestry.presentation.schemas.contracts import (
     StrategicSimulationMatrix,
     TacticalActionProtocol,
 )
+from vestry.presentation.schemas.widgets import WidgetResponse
 
 router = APIRouter()
 
@@ -183,3 +184,75 @@ async def chat_stream_v3(
             raise HTTPException(status_code=500, detail=msg.get("detail"))
 
     return result or {}
+
+
+# =============================================================================
+# SDUI v3.0 Endpoints - Server-Driven UI
+# =============================================================================
+
+
+@router.post(
+    "/sdui/analyze",
+    dependencies=[Depends(verify_bearer_token)],
+    response_model=WidgetResponse,
+    responses={
+        200: {
+            "description": "SDUI Widget Response with layout and widgets",
+            "content": {
+                "application/json": {
+                    "examples": {
+                        "expense_breakdown": {
+                            "summary": "Expense Analysis",
+                            "value": {
+                                "protocol_version": "1.0",
+                                "layout": {
+                                    "sections": [
+                                        {
+                                            "id": "summary",
+                                            "layout": "row",
+                                            "widgets": [
+                                                {
+                                                    "widget": "stat_card",
+                                                    "title": "Total Expense",
+                                                    "value": 45320,
+                                                    "unit": "HKD",
+                                                }
+                                            ],
+                                        }
+                                    ]
+                                },
+                                "health_warning": None,
+                            },
+                        }
+                    }
+                }
+            },
+        }
+    },
+)
+async def sdui_analyze(
+    service: Annotated[AnalysisService, Depends(get_analysis_service)],
+    body: ChatStreamRequest,
+) -> WidgetResponse:
+    """
+    SDUI v3.0: Analyze query and return Server-Driven UI response.
+
+    This endpoint implements the SDUI architecture:
+    1. Query → Orchestrator (intent classification)
+    2. Quant executes with health reporting
+    3. Health-based routing (error/onboarding/normal)
+    4. Strategist generates semantic intent
+    5. Presenter generates deterministic WidgetResponse
+
+    The response contains a recursive layout structure with typed widgets
+    that the frontend renders directly without additional logic.
+
+    Returns:
+        WidgetResponse with protocol_version, layout (sections + widgets),
+        and optional health_warning.
+    """
+    try:
+        result = await service.deep_scan_sdui(query=body.query)
+        return result
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc

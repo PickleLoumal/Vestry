@@ -2,12 +2,126 @@
  * Shared API Layer
  *
  * API client, types, React Query hooks, and Zod schemas.
+ *
+ * Architecture (v2.0 - Orval):
+ * - Types: Auto-generated from OpenAPI via Orval
+ * - Hooks: Auto-generated React Query hooks via Orval
+ * - Fetcher: Custom fetch wrapper with auth (fetcher.ts)
+ * - Streaming: Hand-written for NDJSON endpoints (streaming.ts)
+ *
+ * Usage:
+ *   // Orval-generated hooks (preferred)
+ *   import { useQuantDeepscanQuantDeepscanPost } from '@/shared/api/generated/endpoints/quant/quant'
+ *
+ *   // Or via barrel export
+ *   import { useQuantDeepscanQuantDeepscanPost } from '@/shared/api'
+ *
+ *   // Types
+ *   import type { QuantReport, LogChunk } from '@/shared/api'
  */
 
-export { apiClient } from './client'
-export { useHealthCheck, useDeepScan, useChatAnalysis, useBeancountQuery, useTransactionsRaw } from './hooks'
-export type * from './types'
+// ============================================================================
+// Orval Generated (v2.0 - Primary)
+// ============================================================================
 
-// Zod schemas for runtime validation
-export * from './schemas'
+// Endpoints (React Query hooks)
+export * from './generated/endpoints/health/health'
+export * from './generated/endpoints/quant/quant'
+export * from './generated/endpoints/agents/agents'
+export * from './generated/endpoints/beancount/beancount'
+export * from './generated/endpoints/transactions/transactions'
+export * from './generated/endpoints/market-data/market-data'
+
+// Types (auto-generated from Pydantic models)
+export type * from './generated/model'
+
+// ============================================================================
+// Custom Fetcher
+// ============================================================================
+
+export { customFetch, ApiError, ValidationError } from './fetcher'
+
+// ============================================================================
+// Legacy (deprecated - use Orval hooks instead)
+// ============================================================================
+
+/** @deprecated Use Orval-generated hooks instead */
+export { apiClient } from './client'
+
+/** @deprecated Use Orval-generated hooks instead */
+export {
+  useHealthCheck,
+  useDeepScan,
+  useChatAnalysis,
+  useBeancountQuery,
+  useTransactionsRaw,
+} from './hooks'
+
+// ============================================================================
+// Frontend-only Types (not from OpenAPI)
+// ============================================================================
+
+// These are UI-specific types not generated from backend
+export type {
+  // Log/Console types
+  LogType,
+  LogEntry,
+  ExecutionLogEntry,
+  // Scout types
+  ScoutSignal,
+  ScoutData,
+  ScoutIntel,
+  // Quant types
+  QuantSimulation,
+  NetWorthData,
+  SurvivalRunwayData,
+  BurnRateData,
+  QuantMetricsSummary,
+  QuantData,
+  // Chat types
+  ChatResult,
+  ChatResponse,
+  // Legacy types
+  PositionItem,
+  Projection,
+  Assessment,
+} from './types'
+
+// ============================================================================
+// Streaming (Hand-written with Zod validation)
+// ============================================================================
+
+export {
+  // Zod Schemas
+  LogChunkSchema,
+  ProgressChunkSchema,
+  ErrorChunkSchema,
+  ResultChunkSchema,
+  StreamChunkSchema,
+  // Parser
+  parseStreamingResponse,
+  createStreamRequest,
+  streamAgentChat,
+} from './streaming'
+
+export type {
+  // Streaming types (inferred from Zod)
+  LogChunk as StreamLogChunk, // Aliased to avoid conflict with generated LogChunk
+  ProgressChunk as StreamProgressChunk,
+  ErrorChunk as StreamErrorChunk,
+  ResultChunk as StreamResultChunk,
+  StreamChunk,
+  StreamParserOptions,
+  UseAgentStreamOptions,
+} from './streaming'
+
+// ============================================================================
+// Orval Zod Schemas (for REST endpoints)
+// ============================================================================
+
+// NOTE: Zod schemas use same names as endpoint responses (e.g., healthHealthGetResponse)
+// Import directly from the zod module to avoid conflicts:
+//   import { healthHealthGetResponse } from '@/shared/api/generated/zod'
+// Exporting as namespace to avoid barrel export conflicts:
+export * as zodSchemas from './generated/zod'
 

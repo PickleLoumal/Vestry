@@ -1,11 +1,17 @@
 /**
- * API Types
+ * API Types (Legacy)
  *
- * Centralized type exports from OpenAPI codegen.
- * All API-related types should be imported from this file.
+ * ⚠️  MIGRATION NOTICE:
+ * This file is being phased out in favor of Orval-generated types.
  *
- * Usage:
- *   import { QuantReport, NetWorth, CashFlowItem } from '@/shared/api/types'
+ * For NEW code, import from:
+ *   import type { QuantReport, LogChunk } from '@/shared/api/generated/model'
+ *
+ * Or via barrel export:
+ *   import type { QuantReport, LogChunk } from '@/shared/api'
+ *
+ * This file remains for backward compatibility with existing code.
+ * The types here are aliases to openapi-typescript generated schema.ts.
  *
  * To regenerate types after backend changes:
  *   cd frontend && npm run codegen
@@ -65,6 +71,28 @@ export type SummaryCard = components['schemas']['SummaryCard']
 export type ExecutionStep = components['schemas']['ExecutionStep']
 export type Scenario = components['schemas']['Scenario']
 export type EligibilityItem = components['schemas']['EligibilityItem']
+
+// ============================================================================
+// Streaming Types (auto-generated from @agent_event decorated models)
+// ============================================================================
+
+/** Agent execution log entry for real-time UI updates (Anti-Dopamine UX) */
+export type LogChunk = components['schemas']['LogChunk']
+
+/** Progress update for long-running operations */
+export type ProgressChunk = components['schemas']['ProgressChunk']
+
+/** Final result chunk containing the response payload */
+export type ResultChunk = components['schemas']['ResultChunk']
+
+/** Error chunk for graceful error handling in streams */
+export type ErrorChunk = components['schemas']['ErrorChunk']
+
+/** Discriminated union of all streaming chunk types */
+export type StreamChunk = components['schemas']['StreamChunk']
+
+/** Union type for runtime discrimination */
+export type StreamChunkUnion = LogChunk | ProgressChunk | ResultChunk | ErrorChunk
 
 // Enums (defined locally if not in codegen schema)
 export type UrgencyLevel = 'low' | 'medium' | 'high' | 'critical'

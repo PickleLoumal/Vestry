@@ -12,6 +12,7 @@ from vestry.domain.entities import (
     Portfolio,
     Transaction,
 )
+from vestry.domain.health import DataHealthReport, DataHealthStatus
 from vestry.domain.interfaces import (
     IBeancountRepository,
     IMarketDataClient,
@@ -25,6 +26,9 @@ __all__ = [
     "CashFlowItem",
     "Portfolio",
     "Transaction",
+    # Health
+    "DataHealthReport",
+    "DataHealthStatus",
     # Interfaces
     "IBeancountRepository",
     "IMarketDataClient",

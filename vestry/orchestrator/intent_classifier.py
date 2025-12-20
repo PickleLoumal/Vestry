@@ -40,10 +40,6 @@ class ClassificationResult:
     matched_example: str | None = None
 
 
-# Backward compatibility alias (DEPRECATED - will be removed)
-RouteResult = ClassificationResult
-
-
 @dataclass
 class IntentClassifier:
     """
@@ -376,15 +372,3 @@ async def initialize_classifier() -> None:
     """Initialize the intent classifier (call at app startup)."""
     classifier = get_intent_classifier()
     await classifier.initialize()
-
-
-# =============================================================================
-# Backward Compatibility Aliases (DEPRECATED - will be removed in v4.0)
-# =============================================================================
-# These aliases exist only to prevent import errors during migration.
-# Do NOT use these in new code.
-
-SemanticRouter = IntentClassifier
-get_semantic_router = get_intent_classifier
-initialize_router = initialize_classifier
-

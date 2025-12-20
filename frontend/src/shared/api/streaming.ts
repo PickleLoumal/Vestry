@@ -1,0 +1,365 @@
+/**
+ * Streaming API Handler with Zod Runtime Validation
+ *
+ * This module handles NDJSON streaming responses from the backend's
+ * agent pipeline, providing type-safe parsing and real-time validation.
+ *
+ * Architecture:
+ *   Backend (FastAPI) → NDJSON → StreamParser → Zod Validation → UI
+ *
+ * @see vestry/presentation/schemas/streaming.py (backend definitions)
+ * @see .cursor/rules/project-rules/schema-registry.mdc (type sync guide)
+ */
+
+import { z } from 'zod'
+
+// =============================================================================
+// Zod Schemas (Single Source of Truth for Runtime Validation)
+// =============================================================================
+
+/**
+ * Log chunk schema for agent activity logs.
+ * Part of the "Anti-Dopamine UX" - shows users what the AI is doing.
+ */
+export const LogChunkSchema = z.object({
+  type: z.literal('log'),
+  agent: z.enum(['scout', 'quant', 'guardian', 'orchestrator', 'unknown']),
+  action: z.string().min(1),
+  timestamp: z.number().optional(),
+  metadata: z.record(z.unknown()).optional(),
+})
+
+/**
+ * Progress chunk schema for multi-step operations.
+ */
+export const ProgressChunkSchema = z.object({
+  type: z.literal('progress'),
+  agent: z.string().min(1),
+  step: z.number().min(0),
+  total_steps: z.number().min(1),
+  message: z.string(),
+})
+
+/**
+ * Error chunk schema for graceful error handling.
+ */
+export const ErrorChunkSchema = z.object({
+  type: z.literal('error'),
+  detail: z.string(),
+  code: z
+    .enum([
+      'rate_limit',
+      'timeout',
+      'validation_error',
+      'external_api_error',
+      'internal_error',
+    ])
+    .optional(),
+  recoverable: z.boolean().default(true),
+})
+
+/**
+ * Result chunk schema for final response payload.
+ */
+export const ResultChunkSchema = z.object({
+  type: z.literal('result'),
+  response_type: z.enum([
+    'tactical_action',
+    'strategic_simulation',
+    'general_response',
+    'error',
+  ]),
+  data: z.record(z.unknown()), // Flexible for different response types
+})
+
+/**
+ * Discriminated union of all streaming chunk types.
+ * Uses Zod's discriminatedUnion for efficient parsing.
+ */
+export const StreamChunkSchema = z.discriminatedUnion('type', [
+  LogChunkSchema,
+  ProgressChunkSchema,
+  ErrorChunkSchema,
+  ResultChunkSchema,
+])
+
+// =============================================================================
+// TypeScript Types (Inferred from Zod for DRY)
+// =============================================================================
+
+export type LogChunk = z.infer<typeof LogChunkSchema>
+export type ProgressChunk = z.infer<typeof ProgressChunkSchema>
+export type ErrorChunk = z.infer<typeof ErrorChunkSchema>
+export type ResultChunk = z.infer<typeof ResultChunkSchema>
+export type StreamChunk = z.infer<typeof StreamChunkSchema>
+
+// =============================================================================
+// Stream Parser
+// =============================================================================
+
+export interface StreamParserOptions {
+  /**
+   * Called for each log chunk received.
+   */
+  onLog?: (chunk: LogChunk) => void
+
+  /**
+   * Called for each progress update.
+   */
+  onProgress?: (chunk: ProgressChunk) => void
+
+  /**
+   * Called when the final result is received.
+   */
+  onResult?: (chunk: ResultChunk) => void
+
+  /**
+   * Called when an error chunk is received.
+   */
+  onError?: (chunk: ErrorChunk) => void
+
+  /**
+   * Called for any chunk (useful for logging).
+   */
+  onChunk?: (chunk: StreamChunk) => void
+
+  /**
+   * Called when a line fails Zod validation.
+   * If not provided, validation errors are logged to console in dev mode.
+   */
+  onValidationError?: (error: z.ZodError, rawLine: string) => void
+
+  /**
+   * Whether to throw on validation errors (default: false).
+   * When false, invalid lines are skipped.
+   */
+  throwOnValidationError?: boolean
+}
+
+/**
+ * Parse NDJSON streaming response with Zod runtime validation.
+ *
+ * @example
+ * ```typescript
+ * const response = await fetch('/agents/chat/stream', { method: 'POST', body })
+ *
+ * await parseStreamingResponse(response, {
+ *   onLog: (chunk) => addToActivityFeed(chunk),
+ *   onProgress: (chunk) => updateProgressBar(chunk),
+ *   onResult: (chunk) => renderContract(chunk.data),
+ *   onError: (chunk) => showErrorToast(chunk.detail),
+ * })
+ * ```
+ */
+export async function parseStreamingResponse(
+  response: Response,
+  options: StreamParserOptions
+): Promise<void> {
+  const { onLog, onProgress, onResult, onError, onChunk, onValidationError, throwOnValidationError = false } = options
+
+  if (!response.ok) {
+    throw new Error(`Stream request failed: ${response.status} ${response.statusText}`)
+  }
+
+  if (!response.body) {
+    throw new Error('Response body is null')
+  }
+
+  const reader = response.body.getReader()
+  const decoder = new TextDecoder()
+  let buffer = ''
+
+  try {
+    while (true) {
+      const { done, value } = await reader.read()
+
+      if (done) {
+        // Process any remaining data in buffer
+        if (buffer.trim()) {
+          processLine(buffer.trim(), options, throwOnValidationError, onValidationError)
+        }
+        break
+      }
+
+      buffer += decoder.decode(value, { stream: true })
+
+      // Process complete lines (NDJSON)
+      const lines = buffer.split('\n')
+      buffer = lines.pop() || '' // Keep incomplete line in buffer
+
+      for (const line of lines) {
+        const trimmed = line.trim()
+        if (trimmed) {
+          processLine(trimmed, options, throwOnValidationError, onValidationError)
+        }
+      }
+    }
+  } finally {
+    reader.releaseLock()
+  }
+}
+
+/**
+ * Process a single NDJSON line with Zod validation.
+ */
+function processLine(
+  line: string,
+  options: StreamParserOptions,
+  throwOnError: boolean,
+  onValidationError?: (error: z.ZodError, rawLine: string) => void
+): void {
+  const { onLog, onProgress, onResult, onError, onChunk } = options
+
+  try {
+    const parsed = JSON.parse(line)
+    const result = StreamChunkSchema.safeParse(parsed)
+
+    if (!result.success) {
+      // Validation failed
+      if (onValidationError) {
+        onValidationError(result.error, line)
+      } else if (import.meta.env?.DEV) {
+        console.warn('[StreamParser] Zod validation failed:', result.error.format(), '\nRaw:', line)
+      }
+
+      if (throwOnError) {
+        throw result.error
+      }
+      return // Skip invalid chunk
+    }
+
+    const chunk = result.data
+
+    // Call generic handler
+    onChunk?.(chunk)
+
+    // Call type-specific handlers
+    switch (chunk.type) {
+      case 'log':
+        onLog?.(chunk)
+        break
+      case 'progress':
+        onProgress?.(chunk)
+        break
+      case 'result':
+        onResult?.(chunk)
+        break
+      case 'error':
+        onError?.(chunk)
+        break
+    }
+  } catch (e) {
+    if (e instanceof z.ZodError) {
+      throw e // Re-throw Zod errors if throwOnError is true
+    }
+    // JSON parse error
+    if (import.meta.env?.DEV) {
+      console.warn('[StreamParser] Failed to parse JSON line:', line, e)
+    }
+    if (throwOnError) {
+      throw e
+    }
+  }
+}
+
+// =============================================================================
+// Helper: Create Streaming Request
+// =============================================================================
+
+export interface StreamRequestOptions {
+  baseUrl?: string
+  headers?: Record<string, string>
+  signal?: AbortSignal
+}
+
+/**
+ * Create a streaming POST request to the chat endpoint.
+ *
+ * @example
+ * ```typescript
+ * const response = await createStreamRequest('/agents/chat/stream', {
+ *   query: 'Analyze my spending',
+ *   firefly_token: 'xxx',
+ * })
+ *
+ * await parseStreamingResponse(response, { ... })
+ * ```
+ */
+export async function createStreamRequest(
+  endpoint: string,
+  body: Record<string, unknown>,
+  options: StreamRequestOptions = {}
+): Promise<Response> {
+  const { baseUrl = '', headers = {}, signal } = options
+
+  const response = await fetch(`${baseUrl}${endpoint}`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Accept: 'application/x-ndjson',
+      ...headers,
+    },
+    body: JSON.stringify(body),
+    signal,
+  })
+
+  return response
+}
+
+// =============================================================================
+// Convenience Hook: useAgentStream
+// =============================================================================
+
+export interface UseAgentStreamOptions extends StreamParserOptions {
+  /**
+   * Base URL for API requests.
+   * @default '' (same origin)
+   */
+  baseUrl?: string
+
+  /**
+   * Authorization token.
+   */
+  token?: string
+}
+
+/**
+ * Stream a chat request with full Zod validation.
+ *
+ * This is a utility function (not a React hook) that can be called
+ * from within React components or other contexts.
+ *
+ * @example
+ * ```typescript
+ * await streamAgentChat({
+ *   endpoint: '/agents/chat/v3/stream',
+ *   body: { query: 'What should I invest in?', firefly_token: 'xxx' },
+ *   token: 'Bearer yyy',
+ *   onLog: (log) => setLogs((prev) => [...prev, log]),
+ *   onResult: (result) => setResult(result.data),
+ * })
+ * ```
+ */
+export async function streamAgentChat(options: {
+  endpoint: string
+  body: Record<string, unknown>
+  token?: string
+  baseUrl?: string
+  signal?: AbortSignal
+} & StreamParserOptions): Promise<void> {
+  const { endpoint, body, token, baseUrl = '', signal, ...parserOptions } = options
+
+  const headers: Record<string, string> = {}
+  if (token) {
+    headers['Authorization'] = token.startsWith('Bearer ') ? token : `Bearer ${token}`
+  }
+
+  const response = await createStreamRequest(endpoint, body, {
+    baseUrl,
+    headers,
+    signal,
+  })
+
+  await parseStreamingResponse(response, parserOptions)
+}
+

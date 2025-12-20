@@ -1,19 +1,20 @@
 """
-Orchestrator Module (v3.1 - Intent Classification + LLM Query Analysis).
+Orchestrator Module (v4.0 - Entity Extraction + Validation Architecture).
 
 The brain of Vestry: translates user intent into structured agent directives.
 
-v3.1 Architecture:
-- Orchestrator: Main class integrating IntentClassifier + DirectiveBuilder
-- IntentClassifier: Voyage AI embeddings for intent classification
-- QueryAnalyzer: LLM-powered analysis to determine Scout directives
-- IntentTaxonomy: 19+ financial intents across 6 domains
-- LangGraph: State machines for decision flows (RSU, Buy/Rent, etc.)
+v4.0 Architecture:
+- IntentClassifier: Voyage AI embeddings for intent classification (Layer 1)
+- EntityExtractor: LLM-powered entity extraction with CoT reasoning (Layer 2)
+- EntityValidator: Deterministic validation with whitelists (Layer 3)
+- DirectiveBuilder: Pure functions for directive construction (Layer 4)
+- LangGraph: State machines for decision flows (Layer 5)
 
-Key Design:
-- Semantic similarity for intent classification (fast, no LLM)
-- LLM-powered query analysis for Scout directives (intelligent web search decisions)
-- Rule-based Quant directive generation (internal data only)
+Key Design Changes from v3.x:
+- Separated extraction (LLM) from validation (deterministic)
+- Chain-of-Thought prompting for better disambiguation
+- Ticker whitelist to prevent false positives
+- Single source of truth for directive building (no code duplication)
 """
 
 # Orchestrator (main entry point)
@@ -29,11 +30,32 @@ from vestry.orchestrator.quick_reply import (
     detect_quick_reply,
 )
 
-# Query Analyzer (LLM-powered Scout directive generation)
-from vestry.orchestrator.query_analyzer import (
-    QueryAnalyzer,
-    QueryAnalysisResult,
-    get_query_analyzer,
+# Entity Extraction (v4.0 - CoT-based extraction)
+from vestry.orchestrator.entity_extractor import (
+    EntityExtractor,
+    ExtractedEntities,
+    TickerCandidate,
+    MonetaryAmount,
+    ProductMention,
+    get_entity_extractor,
+)
+
+# Entity Validation (v4.0 - Zero-trust validation)
+from vestry.orchestrator.entity_validator import (
+    EntityValidator,
+    ValidatedEntities,
+    ValidatedTicker,
+    ValidationStatus,
+    get_entity_validator,
+    TICKER_WHITELIST,
+)
+
+# Directive Builder (v4.0 - Single source of truth)
+from vestry.orchestrator.directive_builder import (
+    build_scout_directives,
+    build_quant_directives,
+    extract_time_window,
+    get_fx_pair_for_currency,
 )
 
 # Intent Classifier (primary classification mechanism)
@@ -42,11 +64,6 @@ from vestry.orchestrator.intent_classifier import (
     IntentClassifier,
     get_intent_classifier,
     initialize_classifier,
-    # Backward compatibility aliases (DEPRECATED)
-    RouteResult,
-    SemanticRouter,
-    get_semantic_router,
-    initialize_router,
 )
 
 # Intent Taxonomy
@@ -79,10 +96,25 @@ __all__ = [
     "QuickReplyResult",
     "QueryType",
     "detect_quick_reply",
-    # Query Analyzer
-    "QueryAnalyzer",
-    "QueryAnalysisResult",
-    "get_query_analyzer",
+    # Entity Extraction (v4.0)
+    "EntityExtractor",
+    "ExtractedEntities",
+    "TickerCandidate",
+    "MonetaryAmount",
+    "ProductMention",
+    "get_entity_extractor",
+    # Entity Validation (v4.0)
+    "EntityValidator",
+    "ValidatedEntities",
+    "ValidatedTicker",
+    "ValidationStatus",
+    "get_entity_validator",
+    "TICKER_WHITELIST",
+    # Directive Builder (v4.0)
+    "build_scout_directives",
+    "build_quant_directives",
+    "extract_time_window",
+    "get_fx_pair_for_currency",
     # Intent Taxonomy
     "Intent",
     "IntentDomain",
@@ -94,11 +126,6 @@ __all__ = [
     "IntentClassifier",
     "get_intent_classifier",
     "initialize_classifier",
-    # Backward compatibility aliases (DEPRECATED - use above instead)
-    "RouteResult",
-    "SemanticRouter",
-    "get_semantic_router",
-    "initialize_router",
     # LangGraph State
     "AgentState",
     "NodeResult",

@@ -7,11 +7,13 @@ export interface CardProps {
   hover?: boolean
 }
 
-export function Card({ children, className, hover = true }: CardProps) {
+export function Card({ children, className, hover = false }: CardProps) {
   return (
     <div className={cn(
-      'vestry-card rounded-sm',
-      hover && 'hover:bg-paper-light/80',
+      // Base: Light grey background, thin grey border, no rounding (or minimal)
+      'bg-[#FAFAFA] border border-[#E6E6E6] p-6',
+      // Hover: Minimal lift via border darkening and very subtle shadow
+      hover && 'transition-all duration-300 hover:border-[#D0D0D0] hover:shadow-[0_4px_20px_-12px_rgba(0,0,0,0.08)]',
       className
     )}>
       {children}
@@ -52,7 +54,7 @@ export interface CardTitleProps {
 
 export function CardTitle({ children, className }: CardTitleProps) {
   return (
-    <h3 className={cn('text-lg font-semibold text-ink', className)}>
+    <h3 className={cn('text-lg font-serif font-medium text-black tracking-tight', className)}>
       {children}
     </h3>
   )
@@ -65,7 +67,7 @@ export interface CardDescriptionProps {
 
 export function CardDescription({ children, className }: CardDescriptionProps) {
   return (
-    <p className={cn('text-sm text-ink-muted mt-1', className)}>
+    <p className={cn('text-sm text-[#666] mt-1 font-sans', className)}>
       {children}
     </p>
   )
@@ -78,9 +80,8 @@ export interface CardFooterProps {
 
 export function CardFooter({ children, className }: CardFooterProps) {
   return (
-    <div className={cn('p-6 pt-0 flex items-center', className)}>
+    <div className={cn('p-6 pt-0 flex items-center mt-auto border-t border-[#E6E6E6]', className)}>
       {children}
     </div>
   )
 }
-

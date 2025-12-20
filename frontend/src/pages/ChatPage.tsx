@@ -128,6 +128,8 @@ import type {
   ChatResponse, 
   ExecutionLogEntry,
 } from '@/shared/api/types';
+import type { WidgetResponse } from '@/components/widgets/types';
+import { LayoutRenderer } from '@/components/widgets';
 
 interface ChatMessage {
   id: number;
@@ -138,6 +140,7 @@ interface ChatMessage {
   ref?: string;
   response?: ChatResponse;
   isLoading?: boolean;
+  sduiResponse?: WidgetResponse; // SDUI widget layout
 }
 
 // --- HELPER FUNCTIONS ---
@@ -217,6 +220,41 @@ const TranscriptRow = ({ msg }: { msg: ChatMessage }) => {
             <span className="text-[10px] font-mono text-black tracking-[0.2em] uppercase">Processing</span>
             <span className="text-[9px] font-mono text-[#999] tracking-wider animate-pulse">{msg.content}</span>
           </div>
+        </div>
+      </div>
+    );
+  }
+
+  // SDUI Widget Response - render using LayoutRenderer
+  if (msg.sduiResponse?.layout) {
+    return (
+      <div className="flex gap-12 animate-slide-up pr-20">
+        <div className="w-[120px] shrink-0 text-right pt-2 flex flex-col items-end gap-1">
+          <span className="text-[10px] font-bold text-black uppercase tracking-[0.2em] font-sans">Strategist</span>
+          <span className="text-[10px] font-mono text-[#888]">{msg.timestamp}</span>
+          {msg.ref && (
+            <span className="text-[9px] font-mono text-[#AAA] uppercase tracking-widest mt-2 border border-[#E6E6E6] px-1 py-px">REF: {msg.ref}</span>
+          )}
+        </div>
+        <div className="flex-1 border-l border-[#E6E6E6] pl-10 py-1">
+          {msg.sduiResponse.health_warning && (
+            <div className="mb-4 p-3 bg-[#FFFDF5] border border-[#E6E6E6] text-amber-800 text-[10px] font-mono uppercase tracking-wider rounded-sm">
+              {msg.sduiResponse.health_warning}
+            </div>
+          )}
+          <div className="max-w-3xl">
+            <LayoutRenderer layout={msg.sduiResponse.layout} />
+          </div>
+          {msg.verified && (
+            <div className="mt-6 flex items-center gap-2 group cursor-pointer w-fit opacity-40 hover:opacity-100 transition-opacity">
+              <div className="w-5 h-5 rounded-full border border-[#CCC] flex items-center justify-center bg-white">
+                <Check size={10} className="text-black" strokeWidth={2} />
+              </div>
+              <span className="text-[9px] text-[#666] font-bold uppercase tracking-[0.15em] font-sans">
+                Verified by Guardian Protocol
+              </span>
+            </div>
+          )}
         </div>
       </div>
     );
@@ -426,12 +464,14 @@ const TranscriptRow = ({ msg }: { msg: ChatMessage }) => {
             
             {marketData && Object.keys(marketData).length > 0 && (
               <div className="flex flex-wrap gap-3 mb-4">
-                {Object.entries(marketData as Record<string, { price?: number; change_percent?: number }>).map(([ticker, data]) => (
+                {Object.entries(marketData as Record<string, { price?: number; change_percent?: number } | null>)
+                  .filter(([, data]) => data !== null)
+                  .map(([ticker, data]) => (
                   <div key={ticker} className="bg-[#F5F5F5] px-3 py-2 border border-[#E6E6E6]">
                     <div className="text-[9px] text-[#888] uppercase">{ticker.replace('=X', '')}</div>
                     <div className="text-sm font-mono">
-                      {data.price?.toFixed(4) || 'N/A'}
-                      {data.change_percent && (
+                      {data?.price?.toFixed(4) || 'N/A'}
+                      {data?.change_percent && (
                         <span className={`ml-2 text-xs ${data.change_percent > 0 ? 'text-emerald-600' : 'text-red-600'}`}>
                           {data.change_percent > 0 ? '+' : ''}{data.change_percent.toFixed(2)}%
                         </span>
@@ -654,7 +694,8 @@ export default function ChatPage() {
     };
 
     try {
-      const response = await fetch('http://127.0.0.1:8000/agents/chat/stream', {
+      // Use SDUI endpoint for structured widget response
+      const response = await fetch('http://127.0.0.1:8000/agents/sdui/analyze', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -667,68 +708,33 @@ export default function ChatPage() {
         throw new Error(`API Error: ${response.status} ${response.statusText}`);
       }
 
-      if (!response.body) {
-        throw new Error("ReadableStream not supported");
+      // SDUI returns JSON response, not NDJSON stream
+      const sduiResponse = await response.json();
+      
+      // Clear the loading message and show widget response
+      if (displayInterval) {
+        clearInterval(displayInterval);
+        displayInterval = null;
       }
-
-      const reader = response.body.getReader();
-      const decoder = new TextDecoder();
-      let buffer = '';
-
-      startLogDisplay();
-
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        
-        buffer += decoder.decode(value, { stream: true });
-        const lines = buffer.split('\n');
-        buffer = lines.pop() || '';
-
-        for (const line of lines) {
-          if (line.trim() === '') continue;
-          try {
-            const msg = JSON.parse(line);
-            
-            if (msg.type === 'log') {
-              logQueue.push({ agent: msg.agent, action: msg.action });
-            } else if (msg.type === 'result') {
-              // Check if this is a quick reply - display immediately without animation
-              if (msg.data?.is_quick_reply) {
-                // Clear the interval if running
-                if (displayInterval) {
-                  clearInterval(displayInterval);
-                  displayInterval = null;
-                }
-                
-                // Create simple text response for quick replies
-                const quickResponseMsg: ChatMessage = {
-                  id: Date.now() + 2,
-                  role: 'strategist',
-                  content: msg.data.result?.advice || msg.data.result?.assessment?.recommendation || '',
-                  timestamp: getTimeCode(),
-                  verified: false, // No verification badge for casual responses
-                };
-                
-                setChatHistory(prev => [
-                  ...prev.filter(m => !m.isLoading),
-                  quickResponseMsg
-                ]);
-                
-                setActiveAgent(null);
-                setIsProcessing(false);
-              } else {
-                // Regular response - use the log animation
-                pendingResult = msg.data;
-              }
-            } else if (msg.type === 'error') {
-              logQueue.push({ agent: "System", action: `Error: ${msg.detail}` });
-            }
-          } catch {
-            console.error("Failed to parse JSON chunk", line);
-          }
-        }
-      }
+      
+      // Store SDUI response for widget rendering
+      const responseMsg: ChatMessage = {
+        id: Date.now() + 2,
+        role: 'strategist',
+        content: '', // Widgets will be rendered separately
+        timestamp: getTimeCode(),
+        verified: true,
+        ref: `REC-${Math.floor(Math.random() * 900) + 100}`,
+        sduiResponse: sduiResponse, // Store WidgetResponse for rendering
+      };
+      
+      setChatHistory(prev => [
+        ...prev.filter(m => !m.isLoading),
+        responseMsg
+      ]);
+      
+      setActiveAgent(null);
+      setIsProcessing(false);
 
     } catch (error) {
       console.error("Analysis failed", error);
