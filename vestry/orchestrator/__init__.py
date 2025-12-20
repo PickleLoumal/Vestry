@@ -1,20 +1,87 @@
 """
-Orchestrator Module (v4.0 - Entity Extraction + Validation Architecture).
+Orchestrator Module (v4.0) - Intent Classification and Agent Routing.
 
-The brain of Vestry: translates user intent into structured agent directives.
+The brain of Vestry: translates natural language user queries into structured
+agent directives. This is where "understanding" happens before execution.
 
-v4.0 Architecture:
-- IntentClassifier: Voyage AI embeddings for intent classification (Layer 1)
-- EntityExtractor: LLM-powered entity extraction with CoT reasoning (Layer 2)
-- EntityValidator: Deterministic validation with whitelists (Layer 3)
-- DirectiveBuilder: Pure functions for directive construction (Layer 4)
-- LangGraph: State machines for decision flows (Layer 5)
+Processing Pipeline:
+    ```
+    User Query
+        ↓
+    QuickReplyDetector → (If simple query, return cached response)
+        ↓
+    IntentClassifier → (Voyage AI embeddings → Intent code)
+        ↓
+    EntityExtractor → (LLM with CoT → Raw entities)
+        ↓
+    EntityValidator → (Whitelist validation → Trusted entities)
+        ↓
+    DirectiveBuilder → (Pure functions → Agent directives)
+        ↓
+    [LangGraph] → (Optional: Complex decision flows like buy-vs-rent)
+    ```
 
-Key Design Changes from v3.x:
-- Separated extraction (LLM) from validation (deterministic)
-- Chain-of-Thought prompting for better disambiguation
-- Ticker whitelist to prevent false positives
-- Single source of truth for directive building (no code duplication)
+Layer Architecture (v4.0):
+    Layer 1 - Intent Classification:
+        `IntentClassifier` uses Voyage AI embeddings to match queries
+        against a taxonomy of known intents (see `taxonomy.py`).
+
+    Layer 2 - Entity Extraction:
+        `EntityExtractor` uses LLM with Chain-of-Thought prompting to
+        identify tickers, amounts, time ranges, and product mentions.
+
+    Layer 3 - Entity Validation:
+        `EntityValidator` applies deterministic whitelist checks to
+        prevent false positives (e.g., "FIRE" as a movement, not ticker).
+
+    Layer 4 - Directive Building:
+        `build_scout_directives()` and `build_quant_directives()` are
+        pure functions that construct agent directives from validated entities.
+
+    Layer 5 - Decision Flows:
+        LangGraph state machines for multi-step decisions
+        (e.g., `rsu_graph`, `buyrent_graph`).
+
+Key Components:
+    Orchestrator:
+        Main entry point. Coordinates all layers and returns ExecutionPlan.
+
+    IntentClassifier:
+        Semantic similarity classifier using embedding vectors.
+
+    EntityExtractor:
+        LLM-powered named entity recognition with reasoning traces.
+
+    EntityValidator:
+        Deterministic validation against ticker whitelists.
+
+    DirectiveBuilder:
+        Pure functions for constructing ScoutDirectives/QuantDirectives.
+
+    QuickReplyDetector:
+        Regex-based detection of simple queries (greetings, thanks).
+
+Models:
+    ExecutionPlan:
+        Complete routing decision with directives for all agents.
+
+    ScoutDirectives, QuantDirectives:
+        Agent-specific instruction sets.
+
+    Intent, IntentDomain:
+        Taxonomy types for classification.
+
+Example:
+    Full orchestration flow::
+
+        from vestry.orchestrator import Orchestrator
+
+        orch = Orchestrator()
+        plan = await orch.route("What's my AAPL position worth?")
+
+        # plan.intent = Intent(code="portfolio_check", domain="quant")
+        # plan.quant_directives = QuantDirectives(mode="balance_check", ...)
+        # plan.scout_directives = ScoutDirectives(tickers=["AAPL"], ...)
 """
 
 # Orchestrator (main entry point)

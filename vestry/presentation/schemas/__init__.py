@@ -1,13 +1,47 @@
 """
-Pydantic Schemas.
+Pydantic Schemas - API Data Transfer Objects.
 
-Request/Response models for API endpoints.
-All schemas use strict mode for type safety.
+Request/Response models for all API endpoints. All schemas use
+`ConfigDict(strict=True)` for strict type validation.
 
-Streaming Types:
-    LogChunk, ProgressChunk, ResultChunk, ErrorChunk, StreamChunk
-    are automatically registered to OpenAPI via @agent_event decorator.
-    Frontend codegen will generate corresponding TypeScript types.
+Schema Categories:
+    agents:
+        Chat request/response models. Includes streaming chunk types.
+        - `ChatStreamRequestV3`, `ChatStreamResponseV3`
+        - `DeepScanRequest`, `IntentInfo`, `ExecutionMetadata`
+
+    quant:
+        Financial data models for Quant agent responses.
+        - `QuantMetrics`, `BurnRate`, `NetWorth`, `CashFlowItem`
+        - `MonteCarloResult`, `SurvivalRunway`, `ShockCase`
+
+    beancount:
+        Ledger query request/response.
+        - `QueryRequest`, `QueryResponse`
+
+    contracts:
+        SDUI response contracts for frontend rendering.
+        - `ChatContractResponse`, `TacticalActionProtocol`
+        - `SummaryCard`, `DeepContextFramework`
+
+    streaming:
+        Agent event chunks for NDJSON streaming.
+        - `LogChunk`: Agent activity updates (Anti-Dopamine UX)
+        - `ProgressChunk`: Multi-step operation progress
+        - `ResultChunk`: Final payload with widgets
+        - `ErrorChunk`: Graceful error with recovery hints
+
+    registry:
+        Schema registration utilities.
+        - `@agent_event`: Decorator to inject schemas into OpenAPI
+        - `inject_schemas_to_openapi()`: App startup hook
+
+Frontend Integration:
+    Run `npm run codegen` to generate TypeScript types and Zod schemas
+    from these Pydantic models via Orval + OpenAPI.
+
+See Also:
+    - `.cursor/rules/project-rules/schema-registry.mdc`: Full documentation
 """
 
 from vestry.presentation.schemas.agents import (

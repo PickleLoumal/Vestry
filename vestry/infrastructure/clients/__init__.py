@@ -1,9 +1,38 @@
 """
-Infrastructure Clients.
+Infrastructure Clients - External API Integrations.
 
-External service clients implementing domain interfaces.
+Clients for third-party APIs and services. Each client handles authentication,
+rate limiting, retry logic, and response transformation.
 
-Note: Prompt management has been moved to vestry.prompts module.
+LLM Clients:
+    AsyncLLMClient:
+        Unified interface for OpenAI and Anthropic APIs.
+        Supports streaming, function calling, and structured output.
+        Uses Langfuse for observability and cost tracking.
+
+Market Data Clients:
+    MarketDataClient:
+        Multi-source market data fetcher. Supports Yahoo Finance (free)
+        and Alpha Vantage (requires API key). Includes caching and
+        rate limiting to respect API quotas.
+
+Search Clients:
+    XAIAgentClient:
+        x.ai Agent Tools integration for grounded web search.
+        Provides real-time information with citations.
+
+    AgentProgress, AgentResult, XAISearchResult, XAIToolCall:
+        Supporting models for x.ai agent tool responses.
+
+Configuration:
+    API keys loaded from `vestry.config.settings`:
+    - `OPENAI_API_KEY`: OpenAI API access
+    - `ANTHROPIC_API_KEY`: Anthropic Claude access
+    - `XAI_API_KEY`: x.ai Agent Tools access
+    - `ALPHA_VANTAGE_API_KEY`: Alpha Vantage market data
+
+Note:
+    Prompt management (previously here) has moved to `vestry.prompts`.
 """
 
 from vestry.infrastructure.clients.llm import AsyncLLMClient

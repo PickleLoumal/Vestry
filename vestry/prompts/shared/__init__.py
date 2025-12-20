@@ -1,15 +1,58 @@
 """
-Shared Atomic Prompt Components.
+Shared Atomic Prompt Components - Reusable Building Blocks.
 
-This module contains reusable prompt atoms organized by category:
-- persona/: Agent personalities and core traits
-- rules/: Output format rules, safety guidelines
-- skills/: Reasoning templates (e.g., chain-of-thought)
+Reusable prompt atoms organized by category. These are the foundation
+of the atomic prompt design system - small, focused, composable pieces.
 
-These components are referenced by LangFuse prompt names:
-- shared/persona/vestry-core-v1
-- shared/rules/json-output-strict
-- shared/skills/chain-of-thought-v1
+Categories:
+    persona/:
+        Agent personalities and core character traits.
+
+        - `VESTRY_CORE_V1`: Core CFO persona. Professional, data-driven,
+          user-focused. Sets the conversational tone for all agents.
+
+        - `SKEPTIC_AUDITOR_V1`: Guardian's skeptical voice. Questions
+          assumptions, demands evidence, flags unsupported claims.
+
+    rules/:
+        Output format constraints and behavioral guidelines.
+
+        - `JSON_OUTPUT_STRICT`: Enforces JSON-only responses with no
+          markdown wrapping. Essential for structured output parsing.
+
+        - `CITATION_REQUIRED`: Mandates source citations for claims.
+          Used by Scout to ensure grounded search results.
+
+        - `SAFETY_RAILS_V1`: Prevents harmful financial advice.
+          Disclaimers, scope limitations, professional referrals.
+
+    skills/:
+        Reasoning templates and cognitive patterns.
+
+        - `CHAIN_OF_THOUGHT_V1`: Step-by-step reasoning template.
+          Improves accuracy for complex financial calculations.
+
+Naming Convention:
+    Atoms use semantic versioning: `NAME_V{N}`
+    LangFuse paths: `shared/{category}/{name}-v{n}`
+
+Example:
+    Using atoms in prompt composition::
+
+        from vestry.prompts.shared import (
+            VESTRY_CORE_V1,
+            JSON_OUTPUT_STRICT,
+            CHAIN_OF_THOUGHT_V1,
+        )
+
+        system_prompt = f'''
+        {VESTRY_CORE_V1}
+
+        {JSON_OUTPUT_STRICT}
+
+        When analyzing, use this approach:
+        {CHAIN_OF_THOUGHT_V1}
+        '''
 """
 
 from vestry.prompts.shared.persona import (

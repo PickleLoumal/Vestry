@@ -1,7 +1,48 @@
 """
-FastAPI Dependencies.
+FastAPI Dependencies - Dependency Injection Setup.
 
-Dependency injection functions for authentication, services, etc.
+Provides factory functions for injecting services and agents into route handlers.
+Uses FastAPI's `Depends()` mechanism for lazy instantiation and lifecycle management.
+
+Authentication:
+    verify_bearer_token:
+        Validates Bearer token from Authorization header.
+        Raises 401 if token is missing or invalid.
+
+Service Providers:
+    get_analysis_service:
+        Returns configured AnalysisService instance.
+
+    get_pipeline_service:
+        Returns PipelineService with all agents wired up.
+
+Agent Providers:
+    get_scout_agent, get_quant_agent, get_guardian_agent, get_strategist_agent:
+        Individual agent factory functions.
+
+    get_orchestrator:
+        Returns Orchestrator for intent classification and routing.
+
+Type Aliases:
+    For cleaner route handler signatures::
+
+        ScoutAgentDep = Annotated[ScoutAgent, Depends(get_scout_agent)]
+        QuantAgentDep = Annotated[QuantAgent, Depends(get_quant_agent)]
+        # etc.
+
+Usage:
+    In route handlers::
+
+        @router.post("/analyze")
+        async def analyze(
+            request: AnalyzeRequest,
+            service: PipelineServiceDep  # Type alias with Depends
+        ) -> Response:
+            return await service.run(request.query)
+
+Design:
+    Dependencies are singletons per request by default. For true
+    singletons across requests, use `@lru_cache` on provider functions.
 """
 
 from vestry.presentation.dependencies.auth import verify_bearer_token
