@@ -184,49 +184,65 @@ class QuantAgent:
         """
         total_start = time.time()
         mode = directives.analysis_mode
-        print(f"[Quant] 📈 execute() START: mode={mode}")
-        logger.info(f"QuantAgent executing mode: {mode}")
+        logger.info(
+            "quant_execute_start",
+            mode=mode,
+            time_window_months=directives.time_window_months,
+        )
 
         try:
             if mode == "deep_scan":
-                print(
-                    f"[Quant]   Running deep_scan (months={directives.time_window_months})..."
+                logger.debug(
+                    "quant_execute_mode",
+                    mode="deep_scan",
+                    months=directives.time_window_months,
                 )
                 result = await self.perform_deep_scan(
                     cash_flow_months=directives.time_window_months
                 )
 
             elif mode == "specific_query":
-                print("[Quant]   Running specific_query...")
+                logger.debug("quant_execute_mode", mode="specific_query")
                 result = await self._execute_specific_query(directives)
 
             elif mode == "simulation":
-                print("[Quant]   Running simulation...")
-                print(f"[Quant]   Params: {directives.simulation_params}")
+                logger.debug(
+                    "quant_execute_mode",
+                    mode="simulation",
+                    params=directives.simulation_params,
+                )
                 result = await self._execute_simulation(directives)
 
             elif mode == "balance_check":
-                print("[Quant]   Running balance_check...")
+                logger.debug("quant_execute_mode", mode="balance_check")
                 result = await self._execute_balance_check(directives)
 
             else:
                 # Unknown mode: fallback to deep_scan
-                print(f"[Quant] ⚠️ Unknown mode '{mode}', falling back to deep_scan")
                 logger.warning(
-                    f"QuantAgent: Unknown mode '{mode}', falling back to deep_scan"
+                    "quant_execute_unknown_mode",
+                    mode=mode,
+                    fallback="deep_scan",
                 )
                 result = await self.perform_deep_scan()
 
             total_time = time.time() - total_start
-            print(f"[Quant] ✅ execute() COMPLETE ({total_time:.2f}s)")
+            logger.info(
+                "quant_execute_complete",
+                total_ms=int(total_time * 1000),
+                mode=mode,
+            )
             return result
 
         except Exception as e:
             total_time = time.time() - total_start
-            print(
-                f"[Quant] ❌ execute() FAILED ({total_time:.2f}s): {type(e).__name__}: {e}"
+            logger.exception(
+                "quant_execute_failed",
+                error=str(e),
+                error_type=type(e).__name__,
+                total_ms=int(total_time * 1000),
+                mode=mode,
             )
-            logger.error(f"QuantAgent execution failed: {e}")
             # Return minimal report on error
             raise
 
@@ -932,9 +948,12 @@ class QuantAgent:
             source: Data source - "sql" (fast) or "api" (fallback)
         """
         total_start = time.time()
-        print("[Quant]     📊 simulate_spending_plan() START")
-        print(
-            f"[Quant]     Expense: {expense_currency} {expense_amount}, FX: {fx_rate}, Source: {source}"
+        logger.info(
+            "quant_simulate_spending_plan_start",
+            expense_amount=expense_amount,
+            expense_currency=expense_currency,
+            fx_rate=fx_rate,
+            source=source,
         )
 
         # =====================================================
@@ -943,7 +962,7 @@ class QuantAgent:
         if source == "sql":
             try:
                 sql_start = time.time()
-                print("[Quant]     ⚡ Using SQL Fast Path...")
+                logger.debug("quant_simulate_sql_path_start")
 
                 # Connect to SQL
                 await self.sql_repo.connect()
@@ -956,8 +975,11 @@ class QuantAgent:
                     "liquid_assets": liquid_assets,
                     "breakdown": net_worth_data.get("assets_breakdown", {}),
                 }
-                print(
-                    f"[Quant]     ✓ SQL Net Worth: {liquid_assets:,.0f} ({time.time() - nw_start:.2f}s)"
+                nw_time = time.time() - nw_start
+                logger.debug(
+                    "quant_simulate_sql_net_worth",
+                    liquid_assets=liquid_assets,
+                    duration_ms=int(nw_time * 1000),
                 )
 
                 # 2. Get cash flow
@@ -973,16 +995,28 @@ class QuantAgent:
                     avg_income = 0.0
                     avg_expense = 0.0
                     avg_net = 0.0
-                print(
-                    f"[Quant]     ✓ SQL Cash Flow: income={avg_income:,.0f}, expense={avg_expense:,.0f} ({time.time() - cf_start:.2f}s)"
+                cf_time = time.time() - cf_start
+                logger.debug(
+                    "quant_simulate_sql_cash_flow",
+                    avg_income=avg_income,
+                    avg_expense=avg_expense,
+                    duration_ms=int(cf_time * 1000),
                 )
 
                 sql_time = time.time() - sql_start
-                print(f"[Quant]     ✓ SQL data fetch complete ({sql_time:.2f}s)")
+                logger.info(
+                    "quant_simulate_sql_complete",
+                    duration_ms=int(sql_time * 1000),
+                    liquid_assets=liquid_assets,
+                )
 
             except Exception as e:
-                print(f"[Quant]     ⚠️ SQL failed: {e}, falling back to API")
-                logger.warning(f"SQL simulation failed, falling back to API: {e}")
+                logger.warning(
+                    "quant_simulate_sql_failed",
+                    error=str(e),
+                    error_type=type(e).__name__,
+                    fallback="api",
+                )
                 source = "api"
 
         # =====================================================
@@ -991,24 +1025,30 @@ class QuantAgent:
         if source == "api":
             # 1. Hydrate ledger
             hydrate_start = time.time()
-            print("[Quant]     ⏳ Hydrating ledger from Firefly API...")
+            logger.debug("quant_simulate_api_hydrate_start")
             entries, options_map, _ = await hydrate_ledger(self.limit, self.max_pages)
-            print(
-                f"[Quant]     ✓ Ledger hydrated ({time.time() - hydrate_start:.2f}s) - {len(entries)} entries"
+            hydrate_time = time.time() - hydrate_start
+            logger.debug(
+                "quant_simulate_api_hydrate_complete",
+                duration_ms=int(hydrate_time * 1000),
+                entries_count=len(entries),
             )
 
             # 2. Query liquid assets
             liquid_start = time.time()
-            print("[Quant]     ⏳ Querying liquid assets...")
+            logger.debug("quant_simulate_api_liquid_start")
             liquid_data = await query_liquid_assets(entries, options_map)
             liquid_assets = liquid_data["liquid_assets"]
-            print(
-                f"[Quant]     ✓ Liquid assets: {liquid_assets:,.0f} ({time.time() - liquid_start:.2f}s)"
+            liquid_time = time.time() - liquid_start
+            logger.debug(
+                "quant_simulate_api_liquid_complete",
+                duration_ms=int(liquid_time * 1000),
+                liquid_assets=liquid_assets,
             )
 
             # 3. Calculate cash flow
             cf_start = time.time()
-            print("[Quant]     ⏳ Calculating cash flow (12 months)...")
+            logger.debug("quant_simulate_api_cashflow_start", months=12)
             cash_flow = monthly_cash_flow(entries, options_map, months=12)
             if cash_flow:
                 avg_expense = sum(cf["expense"] for cf in cash_flow) / len(cash_flow)
@@ -1018,8 +1058,12 @@ class QuantAgent:
                 avg_expense = 0.0
                 avg_income = 0.0
                 avg_net = 0.0
-            print(
-                f"[Quant]     ✓ Cash flow: income={avg_income:,.0f}, expense={avg_expense:,.0f} ({time.time() - cf_start:.2f}s)"
+            cf_time = time.time() - cf_start
+            logger.debug(
+                "quant_simulate_api_cashflow_complete",
+                duration_ms=int(cf_time * 1000),
+                avg_income=avg_income,
+                avg_expense=avg_expense,
             )
 
         # =====================================================
@@ -1028,9 +1072,12 @@ class QuantAgent:
         survival_burn = avg_expense
 
         sim_start = time.time()
-        print("[Quant]     ⏳ Running discrete expense simulation...")
+        logger.debug("quant_simulate_expense_start")
         logger.info(
-            f"[Quant] Simulating: Cash={liquid_assets}, Burn={survival_burn}, Expense={expense_amount}"
+            "quant_simulate_expense_params",
+            liquid_assets=liquid_assets,
+            survival_burn=survival_burn,
+            expense_amount=expense_amount,
         )
         # Calculate actual burn rate (net cash flow if negative)
         actual_burn = max(0, avg_expense - avg_income)  # Burn only if spending > income
@@ -1044,16 +1091,25 @@ class QuantAgent:
             safety_margin_pct=safety_margin_pct,
             monthly_expense=avg_expense,  # For emergency runway calculation
         )
-        print(f"[Quant]     ✓ Simulation complete ({time.time() - sim_start:.2f}s)")
-        print(
-            f"[Quant]     Status: {simulation.get('status', 'N/A')}, Runway: {simulation.get('runway_post_months', 0):.1f} months"
+        sim_time = time.time() - sim_start
+        logger.debug(
+            "quant_simulate_expense_complete",
+            duration_ms=int(sim_time * 1000),
+            status=simulation.get("status", "N/A"),
+            runway_months=simulation.get("runway_post_months", 0),
         )
-        logger.info(f"[Quant] Result: {simulation}")
+        logger.info("quant_simulate_result", simulation=simulation)
 
         sim_result = SimulationResult(**simulation)
 
         total_time = time.time() - total_start
-        print(f"[Quant]     ✅ simulate_spending_plan() COMPLETE ({total_time:.2f}s)")
+        total_time = time.time() - total_start
+        logger.info(
+            "quant_simulate_spending_plan_complete",
+            total_ms=int(total_time * 1000),
+            status=simulation.status,
+            runway_months=simulation.runway_months,
+        )
 
         return SpendingSimulationReport(
             simulation=sim_result,

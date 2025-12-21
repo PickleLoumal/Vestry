@@ -15,15 +15,15 @@ Search Provider:
 from __future__ import annotations
 
 import asyncio
-import logging
 import time
 from collections.abc import Callable, Sequence
 from datetime import datetime, timezone
-from typing import TYPE_CHECKING, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 
 from langfuse import observe
 
 from vestry.config import settings
+from vestry.logging import get_logger
 from vestry.orchestrator.models import ScoutDirectives
 
 from .cache import TTLCache
@@ -44,7 +44,7 @@ if TYPE_CHECKING:
 
     from vestry.domain.interfaces.clients import AgentSearchResultDTO
 
-logger = logging.getLogger(__name__)
+logger = get_logger(__name__)
 
 
 class SearchClientProtocol(Protocol):
@@ -151,11 +151,12 @@ class ScoutAgent:
         - Empty target_tickers -> NO market data fetch
         """
         total_start = time.time()
-        print(
-            f"[Scout] 🔍 execute() START: search={directives.should_search}, tickers={directives.target_tickers}"
-        )
         logger.info(
-            f"ScoutAgent executing: search={directives.should_search}, tickers={len(directives.target_tickers)}"
+            "scout_execute_start",
+            should_search=directives.should_search,
+            tickers=directives.target_tickers,
+            tickers_count=len(directives.target_tickers),
+            fetch_macro=directives.fetch_macro,
         )
 
         # Check for X search intent
@@ -169,8 +170,7 @@ class ScoutAgent:
             and not directives.fetch_macro
             and not use_x_search
         ):
-            print("[Scout] ⚡ EARLY RETURN: No external data needed")
-            logger.info("ScoutAgent: No external data needed, returning empty payload")
+            logger.info("scout_execute_early_return", reason="no_external_data_needed")
             return self._create_empty_payload(directives)
 
         # Prepare coroutines based on directives
@@ -181,8 +181,10 @@ class ScoutAgent:
         if directives.should_search and directives.search_topic:
             # Determine if we should use combined web+X search
             if use_x_search and settings.xai_x_search_enabled and settings.xai_api_key:
-                print(
-                    f"[Scout]   📡 Will search (web+X): '{directives.search_topic[:50]}...'"
+                logger.debug(
+                    "scout_execute_search_mode",
+                    mode="web_x_combined",
+                    topic_preview=directives.search_topic[:50],
                 )
                 tasks.append(
                     self._timed_social_search(
@@ -191,12 +193,20 @@ class ScoutAgent:
                 )
                 task_names.append("social_search")
             else:
-                print(f"[Scout]   📡 Will search: '{directives.search_topic[:50]}...'")
+                logger.debug(
+                    "scout_execute_search_mode",
+                    mode="web_only",
+                    topic_preview=directives.search_topic[:50],
+                )
                 tasks.append(self._timed_search(directives.search_topic))
                 task_names.append("search")
         elif use_x_search and x_search_focus and settings.xai_x_search_enabled:
             # X-only search when search_topic is empty but x_search_focus is set
-            print(f"[Scout]   📱 Will X-search: '{x_search_focus[:50]}...'")
+            logger.debug(
+                "scout_execute_search_mode",
+                mode="x_only",
+                focus_preview=x_search_focus[:50],
+            )
             tasks.append(self._timed_social_search(x_search_focus, x_search_focus))
             task_names.append("x_search")
         else:
@@ -205,7 +215,11 @@ class ScoutAgent:
 
         # 2. Market Data (conditional)
         if directives.target_tickers:
-            print(f"[Scout]   📊 Will fetch market: {directives.target_tickers}")
+            logger.debug(
+                "scout_execute_market_fetch",
+                tickers=directives.target_tickers,
+                tickers_count=len(directives.target_tickers),
+            )
             tasks.append(self._timed_market_snapshot(directives.target_tickers))
             task_names.append("market")
         else:
@@ -214,7 +228,7 @@ class ScoutAgent:
 
         # 3. Macro Data (conditional)
         if directives.fetch_macro:
-            print("[Scout]   🌍 Will fetch macro data")
+            logger.debug("scout_execute_macro_fetch")
             tasks.append(self._timed_macro_fetch())
             task_names.append("macro")
         else:
@@ -223,10 +237,12 @@ class ScoutAgent:
 
         # Execute in parallel
         parallel_start = time.time()
-        print(f"[Scout]   ⏳ Starting parallel tasks: {task_names}")
+        logger.debug("scout_execute_parallel_start", tasks=task_names)
         results = await asyncio.gather(*tasks, return_exceptions=True)
-        print(
-            f"[Scout]   ✓ Parallel tasks complete ({time.time() - parallel_start:.2f}s)"
+        parallel_time = time.time() - parallel_start
+        logger.debug(
+            "scout_execute_parallel_complete",
+            duration_ms=int(parallel_time * 1000),
         )
 
         # Unpack results with error handling
@@ -235,11 +251,11 @@ class ScoutAgent:
         macro_data = self._safe_unpack(results[2], {})
 
         # Log what was fetched
-        print(
-            f"[Scout]   Results: search={len(search_results)}, market={len(market_data)}, macro={len(macro_data)}"
-        )
         logger.info(
-            f"ScoutAgent results: {len(search_results)} search, {len(market_data)} market, {len(macro_data)} macro"
+            "scout_execute_results",
+            search_results_count=len(search_results),
+            market_tickers_count=len(market_data),
+            macro_keys_count=len(macro_data),
         )
 
         # Build payload
@@ -261,7 +277,7 @@ class ScoutAgent:
         # Only synthesize if we have search results (otherwise skip LLM call)
         if search_results:
             synth_start = time.time()
-            print("[Scout]   🧠 Starting LLM synthesis (search results found)...")
+            logger.debug("scout_execute_synthesis_start", search_results_count=len(search_results))
             payload = await self.synthesizer.synthesize(
                 task=task,
                 intent=intent,
@@ -270,12 +286,14 @@ class ScoutAgent:
                 macro_data=macro_data,
                 memory_context=[],
             )
-            print(
-                f"[Scout]   ✓ LLM synthesis complete ({time.time() - synth_start:.2f}s)"
+            synth_time = time.time() - synth_start
+            logger.debug(
+                "scout_execute_synthesis_complete",
+                duration_ms=int(synth_time * 1000),
             )
         else:
             # Build payload directly without LLM synthesis
-            print("[Scout]   ⚡ Skipping LLM synthesis (no search results)")
+            logger.debug("scout_execute_synthesis_skipped", reason="no_search_results")
             payload = IntelligencePayload(
                 source="scout:directive",
                 timestamp=datetime.now(timezone.utc).isoformat(),
@@ -291,7 +309,13 @@ class ScoutAgent:
         payload.timestamp = datetime.now(timezone.utc).isoformat()
 
         total_time = time.time() - total_start
-        print(f"[Scout] ✅ execute() COMPLETE ({total_time:.2f}s)")
+        logger.info(
+            "scout_execute_complete",
+            total_ms=int(total_time * 1000),
+            search_results_count=len(search_results),
+            market_tickers_count=len(market_data),
+            macro_keys_count=len(macro_data),
+        )
 
         return payload
 
@@ -305,43 +329,60 @@ class ScoutAgent:
         """
         start = time.time()
         provider_name = "x.ai" if settings.xai_api_key else "DuckDuckGo"
-        print(f"[Scout]     🌐 Web search starting ({provider_name})...")
+        logger.debug("scout_search_start", provider=provider_name, topic_preview=topic[:50])
 
         try:
             result = await self.web_search.search([topic], depth="basic")
 
             # If x.ai returns empty, try DuckDuckGo fallback
             if not result and settings.xai_api_key:
-                print("[Scout]     ⚠️ x.ai returned empty, trying DuckDuckGo fallback...")
+                logger.debug("scout_search_xai_empty", attempting_fallback="duckduckgo")
                 if self._ddg_client is None:
                     self._ddg_client = DuckDuckGoSearchClient()
                 result = await self._ddg_client.search([topic], depth="basic")
 
-            print(
-                f"[Scout]     ✓ Web search done ({time.time() - start:.2f}s) - {len(result)} results"
+            search_time = time.time() - start
+            logger.info(
+                "scout_search_complete",
+                provider=provider_name,
+                duration_ms=int(search_time * 1000),
+                results_count=len(result),
             )
             return result
 
         except Exception as e:
-            print(f"[Scout]     ⚠️ Primary search failed: {e}")
-            logger.warning(f"Primary search failed: {e}, attempting DuckDuckGo fallback")
+            logger.warning(
+                "scout_search_primary_failed",
+                provider=provider_name,
+                error=str(e),
+                error_type=type(e).__name__,
+                attempting_fallback="duckduckgo",
+            )
 
             # Fallback to DuckDuckGo
             try:
-                print("[Scout]     🔄 Trying DuckDuckGo fallback...")
                 if self._ddg_client is None:
                     self._ddg_client = DuckDuckGoSearchClient()
                 result = await self._ddg_client.search([topic], depth="basic")
-                print(
-                    f"[Scout]     ✓ DuckDuckGo fallback succeeded ({time.time() - start:.2f}s)"
+                fallback_time = time.time() - start
+                logger.info(
+                    "scout_search_fallback_succeeded",
+                    provider="duckduckgo",
+                    duration_ms=int(fallback_time * 1000),
+                    results_count=len(result),
                 )
                 return result
             except Exception as ddg_error:
-                print(f"[Scout]     ⚠️ DuckDuckGo fallback failed: {ddg_error}")
-                logger.warning(f"DuckDuckGo fallback failed: {ddg_error}")
-
-            print(f"[Scout]     ❌ All search providers failed ({time.time() - start:.2f}s)")
-            raise
+                total_time = time.time() - start
+                logger.error(
+                    "scout_search_all_failed",
+                    primary_provider=provider_name,
+                    fallback_provider="duckduckgo",
+                    primary_error=str(e),
+                    fallback_error=str(ddg_error),
+                    duration_ms=int(total_time * 1000),
+                )
+                raise
 
     async def _timed_social_search(self, topic: str, x_focus: str = "") -> list:
         """
@@ -351,7 +392,7 @@ class ScoutAgent:
         Falls back to regular web search if X search is unavailable.
         """
         start = time.time()
-        print(f"[Scout]     🌐+📱 Social search starting (web + X)...")
+        logger.debug("scout_social_search_start", topic_preview=topic[:50], x_focus_preview=x_focus[:50] if x_focus else "")
 
         # Ensure XAI client is available
         if self._xai_client is None:
@@ -370,50 +411,78 @@ class ScoutAgent:
                 depth="basic",
             )
 
-            print(
-                f"[Scout]     ✓ Social search done ({time.time() - start:.2f}s) - {len(result)} results"
+            social_time = time.time() - start
+            logger.info(
+                "scout_social_search_complete",
+                duration_ms=int(social_time * 1000),
+                results_count=len(result),
             )
             return result
 
         except Exception as e:
-            print(f"[Scout]     ⚠️ Social search failed: {e}")
-            logger.warning(f"Social search failed: {e}, falling back to web-only")
+            logger.warning(
+                "scout_social_search_failed",
+                error=str(e),
+                error_type=type(e).__name__,
+                attempting_fallback="web_only",
+            )
 
             # Fall back to regular web search
             try:
                 result = await self._timed_search(topic)
                 return result
             except Exception as fallback_error:
-                print(f"[Scout]     ❌ Fallback web search also failed: {fallback_error}")
+                logger.error(
+                    "scout_social_search_fallback_failed",
+                    social_error=str(e),
+                    fallback_error=str(fallback_error),
+                )
                 raise
 
     async def _timed_market_snapshot(self, tickers: list[str]) -> dict:
         """Market snapshot with timing."""
         start = time.time()
-        print(f"[Scout]     📈 Market snapshot starting for {tickers}...")
+        logger.debug("scout_market_snapshot_start", tickers=tickers, tickers_count=len(tickers))
         try:
             result = await self.market.snapshot(tickers)
-            print(
-                f"[Scout]     ✓ Market snapshot done ({time.time() - start:.2f}s) - {len(result)} tickers"
+            market_time = time.time() - start
+            logger.info(
+                "scout_market_snapshot_complete",
+                duration_ms=int(market_time * 1000),
+                tickers_count=len(result),
             )
             return result
         except Exception as e:
-            print(
-                f"[Scout]     ❌ Market snapshot failed ({time.time() - start:.2f}s): {e}"
+            market_time = time.time() - start
+            logger.error(
+                "scout_market_snapshot_failed",
+                error=str(e),
+                error_type=type(e).__name__,
+                duration_ms=int(market_time * 1000),
+                tickers_count=len(tickers),
             )
             raise
 
     async def _timed_macro_fetch(self) -> dict:
         """Macro data fetch with timing."""
         start = time.time()
-        print("[Scout]     🌍 Macro fetch starting...")
+        logger.debug("scout_macro_fetch_start")
         try:
             result = await self.market.fetch_macro_data()
-            print(f"[Scout]     ✓ Macro fetch done ({time.time() - start:.2f}s)")
+            macro_time = time.time() - start
+            logger.info(
+                "scout_macro_fetch_complete",
+                duration_ms=int(macro_time * 1000),
+                keys_count=len(result),
+            )
             return result
         except Exception as e:
-            print(
-                f"[Scout]     ❌ Macro fetch failed ({time.time() - start:.2f}s): {e}"
+            macro_time = time.time() - start
+            logger.error(
+                "scout_macro_fetch_failed",
+                error=str(e),
+                error_type=type(e).__name__,
+                duration_ms=int(macro_time * 1000),
             )
             raise
 
@@ -491,7 +560,9 @@ class ScoutAgent:
         """Safely unpack a result, returning default if it's an exception."""
         if isinstance(result, Exception):
             logger.warning(
-                f"ScoutAgent: Task failed with {type(result).__name__}: {result}"
+                "scout_task_failed",
+                error=str(result),
+                error_type=type(result).__name__,
             )
             return default
         return result
@@ -541,14 +612,15 @@ class ScoutAgent:
         total_start = time.time()
         max_turns = getattr(directives, "max_turns", settings.xai_max_turns)
 
-        print(f"[Scout] 🤖 execute_agentic() START (max_turns={max_turns})")
         logger.info(
-            f"ScoutAgent agentic execution: topic={directives.search_topic[:50] if directives.search_topic else 'N/A'}"
+            "scout_execute_agentic_start",
+            max_turns=max_turns,
+            topic=directives.search_topic[:100] if directives.search_topic else "(empty)",
         )
 
         # Validate prerequisites
         if not settings.xai_api_key:
-            logger.warning("Agentic mode requested but XAI_API_KEY not configured")
+            logger.warning("scout_execute_agentic_no_key", reason="XAI_API_KEY_not_configured")
             return self._create_empty_payload(directives)
 
         # Initialize x.ai agent client
@@ -565,15 +637,20 @@ class ScoutAgent:
         if x_focus:
             query = f"{query} (X/Twitter focus: {x_focus})"
 
-        print(f"[Scout]   🔍 Query: '{query[:80]}...'")
-        print(f"[Scout]   🔧 Tools: {tools}")
+        logger.debug(
+            "scout_execute_agentic_config",
+            query_preview=query[:100],
+            tools=tools,
+            max_turns=max_turns,
+        )
 
         # Progress wrapper
         def progress_wrapper(progress: AgentProgress):
-            print(
-                f"[Scout]     Turn {progress.turn}: "
-                f"{len(progress.tool_calls)} tool calls, "
-                f"{progress.reasoning_tokens} reasoning tokens"
+            logger.debug(
+                "scout_execute_agentic_progress",
+                turn=progress.turn,
+                tool_calls_count=len(progress.tool_calls),
+                reasoning_tokens=progress.reasoning_tokens,
             )
             if on_progress:
                 on_progress(progress)
@@ -588,9 +665,10 @@ class ScoutAgent:
                 on_progress=progress_wrapper,
             )
 
-            print(
-                f"[Scout]   ✓ Agentic execution complete: "
-                f"{result.turns_used} turns, {len(result.tool_calls)} tool calls"
+            logger.info(
+                "scout_execute_agentic_complete",
+                turns_used=result.turns_used,
+                tool_calls_count=len(result.tool_calls),
             )
 
             # Parse citations
@@ -626,21 +704,29 @@ class ScoutAgent:
             )
 
             total_time = time.time() - total_start
-            print(f"[Scout] ✅ execute_agentic() COMPLETE ({total_time:.2f}s)")
-            print(
-                f"[Scout]   📊 Stats: {citation_meta.total_count} citations "
-                f"({citation_meta.web_count} web, {citation_meta.x_count} X)"
+            logger.info(
+                "scout_execute_agentic_complete",
+                total_ms=int(total_time * 1000),
+                turns_used=result.turns_used,
+                tool_calls_count=len(result.tool_calls),
+                citations_total=citation_meta.total_count,
+                citations_web=citation_meta.web_count,
+                citations_x=citation_meta.x_count,
             )
 
             return payload
 
         except Exception as e:
             total_time = time.time() - total_start
-            print(f"[Scout] ❌ Agentic execution failed ({total_time:.2f}s): {e}")
-            logger.error(f"Agentic execution failed: {e}")
+            logger.exception(
+                "scout_execute_agentic_failed",
+                error=str(e),
+                error_type=type(e).__name__,
+                total_ms=int(total_time * 1000),
+            )
 
             # Fall back to regular execute
-            logger.info("Falling back to regular execute()")
+            logger.info("scout_execute_agentic_fallback", reason="falling_back_to_regular_execute")
             return await self.execute(directives)
 
         finally:

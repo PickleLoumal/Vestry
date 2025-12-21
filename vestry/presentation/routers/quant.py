@@ -58,9 +58,12 @@ async def quant_deepscan(
         )
 
     except Exception as exc:
-        import sys
-        import traceback
+        from vestry.logging import get_logger
 
-        print(f"Quant Deep Scan Error: {exc}", file=sys.stderr)
-        traceback.print_exc()
+        logger = get_logger(__name__)
+        logger.exception(
+            "quant_deep_scan_error",
+            error=str(exc),
+            error_type=type(exc).__name__,
+        )
         raise HTTPException(status_code=500, detail=str(exc)) from exc

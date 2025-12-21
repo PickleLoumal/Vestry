@@ -14,6 +14,9 @@ from tenacity import (
 )
 
 from vestry.config import settings
+from vestry.logging import get_logger
+
+logger = get_logger(__name__)
 
 
 class AsyncLLMClient:
@@ -32,9 +35,16 @@ class AsyncLLMClient:
 
         # Log initialization state
         if settings.grok_api_key:
-            print(f"LLM Client initialized: Grok ({settings.grok_model})")
+            logger.info(
+                "llm_client_initialized",
+                provider="grok",
+                model=settings.grok_model,
+            )
         else:
-            print("LLM Client initialized: No LLM configured (missing GROK_API_KEY)")
+            logger.warning(
+                "llm_client_no_config",
+                reason="missing_GROK_API_KEY",
+            )
 
     async def close(self):
         await self.client.aclose()

@@ -8,6 +8,10 @@ import os
 
 from fastapi import Header, HTTPException
 
+from vestry.logging import get_logger
+
+logger = get_logger(__name__)
+
 
 async def verify_bearer_token(
     authorization: str = Header(..., description="Bearer token for authentication"),
@@ -34,13 +38,16 @@ async def verify_bearer_token(
 
     expected_token = os.getenv("VESTRY_API_TOKEN", "")
 
-    # DEBUG: Print token status
+    # DEBUG: Log token status
     if expected_token:
-        print(
-            f"[AUTH DEBUG] VESTRY_API_TOKEN is set (len={len(expected_token)}). Received: {token[:3]}..."
+        logger.debug(
+            "auth_token_check",
+            token_configured=True,
+            token_length=len(expected_token),
+            received_prefix=token[:3] if len(token) >= 3 else "",
         )
     else:
-        print("[AUTH DEBUG] VESTRY_API_TOKEN is NOT set. Allowing access.")
+        logger.debug("auth_token_check", token_configured=False, mode="development")
 
     if not expected_token:
         # No token configured - allow any token (development mode)

@@ -53,37 +53,39 @@ class StrategistAgent:
         Returns a dictionary to maintain compatibility with the Pipeline.
         """
         total_start = time.time()
-        print("[Strategist] 🧠 synthesize() START")
-        print(
-            f"[Strategist]   Query: '{user_query[:50]}...'"
-            if user_query
-            else "[Strategist]   Query: (empty)"
+        logger.info(
+            "strategist_synthesize_start",
+            query=user_query[:100] if user_query else "(empty)",
+            scout_keys_count=len(scout),
+            quant_keys_count=len(quant),
+            issues_count=len(issues),
         )
-        print(f"[Strategist]   Scout data: {len(scout)} keys")
-        print(f"[Strategist]   Quant data: {len(quant)} keys")
-        print(f"[Strategist]   Issues: {len(issues)}")
 
         # 1. Fast Path / Fallback
         if not self.llm.enabled:
-            print("[Strategist] ⚡ LLM disabled, using fallback")
+            logger.info("strategist_synthesize_fallback", reason="llm_disabled")
             result = self._fallback_synthesize(scout, quant, issues).model_dump()
-            print(
-                f"[Strategist] ✅ synthesize() COMPLETE (fallback) ({time.time() - total_start:.2f}s)"
+            fallback_time = time.time() - total_start
+            logger.info(
+                "strategist_synthesize_complete",
+                total_ms=int(fallback_time * 1000),
+                mode="fallback",
             )
             return result
 
         # 2. Build Prompt
         prompt_start = time.time()
-        print("[Strategist]   📝 Building prompt...")
         user_prompt = build_synthesis_prompt(user_query, scout, quant, issues)
-        print(
-            f"[Strategist]   ✓ Prompt built ({time.time() - prompt_start:.2f}s) - {len(user_prompt)} chars"
+        prompt_build_time = time.time() - prompt_start
+        logger.debug(
+            "strategist_synthesize_prompt_built",
+            prompt_build_ms=int(prompt_build_time * 1000),
+            user_prompt_len=len(user_prompt),
         )
 
         # 3. LLM Inference
         try:
             llm_start = time.time()
-            print("[Strategist]   🤖 Calling LLM...")
 
             # Build system prompt from atomic components
             system_prompt = self.prompts.build(
@@ -96,6 +98,12 @@ class StrategistAgent:
                 fallback=STRATEGIST_CFO,
             )
 
+            logger.debug(
+                "strategist_synthesize_llm_start",
+                system_prompt_len=len(system_prompt),
+                max_tokens=20480,
+            )
+
             completion = await self.llm.chat(
                 messages=[
                     {"role": "system", "content": system_prompt},
@@ -105,13 +113,15 @@ class StrategistAgent:
                 temperature=0.2,  # Low temperature for consistent CFO persona
                 json_mode=True,
             )
-            print(
-                f"[Strategist]   ✓ LLM response received ({time.time() - llm_start:.2f}s) - {len(completion)} chars"
+            llm_time = time.time() - llm_start
+            logger.debug(
+                "strategist_synthesize_llm_complete",
+                llm_ms=int(llm_time * 1000),
+                response_len=len(completion),
             )
 
             # 4. Parse and Validate
             parse_start = time.time()
-            print("[Strategist]   📊 Parsing response...")
             parsed_data = self._parse_json_block(completion)
 
             # Strong typing validation with Pydantic
@@ -135,19 +145,27 @@ class StrategistAgent:
                 quant_data=quant,
                 data_integrity_issues=issues,
             )
-            print(
-                f"[Strategist]   ✓ Parsed ({time.time() - parse_start:.2f}s) - status={output.status}"
-            )
-
+            parse_time = time.time() - parse_start
             total_time = time.time() - total_start
-            print(f"[Strategist] ✅ synthesize() COMPLETE ({total_time:.2f}s)")
+
+            logger.info(
+                "strategist_synthesize_complete",
+                total_ms=int(total_time * 1000),
+                parse_ms=int(parse_time * 1000),
+                status=output.status,
+                advice_len=len(output.advice),
+            )
 
             return output.model_dump()
 
         except Exception as e:
             total_time = time.time() - total_start
-            print(
-                f"[Strategist] ❌ Synthesis Error after {total_time:.2f}s: {type(e).__name__}: {e}"
+            logger.exception(
+                "strategist_synthesize_error",
+                error=str(e),
+                error_type=type(e).__name__,
+                total_ms=int(total_time * 1000),
+                query=user_query[:100] if user_query else "(empty)",
             )
             # Return structured fallback data on error
             return self._fallback_synthesize(scout, quant, issues).model_dump()
@@ -434,14 +452,18 @@ class StrategistAgent:
     def _parse_json_block(self, text: str) -> dict[str, Any]:
         """Parse JSON from LLM output with multiple fallback strategies."""
         if not text or not text.strip():
-            print("[Strategist] Empty response from LLM")
+            logger.warning("strategist_parse_json_empty_response")
             return {}
 
         # Strategy 1: Direct parse
         try:
             return json.loads(text)
         except json.JSONDecodeError as e:
-            print(f"[Strategist] Direct parse failed: {e}")
+            logger.debug(
+                "strategist_parse_json_direct_failed",
+                error=str(e),
+                strategy="direct",
+            )
 
         # Strategy 2: Strip markdown code blocks
         clean_text = re.sub(
@@ -450,7 +472,11 @@ class StrategistAgent:
         try:
             return json.loads(clean_text)
         except json.JSONDecodeError as e:
-            print(f"[Strategist] Clean parse failed: {e}")
+            logger.debug(
+                "strategist_parse_json_clean_failed",
+                error=str(e),
+                strategy="markdown_strip",
+            )
 
         # Strategy 3: Extract JSON object with regex
         match = re.search(r"\{.*\}", text, flags=re.S)
@@ -459,22 +485,30 @@ class StrategistAgent:
             try:
                 return json.loads(json_str)
             except json.JSONDecodeError as e:
-                print(f"[Strategist] Regex extract failed: {e}")
+                logger.debug(
+                    "strategist_parse_json_regex_failed",
+                    error=str(e),
+                    strategy="regex_extract",
+                )
 
                 # Strategy 4: Try to repair truncated JSON
                 repaired = self._repair_truncated_json(json_str)
                 if repaired:
                     try:
                         result = json.loads(repaired)
-                        print("[Strategist] JSON repair succeeded!")
+                        logger.info("strategist_parse_json_repaired", strategy="truncation_repair")
                         return result
                     except json.JSONDecodeError:
-                        pass
+                        logger.debug(
+                            "strategist_parse_json_repair_failed",
+                            strategy="truncation_repair",
+                        )
 
-        print(
-            f"[Strategist] All parse strategies failed. Raw output ({len(text)} chars):"
+        logger.warning(
+            "strategist_parse_json_all_strategies_failed",
+            response_len=len(text),
+            response_preview=text[:200],
         )
-        print(f"[Strategist] {text[:800]}...")
         return {}
 
     def _repair_truncated_json(self, text: str) -> str | None:
@@ -499,7 +533,9 @@ class StrategistAgent:
         repaired = repaired.rstrip().rstrip(",")
         repaired += "]" * open_brackets + "}" * open_braces
 
-        print(
-            f"[Strategist] Attempted JSON repair: added {open_brackets}x']' and {open_braces}x'}}'"
+        logger.debug(
+            "strategist_repair_truncated_json",
+            added_brackets=open_brackets,
+            added_braces=open_braces,
         )
         return repaired

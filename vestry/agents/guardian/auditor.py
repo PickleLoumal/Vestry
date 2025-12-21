@@ -14,8 +14,11 @@ import json
 
 from vestry.agents.guardian.models import Issue, IssueSeverity, ValidationResult
 from vestry.infrastructure.clients.llm import AsyncLLMClient
+from vestry.logging import get_logger
 from vestry.prompts import PromptAssembler, get_prompt_assembler
 from vestry.prompts.guardian import GUARDIAN_AUDITOR
+
+logger = get_logger(__name__)
 
 
 class Auditor:
@@ -72,5 +75,9 @@ class Auditor:
 
             return ValidationResult(is_valid=data.get("valid", True), issues=issues)
         except Exception as e:
-            print(f"Auditor check failed: {e}")
+            logger.exception(
+                "guardian_auditor_check_failed",
+                error=str(e),
+                error_type=type(e).__name__,
+            )
             return ValidationResult(is_valid=True, issues=[])  # Fail open if LLM fails

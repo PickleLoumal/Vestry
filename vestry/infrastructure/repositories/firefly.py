@@ -16,12 +16,15 @@ from dotenv import load_dotenv
 
 from vestry.domain.entities import Transaction
 from vestry.domain.entities.transaction import TransactionType
+from vestry.logging import get_logger
 
 try:
     from opentelemetry import trace
     OTEL_AVAILABLE = True
 except ImportError:
     OTEL_AVAILABLE = False
+
+logger = get_logger(__name__)
 
 
 class FireflyTransactionRepository:
@@ -51,9 +54,10 @@ class FireflyTransactionRepository:
         self._timeout = timeout
 
         if not self._api_url or not self._api_token:
-            print(
-                "[vestry] Warning: FIREFLY_API_URL or FIREFLY_API_TOKEN not set",
-                file=sys.stderr,
+            logger.warning(
+                "firefly_repo_missing_config",
+                missing_url=not bool(self._api_url),
+                missing_token=not bool(self._api_token),
             )
 
     def _load_env(self) -> None:
@@ -109,9 +113,10 @@ class FireflyTransactionRepository:
                 response = await client.get(url, headers=self._headers)
 
                 if response.status_code != 200:
-                    print(
-                        f"[vestry] Firefly fetch failed {response.status_code}",
-                        file=sys.stderr,
+                    logger.error(
+                        "firefly_fetch_failed",
+                        status_code=response.status_code,
+                        page=page,
                     )
                     break
 
@@ -206,9 +211,10 @@ class FireflyTransactionRepository:
             response = await client.get(url, headers=self._headers)
 
             if response.status_code != 200:
-                print(
-                    f"[vestry] Firefly accounts fetch failed {response.status_code}",
-                    file=sys.stderr,
+                logger.error(
+                    "firefly_accounts_fetch_failed",
+                    status_code=response.status_code,
+                    account_type=account_type,
                 )
                 return []
 
@@ -286,9 +292,10 @@ class FireflyTransactionRepository:
         }
 
         if t_lower not in mapping:
-            print(
-                f"[DEBUG] Unknown Firefly transaction type: '{firefly_type}' -> defaulting to EXPENSE",
-                file=sys.stderr,
+            logger.debug(
+                "firefly_unknown_transaction_type",
+                firefly_type=firefly_type,
+                default="EXPENSE",
             )
 
         return mapping.get(t_lower, TransactionType.EXPENSE)

@@ -50,23 +50,28 @@ Design Principles:
 Example:
     Running the full pipeline::
 
-        from vestry.agents.pipeline import AgentPipeline
-
-        pipeline = AgentPipeline()
-        result = await pipeline.execute(
-            query="How's my spending this month?",
-            directives=orchestrator_output
+        from vestry.application.services.pipeline import PipelineService
+        from vestry.domain.interfaces import (
+            IOrchestrator, IScoutAgent, IQuantAgent,
+            IGuardianAgent, IStrategistAgent
         )
+
+        service = PipelineService(
+            orchestrator=my_orchestrator,
+            scout_agent=my_scout,
+            quant_agent=my_quant,
+            guardian_agent=my_guardian,
+            strategist_agent=my_strategist,
+        )
+        result = await service.run(query="How's my spending this month?")
 """
 
-from vestry.agents.pipeline import AgentPipeline
 from vestry.agents.guardian import GuardianAgent
 from vestry.agents.quant import QuantAgent
 from vestry.agents.scout import ScoutAgent
 from vestry.agents.strategist import StrategistAgent
 
 __all__ = [
-    "AgentPipeline",
     "GuardianAgent",
     "QuantAgent",
     "ScoutAgent",

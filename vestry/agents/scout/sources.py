@@ -495,9 +495,15 @@ class AsyncMarketDataClient:
                             source=f"openbb_{provider}",
                         )
             except Exception as e:
-                # Only print for non-credential errors
+                # Only log for non-credential errors
                 if "credential" not in str(e).lower():
-                    print(f"OpenBB FX {provider} error for {symbol}: {e}")
+                    logger.debug(
+                        "scout_openbb_fx_error",
+                        provider=provider,
+                        symbol=symbol,
+                        error=str(e),
+                        error_type=type(e).__name__,
+                    )
                 continue
 
         return None
@@ -534,7 +540,12 @@ class AsyncMarketDataClient:
                     source="yfinance",
                 )
         except Exception as e:
-            print(f"yfinance FX error for {yf_ticker}: {e}")
+            logger.debug(
+                "scout_yfinance_fx_error",
+                yf_ticker=yf_ticker,
+                error=str(e),
+                error_type=type(e).__name__,
+            )
 
         return None
 
@@ -562,7 +573,12 @@ class AsyncMarketDataClient:
                         source="openbb",
                     )
         except Exception as e:
-            print(f"OpenBB equity error for {ticker}: {e}")
+            logger.debug(
+                "scout_openbb_equity_error",
+                ticker=ticker,
+                error=str(e),
+                error_type=type(e).__name__,
+            )
 
         return None
 
@@ -582,7 +598,12 @@ class AsyncMarketDataClient:
                     source="yfinance",
                 )
         except Exception as e:
-            print(f"yfinance equity error for {ticker}: {e}")
+            logger.debug(
+                "scout_yfinance_equity_error",
+                ticker=ticker,
+                error=str(e),
+                error_type=type(e).__name__,
+            )
 
         return None
 
@@ -621,6 +642,10 @@ class AsyncMarketDataClient:
                 pass
 
         except Exception as e:
-            print(f"Macro fetch error: {e}")
+            logger.warning(
+                "scout_macro_fetch_error",
+                error=str(e),
+                error_type=type(e).__name__,
+            )
 
         return data

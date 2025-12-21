@@ -37,7 +37,7 @@ try:
     OTEL_AVAILABLE = True
 except ImportError:
     OTEL_AVAILABLE = False
-    print("OpenTelemetry libraries not found. Skipping instrumentation.")
+    # Logger not available here during import, will be logged later if needed
 
 if TYPE_CHECKING:
     pass

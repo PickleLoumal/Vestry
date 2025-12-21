@@ -2,19 +2,26 @@
 Scout Intelligence Synthesizer.
 Domain-specific logic for Planning and Synthesis using Infrastructure LLM.
 
-Architecture (v2.1 - Atomic Prompts):
+Architecture (v2.2 - Enhanced Observability):
 - Uses PromptAssembler for centralized prompt management
 - Supports component composition from shared atoms
 - Fallback handling via prompt_fallbacks registry
+- Structured logging with context
+- Langfuse tracing for observability
+- Performance metrics tracking
 """
 
 from __future__ import annotations
 
 import json
 import re
+import time
 from typing import TYPE_CHECKING, Any
 
+from langfuse import observe
+
 from vestry.infrastructure.clients.llm import AsyncLLMClient
+from vestry.logging import get_logger
 from vestry.prompts import PromptAssembler, get_prompt_assembler
 from vestry.prompts.scout import SCOUT_PLANNER, SCOUT_SYNTHESIZER
 
@@ -30,6 +37,8 @@ from .models import (
 if TYPE_CHECKING:
     from .memory import MemoryItem
 
+logger = get_logger(__name__)
+
 
 class IntelligenceSynthesizer:
     def __init__(
@@ -40,13 +49,23 @@ class IntelligenceSynthesizer:
         self.llm = llm_client
         self.prompts = prompt_assembler or get_prompt_assembler()
 
+    @observe(name="scout_plan")
     async def plan(
         self, task: ScoutTask, memory_context: list[MemoryItem] = None
     ) -> ScoutIntent:
         """
         Intent Parser: Converts raw user query into an execution plan.
         """
+        start_time = time.time()
         memory_context = memory_context or []
+
+        logger.info(
+            "scout_plan_start",
+            query=task.query[:100] if task.query else "(empty)",
+            context_count=len(task.context),
+            memory_items=len(memory_context),
+            depth=task.depth,
+        )
 
         fallback = ScoutIntent(
             intent_type="general",
@@ -56,26 +75,38 @@ class IntelligenceSynthesizer:
         )
 
         if not self.llm.enabled:
+            logger.info("scout_plan_fallback", reason="llm_disabled")
             return fallback
 
-        # Build system prompt from atomic components
-        system_prompt = self.prompts.build(
-            "scout-planner",
-            components=[
-                "shared/rules/json-output-strict",
-            ],
-            fallback=SCOUT_PLANNER,
-        )
-
-        user_prompt = f"Query: {task.query}\nContext: {task.context}\n"
-
-        if memory_context:
-            user_prompt += "Relevant Memory:\n"
-            for m in memory_context:
-                # Truncate memory content to avoid context overflow
-                user_prompt += f"- {m.content[:300].replace(chr(10), ' ')}...\n"
-
         try:
+            # Build system prompt from atomic components
+            prompt_start = time.time()
+            system_prompt = self.prompts.build(
+                "scout-planner",
+                components=[
+                    "shared/rules/json-output-strict",
+                ],
+                fallback=SCOUT_PLANNER,
+            )
+
+            user_prompt = f"Query: {task.query}\nContext: {task.context}\n"
+
+            if memory_context:
+                user_prompt += "Relevant Memory:\n"
+                for m in memory_context:
+                    # Truncate memory content to avoid context overflow
+                    user_prompt += f"- {m.content[:300].replace(chr(10), ' ')}...\n"
+
+            prompt_build_time = time.time() - prompt_start
+            logger.debug(
+                "scout_plan_prompt_built",
+                prompt_build_ms=int(prompt_build_time * 1000),
+                system_prompt_len=len(system_prompt),
+                user_prompt_len=len(user_prompt),
+            )
+
+            # LLM inference
+            llm_start = time.time()
             completion = await self.llm.chat(
                 [
                     {"role": "system", "content": system_prompt},
@@ -85,17 +116,51 @@ class IntelligenceSynthesizer:
                 temperature=0.1,
                 json_mode=True,
             )
+            llm_time = time.time() - llm_start
+            logger.debug(
+                "scout_plan_llm_complete",
+                llm_ms=int(llm_time * 1000),
+                response_len=len(completion),
+            )
+
+            # Parse response
+            parse_start = time.time()
             data = self._parse_json_block(completion)
             if not data:
-                print(
-                    "Planner Warning: LLM returned empty/invalid JSON. Using fallback."
+                logger.warning(
+                    "scout_plan_invalid_json",
+                    response_preview=completion[:200],
                 )
                 return fallback
-            return ScoutIntent.model_validate(data)
+
+            intent = ScoutIntent.model_validate(data)
+            parse_time = time.time() - parse_start
+            total_time = time.time() - start_time
+
+            logger.info(
+                "scout_plan_complete",
+                total_ms=int(total_time * 1000),
+                parse_ms=int(parse_time * 1000),
+                intent_type=intent.intent_type,
+                search_queries_count=len(intent.search_queries),
+                tickers_count=len(intent.tickers),
+                requires_macro=intent.requires_macro,
+            )
+
+            return intent
+
         except Exception as e:
-            print(f"Planner Error: {e}")
+            total_time = time.time() - start_time
+            logger.exception(
+                "scout_plan_error",
+                error=str(e),
+                error_type=type(e).__name__,
+                total_ms=int(total_time * 1000),
+                query=task.query[:100] if task.query else "(empty)",
+            )
             return fallback
 
+    @observe(name="scout_synthesize")
     async def synthesize(
         self,
         task: ScoutTask,
@@ -108,28 +173,51 @@ class IntelligenceSynthesizer:
         """
         Synthesizes gathered data into a final IntelligencePayload.
         """
+        start_time = time.time()
         memory_context = memory_context or []
 
+        logger.info(
+            "scout_synthesize_start",
+            query=task.query[:100] if task.query else "(empty)",
+            intent_type=intent.intent_type,
+            search_results_count=len(search_results),
+            market_tickers_count=len(market_data),
+            macro_keys_count=len(macro_data),
+            memory_items=len(memory_context),
+        )
+
         if not self.llm.enabled:
+            logger.info("scout_synthesize_fallback", reason="llm_disabled")
             return self._fallback_payload(
                 task, intent, search_results, market_data, macro_data
             )
 
-        # Build system prompt from atomic components
-        system_prompt = self.prompts.build(
-            "scout-synthesizer",
-            components=[
-                "shared/rules/json-output-strict",
-                "shared/rules/citation-required",
-            ],
-            fallback=SCOUT_SYNTHESIZER,
-        )
-
-        user_prompt = self._build_synthesis_prompt(
-            task, search_results, market_data, macro_data, memory_context
-        )
-
         try:
+            # Build system prompt from atomic components
+            prompt_start = time.time()
+            system_prompt = self.prompts.build(
+                "scout-synthesizer",
+                components=[
+                    "shared/rules/json-output-strict",
+                    "shared/rules/citation-required",
+                ],
+                fallback=SCOUT_SYNTHESIZER,
+            )
+
+            user_prompt = self._build_synthesis_prompt(
+                task, search_results, market_data, macro_data, memory_context
+            )
+
+            prompt_build_time = time.time() - prompt_start
+            logger.debug(
+                "scout_synthesize_prompt_built",
+                prompt_build_ms=int(prompt_build_time * 1000),
+                system_prompt_len=len(system_prompt),
+                user_prompt_len=len(user_prompt),
+            )
+
+            # LLM inference
+            llm_start = time.time()
             completion = await self.llm.chat(
                 [
                     {"role": "system", "content": system_prompt},
@@ -139,21 +227,62 @@ class IntelligenceSynthesizer:
                 temperature=0.1,
                 json_mode=True,
             )
+            llm_time = time.time() - llm_start
+            logger.debug(
+                "scout_synthesize_llm_complete",
+                llm_ms=int(llm_time * 1000),
+                response_len=len(completion),
+            )
+
+            # Parse and validate
+            parse_start = time.time()
             data = self._parse_json_block(completion)
 
-            return IntelligencePayload(
+            if not data:
+                logger.warning(
+                    "scout_synthesize_invalid_json",
+                    response_preview=completion[:200],
+                )
+                return self._fallback_payload(
+                    task, intent, search_results, market_data, macro_data
+                )
+
+            signals = [Signal.model_validate(s) for s in data.get("signals", [])]
+            payload = IntelligencePayload(
                 source="scout:hybrid",
                 timestamp="",  # Will set later
                 query=task.query,
                 intent=intent,
                 summary=data.get("summary", "Analysis failed."),
-                signals=[Signal.model_validate(s) for s in data.get("signals", [])],
+                signals=signals,
                 market_data=market_data,
                 macro_data=macro_data,
                 source_urls=[r.url for r in search_results],
             )
+
+            parse_time = time.time() - parse_start
+            total_time = time.time() - start_time
+
+            logger.info(
+                "scout_synthesize_complete",
+                total_ms=int(total_time * 1000),
+                parse_ms=int(parse_time * 1000),
+                signals_count=len(signals),
+                summary_len=len(payload.summary),
+            )
+
+            return payload
+
         except Exception as e:
-            print(f"Synthesis Error: {e}")
+            total_time = time.time() - start_time
+            logger.exception(
+                "scout_synthesize_error",
+                error=str(e),
+                error_type=type(e).__name__,
+                total_ms=int(total_time * 1000),
+                query=task.query[:100] if task.query else "(empty)",
+                search_results_count=len(search_results),
+            )
             return self._fallback_payload(
                 task, intent, search_results, market_data, macro_data
             )
@@ -209,14 +338,18 @@ class IntelligenceSynthesizer:
     def _parse_json_block(self, text: str) -> dict[str, Any]:
         """Parse JSON from LLM output with multiple fallback strategies."""
         if not text or not text.strip():
-            print("[Scout LLM] Empty response from LLM")
+            logger.warning("scout_parse_json_empty_response")
             return {}
 
         # Strategy 1: Direct parse
         try:
             return json.loads(text)
         except json.JSONDecodeError as e:
-            print(f"[Scout LLM] Direct parse failed: {e}")
+            logger.debug(
+                "scout_parse_json_direct_failed",
+                error=str(e),
+                strategy="direct",
+            )
 
         # Strategy 2: Strip markdown code blocks
         clean_text = re.sub(
@@ -225,7 +358,11 @@ class IntelligenceSynthesizer:
         try:
             return json.loads(clean_text)
         except json.JSONDecodeError as e:
-            print(f"[Scout LLM] Clean parse failed: {e}")
+            logger.debug(
+                "scout_parse_json_clean_failed",
+                error=str(e),
+                strategy="markdown_strip",
+            )
 
         # Strategy 3: Extract JSON object with regex
         match = re.search(r"\{.*\}", text, flags=re.S)
@@ -234,20 +371,33 @@ class IntelligenceSynthesizer:
             try:
                 return json.loads(json_str)
             except json.JSONDecodeError as e:
-                print(f"[Scout LLM] Regex extract failed: {e}")
+                logger.debug(
+                    "scout_parse_json_regex_failed",
+                    error=str(e),
+                    strategy="regex_extract",
+                )
 
                 # Strategy 4: Try to repair truncated JSON
                 repaired = self._repair_truncated_json(json_str)
                 if repaired:
                     try:
-                        return json.loads(repaired)
+                        result = json.loads(repaired)
+                        logger.info(
+                            "scout_parse_json_repaired",
+                            strategy="truncation_repair",
+                        )
+                        return result
                     except json.JSONDecodeError:
-                        pass
+                        logger.debug(
+                            "scout_parse_json_repair_failed",
+                            strategy="truncation_repair",
+                        )
 
-        print(
-            f"[Scout LLM] All parse strategies failed. Raw output ({len(text)} chars):"
+        logger.warning(
+            "scout_parse_json_all_strategies_failed",
+            response_len=len(text),
+            response_preview=text[:200],
         )
-        print(f"[Scout LLM] {text[:800]}...")
         return {}
 
     def _repair_truncated_json(self, text: str) -> str | None:
@@ -289,7 +439,9 @@ class IntelligenceSynthesizer:
         repaired = repaired.rstrip().rstrip(",")
         repaired += "]" * open_brackets + "}" * open_braces
 
-        print(
-            f"[Scout LLM] Attempted JSON repair: added {open_brackets}x']' and {open_braces}x'}}'"
+        logger.debug(
+            "scout_repair_truncated_json",
+            added_brackets=open_brackets,
+            added_braces=open_braces,
         )
         return repaired
