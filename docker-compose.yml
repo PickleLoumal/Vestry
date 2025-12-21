@@ -68,12 +68,18 @@ services:
     restart: unless-stopped
     depends_on:
       - ledger_core
+      - jaeger
     env_file:
       - ./config/.env.local
     environment:
       # Override for Docker network
       FIREFLY_API_URL: http://ledger_core:8080
       FIREFLY_DB_HOST: ledger_db
+      # OpenTelemetry Configuration (for Docker network)
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4317
+      OTEL_EXPORTER_OTLP_PROTOCOL: grpc
+      OTEL_SERVICE_NAME: vestry-brain
+      OTEL_EXPORTER_OTLP_INSECURE: "true"
     volumes:
       - ./vestry:/app/vestry
     networks:
@@ -81,6 +87,22 @@ services:
     ports:
       - "127.0.0.1:8000:8000"
     command: uvicorn vestry.presentation.app:app --host 0.0.0.0 --port 8000
+
+  jaeger:
+    image: jaegertracing/all-in-one:latest
+    container_name: vestry-jaeger
+    restart: unless-stopped
+    environment:
+      COLLECTOR_OTLP_ENABLED: "true"
+    networks:
+      - vestry_internal_net
+    ports:
+      - "16686:16686"  # Jaeger UI
+      - "4317:4317"    # OTLP gRPC receiver
+      - "4318:4318"    # OTLP HTTP receiver
+      - "14268:14268"  # Jaeger HTTP collector
+      - "6831:6831/udp"  # Jaeger agent (legacy)
+      - "6832:6832/udp"  # Jaeger agent (legacy)
 
 networks:
   vestry_internal_net:

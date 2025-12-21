@@ -27,7 +27,12 @@ import vestry.presentation.schemas.streaming  # noqa: F401 - triggers registrati
 # OpenTelemetry Imports
 try:
     from opentelemetry import trace
-    from opentelemetry.exporter.otlp.proto.grpc.trace_exporter import OTLPSpanExporter
+    from opentelemetry.exporter.otlp.proto.grpc.trace_exporter import (
+        OTLPSpanExporter as OTLPSpanExporterGRPC,
+    )
+    from opentelemetry.exporter.otlp.proto.http.trace_exporter import (
+        OTLPSpanExporter as OTLPSpanExporterHTTP,
+    )
     from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
     from opentelemetry.instrumentation.httpx import HTTPXClientInstrumentor
     from opentelemetry.sdk.resources import Resource
@@ -38,6 +43,8 @@ try:
 except ImportError:
     OTEL_AVAILABLE = False
     # Logger not available here during import, will be logged later if needed
+    OTLPSpanExporterGRPC = None
+    OTLPSpanExporterHTTP = None
 
 if TYPE_CHECKING:
     pass
@@ -181,34 +188,94 @@ def _configure_cors(app: FastAPI) -> None:
 def _configure_telemetry(app: FastAPI) -> None:
     """
     Configure OpenTelemetry instrumentation.
+    
+    Supports both gRPC and HTTP/protobuf protocols based on configuration.
+    Only initializes if OTEL_EXPORTER_OTLP_ENDPOINT is set.
     """
     if not OTEL_AVAILABLE:
+        logger.debug("telemetry_unavailable", reason="OpenTelemetry packages not installed")
         return
 
-    # Only enable if endpoint is configured
-    otel_endpoint = os.getenv("OTEL_EXPORTER_OTLP_ENDPOINT")
-    if not otel_endpoint:
+    # Check if OpenTelemetry is configured
+    if not settings.is_otel_configured:
         logger.info("telemetry_skipped", reason="OTEL_EXPORTER_OTLP_ENDPOINT not set")
         return
 
-    logger.info("telemetry_initializing", endpoint=otel_endpoint)
+    otel_endpoint = settings.otel_exporter_otlp_endpoint
+    otel_protocol = settings.otel_exporter_otlp_protocol
+    otel_service_name = settings.otel_service_name
+    otel_insecure = settings.otel_exporter_otlp_insecure
+
+    logger.info(
+        "telemetry_initializing",
+        endpoint=otel_endpoint,
+        protocol=otel_protocol,
+        service_name=otel_service_name,
+        insecure=otel_insecure,
+    )
 
     try:
-        resource = Resource.create(attributes={"service.name": "vestry-brain"})
+        # Create resource with service name
+        resource = Resource.create(attributes={"service.name": otel_service_name})
         provider = TracerProvider(resource=resource)
-        processor = BatchSpanProcessor(OTLPSpanExporter(endpoint=otel_endpoint, insecure=True))
+
+        # Create exporter based on protocol
+        if otel_protocol == "grpc":
+            if OTLPSpanExporterGRPC is None:
+                logger.error("telemetry_failed", error="gRPC exporter not available")
+                return
+            exporter = OTLPSpanExporterGRPC(
+                endpoint=otel_endpoint,
+                insecure=otel_insecure,
+            )
+        elif otel_protocol in ("http/protobuf", "http/json"):
+            if OTLPSpanExporterHTTP is None:
+                logger.error("telemetry_failed", error="HTTP exporter not available")
+                return
+            # HTTP exporter uses different endpoint format
+            # If endpoint ends with :4317 (gRPC port), change to :4318 (HTTP port)
+            http_endpoint = otel_endpoint
+            if http_endpoint.endswith(":4317"):
+                http_endpoint = http_endpoint.replace(":4317", ":4318")
+            elif ":" not in http_endpoint.split("//")[-1]:
+                # No port specified, add default HTTP port
+                http_endpoint = f"{http_endpoint}:4318"
+            
+            exporter = OTLPSpanExporterHTTP(
+                endpoint=http_endpoint,
+                insecure=otel_insecure,
+            )
+        else:
+            logger.error(
+                "telemetry_failed",
+                error=f"Unsupported protocol: {otel_protocol}",
+                supported=["grpc", "http/protobuf", "http/json"],
+            )
+            return
+
+        # Add batch processor
+        processor = BatchSpanProcessor(exporter)
         provider.add_span_processor(processor)
         trace.set_tracer_provider(provider)
 
-        # Instrument FastAPI
+        # Instrument FastAPI (automatically creates spans for HTTP requests)
         FastAPIInstrumentor.instrument_app(app)
 
-        # Instrument httpx globally
+        # Instrument httpx (automatically creates spans for HTTP client calls)
         HTTPXClientInstrumentor().instrument()
 
-        logger.info("telemetry_initialized")
+        logger.info(
+            "telemetry_initialized",
+            endpoint=otel_endpoint,
+            protocol=otel_protocol,
+            service_name=otel_service_name,
+        )
     except Exception as e:
-        logger.error("telemetry_failed", error=str(e))
+        logger.exception(
+            "telemetry_failed",
+            error=str(e),
+            error_type=type(e).__name__,
+        )
 
 
 # Create app instance for uvicorn

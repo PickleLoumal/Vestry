@@ -174,6 +174,27 @@ class Settings(BaseSettings):
     )
 
     # =====================================================
+    # OpenTelemetry Configuration (Observability)
+    # =====================================================
+
+    otel_exporter_otlp_endpoint: str | None = Field(
+        default=None,
+        description="OpenTelemetry OTLP exporter endpoint (e.g., http://localhost:4317 for gRPC, http://localhost:4318 for HTTP)",
+    )
+    otel_service_name: str = Field(
+        default="vestry-brain",
+        description="Service name for OpenTelemetry traces",
+    )
+    otel_exporter_otlp_protocol: Literal["grpc", "http/protobuf", "http/json"] = Field(
+        default="grpc",
+        description="OTLP exporter protocol (grpc, http/protobuf, or http/json)",
+    )
+    otel_exporter_otlp_insecure: bool = Field(
+        default=True,
+        description="Use insecure connection for OTLP exporter (for local development)",
+    )
+
+    # =====================================================
     # Application Configuration
     # =====================================================
 
@@ -227,6 +248,11 @@ class Settings(BaseSettings):
     def is_voyage_configured(self) -> bool:
         """Check if Voyage AI is configured for semantic routing."""
         return bool(self.voyage_api_key)
+
+    @property
+    def is_otel_configured(self) -> bool:
+        """Check if OpenTelemetry is configured."""
+        return bool(self.otel_exporter_otlp_endpoint)
 
 
 @lru_cache(maxsize=1)

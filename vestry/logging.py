@@ -7,6 +7,7 @@ and pretty-printed logs for development.
 Key Features:
 - JSON output: Machine-readable, ready for log aggregation (ELK, Datadog).
 - Contextual logging: Automatically include timestamp, log level, and correlation ID.
+- OpenTelemetry integration: Automatically includes trace_id and span_id when available.
 - Stdlib interception: Captures logs from third-party libraries (e.g., uvicorn, httpx).
 """
 
@@ -18,6 +19,42 @@ from structlog.types import Processor
 
 from vestry.config import settings
 
+# Try to import OpenTelemetry for trace context
+try:
+    from opentelemetry import trace
+
+    OTEL_AVAILABLE = True
+except ImportError:
+    OTEL_AVAILABLE = False
+    trace = None
+
+
+def _add_trace_context(logger, method_name, event_dict):
+    """
+    Add OpenTelemetry trace context to log events.
+    
+    This processor extracts trace_id and span_id from the current OpenTelemetry span
+    and adds them to the log event dictionary, enabling correlation between logs and traces.
+    """
+    if OTEL_AVAILABLE and trace:
+        try:
+            span = trace.get_current_span()
+            if span:
+                span_ctx = span.get_span_context()
+                if span_ctx.is_valid:
+                    # Format trace_id as 32-character hex string (W3C Trace Context format)
+                    event_dict["trace_id"] = format(span_ctx.trace_id, "032x")
+                    # Format span_id as 16-character hex string
+                    event_dict["span_id"] = format(span_ctx.span_id, "016x")
+                    # Add trace flags if available
+                    if span_ctx.trace_flags:
+                        event_dict["trace_flags"] = format(span_ctx.trace_flags, "02x")
+        except Exception:
+            # Silently fail if trace context is unavailable
+            # This ensures logging works even if OpenTelemetry is not configured
+            pass
+    return event_dict
+
 
 def configure_logging() -> None:
     """
@@ -27,6 +64,7 @@ def configure_logging() -> None:
 
     # Shared processors for both structlog and stdlib logging
     shared_processors: list[Processor] = [
+        _add_trace_context,  # Add OpenTelemetry trace context (must be first)
         structlog.contextvars.merge_contextvars,  # Merge context (e.g. request_id)
         structlog.stdlib.add_logger_name,  # Add logger name
         structlog.stdlib.add_log_level,  # Add log level

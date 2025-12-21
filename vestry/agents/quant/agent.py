@@ -1103,12 +1103,11 @@ class QuantAgent:
         sim_result = SimulationResult(**simulation)
 
         total_time = time.time() - total_start
-        total_time = time.time() - total_start
         logger.info(
             "quant_simulate_spending_plan_complete",
             total_ms=int(total_time * 1000),
-            status=simulation.status,
-            runway_months=simulation.runway_months,
+            status=sim_result.status,
+            runway_months=sim_result.runway_post_months,
         )
 
         return SpendingSimulationReport(

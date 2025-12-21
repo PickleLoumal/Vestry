@@ -25,6 +25,7 @@ from langfuse import observe
 from vestry.config import settings
 from vestry.logging import get_logger
 from vestry.orchestrator.models import ScoutDirectives
+from vestry.utils.tracing import get_tracer, trace_span
 
 from .cache import TTLCache
 from .llm import AsyncLLMClient, IntelligenceSynthesizer
@@ -45,6 +46,7 @@ if TYPE_CHECKING:
     from vestry.domain.interfaces.clients import AgentSearchResultDTO
 
 logger = get_logger(__name__)
+tracer = get_tracer(__name__)
 
 
 class SearchClientProtocol(Protocol):
@@ -151,173 +153,193 @@ class ScoutAgent:
         - Empty target_tickers -> NO market data fetch
         """
         total_start = time.time()
-        logger.info(
-            "scout_execute_start",
-            should_search=directives.should_search,
-            tickers=directives.target_tickers,
-            tickers_count=len(directives.target_tickers),
-            fetch_macro=directives.fetch_macro,
-        )
-
-        # Check for X search intent
-        use_x_search = getattr(directives, "use_x_search", False)
-        x_search_focus = getattr(directives, "x_search_focus", "")
-
-        # STRICT EARLY RETURN: If nothing to do, return empty payload
-        if (
-            not directives.should_search
-            and not directives.target_tickers
-            and not directives.fetch_macro
-            and not use_x_search
-        ):
-            logger.info("scout_execute_early_return", reason="no_external_data_needed")
-            return self._create_empty_payload(directives)
-
-        # Prepare coroutines based on directives
-        tasks = []
-        task_names = []
-
-        # 1. Web Search (conditional) - now with X search support
-        if directives.should_search and directives.search_topic:
-            # Determine if we should use combined web+X search
-            if use_x_search and settings.xai_x_search_enabled and settings.xai_api_key:
-                logger.debug(
-                    "scout_execute_search_mode",
-                    mode="web_x_combined",
-                    topic_preview=directives.search_topic[:50],
-                )
-                tasks.append(
-                    self._timed_social_search(
-                        directives.search_topic, x_search_focus
-                    )
-                )
-                task_names.append("social_search")
-            else:
-                logger.debug(
-                    "scout_execute_search_mode",
-                    mode="web_only",
-                    topic_preview=directives.search_topic[:50],
-                )
-                tasks.append(self._timed_search(directives.search_topic))
-                task_names.append("search")
-        elif use_x_search and x_search_focus and settings.xai_x_search_enabled:
-            # X-only search when search_topic is empty but x_search_focus is set
-            logger.debug(
-                "scout_execute_search_mode",
-                mode="x_only",
-                focus_preview=x_search_focus[:50],
-            )
-            tasks.append(self._timed_social_search(x_search_focus, x_search_focus))
-            task_names.append("x_search")
-        else:
-            tasks.append(self._empty_list())
-            task_names.append("search_skip")
-
-        # 2. Market Data (conditional)
-        if directives.target_tickers:
-            logger.debug(
-                "scout_execute_market_fetch",
+        
+        async with trace_span(
+            "scout.execute",
+            tracer,
+            {
+                "scout.should_search": directives.should_search,
+                "scout.tickers_count": len(directives.target_tickers),
+                "scout.fetch_macro": directives.fetch_macro,
+            },
+        ) as span:
+            logger.info(
+                "scout_execute_start",
+                should_search=directives.should_search,
                 tickers=directives.target_tickers,
                 tickers_count=len(directives.target_tickers),
+                fetch_macro=directives.fetch_macro,
             )
-            tasks.append(self._timed_market_snapshot(directives.target_tickers))
-            task_names.append("market")
-        else:
-            tasks.append(self._empty_dict())
-            task_names.append("market_skip")
 
-        # 3. Macro Data (conditional)
-        if directives.fetch_macro:
-            logger.debug("scout_execute_macro_fetch")
-            tasks.append(self._timed_macro_fetch())
-            task_names.append("macro")
-        else:
-            tasks.append(self._empty_dict())
-            task_names.append("macro_skip")
+            # Check for X search intent
+            use_x_search = getattr(directives, "use_x_search", False)
+            x_search_focus = getattr(directives, "x_search_focus", "")
 
-        # Execute in parallel
-        parallel_start = time.time()
-        logger.debug("scout_execute_parallel_start", tasks=task_names)
-        results = await asyncio.gather(*tasks, return_exceptions=True)
-        parallel_time = time.time() - parallel_start
-        logger.debug(
-            "scout_execute_parallel_complete",
-            duration_ms=int(parallel_time * 1000),
-        )
+            # STRICT EARLY RETURN: If nothing to do, return empty payload
+            if (
+                not directives.should_search
+                and not directives.target_tickers
+                and not directives.fetch_macro
+                and not use_x_search
+            ):
+                logger.info("scout_execute_early_return", reason="no_external_data_needed")
+                if span:
+                    from vestry.utils.tracing import set_span_attribute
+                    set_span_attribute(span, "scout.early_return", True)
+                return self._create_empty_payload(directives)
 
-        # Unpack results with error handling
-        search_results = self._safe_unpack(results[0], [])
-        market_data = self._safe_unpack(results[1], {})
-        macro_data = self._safe_unpack(results[2], {})
+            # Prepare coroutines based on directives
+            tasks = []
+            task_names = []
 
-        # Log what was fetched
-        logger.info(
-            "scout_execute_results",
-            search_results_count=len(search_results),
-            market_tickers_count=len(market_data),
-            macro_keys_count=len(macro_data),
-        )
+            # 1. Web Search (conditional) - now with X search support
+            if directives.should_search and directives.search_topic:
+                # Determine if we should use combined web+X search
+                if use_x_search and settings.xai_x_search_enabled and settings.xai_api_key:
+                    logger.debug(
+                        "scout_execute_search_mode",
+                        mode="web_x_combined",
+                        topic_preview=directives.search_topic[:50],
+                    )
+                    tasks.append(
+                        self._timed_social_search(
+                            directives.search_topic, x_search_focus
+                        )
+                    )
+                    task_names.append("social_search")
+                else:
+                    logger.debug(
+                        "scout_execute_search_mode",
+                        mode="web_only",
+                        topic_preview=directives.search_topic[:50],
+                    )
+                    tasks.append(self._timed_search(directives.search_topic))
+                    task_names.append("search")
+            elif use_x_search and x_search_focus and settings.xai_x_search_enabled:
+                # X-only search when search_topic is empty but x_search_focus is set
+                logger.debug(
+                    "scout_execute_search_mode",
+                    mode="x_only",
+                    focus_preview=x_search_focus[:50],
+                )
+                tasks.append(self._timed_social_search(x_search_focus, x_search_focus))
+                task_names.append("x_search")
+            else:
+                tasks.append(self._empty_list())
+                task_names.append("search_skip")
 
-        # Build payload
-        # Create a minimal ScoutIntent for compatibility
-        intent = ScoutIntent(
-            intent_type="general",
-            search_queries=[directives.search_topic] if directives.search_topic else [],
-            tickers=directives.target_tickers,
-            requires_macro=directives.fetch_macro,
-        )
+            # 2. Market Data (conditional)
+            if directives.target_tickers:
+                logger.debug(
+                    "scout_execute_market_fetch",
+                    tickers=directives.target_tickers,
+                    tickers_count=len(directives.target_tickers),
+                )
+                tasks.append(self._timed_market_snapshot(directives.target_tickers))
+                task_names.append("market")
+            else:
+                tasks.append(self._empty_dict())
+                task_names.append("market_skip")
 
-        # Create task for synthesis
-        task = ScoutTask(
-            query=directives.search_topic or "Directive-based intelligence gathering",
-            context=[f"ticker:{t}" for t in directives.target_tickers],
-            depth="shallow",
-        )
+            # 3. Macro Data (conditional)
+            if directives.fetch_macro:
+                logger.debug("scout_execute_macro_fetch")
+                tasks.append(self._timed_macro_fetch())
+                task_names.append("macro")
+            else:
+                tasks.append(self._empty_dict())
+                task_names.append("macro_skip")
 
-        # Only synthesize if we have search results (otherwise skip LLM call)
-        if search_results:
-            synth_start = time.time()
-            logger.debug("scout_execute_synthesis_start", search_results_count=len(search_results))
-            payload = await self.synthesizer.synthesize(
-                task=task,
-                intent=intent,
-                search_results=search_results,
-                market_data=market_data,
-                macro_data=macro_data,
-                memory_context=[],
-            )
-            synth_time = time.time() - synth_start
+            # Execute in parallel
+            parallel_start = time.time()
+            logger.debug("scout_execute_parallel_start", tasks=task_names)
+            results = await asyncio.gather(*tasks, return_exceptions=True)
+            parallel_time = time.time() - parallel_start
             logger.debug(
-                "scout_execute_synthesis_complete",
-                duration_ms=int(synth_time * 1000),
-            )
-        else:
-            # Build payload directly without LLM synthesis
-            logger.debug("scout_execute_synthesis_skipped", reason="no_search_results")
-            payload = IntelligencePayload(
-                source="scout:directive",
-                timestamp=datetime.now(timezone.utc).isoformat(),
-                query=task.query,
-                intent=intent,
-                summary=self._build_summary(market_data, macro_data),
-                signals=self._extract_market_signals(market_data),
-                market_data=market_data,
-                macro_data=macro_data,
-                source_urls=[],
+                "scout_execute_parallel_complete",
+                duration_ms=int(parallel_time * 1000),
             )
 
-        payload.timestamp = datetime.now(timezone.utc).isoformat()
+            # Unpack results with error handling
+            search_results = self._safe_unpack(results[0], [])
+            market_data = self._safe_unpack(results[1], {})
+            macro_data = self._safe_unpack(results[2], {})
 
-        total_time = time.time() - total_start
-        logger.info(
-            "scout_execute_complete",
-            total_ms=int(total_time * 1000),
-            search_results_count=len(search_results),
-            market_tickers_count=len(market_data),
-            macro_keys_count=len(macro_data),
-        )
+            # Log what was fetched
+            logger.info(
+                "scout_execute_results",
+                search_results_count=len(search_results),
+                market_tickers_count=len(market_data),
+                macro_keys_count=len(macro_data),
+            )
 
-        return payload
+            # Build payload
+            # Create a minimal ScoutIntent for compatibility
+            intent = ScoutIntent(
+                intent_type="general",
+                search_queries=[directives.search_topic] if directives.search_topic else [],
+                tickers=directives.target_tickers,
+                requires_macro=directives.fetch_macro,
+            )
+
+            # Create task for synthesis
+            task = ScoutTask(
+                query=directives.search_topic or "Directive-based intelligence gathering",
+                context=[f"ticker:{t}" for t in directives.target_tickers],
+                depth="shallow",
+            )
+
+            # Only synthesize if we have search results (otherwise skip LLM call)
+            if search_results:
+                synth_start = time.time()
+                logger.debug("scout_execute_synthesis_start", search_results_count=len(search_results))
+                payload = await self.synthesizer.synthesize(
+                    task=task,
+                    intent=intent,
+                    search_results=search_results,
+                    market_data=market_data,
+                    macro_data=macro_data,
+                    memory_context=[],
+                )
+                synth_time = time.time() - synth_start
+                logger.debug(
+                    "scout_execute_synthesis_complete",
+                    duration_ms=int(synth_time * 1000),
+                )
+            else:
+                # Build payload directly without LLM synthesis
+                logger.debug("scout_execute_synthesis_skipped", reason="no_search_results")
+                payload = IntelligencePayload(
+                    source="scout:directive",
+                    timestamp=datetime.now(timezone.utc).isoformat(),
+                    query=task.query,
+                    intent=intent,
+                    summary=self._build_summary(market_data, macro_data),
+                    signals=self._extract_market_signals(market_data),
+                    market_data=market_data,
+                    macro_data=macro_data,
+                    source_urls=[],
+                )
+
+            payload.timestamp = datetime.now(timezone.utc).isoformat()
+
+            total_time = time.time() - total_start
+            if span:
+                from vestry.utils.tracing import set_span_attribute
+                set_span_attribute(span, "scout.search_results_count", len(search_results))
+                set_span_attribute(span, "scout.market_tickers_count", len(market_data))
+                set_span_attribute(span, "scout.macro_keys_count", len(macro_data))
+                set_span_attribute(span, "scout.duration_ms", int(total_time * 1000))
+            
+            logger.info(
+                "scout_execute_complete",
+                total_ms=int(total_time * 1000),
+                search_results_count=len(search_results),
+                market_tickers_count=len(market_data),
+                macro_keys_count=len(macro_data),
+            )
+
+            return payload
 
     async def _timed_search(self, topic: str) -> list:
         """

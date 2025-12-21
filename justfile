@@ -129,6 +129,34 @@ docker-logs-brain:
 docker-logs-ledger:
     docker-compose logs -f ledger_core
 
+# View logs for Jaeger only
+docker-logs-jaeger:
+    docker-compose logs -f jaeger
+
+# Start only Jaeger (for local development without Docker Compose)
+jaeger-start:
+    docker stop jaeger vestry-jaeger 2>/dev/null || true
+    docker rm jaeger vestry-jaeger 2>/dev/null || true
+    docker run -d --name vestry-jaeger \
+      -p 16686:16686 \
+      -p 4317:4317 \
+      -p 4318:4318 \
+      -e COLLECTOR_OTLP_ENABLED=true \
+      jaegertracing/all-in-one:latest
+    @echo "✅ Jaeger started. UI: http://localhost:16686"
+
+# Stop Jaeger (standalone)
+jaeger-stop:
+    docker stop jaeger vestry-jaeger 2>/dev/null || true
+    docker rm jaeger vestry-jaeger 2>/dev/null || true
+    @echo "✅ Jaeger stopped"
+
+# Clean up any conflicting Jaeger containers
+jaeger-cleanup:
+    docker stop jaeger vestry-jaeger 2>/dev/null || true
+    docker rm jaeger vestry-jaeger 2>/dev/null || true
+    @echo "✅ Cleaned up conflicting Jaeger containers"
+
 # Full Docker rebuild (clean + build + start)
 docker-rebuild:
     docker-compose down
