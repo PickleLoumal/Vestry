@@ -273,6 +273,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/agents/sdui/analyze/stream": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Sdui Analyze Stream
+         * @description SDUI v3.0: Analyze query with streaming progress events.
+         *
+         *     Returns NDJSON stream with:
+         *     - type: "event" for progress updates (with event, agent, timestamp, duration_ms, progress, message)
+         *     - type: "result" for final WidgetResponse
+         *
+         *     Example event:
+         *     {
+         *         "type": "event",
+         *         "event": "pipeline_sdui_quant_complete",
+         *         "agent": "Quant",
+         *         "timestamp": "2025-12-21T04:42:30.123456Z",
+         *         "duration_ms": 1250,
+         *         "elapsed_ms": 3500,
+         *         "message": "Ledger analysis complete: HEALTHY",
+         *         "progress": 0.5,
+         *         "metadata": {"health_status": "HEALTHY", "has_data": true}
+         *     }
+         */
+        post: operations["sdui_analyze_stream_agents_sdui_analyze_stream_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/market/dashboard": {
         parameters: {
             query?: never;
@@ -2574,6 +2611,42 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["WidgetResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    sdui_analyze_stream_agents_sdui_analyze_stream_post: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Bearer token for authentication */
+                authorization: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChatStreamRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
                 };
             };
             /** @description Validation Error */

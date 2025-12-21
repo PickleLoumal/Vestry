@@ -48,16 +48,20 @@ class MarketDataResponse(BaseModel):
 DEFAULT_FX_PAIRS = [
     {"symbol": "HKD=X", "label": "USD/HKD"},
     {"symbol": "CNYHKD=X", "label": "CNY/HKD"},
+    {"symbol": "EURHKD=X", "label": "EUR/HKD"},
 ]
 
 DEFAULT_INDICES = [
     {"symbol": "^GSPC", "label": "S&P 500"},
-    {"symbol": "^VIX", "label": "VIX"},
+    {"symbol": "^VIX", "label": "VIX Index"},
+    {"symbol": "GC=F", "label": "GOLD"},
+    {"symbol": "CL=F", "label": "CRUDE OIL"},
 ]
 
 DEFAULT_CRYPTO = [
     {"symbol": "BTC-USD", "label": "BTC/USD"},
     {"symbol": "ETH-USD", "label": "ETH/USD"},
+    {"symbol": "SOL-USD", "label": "SOL/USD"},
 ]
 
 

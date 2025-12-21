@@ -73,6 +73,23 @@ class AnalysisService:
             query=query or "Financial overview",
         )
 
+    def deep_scan_sdui_stream(
+        self,
+        query: str | None = None,
+    ):
+        """
+        Run deep scan with SDUI streaming events.
+
+        Args:
+            query: User query for analysis.
+
+        Returns:
+            AsyncGenerator[str, None]: NDJSON stream of events and final result.
+        """
+        return self._pipeline.run_sdui_stream(
+            query=query or "Financial overview",
+        )
+
 
 # =====================================================
 # Factory Function (for backward compatibility)

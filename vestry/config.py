@@ -206,6 +206,10 @@ class Settings(BaseSettings):
         default="INFO",
         description="Logging level",
     )
+    log_format: Literal["pretty", "json", "console"] = Field(
+        default="json",
+        description="Log format: 'pretty' for human-readable (development), 'json' for machine-readable (production)",
+    )
 
     # =====================================================
     # Validators

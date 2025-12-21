@@ -19,8 +19,9 @@ Key Design Changes (v2.1):
 from __future__ import annotations
 
 import asyncio
+import json
 import time
-from typing import Any
+from typing import Any, AsyncGenerator
 
 from langfuse import observe
 
@@ -273,9 +274,26 @@ class PipelineService:
             # =====================================================
             # Phase 2: Quant Execution with Health
             # =====================================================
+            # CRITICAL: Always use deep_scan mode with fixed parameters to ensure
+            # consistency with sidebar (Single Source of Truth).
+            # Sidebar uses /quant/deepscan which calls perform_deep_scan() with defaults:
+            # - cash_flow_months=12
+            # - shock_income_drop_pct=0.2
+            # - shock_expense_increase_pct=0.15
+            # Chat analysis MUST use identical parameters to avoid data inconsistency.
+            from vestry.orchestrator.models import QuantDirectives
+            
+            # Override to ensure consistency with sidebar
+            quant_directives = QuantDirectives(
+                analysis_mode="deep_scan",  # Force deep_scan for single source of truth
+                target_categories_intent=plan.quant_config.target_categories_intent,
+                time_window_months=12,  # CRITICAL: Fixed to 12 to match sidebar default
+                simulation_params=plan.quant_config.simulation_params,
+            )
+            
             # Use the new execute_with_health method that never throws
             quant_result: QuantResultWithHealth = await self._quant.execute_with_health(
-                plan.quant_config
+                quant_directives
             )
             health = quant_result.health
             quant_report = quant_result.report
@@ -366,6 +384,265 @@ class PipelineService:
         # Agents are singletons (via @lru_cache) and should persist across requests.
         # Closing their HTTP clients would break subsequent requests.
         # Cleanup should only happen on application shutdown.
+
+    async def run_sdui_stream(
+        self,
+        query: str = "Portfolio and macro watch",
+    ) -> AsyncGenerator[str, None]:
+        """
+        Execute the SDUI pipeline with streaming events.
+        
+        Yields NDJSON events with structured progress information:
+        - type: "event" for progress updates, "result" for final response
+        - event: Event name (e.g., "pipeline_sdui_start")
+        - agent: Agent name (e.g., "Quant", "Scout")
+        - timestamp: ISO 8601 timestamp
+        - duration_ms: Duration in milliseconds (if available)
+        - message: Human-readable message
+        - progress: Progress percentage (0.0 - 1.0)
+        - metadata: Additional context
+        
+        Returns:
+            AsyncGenerator[str, None]: NDJSON stream of events
+        """
+        start_time = time.perf_counter()
+        
+        def emit_event(
+            event: str,
+            agent: str,
+            message: str,
+            duration_ms: int | None = None,
+            progress: float | None = None,
+            metadata: dict[str, Any] | None = None,
+        ) -> dict[str, Any]:
+            """Helper to create structured event."""
+            elapsed = time.perf_counter() - start_time
+            if progress is None:
+                # Estimate progress based on event name
+                progress_map = {
+                    "pipeline_sdui_start": 0.0,
+                    "pipeline_sdui_plan_generated": 0.1,
+                    "pipeline_sdui_quant_start": 0.2,
+                    "pipeline_sdui_quant_complete": 0.5,
+                    "pipeline_sdui_scout_start": 0.3,
+                    "pipeline_sdui_scout_complete": 0.6,
+                    "pipeline_sdui_strategist_start": 0.7,
+                    "pipeline_sdui_strategist_complete": 0.9,
+                    "pipeline_sdui_presenter_start": 0.95,
+                    "pipeline_sdui_complete": 1.0,
+                }
+                progress = progress_map.get(event, elapsed / 10.0)  # Fallback: assume 10s total
+            
+            return {
+                "type": "event",
+                "event": event,
+                "agent": agent,
+                "timestamp": time.strftime("%Y-%m-%dT%H:%M:%S.%fZ", time.gmtime()),
+                "duration_ms": duration_ms,
+                "elapsed_ms": int(elapsed * 1000),
+                "message": message,
+                "progress": min(1.0, max(0.0, progress)),
+                "metadata": metadata or {},
+            }
+        
+        try:
+            # Phase 1: Planning
+            emit_start = time.perf_counter()
+            yield json.dumps(emit_event(
+                "pipeline_sdui_start",
+                "System",
+                f"Starting analysis pipeline for: {query[:50]}...",
+                progress=0.0,
+                metadata={"query": query},
+            )) + "\n"
+            
+            plan = await self._plan_execution(query)
+            plan_duration = int((time.perf_counter() - emit_start) * 1000)
+            
+            yield json.dumps(emit_event(
+                "pipeline_sdui_plan_generated",
+                "Orchestrator",
+                f"Execution plan generated: {plan.quant_config.analysis_mode} mode",
+                duration_ms=plan_duration,
+                progress=0.1,
+                metadata={
+                    "reasoning": plan.reasoning[:100],
+                    "quant_mode": plan.quant_config.analysis_mode,
+                    "scout_search": plan.scout_config.should_search,
+                },
+            )) + "\n"
+            
+            # Phase 2: Quant Execution
+            quant_start = time.perf_counter()
+            yield json.dumps(emit_event(
+                "pipeline_sdui_quant_start",
+                "Quant",
+                "Analyzing ledger data...",
+                progress=0.2,
+            )) + "\n"
+            
+            quant_result: QuantResultWithHealth = await self._quant.execute_with_health(
+                plan.quant_config
+            )
+            quant_duration = int((time.perf_counter() - quant_start) * 1000)
+            health = quant_result.health
+            quant_report = quant_result.report
+            
+            yield json.dumps(emit_event(
+                "pipeline_sdui_quant_complete",
+                "Quant",
+                f"Ledger analysis complete: {health.status.value}",
+                duration_ms=quant_duration,
+                progress=0.5,
+                metadata={
+                    "health_status": health.status.value,
+                    "has_data": health.is_usable(),
+                },
+            )) + "\n"
+            
+            # Phase 3: Health-Based Routing
+            if health.is_critical():
+                yield json.dumps(emit_event(
+                    "pipeline_sdui_route_error",
+                    "System",
+                    "Data unavailable - rendering error state",
+                    progress=1.0,
+                )) + "\n"
+                result = self._presenter_router.render_system_error(health)
+                yield json.dumps({"type": "result", "data": result.model_dump()}) + "\n"
+                return
+            
+            if health.needs_onboarding():
+                yield json.dumps(emit_event(
+                    "pipeline_sdui_route_onboarding",
+                    "System",
+                    "New user detected - rendering onboarding",
+                    progress=1.0,
+                )) + "\n"
+                result = self._presenter_router.render_onboarding(health)
+                yield json.dumps({"type": "result", "data": result.model_dump()}) + "\n"
+                return
+            
+            # Phase 4: Scout (parallel with Quant, but we run it after for simplicity)
+            scout_payload: dict[str, Any] = {}
+            if plan.scout_config.should_search:
+                scout_start = time.perf_counter()
+                yield json.dumps(emit_event(
+                    "pipeline_sdui_scout_start",
+                    "Scout",
+                    "Gathering market intelligence...",
+                    progress=0.3,
+                )) + "\n"
+                
+                try:
+                    scout_result = await self._scout.execute(plan.scout_config)
+                    scout_payload = scout_result.model_dump()
+                    scout_duration = int((time.perf_counter() - scout_start) * 1000)
+                    
+                    yield json.dumps(emit_event(
+                        "pipeline_sdui_scout_complete",
+                        "Scout",
+                        f"Market data retrieved: {len(scout_payload.get('market_data', {}))} rates",
+                        duration_ms=scout_duration,
+                        progress=0.6,
+                        metadata={
+                            "market_data_count": len(scout_payload.get("market_data", {})),
+                            "signals_count": len(scout_payload.get("signals", [])),
+                        },
+                    )) + "\n"
+                except Exception as e:
+                    logger.warning("pipeline_sdui_scout_failed", error=str(e))
+                    yield json.dumps(emit_event(
+                        "pipeline_sdui_scout_failed",
+                        "Scout",
+                        f"Market data unavailable: {type(e).__name__}",
+                        progress=0.6,
+                    )) + "\n"
+            
+            # Phase 5: Strategist
+            strategist_start = time.perf_counter()
+            yield json.dumps(emit_event(
+                "pipeline_sdui_strategist_start",
+                "Strategist",
+                "Synthesizing analysis and recommendations...",
+                progress=0.7,
+            )) + "\n"
+            
+            quant_dict = quant_report.model_dump()
+            quant_dict = self._guardian.guard(quant_dict)
+            
+            strategist_output = await self._strategist.synthesize_sdui(
+                scout=scout_payload,
+                quant=quant_dict,
+                issues=quant_dict.get("issues", []),
+                user_query=query,
+            )
+            
+            strategist_duration = int((time.perf_counter() - strategist_start) * 1000)
+            display_intent = strategist_output.get("display_intent", "show_tactical_advice")
+            
+            yield json.dumps(emit_event(
+                "pipeline_sdui_strategist_complete",
+                "Strategist",
+                f"Analysis complete: {display_intent}",
+                duration_ms=strategist_duration,
+                progress=0.9,
+                metadata={
+                    "display_intent": display_intent,
+                    "analysis_summary": strategist_output.get("analysis_summary", "")[:100],
+                },
+            )) + "\n"
+            
+            # Phase 6: Presenter
+            presenter_start = time.perf_counter()
+            yield json.dumps(emit_event(
+                "pipeline_sdui_presenter_start",
+                "Presenter",
+                f"Generating UI layout: {display_intent}",
+                progress=0.95,
+            )) + "\n"
+            
+            response = self._presenter_router.route(
+                display_intent=display_intent,
+                quant_data=quant_report,
+                strategist_output=strategist_output,
+                health=health,
+            )
+            
+            presenter_duration = int((time.perf_counter() - presenter_start) * 1000)
+            total_duration = time.perf_counter() - start_time
+            
+            yield json.dumps(emit_event(
+                "pipeline_sdui_complete",
+                "System",
+                f"Pipeline complete in {total_duration:.2f}s",
+                duration_ms=int(total_duration * 1000),
+                progress=1.0,
+                metadata={
+                    "total_duration_s": round(total_duration, 2),
+                    "widget_count": len(response.layout.sections),
+                    "display_intent": display_intent,
+                },
+            )) + "\n"
+            
+            yield json.dumps({"type": "result", "data": response.model_dump()}) + "\n"
+            
+        except Exception as e:
+            logger.exception("pipeline_sdui_critical_failure", error=str(e))
+            yield json.dumps(emit_event(
+                "pipeline_sdui_error",
+                "System",
+                f"Pipeline failed: {str(e)}",
+                progress=1.0,
+                metadata={"error": str(e), "error_type": type(e).__name__},
+            )) + "\n"
+            
+            health = DataHealthReport.unavailable(
+                failed_sources=["pipeline"],
+                error=str(e),
+            )
+            result = self._presenter_router.render_system_error(health)
+            yield json.dumps({"type": "result", "data": result.model_dump()}) + "\n"
 
     async def _plan_execution(self, query: str) -> ExecutionPlan:
         """

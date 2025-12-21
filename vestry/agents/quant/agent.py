@@ -341,25 +341,35 @@ class QuantAgent:
     ) -> tuple[QuantReport, DataHealthReport]:
         """
         Deep scan with health reporting - no exceptions thrown.
+        
+        CRITICAL: This method delegates to perform_deep_scan() to ensure
+        consistency with /quant/deepscan endpoint (sidebar data source).
+        Single source of truth for all financial calculations.
 
         Returns:
             Tuple of (QuantReport, DataHealthReport)
         """
         try:
-            import asyncio
-
-            # Execute queries in parallel
-            net_worth_task = self.sql_repo.get_net_worth()
-            cash_flow_task = self.sql_repo.get_monthly_cashflow(cash_flow_months)
-            expenses_task = self.sql_repo.get_category_breakdown("Expense")
-            incomes_task = self.sql_repo.get_category_breakdown("Revenue")
-
-            net_worth, cash_flow, expenses, incomes = await asyncio.gather(
-                net_worth_task, cash_flow_task, expenses_task, incomes_task
+            # CRITICAL: Use perform_deep_scan() to ensure consistency with sidebar
+            # This ensures both chat analysis and sidebar use identical calculation logic
+            report = await self.perform_deep_scan(
+                cash_flow_series=None,  # Use calculated burn series
+                current_cash=0.0,  # Use total_assets (default behavior)
+                cash_flow_months=cash_flow_months,
+                shock_income_drop_pct=0.2,  # Standard shock test
+                shock_expense_increase_pct=0.15,  # Standard shock test
+                fx_rates=None,  # Use DEFAULT_RATES
+                use_sql=True,  # Always use SQL (fast path)
             )
 
+            # Extract data for health assessment
+            net_worth = report.metrics.net_worth
+            total_assets = net_worth.total_assets if net_worth else 0.0
+            cash_flow = report.metrics.cash_flow
+            expenses = report.metrics.top_expenses
+            avg_income = sum(cf.income for cf in cash_flow) / len(cash_flow) if cash_flow else 0.0
+
             # Check for empty data (new user scenario)
-            total_assets = net_worth.get("total_assets", 0)
             has_cash_flow = len(cash_flow) > 0
             has_expenses = len(expenses) > 0
 
@@ -368,65 +378,6 @@ class QuantAgent:
                 empty_report = self._build_empty_report()
                 health = DataHealthReport.empty(action_required="import_transactions")
                 return empty_report, health
-
-            # Build the report (normal flow)
-            count = len(cash_flow)
-            if count > 0:
-                avg_income = sum(cf["income"] for cf in cash_flow) / count
-                avg_expense = sum(cf["expense"] for cf in cash_flow) / count
-            else:
-                avg_income = 0.0
-                avg_expense = 0.0
-
-            avg_net = avg_income - avg_expense
-            burn_series = [max(-cf["net"], 0.0) for cf in cash_flow]
-            burn_stats = calculate_burn_stats(burn_series)
-
-            cash_for_runway = total_assets
-            current_burn = abs(avg_net) if avg_net < 0 else 0.0
-
-            runway = simulate_runway(
-                current_cash=cash_for_runway,
-                monthly_burn=current_burn,
-                monthly_expense=avg_expense,
-                monthly_income=avg_income,
-            )
-
-            shock_case = simulate_shock(
-                monthly_income=avg_income,
-                monthly_expense=avg_expense,
-                income_drop_pct=0.2,
-                expense_increase_pct=0.15,
-            )
-
-            rebalancing = calculate_rebalancing(
-                assets_breakdown=net_worth.get("assets_breakdown", []),
-                total_assets=total_assets,
-            )
-
-            monte_carlo = run_monte_carlo(
-                current_net_worth=total_assets,
-                monthly_net_flow=avg_net,
-            )
-
-            anomalies = {
-                "monthly_expense_spikes": detect_monthly_anomalies(cash_flow),
-                "duplicate_transactions": [],
-            }
-
-            report = build_report(
-                expenses=expenses[:10],
-                incomes=incomes[:10],
-                cash_flow=cash_flow,
-                burn_stats=burn_stats,
-                runway=runway,
-                shock_case=shock_case,
-                anomalies=anomalies,
-                tx_count=-1,
-                net_worth=net_worth,
-                rebalancing=rebalancing,
-                monte_carlo=monte_carlo,
-            )
 
             # Determine health status
             # Check for partial data scenarios

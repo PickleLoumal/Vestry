@@ -7,7 +7,7 @@
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { BrowserRouter, Route, Routes } from 'react-router-dom'
-import { ChatDemoPage as ChatPage } from '../pages'
+import { ChatPage } from '../pages'
 import { LandingPage } from '../pages/landing'
 import { QuantPage } from '../pages/quant'
 

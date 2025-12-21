@@ -1,0 +1,340 @@
+import { useState, useEffect, useRef } from 'react';
+import type { ChatMessage, StreamingEvent } from './types';
+import type { MarketDataResponse } from '@/shared/api/generated/model';
+import { THEME, RUNWAY_INFINITE } from './constants';
+import { getTimeCode } from './utils';
+import { LeftNavigation } from './LeftNavigation';
+import { MarketIntelligenceStrip } from './MarketIntelligenceStrip';
+import { TranscriptRow } from './TranscriptRow';
+import { WealthSidebar } from './WealthSidebar';
+import { ChatInput } from './ChatInput';
+
+/**
+ * VESTRY TERMINAL - SWISS INTELLIGENCE CHAT
+ * ------------------------------------
+ * Design Philosophy: International Typographic Style (Swiss Style).
+ * Functionality: Full streaming API integration with multi-agent orchestration.
+ */
+
+export default function ChatPage() {
+  const [input, setInput] = useState('');
+  const [isProcessing, setIsProcessing] = useState(false);
+  const [activeAgent, setActiveAgent] = useState<string | null>(null);
+  
+  // Real metrics from API response
+  const [netAssetValue, setNetAssetValue] = useState<number | null>(null);
+  const [liquidityRunway, setLiquidityRunway] = useState<number | null>(null);
+  
+  // Real market data from yfinance
+  const [marketData, setMarketData] = useState<MarketDataResponse | null>(null);
+  const [marketLoading, setMarketLoading] = useState(true);
+  
+  const [chatHistory, setChatHistory] = useState<ChatMessage[]>([
+    {
+      id: 1,
+      role: 'strategist',
+      content: "Morning briefing. Your ledger is synced and markets are open. Ready for analysis.",
+      timestamp: '08:01:23',
+      verified: true,
+      ref: 'SYS-001'
+    }
+  ]);
+  
+  const messagesEndRef = useRef<HTMLDivElement>(null);
+  const isInitialMarketFetch = useRef(true);
+
+  // Fetch initial metrics on mount
+  useEffect(() => {
+    const fetchInitialMetrics = async () => {
+      try {
+        const response = await fetch('http://127.0.0.1:8000/quant/deepscan', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': 'Bearer dev-token'
+          },
+          body: JSON.stringify({})
+        });
+        
+        if (response.ok) {
+          const data = await response.json();
+          // Extract metrics from QuantReport
+          // Net worth / liquid assets
+          if (data.metrics?.net_worth?.total_assets !== undefined) {
+            setNetAssetValue(data.metrics.net_worth.total_assets);
+          }
+          // Survival runway
+          if (data.metrics?.survival_runway?.months !== undefined) {
+            const months = data.metrics.survival_runway.months;
+            // Use RUNWAY_INFINITE constant for infinite values
+            if (months === 'inf' || months === Infinity || months === 'Infinity') {
+              setLiquidityRunway(RUNWAY_INFINITE);
+            } else if (typeof months === 'number' && months >= 999) {
+              setLiquidityRunway(RUNWAY_INFINITE);
+            } else {
+              setLiquidityRunway(typeof months === 'number' ? months : parseFloat(months));
+            }
+          }
+        }
+      } catch (error) {
+        console.log('Initial metrics fetch failed, will populate on first query');
+      }
+    };
+    
+    fetchInitialMetrics();
+  }, []);
+
+  // Fetch real market data from yfinance backend
+  useEffect(() => {
+    const fetchMarketData = async () => {
+      // Only show loading on initial fetch, not on refresh
+      if (isInitialMarketFetch.current) {
+        setMarketLoading(true);
+      }
+      
+      try {
+        const response = await fetch('http://127.0.0.1:8000/market/dashboard', {
+          method: 'GET',
+          headers: {
+            'Authorization': 'Bearer dev-token'
+          }
+        });
+        
+        if (!response.ok) {
+          throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+        }
+        
+        const data: MarketDataResponse = await response.json();
+        
+        // Validate data structure
+        if (data && Array.isArray(data.fx_rates) && Array.isArray(data.indices) && Array.isArray(data.crypto)) {
+          setMarketData(data);
+          setMarketLoading(false);
+          isInitialMarketFetch.current = false;
+        } else {
+          console.error('Invalid market data structure:', data);
+          // Keep previous data if available
+          if (isInitialMarketFetch.current) {
+            setMarketLoading(false);
+            isInitialMarketFetch.current = false;
+          }
+        }
+      } catch (error) {
+        console.error('Market data fetch failed:', error);
+        // Keep previous data if available, only set loading to false on initial fetch
+        if (isInitialMarketFetch.current) {
+          setMarketLoading(false);
+          isInitialMarketFetch.current = false;
+        }
+      }
+    };
+    
+    fetchMarketData();
+    
+    // Refresh market data every 60 seconds
+    const interval = setInterval(fetchMarketData, 60000);
+    return () => clearInterval(interval);
+  }, []); // Only run on mount
+
+  // Auto-scroll on new messages
+  useEffect(() => {
+    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [chatHistory, isProcessing]);
+
+  const handleSend = async () => {
+    if (!input.trim() || isProcessing) return;
+    
+    const userMsg: ChatMessage = {
+      id: Date.now(),
+      role: 'user',
+      content: input,
+      timestamp: getTimeCode()
+    };
+    
+    setChatHistory(prev => [...prev, userMsg]);
+    setInput('');
+    setIsProcessing(true);
+    setActiveAgent('System');
+
+    // Add loading message
+    const loadingMsg: ChatMessage = {
+      id: Date.now() + 1,
+      role: 'strategist',
+      content: 'Initiating secure analysis pipeline...',
+      timestamp: getTimeCode(),
+      isLoading: true
+    };
+    setChatHistory(prev => [...prev, loadingMsg]);
+
+    // Streaming state
+    let pendingResult: any = null;
+    let buffer = '';
+    const eventLog: StreamingEvent[] = []; // Accumulate all events
+
+    try {
+      // Use streaming SDUI endpoint for real-time progress
+      const response = await fetch('http://127.0.0.1:8000/agents/sdui/analyze/stream', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer dev-token'
+        },
+        body: JSON.stringify({ query: input })
+      });
+
+      if (!response.ok) {
+        throw new Error(`API Error: ${response.status} ${response.statusText}`);
+      }
+
+      if (!response.body) {
+        throw new Error('Response body is null');
+      }
+
+      // Stream NDJSON events
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split('\n');
+        buffer = lines.pop() || ''; // Keep incomplete line in buffer
+
+        for (const line of lines) {
+          if (!line.trim()) continue;
+
+          try {
+            const event = JSON.parse(line);
+
+            if (event.type === 'event') {
+              // Update UI with real-time event
+              setActiveAgent(event.agent);
+              
+              // Add to accumulated event log
+              const streamEvent: StreamingEvent = {
+                agent: event.agent,
+                message: event.message,
+                timestamp: event.timestamp,
+                duration_ms: event.duration_ms,
+                elapsed_ms: event.elapsed_ms,
+                progress: event.progress,
+              };
+              eventLog.push(streamEvent);
+              
+              // Update loading message with full event log
+              setChatHistory(prev => prev.map(m => 
+                m.isLoading ? { 
+                  ...m, 
+                  content: event.message,
+                  progress: event.progress,
+                  streamingEvents: [...eventLog], // Copy to trigger re-render
+                } : m
+              ));
+            } else if (event.type === 'result') {
+              pendingResult = event.data;
+            } else if (event.type === 'error') {
+              throw new Error(event.detail || 'Unknown error');
+            }
+          } catch (e) {
+            console.error('Failed to parse event:', line, e);
+          }
+        }
+      }
+
+      // Show final result
+      if (pendingResult) {
+      const responseMsg: ChatMessage = {
+        id: Date.now() + 2,
+        role: 'strategist',
+          content: '',
+        timestamp: getTimeCode(),
+        verified: true,
+        ref: `REC-${Math.floor(Math.random() * 900) + 100}`,
+          sduiResponse: pendingResult,
+      };
+      
+      setChatHistory(prev => [
+        ...prev.filter(m => !m.isLoading),
+        responseMsg
+      ]);
+      }
+      
+      setActiveAgent(null);
+      setIsProcessing(false);
+
+    } catch (error) {
+      console.error("Analysis failed", error);
+      setChatHistory(prev => [
+        ...prev.filter(m => !m.isLoading),
+        {
+          id: Date.now() + 2,
+          role: 'system',
+          content: `Error: ${error}`,
+          timestamp: getTimeCode()
+        }
+      ]);
+      setActiveAgent(null);
+      setIsProcessing(false);
+    }
+  };
+
+  return (
+    <div className={`flex h-screen w-full ${THEME.bg} text-[#28374A] font-sans overflow-hidden selection:bg-[#D3C7AD]/30`}>
+      
+      {/* 1. LEFT NAVIGATION (Architectural Column) */}
+      <LeftNavigation />
+
+      {/* 2. MAIN CANVAS */}
+      <div className="flex-1 flex flex-col relative bg-white">
+        
+        {/* HEADER: MARKET INTELLIGENCE STRIP */}
+        <MarketIntelligenceStrip 
+          isProcessing={isProcessing}
+          activeAgent={activeAgent}
+          marketLoading={marketLoading}
+          marketData={marketData}
+        />
+
+        {/* 3. MAIN CONTENT AREA: TRANSCRIPT + SIDEBAR */}
+        <div className="flex-1 flex flex-row overflow-hidden relative">
+          
+          {/* CENTER STAGE: THE TRANSCRIPT */}
+        <div className="flex-1 overflow-y-auto relative scrollbar-hide">
+            <div className="max-w-4xl mx-auto px-12 py-16 min-h-full flex flex-col justify-end">
+            
+            {/* Messages */}
+            <div className="space-y-16">
+              {chatHistory.map((msg) => (
+                <TranscriptRow 
+                  key={msg.id} 
+                  msg={msg}
+                />
+              ))}
+            </div>
+            
+            <div ref={messagesEndRef} />
+            
+            {/* Spacer */}
+            <div className="h-40"></div>
+          </div>
+        </div>
+
+          {/* 4. RIGHT SIDEBAR: WEALTH INTELLIGENCE */}
+          <WealthSidebar netAssetValue={netAssetValue} />
+        </div>
+
+        {/* 5. THE INPUT: FLOATING PRECISION */}
+        <ChatInput 
+          input={input}
+          setInput={setInput}
+          isProcessing={isProcessing}
+          handleSend={handleSend}
+        />
+
+      </div>
+    </div>
+  );
+}
+

@@ -256,3 +256,45 @@ async def sdui_analyze(
         return result
     except Exception as exc:
         raise HTTPException(status_code=500, detail=str(exc)) from exc
+
+
+@router.post(
+    "/sdui/analyze/stream",
+    dependencies=[Depends(verify_bearer_token)],
+)
+async def sdui_analyze_stream(
+    service: Annotated[AnalysisService, Depends(get_analysis_service)],
+    body: ChatStreamRequest,
+) -> StreamingResponse:
+    """
+    SDUI v3.0: Analyze query with streaming progress events.
+
+    Returns NDJSON stream with:
+    - type: "event" for progress updates (with event, agent, timestamp, duration_ms, progress, message)
+    - type: "result" for final WidgetResponse
+
+    Example event:
+    {
+        "type": "event",
+        "event": "pipeline_sdui_quant_complete",
+        "agent": "Quant",
+        "timestamp": "2025-12-21T04:42:30.123456Z",
+        "duration_ms": 1250,
+        "elapsed_ms": 3500,
+        "message": "Ledger analysis complete: HEALTHY",
+        "progress": 0.5,
+        "metadata": {"health_status": "HEALTHY", "has_data": true}
+    }
+    """
+    async def generate():
+        try:
+            async for chunk in service.deep_scan_sdui_stream(query=body.query):
+                yield chunk
+        except Exception as e:
+            import json
+            import traceback
+
+            traceback.print_exc()
+            yield json.dumps({"type": "error", "detail": str(e)}) + "\n"
+
+    return StreamingResponse(generate(), media_type="application/x-ndjson")

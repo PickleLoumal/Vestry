@@ -164,17 +164,39 @@ body {
   display: none;
 }
 
-/* Custom scrollbar for dark theme */
-.custom-scrollbar::-webkit-scrollbar {
-  width: 4px;
+/* Refined Shimmer - Smooth Left-to-Right Scan */
+@keyframes shimmer-sweep {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(100%); }
 }
-.custom-scrollbar::-webkit-scrollbar-track {
-  background: transparent;
+
+.thought-shimmer-wrapper {
+  position: relative;
+  overflow: hidden;
+  color: #999;
+  display: inline-block;
 }
-.custom-scrollbar::-webkit-scrollbar-thumb {
-  background: rgba(140, 107, 80, 0.3);
-  border-radius: 2px;
+
+.thought-shimmer-wrapper::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.6) 50%,
+    transparent 100%
+  );
+  animation: shimmer-sweep 2.5s cubic-bezier(0.4, 0, 0.2, 1) infinite;
 }
-.custom-scrollbar::-webkit-scrollbar-thumb:hover {
-  background: rgba(140, 107, 80, 0.5);
-}
+
+/* Agent Subtle Color Bars */
+.line-system { background-color: #E6E6E6; }
+.line-orchestrator { background-color: #3B82F6; opacity: 0.4; }
+.line-quant { background-color: #10B981; opacity: 0.4; }
+.line-scout { background-color: #F59E0B; opacity: 0.4; }
+.line-strategist { background-color: #8B5CF6; opacity: 0.4; }
+.line-presenter { background-color: #EC4899; opacity: 0.4; }

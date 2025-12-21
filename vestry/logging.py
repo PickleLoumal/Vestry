@@ -9,10 +9,12 @@ Key Features:
 - Contextual logging: Automatically include timestamp, log level, and correlation ID.
 - OpenTelemetry integration: Automatically includes trace_id and span_id when available.
 - Stdlib interception: Captures logs from third-party libraries (e.g., uvicorn, httpx).
+- Clean dev output: Minimal noise in development, full context in production.
 """
 
 import logging
 import sys
+from typing import Any
 
 import structlog
 from structlog.types import Processor
@@ -29,7 +31,21 @@ except ImportError:
     trace = None
 
 
-def _add_trace_context(logger, method_name, event_dict):
+# Fields to hide in development mode (still present in production JSON logs)
+_DEV_HIDDEN_FIELDS = frozenset({
+    # OpenTelemetry context (visible in Jaeger, not needed in terminal)
+    "trace_id",
+    "span_id",
+    "trace_flags",
+    # HTTP request context (redundant in dev, visible in event name)
+    "client_ip",
+    "method",
+    "path",
+    "request_id",
+})
+
+
+def _add_trace_context(logger: Any, method_name: str, event_dict: dict) -> dict:
     """
     Add OpenTelemetry trace context to log events.
     
@@ -56,6 +72,37 @@ def _add_trace_context(logger, method_name, event_dict):
     return event_dict
 
 
+def _filter_dev_fields(logger: Any, method_name: str, event_dict: dict) -> dict:
+    """
+    Remove noisy fields from log output in development mode.
+    
+    These fields are still captured and sent to production logging backends (JSON),
+    but are hidden from console output for readability.
+    """
+    return {k: v for k, v in event_dict.items() if k not in _DEV_HIDDEN_FIELDS}
+
+
+def _shorten_logger_name(logger: Any, method_name: str, event_dict: dict) -> dict:
+    """
+    Shorten logger names for cleaner console output.
+    
+    Examples:
+        vestry.infrastructure.repositories.firefly -> firefly
+        vestry.orchestrator.intent_classifier -> intent_classifier
+        vestry.agents.quant.agent -> quant.agent
+    """
+    if "logger" in event_dict:
+        name = event_dict["logger"]
+        parts = name.split(".")
+        if len(parts) >= 2:
+            # Keep last 1-2 parts for context
+            if parts[-1] == "agent" and len(parts) >= 3:
+                event_dict["logger"] = f"{parts[-2]}.{parts[-1]}"
+            else:
+                event_dict["logger"] = parts[-1]
+    return event_dict
+
+
 def configure_logging() -> None:
     """
     Configure structured logging for the application.
@@ -74,13 +121,26 @@ def configure_logging() -> None:
         structlog.processors.TimeStamper(fmt="iso"),  # ISO 8601 timestamps
     ]
 
-    # Development: Pretty printing
-    # Production: JSON
-    if settings.debug:
-        # In debug mode, use ConsoleRenderer for human-readable logs
-        renderer = structlog.dev.ConsoleRenderer()
+    # Development: Pretty printing with filtered fields
+    # Production: JSON with full context
+    log_format = settings.log_format.lower() if hasattr(settings, "log_format") else "json"
+    is_dev_mode = settings.debug or log_format in ("pretty", "console")
+    
+    if is_dev_mode:
+        # Development: Clean, human-readable output
+        colors = sys.stdout.isatty()
+        # Add dev-specific processors to clean up output
+        dev_processors: list[Processor] = [
+            _shorten_logger_name,  # Shorten logger names
+            _filter_dev_fields,    # Remove noisy fields
+        ]
+        renderer = structlog.dev.ConsoleRenderer(
+            colors=colors,
+            exception_formatter=structlog.dev.plain_traceback,
+        )
     else:
-        # In production, use JSONRenderer for machine-readable logs
+        # Production: Full JSON with all context
+        dev_processors = []
         renderer = structlog.processors.JSONRenderer()
 
     structlog.configure(
@@ -94,10 +154,12 @@ def configure_logging() -> None:
     )
 
     # Configure standard library logging to use structlog
+    # In dev mode, add filtering processors before rendering
     formatter = structlog.stdlib.ProcessorFormatter(
         foreign_pre_chain=shared_processors,
         processors=[
             structlog.stdlib.ProcessorFormatter.remove_processors_meta,
+            *dev_processors,  # Dev-specific filtering (empty list in production)
             renderer,
         ],
     )

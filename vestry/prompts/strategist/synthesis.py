@@ -149,6 +149,12 @@ Choose ONE that best matches the user's query:
 }
 ```
 
+**CRITICAL RULE FOR SIMULATION QUERIES**: 
+- If Quant simulation status is "Safe" → analysis_summary MUST state "Yes, you can afford..." or "This expense is affordable..."
+- If Quant simulation status is "Warning" → analysis_summary MUST state the risk clearly
+- If Quant simulation status is "Critical" or "Bankrupt" → analysis_summary MUST state "cannot afford" or "high risk"
+- NEVER contradict the Quant verdict. The simulation status is the authoritative answer.
+
 ### Query: "What should I do with my finances?"
 ```json
 {

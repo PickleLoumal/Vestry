@@ -1477,6 +1477,45 @@ export const sduiAnalyzeAgentsSduiAnalyzePostResponse = zod
   )
 
 /**
+ * SDUI v3.0: Analyze query with streaming progress events.
+
+Returns NDJSON stream with:
+- type: "event" for progress updates (with event, agent, timestamp, duration_ms, progress, message)
+- type: "result" for final WidgetResponse
+
+Example event:
+{
+    "type": "event",
+    "event": "pipeline_sdui_quant_complete",
+    "agent": "Quant",
+    "timestamp": "2025-12-21T04:42:30.123456Z",
+    "duration_ms": 1250,
+    "elapsed_ms": 3500,
+    "message": "Ledger analysis complete: HEALTHY",
+    "progress": 0.5,
+    "metadata": {"health_status": "HEALTHY", "has_data": true}
+}
+ * @summary Sdui Analyze Stream
+ */
+export const sduiAnalyzeStreamAgentsSduiAnalyzeStreamPostHeader = zod.object({
+  authorization: zod.string().describe('Bearer token for authentication'),
+})
+
+export const sduiAnalyzeStreamAgentsSduiAnalyzeStreamPostBodyQueryMax = 4000
+
+export const sduiAnalyzeStreamAgentsSduiAnalyzeStreamPostBody = zod
+  .object({
+    query: zod
+      .string()
+      .min(1)
+      .max(sduiAnalyzeStreamAgentsSduiAnalyzeStreamPostBodyQueryMax)
+      .describe("User's question or command"),
+  })
+  .describe('Request schema for generic chat streaming (v2.0).')
+
+export const sduiAnalyzeStreamAgentsSduiAnalyzeStreamPostResponse = zod.unknown()
+
+/**
  * Get market data for the dashboard header.
 
 Returns real-time quotes for:

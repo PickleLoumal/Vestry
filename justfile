@@ -133,6 +133,15 @@ docker-logs-ledger:
 docker-logs-jaeger:
     docker-compose logs -f jaeger
 
+# Format JSON logs for better readability
+format-logs:
+    python scripts/format_logs.py
+
+# View formatted logs from docker (requires docker-logs running in another terminal)
+# Or: docker-compose logs -f | just format-logs
+docker-logs-formatted:
+    docker-compose logs -f | python scripts/format_logs.py
+
 # Start only Jaeger (for local development without Docker Compose)
 jaeger-start:
     docker stop jaeger vestry-jaeger 2>/dev/null || true

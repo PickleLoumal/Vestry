@@ -283,31 +283,47 @@ class StrategistAgent:
         # Quant data summary (compact)
         if quant:
             metrics = quant.get("metrics", {})
-            parts.append("## Financial Data")
+            
+            # Check for simulation data first (affordability queries)
+            if "simulation" in quant:
+                sim = quant["simulation"]
+                parts.append("## Financial Simulation Results")
+                parts.append(f"**VERDICT: {sim.get('status', 'Unknown')}**")
+                parts.append(f"- Current Assets: HKD {sim.get('liquid_assets_pre', 0):,.0f}")
+                parts.append(f"- Post-Expense Assets: HKD {sim.get('liquid_assets_post', 0):,.0f}")
+                parts.append(f"- Current Runway: {sim.get('runway_pre_months', 0)} months")
+                parts.append(f"- Post-Expense Runway: {sim.get('runway_post_months', 0)} months")
+                if expense := sim.get("expense_buffered_hkd"):
+                    parts.append(f"- Expense Amount: HKD {expense:,.0f}")
+                parts.append("")
+                parts.append("**CRITICAL**: If VERDICT is 'Safe', your analysis_summary MUST state that the expense is affordable. If VERDICT is 'Warning' or 'Critical', state the risk clearly.")
+            else:
+                # Regular metrics (non-simulation)
+                parts.append("## Financial Data")
 
-            # Net worth
-            if net_worth := metrics.get("net_worth"):
-                if isinstance(net_worth, dict):
-                    parts.append(f"- Net Worth: HKD {net_worth.get('net_worth', 0):,.0f}")
-                    parts.append(f"- Total Assets: HKD {net_worth.get('total_assets', 0):,.0f}")
+                # Net worth
+                if net_worth := metrics.get("net_worth"):
+                    if isinstance(net_worth, dict):
+                        parts.append(f"- Net Worth: HKD {net_worth.get('net_worth', 0):,.0f}")
+                        parts.append(f"- Total Assets: HKD {net_worth.get('total_assets', 0):,.0f}")
 
-            # Runway
-            if runway := metrics.get("survival_runway"):
-                if isinstance(runway, dict):
-                    parts.append(f"- Runway: {runway.get('months', 0)} months ({runway.get('status', 'N/A')})")
+                # Runway
+                if runway := metrics.get("survival_runway"):
+                    if isinstance(runway, dict):
+                        parts.append(f"- Runway: {runway.get('months', 0)} months ({runway.get('status', 'N/A')})")
 
-            # Burn rate
-            if burn := metrics.get("burn_rate"):
-                if isinstance(burn, dict):
-                    parts.append(f"- Monthly Burn: HKD {burn.get('mean', 0):,.0f}")
+                # Burn rate
+                if burn := metrics.get("burn_rate"):
+                    if isinstance(burn, dict):
+                        parts.append(f"- Monthly Burn: HKD {burn.get('mean', 0):,.0f}")
 
-            # Top expenses
-            if top_expenses := metrics.get("top_expenses"):
-                if top_expenses and isinstance(top_expenses, list):
-                    top_3 = top_expenses[:3]
-                    parts.append("- Top Expenses: " + ", ".join(
-                        f"{e[0].split(':')[-1]}: {e[1]}" for e in top_3 if isinstance(e, tuple)
-                    ))
+                # Top expenses
+                if top_expenses := metrics.get("top_expenses"):
+                    if top_expenses and isinstance(top_expenses, list):
+                        top_3 = top_expenses[:3]
+                        parts.append("- Top Expenses: " + ", ".join(
+                            f"{e[0].split(':')[-1]}: {e[1]}" for e in top_3 if isinstance(e, tuple)
+                        ))
 
         # Scout data (if relevant) - include signals and sources for grounded recommendations
         if scout:
@@ -380,6 +396,33 @@ class StrategistAgent:
                         months = runway.get("months", 0)
                         data_highlights["runway_months"] = months
                         analysis_summary = f"Your financial runway is {months} months."
+        
+        # Handle simulation results (affordability queries)
+        if "simulation" in quant:
+            sim = quant["simulation"]
+            display_intent = "show_simulation_result"
+            status = sim.get("status", "Unknown")
+            expense = sim.get("expense_buffered_hkd", sim.get("expense_original", 0))
+            runway_after = sim.get("runway_post_months", 0)
+            
+            data_highlights = {
+                "expense": expense,
+                "runway_after": runway_after,
+                "assets_before": sim.get("liquid_assets_pre", 0),
+                "assets_after": sim.get("liquid_assets_post", 0),
+            }
+            
+            # Generate analysis_summary based on Quant's verdict
+            if status == "Safe":
+                analysis_summary = f"Yes, you can afford this expense (HKD {expense:,.0f}). Your runway remains {runway_after:.1f} months after this purchase."
+            elif status == "Warning":
+                analysis_summary = f"This expense (HKD {expense:,.0f}) will reduce your runway to {runway_after:.1f} months. Proceed with caution."
+            elif status == "Critical":
+                analysis_summary = f"This expense (HKD {expense:,.0f}) would leave you with only {runway_after:.1f} months runway. High risk."
+            elif status == "Bankrupt":
+                analysis_summary = f"You cannot afford this expense (HKD {expense:,.0f}). Insufficient assets."
+            else:
+                analysis_summary = f"Simulation shows {expense:,.0f} HKD expense would leave {runway_after:.1f} months runway."
 
         elif any(kw in query_lower for kw in ["买", "afford", "can i", "能不能"]):
             display_intent = "show_simulation_result"

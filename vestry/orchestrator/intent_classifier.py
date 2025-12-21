@@ -138,7 +138,7 @@ class IntentClassifier:
 
         # Fallback if Voyage not configured
         if self._client is None or self._embeddings is None:
-            return await self._fallback_route(query)
+            return await self._fallback_classify(query)
 
         try:
             # Embed the user query
