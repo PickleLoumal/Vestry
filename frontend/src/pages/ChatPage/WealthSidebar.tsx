@@ -1,11 +1,118 @@
 import { ShieldCheck } from 'lucide-react';
 import { THEME } from './constants';
 
-interface WealthSidebarProps {
-  netAssetValue: number | null;
+/**
+ * QuantMetrics shape from QuantReport (SSOT)
+ * All data must come from Quant module - no calculations in frontend
+ */
+interface QuantMetricsData {
+  net_worth?: {
+    total_assets: number;
+    total_liabilities: number;
+    net_worth: number;
+    assets_breakdown: Array<{
+      name: string;
+      value: number;
+      allocation: number;
+    }>;
+  } | null;
+  burn_rate?: {
+    mean: number;
+    median: number;
+    std: number;
+    volatility: string;
+  } | null;
+  survival_runway?: {
+    months: number | string;
+    status: string;  // "Safe" | "Warning" | "Critical"
+  } | null;
+  avg_monthly_income?: number | null;
+  avg_monthly_expense?: number | null;
+  avg_monthly_net_flow?: number | null;
+  savings_rate?: number | null;  // Calculated in Quant: (avg_net_flow / avg_income) * 100
 }
 
-export const WealthSidebar = ({ netAssetValue }: WealthSidebarProps) => {
+interface WealthSidebarProps {
+  quantMetrics: QuantMetricsData | null;
+}
+
+export const WealthSidebar = ({ quantMetrics }: WealthSidebarProps) => {
+  // Format large numbers (e.g., 5350000 -> "5.35M")
+  const formatLargeNumber = (value: number | null | undefined): string => {
+    if (value === null || value === undefined) return '— —';
+    const absValue = Math.abs(value);
+    if (absValue >= 1_000_000) {
+      return `HK$ ${(value / 1_000_000).toFixed(2)}M`;
+    }
+    return `HK$ ${value.toLocaleString(undefined, { maximumFractionDigits: 0 })}`;
+  };
+  
+  // Extract values from SSOT (QuantMetrics)
+  const netWorth = quantMetrics?.net_worth;
+  const burnRate = quantMetrics?.burn_rate;
+  const runway = quantMetrics?.survival_runway;
+  
+  const totalAssets = netWorth?.total_assets ?? null;
+  const totalLiabilities = netWorth?.total_liabilities ?? null;
+  const netWorthValue = netWorth?.net_worth ?? null;
+  const monthlyBurn = burnRate?.mean ?? null;
+  const savingsRate = quantMetrics?.savings_rate ?? null;
+  const runwayMonths = runway?.months ?? null;
+  const riskStatus = runway?.status ?? null;
+  
+  // Calculate assets ratio for visualization bar (display only, not business logic)
+  const assetsRatio = totalAssets !== null && totalLiabilities !== null && (totalAssets + totalLiabilities) > 0
+    ? Math.min(100, Math.max(0, (totalAssets / (totalAssets + totalLiabilities)) * 100))
+    : 50;
+  
+  // Group assets by category for allocation display
+  // Uses assets_breakdown from SSOT - just groups for display
+  const assetsBreakdown = netWorth?.assets_breakdown ?? [];
+  const totalAssetsForAlloc = assetsBreakdown.reduce((sum, item) => sum + item.value, 0);
+  
+  // Simple categorization based on account names (display grouping only)
+  const categorizeAsset = (name: string): 'cash' | 'invest' | 'fixed' => {
+    const lower = name.toLowerCase();
+    if (lower.includes('saving') || lower.includes('checking') || lower.includes('cash') || lower.includes('bank')) {
+      return 'cash';
+    }
+    if (lower.includes('stock') || lower.includes('invest') || lower.includes('broker') || lower.includes('etf') || lower.includes('fund')) {
+      return 'invest';
+    }
+    return 'fixed'; // Property, fixed deposits, etc.
+  };
+  
+  const allocationByCategory = assetsBreakdown.reduce((acc, item) => {
+    const category = categorizeAsset(item.name);
+    acc[category] = (acc[category] || 0) + item.value;
+    return acc;
+  }, {} as Record<string, number>);
+  
+  const cashPct = totalAssetsForAlloc > 0 ? (allocationByCategory.cash || 0) / totalAssetsForAlloc * 100 : 0;
+  const investPct = totalAssetsForAlloc > 0 ? (allocationByCategory.invest || 0) / totalAssetsForAlloc * 100 : 0;
+  const fixedPct = totalAssetsForAlloc > 0 ? (allocationByCategory.fixed || 0) / totalAssetsForAlloc * 100 : 0;
+
+  // Format runway display
+  const formatRunway = (months: number | string | null): string => {
+    if (months === null) return '— —';
+    if (months === 'Infinity' || months === Infinity || (typeof months === 'number' && months >= 999)) {
+      return '∞';
+    }
+    return typeof months === 'number' ? months.toFixed(1) : String(months);
+  };
+  
+  // Map status to risk display
+  const getRiskDisplay = (status: string | null): { text: string; color: string } => {
+    switch (status) {
+      case 'Safe': return { text: 'Low Risk', color: 'text-emerald-600' };
+      case 'Warning': return { text: 'Medium Risk', color: 'text-amber-600' };
+      case 'Critical': return { text: 'High Risk', color: 'text-red-600' };
+      default: return { text: '— —', color: 'text-[#28374A]/40' };
+    }
+  };
+  
+  const riskDisplay = getRiskDisplay(riskStatus);
+
   return (
     <div className={`w-[320px] border-l ${THEME.line} bg-white flex flex-col overflow-y-auto custom-scrollbar z-10`}>
       
@@ -28,23 +135,23 @@ export const WealthSidebar = ({ netAssetValue }: WealthSidebarProps) => {
         </div>
       </div>
 
-      {/* B. Financial Pulse - Conceptually Grouped */}
+      {/* B. Financial Pulse - Data from SSOT (QuantReport) */}
       <div className="p-8 space-y-12">
         
         {/* Group 1: Capital Structure (Assets & Liabilities) */}
         <div className="space-y-6">
           <div className="flex flex-col gap-1">
-            <span className="text-[9px] font-mono text-[#28374A]/30 tracking-[0.2em] uppercase">Total Net Worth</span>
-            <div className="text-3xl font-serif text-[#28374A] tracking-tighter tabular-nums leading-tight">
-              {netAssetValue !== null ? `HK$ ${netAssetValue.toLocaleString()}` : '— —'}
+            <span className="text-[9px] font-mono text-[#28374A]/30 tracking-[0.2em] uppercase">Net Worth</span>
+            <div className={`text-3xl font-serif tracking-tighter tabular-nums leading-tight ${netWorthValue !== null && netWorthValue < 0 ? 'text-red-600' : 'text-[#28374A]'}`}>
+              {netWorthValue !== null ? formatLargeNumber(netWorthValue) : '— —'}
             </div>
           </div>
 
           {/* VISUALIZATION: Assets vs Debt Ratio */}
           <div className="space-y-3">
             <div className="w-full h-2 flex rounded-full overflow-hidden bg-[#F0EBE0]">
-              <div className="h-full bg-[#28374A]" style={{ width: '75%' }}></div>
-              <div className="h-full bg-red-500/20 border-l border-white/50" style={{ width: '25%' }}></div>
+              <div className="h-full bg-[#28374A]" style={{ width: `${assetsRatio}%` }}></div>
+              <div className="h-full bg-red-500/20 border-l border-white/50" style={{ width: `${100 - assetsRatio}%` }}></div>
             </div>
             <div className="flex justify-between items-start">
               <div className="flex flex-col">
@@ -52,14 +159,18 @@ export const WealthSidebar = ({ netAssetValue }: WealthSidebarProps) => {
                   <div className="w-1.5 h-1.5 rounded-full bg-[#28374A] shrink-0"></div>
                   <span className="text-[8px] font-mono text-[#28374A]/30 tracking-widest uppercase leading-none">Total Assets</span>
                 </div>
-                <span className="text-base font-serif text-[#28374A] tabular-nums">HK$ 5.35M</span>
+                <span className="text-base font-serif text-[#28374A] tabular-nums">
+                  {formatLargeNumber(totalAssets)}
+                </span>
               </div>
               <div className="flex flex-col items-end text-right">
                 <div className="flex items-center gap-1.5 mb-1 h-3">
                   <span className="text-[8px] font-mono text-[#28374A]/30 tracking-widest uppercase leading-none">Liabilities</span>
                   <div className="w-1.5 h-1.5 rounded-full bg-red-500/20 shrink-0"></div>
                 </div>
-                <span className="text-base font-serif text-[#28374A]/40 tabular-nums">HK$ 1.24M</span>
+                <span className="text-base font-serif text-[#28374A]/40 tabular-nums">
+                  {formatLargeNumber(totalLiabilities)}
+                </span>
               </div>
             </div>
           </div>
@@ -74,11 +185,15 @@ export const WealthSidebar = ({ netAssetValue }: WealthSidebarProps) => {
             
             <div className="space-y-1">
               <span className="text-[8px] font-mono text-[#28374A]/30 tracking-widest uppercase">Monthly Burn</span>
-              <div className="text-lg font-serif text-[#28374A] tabular-nums">HK$ 42,500</div>
+              <div className="text-lg font-serif text-[#28374A] tabular-nums">
+                {monthlyBurn !== null ? `HK$ ${monthlyBurn.toLocaleString(undefined, { maximumFractionDigits: 0 })}` : '— —'}
+              </div>
             </div>
             <div className="space-y-1 pl-4">
               <span className="text-[8px] font-mono text-[#28374A]/30 tracking-widest uppercase">Savings Rate</span>
-              <div className="text-lg font-serif text-[#28374A] tabular-nums">32.5%</div>
+              <div className={`text-lg font-serif tabular-nums ${savingsRate !== null && savingsRate < 0 ? 'text-red-600' : 'text-[#28374A]'}`}>
+                {savingsRate !== null ? `${savingsRate.toFixed(1)}%` : '— —'}
+              </div>
             </div>
           </div>
         </div>
@@ -90,12 +205,16 @@ export const WealthSidebar = ({ netAssetValue }: WealthSidebarProps) => {
             <div className="absolute left-1/2 top-0 bottom-0 w-px bg-[#F0EBE0]"></div>
             
             <div className="space-y-1">
-              <span className="text-[8px] font-mono text-[#28374A]/30 tracking-widest uppercase">Runway Index</span>
-              <div className="text-lg font-serif text-[#28374A] tabular-nums">82.4</div>
+              <span className="text-[8px] font-mono text-[#28374A]/30 tracking-widest uppercase">Runway</span>
+              <div className="text-lg font-serif text-[#28374A] tabular-nums">
+                {formatRunway(runwayMonths)}<span className="text-xs text-[#28374A]/40 ml-1">mo</span>
+              </div>
             </div>
             <div className="space-y-1 pl-4">
               <span className="text-[8px] font-mono text-[#28374A]/30 tracking-widest uppercase">Risk Score</span>
-              <div className="text-lg font-serif text-emerald-600 tabular-nums">Low Risk</div>
+              <div className={`text-lg font-serif tabular-nums ${riskDisplay.color}`}>
+                {riskDisplay.text}
+              </div>
             </div>
           </div>
         </div>
@@ -105,21 +224,21 @@ export const WealthSidebar = ({ netAssetValue }: WealthSidebarProps) => {
           <span className="text-[9px] font-mono text-[#28374A]/30 tracking-[0.2em] uppercase block">Asset Allocation</span>
           <div className="space-y-4">
             <div className="w-full h-1.5 flex rounded-full overflow-hidden bg-[#F0EBE0]">
-              <div className="h-full bg-[#28374A]" style={{ width: '45%' }}></div>
-              <div className="h-full bg-[#D3C7AD]" style={{ width: '35%' }}></div>
-              <div className="h-full bg-[#D3C7AD]/50" style={{ width: '20%' }}></div>
+              <div className="h-full bg-[#28374A]" style={{ width: `${cashPct}%` }}></div>
+              <div className="h-full bg-[#D3C7AD]" style={{ width: `${investPct}%` }}></div>
+              <div className="h-full bg-[#D3C7AD]/50" style={{ width: `${fixedPct}%` }}></div>
             </div>
             <div className="grid grid-cols-3 gap-2">
               <div className="flex flex-col">
-                <span className="text-[8px] font-mono text-[#28374A] font-bold">45%</span>
+                <span className="text-[8px] font-mono text-[#28374A] font-bold">{cashPct.toFixed(0)}%</span>
                 <span className="text-[7px] font-mono text-[#28374A]/30 uppercase">Cash</span>
               </div>
               <div className="flex flex-col">
-                <span className="text-[8px] font-mono text-[#28374A] font-bold">35%</span>
+                <span className="text-[8px] font-mono text-[#28374A] font-bold">{investPct.toFixed(0)}%</span>
                 <span className="text-[7px] font-mono text-[#28374A]/30 uppercase">Invest</span>
               </div>
               <div className="flex flex-col">
-                <span className="text-[8px] font-mono text-[#28374A] font-bold">20%</span>
+                <span className="text-[8px] font-mono text-[#28374A] font-bold">{fixedPct.toFixed(0)}%</span>
                 <span className="text-[7px] font-mono text-[#28374A]/30 uppercase">Fixed</span>
               </div>
             </div>
@@ -133,7 +252,7 @@ export const WealthSidebar = ({ netAssetValue }: WealthSidebarProps) => {
             <span className="text-[8px] font-mono font-bold uppercase tracking-[0.2em]">Guardian V2.1</span>
           </div>
           <p className="text-[9px] leading-relaxed text-[#D3C7AD] font-sans italic">
-            Deterministic local analysis engaged. All tactical recommendations are numerically grounded and cross-verified via private ledger protocols.
+            All metrics sourced from Quant SSOT. Deterministic local analysis engaged.
           </p>
         </div>
 
@@ -141,4 +260,3 @@ export const WealthSidebar = ({ netAssetValue }: WealthSidebarProps) => {
     </div>
   );
 };
-

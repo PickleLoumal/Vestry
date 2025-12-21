@@ -35,7 +35,7 @@ from vestry.domain.interfaces import (
     IStrategistAgent,
 )
 from vestry.logging import get_logger
-from vestry.orchestrator.models import ExecutionPlan
+from vestry.orchestrator.models import ExecutionPlan, QuantDirectives
 from vestry.presentation.presenters.router import PresenterRouter
 from vestry.presentation.schemas.widgets import WidgetResponse
 
@@ -258,7 +258,7 @@ class PipelineService:
             WidgetResponse: Structured UI response with widgets and layout
         """
         start_time = time.perf_counter()
-        logger.info("pipeline_sdui_start", query=query)
+        logger.info("pipeline_sdui_start", query=query, code_version="v3.1_scout_first")
 
         try:
             # =====================================================
@@ -272,24 +272,9 @@ class PipelineService:
             )
 
             # =====================================================
-            # Phase 2: Quant Execution with Health
+            # Phase 2 & 3: Scout Search + Quant Preparation (Shared Logic)
             # =====================================================
-            # CRITICAL: Always use deep_scan mode with fixed parameters to ensure
-            # consistency with sidebar (Single Source of Truth).
-            # Sidebar uses /quant/deepscan which calls perform_deep_scan() with defaults:
-            # - cash_flow_months=12
-            # - shock_income_drop_pct=0.2
-            # - shock_expense_increase_pct=0.15
-            # Chat analysis MUST use identical parameters to avoid data inconsistency.
-            from vestry.orchestrator.models import QuantDirectives
-            
-            # Override to ensure consistency with sidebar
-            quant_directives = QuantDirectives(
-                analysis_mode="deep_scan",  # Force deep_scan for single source of truth
-                target_categories_intent=plan.quant_config.target_categories_intent,
-                time_window_months=12,  # CRITICAL: Fixed to 12 to match sidebar default
-                simulation_params=plan.quant_config.simulation_params,
-            )
+            scout_payload, quant_directives, price_info = await self._execute_scout_and_prepare_quant(plan)
             
             # Use the new execute_with_health method that never throws
             quant_result: QuantResultWithHealth = await self._quant.execute_with_health(
@@ -305,7 +290,7 @@ class PipelineService:
             )
 
             # =====================================================
-            # Phase 3: Health-Based Routing
+            # Phase 4: Health-Based Routing
             # =====================================================
             if health.is_critical():
                 # Data unavailable - render error
@@ -318,18 +303,8 @@ class PipelineService:
                 return self._presenter_router.render_onboarding(health)
 
             # =====================================================
-            # Phase 4: Strategist Analysis (for usable data)
+            # Phase 5: Strategist Analysis (for usable data)
             # =====================================================
-            # Scout runs in parallel with Quant for HEALTHY/PARTIAL
-            scout_payload: dict[str, Any] = {}
-            # #endregion
-            
-            if plan.scout_config.should_search:
-                try:
-                    scout_result = await self._scout.execute(plan.scout_config)
-                    scout_payload = scout_result.model_dump()
-                except Exception as e:
-                    logger.warning("pipeline_sdui_scout_failed", error=str(e))
 
             # Guardian validation
             quant_dict = quant_report.model_dump()
@@ -384,6 +359,82 @@ class PipelineService:
         # Agents are singletons (via @lru_cache) and should persist across requests.
         # Closing their HTTP clients would break subsequent requests.
         # Cleanup should only happen on application shutdown.
+
+    # =========================================================================
+    # Shared SDUI Helpers
+    # =========================================================================
+    
+    async def _execute_scout_and_prepare_quant(
+        self,
+        plan: "ExecutionPlan",  # noqa: F821
+    ) -> tuple[dict[str, Any], "QuantDirectives", dict[str, Any] | None]:  # noqa: F821
+        """
+        Execute Scout for price discovery and prepare QuantDirectives.
+        
+        This shared method ensures Scout → Price Extraction → Quant flow
+        is consistent across run_sdui() and run_sdui_stream().
+        
+        Args:
+            plan: Execution plan from orchestrator
+            
+        Returns:
+            Tuple of:
+            - scout_payload: Scout results (empty dict if no search)
+            - quant_directives: Prepared QuantDirectives with correct analysis_mode
+            - price_info: Price extraction info if price was discovered, None otherwise
+        """
+        scout_payload: dict[str, Any] = {}
+        sim_params = plan.quant_config.simulation_params
+        price_info: dict[str, Any] | None = None
+        
+        # Execute Scout FIRST for price discovery
+        if plan.scout_config.should_search:
+            try:
+                scout_result = await self._scout.execute(plan.scout_config)
+                scout_payload = scout_result.model_dump()
+                
+                # If simulation_params has amount=0 but has product_name,
+                # try to extract price from Scout search results using LLM
+                if sim_params and sim_params.get("amount", 0) == 0 and sim_params.get("product_name"):
+                    extracted_price = await self._extract_price_from_scout(
+                        scout_payload, 
+                        sim_params.get("product_name", "")
+                    )
+                    if extracted_price > 0:
+                        sim_params = {
+                            **sim_params,
+                            "amount": extracted_price,
+                        }
+                        price_info = {
+                            "product": sim_params.get("product_name"),
+                            "price": extracted_price,
+                        }
+                        logger.info(
+                            "pipeline_sdui_price_extracted",
+                            product=sim_params.get("product_name"),
+                            price=extracted_price,
+                        )
+            except Exception as e:
+                logger.warning("pipeline_sdui_scout_failed", error=str(e))
+        
+        # Determine analysis mode: simulation when params exist with valid amount
+        has_valid_simulation = sim_params and sim_params.get("amount", 0) > 0
+        
+        quant_directives = QuantDirectives(
+            analysis_mode="simulation" if has_valid_simulation else "deep_scan",
+            target_categories_intent=plan.quant_config.target_categories_intent,
+            time_window_months=12,  # CRITICAL: Fixed to 12 to match sidebar default
+            simulation_params=sim_params if has_valid_simulation else None,
+        )
+        
+        logger.info(
+            "pipeline_sdui_quant_directives",
+            analysis_mode=quant_directives.analysis_mode,
+            has_simulation_params=has_valid_simulation,
+            simulation_amount=sim_params.get("amount") if sim_params else None,
+        )
+        
+        return scout_payload, quant_directives, price_info
 
     async def run_sdui_stream(
         self,
@@ -472,17 +523,46 @@ class PipelineService:
                 },
             )) + "\n"
             
-            # Phase 2: Quant Execution
+            # Phase 2: Scout Search + Price Discovery (BEFORE Quant)
+            # Uses shared logic via _execute_scout_and_prepare_quant
+            scout_start = time.perf_counter()
+            if plan.scout_config.should_search:
+                yield json.dumps(emit_event(
+                    "pipeline_sdui_scout_start",
+                    "Scout",
+                    "Gathering market intelligence & pricing...",
+                    progress=0.2,
+                )) + "\n"
+            
+            scout_payload, quant_directives, price_info = await self._execute_scout_and_prepare_quant(plan)
+            
+            if plan.scout_config.should_search:
+                scout_duration = int((time.perf_counter() - scout_start) * 1000)
+                price_msg = f" (Price found: HK${price_info['price']:,.0f})" if price_info else ""
+                yield json.dumps(emit_event(
+                    "pipeline_sdui_scout_complete",
+                    "Scout",
+                    f"Market data retrieved{price_msg}",
+                    duration_ms=scout_duration,
+                    progress=0.3,
+                    metadata={
+                        "market_data_count": len(scout_payload.get("market_data", {})),
+                        "signals_count": len(scout_payload.get("signals", [])),
+                        "price_extracted": price_info,
+                    },
+                )) + "\n"
+            
+            # Phase 3: Quant Execution with directives from shared logic
             quant_start = time.perf_counter()
             yield json.dumps(emit_event(
                 "pipeline_sdui_quant_start",
                 "Quant",
-                "Analyzing ledger data...",
-                progress=0.2,
+                f"Analyzing ledger data ({quant_directives.analysis_mode} mode)...",
+                progress=0.4,
             )) + "\n"
             
             quant_result: QuantResultWithHealth = await self._quant.execute_with_health(
-                plan.quant_config
+                quant_directives
             )
             quant_duration = int((time.perf_counter() - quant_start) * 1000)
             health = quant_result.health
@@ -493,14 +573,15 @@ class PipelineService:
                 "Quant",
                 f"Ledger analysis complete: {health.status.value}",
                 duration_ms=quant_duration,
-                progress=0.5,
+                progress=0.6,
                 metadata={
                     "health_status": health.status.value,
                     "has_data": health.is_usable(),
+                    "analysis_mode": quant_directives.analysis_mode,
                 },
             )) + "\n"
             
-            # Phase 3: Health-Based Routing
+            # Phase 4: Health-Based Routing
             if health.is_critical():
                 yield json.dumps(emit_event(
                     "pipeline_sdui_route_error",
@@ -522,42 +603,6 @@ class PipelineService:
                 result = self._presenter_router.render_onboarding(health)
                 yield json.dumps({"type": "result", "data": result.model_dump()}) + "\n"
                 return
-            
-            # Phase 4: Scout (parallel with Quant, but we run it after for simplicity)
-            scout_payload: dict[str, Any] = {}
-            if plan.scout_config.should_search:
-                scout_start = time.perf_counter()
-                yield json.dumps(emit_event(
-                    "pipeline_sdui_scout_start",
-                    "Scout",
-                    "Gathering market intelligence...",
-                    progress=0.3,
-                )) + "\n"
-                
-                try:
-                    scout_result = await self._scout.execute(plan.scout_config)
-                    scout_payload = scout_result.model_dump()
-                    scout_duration = int((time.perf_counter() - scout_start) * 1000)
-                    
-                    yield json.dumps(emit_event(
-                        "pipeline_sdui_scout_complete",
-                        "Scout",
-                        f"Market data retrieved: {len(scout_payload.get('market_data', {}))} rates",
-                        duration_ms=scout_duration,
-                        progress=0.6,
-                        metadata={
-                            "market_data_count": len(scout_payload.get("market_data", {})),
-                            "signals_count": len(scout_payload.get("signals", [])),
-                        },
-                    )) + "\n"
-                except Exception as e:
-                    logger.warning("pipeline_sdui_scout_failed", error=str(e))
-                    yield json.dumps(emit_event(
-                        "pipeline_sdui_scout_failed",
-                        "Scout",
-                        f"Market data unavailable: {type(e).__name__}",
-                        progress=0.6,
-                    )) + "\n"
             
             # Phase 5: Strategist
             strategist_start = time.perf_counter()
@@ -669,6 +714,91 @@ class PipelineService:
             logger.error("pipeline_planning_failed", error=str(e))
             logger.info("pipeline_fallback_activated")
             return ExecutionPlan.fallback_default(f"Planning failed: {e}")
+
+    async def _extract_price_from_scout(
+        self,
+        scout_payload: dict[str, Any],
+        product_name: str,
+    ) -> float:
+        """
+        Extract product price from Scout search results using LLM (xAI Grok).
+        
+        Uses AI to intelligently parse and extract prices from unstructured text,
+        handling various formats, currencies, and contextual information.
+        
+        Args:
+            scout_payload: Scout search results
+            product_name: Product name to search for
+            
+        Returns:
+            Extracted price in HKD, or 0 if not found
+        """
+        from vestry.infrastructure.clients.llm import AsyncLLMClient
+        
+        # Combine all text from Scout results
+        text_sources = []
+        
+        # Summary
+        if summary := scout_payload.get("summary"):
+            text_sources.append(f"Summary: {summary}")
+        
+        # Signals
+        for signal in scout_payload.get("signals", []):
+            if desc := signal.get("description"):
+                text_sources.append(f"Signal: {desc}")
+        
+        # Search results content
+        for result in scout_payload.get("search_results", []):
+            if content := result.get("content"):
+                text_sources.append(f"Source: {content[:500]}")
+        
+        combined_text = "\n".join(text_sources)
+        
+        if not combined_text.strip():
+            return 0.0
+        
+        # Use LLM (xAI Grok) to extract price
+        prompt = f"""Extract the price for "{product_name}" from the following search results.
+
+Search Results:
+{combined_text[:3000]}
+
+Instructions:
+1. Find the most relevant price for "{product_name}" in Hong Kong
+2. Convert any non-HKD prices to HKD (use approximate rates: 1 USD = 7.8 HKD, 1 EUR = 8.5 HKD, 1 CNY = 1.1 HKD)
+3. If multiple prices exist, use the base/starting price
+4. Return ONLY a number (no currency symbol, no commas)
+5. If no price is found, return 0
+
+Price in HKD:"""
+
+        try:
+            llm_client = AsyncLLMClient(timeout=30)
+            price_str = await llm_client.chat(
+                messages=[{"role": "user", "content": prompt}],
+                max_tokens=50,
+                temperature=0,
+            )
+            await llm_client.close()
+            
+            # Clean up any non-numeric characters except decimal point
+            price_str = ''.join(c for c in price_str.strip() if c.isdigit() or c == '.')
+            
+            if price_str:
+                price = float(price_str)
+                # Sanity check: reasonable price range for consumer products
+                if 100 <= price <= 5000000:
+                    logger.info(
+                        "pipeline_price_extracted_llm",
+                        product=product_name,
+                        price=price,
+                        source="xai_grok",
+                    )
+                    return price
+        except Exception as e:
+            logger.warning("pipeline_price_extraction_failed", error=str(e))
+        
+        return 0.0
 
     async def _cleanup(self) -> None:
         """Clean up agent resources with error handling."""

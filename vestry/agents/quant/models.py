@@ -169,6 +169,9 @@ class QuantMetrics(BaseModel):
     avg_monthly_income: float | None = None
     avg_monthly_expense: float | None = None
     avg_monthly_net_flow: float | None = None
+    
+    # Derived metrics (calculated in Quant, not in frontend)
+    savings_rate: float | None = None  # (avg_net_flow / avg_income) * 100, or None if no income
 
 
 class QuantReport(BaseModel):

@@ -1198,6 +1198,8 @@ export interface components {
             avg_monthly_expense?: number | null;
             /** Avg Monthly Net Flow */
             avg_monthly_net_flow?: number | null;
+            /** Savings Rate */
+            savings_rate?: number | null;
         };
         /**
          * QuantReport

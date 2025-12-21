@@ -17,6 +17,7 @@ import type { QuantMetricsLiquidAssetsBreakdown } from './quantMetricsLiquidAsse
 import type { QuantMetricsAvgMonthlyIncome } from './quantMetricsAvgMonthlyIncome'
 import type { QuantMetricsAvgMonthlyExpense } from './quantMetricsAvgMonthlyExpense'
 import type { QuantMetricsAvgMonthlyNetFlow } from './quantMetricsAvgMonthlyNetFlow'
+import type { QuantMetricsSavingsRate } from './quantMetricsSavingsRate'
 
 /**
  * Aggregated Quant metrics for deep scan.
@@ -36,4 +37,5 @@ export interface QuantMetrics {
   avg_monthly_income?: QuantMetricsAvgMonthlyIncome
   avg_monthly_expense?: QuantMetricsAvgMonthlyExpense
   avg_monthly_net_flow?: QuantMetricsAvgMonthlyNetFlow
+  savings_rate?: QuantMetricsSavingsRate
 }

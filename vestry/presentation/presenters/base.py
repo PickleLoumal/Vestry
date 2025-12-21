@@ -83,10 +83,23 @@ class BasePresenter(ABC):
         if include_warning and self.health:
             warning = self.health.get_warning_message()
 
+        # Include quant_data in metadata for frontend to extract metrics
+        metadata: dict[str, Any] = {}
+        if self.quant_data:
+            # Convert quant_data to dict format for frontend consumption
+            if hasattr(self.quant_data, "model_dump"):
+                quant_dict = self.quant_data.model_dump()
+            elif hasattr(self.quant_data, "dict"):
+                quant_dict = self.quant_data.dict()
+            else:
+                quant_dict = dict(self.quant_data) if hasattr(self.quant_data, "__dict__") else {}
+            metadata["quant_data"] = quant_dict
+
         return WidgetResponse(
             protocol_version="1.0",
             layout=SectionLayout(sections=sections),
             health_warning=warning,
+            metadata=metadata,
         )
 
     def _section(

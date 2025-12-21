@@ -141,7 +141,7 @@ class FireflySQLRepository:
                 await cur.execute(sql)
                 rows = await cur.fetchall()
                 logger.debug("sql_net_worth_query", rows_fetched=len(rows), elapsed_ms=int((time.time() - query_start) * 1000))
-
+                
                 for name, acct_type, currency_code, balance in rows:
                     # Normalize balance
                     currency = currency_code or settings.default_base_currency
@@ -173,12 +173,14 @@ class FireflySQLRepository:
         # Sort breakdown
         breakdown.sort(key=lambda x: x["value"], reverse=True)
 
-        return {
+        result = {
             "total_assets": total_assets,
             "total_liabilities": total_liabilities,
             "net_worth": total_assets - total_liabilities,
             "assets_breakdown": breakdown,
         }
+        
+        return result
 
     async def get_monthly_cashflow(self, months: int = 12) -> list[dict[str, Any]]:
         """

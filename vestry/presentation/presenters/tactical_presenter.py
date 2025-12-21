@@ -6,13 +6,10 @@ Used for "show_tactical_advice" intent (complex decisions requiring options).
 
 from __future__ import annotations
 
-from vestry.agents.quant.models import QuantReport
 from vestry.presentation.presenters.base import BasePresenter
 from vestry.presentation.schemas.widgets import (
     MarkdownWidget,
     Section,
-    SectionLayout,
-    StatCardWidget,
     TacticalOptionsWidget,
     WidgetResponse,
 )
@@ -32,46 +29,10 @@ class TacticalPresenter(BasePresenter):
         """Render tactical advice view."""
         sections: list[Section] = []
 
-        # 1. Key metrics summary (if we have quant data)
-        if isinstance(self.quant_data, QuantReport):
-            metrics = self.quant_data.metrics
-            summary_widgets = []
-
-            if metrics.net_worth:
-                summary_widgets.append(
-                    StatCardWidget(
-                        title="Net Worth",
-                        value=metrics.net_worth.net_worth,
-                        unit="HKD",
-                        status="ok",
-                    )
-                )
-
-            if metrics.survival_runway:
-                runway = metrics.survival_runway.months
-                summary_widgets.append(
-                    StatCardWidget(
-                        title="Runway",
-                        value=self._format_months(runway),
-                        unit="months",
-                        status=self._runway_status(runway),
-                    )
-                )
-
-            if metrics.burn_rate:
-                summary_widgets.append(
-                    StatCardWidget(
-                        title="Monthly Burn",
-                        value=metrics.burn_rate.mean,
-                        unit="HKD",
-                        status="ok",
-                    )
-                )
-
-            if summary_widgets:
-                sections.append(
-                    Section(id="summary", layout="row", widgets=summary_widgets)
-                )
+        # NOTE: Key metrics (Net Worth, Runway, Monthly Burn) are now displayed
+        # exclusively in the WealthSidebar to avoid duplication. The SDUI content
+        # area focuses on analysis, advice, and tactical options.
+        # The sidebar receives QuantMetrics via SSOT (Single Source of Truth).
 
         # 2. Tactical options
         tactical_options = self._get_tactical_options()

@@ -95,6 +95,10 @@ def build_report(
         if cash_flow_models
         else 0.0
     )
+    
+    # Calculate savings rate: (avg_net_flow / avg_income) * 100
+    # Only calculate if there's positive income to avoid division by zero
+    savings_rate_val = (avg_net / avg_inc * 100) if avg_inc > 0 else None
 
     metrics = QuantMetrics(
         burn_rate=burn_rate_model,
@@ -110,6 +114,7 @@ def build_report(
         avg_monthly_income=avg_inc,
         avg_monthly_expense=avg_exp,
         avg_monthly_net_flow=avg_net,
+        savings_rate=savings_rate_val,
     )
 
     return QuantReport(metrics=metrics, meta={"transactions_analyzed": tx_count})

@@ -29,63 +29,18 @@ class SimulationPresenter(BasePresenter):
     """
 
     def render(self) -> WidgetResponse:
-        """Render simulation result view."""
+        """Render simulation result view.
+        
+        NOTE: Stat cards (Verdict, Assets, Runway, Expense) are now displayed
+        in the IMPACT sidebar (TranscriptRow.tsx), so we only render:
+        - Analysis summary text
+        - Source links
+        
+        This avoids duplication between SDUI cards and the sidebar.
+        """
         sections: list[Section] = []
 
-        # Get simulation data
-        sim_data = self._get_simulation_data()
-
-        # 1. Verdict section
-        status = sim_data.get("status", "Unknown")
-        status_display = self._get_status_display(status)
-
-        verdict_widget = StatCardWidget(
-            title="Verdict",
-            value=status_display["label"],
-            subtitle=status_display["subtitle"],
-            status=status_display["status"],
-        )
-        sections.append(
-            Section(id="verdict", layout="full", widgets=[verdict_widget])
-        )
-
-        # 2. Before/After comparison row
-        comparison_widgets = [
-            StatCardWidget(
-                title="Assets Before",
-                value=sim_data.get("liquid_assets_pre", 0),
-                unit="HKD",
-                status="ok",
-            ),
-            StatCardWidget(
-                title="Assets After",
-                value=sim_data.get("liquid_assets_post", 0),
-                unit="HKD",
-                status="ok" if sim_data.get("liquid_assets_post", 0) > 0 else "critical",
-            ),
-            StatCardWidget(
-                title="Runway After",
-                value=self._format_months(sim_data.get("runway_post_months", 0)),
-                unit="months",
-                status=self._runway_status(sim_data.get("runway_post_months", 0)),
-            ),
-        ]
-        sections.append(
-            Section(id="comparison", layout="row", widgets=comparison_widgets)
-        )
-
-        # 3. Expense details
-        expense_widget = StatCardWidget(
-            title=f"Expense ({sim_data.get('expense_currency', 'HKD')})",
-            value=sim_data.get("expense_original", 0),
-            subtitle=f"With {sim_data.get('safety_margin_pct', 0.05)*100:.0f}% buffer: HKD {sim_data.get('expense_buffered_hkd', 0):,.0f}",
-            status="ok",
-        )
-        sections.append(
-            Section(id="expense", layout="full", widgets=[expense_widget])
-        )
-
-        # 4. Analysis summary
+        # 1. Analysis summary (main content - AI-generated insight)
         analysis_summary = self.strategist_output.get("analysis_summary", "")
         if analysis_summary:
             sections.append(
@@ -96,7 +51,7 @@ class SimulationPresenter(BasePresenter):
                 )
             )
 
-        # 5. Source links (if Scout provided URLs)
+        # 2. Source links (if Scout provided URLs)
         if sources_section := self._sources_section():
             sections.append(sources_section)
 

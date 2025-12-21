@@ -374,6 +374,7 @@ export const quantDeepscanQuantDeepscanPostResponse = zod
         avg_monthly_income: zod.union([zod.number(), zod.null()]).optional(),
         avg_monthly_expense: zod.union([zod.number(), zod.null()]).optional(),
         avg_monthly_net_flow: zod.union([zod.number(), zod.null()]).optional(),
+        savings_rate: zod.union([zod.number(), zod.null()]).optional(),
       })
       .describe('Aggregated Quant metrics for deep scan.'),
     meta: zod

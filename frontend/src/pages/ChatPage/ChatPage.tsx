@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
 import type { ChatMessage, StreamingEvent } from './types';
 import type { MarketDataResponse } from '@/shared/api/generated/model';
-import { THEME, RUNWAY_INFINITE } from './constants';
+import { THEME } from './constants';
 import { getTimeCode } from './utils';
 import { LeftNavigation } from './LeftNavigation';
 import { MarketIntelligenceStrip } from './MarketIntelligenceStrip';
@@ -21,9 +21,9 @@ export default function ChatPage() {
   const [isProcessing, setIsProcessing] = useState(false);
   const [activeAgent, setActiveAgent] = useState<string | null>(null);
   
-  // Real metrics from API response
-  const [netAssetValue, setNetAssetValue] = useState<number | null>(null);
-  const [liquidityRunway, setLiquidityRunway] = useState<number | null>(null);
+  // Real metrics from API response (SSOT: QuantReport.metrics)
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const [quantMetrics, setQuantMetrics] = useState<any | null>(null);
   
   // Real market data from yfinance
   const [marketData, setMarketData] = useState<MarketDataResponse | null>(null);
@@ -43,7 +43,7 @@ export default function ChatPage() {
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const isInitialMarketFetch = useRef(true);
 
-  // Fetch initial metrics on mount
+  // Fetch initial metrics on mount - SSOT for sidebar (completely independent of chat)
   useEffect(() => {
     const fetchInitialMetrics = async () => {
       try {
@@ -58,22 +58,8 @@ export default function ChatPage() {
         
         if (response.ok) {
           const data = await response.json();
-          // Extract metrics from QuantReport
-          // Net worth / liquid assets
-          if (data.metrics?.net_worth?.total_assets !== undefined) {
-            setNetAssetValue(data.metrics.net_worth.total_assets);
-          }
-          // Survival runway
-          if (data.metrics?.survival_runway?.months !== undefined) {
-            const months = data.metrics.survival_runway.months;
-            // Use RUNWAY_INFINITE constant for infinite values
-            if (months === 'inf' || months === Infinity || months === 'Infinity') {
-              setLiquidityRunway(RUNWAY_INFINITE);
-            } else if (typeof months === 'number' && months >= 999) {
-              setLiquidityRunway(RUNWAY_INFINITE);
-            } else {
-              setLiquidityRunway(typeof months === 'number' ? months : parseFloat(months));
-            }
+          if (data.metrics) {
+            setQuantMetrics(data.metrics);
           }
         }
       } catch (error) {
@@ -245,20 +231,24 @@ export default function ChatPage() {
 
       // Show final result
       if (pendingResult) {
-      const responseMsg: ChatMessage = {
-        id: Date.now() + 2,
-        role: 'strategist',
+        // NOTE: Sidebar (WealthSidebar) is completely independent of chat content.
+        // It shows static financial overview from initial /quant/deepscan call only.
+        // SDUI response data is for IMPACT box in TranscriptRow, NOT for sidebar.
+        
+        const responseMsg: ChatMessage = {
+          id: Date.now() + 2,
+          role: 'strategist',
           content: '',
-        timestamp: getTimeCode(),
-        verified: true,
-        ref: `REC-${Math.floor(Math.random() * 900) + 100}`,
+          timestamp: getTimeCode(),
+          verified: true,
+          ref: `REC-${Math.floor(Math.random() * 900) + 100}`,
           sduiResponse: pendingResult,
-      };
-      
-      setChatHistory(prev => [
-        ...prev.filter(m => !m.isLoading),
-        responseMsg
-      ]);
+        };
+        
+        setChatHistory(prev => [
+          ...prev.filter(m => !m.isLoading),
+          responseMsg
+        ]);
       }
       
       setActiveAgent(null);
@@ -302,7 +292,7 @@ export default function ChatPage() {
           
           {/* CENTER STAGE: THE TRANSCRIPT */}
         <div className="flex-1 overflow-y-auto relative scrollbar-hide">
-            <div className="max-w-4xl mx-auto px-12 py-16 min-h-full flex flex-col justify-end">
+            <div className="max-w-6xl mx-auto px-12 py-16 min-h-full flex flex-col justify-end">
             
             {/* Messages */}
             <div className="space-y-16">
@@ -321,8 +311,8 @@ export default function ChatPage() {
           </div>
         </div>
 
-          {/* 4. RIGHT SIDEBAR: WEALTH INTELLIGENCE */}
-          <WealthSidebar netAssetValue={netAssetValue} />
+          {/* 4. RIGHT SIDEBAR: WEALTH INTELLIGENCE (SSOT: QuantMetrics) */}
+          <WealthSidebar quantMetrics={quantMetrics} />
         </div>
 
         {/* 5. THE INPUT: FLOATING PRECISION */}

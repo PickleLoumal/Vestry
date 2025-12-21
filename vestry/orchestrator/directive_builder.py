@@ -167,13 +167,15 @@ def build_quant_directives(
         # Affordability / simulation
         elif code == "affordability_check":
             simulation_params = _build_simulation_params(validated, user_query)
-            # Only use simulation mode if we have a specific amount to simulate
-            # Otherwise use deep_scan to get full financial picture
+            # Use simulation mode if we have a specific amount
+            # If amount=0 but product_name exists, keep simulation_params for Pipeline
+            # to discover price via Scout search
             if simulation_params and simulation_params.get("amount", 0) > 0:
                 analysis_mode = "simulation"
             else:
+                # Keep simulation_params if it has product_name for price discovery
                 analysis_mode = "deep_scan"
-                simulation_params = None
+                # DON'T set simulation_params = None here - Pipeline needs product_name!
         
         # Investment decision - use simulation if amount provided
         elif code == "investment_decision":
@@ -182,8 +184,9 @@ def build_quant_directives(
                 analysis_mode = "simulation"
             else:
                 # No specific amount, use deep_scan for full financial picture
+                # Keep simulation_params if it has product_name for price discovery
                 analysis_mode = "deep_scan"
-                simulation_params = None
+                # DON'T set simulation_params = None here - Pipeline needs product_name!
         
         # Income query
         elif code == "check_income":
@@ -227,19 +230,84 @@ def _build_simulation_params(
     """
     Build simulation parameters from validated entities.
 
-    Extracts amount, currency, and frequency for spending simulations.
+    Extracts amount, currency, product_name, and frequency for spending simulations.
     """
+    # Extract product name from validated entities (if available)
+    # ProductMention is a Pydantic model with a .name attribute
+    product_name = validated.products[0].name if validated.products else None
+    
+    # If no product from entities, try to extract from query
+    if not product_name:
+        product_name = _extract_product_from_query(user_query)
+    
     # Try to get amount from validated entities (now properly typed as MonetaryAmount)
     if validated.amounts:
         amount_entity = validated.amounts[0]
-        return {
+        result = {
             "amount": amount_entity.value,
             "currency": amount_entity.currency,
             "frequency": "one-off",
         }
+        if product_name:
+            result["product_name"] = product_name
+        return result
 
-    # Fallback: extract from query using patterns
-    return _extract_amount_from_query(user_query)
+    # Fallback: extract amount from query using patterns
+    result = _extract_amount_from_query(user_query)
+    
+    # If no amount found but we have a product, return with amount=0
+    # Pipeline will search for price via Scout
+    if not result and product_name:
+        return {
+            "amount": 0,
+            "currency": "HKD",
+            "frequency": "one-off",
+            "product_name": product_name,
+        }
+    
+    # Add product_name to result if we have both
+    if result and product_name:
+        result["product_name"] = product_name
+    
+    return result
+
+
+def _extract_product_from_query(query: str) -> str | None:
+    """
+    Extract product name from user query.
+    
+    Looks for common product patterns and brand names.
+    """
+    query_lower = query.lower()
+    
+    # Known product patterns (brand + product)
+    product_patterns = [
+        # Apple products
+        (r'apple vision pro', 'Apple Vision Pro'),
+        (r'vision pro', 'Apple Vision Pro'),
+        (r'iphone\s*\d+\s*(?:pro\s*max|pro|plus)?', None),  # Dynamic extraction
+        (r'macbook\s*(?:pro|air)?\s*\d*', None),
+        (r'ipad\s*(?:pro|air|mini)?', None),
+        (r'airpods\s*(?:pro|max)?', None),
+        (r'apple\s*watch\s*(?:ultra|se)?', None),
+        # Other brands
+        (r'tesla\s*model\s*\d', None),
+        (r'rolex\s*\w+', None),
+        (r'ps5|playstation\s*5', 'PlayStation 5'),
+        (r'xbox\s*series\s*[xs]', None),
+        (r'nintendo\s*switch', 'Nintendo Switch'),
+    ]
+    
+    import re
+    for pattern, fixed_name in product_patterns:
+        match = re.search(pattern, query_lower)
+        if match:
+            if fixed_name:
+                return fixed_name
+            # Capitalize the matched product name
+            return match.group(0).title()
+    
+    return None
 
 
 def _extract_amount_from_query(query: str) -> dict[str, Any] | None:
