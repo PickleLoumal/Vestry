@@ -10,6 +10,7 @@ import os
 import sys
 from datetime import date
 from decimal import Decimal, InvalidOperation
+from typing import Any
 
 import httpx
 from dotenv import load_dotenv
@@ -219,6 +220,100 @@ class FireflyTransactionRepository:
                 return []
 
             return response.json().get("data", [])
+
+    async def get_account_by_id(self, account_id: str) -> dict[str, Any] | None:
+        """
+        Fetch a single account by ID.
+        
+        Args:
+            account_id: Firefly III account ID.
+            
+        Returns:
+            Account data dict or None if not found.
+        """
+        async with httpx.AsyncClient(timeout=self._timeout) as client:
+            url = f"{self._api_url}/api/v1/accounts/{account_id}"
+            response = await client.get(url, headers=self._headers)
+
+            if response.status_code == 200:
+                return response.json().get("data")
+            elif response.status_code == 404:
+                logger.warning(
+                    "firefly_account_not_found",
+                    account_id=account_id,
+                )
+                return None
+            else:
+                logger.error(
+                    "firefly_account_fetch_failed",
+                    status_code=response.status_code,
+                    account_id=account_id,
+                )
+                return None
+
+    async def update_account(
+        self,
+        account_id: str,
+        name: str | None = None,
+        currency_code: str | None = None,
+        account_role: str | None = None,
+        include_net_worth: bool | None = None,
+        notes: str | None = None,
+    ) -> dict[str, Any] | None:
+        """
+        Update an account in Firefly III.
+        
+        Args:
+            account_id: Firefly III account ID.
+            name: New account name (optional).
+            currency_code: New currency code (optional).
+            account_role: New account role (optional).
+            include_net_worth: Whether to include in net worth calculation (optional).
+            notes: Account notes (optional).
+            
+        Returns:
+            Updated account data dict or None if update failed.
+        """
+        # Build update payload with only provided fields
+        payload: dict[str, Any] = {}
+        
+        if name is not None:
+            payload["name"] = name
+        if currency_code is not None:
+            payload["currency_code"] = currency_code
+        if account_role is not None:
+            payload["account_role"] = account_role
+        if include_net_worth is not None:
+            payload["include_net_worth"] = include_net_worth
+        if notes is not None:
+            payload["notes"] = notes
+
+        if not payload:
+            logger.warning(
+                "firefly_account_update_no_fields",
+                account_id=account_id,
+            )
+            return None
+
+        async with httpx.AsyncClient(timeout=self._timeout) as client:
+            url = f"{self._api_url}/api/v1/accounts/{account_id}"
+            response = await client.put(url, headers=self._headers, json=payload)
+
+            if response.status_code == 200:
+                logger.info(
+                    "firefly_account_updated",
+                    account_id=account_id,
+                    updated_fields=list(payload.keys()),
+                )
+                return response.json().get("data")
+            else:
+                logger.error(
+                    "firefly_account_update_failed",
+                    status_code=response.status_code,
+                    account_id=account_id,
+                    response_text=response.text[:200],
+                )
+                return None
 
     def _map_transactions(self, data: list[dict[str, Any]]) -> list[Transaction]:
         """Map Firefly API response to Transaction entities."""

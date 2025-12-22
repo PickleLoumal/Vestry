@@ -90,6 +90,112 @@ class PipelineService:
         self._strategist = strategist_agent
         self._presenter_router = presenter_router or PresenterRouter()
 
+    def _extract_financial_profile(self, quant_report: QuantReport) -> dict[str, Any] | None:
+        """
+        Extract financial profile from quant report for routing decisions.
+        
+        This method extracts the dynamically-determined financial profile
+        from the quant report, which is based on multi-dimensional analysis
+        of the user's actual financial data (not hardcoded labels).
+        
+        Args:
+            quant_report: QuantReport with financial metrics
+        
+        Returns:
+            Financial profile dictionary if available, None otherwise
+        """
+        if not quant_report or not quant_report.metrics:
+            return None
+        
+        net_worth = quant_report.metrics.net_worth
+        if not net_worth or not net_worth.financial_structure:
+            return None
+        
+        financial_structure = net_worth.financial_structure
+        
+        # Check if financial_profile exists (from analytics layer)
+        # This profile is dynamically determined based on actual financial indicators
+        if hasattr(financial_structure, 'financial_profile') and financial_structure.financial_profile:
+            profile = financial_structure.financial_profile
+            return {
+                "profile_type": profile.profile_type if hasattr(profile, 'profile_type') else profile.get("profile_type", "balanced_financials"),
+                "confidence": profile.confidence if hasattr(profile, 'confidence') else profile.get("confidence", 0.5),
+                "key_characteristics": profile.key_characteristics if hasattr(profile, 'key_characteristics') else profile.get("key_characteristics", []),
+                "optimization_focus": profile.optimization_focus if hasattr(profile, 'optimization_focus') else profile.get("optimization_focus", []),
+                "special_routing": profile.special_routing if hasattr(profile, 'special_routing') else profile.get("special_routing", False),
+                "routing_reason": profile.routing_reason if hasattr(profile, 'routing_reason') else profile.get("routing_reason", "standard_analysis"),
+                # Include raw financial indicators for strategist context
+                "financial_indicators": {
+                    "operational_net_worth": financial_structure.operational_net_worth,
+                    "liquidity_coverage_months": financial_structure.liquidity_coverage_months,
+                    "debt_quality_score": financial_structure.debt_quality_score,
+                    "liquid_assets": financial_structure.liquid_assets,
+                    "diagnosis_tags": financial_structure.diagnosis_tags,
+                },
+            }
+        
+        # Fallback: construct profile from raw financial structure
+        # This handles cases where the profile wasn't pre-computed
+        return {
+            "profile_type": "balanced_financials",
+            "confidence": 0.5,
+            "key_characteristics": [],
+            "optimization_focus": [],
+            "special_routing": False,
+            "routing_reason": "profile_not_computed",
+            "financial_indicators": {
+                "operational_net_worth": financial_structure.operational_net_worth,
+                "liquidity_coverage_months": financial_structure.liquidity_coverage_months,
+                "debt_quality_score": financial_structure.debt_quality_score,
+                "liquid_assets": financial_structure.liquid_assets,
+                "diagnosis_tags": financial_structure.diagnosis_tags,
+            },
+        }
+
+    def _should_use_special_routing(self, financial_profile: dict[str, Any] | None, query: str, display_intent: str) -> bool:
+        """
+        Determine if special routing should be applied based on financial profile.
+        
+        This replaces the hardcoded HENRY routing with a dynamic system
+        that respects the profile's own routing recommendations.
+        
+        Args:
+            financial_profile: Extracted financial profile dictionary
+            query: User query
+            display_intent: Current display intent from strategist
+        
+        Returns:
+            True if special routing should be applied
+        """
+        if not financial_profile:
+            return False
+        
+        # Primary check: respect the profile's own routing recommendation
+        if financial_profile.get("special_routing", False):
+            return True
+        
+        query_lower = query.lower()
+        
+        # Secondary check: query explicitly requests financial health analysis
+        financial_health_keywords = [
+            "net worth", "净资产", "财务状况", "financial health",
+            "financial structure", "资产结构", "how am i doing",
+            "financial profile", "资产分析",
+        ]
+        
+        matches_keywords = any(kw in query_lower for kw in financial_health_keywords)
+        
+        # Tertiary check: current intent is too simple for profile complexity
+        simple_intents = ["show_single_metric", "show_expense_breakdown", "show_income_breakdown"]
+        is_simple_intent = display_intent in simple_intents
+        
+        # High-confidence profiles with simple intents should be upgraded
+        confidence = financial_profile.get("confidence", 0)
+        if confidence > 0.7 and is_simple_intent:
+            return True
+        
+        return matches_keywords
+
     @observe(name="pipeline_run")
     async def run(
         self,
@@ -303,12 +409,30 @@ class PipelineService:
                 return self._presenter_router.render_onboarding(health)
 
             # =====================================================
+            # Phase 4.5: Financial Profile Extraction (Dynamic)
+            # =====================================================
+            
+            # Extract dynamic financial profile for routing decisions
+            financial_profile = self._extract_financial_profile(quant_report)
+            if financial_profile and financial_profile.get("special_routing"):
+                logger.info(
+                    "pipeline_financial_profile_extracted",
+                    profile_type=financial_profile.get("profile_type", "unknown"),
+                    confidence=financial_profile.get("confidence", 0),
+                    routing_reason=financial_profile.get("routing_reason", "unknown"),
+                )
+
+            # =====================================================
             # Phase 5: Strategist Analysis (for usable data)
             # =====================================================
 
             # Guardian validation
             quant_dict = quant_report.model_dump()
             quant_dict = self._guardian.guard(quant_dict)
+            
+            # Inject financial profile context for strategist
+            if financial_profile:
+                quant_dict["financial_profile"] = financial_profile
 
             # Strategist synthesis (SDUI mode - returns dict with display_intent)
             strategist_output = await self._strategist.synthesize_sdui(
@@ -319,7 +443,16 @@ class PipelineService:
             )
 
             # Use display_intent from strategist output dict
+            # Apply special routing if profile recommends it
             display_intent = strategist_output.get("display_intent", "show_tactical_advice")
+            if self._should_use_special_routing(financial_profile, query, display_intent):
+                display_intent = "show_tactical_advice"  # Upgrade to tactical advice for complex profiles
+                strategist_output["profile_routing_applied"] = True
+                logger.info(
+                    "pipeline_special_routing_applied", 
+                    original_intent=display_intent,
+                    profile_type=financial_profile.get("profile_type") if financial_profile else None,
+                )
 
             logger.info(
                 "pipeline_sdui_strategist_complete",
@@ -616,6 +749,18 @@ class PipelineService:
             quant_dict = quant_report.model_dump()
             quant_dict = self._guardian.guard(quant_dict)
             
+            # Extract dynamic financial profile for routing
+            financial_profile = self._extract_financial_profile(quant_report)
+            if financial_profile:
+                quant_dict["financial_profile"] = financial_profile
+                if financial_profile.get("special_routing"):
+                    yield json.dumps(emit_event(
+                        "pipeline_financial_profile_detected",
+                        "System",
+                        f"Profile: {financial_profile.get('profile_type', 'unknown')} (confidence: {financial_profile.get('confidence', 0):.0%})",
+                        progress=0.75,
+                    )) + "\n"
+            
             strategist_output = await self._strategist.synthesize_sdui(
                 scout=scout_payload,
                 quant=quant_dict,
@@ -625,6 +770,16 @@ class PipelineService:
             
             strategist_duration = int((time.perf_counter() - strategist_start) * 1000)
             display_intent = strategist_output.get("display_intent", "show_tactical_advice")
+            
+            # Apply special routing if profile recommends it
+            if self._should_use_special_routing(financial_profile, query, display_intent):
+                display_intent = "show_tactical_advice"  # Upgrade to tactical advice
+                strategist_output["profile_routing_applied"] = True
+                logger.info(
+                    "pipeline_special_routing_applied",
+                    original_intent=display_intent,
+                    profile_type=financial_profile.get("profile_type") if financial_profile else None,
+                )
             
             yield json.dumps(emit_event(
                 "pipeline_sdui_strategist_complete",

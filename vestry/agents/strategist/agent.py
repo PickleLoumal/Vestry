@@ -280,6 +280,9 @@ class StrategistAgent:
 
         parts.append(f"## User Query\n{user_query or 'General financial overview'}")
 
+        # Detect currency from quant data or use default
+        base_currency = "HKD"
+
         # Quant data summary (compact)
         if quant:
             metrics = quant.get("metrics", {})
@@ -287,14 +290,15 @@ class StrategistAgent:
             # Check for simulation data first (affordability queries)
             if "simulation" in quant:
                 sim = quant["simulation"]
+                base_currency = sim.get("expense_currency", "HKD")
                 parts.append("## Financial Simulation Results")
                 parts.append(f"**VERDICT: {sim.get('status', 'Unknown')}**")
-                parts.append(f"- Current Assets: HKD {sim.get('liquid_assets_pre', 0):,.0f}")
-                parts.append(f"- Post-Expense Assets: HKD {sim.get('liquid_assets_post', 0):,.0f}")
+                parts.append(f"- Current Assets: {base_currency} {sim.get('liquid_assets_pre', 0):,.0f}")
+                parts.append(f"- Post-Expense Assets: {base_currency} {sim.get('liquid_assets_post', 0):,.0f}")
                 parts.append(f"- Current Runway: {sim.get('runway_pre_months', 0)} months")
                 parts.append(f"- Post-Expense Runway: {sim.get('runway_post_months', 0)} months")
                 if expense := sim.get("expense_buffered_hkd"):
-                    parts.append(f"- Expense Amount: HKD {expense:,.0f}")
+                    parts.append(f"- Expense Amount: {base_currency} {expense:,.0f}")
                 parts.append("")
                 parts.append("**CRITICAL**: If VERDICT is 'Safe', your analysis_summary MUST state that the expense is affordable. If VERDICT is 'Warning' or 'Critical', state the risk clearly.")
             else:
@@ -304,8 +308,46 @@ class StrategistAgent:
                 # Net worth
                 if net_worth := metrics.get("net_worth"):
                     if isinstance(net_worth, dict):
-                        parts.append(f"- Net Worth: HKD {net_worth.get('net_worth', 0):,.0f}")
-                        parts.append(f"- Total Assets: HKD {net_worth.get('total_assets', 0):,.0f}")
+                        base_currency = net_worth.get("base_currency", base_currency)
+                        parts.append(f"- Net Worth: {base_currency} {net_worth.get('net_worth', 0):,.0f}")
+                        parts.append(f"- Total Assets: {base_currency} {net_worth.get('total_assets', 0):,.0f}")
+                        parts.append(f"- Total Liabilities: {base_currency} {net_worth.get('total_liabilities', 0):,.0f}")
+                        
+                        # Financial Structure Analysis (Dynamic profile detection)
+                        if financial_structure := net_worth.get("financial_structure"):
+                            if isinstance(financial_structure, dict):
+                                parts.append("\n### Financial Structure Analysis")
+                                parts.append(f"- **Operational Net Worth** (excl. mortgage): {base_currency} {financial_structure.get('operational_net_worth', 0):,.0f}")
+                                parts.append(f"- **Liquidity Coverage**: {financial_structure.get('liquidity_coverage_months', 0):.1f} months")
+                                parts.append(f"- **Debt Quality Score**: {financial_structure.get('debt_quality_score', 0):.1f}/100")
+                                parts.append(f"- **Mortgage Debt**: {base_currency} {financial_structure.get('mortgage_debt', 0):,.0f}")
+                                parts.append(f"- **Other Debt**: {base_currency} {financial_structure.get('other_debt', 0):,.0f}")
+                                parts.append(f"- **Liquid Assets**: {base_currency} {financial_structure.get('liquid_assets', 0):,.0f}")
+                                
+                                # Diagnosis tags
+                                if tags := financial_structure.get("diagnosis_tags"):
+                                    if isinstance(tags, list) and tags:
+                                        parts.append(f"- **Profile Tags**: {', '.join(tags)}")
+                                        
+                                # Dynamic financial profile context
+                                fin_profile = financial_structure.get("financial_profile")
+                                if fin_profile and isinstance(fin_profile, dict):
+                                    profile_type = fin_profile.get("profile_type", "balanced_financials")
+                                    confidence = fin_profile.get("confidence", 0)
+                                    opt_focus = fin_profile.get("optimization_focus", [])
+                                    
+                                    parts.append(f"\n**📊 Financial Profile**: {profile_type} (confidence: {confidence:.0%})")
+                                    if opt_focus:
+                                        parts.append(f"**Optimization Focus**: {', '.join(opt_focus)}")
+                                
+                                # Contextual interpretation based on actual indicators
+                                net_worth_val = net_worth.get("net_worth", 0)
+                                operational_nw = financial_structure.get("operational_net_worth", 0)
+                                if net_worth_val < 0 and operational_nw > 0:
+                                    parts.append("\n**⚠️ INTERPRETATION NOTE**:")
+                                    parts.append("Net worth is negative but operational capital is positive.")
+                                    parts.append("This is typically due to mortgage leverage, NOT poor financial health.")
+                                    parts.append(f"Focus on operational net worth ({base_currency} {operational_nw:,.0f}) as the relevant metric.")
 
                 # Runway
                 if runway := metrics.get("survival_runway"):
@@ -315,7 +357,7 @@ class StrategistAgent:
                 # Burn rate
                 if burn := metrics.get("burn_rate"):
                     if isinstance(burn, dict):
-                        parts.append(f"- Monthly Burn: HKD {burn.get('mean', 0):,.0f}")
+                        parts.append(f"- Monthly Burn: {base_currency} {burn.get('mean', 0):,.0f}")
 
                 # Top expenses
                 if top_expenses := metrics.get("top_expenses"):
@@ -371,6 +413,17 @@ class StrategistAgent:
         analysis_summary = "Analysis complete."
         data_highlights: dict[str, Any] = {}
 
+        # Detect currency from quant data
+        base_currency = "HKD"
+        if "simulation" in quant:
+            sim = quant.get("simulation", {})
+            base_currency = sim.get("expense_currency", "HKD")
+        elif "metrics" in quant:
+            metrics = quant.get("metrics", {})
+            net_worth = metrics.get("net_worth", {})
+            if isinstance(net_worth, dict):
+                base_currency = net_worth.get("base_currency", "HKD")
+
         # Simple keyword matching for intent detection
         if any(kw in query_lower for kw in ["余额", "balance", "多少钱", "how much"]):
             display_intent = "show_single_metric"
@@ -378,7 +431,7 @@ class StrategistAgent:
                 if nw := metrics.get("net_worth"):
                     if isinstance(nw, dict):
                         data_highlights["total_assets"] = nw.get("total_assets", 0)
-                        analysis_summary = f"Your total assets are HKD {nw.get('total_assets', 0):,.0f}."
+                        analysis_summary = f"Your total assets are {base_currency} {nw.get('total_assets', 0):,.0f}."
 
         elif any(kw in query_lower for kw in ["支出", "expense", "花费", "spent"]):
             display_intent = "show_expense_breakdown"
@@ -404,6 +457,7 @@ class StrategistAgent:
             status = sim.get("status", "Unknown")
             expense = sim.get("expense_buffered_hkd", sim.get("expense_original", 0))
             runway_after = sim.get("runway_post_months", 0)
+            base_currency = sim.get("expense_currency", "HKD")
             
             data_highlights = {
                 "expense": expense,
@@ -414,15 +468,15 @@ class StrategistAgent:
             
             # Generate analysis_summary based on Quant's verdict
             if status == "Safe":
-                analysis_summary = f"Yes, you can afford this expense (HKD {expense:,.0f}). Your runway remains {runway_after:.1f} months after this purchase."
+                analysis_summary = f"Yes, you can afford this expense ({base_currency} {expense:,.0f}). Your runway remains {runway_after:.1f} months after this purchase."
             elif status == "Warning":
-                analysis_summary = f"This expense (HKD {expense:,.0f}) will reduce your runway to {runway_after:.1f} months. Proceed with caution."
+                analysis_summary = f"This expense ({base_currency} {expense:,.0f}) will reduce your runway to {runway_after:.1f} months. Proceed with caution."
             elif status == "Critical":
-                analysis_summary = f"This expense (HKD {expense:,.0f}) would leave you with only {runway_after:.1f} months runway. High risk."
+                analysis_summary = f"This expense ({base_currency} {expense:,.0f}) would leave you with only {runway_after:.1f} months runway. High risk."
             elif status == "Bankrupt":
-                analysis_summary = f"You cannot afford this expense (HKD {expense:,.0f}). Insufficient assets."
+                analysis_summary = f"You cannot afford this expense ({base_currency} {expense:,.0f}). Insufficient assets."
             else:
-                analysis_summary = f"Simulation shows {expense:,.0f} HKD expense would leave {runway_after:.1f} months runway."
+                analysis_summary = f"Simulation shows {expense:,.0f} {base_currency} expense would leave {runway_after:.1f} months runway."
 
         elif any(kw in query_lower for kw in ["买", "afford", "can i", "能不能"]):
             display_intent = "show_simulation_result"

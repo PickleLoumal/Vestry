@@ -24,6 +24,69 @@ class AssetClass(BaseModel):
     )
 
 
+class FinancialProfile(BaseModel):
+    """Dynamic financial profile determined from multi-dimensional analysis."""
+
+    model_config = ConfigDict(strict=True)
+
+    profile_type: str = Field(
+        ...,
+        description="Dynamic profile classification (e.g., high_income_asset_builder, wealth_accumulator, cash_flow_optimizer)",
+    )
+    confidence: float = Field(
+        ...,
+        ge=0,
+        le=1,
+        description="Confidence score for profile classification (0-1)",
+    )
+    key_characteristics: list[str] = Field(
+        default_factory=list,
+        description="Key characteristics that define this profile",
+    )
+    optimization_focus: list[str] = Field(
+        default_factory=list,
+        description="Recommended optimization areas for this profile",
+    )
+    special_routing: bool = Field(
+        default=False,
+        description="Whether this profile requires special analysis routing",
+    )
+    routing_reason: str = Field(
+        default="standard_analysis",
+        description="Reason for routing decision",
+    )
+
+
+class FinancialStructure(BaseModel):
+    """Financial structure analysis for dynamic profile detection."""
+
+    model_config = ConfigDict(strict=True)
+
+    operational_net_worth: float = Field(
+        ..., description="Net worth excluding mortgage debt (operational capital)"
+    )
+    liquidity_coverage_months: float = Field(
+        ..., description="Months of expenses covered by liquid assets"
+    )
+    debt_quality_score: float = Field(
+        ...,
+        ge=0,
+        le=100,
+        description="Debt quality score (0-100): higher = more mortgage vs credit card debt",
+    )
+    mortgage_debt: float = Field(..., description="Total mortgage debt amount")
+    other_debt: float = Field(..., description="Total non-mortgage debt (credit cards, loans)")
+    liquid_assets: float = Field(..., description="Total liquid assets (cash, brokerage, etc.)")
+    diagnosis_tags: list[str] = Field(
+        default_factory=list,
+        description="Descriptive financial tags (e.g., High_Liquidity, Mortgage_Dominant, Healthy_Leverage)",
+    )
+    financial_profile: FinancialProfile | None = Field(
+        default=None,
+        description="Dynamic financial profile based on multi-dimensional analysis",
+    )
+
+
 class NetWorth(BaseModel):
     """Net worth breakdown."""
 
@@ -35,6 +98,10 @@ class NetWorth(BaseModel):
     assets_breakdown: list[AssetClass] = Field(
         default_factory=list,
         description="Breakdown by asset class",
+    )
+    financial_structure: FinancialStructure | None = Field(
+        default=None,
+        description="Financial structure analysis with dynamic profile detection",
     )
 
 

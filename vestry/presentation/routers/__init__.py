@@ -42,9 +42,18 @@ Design Pattern:
     logic belongs in routers.
 """
 
-from vestry.presentation.routers import agents, beancount, health, market, quant, transactions
+from vestry.presentation.routers import (
+    accounts,
+    agents,
+    beancount,
+    health,
+    market,
+    quant,
+    transactions,
+)
 
 __all__ = [
+    "accounts",
     "agents",
     "beancount",
     "health",

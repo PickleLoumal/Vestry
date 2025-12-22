@@ -1,7 +1,7 @@
 """
 Intent Taxonomy for Vestry (v1.0).
 
-Defines the cognitive map for HENRYs financial queries.
+Defines the cognitive map for financial queries.
 Maps user intents to agent workflows and output schemas.
 
 Architecture:
@@ -20,7 +20,7 @@ from vestry.presentation.schemas.contracts import ResponseType
 
 class IntentDomain(str, Enum):
     """
-    High-level financial domains for HENRYs.
+    High-level financial domains for user queries.
 
     Each domain maps to a set of related intents and
     typically involves specific agent combinations.
@@ -40,6 +40,9 @@ class IntentDomain(str, Enum):
 
     CONCEPT = "concept"
     """概念解释: 金融术语、策略解释、资格检查"""
+
+    NET_WORTH_ANALYSIS = "net_worth_analysis"
+    """净资产分析: 财务状况评估、资产结构分析、动态财务配置文件检测"""
 
     GENERAL = "general"
     """通用查询: 不匹配特定场景的一般性问题"""
@@ -403,6 +406,43 @@ INTENT_REGISTRY: list[Intent] = [
         required_agents=["guardian", "strategist"],
         output_schema=ResponseType.DEEP_CONTEXT,
         priority=15,
+    ),
+    # -------------------------------------------------------------------------
+    # NET_WORTH_ANALYSIS Domain
+    # -------------------------------------------------------------------------
+    Intent(
+        code="net_worth_analysis",
+        domain=IntentDomain.NET_WORTH_ANALYSIS,
+        sub_domain="financial_health",
+        description="Comprehensive financial health and net worth analysis",
+        example_queries=[
+            "What's my net worth?",
+            "How is my financial health?",
+            "Analyze my financial structure",
+            "我的净资产是多少？",
+            "我的财务状况如何？",
+            "我的资产结构分析",
+            "What's my financial profile?",
+        ],
+        required_agents=["quant", "strategist"],
+        output_schema=ResponseType.DEEP_CONTEXT,
+        priority=20,
+    ),
+    Intent(
+        code="financial_profile_analysis",
+        domain=IntentDomain.NET_WORTH_ANALYSIS,
+        sub_domain="profile_detection",
+        description="Dynamic financial profile detection and personalized optimization advice",
+        example_queries=[
+            "What's my financial profile?",
+            "Analyze my financial situation",
+            "What type of investor am I?",
+            "我的财务配置文件是什么？",
+            "Optimize my finances",
+        ],
+        required_agents=["quant", "strategist"],
+        output_schema=ResponseType.DEEP_CONTEXT,
+        priority=25,
     ),
     # -------------------------------------------------------------------------
     # GENERAL Domain (Fallback)

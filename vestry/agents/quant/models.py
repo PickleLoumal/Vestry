@@ -78,11 +78,34 @@ class AssetBreakdownItem(BaseModel):
     allocation: float
 
 
+class FinancialProfile(BaseModel):
+    """Dynamic financial profile determined from multi-dimensional analysis."""
+    profile_type: str  # e.g., high_income_asset_builder, wealth_accumulator, cash_flow_optimizer
+    confidence: float  # 0-1
+    key_characteristics: list[str] = []
+    optimization_focus: list[str] = []
+    special_routing: bool = False
+    routing_reason: str = "standard_analysis"
+
+
+class FinancialStructure(BaseModel):
+    """Financial structure analysis for dynamic profile detection."""
+    operational_net_worth: float
+    liquidity_coverage_months: float
+    debt_quality_score: float  # 0-100, higher = more mortgage vs credit card debt
+    mortgage_debt: float
+    other_debt: float
+    liquid_assets: float
+    diagnosis_tags: list[str]
+    financial_profile: FinancialProfile | None = None
+
+
 class NetWorth(BaseModel):
     total_assets: float
     total_liabilities: float
     net_worth: float
     assets_breakdown: list[AssetBreakdownItem]
+    financial_structure: FinancialStructure | None = None
 
 
 class RebalancingTarget(BaseModel):

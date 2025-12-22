@@ -92,7 +92,7 @@ class FireflySQLRepository:
         """Release reference (does not close shared pool)."""
         self.pool = None  # Just release reference, don't close shared pool
 
-    async def get_net_worth(self) -> dict[str, Any]:
+    async def get_net_worth(self, avg_monthly_expense: float = 0.0) -> dict[str, Any]:
         """
         Calculate Net Worth directly from DB.
         Returns detailed breakdown and totals normalized to Base Currency.
@@ -102,6 +102,9 @@ class FireflySQLRepository:
         - transactions: Amount entries (account_id, amount)
         - accounts -> account_types: Account classification
         - transaction_currencies: Currency info
+        
+        Args:
+            avg_monthly_expense: Average monthly expense for liquidity coverage calculation
         """
         query_start = time.time()
         
@@ -130,11 +133,21 @@ class FireflySQLRepository:
 
         total_assets = 0.0
         total_liabilities = 0.0
+        mortgage_debt = 0.0
+        other_debt = 0.0
+        liquid_assets = 0.0
         breakdown = []
+        
+        # Track currency totals for detection
+        currency_totals: dict[str, float] = {}
 
         # Asset type names in Firefly III
         asset_types = {'Asset account', 'Cash account', 'Default account'}
         liability_types = {'Credit card', 'Debt', 'Liability credit account', 'Loan', 'Mortgage'}
+        
+        # Keywords for identifying mortgage and liquid assets
+        mortgage_keywords = ["mortgage", "loan", "按揭", "房贷"]
+        illiquid_keywords = ["mpf", "pension", "real estate", "property", "home", "time deposit", "locked"]
 
         async with self.pool.acquire() as conn:
             async with conn.cursor() as cur:
@@ -148,6 +161,11 @@ class FireflySQLRepository:
                     rate = self._rates.get(currency, 1.0)
                     balance_float = float(balance or 0)
                     balance_base = balance_float * rate
+                    
+                    # Track currency totals for detection
+                    if currency not in currency_totals:
+                        currency_totals[currency] = 0.0
+                    currency_totals[currency] += abs(balance_base)
 
                     if acct_type in asset_types:
                         if balance_base > 0:
@@ -159,11 +177,27 @@ class FireflySQLRepository:
                                     "allocation": 0,  # Calculated later
                                 }
                             )
+                            
+                            # Check if liquid
+                            is_illiquid = any(k in name.lower() for k in illiquid_keywords)
+                            if not is_illiquid:
+                                liquid_assets += balance_base
                         elif balance_base < 0:
-                            total_liabilities += abs(balance_base)
+                            # Negative balance on asset account (e.g., credit card debt)
+                            debt_amount = abs(balance_base)
+                            total_liabilities += debt_amount
+                            other_debt += debt_amount
                     
                     elif acct_type in liability_types:
-                        total_liabilities += abs(balance_base)
+                        debt_amount = abs(balance_base)
+                        total_liabilities += debt_amount
+                        
+                        # Classify debt type
+                        is_mortgage = any(k in name.lower() for k in mortgage_keywords)
+                        if is_mortgage:
+                            mortgage_debt += debt_amount
+                        else:
+                            other_debt += debt_amount
 
         # Calculate allocations
         for item in breakdown:
@@ -173,11 +207,67 @@ class FireflySQLRepository:
         # Sort breakdown
         breakdown.sort(key=lambda x: x["value"], reverse=True)
 
+        net_worth = total_assets - total_liabilities
+        
+        # Calculate operational net worth (excluding mortgage)
+        operational_net_worth = net_worth + mortgage_debt
+        
+        # Calculate liquidity coverage (months)
+        liquidity_coverage_months = (
+            liquid_assets / avg_monthly_expense if avg_monthly_expense > 0 else 0.0
+        )
+        
+        # Calculate debt quality score (0-100)
+        # Higher score = more "good debt" (mortgage) vs "bad debt" (credit cards, short-term loans)
+        debt_quality_score = (
+            (mortgage_debt / total_liabilities * 100) if total_liabilities > 0 else 100.0
+        )
+        
+        # Generate diagnosis tags dynamically (import from analytics to avoid duplication)
+        from vestry.agents.quant.analytics import _generate_diagnosis_tags, _determine_financial_profile
+        
+        diagnosis_tags = _generate_diagnosis_tags(
+            net_worth=net_worth,
+            operational_net_worth=operational_net_worth,
+            liquidity_coverage_months=liquidity_coverage_months,
+            debt_quality_score=debt_quality_score,
+            mortgage_debt=mortgage_debt,
+            total_liabilities=total_liabilities,
+        )
+        
+        # Determine financial profile type dynamically
+        financial_profile = _determine_financial_profile(
+            net_worth=net_worth,
+            operational_net_worth=operational_net_worth,
+            liquidity_coverage_months=liquidity_coverage_months,
+            debt_quality_score=debt_quality_score,
+            liquid_assets=liquid_assets,
+            total_assets=total_assets,
+        )
+        
+        financial_structure = {
+            "operational_net_worth": operational_net_worth,
+            "liquidity_coverage_months": liquidity_coverage_months,
+            "debt_quality_score": debt_quality_score,
+            "mortgage_debt": mortgage_debt,
+            "other_debt": other_debt,
+            "liquid_assets": liquid_assets,
+            "diagnosis_tags": diagnosis_tags,
+            "financial_profile": financial_profile,
+        }
+
+        # Detect primary currency (currency with highest total absolute balance)
+        base_currency = settings.default_base_currency
+        if currency_totals:
+            base_currency = max(currency_totals.items(), key=lambda x: x[1])[0]
+
         result = {
             "total_assets": total_assets,
             "total_liabilities": total_liabilities,
-            "net_worth": total_assets - total_liabilities,
+            "net_worth": net_worth,
             "assets_breakdown": breakdown,
+            "financial_structure": financial_structure,
+            "base_currency": base_currency,
         }
         
         return result

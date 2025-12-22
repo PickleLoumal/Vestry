@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import time
 from difflib import SequenceMatcher
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from langfuse import observe
 
@@ -33,6 +33,7 @@ from vestry.agents.quant.analytics import (
     calculate_rebalancing,
     detect_duplicate_transactions,
     detect_monthly_anomalies,
+    detect_primary_currency,
     monthly_cash_flow,
     query_expenses,
     query_income,
@@ -354,7 +355,7 @@ class QuantAgent:
             # This ensures both chat analysis and sidebar use identical calculation logic
             report = await self.perform_deep_scan(
                 cash_flow_series=None,  # Use calculated burn series
-                current_cash=0.0,  # Use total_assets (default behavior)
+                current_cash=0.0,  # Will use liquid_assets from net_worth.financial_structure (extracted automatically)
                 cash_flow_months=cash_flow_months,
                 shock_income_drop_pct=0.2,  # Standard shock test
                 shock_expense_increase_pct=0.15,  # Standard shock test
@@ -459,7 +460,8 @@ class QuantAgent:
         Balance check with health reporting.
         """
         try:
-            net_worth = await self.sql_repo.get_net_worth()
+            # For balance_check, we don't have cash_flow data, so use 0 for avg_expense
+            net_worth = await self.sql_repo.get_net_worth(avg_monthly_expense=0.0)
             total_assets = net_worth.get("total_assets", 0)
 
             if total_assets == 0:
@@ -575,10 +577,13 @@ class QuantAgent:
             f"QuantAgent specific_query: Querying {len(sanitized_accounts)} accounts"
         )
 
+        # Detect base currency from accounts
+        base_currency = await detect_primary_currency(fallback_currency="HKD", rates=DEFAULT_RATES)
+
         # Build targeted BQL query
         # Filter expenses/income to matched accounts only
-        expenses = query_expenses(entries, options_map, rates=DEFAULT_RATES)
-        incomes = query_income(entries, options_map, rates=DEFAULT_RATES)
+        expenses = query_expenses(entries, options_map, rates=DEFAULT_RATES, base_currency=base_currency)
+        incomes = query_income(entries, options_map, rates=DEFAULT_RATES, base_currency=base_currency)
 
         # Filter results to sanitized accounts
         filtered_expenses = [
@@ -594,7 +599,7 @@ class QuantAgent:
 
         # Build minimal report
         cash_flow = monthly_cash_flow(
-            entries, options_map, months=directives.time_window_months
+            entries, options_map, months=directives.time_window_months, rates=DEFAULT_RATES, base_currency=base_currency
         )
         burn_stats = calculate_burn_stats([max(-cf["net"], 0.0) for cf in cash_flow])
 
@@ -656,8 +661,11 @@ class QuantAgent:
             self.limit, self.max_pages
         )
 
+        # Detect base currency from accounts
+        base_currency = await detect_primary_currency(fallback_currency="HKD", rates=DEFAULT_RATES)
+        
         # Only compute net worth - skip expensive operations
-        net_worth = await query_net_worth(entries, options_map, rates=DEFAULT_RATES)
+        net_worth = await query_net_worth(entries, options_map, rates=DEFAULT_RATES, base_currency=base_currency)
 
         # Minimal report
         return build_report(
@@ -705,6 +713,45 @@ class QuantAgent:
                         accounts.add(posting.account)
 
         return accounts
+
+    def _extract_liquid_assets_from_net_worth(
+        self, net_worth: dict[str, Any], fallback_value: float = 0.0
+    ) -> float:
+        """
+        Extract liquid assets from net_worth data structure.
+        
+        Priority order (most accurate to least accurate):
+        1. financial_structure.liquid_assets (most accurate - excludes illiquid assets)
+        2. total_assets (fallback - includes all assets)
+        3. fallback_value (default fallback)
+        
+        This method ensures we always use the most accurate liquidity data available
+        from the user's actual account balances, avoiding hardcoded values.
+        
+        Args:
+            net_worth: Net worth dictionary from query_net_worth() or SQL repo
+            fallback_value: Value to return if no liquid assets found
+        
+        Returns:
+            Liquid assets amount in base currency
+        """
+        if not net_worth or not isinstance(net_worth, dict):
+            return fallback_value
+        
+        # Priority 1: financial_structure.liquid_assets (most accurate)
+        financial_structure = net_worth.get("financial_structure")
+        if financial_structure and isinstance(financial_structure, dict):
+            liquid_assets = financial_structure.get("liquid_assets")
+            if liquid_assets is not None and liquid_assets > 0:
+                return float(liquid_assets)
+        
+        # Priority 2: total_assets (fallback - less accurate but better than nothing)
+        total_assets = net_worth.get("total_assets")
+        if total_assets is not None and total_assets > 0:
+            return float(total_assets)
+        
+        # Priority 3: fallback_value
+        return fallback_value
 
     async def get_account_schema_summary(self) -> list[str]:
         """
@@ -759,16 +806,25 @@ class QuantAgent:
                 await self.sql_repo.connect()
                 logger.debug("quant_pool_connected", elapsed_ms=int((time.time() - connect_start)*1000))
 
-                # Execute queries in parallel
+                # Execute queries in parallel (net_worth needs avg_expense, so fetch cash_flow first)
                 query_start = time.time()
-                net_worth_task = self.sql_repo.get_net_worth()
                 cash_flow_task = self.sql_repo.get_monthly_cashflow(cash_flow_months)
                 expenses_task = self.sql_repo.get_category_breakdown("Expense")
                 incomes_task = self.sql_repo.get_category_breakdown("Revenue")
 
-                net_worth, cash_flow, expenses, incomes = await asyncio.gather(
-                    net_worth_task, cash_flow_task, expenses_task, incomes_task
+                cash_flow, expenses, incomes = await asyncio.gather(
+                    cash_flow_task, expenses_task, incomes_task
                 )
+                
+                # Calculate avg_expense for net_worth calculation
+                count = len(cash_flow)
+                if count > 0:
+                    avg_expense = sum(cf["expense"] for cf in cash_flow) / count
+                else:
+                    avg_expense = 0.0
+                
+                # Now fetch net_worth with avg_expense for financial_structure calculation
+                net_worth = await self.sql_repo.get_net_worth(avg_monthly_expense=avg_expense)
                 
                 query_elapsed_ms = int((time.time() - query_start)*1000)
                 total_elapsed_s = time.time() - sql_start
@@ -783,13 +839,10 @@ class QuantAgent:
                 )
 
                 # Calculations
-                count = len(cash_flow)
                 if count > 0:
                     avg_income = sum(cf["income"] for cf in cash_flow) / count
-                    avg_expense = sum(cf["expense"] for cf in cash_flow) / count
                 else:
                     avg_income = 0.0
-                    avg_expense = 0.0
 
                 avg_net = avg_income - avg_expense
 
@@ -799,8 +852,9 @@ class QuantAgent:
 
                 burn_stats = calculate_burn_stats(burn_series)
 
-                derived_cash = net_worth.get("total_assets", 0.0)
-                cash_for_runway = current_cash if current_cash else derived_cash
+                # Extract liquid assets from net_worth (prioritizes financial_structure.liquid_assets)
+                liquid_assets = self._extract_liquid_assets_from_net_worth(net_worth, fallback_value=0.0)
+                cash_for_runway = current_cash if current_cash > 0 else liquid_assets
                 current_burn = abs(avg_net) if avg_net < 0 else 0.0
 
                 runway = simulate_runway(
@@ -822,8 +876,10 @@ class QuantAgent:
                     total_assets=net_worth.get("total_assets", 0.0),
                 )
 
+                # Use liquid assets for Monte Carlo (more accurate for investment projections)
+                liquid_assets_for_mc = self._extract_liquid_assets_from_net_worth(net_worth, fallback_value=0.0)
                 monte_carlo = run_monte_carlo(
-                    current_net_worth=net_worth.get("total_assets", 0.0),
+                    current_net_worth=liquid_assets_for_mc,
                     monthly_net_flow=avg_net,
                 )
 
@@ -918,13 +974,22 @@ class QuantAgent:
                 # Connect to SQL
                 await self.sql_repo.connect()
 
-                # 1. Get net worth (includes liquid assets)
+                # 1. Get cash flow first to calculate avg_expense
+                cf_start = time.time()
+                cash_flow_list = await self.sql_repo.get_monthly_cashflow(months=12)
+                if cash_flow_list:
+                    avg_expense = sum(cf.get("expense", 0) for cf in cash_flow_list) / len(cash_flow_list)
+                else:
+                    avg_expense = 0.0
+                
+                # 2. Get net worth (includes liquid assets and financial_structure)
                 nw_start = time.time()
-                net_worth_data = await self.sql_repo.get_net_worth()
-                liquid_assets = net_worth_data.get("total_assets", 0)
+                net_worth_data = await self.sql_repo.get_net_worth(avg_monthly_expense=avg_expense)
+                # Extract liquid assets using unified method (prioritizes financial_structure.liquid_assets)
+                liquid_assets = self._extract_liquid_assets_from_net_worth(net_worth_data, fallback_value=0.0)
                 liquid_data = {
                     "liquid_assets": liquid_assets,
-                    "breakdown": net_worth_data.get("assets_breakdown", {}),
+                    "breakdown": net_worth_data.get("assets_breakdown", []),
                 }
                 nw_time = time.time() - nw_start
                 logger.debug(
@@ -933,26 +998,13 @@ class QuantAgent:
                     duration_ms=int(nw_time * 1000),
                 )
 
-                # 2. Get cash flow
-                cf_start = time.time()
-                cash_flow_list = await self.sql_repo.get_monthly_cashflow(months=12)
-                # Note: get_monthly_cashflow returns list[dict] directly, not {"monthly_data": [...]}
-
+                # 3. Calculate income and net flow from already-fetched cash_flow_list
                 if cash_flow_list:
                     avg_income = sum(cf.get("income", 0) for cf in cash_flow_list) / len(cash_flow_list)
-                    avg_expense = sum(cf.get("expense", 0) for cf in cash_flow_list) / len(cash_flow_list)
                     avg_net = avg_income - avg_expense
                 else:
                     avg_income = 0.0
-                    avg_expense = 0.0
                     avg_net = 0.0
-                cf_time = time.time() - cf_start
-                logger.debug(
-                    "quant_simulate_sql_cash_flow",
-                    avg_income=avg_income,
-                    avg_expense=avg_expense,
-                    duration_ms=int(cf_time * 1000),
-                )
 
                 sql_time = time.time() - sql_start
                 logger.info(
@@ -985,10 +1037,13 @@ class QuantAgent:
                 entries_count=len(entries),
             )
 
+            # Detect base currency from accounts
+            base_currency = await detect_primary_currency(fallback_currency="HKD", rates=DEFAULT_RATES)
+
             # 2. Query liquid assets
             liquid_start = time.time()
             logger.debug("quant_simulate_api_liquid_start")
-            liquid_data = await query_liquid_assets(entries, options_map)
+            liquid_data = await query_liquid_assets(entries, options_map, rates=DEFAULT_RATES, base_currency=base_currency)
             liquid_assets = liquid_data["liquid_assets"]
             liquid_time = time.time() - liquid_start
             logger.debug(
@@ -1000,7 +1055,7 @@ class QuantAgent:
             # 3. Calculate cash flow
             cf_start = time.time()
             logger.debug("quant_simulate_api_cashflow_start", months=12)
-            cash_flow = monthly_cash_flow(entries, options_map, months=12)
+            cash_flow = monthly_cash_flow(entries, options_map, months=12, rates=DEFAULT_RATES, base_currency=base_currency)
             if cash_flow:
                 avg_expense = sum(cf["expense"] for cf in cash_flow) / len(cash_flow)
                 avg_income = sum(cf["income"] for cf in cash_flow) / len(cash_flow)

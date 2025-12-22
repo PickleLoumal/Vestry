@@ -12,6 +12,7 @@ from vestry.agents.quant.models import (
     AssetBreakdownItem,
     BurnRate,
     CashFlowItem,
+    FinancialStructure,
     MonteCarloResult,
     NetWorth,
     QuantMetrics,
@@ -52,11 +53,18 @@ def build_report(
     net_worth_model = None
     if net_worth:
         items = [AssetBreakdownItem(**i) for i in net_worth.get("assets_breakdown", [])]
+        
+        # Build financial_structure if present
+        financial_structure = None
+        if "financial_structure" in net_worth:
+            financial_structure = FinancialStructure(**net_worth["financial_structure"])
+        
         net_worth_model = NetWorth(
             total_assets=net_worth["total_assets"],
             total_liabilities=net_worth["total_liabilities"],
             net_worth=net_worth["net_worth"],
             assets_breakdown=items,
+            financial_structure=financial_structure,
         )
 
     rebalancing_model = None

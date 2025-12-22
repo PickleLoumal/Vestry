@@ -44,6 +44,11 @@ See Also:
     - `.cursor/rules/project-rules/schema-registry.mdc`: Full documentation
 """
 
+from vestry.presentation.schemas.accounts import (
+    AccountResponse,
+    AccountUpdateRequest,
+    AccountUpdateResponse,
+)
 from vestry.presentation.schemas.agents import (
     ChatAnalysisRequest,
     ChatStreamRequest,
@@ -77,6 +82,7 @@ from vestry.presentation.schemas.quant import (
     CashFlowItem,
     DuplicateTransaction,
     ExpenseSpike,
+    FinancialStructure,
     MonteCarloPath,
     MonteCarloResult,
     NetWorth,
@@ -105,6 +111,10 @@ from vestry.presentation.schemas.registry import (
 )
 
 __all__ = [
+    # Accounts
+    "AccountResponse",
+    "AccountUpdateRequest",
+    "AccountUpdateResponse",
     # Agents
     "ChatAnalysisRequest",
     "ChatStreamRequest",
@@ -138,6 +148,7 @@ __all__ = [
     "CashFlowItem",
     "DuplicateTransaction",
     "ExpenseSpike",
+    "FinancialStructure",
     "MonteCarloPath",
     "MonteCarloResult",
     "NetWorth",

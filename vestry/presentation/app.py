@@ -17,7 +17,7 @@ from structlog.contextvars import bind_contextvars, clear_contextvars
 
 from vestry.config import settings
 from vestry.logging import configure_logging, get_logger
-from vestry.presentation.routers import agents, beancount, health, market, quant, transactions
+from vestry.presentation.routers import accounts, agents, beancount, health, market, quant, transactions
 from vestry.infrastructure.repositories.firefly_db import get_shared_pool, close_shared_pool
 
 # Schema Registry - imports streaming schemas to trigger @agent_event registration
@@ -83,6 +83,7 @@ def create_app() -> FastAPI:
     app.include_router(
         transactions.router, prefix="/transactions", tags=["Transactions"]
     )
+    app.include_router(accounts.router, prefix="/accounts", tags=["Accounts"])
     app.include_router(beancount.router, prefix="/beancount", tags=["Beancount"])
     app.include_router(quant.router, prefix="/quant", tags=["Quant"])
     app.include_router(agents.router, prefix="/agents", tags=["Agents"])

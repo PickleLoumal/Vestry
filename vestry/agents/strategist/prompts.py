@@ -18,23 +18,34 @@ def build_synthesis_prompt(
 
     prompt_parts = [f"User Query: {query}\n"]
 
+    # Detect currency from quant data or use default
+    base_currency = "HKD"
+    if "simulation" in quant:
+        sim = quant["simulation"]
+        base_currency = sim.get("expense_currency", "HKD")
+    elif "metrics" in quant:
+        metrics = quant.get("metrics", {})
+        net_worth = metrics.get("net_worth", {})
+        if isinstance(net_worth, dict):
+            base_currency = net_worth.get("base_currency", "HKD")
+
     # 1. Quant Context (Hard Data)
     if "simulation" in quant:
         sim = quant["simulation"]
         metrics = quant.get("metrics", {})
         prompt_parts.append("--- Financial Simulation Results ---")
         prompt_parts.append(
-            f"Current Liquid Assets: {sim.get('liquid_assets_pre', 0):,.2f} HKD"
+            f"Current Liquid Assets: {sim.get('liquid_assets_pre', 0):,.2f} {base_currency}"
         )
         prompt_parts.append(
-            f"Post-Expense Liquid Assets: {sim.get('liquid_assets_post', 0):,.2f} HKD"
+            f"Post-Expense Liquid Assets: {sim.get('liquid_assets_post', 0):,.2f} {base_currency}"
         )
         prompt_parts.append(f"Current Runway: {sim.get('runway_pre_months', 0)} months")
         prompt_parts.append(
             f"Post-Expense Runway: {sim.get('runway_post_months', 0)} months"
         )
         prompt_parts.append(
-            f"Monthly Burn Rate: {metrics.get('avg_monthly_expense', 0):,.2f} HKD"
+            f"Monthly Burn Rate: {metrics.get('avg_monthly_expense', 0):,.2f} {base_currency}"
         )
         prompt_parts.append(f"Simulation Status: {sim.get('status', 'Unknown')}\n")
     elif "metrics" in quant:
@@ -44,19 +55,69 @@ def build_synthesis_prompt(
         # Net Worth / Liquid Assets (from QuantMetrics.net_worth)
         net_worth = m.get("net_worth", {})
         total_assets = net_worth.get("total_assets", 0)
+        total_liabilities = net_worth.get("total_liabilities", 0)
+        net_worth_value = net_worth.get("net_worth", 0)
+        
+        # Update base_currency from net_worth if available
+        if isinstance(net_worth, dict):
+            base_currency = net_worth.get("base_currency", base_currency)
+        
         if total_assets > 0:
-            prompt_parts.append(f"Total Liquid Assets: {total_assets:,.2f} HKD")
+            prompt_parts.append(f"Total Assets: {total_assets:,.2f} {base_currency}")
+        if total_liabilities > 0:
+            prompt_parts.append(f"Total Liabilities: {total_liabilities:,.2f} {base_currency}")
+        prompt_parts.append(f"Net Worth: {net_worth_value:,.2f} {base_currency}")
+        
+        # Financial Structure Analysis (Dynamic profile detection)
+        financial_structure = net_worth.get("financial_structure")
+        if financial_structure and isinstance(financial_structure, dict):
+            prompt_parts.append("\n--- Financial Structure Analysis ---")
+            operational_nw = financial_structure.get("operational_net_worth", 0)
+            liquidity_months = financial_structure.get("liquidity_coverage_months", 0)
+            debt_quality = financial_structure.get("debt_quality_score", 0)
+            mortgage_debt = financial_structure.get("mortgage_debt", 0)
+            other_debt = financial_structure.get("other_debt", 0)
+            liquid_assets = financial_structure.get("liquid_assets", 0)
+            tags = financial_structure.get("diagnosis_tags", [])
+            
+            prompt_parts.append(f"Operational Net Worth (excl. mortgage): {operational_nw:,.2f} {base_currency}")
+            prompt_parts.append(f"Liquidity Coverage: {liquidity_months:.1f} months")
+            prompt_parts.append(f"Debt Quality Score: {debt_quality:.1f}/100")
+            prompt_parts.append(f"Mortgage Debt: {mortgage_debt:,.2f} {base_currency}")
+            prompt_parts.append(f"Other Debt (credit cards, loans): {other_debt:,.2f} {base_currency}")
+            prompt_parts.append(f"Liquid Assets: {liquid_assets:,.2f} {base_currency}")
+            
+            if tags:
+                prompt_parts.append(f"Profile Tags: {', '.join(tags)}")
+            
+            # Dynamic financial profile context
+            fin_profile = financial_structure.get("financial_profile")
+            if fin_profile and isinstance(fin_profile, dict):
+                profile_type = fin_profile.get("profile_type", "balanced_financials")
+                confidence = fin_profile.get("confidence", 0)
+                opt_focus = fin_profile.get("optimization_focus", [])
+                
+                prompt_parts.append(f"\n📊 FINANCIAL PROFILE: {profile_type} (confidence: {confidence:.0%})")
+                if opt_focus:
+                    prompt_parts.append(f"Optimization Focus: {', '.join(opt_focus)}")
+                
+                # Add contextual rules based on actual indicators
+                if net_worth_value < 0 and operational_nw > 0:
+                    prompt_parts.append("\n⚠️ INTERPRETATION NOTE:")
+                    prompt_parts.append("Net worth is negative but operational capital is positive.")
+                    prompt_parts.append("This is typically due to mortgage leverage, NOT poor financial health.")
+                    prompt_parts.append(f"Focus on operational net worth ({operational_nw:,.0f} {base_currency}) as the relevant metric.")
         
         # Runway
         survival_runway = m.get("survival_runway", {})
         runway_months = survival_runway.get("months", 0)
         runway_status = survival_runway.get("status", "Unknown")
-        prompt_parts.append(f"Runway: {runway_months} months ({runway_status})")
+        prompt_parts.append(f"\nRunway: {runway_months} months ({runway_status})")
         
         # Burn Rate
         burn_rate = m.get("burn_rate", {})
         burn_mean = burn_rate.get("mean", 0)
-        prompt_parts.append(f"Monthly Burn Rate: {burn_mean:,.2f} HKD\n")
+        prompt_parts.append(f"Monthly Burn Rate: {burn_mean:,.2f} {base_currency}\n")
 
     # 2. Scout Context (Market Intelligence)
     prompt_parts.append("--- Market Intelligence (Scout) ---")
