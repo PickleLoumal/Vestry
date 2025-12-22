@@ -169,7 +169,17 @@ class ScoutAgent:
                 tickers=directives.target_tickers,
                 tickers_count=len(directives.target_tickers),
                 fetch_macro=directives.fetch_macro,
+                use_agentic_mode=getattr(directives, "use_agentic_mode", False),
             )
+
+            # Check for agentic mode - delegate to execute_agentic
+            use_agentic_mode = getattr(directives, "use_agentic_mode", False)
+            if use_agentic_mode and settings.xai_api_key:
+                logger.info(
+                    "scout_execute_delegate_to_agentic",
+                    reason="use_agentic_mode=True",
+                )
+                return await self.execute_agentic(directives)
 
             # Check for X search intent
             use_x_search = getattr(directives, "use_x_search", False)

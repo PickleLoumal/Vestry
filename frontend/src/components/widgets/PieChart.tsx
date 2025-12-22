@@ -70,7 +70,7 @@ export const PieChart: React.FC<PieChartWidget> = ({
           {donut && (
             <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
               <div className="text-center">
-                <div className="text-[18px] font-sans text-black leading-none tabular-nums">
+                <div className="text-[18px] text-black leading-none tabular-nums">
                   {total > 1000000 
                     ? `${(total / 1000000).toFixed(1)}M` 
                     : (total / 1000).toFixed(0) + 'k'
@@ -91,7 +91,7 @@ export const PieChart: React.FC<PieChartWidget> = ({
                     className="w-1.5 h-1.5 shrink-0" 
                     style={{ backgroundColor: SWISS_PALETTE[i % SWISS_PALETTE.length] }}
                   />
-                  <span className="text-[#666] font-sans truncate group-hover:text-black transition-colors">
+                  <span className="text-[#666] truncate group-hover:text-black transition-colors">
                     {item.name}
                   </span>
                 </div>

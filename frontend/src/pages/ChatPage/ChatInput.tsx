@@ -16,7 +16,7 @@ export const ChatInput = ({ input, setInput, isProcessing, handleSend }: ChatInp
             <ChevronRight size={18} strokeWidth={1.5} />
           </div>
           <input 
-            className="flex-1 bg-transparent text-lg font-sans text-[#28374A] placeholder:text-[#D3C7AD] outline-none h-14 px-6"
+            className="flex-1 bg-transparent text-lg text-[#28374A] placeholder:text-[#D3C7AD] outline-none h-14 px-6"
             placeholder="Issue a directive..."
             value={input}
             onChange={(e) => setInput(e.target.value)}

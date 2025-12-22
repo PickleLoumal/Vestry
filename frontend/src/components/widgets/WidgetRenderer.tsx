@@ -10,7 +10,6 @@ import { SystemError } from './SystemError'
 import { Onboarding } from './Onboarding'
 import { WarningBanner } from './WarningBanner'
 import { SourceLinks } from './SourceLinks'
-import { Tradeoff } from './Tradeoff'
 import { UnknownWidget } from './UnknownWidget'
 import { WidgetErrorBoundary } from './WidgetErrorBoundary'
 import type { AnyWidget } from './types'
@@ -27,7 +26,6 @@ const WIDGET_MAP: Record<string, React.FC<any>> = {
   warning_banner: WarningBanner,
   line_chart: LineChart,
   source_links: SourceLinks,
-  tradeoff: Tradeoff,
 }
 
 export const WidgetRenderer: React.FC<{ widget: AnyWidget }> = ({ widget }) => {

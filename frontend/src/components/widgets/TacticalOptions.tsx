@@ -2,6 +2,7 @@ import React from 'react'
 import { ArrowRight } from 'lucide-react'
 import { cn } from '../../lib/utils'
 import type { TacticalOptionsWidget } from './types'
+import { CitationText } from './CitationText'
 
 export const TacticalOptions: React.FC<TacticalOptionsWidget> = ({
   title,
@@ -29,9 +30,9 @@ export const TacticalOptions: React.FC<TacticalOptionsWidget> = ({
             
             <div className="flex-1 space-y-1">
               <div className="flex items-center gap-3">
-                {/* Tactical Content - Main Focal Point */}
+                {/* Tactical Content - Main Focal Point with Citation Support */}
                 <p className="text-[15px] font-normal text-black leading-relaxed max-w-2xl">
-                  {String(option.description || '')}
+                  <CitationText>{String(option.description || '')}</CitationText>
                 </p>
                 
                 {show_risk_badge && option.risk_level && (

@@ -282,6 +282,7 @@ class QuantAgent:
         Returns:
             QuantResultWithHealth containing both the report and health metadata
         """
+        
         total_start = time.time()
         mode = directives.analysis_mode
         logger.info("quant_execute_with_health_start", mode=mode)

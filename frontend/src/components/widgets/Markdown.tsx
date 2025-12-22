@@ -2,92 +2,12 @@ import React from 'react'
 import ReactMarkdown from 'react-markdown'
 import type { MarkdownWidget } from './types'
 import { cn } from '../../lib/utils'
+import { CitationText } from './CitationText'
 
-/**
- * Parse inline citations in format [[label:value:source]]
- * Returns React elements with appropriate styling based on source type
- */
-const parseCitations = (text: string): React.ReactNode => {
-  // Match [[label:value:source]] pattern
-  const citationRegex = /\[\[([^:]+):([^:]+):([^\]]+)\]\]/g
-  const parts: React.ReactNode[] = []
-  let lastIndex = 0
-  let match: RegExpExecArray | null
-
-  while ((match = citationRegex.exec(text)) !== null) {
-    // Add text before the citation
-    if (match.index > lastIndex) {
-      parts.push(text.slice(lastIndex, match.index))
-    }
-
-    const [, label, value, source] = match
-    const sourceStyles: Record<string, string> = {
-      quant: 'bg-[#D1FAE5] text-[#064e3b]', // Subtle Emerald highlighter
-      scout: 'bg-[#DBEAFE] text-[#1e3a8a]', // Subtle Blue highlighter
-      calc: 'bg-[#FEF3C7] text-[#92400e]',  // Subtle Amber highlighter
-    }
-
-    const style = sourceStyles[source] || 'bg-gray-100 text-gray-900'
-
-    parts.push(
-      <mark
-        key={`${match.index}-${label}`}
-        className={cn(
-          'px-1 py-0.5 mx-0.5 rounded-sm font-semibold cursor-default select-none text-[inherit]',
-          style
-        )}
-        title={`${label}: ${value} (Source: ${source})`}
-      >
-        {value}
-      </mark>
-    )
-
-    lastIndex = match.index + match[0].length
-  }
-
-  // Add remaining text
-  if (lastIndex < text.length) {
-    parts.push(text.slice(lastIndex))
-  }
-
-  return parts.length > 0 ? parts : text
-}
-
-/**
- * Custom text renderer that handles inline citations
- */
-const CitationText: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  if (typeof children === 'string') {
-    return <>{parseCitations(children)}</>
-  }
-  
-  // Handle array of children (React.Children)
-  if (Array.isArray(children)) {
-    return (
-      <>
-        {children.map((child, i) => 
-          typeof child === 'string' ? (
-            <React.Fragment key={i}>{parseCitations(child)}</React.Fragment>
-          ) : (
-            <React.Fragment key={i}>{child}</React.Fragment>
-          )
-        )}
-      </>
-    )
-  }
-
-  return <>{children}</>
-}
-
-export const Markdown: React.FC<MarkdownWidget> = ({ title, content }) => {
+export const Markdown: React.FC<MarkdownWidget> = ({ content }) => {
   return (
-    <div className="w-full py-2">
-      {title && (
-        <div className="text-[9px] font-mono uppercase tracking-[0.15em] text-[#999] mb-4">
-          {title}
-        </div>
-      )}
-      <div className="prose prose-sm prose-neutral max-w-none font-sans text-black leading-relaxed">
+    <div className="w-full">
+      <div className="prose prose-sm prose-neutral max-w-none text-black leading-relaxed">
         <ReactMarkdown
           components={{
             p: ({ children }) => (
@@ -95,11 +15,37 @@ export const Markdown: React.FC<MarkdownWidget> = ({ title, content }) => {
                 <CitationText>{children}</CitationText>
               </p>
             ),
-            strong: ({ children }) => (
-              <span className="font-semibold text-black">
-                <CitationText>{children}</CitationText>
-              </span>
-            ),
+            strong: ({ children }) => {
+              // Extract text content safely from children
+              const extractText = (node: React.ReactNode): string => {
+                if (typeof node === 'string') return node;
+                if (typeof node === 'number') return String(node);
+                if (Array.isArray(node)) return node.map(extractText).join('');
+                if (node && typeof node === 'object' && 'props' in node) {
+                  const element = node as React.ReactElement<{ children?: React.ReactNode }>;
+                  return extractText(element.props.children);
+                }
+                return '';
+              };
+              
+              const text = extractText(children);
+              // Check if this is a section header like "I. Strategic Context" or "II. Decision Rationale"
+              const isSectionHeader = /^[IVX]+\.\s/.test(text);
+              
+              if (isSectionHeader) {
+                return (
+                  <span className="block font-semibold text-black mt-6 first:mt-0 mb-3">
+                    <CitationText>{children}</CitationText>
+                  </span>
+                );
+              }
+              
+              return (
+                <span className="font-semibold text-black">
+                  <CitationText>{children}</CitationText>
+                </span>
+              );
+            },
             ul: ({ children }) => <ul className="list-none pl-0 mb-4 space-y-3">{children}</ul>,
             li: ({ children }) => (
               <li className="flex gap-3 text-[15px] font-normal text-black/80">
@@ -107,11 +53,19 @@ export const Markdown: React.FC<MarkdownWidget> = ({ title, content }) => {
                 <span><CitationText>{children}</CitationText></span>
               </li>
             ),
-            h1: ({ children }) => <h3 className="text-xl font-sans font-medium text-black mt-10 mb-6 tracking-tight border-b border-[#F5F5F5] pb-2">{children}</h3>,
-            h2: ({ children }) => <h4 className="text-lg font-sans font-medium text-black mt-8 mb-4 tracking-tight">{children}</h4>,
-            h3: ({ children }) => <h5 className="text-[10px] font-mono uppercase tracking-widest text-[#999] mt-6 mb-3">{children}</h5>,
+            h1: ({ children }) => <h3 className="text-xl font-medium text-black mt-10 mb-6 tracking-tight border-b border-[#F5F5F5] pb-2">{children}</h3>,
+            h2: ({ children }) => <h4 className="text-lg font-medium text-black mt-8 mb-4 tracking-tight">{children}</h4>,
+            h3: ({ children }) => {
+              // Hide "CFO Decision Memo" title
+              const text = typeof children === 'string' ? children : 
+                Array.isArray(children) ? children.join('') : '';
+              if (text.toLowerCase().includes('cfo decision memo')) {
+                return null;
+              }
+              return <h5 className="text-[10px] font-mono uppercase tracking-widest text-[#999] mt-4 mb-3 first:mt-0">{children}</h5>;
+            },
             blockquote: ({ children }) => (
-              <blockquote className="border-l-2 border-black pl-6 py-1 my-8 italic text-[#444] font-sans text-lg leading-relaxed">
+              <blockquote className="border-l-2 border-black pl-6 py-1 my-8 italic text-[#444] text-lg leading-relaxed">
                 {children}
               </blockquote>
             ),
@@ -120,6 +74,58 @@ export const Markdown: React.FC<MarkdownWidget> = ({ title, content }) => {
                 {children}
               </code>
             ),
+            // Handle x.ai inline citations: [[N]](url) becomes <a>[N]</a> after markdown parsing
+            a: ({ href, children }) => {
+              // Check if this is a citation link (text is [N] format)
+              const text = typeof children === 'string' ? children : 
+                (Array.isArray(children) && children.length === 1 && typeof children[0] === 'string') 
+                  ? children[0] : '';
+              const isCitation = /^\[\d+\]$/.test(text);
+              
+              if (isCitation && href) {
+                // Determine source type from URL for styling
+                const isXTwitter = href.includes('twitter.com') || href.includes('x.com');
+                const textColor = isXTwitter ? 'text-[#7c3aed]' : 'text-[#1e3a8a]';
+                
+                // Extract citation number
+                const citationNum = text.replace(/[\[\]]/g, '');
+                
+                // Extract domain for tooltip
+                let domain = '';
+                try {
+                  domain = new URL(href).hostname.replace('www.', '');
+                } catch {
+                  domain = href.slice(0, 30);
+                }
+                
+                return (
+                  <a
+                    href={href}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className={cn(
+                      'relative -top-1 text-[10px] font-semibold cursor-pointer no-underline hover:underline',
+                      textColor
+                    )}
+                    title={`[${citationNum}] ${domain}`}
+                  >
+                    [{citationNum}]
+                  </a>
+                );
+              }
+              
+              // Regular link
+              return (
+                <a 
+                  href={href} 
+                  target="_blank" 
+                  rel="noopener noreferrer"
+                  className="text-[#1e3a8a] underline hover:text-[#1e40af]"
+                >
+                  {children}
+                </a>
+              );
+            },
           }}
         >
           {content}

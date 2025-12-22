@@ -209,21 +209,25 @@ class StrategistAgent:
 
         # Build user prompt with data context
         user_prompt = self._build_sdui_user_prompt(user_query, scout, quant, issues)
+        
 
         try:
             # LLM call with SDUI prompt
+            # enable_web_search=True uses xai_sdk agentic mode for inline citations
             completion = await self.llm.chat(
                 messages=[
                     {"role": "system", "content": STRATEGIST_SDUI_V3},
                     {"role": "user", "content": user_prompt},
                 ],
-                max_tokens=1024,  # Reduced from 20480 - intent output is small
-                temperature=0.1,  # Very low for consistent intent selection
+                max_tokens=2048,
+                temperature=0.1,
                 json_mode=True,
+                enable_web_search=True,  # Enable [[N]](url) inline citations
             )
 
             # Parse response
             parsed = self._parse_json_block(completion)
+            
 
             # Extract citations from Scout data
             source_citations = []
@@ -420,9 +424,11 @@ class StrategistAgent:
         if scout:
             scout_parts = []
             
-            # Summary
+            # Summary - pass full content to preserve inline citations [[N]](url)
             if summary := scout.get("summary"):
-                scout_parts.append(f"Summary: {summary[:400]}")
+                # Preserve citations by not truncating too aggressively
+                # x.ai agentic mode returns ~5000 chars with inline citations
+                scout_parts.append(f"Summary: {summary[:3000]}")
             
             # Signals (key insights from search)
             if signals := scout.get("signals"):
@@ -434,11 +440,14 @@ class StrategistAgent:
                         elif isinstance(sig, str):
                             scout_parts.append(f"- {sig[:100]}")
             
-            # Source URLs (so LLM knows where data came from)
+            # Source URLs (provide full URLs so LLM can cite them using [[N]](url) format)
             if source_urls := scout.get("source_urls"):
                 if isinstance(source_urls, list) and source_urls:
-                    domains = [url.split("/")[2] if "://" in url else url for url in source_urls[:5]]
-                    scout_parts.append(f"Sources: {', '.join(domains)}")
+                    scout_parts.append("\n### Available Sources (use [[N]](url) to cite)")
+                    for i, url in enumerate(source_urls[:10], 1):
+                        # Extract domain for readability
+                        domain = url.split("/")[2] if "://" in url else url[:50]
+                        scout_parts.append(f"[{i}] {domain}: {url}")
             
             if scout_parts:
                 parts.append("## Market Intelligence (from Scout search)\n" + "\n".join(scout_parts))
@@ -474,13 +483,15 @@ class StrategistAgent:
                 base_currency = net_worth.get("base_currency", "HKD")
 
         # Simple keyword matching for intent detection
+        # Note: Use citation format [[Label:Value:source]] for all numbers
         if any(kw in query_lower for kw in ["余额", "balance", "多少钱", "how much"]):
             display_intent = "show_single_metric"
             if metrics := quant.get("metrics", {}):
                 if nw := metrics.get("net_worth"):
                     if isinstance(nw, dict):
-                        data_highlights["total_assets"] = nw.get("total_assets", 0)
-                        analysis_summary = f"Your total assets are {base_currency} {nw.get('total_assets', 0):,.0f}."
+                        total_assets = nw.get("total_assets", 0)
+                        data_highlights["total_assets"] = total_assets
+                        analysis_summary = f"Your total assets are [[Assets:{base_currency} {total_assets:,.0f}:quant]]."
 
         elif any(kw in query_lower for kw in ["支出", "expense", "花费", "spent"]):
             display_intent = "show_expense_breakdown"
@@ -497,7 +508,7 @@ class StrategistAgent:
                     if isinstance(runway, dict):
                         months = runway.get("months", 0)
                         data_highlights["runway_months"] = months
-                        analysis_summary = f"Your financial runway is {months} months."
+                        analysis_summary = f"Your financial runway is [[Runway:{months:.1f} months:quant]]."
         
         # Handle simulation results (affordability queries)
         if "simulation" in quant:
@@ -505,6 +516,7 @@ class StrategistAgent:
             display_intent = "show_simulation_result"
             status = sim.get("status", "Unknown")
             expense = sim.get("expense_buffered_hkd", sim.get("expense_original", 0))
+            runway_before = sim.get("runway_pre_months", 0)
             runway_after = sim.get("runway_post_months", 0)
             base_currency = sim.get("expense_currency", "HKD")
             
@@ -515,17 +527,23 @@ class StrategistAgent:
                 "assets_after": sim.get("liquid_assets_post", 0),
             }
             
-            # Generate analysis_summary based on Quant's verdict
+            # Generate analysis_summary with citation format
+            # Note: expense and runway_before are raw data (quant)
+            # runway_after is calculated/derived (calc)
+            expense_cite = f"[[Expense:{base_currency} {expense:,.0f}:quant]]"
+            runway_before_cite = f"[[Runway Pre:{runway_before:.1f} months:quant]]"
+            runway_after_cite = f"[[Runway Post:{runway_after:.1f} months:calc]]"
+            
             if status == "Safe":
-                analysis_summary = f"Yes, you can afford this expense ({base_currency} {expense:,.0f}). Your runway remains {runway_after:.1f} months after this purchase."
+                analysis_summary = f"Yes, you can afford this expense ({expense_cite}). Your runway reduces from {runway_before_cite} to {runway_after_cite}."
             elif status == "Warning":
-                analysis_summary = f"This expense ({base_currency} {expense:,.0f}) will reduce your runway to {runway_after:.1f} months. Proceed with caution."
+                analysis_summary = f"This expense ({expense_cite}) will reduce your runway from {runway_before_cite} to {runway_after_cite}. Proceed with caution."
             elif status == "Critical":
-                analysis_summary = f"This expense ({base_currency} {expense:,.0f}) would leave you with only {runway_after:.1f} months runway. High risk."
+                analysis_summary = f"This expense ({expense_cite}) would leave you with only {runway_after_cite} runway. High risk."
             elif status == "Bankrupt":
-                analysis_summary = f"You cannot afford this expense ({base_currency} {expense:,.0f}). Insufficient assets."
+                analysis_summary = f"You cannot afford this expense ({expense_cite}). Insufficient assets."
             else:
-                analysis_summary = f"Simulation shows {expense:,.0f} {base_currency} expense would leave {runway_after:.1f} months runway."
+                analysis_summary = f"Simulation shows {expense_cite} expense would leave {runway_after_cite} runway."
 
         elif any(kw in query_lower for kw in ["买", "afford", "can i", "能不能"]):
             display_intent = "show_simulation_result"

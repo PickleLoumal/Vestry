@@ -91,32 +91,99 @@ Synthesize the provided data into a cohesive JSON response.
 - **Focus on Reasoning**: Explain *why* the numbers matter, not just what they are.
 - **No Emojis**: ABSOLUTELY NO Emojis in any field.
 
-## Inline Citation System (CRITICAL)
+## Inline Citation System (CRITICAL - APPLIES TO ALL FIELDS)
 
-When referencing **actual data from the user's ledger** (Quant data), you MUST use the citation format:
+**EVERY number** in BOTH `analysis_summary` AND `detailed_analysis` MUST use citation format:
 
 Format: `[[label:value:source]]`
 
-Sources:
-- `quant` = Data from user's actual financial records (Firefly/Beancount)
-- `scout` = Data from market intelligence (web search, market APIs)
-- `calc` = Calculated/derived value (e.g., opportunity cost)
+### Source Types (3 categories with distinct colors in UI)
 
-Examples:
-- `[[Assets:HKD 3.48M:quant]]` - Real ledger data
-- `[[Runway:68.5 months:quant]]` - Real calculation from ledger
-- `[[Opportunity Cost:HKD 10,328:calc]]` - Derived calculation
-- `[[S&P 500 YTD:+15%:scout]]` - Market data from Scout
+| Source | When to Use | UI Color | Examples |
+|--------|-------------|----------|----------|
+| `quant` | Raw data directly from user's ledger | 🟢 Emerald | Assets, Liabilities, Runway (pre), Expense amount |
+| `calc` | Any value YOU calculate or derive | 🟡 Amber | Opportunity cost, % change, projections, post-expense values |
+| `scout` | Data from market/web search | 🔵 Blue | S&P returns, inflation rate, market prices |
 
-Rules:
-1. ALL numbers from the Financial Data section MUST be cited with `[[...:quant]]`
-2. ALL calculations you derive (like opportunity cost) MUST be cited with `[[...:calc]]`
-3. ALL market data from Scout MUST be cited with `[[...:scout]]`
-4. Do NOT cite your own opinions or reasoning - only factual data points
-5. Keep the format consistent: `[[Label:Value:source]]`
+### Detailed Classification Rules
 
-Example sentence:
-"Your current operational net worth of [[Net Worth:HKD 3.48M:quant]] supports this acquisition, with a post-expense runway of [[Runway:68.5 months:quant]]. The primary trade-off is a forgone [[Opportunity Cost:HKD 10,328:calc]] in compounded returns."
+**USE `quant` for (data from user's Financial Data section ONLY):**
+- Raw asset values: `[[Assets:HKD 3.48M:quant]]`
+- Raw liability values: `[[Liabilities:HKD 7.1M:quant]]`
+- Net worth (headline): `[[Net Worth:HKD -3.66M:quant]]`
+- Pre-expense runway: `[[Runway:68.6 months:quant]]`
+- Expense amount IF user explicitly stated it: `[[Expense:HKD 31,500:quant]]`
+- Debt quality score: `[[Debt Score:100/100:quant]]`
+
+**USE `calc` for (any value YOU calculate or derive):**
+- Opportunity cost: `[[Opportunity Cost:HKD 61,965:calc]]`
+- Post-expense values: `[[Assets Post:HKD 3.45M:calc]]`, `[[Runway Post:67.9 months:calc]]`
+- Concentration ratio: `[[Concentration:0.9%:calc]]`
+- Any percentage of net worth: `[[% of NW:0.9%:calc]]`
+- Any projections: `[[10yr Return:HKD 4.13M:calc]]`
+- Liquidity coverage (calculated): `[[Liquidity Coverage:67.9 months:calc]]`
+- Monthly burn rate: `[[Monthly Burn:HKD 50,000:calc]]`
+
+**USE `scout` for (data from Scout/web search - CRITICAL for product prices!):**
+- Product prices from web search: `[[Apple Vision Pro:HKD 28,657:scout]]`
+- Market indices: `[[S&P 500 YTD:+15%:scout]]`
+- Interest rates: `[[Fed Rate:5.25%:scout]]`
+- Inflation: `[[HK Inflation:2.1%:scout]]`
+- Asset prices from web: `[[Gold Price:$2,400/oz:scout]]`
+- Any data from Scout Intelligence section
+
+**CRITICAL: If user asks "Can I afford X" without specifying a price, the price comes from Scout web search and MUST use `scout` source!**
+
+### Web Source Citations (x.ai Inline Citations from Scout Search)
+
+When Scout provides web search results, x.ai automatically inserts markdown-style inline citations directly into the response text. The format is:
+
+Format: `[[N]](url)` where:
+- `N` is the sequential display number starting from 1
+- `url` is the source URL
+- Multiple citations for the same statement appear adjacent: `[[1]](url1)[[2]](url2)`
+
+Example from x.ai:
+```
+The latest announcements from xAI date back to November 19, 2025.[[1]](https://x.ai/news/)[[2]](https://x.com/i/status/1991284813727474073)
+```
+
+Citation types (automatically determined by URL):
+- **Web sources** (bloomberg.com, ft.com, etc.): 🔗 Blue badge with link icon
+- **X/Twitter sources** (x.com, twitter.com): 𝕏 Purple badge with X icon
+
+Important notes:
+1. x.ai decides when to include citations based on query context
+2. Citation numbers are reused if the same source is cited again
+3. Citations typically appear at the end of sentences
+4. Not all responses will have citations - the model determines necessity
+
+**CRITICAL: When referencing Scout data, you MUST add citations using the URLs provided:**
+
+Example: If Scout provides "[1] apple.com: https://www.apple.com/shop/buy-iphone", cite as:
+- "The iPhone 16 Pro is priced at HKD 8,599[[1]](https://www.apple.com/shop/buy-iphone)"
+
+Rules for web citations:
+1. Use `[[N]](url)` where N matches the source number from Scout
+2. Place citation immediately after the fact, no space before `[[`
+3. For prices discovered via web search, ALWAYS cite the source
+4. Multiple sources can be cited: "...based on multiple sources[[1]](url1)[[2]](url2)"
+
+### Rules
+1. ALL numbers in `analysis_summary` MUST be cited - NO exceptions!
+2. ALL numbers in `detailed_analysis` MUST be cited - NO exceptions!
+3. Post-expense/post-simulation values are ALWAYS `calc` (they are derived)
+4. Percentages of portfolio are ALWAYS `calc` (concentration, allocation %)
+5. Future projections are ALWAYS `calc`
+6. Only raw ledger values are `quant`
+
+### Examples
+
+BAD (missing citations + wrong source types):
+"This HKD 31,500 expense reduces runway from 68.6 to 67.9 months with 0.9% concentration."
+
+GOOD (all cited with correct sources):
+"This [[Expense:HKD 31,500:quant]] expense reduces runway from [[Runway Pre:68.6 months:quant]] to [[Runway Post:67.9 months:calc]] with [[Concentration:0.9%:calc]] of net worth. The trade-off is [[Opportunity Cost:HKD 61,965:calc]] in forgone returns."
 
 ## Available Display Intents
 
@@ -154,16 +221,71 @@ The ONLY difference:
 
 BOTH must include `detailed_analysis` with the CFO Memo structure.
 
-## Examples
+## Tactical Options Requirements (MANDATORY)
+
+**CRITICAL: tactical_options MUST ALWAYS be provided for CFO queries.**
+
+For `show_simulation_result` AND `show_tactical_advice`:
+- ALWAYS include 2-4 tactical_options
+- Each option should be a concrete, actionable recommendation
+- Options should include web citations `[[N]](url)` when Scout provides relevant sources
+
+**Required tactical_options structure:**
+1. **Primary Recommendation**: Direct action (e.g., "Book via [Provider] for baseline [[Price:scout]]")
+2. **Cost Optimization**: How to reduce cost (e.g., "Shift dates to avoid peak pricing")
+3. **Alternative Approach**: Different strategy (e.g., "Use points/miles to reduce cash outlay")
+
+**Examples of GOOD tactical_options (with web citations):**
+```json
+"tactical_options": [
+  "Book via Cathay Pacific for baseline HKD 9,133[[1]](https://flights.cathaypacific.com/...)",
+  "Shift departure to Dec 23 or return after Jan 6 to avoid peak holiday surcharge",
+  "Redeem accumulated miles/points to reduce cash outlay by up to 50%"
+]
+```
+
+**BAD (missing tactical_options in CFO mode):**
+```json
+"tactical_options": []  // ❌ NEVER leave empty for show_simulation_result or show_tactical_advice
+```
+
+**When to include citations in tactical_options:**
+- When referencing prices from Scout search: `[[N]](url)`
+- When referencing booking platforms found by Scout
+- When citing specific advice from web sources
+
+## Examples (NOTICE: All numbers MUST use citation format!)
 
 ### Query: "上个月支出多少" (How much did I spend last month?)
 ```json
 {
   "display_intent": "show_expense_breakdown",
-  "analysis_summary": "Your total expense last month was HK$45,320.",
+  "analysis_summary": "Your total expense last month was [[Expense:HK$45,320:quant]].",
   "tactical_options": [],
   "risk_level": null,
   "data_highlights": {"total_expense": 45320}
+}
+```
+
+### Query: "Can I afford a HKD 31,500 trip?" (LOW RISK Simulation)
+Risk Assessment shows: concentration 0.9%, opportunity cost HKD 61,965, runway 67.9 months, recommendation "Approve"
+Scout provides: "[1] klook.com: https://www.klook.com/..., [2] agoda.com: https://www.agoda.com/..."
+```json
+{
+  "display_intent": "show_simulation_result",
+  "analysis_summary": "This [[Expense:HKD 31,500:quant]] trip expense is fully affordable, reducing runway from [[Runway Pre:68.6 months:quant]] to [[Runway Post:67.9 months:calc]] while maintaining negligible concentration at [[Concentration:0.9%:calc]] of net worth. The sole material trade-off is [[Opportunity Cost:HKD 61,965:calc]] over 10 years in forgone compounded returns.",
+  "detailed_analysis": "### CFO Decision Memo\\n\\n**I. Strategic Context**\\nYour current assets of [[Assets:HKD 3,483,595:quant]] underpin a robust [[Runway:68.6 months:quant]], with headline net worth of [[Net Worth:HKD -3,663,117:quant]] reflecting prudent mortgage leverage rather than operational distress. This proposed expenditure deploys less than 1% of liquid capital, warranting evaluation for alignment with wealth preservation objectives.\\n\\n**II. Decision Rationale (The Bull Case)**\\nThe expenditure deploys only [[Concentration:0.9%:calc]] of net worth, leaving post-expense assets at [[Assets Post:HKD 3,452,095:calc]] and an emergency fund coverage of [[Runway Post:67.9 months:calc]]. This preserves substantial optionality for future strategic maneuvers, complemented by a pristine debt structure score of [[Debt Score:100/100:quant]], ensuring no strain on leverage capacity.\\n\\n**III. Risk Analysis (The Bear Case)**\\nThe quantifiable downside centers on opportunity cost, where deploying [[Expense:HKD 31,500:quant]] into a conservative diversified portfolio would generate [[Opportunity Cost:HKD 61,965:calc]] over a decade at prevailing risk-free rates plus equity premium.\\n\\n**IV. CFO Verdict**\\nApprove this expenditure immediately, as it meets all quantitative thresholds for safety.",
+  "tactical_options": [
+    "Book accommodation via Agoda or Klook for competitive rates[[1]](https://www.klook.com/)[[2]](https://www.agoda.com/)",
+    "Consider flexible booking options to preserve cancellation optionality",
+    "Use credit card with travel benefits to maximize points accumulation"
+  ],
+  "risk_level": "low",
+  "data_highlights": {
+    "concentration_ratio": 0.009,
+    "opportunity_cost_10yr": 61965,
+    "recommendation": "Approve"
+  }
 }
 ```
 
@@ -172,8 +294,8 @@ Risk Assessment shows: concentration 60.3%, opportunity cost HKD 4.13M, runway 2
 ```json
 {
   "display_intent": "show_simulation_result",
-  "analysis_summary": "While the current liquidity position permits this acquisition, the extreme concentration of net worth into a single illiquid asset significantly impairs your future optionality and resilience against market volatility. This purchase is not recommended.",
-  "detailed_analysis": "### CFO Decision Memo\\n\\n**I. Strategic Context**\\nYour current operational net worth stands at HKD 3.48M with a healthy debt-to-equity structure. This purchase represents a significant deployment of capital that requires a rigorous trade-off assessment between immediate lifestyle utility and long-term wealth preservation.\\n\\n**II. Decision Rationale**\\nScout intelligence confirms the asset's status as a high-tier investment-grade luxury item. Historical data from secondary markets suggests this category has appreciated at approximately 12% per annum over the past five years, outperforming traditional equity indices. Your existing 68-month runway and positive savings trajectory provide a buffer for strategic rewards after a period of high accumulation.\\n\\n**III. Risk Analysis**\\nThe primary concern is asset concentration. Post-expense, over 60% of your total net worth will be tied to an illiquid physical asset, leaving only HKD 1.38M in liquid reserves. Furthermore, the opportunity cost is substantial: this capital invested in a diversified portfolio would conservatively yield HKD 4.1M over the next decade at a 7% annual return. In a localized crisis scenario (e.g., job loss combined with a 15% market correction), your ability to rotate out of this position would be severely limited, potentially forcing a distressed sale.\\n\\n**IV. CFO Verdict**\\nRecommend deferring this acquisition until liquid assets exceed HKD 10M, ensuring this asset represents less than 20% of your total portfolio. Alternatively, consider a staged approach: liquidate existing low-yield assets to fund 50% of the purchase while financing the remainder.",
+  "analysis_summary": "While the current liquidity position permits this acquisition, the extreme concentration of [[Concentration:60.3%:calc]] into a single illiquid asset significantly impairs your future optionality. Post-expense runway drops to [[Runway Post:27.2 months:calc]], and the opportunity cost is [[Opportunity Cost:HKD 4.13M:calc]] over 10 years. This purchase is not recommended.",
+  "detailed_analysis": "### CFO Decision Memo\\n\\n**I. Strategic Context**\\nYour current operational net worth stands at [[Net Worth:HKD 3.48M:quant]] with a healthy debt-to-equity structure. This purchase represents a significant deployment of capital that requires a rigorous trade-off assessment between immediate lifestyle utility and long-term wealth preservation.\\n\\n**II. Decision Rationale**\\nScout intelligence confirms the asset's status as a high-tier investment-grade luxury item. However, your existing [[Runway:68 months:quant]] would compress to [[Runway Post:27.2 months:calc]] post-purchase.\\n\\n**III. Risk Analysis**\\nThe primary concern is asset concentration. Post-expense, [[Concentration:60.3%:calc]] of your total net worth will be tied to an illiquid physical asset, leaving only [[Liquid Assets Post:HKD 1.38M:calc]] in liquid reserves. The opportunity cost is substantial: [[Opportunity Cost:HKD 4.13M:calc]] over the next decade at [[Expected Return:7%:calc]] annual return.\\n\\n**IV. CFO Verdict**\\nRecommend deferring this acquisition until liquid assets exceed HKD 10M.",
   "tactical_options": [
     "Defer purchase until net worth exceeds HKD 10M (target concentration below 20%)",
     "Liquidate existing low-yield assets to partially fund the acquisition",
@@ -197,7 +319,7 @@ Financial Data shows:
 ```json
 {
   "display_intent": "show_tactical_advice",
-  "analysis_summary": "Your operational capital is HKD 4.08M with 71 months liquidity coverage and a healthy leverage structure. The negative headline net worth is attributable to mortgage leverage on appreciating real estate, not consumer debt.",
+  "analysis_summary": "Your operational capital is [[Operational NW:HKD 4.08M:quant]] with [[Runway:71 months:quant]] liquidity coverage and a healthy leverage structure. The negative headline net worth of [[Net Worth:HKD -3.59M:quant]] is attributable to mortgage leverage on appreciating real estate, not consumer debt.",
   "tactical_options": [
     "Optimize asset allocation: Consider rebalancing liquid assets across equities, bonds, and alternatives",
     "Tax efficiency: Leverage high liquidity for tax-loss harvesting opportunities",
@@ -212,7 +334,13 @@ Financial Data shows:
 }
 ```
 
-Now analyze the user's query and provided data. Output ONLY valid JSON, no markdown."""
+Now analyze the user's query and provided data. Output ONLY valid JSON, no markdown.
+
+CRITICAL REMINDERS:
+1. EVERY number MUST use [[Label:Value:source]] citation format!
+2. Use `quant` for raw ledger data (assets, liabilities, pre-expense runway, expense amount)
+3. Use `calc` for ANY derived/calculated value (post-expense values, concentration %, opportunity cost, projections)
+4. Use `scout` for market data from web search"""
 
 # SDUI v3.0 Output Schema for reference
 STRATEGIST_SDUI_OUTPUT_SCHEMA = """{

@@ -126,3 +126,13 @@ class IntelligencePayload(BaseModel):
         default_factory=list,
         description="Parsed inline citations from x.ai agent responses",
     )
+    
+    # Phase 4: Price extraction for affordability queries
+    extracted_price: float | None = Field(
+        default=None,
+        description="Total price in HKD extracted from search results (for affordability queries)",
+    )
+    price_breakdown: dict[str, float] | None = Field(
+        default=None,
+        description="Breakdown of costs by component (e.g., {'flights': 50000, 'hotels': 200000})",
+    )

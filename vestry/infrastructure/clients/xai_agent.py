@@ -413,8 +413,10 @@ class XAIAgentClient:
             logger.warning("xai_agentic_no_tools", msg="No valid tools configured")
             return AgentResult(content="", citations=[], tool_calls=[])
 
-        # Build include options
-        include_opts = []
+        # Build include options per x.ai docs
+        # - "verbose_streaming": Get real-time tool calls and detailed streaming info
+        # - "inline_citations": Get inline citations in response (auto-included with tools)
+        include_opts = ["verbose_streaming"]
         if enable_citations:
             include_opts.append("inline_citations")
 
@@ -422,11 +424,10 @@ class XAIAgentClient:
         chat_params = {
             "model": self.model,
             "tools": tool_objects,
+            "include": include_opts,  # Always include verbose_streaming for agentic mode
         }
         if max_turns is not None:
             chat_params["max_turns"] = max_turns
-        if include_opts:
-            chat_params["include"] = include_opts
 
         chat = self.client.chat.create(**chat_params)
         chat.append(user(query))

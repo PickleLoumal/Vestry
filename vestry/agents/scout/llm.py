@@ -209,6 +209,7 @@ class IntelligenceSynthesizer:
             )
 
             prompt_build_time = time.time() - prompt_start
+            
             logger.debug(
                 "scout_synthesize_prompt_built",
                 prompt_build_ms=int(prompt_build_time * 1000),
@@ -248,6 +249,18 @@ class IntelligenceSynthesizer:
                 )
 
             signals = [Signal.model_validate(s) for s in data.get("signals", [])]
+            
+            # Extract price fields (Phase 4: Price extraction for affordability)
+            extracted_price = data.get("extracted_price")
+            price_breakdown = data.get("price_breakdown")
+            
+            # Validate extracted_price is a number
+            if extracted_price is not None:
+                try:
+                    extracted_price = float(extracted_price)
+                except (TypeError, ValueError):
+                    extracted_price = None
+            
             payload = IntelligencePayload(
                 source="scout:hybrid",
                 timestamp="",  # Will set later
@@ -258,6 +271,8 @@ class IntelligenceSynthesizer:
                 market_data=market_data,
                 macro_data=macro_data,
                 source_urls=[r.url for r in search_results],
+                extracted_price=extracted_price,
+                price_breakdown=price_breakdown,
             )
 
             parse_time = time.time() - parse_start
@@ -269,6 +284,7 @@ class IntelligenceSynthesizer:
                 parse_ms=int(parse_time * 1000),
                 signals_count=len(signals),
                 summary_len=len(payload.summary),
+                extracted_price=extracted_price,
             )
 
             return payload

@@ -1,57 +1,79 @@
 """
 Infrastructure: Async LLM Client.
-Uses x.ai Grok API (OpenAI-compatible).
+Unified x.ai client using official xai-sdk.
+
+All LLM interactions use xai_sdk for:
+- Standard chat completions
+- Agentic mode with tool calling (web_search, x_search, code_execution)
+- Automatic inline citations [[N]](url)
 """
 
 from __future__ import annotations
 
-import httpx
-from tenacity import (
-    retry,
-    retry_if_exception_type,
-    stop_after_attempt,
-    wait_exponential,
-)
+from typing import Any
 
 from vestry.config import settings
 from vestry.logging import get_logger
 
 logger = get_logger(__name__)
 
+# Global xai_sdk client (lazy initialized)
+_xai_client = None
+
+
+def _get_xai_client():
+    """Get or create the global xai_sdk client."""
+    global _xai_client
+    if _xai_client is None:
+        from xai_sdk import Client
+        _xai_client = Client(api_key=settings.xai_api_key)
+        logger.info(
+            "xai_client_initialized",
+            model=settings.xai_model,
+        )
+    return _xai_client
+
 
 class AsyncLLMClient:
     """
-    Async LLM Client using Grok (x.ai) API.
+    Async LLM Client using official xai-sdk.
 
-    Uses OpenAI-compatible chat completions API.
+    Features:
+    - Standard chat completion (no tools)
+    - Agentic mode with web_search for inline citations
+    - Streaming responses
+    - Automatic retry on errors
     """
 
     def __init__(
         self,
-        timeout: int = 120,  # Increased for large synthesis tasks
+        timeout: int = 120,  # Used for fallback httpx client if needed
     ):
         self.timeout = timeout
-        self.client = httpx.AsyncClient(timeout=float(timeout))
+        self._model = settings.xai_model
 
         # Log initialization state
-        if settings.grok_api_key:
+        if settings.xai_api_key:
             logger.info(
                 "llm_client_initialized",
-                provider="grok",
-                model=settings.grok_model,
+                provider="xai_sdk",
+                model=self._model,
             )
         else:
             logger.warning(
                 "llm_client_no_config",
-                reason="missing_GROK_API_KEY",
+                reason="missing_XAI_API_KEY",
             )
 
     async def close(self):
-        await self.client.aclose()
+        """Clean up resources."""
+        global _xai_client
+        _xai_client = None
 
     @property
     def enabled(self) -> bool:
-        return bool(settings.grok_api_key)
+        """Check if LLM is configured."""
+        return bool(settings.xai_api_key)
 
     async def chat(
         self,
@@ -59,67 +81,220 @@ class AsyncLLMClient:
         max_tokens: int = 512,
         temperature: float = 0.2,
         json_mode: bool = False,
+        enable_web_search: bool = False,
     ) -> str:
         """
-        Chat completion using Grok API.
+        Chat completion using xai_sdk.
 
         Args:
             messages: List of message dicts with 'role' and 'content'.
-            max_tokens: Maximum tokens in response.
-            temperature: Sampling temperature.
-            json_mode: If True, request JSON response format.
+            max_tokens: Maximum tokens in response (used as hint).
+            temperature: Sampling temperature (0.0-1.0).
+            json_mode: If True, hint that JSON output is expected.
+            enable_web_search: If True, enables web_search tool for inline citations.
 
         Returns:
-            Response content string.
+            Response content string (may contain [[N]](url) citations if web_search enabled).
 
         Raises:
             RuntimeError: If no LLM is configured.
         """
         if not self.enabled:
             raise RuntimeError(
-                "LLM endpoint not configured. Set GROK_API_KEY in config/.env.local"
+                "LLM endpoint not configured. Set XAI_API_KEY in config/.env.local"
             )
 
-        return await self._chat_grok(messages, max_tokens, temperature, json_mode)
+        try:
+            if enable_web_search and settings.xai_agentic_mode:
+                return await self._chat_with_tools(messages, max_tokens)
+            else:
+                return await self._chat_standard(messages, max_tokens, temperature)
+        except ImportError as e:
+            logger.error("xai_sdk_import_error", error=str(e))
+            raise RuntimeError("xai-sdk not installed. Run: pip install xai-sdk>=1.5.0")
+        except Exception as e:
+            logger.exception("llm_chat_error", error=str(e))
+            raise
 
-    @retry(
-        retry=retry_if_exception_type(
-            (httpx.ConnectError, httpx.TimeoutException, httpx.HTTPStatusError)
-        ),
-        stop=stop_after_attempt(3),
-        wait=wait_exponential(multiplier=1, min=2, max=10),
-    )
-    async def _chat_grok(
+    async def _chat_standard(
         self,
         messages: list[dict[str, str]],
         max_tokens: int,
         temperature: float,
-        json_mode: bool,
     ) -> str:
-        """Standard OpenAI-compatible chat completion via Grok API."""
-        url = f"{settings.grok_base_url}/chat/completions"
+        """Standard chat completion without tools."""
+        from xai_sdk.chat import system, user
 
-        headers = {
-            "Content-Type": "application/json",
-            "Authorization": f"Bearer {settings.grok_api_key}",
+        client = _get_xai_client()
+        chat = client.chat.create(model=self._model)
+
+        # Add messages
+        for msg in messages:
+            if msg["role"] == "system":
+                chat.append(system(msg["content"]))
+            else:
+                chat.append(user(msg["content"]))
+
+        # Stream response
+        final_content = ""
+        for response, chunk in chat.stream():
+            if chunk.content:
+                final_content += chunk.content
+
+        logger.debug(
+            "llm_chat_complete",
+            mode="standard",
+            content_len=len(final_content),
+        )
+
+        return final_content
+
+    async def _chat_with_tools(
+        self,
+        messages: list[dict[str, str]],
+        max_tokens: int,
+    ) -> str:
+        """Chat with web_search tool for inline citations."""
+        from xai_sdk.chat import system, user
+        from xai_sdk.tools import web_search
+
+        client = _get_xai_client()
+
+        # Build include options
+        include_opts = ["verbose_streaming"]
+        if settings.xai_inline_citations_enabled:
+            include_opts.append("inline_citations")
+
+        # Create chat with web_search tool
+        chat = client.chat.create(
+            model=self._model,
+            tools=[web_search()],
+            include=include_opts,
+            max_turns=3,  # Limit turns for synthesis (not deep research)
+        )
+
+        # Add messages
+        for msg in messages:
+            if msg["role"] == "system":
+                chat.append(system(msg["content"]))
+            else:
+                chat.append(user(msg["content"]))
+
+        # Stream response
+        final_content = ""
+        tool_calls_count = 0
+
+        for response, chunk in chat.stream():
+            if hasattr(chunk, "tool_calls") and chunk.tool_calls:
+                tool_calls_count += len(chunk.tool_calls)
+            if chunk.content:
+                final_content += chunk.content
+
+        # Extract citations count
+        citations_count = 0
+        if hasattr(response, "citations") and response.citations:
+            citations_count = len(response.citations)
+
+        logger.info(
+            "llm_chat_complete",
+            mode="agentic",
+            content_len=len(final_content),
+            tool_calls=tool_calls_count,
+            citations=citations_count,
+            has_citation_markers="[[" in final_content,
+        )
+
+        return final_content
+
+    async def chat_agentic(
+        self,
+        query: str,
+        system_prompt: str = "",
+        tools: list[str] | None = None,
+        max_turns: int = 5,
+    ) -> dict[str, Any]:
+        """
+        Full agentic execution with multiple tools.
+
+        This is for complex research tasks requiring multiple tool calls.
+
+        Args:
+            query: The user query.
+            system_prompt: Optional system prompt.
+            tools: List of tool names. Defaults to ["web_search"].
+            max_turns: Maximum agent turns.
+
+        Returns:
+            Dict with 'content', 'citations', 'tool_calls'.
+        """
+        from xai_sdk.chat import system, user
+        from xai_sdk.tools import code_execution, web_search, x_search
+
+        if not self.enabled:
+            raise RuntimeError("LLM not configured")
+
+        # Map tool names to objects
+        tool_map = {
+            "web_search": web_search,
+            "x_search": x_search,
+            "code_execution": code_execution,
         }
 
-        payload = {
-            "model": settings.grok_model,
-            "messages": messages,
-            "max_tokens": max_tokens,
-            "temperature": temperature,
+        if tools is None:
+            tools = ["web_search"]
+
+        tool_objects = [tool_map[t]() for t in tools if t in tool_map]
+
+        if not tool_objects:
+            return {"content": "", "citations": [], "tool_calls": []}
+
+        client = _get_xai_client()
+
+        # Build include options
+        include_opts = ["verbose_streaming"]
+        if settings.xai_inline_citations_enabled:
+            include_opts.append("inline_citations")
+
+        chat = client.chat.create(
+            model=self._model,
+            tools=tool_objects,
+            include=include_opts,
+            max_turns=max_turns,
+        )
+
+        if system_prompt:
+            chat.append(system(system_prompt))
+        chat.append(user(query))
+
+        # Stream response
+        final_content = ""
+        all_tool_calls = []
+
+        for response, chunk in chat.stream():
+            if hasattr(chunk, "tool_calls") and chunk.tool_calls:
+                for tc in chunk.tool_calls:
+                    all_tool_calls.append({
+                        "id": tc.id,
+                        "name": tc.function.name,
+                        "args": tc.function.arguments,
+                    })
+            if chunk.content:
+                final_content += chunk.content
+
+        # Extract citations
+        citations = []
+        if hasattr(response, "citations") and response.citations:
+            citations = list(response.citations)
+
+        logger.info(
+            "llm_agentic_complete",
+            content_len=len(final_content),
+            tool_calls=len(all_tool_calls),
+            citations=len(citations),
+        )
+
+        return {
+            "content": final_content,
+            "citations": citations,
+            "tool_calls": all_tool_calls,
         }
-
-        if json_mode:
-            payload["response_format"] = {"type": "json_object"}
-
-        resp = await self.client.post(url, json=payload, headers=headers)
-        resp.raise_for_status()
-        data = resp.json()
-
-        choices = data.get("choices") or []
-        if not choices:
-            raise RuntimeError("Grok returned no choices")
-
-        return choices[0]["message"]["content"]

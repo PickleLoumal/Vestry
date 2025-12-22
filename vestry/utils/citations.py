@@ -4,13 +4,23 @@ Citation Parsing Utilities for x.ai Agent Tools.
 Parses and processes inline citations from x.ai agent responses.
 Supports both web citations and X/Twitter citations.
 
-Citation Format (x.ai):
-- Markdown: [[N]](url) where N starts from 1
-- Structured: response.inline_citations contains:
-  - id: Display number ("1", "2", ...)
-  - start_index: Starting character position
-  - end_index: Ending character position (Python slice style, exclusive)
-  - web_citation.url or x_citation.url: Source URL
+x.ai Inline Citation Format (per official docs):
+- Markdown: [[N]](url) where N is sequential starting from 1
+- Multiple citations appear adjacent: [[1]](url1)[[2]](url2)[[3]](url3)
+- Citation numbers are reused if the same source is cited again
+- Citations typically placed at end of sentences
+
+Structured InlineCitation object (response.inline_citations):
+  - id: Display number as string ("1", "2", ...)
+  - start_index: Character position of first '[' in [[N]](url)
+  - end_index: Character position after closing ')' (exclusive, Python slice style)
+  - web_citation.url: URL for web sources (HasField check required)
+  - x_citation.url: URL for X/Twitter sources (HasField check required)
+
+Example:
+  Content: "The market is up.[[1]](https://x.ai/news/)[[2]](https://x.com/status/123)"
+  Citation 1: id="1", start_index=17, end_index=44, web_citation.url="https://x.ai/news/"
+  Citation 2: id="2", start_index=44, end_index=82, x_citation.url="https://x.com/status/123"
 """
 
 from __future__ import annotations

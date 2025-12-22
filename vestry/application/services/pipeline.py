@@ -179,6 +179,9 @@ class PipelineService:
         This replaces the hardcoded HENRY routing with a dynamic system
         that respects the profile's own routing recommendations.
         
+        IMPORTANT: Never override show_simulation_result - it already includes
+        tactical options and risk assessment in SimulationPresenter.
+        
         Args:
             financial_profile: Extracted financial profile dictionary
             query: User query
@@ -188,6 +191,11 @@ class PipelineService:
             True if special routing should be applied
         """
         if not financial_profile:
+            return False
+        
+        # NEVER override simulation results - SimulationPresenter handles both
+        # tactical options and risk assessment (TradeoffWidget)
+        if display_intent == "show_simulation_result":
             return False
         
         # Primary check: respect the profile's own routing recommendation
@@ -541,38 +549,79 @@ class PipelineService:
         sim_params = plan.quant_config.simulation_params
         price_info: dict[str, Any] | None = None
         
+        
         # Execute Scout FIRST for price discovery
         if plan.scout_config.should_search:
             try:
                 scout_result = await self._scout.execute(plan.scout_config)
                 scout_payload = scout_result.model_dump()
                 
-                # If simulation_params has amount=0 but has product_name,
-                # try to extract price from Scout search results using LLM
-                if sim_params and sim_params.get("amount", 0) == 0 and sim_params.get("product_name"):
-                    extracted_price = await self._extract_price_from_scout(
-                        scout_payload, 
-                        sim_params.get("product_name", "")
-                    )
-                    if extracted_price > 0:
-                        sim_params = {
-                            **sim_params,
-                            "amount": extracted_price,
-                        }
-                        price_info = {
-                            "product": sim_params.get("product_name"),
-                            "price": extracted_price,
-                        }
+                # Price extraction strategy:
+                # 1. If sim_params exists with product_name but no amount -> extract price
+                # 2. If sim_params is None but Scout found price-related content -> try to extract
+                product_name = sim_params.get("product_name") if sim_params else None
+                needs_price_extraction = (
+                    (sim_params and sim_params.get("amount", 0) == 0 and product_name) or
+                    (not sim_params and self._should_extract_price_from_query(plan.intent_summary))
+                )
+                
+                
+                if needs_price_extraction:
+                    # Strategy 1: Check if Scout already extracted the price (new v2 format)
+                    extracted_price = scout_payload.get("extracted_price") or 0.0
+                    if isinstance(extracted_price, (int, float)) and extracted_price > 0:
                         logger.info(
-                            "pipeline_sdui_price_extracted",
-                            product=sim_params.get("product_name"),
+                            "pipeline_price_from_scout_direct",
                             price=extracted_price,
+                            breakdown=scout_payload.get("price_breakdown"),
                         )
+                    else:
+                        # Strategy 2: Fallback to LLM extraction from summary
+                        if not product_name:
+                            # Try search_topic first (more detailed), then intent_summary
+                            product_name = self._extract_product_from_intent(plan.scout_config.search_topic)
+                            if not product_name:
+                                product_name = self._extract_product_from_intent(plan.intent_summary)
+                        
+                        # CRITICAL: Always prefer search_topic over product_name for LLM price extraction
+                        product_desc = plan.scout_config.search_topic or product_name or "the item mentioned"
+                        
+                        if product_desc or scout_payload.get("summary"):
+                            extracted_price = await self._extract_price_from_scout(
+                                scout_payload, 
+                                product_desc
+                            )
+                        
+                        
+                        if extracted_price > 0:
+                            # Create or update sim_params
+                            if sim_params:
+                                sim_params = {
+                                    **sim_params,
+                                    "amount": extracted_price,
+                                }
+                            else:
+                                sim_params = {
+                                    "amount": extracted_price,
+                                    "currency": "HKD",
+                                    "frequency": "one-off",
+                                    "product_name": product_name or "expense",
+                                }
+                            price_info = {
+                                "product": product_name or "expense",
+                                "price": extracted_price,
+                            }
+                            logger.info(
+                                "pipeline_sdui_price_extracted",
+                                product=product_name,
+                                price=extracted_price,
+                            )
             except Exception as e:
                 logger.warning("pipeline_sdui_scout_failed", error=str(e))
         
         # Determine analysis mode: simulation when params exist with valid amount
         has_valid_simulation = sim_params and sim_params.get("amount", 0) > 0
+        
         
         quant_directives = QuantDirectives(
             analysis_mode="simulation" if has_valid_simulation else "deep_scan",
@@ -891,6 +940,59 @@ class PipelineService:
             logger.info("pipeline_fallback_activated")
             return ExecutionPlan.fallback_default(f"Planning failed: {e}")
 
+    def _should_extract_price_from_query(self, intent_summary: str) -> bool:
+        """
+        Check if the query intent suggests we should extract a price.
+        
+        Returns True for queries about affordability, purchases, travel, etc.
+        """
+        intent_lower = intent_summary.lower()
+        affordability_keywords = [
+            "afford", "buy", "purchase", "spend", "cost",
+            "trip", "travel", "flight", "vacation", "holiday",
+            "price", "how much", "expensive",
+        ]
+        return any(kw in intent_lower for kw in affordability_keywords)
+    
+    def _extract_product_from_intent(self, intent_summary: str) -> str | None:
+        """
+        Extract product/service name from intent summary or search_topic.
+        
+        Handles both simple patterns and complex search_topic strings.
+        """
+        import re
+        
+        if not intent_summary:
+            return None
+        
+        # For complex search_topic strings (e.g., "luxury comfortable 1-month trip New York costs 2025 flights...")
+        # Extract the core product/service description
+        # Pattern: extract everything before "costs", "price", "budget", "expenses", or year
+        complex_pattern = r'^(.+?)(?:\s+(?:costs?|price|budget|expenses?|202[0-9]|flights?|hotels?|accommodations?)).*$'
+        match = re.search(complex_pattern, intent_summary, re.IGNORECASE)
+        if match:
+            extracted = match.group(1).strip()
+            # Clean up: remove common filler words
+            extracted = re.sub(r'\b(?:luxury|comfortable|1-month|one-month|from|to|in)\b', '', extracted, flags=re.IGNORECASE).strip()
+            if extracted:
+                return extracted
+        
+        # Common patterns for products/services in intent (original patterns)
+        patterns = [
+            r'(trip to \w+(?:\s+\w+)*)',
+            r'(flight to \w+(?:\s+\w+)*)',
+            r'(vacation (?:to|in) \w+(?:\s+\w+)*)',
+            r'(buy (?:a |an )?[\w\s]+)',
+            r'(purchase (?:a |an )?[\w\s]+)',
+        ]
+        
+        for pattern in patterns:
+            match = re.search(pattern, intent_summary, re.IGNORECASE)
+            if match:
+                return match.group(1).strip()
+        
+        return None
+
     async def _extract_price_from_scout(
         self,
         scout_payload: dict[str, Any],
@@ -935,21 +1037,26 @@ class PipelineService:
         
         combined_text = "\n".join(text_sources)
         
+        
         if not combined_text.strip():
             return 0.0
         
         # Use LLM (xAI Grok) to extract price
-        prompt = f"""Extract the price for "{product_name}" from the following search results.
+        # Use product_desc (which includes search_topic) instead of product_name for better context
+        product_query = product_name  # product_name is already product_desc at this point
+        
+        prompt = f"""Extract the total price for "{product_query}" from the following search results.
 
 Search Results:
 {combined_text[:3000]}
 
 Instructions:
-1. Find the most relevant price for "{product_name}" in Hong Kong
-2. Convert any non-HKD prices to HKD (use approximate rates: 1 USD = 7.8 HKD, 1 EUR = 8.5 HKD, 1 CNY = 1.1 HKD)
-3. If multiple prices exist, use the base/starting price
-4. Return ONLY a number (no currency symbol, no commas)
-5. If no price is found, return 0
+1. Find the most relevant TOTAL price for "{product_query}" in Hong Kong
+2. For trips/travel: calculate TOTAL cost including flights, hotels, meals, and other expenses
+3. Convert any non-HKD prices to HKD (use approximate rates: 1 USD = 7.8 HKD, 1 EUR = 8.5 HKD, 1 CNY = 1.1 HKD)
+4. If multiple prices exist, use the TOTAL/complete price (sum of all components)
+5. Return ONLY a number (no currency symbol, no commas)
+6. If no price is found, return 0
 
 Price in HKD:"""
 
@@ -962,8 +1069,10 @@ Price in HKD:"""
             )
             await llm_client.close()
             
+            
             # Clean up any non-numeric characters except decimal point
             price_str = ''.join(c for c in price_str.strip() if c.isdigit() or c == '.')
+            
             
             if price_str:
                 price = float(price_str)

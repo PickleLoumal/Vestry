@@ -14,6 +14,8 @@ Synthesize the provided data (Web, Market, Macro, Memory) into a concise intelli
 Output JSON strictly matching this schema:
 {
     "summary": "concise summary of findings (2-3 sentences)",
+    "extracted_price": null or number (total price in HKD if query is about buying/affordability),
+    "price_breakdown": null or {"item": price, ...} (breakdown of costs if applicable),
     "signals": [
         {
             "type": "risk" | "opportunity" | "info",
@@ -23,6 +25,14 @@ Output JSON strictly matching this schema:
         }
     ]
 }
+
+PRICE EXTRACTION (CRITICAL for affordability queries):
+- If the query is about buying something, traveling, or checking affordability:
+  - MUST extract "extracted_price" as the TOTAL cost in HKD
+  - Convert foreign currencies: 1 USD = 7.8 HKD, 1 EUR = 8.5 HKD, 1 CNY = 1.1 HKD
+  - For trips: include flights + hotels + meals + activities + misc expenses
+  - Provide "price_breakdown" with individual cost components
+- If NOT an affordability query, set both to null
 
 Signal Classification:
 - "risk": Negative developments, threats, red flags

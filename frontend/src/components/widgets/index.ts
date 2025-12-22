@@ -1,4 +1,5 @@
 export * from './types'
+export * from './CitationText'
 export * from './StatCard'
 export * from './PieChart'
 export * from './BarChart'

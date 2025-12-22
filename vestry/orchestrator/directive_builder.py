@@ -111,12 +111,27 @@ def build_scout_directives(
     if use_x_search and not x_search_focus and target_tickers:
         x_search_focus = " ".join(f"${t}" for t in target_tickers[:3])
     
+    # Agentic mode: Enable for product price discovery and complex research
+    # Check global setting first
+    from vestry.config import settings
+    use_agentic_mode = False
+    if settings.xai_agentic_mode and should_search:
+        # Enable agentic mode for:
+        # 1. Product price discovery (ALL affordability checks, not just with products)
+        # 2. Investment research
+        # 3. Recommendation queries
+        if intent:
+            if intent.code == "affordability_check" or \
+               intent.domain == IntentDomain.INVESTMENT:
+                use_agentic_mode = True
+    
     logger.debug(
         "scout_directives_built",
         should_search=should_search,
         search_topic=search_topic[:50] if search_topic else "",
         ticker_count=len(target_tickers),
         use_x_search=use_x_search,
+        use_agentic_mode=use_agentic_mode,
     )
     
     return ScoutDirectives(
@@ -126,6 +141,8 @@ def build_scout_directives(
         fetch_macro=validated.needs_macro_data,
         use_x_search=use_x_search,
         x_search_focus=x_search_focus,
+        use_agentic_mode=use_agentic_mode,
+        max_turns=settings.xai_max_turns if use_agentic_mode else 5,
     )
 
 

@@ -43,26 +43,10 @@ export const FinancialValue = ({
     maximumFractionDigits: 0 
   });
   
-  // If number is small (< 1000), don't dim
-  if (absValue < 1000) {
-    return <span className={className}>{isNegative ? '-' : ''}{formatted}</span>;
-  }
-  
-  // Financial Terminal Logic: Dim secondary digits and scale them down slightly
-  const parts = formatted.split(',');
-  const lastPart = parts.pop();
-  const mainPart = parts.join(',');
-  
+  // Simple unified display - no opacity effects
   return (
-    <span className={`${className} tabular-nums inline-flex items-baseline`}>
-      <span>{isNegative ? '-' : ''}</span>
-      <span>{mainPart}</span>
-      {parts.length >= 0 && (
-        <>
-          <span className="opacity-20 translate-y-[0.05em]">,</span>
-          <span className="opacity-40 text-[0.88em] leading-none">{lastPart}</span>
-        </>
-      )}
+    <span className={`${className} tabular-nums`}>
+      {isNegative ? '-' : ''}{formatted}
     </span>
   );
 };

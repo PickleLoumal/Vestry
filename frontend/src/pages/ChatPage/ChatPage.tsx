@@ -271,7 +271,7 @@ export default function ChatPage() {
   };
 
   return (
-    <div className={`flex h-screen w-full ${THEME.bg} text-[#28374A] font-sans overflow-hidden selection:bg-[#D3C7AD]/30`}>
+    <div className={`flex h-screen w-full ${THEME.bg} text-[#28374A] overflow-hidden selection:bg-[#D3C7AD]/30`}>
       
       {/* 1. LEFT NAVIGATION (Architectural Column) */}
       <LeftNavigation />

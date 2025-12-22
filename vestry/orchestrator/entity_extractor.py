@@ -174,6 +174,17 @@ Before extracting ANY entity, you MUST reason through these questions:
 - Determine if there's purchase/affordability intent
 - DO NOT put product names in ticker_candidates
 
+### For TRIP recommendations:
+- Identify the destination from the query
+- Identify the duration from the query
+- Identify the potential budget from the query
+- Identify the type of trip from the query
+- Identify the preferences from the query
+- Identify the constraints from the query
+- Identify the preferences from the query
+
+
+
 ## OUTPUT FORMAT
 
 Return a JSON object matching the ExtractedEntities schema.
@@ -333,7 +344,7 @@ Output:
   "amounts": [],
   "products": [],
   "needs_web_search": true,
-  "search_topic": "Japan travel costs budget 2024",
+  "search_topic": "Japan travel costs budget current year",
   "search_reasoning": "User planning Japan trip. Need travel costs and forex rates.",
   "time_window_months": 12,
   "chain_of_thought": "JPY rates explicitly mentioned. Add USDJPY=X forex pair."
@@ -487,9 +498,16 @@ class EntityExtractor:
         timeout: float,
     ) -> ExtractedEntities:
         """Execute LLM-based entity extraction with CoT."""
-        user_content = f"User Query: {user_query}"
+        from datetime import datetime
+        
+        current_date = datetime.now().strftime("%Y-%m-%d")
+        current_year = datetime.now().year
+        
+        user_content = f"Current Date: {current_date}\n"
+        user_content += f"User Query: {user_query}"
         if intent:
             user_content += f"\nClassified Intent: {intent.code} (domain: {intent.domain.value})"
+        user_content += f"\n\nIMPORTANT: When generating search_topic, use the current year ({current_year}) not 2024."
 
         logger.info(
             "entity_extractor_llm_start",

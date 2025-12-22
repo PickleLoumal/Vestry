@@ -128,14 +128,14 @@ export const WealthSidebar = ({ quantMetrics }: WealthSidebarProps) => {
       <div className="p-8 border-b border-[#F0EBE0]">
         <div className="flex items-center gap-4">
           <div className="relative">
-            <div className="w-12 h-12 bg-[#28374A] rounded-full flex items-center justify-center text-white font-sans text-xl">H</div>
+            <div className="w-12 h-12 bg-[#28374A] rounded-full flex items-center justify-center text-white text-xl">H</div>
             <div className="absolute -bottom-1 -right-1 w-4 h-4 bg-white rounded-full flex items-center justify-center shadow-sm border border-[#D3C7AD]/30">
               <ShieldCheck size={10} className="text-emerald-600" />
             </div>
           </div>
           <div className="flex flex-col gap-1">
             <div className="flex items-center gap-2">
-              <span className="text-lg font-sans font-semibold text-[#28374A]">Henry</span>
+              <span className="text-lg text-[#28374A]">Henry</span>
               <div className="flex gap-1">
                 <span className="text-[8px] font-mono bg-[#F0EBE0] px-1.5 py-0.5 rounded text-[#28374A]/60 tracking-tighter uppercase font-bold">Tier 1</span>
                 <span className="text-[8px] font-mono bg-[#28374A]/5 px-1.5 py-0.5 rounded text-[#28374A]/40 tracking-tighter uppercase font-bold border border-[#28374A]/5">HKD</span>
@@ -153,7 +153,7 @@ export const WealthSidebar = ({ quantMetrics }: WealthSidebarProps) => {
         <div className="space-y-5">
           <div className="flex flex-col gap-1.5">
             <span className="text-label">Net Worth</span>
-            <div className={`text-2xl font-sans font-semibold tracking-tighter tabular-nums leading-none font-financial`} style={{ color: '#5B242A' }}>
+            <div className={`tracking-tighter tabular-nums leading-none`} style={{ fontSize: '32px', color: 'var(--color-red-700)' }}>
               <FinancialValue value={netWorthValue} />
             </div>
           </div>
@@ -170,7 +170,7 @@ export const WealthSidebar = ({ quantMetrics }: WealthSidebarProps) => {
                   <div className="w-1 h-1 rounded-full bg-[#28374A] opacity-20"></div>
                   <span className="text-label">Total Assets</span>
                 </div>
-                <div className="text-[15px] font-sans font-medium text-[#28374A] tabular-nums font-financial">
+                <div className="text-[15px] text-[#28374A] tabular-nums">
                   <FinancialValue value={totalAssets} />
                 </div>
               </div>
@@ -179,7 +179,7 @@ export const WealthSidebar = ({ quantMetrics }: WealthSidebarProps) => {
                   <span className="text-label">Liabilities</span>
                   <div className="w-1 h-1 rounded-full bg-red-500/20"></div>
                 </div>
-                <div className="text-[15px] font-sans font-medium text-[#28374A]/30 tabular-nums font-financial">
+                <div className="text-[15px] text-[#28374A]/30 tabular-nums">
                   <FinancialValue value={totalLiabilities} />
                 </div>
               </div>
@@ -189,17 +189,16 @@ export const WealthSidebar = ({ quantMetrics }: WealthSidebarProps) => {
 
         {/* Group 2: Cash Flow Efficiency (Velocity) */}
         <div className="pt-6 border-t border-[#F0EBE0] space-y-5">
-          <span className="text-label block opacity-20">Analytics / Velocity</span>
           <div className="grid grid-cols-2 gap-6 relative">
             <div className="space-y-1.5">
               <span className="text-label">Monthly Burn</span>
-              <div className="text-lg font-sans font-medium text-[#28374A] tabular-nums font-financial">
+              <div className="text-lg text-[#28374A] tabular-nums">
                 <FinancialValue value={monthlyBurn} />
               </div>
             </div>
             <div className="space-y-1.5 border-l border-[#F0EBE0] pl-6">
               <span className="text-label">Savings Rate</span>
-              <div className={`text-lg font-sans font-medium tabular-nums font-financial ${savingsRate !== null && savingsRate < 0 ? 'text-red-600' : 'text-[#28374A]'}`}>
+              <div className={`text-lg tabular-nums ${savingsRate !== null && savingsRate < 0 ? 'text-red-600' : 'text-[#28374A]'}`}>
                 {savingsRate !== null ? `${savingsRate.toFixed(1)}%` : '— —'}
               </div>
             </div>
@@ -208,17 +207,16 @@ export const WealthSidebar = ({ quantMetrics }: WealthSidebarProps) => {
 
         {/* Group 3: Financial Resilience (Sustainability) */}
         <div className="pt-6 border-t border-[#F0EBE0] space-y-5">
-          <span className="text-label block opacity-20">Resilience / Risk</span>
           <div className="grid grid-cols-2 gap-6 relative">
             <div className="space-y-1.5">
               <span className="text-label">Runway</span>
-              <div className="text-lg font-sans font-medium text-[#28374A] tabular-nums font-financial">
-                {formatRunway(runwayMonths)}<span className="text-[10px] text-[#28374A]/20 ml-1 font-mono uppercase tracking-widest">mo</span>
+              <div className="text-lg text-[#28374A] tabular-nums">
+                {formatRunway(runwayMonths)}<span className="text-[10px] text-[#28374A]/20 ml-1 uppercase tracking-widest">mo</span>
               </div>
             </div>
             <div className="space-y-1.5 border-l border-[#F0EBE0] pl-6">
               <span className="text-label">Risk Score</span>
-              <div className={`text-lg font-sans font-medium tabular-nums font-financial ${riskDisplay.color}`}>
+              <div className={`text-lg tabular-nums ${riskDisplay.color}`}>
                 {riskDisplay.text}
               </div>
             </div>
@@ -236,16 +234,16 @@ export const WealthSidebar = ({ quantMetrics }: WealthSidebarProps) => {
             </div>
             <div className="grid grid-cols-3 gap-2">
               <div className="flex flex-col gap-0.5">
-                <span className="text-sm font-sans font-semibold text-[#28374A] tabular-nums">{cashPct.toFixed(0)}%</span>
-                <span className="text-[9px] font-sans font-semibold text-[#28374A]/30 uppercase tracking-wider">Cash</span>
+                <span className="text-sm text-[#28374A] tabular-nums">{cashPct.toFixed(0)}%</span>
+                <span className="text-[9px] font-semibold text-[#28374A]/30 uppercase tracking-wider">Cash</span>
               </div>
               <div className="flex flex-col gap-0.5">
-                <span className="text-sm font-sans font-semibold text-[#28374A] tabular-nums">{investPct.toFixed(0)}%</span>
-                <span className="text-[9px] font-sans font-semibold text-[#28374A]/30 uppercase tracking-wider">Invest</span>
+                <span className="text-sm text-[#28374A] tabular-nums">{investPct.toFixed(0)}%</span>
+                <span className="text-[9px] font-semibold text-[#28374A]/30 uppercase tracking-wider">Invest</span>
               </div>
               <div className="flex flex-col gap-0.5">
-                <span className="text-sm font-sans font-semibold text-[#28374A] tabular-nums">{fixedPct.toFixed(0)}%</span>
-                <span className="text-[9px] font-sans font-semibold text-[#28374A]/30 uppercase tracking-wider">Fixed</span>
+                <span className="text-sm text-[#28374A] tabular-nums">{fixedPct.toFixed(0)}%</span>
+                <span className="text-[9px] font-semibold text-[#28374A]/30 uppercase tracking-wider">Fixed</span>
               </div>
             </div>
           </div>
@@ -255,7 +253,7 @@ export const WealthSidebar = ({ quantMetrics }: WealthSidebarProps) => {
         <div className="pt-8 border-t border-[#F0EBE0]">
           <div className="flex items-center gap-2 mb-3 opacity-25">
             <ShieldCheck size={12} className="text-[#28374A]" />
-            <span className="text-[9px] font-sans font-bold uppercase tracking-[0.2em]">Guardian V2.1</span>
+            <span className="text-[9px] font-bold uppercase tracking-[0.2em]">Guardian V2.1</span>
           </div>
           <p className="text-[10px] leading-relaxed text-[#D3C7AD] font-medium italic">
             All metrics sourced from Quant SSOT. Deterministic local analysis engaged.
