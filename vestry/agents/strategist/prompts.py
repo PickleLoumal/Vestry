@@ -89,7 +89,7 @@ def build_synthesis_prompt(
             
             if tags:
                 prompt_parts.append(f"Profile Tags: {', '.join(tags)}")
-            
+                
             # Dynamic financial profile context
             fin_profile = financial_structure.get("financial_profile")
             if fin_profile and isinstance(fin_profile, dict):

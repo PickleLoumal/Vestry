@@ -1,12 +1,51 @@
 """
 Simple simulation utilities for QuantAgent.
+
+██████╗ ███████╗██████╗ ██████╗ ███████╗ ██████╗ █████╗ ████████╗███████╗██████╗ 
+██╔══██╗██╔════╝██╔══██╗██╔══██╗██╔════╝██╔════╝██╔══██╗╚══██╔══╝██╔════╝██╔══██╗
+██║  ██║█████╗  ██████╔╝██████╔╝█████╗  ██║     ███████║   ██║   █████╗  ██║  ██║
+██║  ██║██╔══╝  ██╔═══╝ ██╔══██╗██╔══╝  ██║     ██╔══██║   ██║   ██╔══╝  ██║  ██║
+██████╔╝███████╗██║     ██║  ██║███████╗╚██████╗██║  ██║   ██║   ███████╗██████╔╝
+╚═════╝ ╚══════╝╚═╝     ╚═╝  ╚═╝╚══════╝ ╚═════╝╚═╝  ╚═╝   ╚═╝   ╚══════╝╚═════╝ 
+
+THIS MODULE IS DEPRECATED - DO NOT USE FOR NEW CODE.
+
+All functionality has been migrated to professional financial engines:
+  vestry/agents/quant/engines/
+
+Migration path:
+┌─────────────────────────────┬─────────────────────────────────────────────────┐
+│ Old Function                │ New Engine Method                               │
+├─────────────────────────────┼─────────────────────────────────────────────────┤
+│ simulate_runway()           │ CashFlowEngine.project_runway()                 │
+│ simulate_shock()            │ CashFlowEngine.simulate_life_event()            │
+│ run_monte_carlo()           │ CashFlowEngine.calculate_bankruptcy_probability()│
+│ simulate_discrete_expense() │ CashFlowEngine.simulate_life_event()            │
+└─────────────────────────────┴─────────────────────────────────────────────────┘
+
+Why engines are better:
+- CashFlowEngine uses Cashflower (actuarial-grade DAG-based modeling)
+- RiskModelEngine uses Riskfolio-Lib (professional CVaR/VaR calculations)
+- ScoringEngine uses scipy (statistical z-scores, geometric mean)
+
+This module is kept ONLY for backward compatibility.
+It will be REMOVED in a future version.
 """
 
 from __future__ import annotations
 
+import warnings
 from typing import Any
 
 import numpy as np
+
+# Emit deprecation warning on import
+warnings.warn(
+    "vestry.agents.quant.simulations is deprecated. "
+    "Use vestry.agents.quant.engines.CashFlowEngine instead.",
+    DeprecationWarning,
+    stacklevel=2,
+)
 
 
 def simulate_runway(

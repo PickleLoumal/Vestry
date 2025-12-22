@@ -27,9 +27,9 @@ from vestry.logging import get_logger
 if TYPE_CHECKING:
     from beancount.core.data import Directive
 
+# Data query layer (NO calculations - all delegated to engines)
 from vestry.agents.quant.analytics import (
     DEFAULT_RATES,
-    calculate_burn_stats,
     calculate_rebalancing,
     detect_duplicate_transactions,
     detect_monthly_anomalies,
@@ -40,6 +40,15 @@ from vestry.agents.quant.analytics import (
     query_liquid_assets,
     query_net_worth,
 )
+
+# Professional financial engines (ALL calculations go here)
+from vestry.agents.quant.engines import (
+    CashFlowEngine,
+    MarketDataEngine,
+    RiskModelEngine,
+    ScoringEngine,
+    ValuationEngine,
+)
 from vestry.agents.quant.loader import hydrate_ledger
 from vestry.agents.quant.models import (
     QuantReport,
@@ -48,12 +57,9 @@ from vestry.agents.quant.models import (
     SpendingSimulationReport,
 )
 from vestry.agents.quant.reports import build_report
-from vestry.agents.quant.simulations import (
-    run_monte_carlo,
-    simulate_discrete_expense,
-    simulate_runway,
-    simulate_shock,
-)
+
+# NOTE: simulations.py is DEPRECATED - all functionality moved to engines
+# No imports from simulations.py - all calculations delegated to engines
 from vestry.infrastructure.repositories.firefly_db import FireflySQLRepository
 from vestry.orchestrator.models import QuantDirectives
 
@@ -169,6 +175,16 @@ class QuantAgent:
         self._options_cache = None
         self._account_set: set[str] | None = None
         self.sql_repo = FireflySQLRepository()
+
+        # Initialize professional financial engines
+        # Note: MarketDataEngine requires Scout's AsyncMarketDataClient
+        # For now, initialize without it (engines will use fallback modes)
+        # Engines can be injected later via dependency injection if needed
+        self.market_data_engine = MarketDataEngine(scout_sources=None)
+        self.valuation_engine = ValuationEngine()
+        self.risk_model_engine = RiskModelEngine(market_data=self.market_data_engine)
+        self.cashflow_engine = CashFlowEngine(market_data=self.market_data_engine)
+        self.scoring_engine = ScoringEngine()
 
     @observe(name="quant_execute")
     async def execute(
@@ -601,7 +617,8 @@ class QuantAgent:
         cash_flow = monthly_cash_flow(
             entries, options_map, months=directives.time_window_months, rates=DEFAULT_RATES, base_currency=base_currency
         )
-        burn_stats = calculate_burn_stats([max(-cf["net"], 0.0) for cf in cash_flow])
+        # Delegate to ScoringEngine for burn statistics
+        burn_stats = self.scoring_engine.calculate_burn_stats([max(-cf["net"], 0.0) for cf in cash_flow])
 
         return build_report(
             expenses=filtered_expenses if filtered_expenses else expenses[:5],
@@ -663,7 +680,7 @@ class QuantAgent:
 
         # Detect base currency from accounts
         base_currency = await detect_primary_currency(fallback_currency="HKD", rates=DEFAULT_RATES)
-        
+
         # Only compute net worth - skip expensive operations
         net_worth = await query_net_worth(entries, options_map, rates=DEFAULT_RATES, base_currency=base_currency)
 
@@ -752,6 +769,200 @@ class QuantAgent:
         
         # Priority 3: fallback_value
         return fallback_value
+
+    def _extract_portfolio_holdings_from_net_worth(
+        self, net_worth: dict[str, Any]
+    ) -> dict[str, float]:
+        """
+        Extract investment portfolio holdings from Firefly asset breakdown.
+        
+        Attempts to identify investment accounts and map to market tickers.
+        Falls back to market indices if specific tickers cannot be identified.
+        
+        Args:
+            net_worth: Net worth dictionary from query_net_worth() or SQL repo
+            
+        Returns:
+            Dictionary of ticker -> weight (0-1 normalized)
+        """
+        import re
+        
+        if not net_worth or not isinstance(net_worth, dict):
+            return {}
+        
+        breakdown = net_worth.get("assets_breakdown", [])
+        if not breakdown:
+            return {}
+        
+        # Keywords indicating investment accounts
+        investment_keywords = [
+            "brokerage", "ibkr", "stock", "etf", "fund", "investment",
+            "securities", "portfolio", "equity", "crypto", "btc", "eth",
+            "retirement", "401k", "ira", "pension", "mpf",
+        ]
+        
+        # Keywords indicating non-investment accounts (exclude)
+        exclude_keywords = [
+            "cash", "checking", "savings", "wallet", "deposit",
+            "mortgage", "loan", "credit", "debt",
+        ]
+        
+        investment_holdings: dict[str, float] = {}
+        total_investment_value = 0.0
+        
+        for asset in breakdown:
+            name = str(asset.get("name", "")).lower()
+            value = float(asset.get("value", 0))
+            
+            if value <= 0:
+                continue
+            
+            is_investment = any(kw in name for kw in investment_keywords)
+            is_excluded = any(kw in name for kw in exclude_keywords)
+            
+            if not is_investment or is_excluded:
+                continue
+            
+            # Try to extract ticker from account name
+            ticker = None
+            original_name = str(asset.get("name", ""))
+            
+            # Common words to exclude from ticker detection
+            common_words = {
+                "USD", "HKD", "CNY", "EUR", "GBP", "JPY", "CAD", "AUD",  # Currencies
+                "MPF", "IRA", "ETF", "IBKR", "HSBC", "BOC", "UBS",       # Brokerages/Institutions
+                "BANK", "CASH", "FUND", "STOCK", "BOND", "ASSET",       # Generic words
+            }
+            
+            # Pattern 1: Crypto tickers with hyphen (BTC-USD, ETH-USD)
+            crypto_match = re.search(r'\b([A-Z]{2,5})-([A-Z]{2,5})\b', original_name)
+            if crypto_match:
+                ticker = f"{crypto_match.group(1)}-{crypto_match.group(2)}"
+            
+            # Pattern 2: Ticker in parentheses - highest priority after crypto
+            if not ticker:
+                paren_match = re.search(r'\(([A-Z]{2,5})\)', original_name)
+                if paren_match:
+                    ticker = paren_match.group(1)
+            
+            # Pattern 3: Last uppercase word is likely the ticker (after broker name)
+            # e.g., "Assets:Brokerage:IBKR AAPL" -> AAPL is last
+            if not ticker:
+                all_tickers = re.findall(r'\b([A-Z]{2,5})\b', original_name)
+                # Filter out common words and take the LAST valid ticker
+                valid_tickers = [t for t in all_tickers if t not in common_words]
+                if valid_tickers:
+                    ticker = valid_tickers[-1]  # Last one is most likely the actual ticker
+            
+            # Fallback: Use market proxy based on account type
+            if not ticker:
+                if "crypto" in name or "btc" in name:
+                    ticker = "BTC-USD"
+                elif "eth" in name:
+                    ticker = "ETH-USD"
+                else:
+                    ticker = "SPY"  # Default: S&P 500
+            
+            # Accumulate holdings
+            if ticker in investment_holdings:
+                investment_holdings[ticker] += value
+            else:
+                investment_holdings[ticker] = value
+            total_investment_value += value
+        
+        # Normalize weights to 0-1
+        if total_investment_value > 0:
+            return {
+                ticker: value / total_investment_value
+                for ticker, value in investment_holdings.items()
+            }
+        
+        return {}
+
+    async def analyze_historical_drawdown(
+        self,
+        scenario: str = "2020_covid",
+        use_sql: bool = True,
+    ):
+        """
+        Analyze historical drawdown using Riskfolio-Lib.
+        
+        Calculates how much the user's current portfolio would have lost
+        during historical crisis scenarios. Returns raw numerical data only.
+        
+        Args:
+            scenario: Historical scenario ("2020_covid", "2008_gfc", "2022_rate_hike")
+            use_sql: Use SQL fast path (default True)
+            
+        Returns:
+            HistoricalDrawdownAnalysis with crisis impact metrics
+        """
+        from vestry.agents.quant.engines.models import HistoricalDrawdownAnalysis
+        
+        logger.info("quant_analyze_drawdown_start", scenario=scenario)
+        
+        try:
+            # Get net worth data
+            if use_sql:
+                await self.sql_repo.connect()
+                cash_flow = await self.sql_repo.get_monthly_cashflow(months=12)
+                avg_expense = sum(cf.get("expense", 0) for cf in cash_flow) / len(cash_flow) if cash_flow else 0.0
+                net_worth = await self.sql_repo.get_net_worth(avg_monthly_expense=avg_expense)
+            else:
+                entries, options_map, _ = await hydrate_ledger(self.limit, self.max_pages)
+                base_currency = await detect_primary_currency(fallback_currency="HKD", rates=DEFAULT_RATES)
+                net_worth = await query_net_worth(
+                    entries, options_map, rates=DEFAULT_RATES, base_currency=base_currency
+                )
+            
+            # Extract portfolio holdings
+            portfolio_holdings = self._extract_portfolio_holdings_from_net_worth(net_worth)
+            current_net_worth = float(net_worth.get("net_worth", 0))
+            current_liquid_assets = self._extract_liquid_assets_from_net_worth(net_worth, fallback_value=0.0)
+            
+            # Delegate to RiskModelEngine
+            analysis = await self.risk_model_engine.analyze_historical_drawdown(
+                portfolio_holdings=portfolio_holdings,
+                current_net_worth=current_net_worth,
+                current_liquid_assets=current_liquid_assets,
+                scenario=scenario,
+            )
+            
+            logger.info(
+                "quant_analyze_drawdown_complete",
+                scenario=scenario,
+                net_worth=current_net_worth,
+                peak_to_trough_pct=analysis.peak_to_trough_loss_pct,
+                worst_month_pct=analysis.worst_month_return_pct,
+            )
+            
+            return analysis
+            
+        except Exception as e:
+            logger.exception("quant_analyze_drawdown_failed", scenario=scenario, error=str(e))
+            # Return empty analysis on error
+            return HistoricalDrawdownAnalysis(
+                scenario_id=scenario,
+                scenario_start_date="",
+                scenario_end_date="",
+                scenario_duration_months=0,
+                current_net_worth=0.0,
+                current_liquid_assets=0.0,
+                portfolio_holdings={},
+                portfolio_value_at_peak=0.0,
+                portfolio_value_at_trough=0.0,
+                peak_to_trough_loss_pct=0.0,
+                peak_to_trough_loss_amount=0.0,
+                worst_month_return_pct=0.0,
+                worst_month_loss_amount=0.0,
+                liquid_assets_at_trough=0.0,
+                liquidity_evaporated_amount=0.0,
+                liquidity_evaporated_pct=0.0,
+                months_to_recover=None,
+                recovered=False,
+                max_drawdown=0.0,
+                volatility_annualized=0.0,
+            )
 
     async def get_account_schema_summary(self) -> list[str]:
         """
@@ -850,38 +1061,72 @@ class QuantAgent:
                 if cash_flow_series:
                     burn_series = [float(x) for x in cash_flow_series]
 
-                burn_stats = calculate_burn_stats(burn_series)
+                # Delegate to ScoringEngine for burn statistics
+                burn_stats = self.scoring_engine.calculate_burn_stats(burn_series)
 
                 # Extract liquid assets from net_worth (prioritizes financial_structure.liquid_assets)
                 liquid_assets = self._extract_liquid_assets_from_net_worth(net_worth, fallback_value=0.0)
                 cash_for_runway = current_cash if current_cash > 0 else liquid_assets
                 current_burn = abs(avg_net) if avg_net < 0 else 0.0
 
-                runway = simulate_runway(
-                    current_cash=cash_for_runway,
+                # Delegate to CashFlowEngine for runway projection
+                runway_result = self.cashflow_engine.project_runway(
+                    liquid_assets=cash_for_runway,
                     monthly_burn=current_burn,
-                    monthly_expense=avg_expense,
                     monthly_income=avg_income,
+                    monthly_expense=avg_expense,
                 )
+                runway = {
+                    "months": runway_result.months_until_zero,
+                    "status": runway_result.status,
+                    "recommendation": runway_result.recommendation,
+                }
 
-                shock_case = simulate_shock(
+                # Delegate to CashFlowEngine for shock simulation
+                shock_result = self.cashflow_engine.simulate_life_event(
+                    event_type="income_shock",
+                    liquid_assets=cash_for_runway,
                     monthly_income=avg_income,
                     monthly_expense=avg_expense,
-                    income_drop_pct=shock_income_drop_pct,
-                    expense_increase_pct=shock_expense_increase_pct,
+                    event_params={
+                        "income_reduction_pct": shock_income_drop_pct,
+                        "expense_increase_pct": shock_expense_increase_pct,
+                    },
                 )
+                shock_case = {
+                    "baseline_income": avg_income,
+                    "baseline_expense": avg_expense,
+                    "baseline_net": avg_net,
+                    "shock_income": avg_income * (1 - shock_income_drop_pct),
+                    "shock_expense": avg_expense * (1 + shock_expense_increase_pct),
+                    "shock_net": shock_result.monthly_impact,
+                    "shock_burn": abs(shock_result.monthly_impact) if shock_result.monthly_impact < 0 else 0,
+                    "income_drop_pct": shock_income_drop_pct,
+                    "expense_increase_pct": shock_expense_increase_pct,
+                    "recovery_months": shock_result.recovery_months,
+                }
 
                 rebalancing = calculate_rebalancing(
                     assets_breakdown=net_worth.get("assets_breakdown", []),
                     total_assets=net_worth.get("total_assets", 0.0),
                 )
 
-                # Use liquid assets for Monte Carlo (more accurate for investment projections)
+                # Delegate to CashFlowEngine for Monte Carlo simulation
                 liquid_assets_for_mc = self._extract_liquid_assets_from_net_worth(net_worth, fallback_value=0.0)
-                monte_carlo = run_monte_carlo(
-                    current_net_worth=liquid_assets_for_mc,
-                    monthly_net_flow=avg_net,
+                mc_result = self.cashflow_engine.calculate_bankruptcy_probability(
+                    liquid_assets=liquid_assets_for_mc,
+                    monthly_income=avg_income,
+                    monthly_expense=avg_expense,
+                    num_simulations=1000,
+                    months=60,
                 )
+                monte_carlo = {
+                    "success_rate": round((1 - mc_result.get("bankruptcy_probability", 0)) * 100, 1),
+                    "median_outcome": mc_result.get("median_final_assets", 0),
+                    "worst_case": mc_result.get("percentile_5", 0),
+                    "best_case": mc_result.get("percentile_95", 0),
+                    "simulations": mc_result.get("num_simulations", 1000),
+                }
 
                 anomalies = {
                     "monthly_expense_spikes": detect_monthly_anomalies(cash_flow),
@@ -1088,7 +1333,8 @@ class QuantAgent:
         # Calculate actual burn rate (net cash flow if negative)
         actual_burn = max(0, avg_expense - avg_income)  # Burn only if spending > income
         
-        simulation = simulate_discrete_expense(
+        # Delegate to CashFlowEngine for discrete expense simulation
+        simulation = self.cashflow_engine.simulate_discrete_expense(
             current_liquid_assets=liquid_assets,
             monthly_burn=actual_burn,  # Use actual burn rate (0 if saving)
             expense_amount=expense_amount,

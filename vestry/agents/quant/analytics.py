@@ -1,6 +1,24 @@
 """
-Core analytics for QuantAgent: BQL queries and numeric stats.
-Corrects multi-currency aggregation logic.
+Core analytics for QuantAgent: BQL queries and data retrieval.
+
+Architecture Note:
+- This module is a DATA QUERY LAYER only
+- ALL calculations are delegated to vestry/agents/quant/engines/
+- Functions here handle data retrieval from Beancount/Firefly
+- Mathematical operations are FORBIDDEN in this module
+
+Responsibilities:
+- BQL queries (query_expenses, query_income, monthly_cash_flow)
+- Firefly API data retrieval (query_net_worth, query_liquid_assets)
+- Currency detection and conversion (detect_primary_currency, _amount_to_float_base)
+- Data formatting and normalization
+
+Delegations:
+- Scoring/Statistics → ScoringEngine
+- Risk/Optimization → RiskModelEngine
+- Cash Flow Projections → CashFlowEngine
+- Debt Analysis → ValuationEngine
+- FX/Macro Data → MarketDataEngine
 """
 
 from __future__ import annotations
@@ -8,9 +26,19 @@ from __future__ import annotations
 import re
 from typing import TYPE_CHECKING
 
-import numpy as np
 from beancount.core.data import Transaction
 from beancount.query import query as bq_query
+
+# Import engines for delegation (ALL calculations go through engines)
+from vestry.agents.quant.engines.scoring import (
+    ScoringEngine,
+    calculate_burn_stats,
+    calculate_profile_confidence,
+    detect_anomalies,
+    liquidity_score_sigmoid,
+    liquidity_tier_from_score,
+    normalize_net_worth,
+)
 
 if TYPE_CHECKING:
     from beancount.core.data import Directive
@@ -20,7 +48,9 @@ if TYPE_CHECKING:
 # Type alias for Beancount Amount-like values
 AmountLike = "Inventory | Position | float | int"
 
-# Default fallback rates (Base: HKD) - In production, these should come from Scout
+# Default fallback rates (Base: HKD)
+# NOTE: These are fallback values only. Use MarketDataEngine.get_fx_rates() for live rates.
+# In production, inject MarketDataEngine and call get_fx_rates() asynchronously.
 DEFAULT_RATES = {
     "HKD": 1.0,
     "USD": 7.8,
@@ -47,6 +77,9 @@ def _generate_diagnosis_tags(
     """
     Generate diagnosis tags dynamically based on actual financial indicators.
     
+    Uses professional ScoringEngine for smooth, continuous scoring instead of
+    hard-coded thresholds.
+    
     These tags are DESCRIPTIVE, not PRESCRIPTIVE - they describe the user's
     current financial state without imposing fixed categories.
     
@@ -63,24 +96,22 @@ def _generate_diagnosis_tags(
     """
     tags = []
     
-    # Liquidity analysis (continuous scale)
-    if liquidity_coverage_months >= 24:
-        tags.append("Exceptional_Liquidity")
-    elif liquidity_coverage_months >= 12:
-        tags.append("High_Liquidity")
-    elif liquidity_coverage_months >= 6:
-        tags.append("Adequate_Liquidity")
-    elif liquidity_coverage_months >= 3:
-        tags.append("Low_Liquidity")
-    else:
-        tags.append("Critical_Liquidity")
+    # === LIQUIDITY ANALYSIS ===
+    # Use ScoringEngine's Sigmoid-based continuous scoring instead of hard thresholds
+    liquidity_score = liquidity_score_sigmoid(liquidity_coverage_months)
+    liquidity_tier = liquidity_tier_from_score(liquidity_score)
+    tags.append(liquidity_tier)
     
-    # Debt structure analysis
+    # === DEBT STRUCTURE ANALYSIS ===
     if total_liabilities > 0:
         mortgage_ratio = mortgage_debt / total_liabilities
-        if mortgage_ratio > 0.9:
+        # Use Sigmoid for smooth transition instead of hard thresholds
+        from scipy.special import expit
+        mortgage_dominance_score = float(expit(10 * (mortgage_ratio - 0.7)))  # Center at 70%
+        
+        if mortgage_dominance_score >= 0.88:  # ~90% ratio
             tags.append("Mortgage_Dominant")
-        elif mortgage_ratio > 0.7:
+        elif mortgage_dominance_score >= 0.50:  # ~70% ratio
             tags.append("Mortgage_Heavy")
         elif mortgage_ratio > 0.3:
             tags.append("Mixed_Debt")
@@ -89,15 +120,17 @@ def _generate_diagnosis_tags(
     else:
         tags.append("Debt_Free")
     
-    # Leverage health analysis
-    if debt_quality_score >= 90:
+    # === LEVERAGE HEALTH ANALYSIS ===
+    # Use normalized score instead of hard thresholds
+    debt_health_normalized = debt_quality_score / 100.0
+    if debt_health_normalized >= 0.90:
         tags.append("Healthy_Leverage")
-    elif debt_quality_score >= 70:
+    elif debt_health_normalized >= 0.70:
         tags.append("Moderate_Leverage")
     else:
         tags.append("Risky_Leverage")
     
-    # Net worth vs operational net worth discrepancy
+    # === OPERATIONAL HEALTH ANALYSIS ===
     if operational_net_worth > 0 and net_worth < 0:
         tags.append("Positive_Operational")  # Healthy despite negative net worth
     elif net_worth > 0 and operational_net_worth > net_worth * 0.5:
@@ -116,19 +149,17 @@ def _determine_financial_profile(
     debt_quality_score: float,
     liquid_assets: float,
     total_assets: float,
-) -> dict[str, str | float | bool]:
+) -> dict[str, str | float | bool | list[str]]:
     """
     Determine financial profile dynamically based on multi-dimensional analysis.
     
-    This replaces the hardcoded "HENRY" detection with a flexible profile system
-    that adapts to each user's unique financial situation.
+    Uses professional ScoringEngine for:
+    - Geometric mean confidence (Cobb-Douglas utility form)
+    - Sigmoid-smoothed scoring (eliminates hard thresholds)
+    - Weakest-link penalty for robust scoring
     
-    Returns a dictionary with:
-    - profile_type: Dynamic classification (not a fixed label)
-    - confidence: How strongly this profile fits (0-1)
-    - key_characteristics: What defines this profile
-    - optimization_focus: What areas to focus on
-    - special_routing: Whether special analysis routing is needed
+    This replaces hardcoded "HENRY" detection with a flexible profile system
+    that adapts to each user's unique financial situation.
     
     Args:
         net_worth: Total net worth
@@ -139,18 +170,34 @@ def _determine_financial_profile(
         total_assets: Total assets
     
     Returns:
-        Financial profile dictionary
+        Financial profile dictionary with profile_type, confidence, characteristics, etc.
     """
-    # Calculate profile scores for different dimensions
-    liquidity_score = min(liquidity_coverage_months / 24, 1.0)  # 0-1, 24 months = max
-    debt_health_score = debt_quality_score / 100  # 0-1
-    operational_health_score = 1.0 if operational_net_worth > 0 else max(0, 1 + operational_net_worth / abs(net_worth) if net_worth != 0 else 0)
+    # === CALCULATE DIMENSION SCORES USING PROFESSIONAL ENGINES ===
     
-    # Calculate liquidity ratio (liquid assets / total assets)
+    # 1. Liquidity Score: Sigmoid-smoothed (center=12 months, steepness=0.2)
+    liquidity_score = liquidity_score_sigmoid(liquidity_coverage_months)
+    
+    # 2. Debt Health Score: Normalized (0-1)
+    debt_health_score = debt_quality_score / 100.0
+    
+    # 3. Operational Health Score: Sigmoid-smoothed
+    if operational_net_worth > 0:
+        operational_health_score = 1.0
+    elif net_worth != 0:
+        # Smooth transition from 0 to 1 based on operational/net ratio
+        ratio = operational_net_worth / abs(net_worth)
+        from scipy.special import expit
+        operational_health_score = float(expit(5 * ratio))  # Sigmoid centered at 0
+    else:
+        operational_health_score = 0.5  # Neutral if both are zero
+    
+    # 4. Net Worth Score: Log-sigmoid normalized (reference point: 1M)
+    net_worth_score = normalize_net_worth(net_worth)
+    
+    # 5. Liquidity Ratio Score
     liquidity_ratio = liquid_assets / total_assets if total_assets > 0 else 0
     
-    # Determine profile type based on multi-dimensional analysis
-    # This is dynamic and context-aware, not a fixed label
+    # === DETERMINE PROFILE TYPE ===
     
     # Profile: High-Income Asset Builder (formerly "HENRY-like")
     # Characteristics: Negative net worth due to mortgage, but high liquidity and healthy debt
@@ -159,11 +206,12 @@ def _determine_financial_profile(
         and liquidity_coverage_months > 6 
         and debt_quality_score > 70):
         
-        confidence = (
-            liquidity_score * 0.3 +
-            debt_health_score * 0.3 +
-            operational_health_score * 0.4
-        )
+        # Use Geometric Mean for confidence (Cobb-Douglas utility)
+        confidence = calculate_profile_confidence({
+            "liquidity": liquidity_score,
+            "debt_health": debt_health_score,
+            "operational": operational_health_score,
+        })
         
         return {
             "profile_type": "high_income_asset_builder",
@@ -185,7 +233,11 @@ def _determine_financial_profile(
     # Profile: Wealth Accumulator
     # Characteristics: Positive net worth, good liquidity
     if net_worth > 0 and liquidity_coverage_months > 6:
-        confidence = liquidity_score * 0.5 + (min(net_worth / 1000000, 1) * 0.5)
+        # Use Geometric Mean for confidence
+        confidence = calculate_profile_confidence({
+            "liquidity": liquidity_score,
+            "net_worth": net_worth_score,
+        })
         
         return {
             "profile_type": "wealth_accumulator",
@@ -206,7 +258,10 @@ def _determine_financial_profile(
     # Profile: Cash Flow Optimizer
     # Characteristics: Limited liquidity, needs cash flow focus
     if liquidity_coverage_months < 6:
-        confidence = 1 - liquidity_score
+        # Confidence = inverse of liquidity score (low liquidity = high confidence in this profile)
+        confidence = calculate_profile_confidence({
+            "liquidity_deficit": 1.0 - liquidity_score,
+        })
         
         return {
             "profile_type": "cash_flow_optimizer",
@@ -227,7 +282,10 @@ def _determine_financial_profile(
     # Profile: Debt Manager
     # Characteristics: High consumer debt, low debt quality score
     if debt_quality_score < 70 and net_worth < 0:
-        confidence = 1 - debt_health_score
+        # Confidence = inverse of debt health score
+        confidence = calculate_profile_confidence({
+            "debt_concern": 1.0 - debt_health_score,
+        })
         
         return {
             "profile_type": "debt_manager",
@@ -247,9 +305,16 @@ def _determine_financial_profile(
     
     # Profile: Balanced Financials
     # Default for users without extreme characteristics
+    # Use multi-dimensional confidence
+    confidence = calculate_profile_confidence({
+        "liquidity": liquidity_score,
+        "debt_health": debt_health_score,
+        "net_worth": max(0.3, net_worth_score),  # Floor at 0.3 for balanced profile
+    })
+    
     return {
         "profile_type": "balanced_financials",
-        "confidence": 0.7,
+        "confidence": round(confidence, 2),
         "key_characteristics": [
             f"Net worth: {net_worth:,.0f}",
             f"Liquidity: {liquidity_coverage_months:.1f} months",
@@ -446,58 +511,54 @@ def sum_assets(entries, options_map, rates: dict[str, float] = DEFAULT_RATES, ba
     return _amount_to_float_base(rrows[0][0], rates, base_currency)
 
 
+# =============================================================================
+# DEPRECATED FUNCTIONS - Now delegated to ScoringEngine
+# Kept for backward compatibility, but ALL logic is in engines/scoring.py
+# =============================================================================
+
+
 def calculate_burn_stats(burn_series: list[float]) -> dict[str, float | str]:
-    """Compute burn rate statistics."""
-    if not burn_series:
-        return {"mean": 0.0, "median": 0.0, "std": 0.0, "volatility": "Unknown"}
-
-    arr = np.array(burn_series, dtype=float)
-    mean = float(arr.mean())
-    median = float(np.median(arr))
-    std = float(arr.std())
-
-    # Protect against zero mean division
-    vol_ratio = (std / mean) if mean > 0 else 0.0
-    volatility = "High" if vol_ratio > 0.2 else "Low"
-
-    return {
-        "mean": round(mean, 2),
-        "median": round(median, 2),
-        "std": round(std, 2),
-        "volatility": volatility,
-    }
+    """
+    Compute burn rate statistics.
+    
+    DEPRECATED: This function delegates to ScoringEngine.calculate_burn_stats().
+    All mathematical operations are performed by scipy/numpy in the engine.
+    """
+    return ScoringEngine.calculate_burn_stats(burn_series)
 
 
 def detect_monthly_anomalies(cash_flow: list[dict[str, float]]) -> list[dict[str, str | float]]:
     """
-    Detect expense spikes with zero-division protection.
+    Detect expense spikes using statistical anomaly detection.
+    
+    DEPRECATED: This function delegates to ScoringEngine.detect_anomalies().
+    All mathematical operations (z-score) are performed by scipy in the engine.
+    
     Returns list of dicts with period, expense, zscore for frontend.
     """
-    expenses = [cf["expense"] for cf in cash_flow if "expense" in cf]
-    if len(expenses) < 2:
+    if not cash_flow:
         return []
 
-    arr = np.array(expenses, dtype=float)
-    mean = arr.mean()
-    std = arr.std()
-
-    # Avoid division by zero if std is 0 (constant spending)
-    if std < 1.0:
-        return []
-
-    anomalies = []
-    for cf in cash_flow:
-        exp = cf.get("expense", 0.0)
-        z = (exp - mean) / std
-        if z > 2.5:
-            anomalies.append(
-                {
-                    "period": cf.get("period", ""),
-                    "expense": round(exp, 2),
-                    "zscore": round(z, 2),
+    # Extract expenses and periods for the engine
+    expenses = [cf.get("expense", 0.0) for cf in cash_flow]
+    periods = [cf.get("period", f"month_{i}") for i, cf in enumerate(cash_flow)]
+    
+    # Delegate to ScoringEngine (uses scipy.stats.zscore)
+    raw_anomalies = ScoringEngine.detect_anomalies(
+        values=expenses,
+        z_threshold=2.5,
+        labels=periods,
+    )
+    
+    # Transform to expected format
+    return [
+        {
+            "period": a["label"],
+            "expense": a["value"],
+            "zscore": a["zscore"],
                 }
-            )
-    return anomalies
+        for a in raw_anomalies
+    ]
 
 
 def detect_duplicate_transactions(
@@ -787,13 +848,35 @@ def calculate_rebalancing(
 ) -> dict[str, float | list[dict[str, str | float]]]:
     """
     Calculate portfolio drift against target allocation.
+    
+    ARCHITECTURE NOTE:
+    This is a SIMPLIFIED deterministic version using fixed target allocations.
+    For professional portfolio optimization, use:
+    
+        from vestry.agents.quant.engines import RiskModelEngine
+        engine = RiskModelEngine(market_data=market_data_engine)
+        result = engine.optimize_allocation(
+            current_weights=weights,
+            returns_data=historical_returns,  # From MarketDataEngine
+            objective="max_sharpe",  # or "min_risk", "max_return"
+        )
+    
+    RiskModelEngine uses Riskfolio-Lib for:
+    - Mean-Variance Optimization (Markowitz)
+    - CVaR/Risk Parity optimization
+    - Black-Litterman views integration
+    
+    This simplified version is kept for:
+    - Quick UI responses without historical data
+    - Fallback when market data is unavailable
+    
     Only considers investment-type accounts (stocks, retirement, crypto).
     Excludes cash wallets and credit cards from rebalancing suggestions.
     """
 
     # Classify accounts into categories
     def classify_account(name: str) -> str:
-        """Returns: 'investment', 'cash', 'credit', or 'exclude'"""
+        """Returns asset category for classification."""
         name_lower = name.lower()
 
         # Credit cards - exclude from rebalancing
@@ -824,12 +907,14 @@ def calculate_rebalancing(
 
         return "other"
 
-    # Target allocation for investment portfolio (excludes cash)
-    TARGET_ALLOCATION = {
-        "stocks": 0.50,  # 50% stocks
-        "retirement": 0.25,  # 25% retirement (MPF)
-        "crypto": 0.10,  # 10% crypto
-        "fixed_income": 0.15,  # 15% fixed income (time deposits)
+    # Default target allocation for investment portfolio
+    # NOTE: For data-driven optimization, use RiskModelEngine.optimize_allocation()
+    # These defaults are based on modern portfolio theory balanced allocation
+    DEFAULT_TARGET_ALLOCATION = {
+        "stocks": 0.50,  # 50% stocks (global diversified)
+        "retirement": 0.25,  # 25% retirement (tax-advantaged)
+        "crypto": 0.10,  # 10% crypto (high risk/reward)
+        "fixed_income": 0.15,  # 15% fixed income (stability)
         "other": 0.00,  # 0% other
     }
 
@@ -838,19 +923,19 @@ def calculate_rebalancing(
     investment_total = 0.0
 
     for asset in assets_breakdown:
-        name = asset["name"]
+        name = str(asset["name"])
         category = classify_account(name)
 
         # Only include investment-type accounts
-        if category in TARGET_ALLOCATION and category not in [
+        if category in DEFAULT_TARGET_ALLOCATION and category not in [
             "cash",
             "exclude",
             "other",
         ]:
             investment_accounts.append(
-                {"name": name, "value": asset["value"], "category": category}
+                {"name": name, "value": float(asset["value"]), "category": category}
             )
-            investment_total += asset["value"]
+            investment_total += float(asset["value"])
 
     # If no investment accounts, return empty
     if investment_total == 0:
@@ -860,24 +945,26 @@ def calculate_rebalancing(
     targets = []
     total_rebalance_amount = 0.0
 
+    # Use 5% drift threshold (industry standard)
+    DRIFT_THRESHOLD = 0.05
+
     for acc in investment_accounts:
         name = acc["name"]
         category = acc["category"]
         current_val = acc["value"]
 
         current_alloc = current_val / investment_total
-        target_alloc = TARGET_ALLOCATION.get(category, 0.0)
+        target_alloc = DEFAULT_TARGET_ALLOCATION.get(category, 0.0)
         drift = current_alloc - target_alloc
 
         action = "Hold"
         amount = 0.0
 
-        # If drift > 5%, Sell
-        if drift > 0.05:
+        # If drift exceeds threshold, suggest action
+        if drift > DRIFT_THRESHOLD:
             action = "Sell"
             amount = drift * investment_total
-        # If drift < -5%, Buy
-        elif drift < -0.05:
+        elif drift < -DRIFT_THRESHOLD:
             action = "Buy"
             amount = abs(drift) * investment_total
 
@@ -900,4 +987,6 @@ def calculate_rebalancing(
     return {
         "targets": targets,
         "total_rebalance_amount": round(total_rebalance_amount, 2),
+        # Metadata for professional upgrade path
+        "_note": "For data-driven optimization, use RiskModelEngine.optimize_allocation()",
     }

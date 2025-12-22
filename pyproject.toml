@@ -22,6 +22,14 @@ dependencies = [
     "xai-sdk>=1.5.0", # x.ai Agent Tools SDK
     "voyageai>=0.3.7",
     "langgraph>=1.0.5",
+    # Financial engineering libraries (P0)
+    "scipy>=1.11.0",
+    "numpy-financial>=1.0.0",
+    "mortgage>=1.0.5",
+    # Financial engineering libraries (P1)
+    "riskfolio-lib>=6.0.0",
+    # Financial engineering libraries (P2)
+    "cashflower>=0.4.0",
 ]
 
 [tool.setuptools.packages.find]

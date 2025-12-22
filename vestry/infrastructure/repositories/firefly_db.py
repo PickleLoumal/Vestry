@@ -137,7 +137,7 @@ class FireflySQLRepository:
         other_debt = 0.0
         liquid_assets = 0.0
         breakdown = []
-        
+
         # Track currency totals for detection
         currency_totals: dict[str, float] = {}
 
