@@ -507,11 +507,11 @@ class QuantAgent:
                 net_worth=net_worth,
                 rebalancing={"targets": [], "total_rebalance_amount": 0},
                 monte_carlo={
-                    "success_rate": 0,
-                    "median_outcome": 0,
-                    "worst_case": 0,
-                    "best_case": 0,
-                    "simulations": 0,
+                    "iterations": 0,
+                    "confidence_interval_95": (0.0, 0.0),
+                    "median_outcome": 0.0,
+                    "success_rate": 0.0,
+                    "simulated_paths": [],
                 },
             )
             health = DataHealthReport.healthy(sources=["firefly_sql"])
@@ -555,12 +555,13 @@ class QuantAgent:
             },
             rebalancing={"targets": [], "total_rebalance_amount": 0},
             monte_carlo={
-                "success_rate": 0,
-                "median_outcome": 0,
-                "worst_case": 0,
-                "best_case": 0,
-                "simulations": 0,
+                "iterations": 0,
+                "confidence_interval_95": (0.0, 0.0),
+                "median_outcome": 0.0,
+                "success_rate": 0.0,
+                "simulated_paths": [],
             },
+            historical_drawdown=None,
         )
 
     async def _execute_specific_query(self, directives: QuantDirectives) -> QuantReport:
@@ -647,12 +648,13 @@ class QuantAgent:
             },
             rebalancing={"targets": [], "total_rebalance_amount": 0},
             monte_carlo={
-                "success_rate": 0,
-                "median_outcome": 0,
-                "worst_case": 0,
-                "best_case": 0,
-                "simulations": 0,
+                "iterations": 0,
+                "confidence_interval_95": (0.0, 0.0),
+                "median_outcome": 0.0,
+                "success_rate": 0.0,
+                "simulated_paths": [],
             },
+            historical_drawdown=None,
         )
 
     async def _execute_simulation(
@@ -707,12 +709,13 @@ class QuantAgent:
             net_worth=net_worth,
             rebalancing={"targets": [], "total_rebalance_amount": 0},
             monte_carlo={
-                "success_rate": 0,
-                "median_outcome": 0,
-                "worst_case": 0,
-                "best_case": 0,
-                "simulations": 0,
+                "iterations": 0,
+                "confidence_interval_95": (0.0, 0.0),
+                "median_outcome": 0.0,
+                "success_rate": 0.0,
+                "simulated_paths": [],
             },
+            historical_drawdown=None,
         )
 
     def _extract_accounts_from_entries(self, entries: list["Directive"]) -> set[str]:
@@ -1120,18 +1123,46 @@ class QuantAgent:
                     num_simulations=1000,
                     months=60,
                 )
+                # Convert to MonteCarloResult format
                 monte_carlo = {
+                    "iterations": mc_result.get("num_simulations", 1000),
+                    "confidence_interval_95": (
+                        mc_result.get("percentile_5", 0.0),
+                        mc_result.get("percentile_95", 0.0),
+                    ),
+                    "median_outcome": mc_result.get("median_final_assets", 0.0),
                     "success_rate": round((1 - mc_result.get("bankruptcy_probability", 0)) * 100, 1),
-                    "median_outcome": mc_result.get("median_final_assets", 0),
-                    "worst_case": mc_result.get("percentile_5", 0),
-                    "best_case": mc_result.get("percentile_95", 0),
-                    "simulations": mc_result.get("num_simulations", 1000),
+                    "simulated_paths": [],  # Not storing individual paths for performance
                 }
 
                 anomalies = {
                     "monthly_expense_spikes": detect_monthly_anomalies(cash_flow),
                     "duplicate_transactions": [],  # Skipped in SQL mode
                 }
+
+                # 4. Historical Drawdown Analysis (New professional engine integration)
+                # This provides the "What if 2020 happens again?" scenario data
+                historical_drawdown = None
+                try:
+                    # Extract holdings and assets for risk engine
+                    portfolio_holdings = self._extract_portfolio_holdings_from_net_worth(net_worth)
+                    current_liquid_assets = self._extract_liquid_assets_from_net_worth(net_worth, fallback_value=0.0)
+                    current_total_net_worth = float(net_worth.get("net_worth", 0))
+                    
+                    if portfolio_holdings and current_total_net_worth > 0:
+                        historical_drawdown = await self.risk_model_engine.analyze_historical_drawdown(
+                            portfolio_holdings=portfolio_holdings,
+                            current_net_worth=current_total_net_worth,
+                            current_liquid_assets=current_liquid_assets,
+                            scenario="2020_covid", # Default crisis scenario
+                        )
+                        logger.info(
+                            "quant_deep_scan_drawdown_complete",
+                            scenario="2020_covid",
+                            loss_pct=historical_drawdown.peak_to_trough_loss_pct,
+                        )
+                except Exception as e:
+                    logger.warning("quant_deep_scan_drawdown_failed", error=str(e))
 
                 return build_report(
                     expenses=expenses[:10],
@@ -1145,6 +1176,7 @@ class QuantAgent:
                     net_worth=net_worth,
                     rebalancing=rebalancing,
                     monte_carlo=monte_carlo,
+                    historical_drawdown=historical_drawdown,
                 )
 
             except Exception as e:
@@ -1159,14 +1191,31 @@ class QuantAgent:
                     expenses=[],
                     incomes=[],
                     cash_flow=[],
-                    burn_stats={"mean": 0, "median": 0, "std": 0, "min": 0, "max": 0},
+                    burn_stats={"mean": 0, "median": 0, "std": 0, "volatility": "N/A"},
                     runway={"months": 0, "status": "error", "recommendation": f"SQL failed: {e}"},
-                    shock_case={"status": "error"},
+                    shock_case={
+                        "baseline_income": 0.0,
+                        "baseline_expense": 0.0,
+                        "baseline_net": 0.0,
+                        "shock_income": 0.0,
+                        "shock_expense": 0.0,
+                        "shock_net": 0.0,
+                        "shock_burn": 0.0,
+                        "income_drop_pct": 0.0,
+                        "expense_increase_pct": 0.0,
+                    },
                     anomalies={"monthly_expense_spikes": [], "duplicate_transactions": []},
                     tx_count=-1,
                     net_worth={"total_assets": 0, "total_liabilities": 0, "net_worth": 0, "assets_breakdown": []},
-                    rebalancing={"recommendations": [], "status": "error"},
-                    monte_carlo={"simulations": [], "percentiles": {}},
+                    rebalancing={"targets": [], "total_rebalance_amount": 0},
+                    monte_carlo={
+                        "iterations": 0,
+                        "confidence_interval_95": (0.0, 0.0),
+                        "median_outcome": 0.0,
+                        "success_rate": 0.0,
+                        "simulated_paths": [],
+                    },
+                    historical_drawdown=None,
                 )
 
         # =====================================================
@@ -1190,14 +1239,22 @@ class QuantAgent:
         source: str = "sql",
     ) -> SpendingSimulationReport:
         """
-        Simulate a specific spending plan with rigorous liquidity checks.
+        Simulate a specific spending plan with comprehensive risk assessment.
+
+        Architecture (v2.0 - Clean Separation):
+        - Data retrieval: analytics.get_financial_snapshot()
+        - Calculations: CashFlowEngine.simulate_spending_with_risk()
+        - This method: Coordination only
 
         Args:
             expense_amount: Amount of the expense
             expense_currency: Currency of the expense
-            fx_rate: Exchange rate to HKD
+            fx_rate: Exchange rate to base currency
             safety_margin_pct: Safety margin percentage
-            source: Data source - "sql" (fast) or "api" (fallback)
+            source: Data source - "sql" (fast) or "api" (fallback, deprecated)
+        
+        Returns:
+            SpendingSimulationReport with simulation result, metrics, and risk_assessment
         """
         total_start = time.time()
         logger.info(
@@ -1205,169 +1262,101 @@ class QuantAgent:
             expense_amount=expense_amount,
             expense_currency=expense_currency,
             fx_rate=fx_rate,
-            source=source,
         )
 
         # =====================================================
-        # SQL Fast Path (default)
+        # Phase 1: Data Retrieval (via analytics layer)
         # =====================================================
-        if source == "sql":
-            try:
-                sql_start = time.time()
-                logger.debug("quant_simulate_sql_path_start")
-
-                # Connect to SQL
-                await self.sql_repo.connect()
-
-                # 1. Get cash flow first to calculate avg_expense
-                cf_start = time.time()
-                cash_flow_list = await self.sql_repo.get_monthly_cashflow(months=12)
-                if cash_flow_list:
-                    avg_expense = sum(cf.get("expense", 0) for cf in cash_flow_list) / len(cash_flow_list)
-                else:
-                    avg_expense = 0.0
-                
-                # 2. Get net worth (includes liquid assets and financial_structure)
-                nw_start = time.time()
-                net_worth_data = await self.sql_repo.get_net_worth(avg_monthly_expense=avg_expense)
-                # Extract liquid assets using unified method (prioritizes financial_structure.liquid_assets)
-                liquid_assets = self._extract_liquid_assets_from_net_worth(net_worth_data, fallback_value=0.0)
-                liquid_data = {
-                    "liquid_assets": liquid_assets,
-                    "breakdown": net_worth_data.get("assets_breakdown", []),
-                }
-                nw_time = time.time() - nw_start
-                logger.debug(
-                    "quant_simulate_sql_net_worth",
-                    liquid_assets=liquid_assets,
-                    duration_ms=int(nw_time * 1000),
-                )
-
-                # 3. Calculate income and net flow from already-fetched cash_flow_list
-                if cash_flow_list:
-                    avg_income = sum(cf.get("income", 0) for cf in cash_flow_list) / len(cash_flow_list)
-                    avg_net = avg_income - avg_expense
-                else:
-                    avg_income = 0.0
-                    avg_net = 0.0
-
-                sql_time = time.time() - sql_start
-                logger.info(
-                    "quant_simulate_sql_complete",
-                    duration_ms=int(sql_time * 1000),
-                    liquid_assets=liquid_assets,
-                )
-
-            except Exception as e:
-                logger.warning(
-                    "quant_simulate_sql_failed",
-                    error=str(e),
-                    error_type=type(e).__name__,
-                    fallback="api",
-                )
-                source = "api"
-
-        # =====================================================
-        # API Fallback Path (only if SQL failed)
-        # =====================================================
-        if source == "api":
-            # 1. Hydrate ledger
-            hydrate_start = time.time()
-            logger.debug("quant_simulate_api_hydrate_start")
-            entries, options_map, _ = await hydrate_ledger(self.limit, self.max_pages)
-            hydrate_time = time.time() - hydrate_start
+        try:
+            from vestry.agents.quant.analytics import get_financial_snapshot
+            
+            snapshot = await get_financial_snapshot(months=12, rates=DEFAULT_RATES)
+            
             logger.debug(
-                "quant_simulate_api_hydrate_complete",
-                duration_ms=int(hydrate_time * 1000),
-                entries_count=len(entries),
+                "quant_simulate_snapshot_complete",
+                liquid_assets=snapshot.get("liquid_assets", 0),
+                avg_expense=snapshot.get("avg_expense", 0),
             )
-
-            # Detect base currency from accounts
-            base_currency = await detect_primary_currency(fallback_currency="HKD", rates=DEFAULT_RATES)
-
-            # 2. Query liquid assets
-            liquid_start = time.time()
-            logger.debug("quant_simulate_api_liquid_start")
-            liquid_data = await query_liquid_assets(entries, options_map, rates=DEFAULT_RATES, base_currency=base_currency)
-            liquid_assets = liquid_data["liquid_assets"]
-            liquid_time = time.time() - liquid_start
-            logger.debug(
-                "quant_simulate_api_liquid_complete",
-                duration_ms=int(liquid_time * 1000),
-                liquid_assets=liquid_assets,
-            )
-
-            # 3. Calculate cash flow
-            cf_start = time.time()
-            logger.debug("quant_simulate_api_cashflow_start", months=12)
-            cash_flow = monthly_cash_flow(entries, options_map, months=12, rates=DEFAULT_RATES, base_currency=base_currency)
-            if cash_flow:
-                avg_expense = sum(cf["expense"] for cf in cash_flow) / len(cash_flow)
-                avg_income = sum(cf["income"] for cf in cash_flow) / len(cash_flow)
-                avg_net = avg_income - avg_expense
-            else:
-                avg_expense = 0.0
-                avg_income = 0.0
-                avg_net = 0.0
-            cf_time = time.time() - cf_start
-            logger.debug(
-                "quant_simulate_api_cashflow_complete",
-                duration_ms=int(cf_time * 1000),
-                avg_income=avg_income,
-                avg_expense=avg_expense,
+        except Exception as e:
+            logger.error("quant_simulate_snapshot_failed", error=str(e))
+            # Return minimal fallback report
+            return SpendingSimulationReport(
+                simulation=SimulationResult(
+                    expense_original=expense_amount,
+                    expense_currency=expense_currency,
+                    fx_rate_used=fx_rate,
+                    expense_base_hkd=expense_amount * fx_rate,
+                    expense_buffered_hkd=expense_amount * fx_rate * (1 + safety_margin_pct),
+                    safety_margin_pct=safety_margin_pct,
+                    liquid_assets_pre=0,
+                    liquid_assets_post=0,
+                    runway_pre_months=0,
+                    runway_post_months=0,
+                    status="Error",
+                ),
+                metrics={"error": str(e)},
+                risk_assessment=None,
             )
 
         # =====================================================
-        # Run simulation (works for both SQL and API paths)
+        # Phase 2: Risk Assessment (via CashFlowEngine)
         # =====================================================
-        survival_burn = avg_expense
-
-        sim_start = time.time()
-        logger.debug("quant_simulate_expense_start")
-        logger.info(
-            "quant_simulate_expense_params",
-            liquid_assets=liquid_assets,
-            survival_burn=survival_burn,
-            expense_amount=expense_amount,
-        )
-        # Calculate actual burn rate (net cash flow if negative)
-        actual_burn = max(0, avg_expense - avg_income)  # Burn only if spending > income
-        
-        # Delegate to CashFlowEngine for discrete expense simulation
-        simulation = self.cashflow_engine.simulate_discrete_expense(
-            current_liquid_assets=liquid_assets,
-            monthly_burn=actual_burn,  # Use actual burn rate (0 if saving)
+        risk_assessment = self.cashflow_engine.simulate_spending_with_risk(
+            financial_snapshot=snapshot,
             expense_amount=expense_amount,
             expense_currency=expense_currency,
             fx_rate=fx_rate,
             safety_margin_pct=safety_margin_pct,
-            monthly_expense=avg_expense,  # For emergency runway calculation
         )
-        sim_time = time.time() - sim_start
-        logger.debug(
-            "quant_simulate_expense_complete",
-            duration_ms=int(sim_time * 1000),
-            status=simulation.get("status", "N/A"),
-            runway_months=simulation.get("runway_post_months", 0),
-        )
-        logger.info("quant_simulate_result", simulation=simulation)
 
-        sim_result = SimulationResult(**simulation)
+        logger.info(
+            "quant_simulate_risk_assessment_complete",
+            status=risk_assessment.status,
+            concentration_ratio=risk_assessment.concentration_ratio,
+            recommendation=risk_assessment.recommendation,
+            bull_factors_count=len(risk_assessment.bull_factors),
+            bear_factors_count=len(risk_assessment.bear_factors),
+        )
+
+        # =====================================================
+        # Phase 3: Build Report (backward compatible)
+        # =====================================================
+        # Build SimulationResult for backward compatibility
+        sim_result = SimulationResult(
+            expense_original=expense_amount,
+            expense_currency=expense_currency,
+            fx_rate_used=fx_rate,
+            expense_base_hkd=risk_assessment.expense_amount,
+            expense_buffered_hkd=risk_assessment.expense_amount,
+            safety_margin_pct=safety_margin_pct,
+            liquid_assets_pre=risk_assessment.liquid_assets_pre,
+            liquid_assets_post=risk_assessment.liquid_assets_post,
+            runway_pre_months=risk_assessment.runway_pre_months,
+            runway_post_months=risk_assessment.runway_post_months,
+            status=risk_assessment.status,
+        )
+
+        # Build metrics dict for backward compatibility
+        metrics = {
+            "liquid_assets_breakdown": {
+                "liquid_assets": snapshot.get("liquid_assets", 0),
+                "breakdown": snapshot.get("net_worth_data", {}).get("assets_breakdown", []),
+            },
+            "avg_monthly_income": snapshot.get("avg_income", 0),
+            "avg_monthly_expense": snapshot.get("avg_expense", 0),
+            "avg_monthly_net_flow": snapshot.get("avg_net", 0),
+        }
 
         total_time = time.time() - total_start
         logger.info(
             "quant_simulate_spending_plan_complete",
             total_ms=int(total_time * 1000),
             status=sim_result.status,
-            runway_months=sim_result.runway_post_months,
+            recommendation=risk_assessment.recommendation,
         )
 
         return SpendingSimulationReport(
             simulation=sim_result,
-            metrics={
-                "liquid_assets_breakdown": liquid_data,
-                "avg_monthly_income": avg_income,
-                "avg_monthly_expense": avg_expense,
-                "avg_monthly_net_flow": avg_net,
-            },
+            metrics=metrics,
+            risk_assessment=risk_assessment,
         )

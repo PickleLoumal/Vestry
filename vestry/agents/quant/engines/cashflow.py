@@ -18,7 +18,11 @@ except ImportError:
     ModelPointSet = None
     variable = None
 
-from vestry.agents.quant.engines.models import LifeEventImpact, RunwayProjection
+from vestry.agents.quant.engines.models import (
+    LifeEventImpact,
+    RunwayProjection,
+    SpendingRiskAssessment,
+)
 
 if TYPE_CHECKING:
     from vestry.agents.quant.engines.market_data import MarketDataEngine
@@ -632,4 +636,216 @@ class CashFlowEngine:
             "theoretical_runway": theoretical_runway_pre,
             "status": status,
         }
+
+    def simulate_spending_with_risk(
+        self,
+        financial_snapshot: dict,
+        expense_amount: float,
+        expense_currency: str = "HKD",
+        fx_rate: float = 1.0,
+        safety_margin_pct: float = 0.05,
+        investment_return_rate: float = 0.07,
+        projection_years: int = 10,
+    ) -> SpendingRiskAssessment:
+        """
+        Comprehensive spending simulation with multi-dimensional risk assessment.
+        
+        Aggregates existing engine calculations into a complete risk profile.
+        This is the PRIMARY simulation method for spending decisions.
+        
+        Architecture:
+        - Uses simulate_discrete_expense() for core simulation
+        - Uses calculate_bankruptcy_probability() for Monte Carlo
+        - Calculates concentration risk and opportunity cost using numpy-financial
+        - Returns structured SpendingRiskAssessment for Strategist
+        
+        Args:
+            financial_snapshot: From analytics.get_financial_snapshot()
+            expense_amount: Expense amount in original currency
+            expense_currency: Currency of the expense
+            fx_rate: Exchange rate to base currency
+            safety_margin_pct: FX volatility buffer
+            investment_return_rate: Annual return assumption for opportunity cost
+            projection_years: Years for opportunity cost projection
+        
+        Returns:
+            SpendingRiskAssessment with complete risk profile
+        """
+        # === Extract data from snapshot ===
+        liquid_assets = financial_snapshot.get("liquid_assets", 0.0)
+        avg_income = financial_snapshot.get("avg_income", 0.0)
+        avg_expense = financial_snapshot.get("avg_expense", 0.0)
+        avg_net = financial_snapshot.get("avg_net", 0.0)
+        net_worth_data = financial_snapshot.get("net_worth_data", {})
+        
+        net_worth = net_worth_data.get("net_worth", 0.0)
+        financial_structure = net_worth_data.get("financial_structure", {})
+        debt_quality_score = financial_structure.get("debt_quality_score") if financial_structure else None
+        
+        # === Core Simulation (existing method) ===
+        actual_burn = max(0, avg_expense - avg_income)
+        sim_result = self.simulate_discrete_expense(
+            current_liquid_assets=liquid_assets,
+            monthly_burn=actual_burn,
+            expense_amount=expense_amount,
+            expense_currency=expense_currency,
+            fx_rate=fx_rate,
+            safety_margin_pct=safety_margin_pct,
+            monthly_expense=avg_expense,
+        )
+        
+        # Parse simulation results
+        expense_base = sim_result.get("expense_buffered_hkd", expense_amount * fx_rate)
+        liquid_pre = sim_result.get("liquid_assets_pre", liquid_assets)
+        liquid_post = sim_result.get("liquid_assets_post", liquid_assets - expense_base)
+        runway_pre = sim_result.get("runway_pre_months", 0.0)
+        runway_post = sim_result.get("runway_post_months", 0.0)
+        status = sim_result.get("status", "Unknown")
+        
+        # Handle "Inf" strings
+        if isinstance(runway_pre, str):
+            runway_pre = 9999.0
+        if isinstance(runway_post, str):
+            runway_post = 9999.0
+        
+        # === Concentration Risk ===
+        if net_worth > 0:
+            concentration_ratio = min(1.0, expense_base / net_worth)
+        elif liquid_assets > 0:
+            concentration_ratio = min(1.0, expense_base / liquid_assets)
+        else:
+            concentration_ratio = 1.0
+        
+        if concentration_ratio < 0.10:
+            concentration_risk_level = "Low"
+        elif concentration_ratio < 0.20:
+            concentration_risk_level = "Medium"
+        elif concentration_ratio < 0.50:
+            concentration_risk_level = "High"
+        else:
+            concentration_risk_level = "Extreme"
+        
+        # === Opportunity Cost (using numpy-financial) ===
+        # Future value of expense_base at investment_return_rate over projection_years
+        try:
+            import numpy_financial as npf
+            # FV = PV * (1 + r)^n
+            opportunity_cost_10yr = float(npf.fv(
+                rate=investment_return_rate,
+                nper=projection_years,
+                pmt=0,
+                pv=-expense_base,  # Negative because it's an investment
+            ))
+        except Exception:
+            # Fallback: simple compound interest
+            opportunity_cost_10yr = expense_base * ((1 + investment_return_rate) ** projection_years)
+        
+        opportunity_cost_ratio = opportunity_cost_10yr / expense_base if expense_base > 0 else 0
+        
+        # === Liquidity Coverage ===
+        liquidity_coverage_pre = liquid_pre / avg_expense if avg_expense > 0 else 9999.0
+        liquidity_coverage_post = liquid_post / avg_expense if avg_expense > 0 else 9999.0
+        
+        if liquidity_coverage_post >= 6:
+            emergency_fund_status = "Healthy"
+        elif liquidity_coverage_post >= 3:
+            emergency_fund_status = "Adequate"
+        elif liquidity_coverage_post >= 1:
+            emergency_fund_status = "Low"
+        else:
+            emergency_fund_status = "Critical"
+        
+        # === Savings Rate ===
+        savings_rate = (avg_net / avg_income) if avg_income > 0 else None
+        
+        # === Monte Carlo (optional, only if meaningful) ===
+        success_rate_pre = None
+        success_rate_post = None
+        success_rate_impact = None
+        
+        if liquid_assets > 0 and avg_expense > 0:
+            try:
+                mc_pre = self.calculate_bankruptcy_probability(
+                    liquid_assets=liquid_pre,
+                    monthly_income=avg_income,
+                    monthly_expense=avg_expense,
+                    num_simulations=1000,
+                    months=60,
+                )
+                mc_post = self.calculate_bankruptcy_probability(
+                    liquid_assets=liquid_post,
+                    monthly_income=avg_income,
+                    monthly_expense=avg_expense,
+                    num_simulations=1000,
+                    months=60,
+                )
+                success_rate_pre = round((1 - mc_pre.get("bankruptcy_probability", 0)) * 100, 1)
+                success_rate_post = round((1 - mc_post.get("bankruptcy_probability", 0)) * 100, 1)
+                success_rate_impact = success_rate_post - success_rate_pre
+            except Exception:
+                pass
+        
+        # === Generate Bull/Bear Factors ===
+        bull_factors = []
+        bear_factors = []
+        
+        # Bull factors (reasons to approve)
+        if runway_post > 18:
+            bull_factors.append(f"Strong runway: {runway_post:.1f} months remaining")
+        if concentration_ratio < 0.10:
+            bull_factors.append(f"Low concentration: only {concentration_ratio*100:.1f}% of net worth")
+        if savings_rate and savings_rate > 0.20:
+            bull_factors.append(f"Healthy savings rate: {savings_rate*100:.1f}%")
+        if emergency_fund_status == "Healthy":
+            bull_factors.append(f"Emergency fund intact: {liquidity_coverage_post:.1f} months")
+        if debt_quality_score and debt_quality_score > 80:
+            bull_factors.append(f"Healthy debt structure: {debt_quality_score:.0f}/100")
+        
+        # Bear factors (reasons to reject)
+        if runway_post < 6:
+            bear_factors.append(f"Low runway: only {runway_post:.1f} months remaining")
+        if concentration_ratio > 0.20:
+            bear_factors.append(f"High concentration: {concentration_ratio*100:.1f}% of net worth")
+        if opportunity_cost_ratio > 1.5:
+            bear_factors.append(f"High opportunity cost: {expense_currency} {opportunity_cost_10yr:,.0f} in 10 years")
+        if emergency_fund_status in ("Low", "Critical"):
+            bear_factors.append(f"Emergency fund depleted: only {liquidity_coverage_post:.1f} months")
+        if success_rate_impact and success_rate_impact < -5:
+            bear_factors.append(f"Increased bankruptcy risk: {abs(success_rate_impact):.1f}% higher")
+        
+        # === Overall Recommendation ===
+        if status == "Bankrupt":
+            recommendation = "Reject"
+        elif status == "Critical" or concentration_ratio > 0.50:
+            recommendation = "Reject"
+        elif status == "Warning" or concentration_ratio > 0.20 or runway_post < 6:
+            recommendation = "Caution"
+        else:
+            recommendation = "Approve"
+        
+        return SpendingRiskAssessment(
+            expense_amount=expense_base,
+            expense_currency=expense_currency,
+            liquid_assets_pre=liquid_pre,
+            liquid_assets_post=liquid_post,
+            runway_pre_months=runway_pre,
+            runway_post_months=runway_post,
+            status=status,
+            concentration_ratio=concentration_ratio,
+            concentration_risk_level=concentration_risk_level,
+            opportunity_cost_10yr=opportunity_cost_10yr,
+            opportunity_cost_ratio=opportunity_cost_ratio,
+            liquidity_coverage_pre=liquidity_coverage_pre,
+            liquidity_coverage_post=liquidity_coverage_post,
+            emergency_fund_status=emergency_fund_status,
+            net_worth=net_worth,
+            savings_rate=savings_rate,
+            debt_quality_score=debt_quality_score,
+            success_rate_pre=success_rate_pre,
+            success_rate_post=success_rate_post,
+            success_rate_impact=success_rate_impact,
+            bull_factors=bull_factors,
+            bear_factors=bear_factors,
+            recommendation=recommendation,
+        )
 

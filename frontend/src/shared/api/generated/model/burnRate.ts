@@ -16,6 +16,8 @@ export interface BurnRate {
   median: number
   /** Standard deviation */
   std: number
+  /** Median Absolute Deviation - robust outlier metric */
+  mad?: number
   /** Volatility level: Low, High, Unknown */
   volatility?: string
 }

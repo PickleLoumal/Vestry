@@ -57,6 +57,120 @@ export const transactionsRawTransactionsRawGetHeader = zod.object({
 export const transactionsRawTransactionsRawGetResponse = zod.record(zod.string(), zod.unknown())
 
 /**
+ * Fetch a single account by ID.
+
+Args:
+    account_id: Firefly III account ID.
+
+Returns:
+    Account data.
+ * @summary Get Account
+ */
+export const getAccountAccountsAccountIdGetParams = zod.object({
+  account_id: zod.string().describe('Firefly III account ID'),
+})
+
+export const getAccountAccountsAccountIdGetHeader = zod.object({
+  authorization: zod.string().describe('Bearer token for authentication'),
+})
+
+export const getAccountAccountsAccountIdGetResponse = zod
+  .object({
+    id: zod.string().describe('Firefly III account ID'),
+    name: zod.string().describe('Account name'),
+    type: zod.string().describe('Account type (asset, liabilities, etc.)'),
+    currency_code: zod.string().describe('Currency code'),
+    current_balance: zod.number().describe('Current balance'),
+    account_role: zod.union([zod.string(), zod.null()]).optional().describe('Account role'),
+    include_net_worth: zod.boolean().describe('Include in net worth'),
+    notes: zod.union([zod.string(), zod.null()]).optional().describe('Account notes'),
+  })
+  .describe('Response schema for account data.')
+
+/**
+ * Update an account in Firefly III.
+
+Args:
+    request: Account update request with fields to update.
+    account_id: Firefly III account ID.
+
+Returns:
+    Update result with updated account data.
+ * @summary Update Account
+ */
+export const updateAccountAccountsAccountIdPutParams = zod.object({
+  account_id: zod.string().describe('Firefly III account ID'),
+})
+
+export const updateAccountAccountsAccountIdPutHeader = zod.object({
+  authorization: zod.string().describe('Bearer token for authentication'),
+})
+
+export const updateAccountAccountsAccountIdPutBody = zod
+  .object({
+    name: zod.union([zod.string(), zod.null()]).optional().describe('New account name'),
+    currency_code: zod
+      .union([zod.string(), zod.null()])
+      .optional()
+      .describe('Currency code (e.g., HKD, USD)'),
+    account_role: zod
+      .union([zod.string(), zod.null()])
+      .optional()
+      .describe('Account role (e.g., defaultAsset, savingAsset, cashWalletAsset, ccAsset)'),
+    include_net_worth: zod
+      .union([zod.boolean(), zod.null()])
+      .optional()
+      .describe('Whether to include this account in net worth calculation'),
+    notes: zod.union([zod.string(), zod.null()]).optional().describe('Account notes'),
+  })
+  .describe('Request schema for updating an account.')
+
+export const updateAccountAccountsAccountIdPutResponse = zod
+  .object({
+    success: zod.boolean().describe('Whether the update was successful'),
+    account: zod
+      .union([
+        zod
+          .object({
+            id: zod.string().describe('Firefly III account ID'),
+            name: zod.string().describe('Account name'),
+            type: zod.string().describe('Account type (asset, liabilities, etc.)'),
+            currency_code: zod.string().describe('Currency code'),
+            current_balance: zod.number().describe('Current balance'),
+            account_role: zod.union([zod.string(), zod.null()]).optional().describe('Account role'),
+            include_net_worth: zod.boolean().describe('Include in net worth'),
+            notes: zod.union([zod.string(), zod.null()]).optional().describe('Account notes'),
+          })
+          .describe('Response schema for account data.'),
+        zod.null(),
+      ])
+      .optional()
+      .describe('Updated account data'),
+    message: zod.string().describe('Status message'),
+  })
+  .describe('Response schema for account update operation.')
+
+/**
+ * List all accounts, optionally filtered by type.
+
+Args:
+    account_type: Optional account type filter (asset, liabilities, etc.).
+
+Returns:
+    List of accounts.
+ * @summary List Accounts
+ */
+export const listAccountsAccountsGetQueryParams = zod.object({
+  account_type: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const listAccountsAccountsGetHeader = zod.object({
+  authorization: zod.string().describe('Bearer token for authentication'),
+})
+
+export const listAccountsAccountsGetResponse = zod.record(zod.string(), zod.unknown())
+
+/**
  * Fetch transactions and convert to Beancount format.
 
 Args:
@@ -243,7 +357,18 @@ export const quantDeepscanQuantDeepscanPostBody = zod
   .describe('Request parameters for Quant deep scan.')
 
 export const quantDeepscanQuantDeepscanPostResponseFocusDefault = 'Financial Health'
+export const quantDeepscanQuantDeepscanPostResponseMetricsBurnRateMadDefault = 0
 export const quantDeepscanQuantDeepscanPostResponseMetricsBurnRateVolatilityDefault = 'Unknown'
+export const quantDeepscanQuantDeepscanPostResponseMetricsSurvivalRunwayRecommendationDefault = ''
+export const quantDeepscanQuantDeepscanPostResponseMetricsShockCaseRecoveryMonthsDefault = 0
+export const quantDeepscanQuantDeepscanPostResponseMetricsNetWorthFinancialStructureFinancialProfileKeyCharacteristicsDefault =
+  []
+export const quantDeepscanQuantDeepscanPostResponseMetricsNetWorthFinancialStructureFinancialProfileOptimizationFocusDefault =
+  []
+export const quantDeepscanQuantDeepscanPostResponseMetricsNetWorthFinancialStructureFinancialProfileSpecialRoutingDefault = false
+export const quantDeepscanQuantDeepscanPostResponseMetricsNetWorthFinancialStructureFinancialProfileRoutingReasonDefault =
+  'standard_analysis'
+export const quantDeepscanQuantDeepscanPostResponseMetricsHistoricalDrawdownRecoveredDefault = false
 
 export const quantDeepscanQuantDeepscanPostResponse = zod
   .object({
@@ -255,6 +380,10 @@ export const quantDeepscanQuantDeepscanPostResponse = zod
             mean: zod.number().describe('Average monthly burn rate'),
             median: zod.number().describe('Median monthly burn rate'),
             std: zod.number().describe('Standard deviation'),
+            mad: zod
+              .number()
+              .optional()
+              .describe('Median Absolute Deviation - robust outlier metric'),
             volatility: zod
               .string()
               .default(quantDeepscanQuantDeepscanPostResponseMetricsBurnRateVolatilityDefault)
@@ -265,6 +394,10 @@ export const quantDeepscanQuantDeepscanPostResponse = zod
           .object({
             months: zod.number().describe('Months until cash depletion'),
             status: zod.string().describe('Status: Safe, Warning, Critical'),
+            recommendation: zod
+              .string()
+              .optional()
+              .describe('Actionable recommendation based on status'),
           })
           .describe('Financial runway calculation.'),
         cash_flow: zod.array(
@@ -288,6 +421,7 @@ export const quantDeepscanQuantDeepscanPostResponse = zod
             shock_burn: zod.number(),
             income_drop_pct: zod.number(),
             expense_increase_pct: zod.number(),
+            recovery_months: zod.number().optional(),
           })
           .describe('Stress test simulation results.'),
         top_expenses: zod.array(zod.tuple([zod.string(), zod.string()])),
@@ -305,6 +439,51 @@ export const quantDeepscanQuantDeepscanPostResponse = zod
                   allocation: zod.number(),
                 })
               ),
+              financial_structure: zod
+                .union([
+                  zod
+                    .object({
+                      operational_net_worth: zod.number(),
+                      liquidity_coverage_months: zod.number(),
+                      debt_quality_score: zod.number(),
+                      mortgage_debt: zod.number(),
+                      other_debt: zod.number(),
+                      liquid_assets: zod.number(),
+                      diagnosis_tags: zod.array(zod.string()),
+                      financial_profile: zod
+                        .union([
+                          zod
+                            .object({
+                              profile_type: zod.string(),
+                              confidence: zod.number(),
+                              key_characteristics: zod
+                                .array(zod.string())
+                                .default(
+                                  quantDeepscanQuantDeepscanPostResponseMetricsNetWorthFinancialStructureFinancialProfileKeyCharacteristicsDefault
+                                ),
+                              optimization_focus: zod
+                                .array(zod.string())
+                                .default(
+                                  quantDeepscanQuantDeepscanPostResponseMetricsNetWorthFinancialStructureFinancialProfileOptimizationFocusDefault
+                                ),
+                              special_routing: zod.boolean().optional(),
+                              routing_reason: zod
+                                .string()
+                                .default(
+                                  quantDeepscanQuantDeepscanPostResponseMetricsNetWorthFinancialStructureFinancialProfileRoutingReasonDefault
+                                ),
+                            })
+                            .describe(
+                              'Dynamic financial profile determined from multi-dimensional analysis.'
+                            ),
+                          zod.null(),
+                        ])
+                        .optional(),
+                    })
+                    .describe('Financial structure analysis for dynamic profile detection.'),
+                  zod.null(),
+                ])
+                .optional(),
             }),
             zod.null(),
           ])
@@ -365,6 +544,74 @@ export const quantDeepscanQuantDeepscanPostResponse = zod
                 })
               ),
             }),
+            zod.null(),
+          ])
+          .optional(),
+        historical_drawdown: zod
+          .union([
+            zod
+              .object({
+                scenario_id: zod
+                  .string()
+                  .describe("Scenario identifier (e.g., '2020_covid', '2008_gfc')"),
+                scenario_start_date: zod.string().describe('Crisis start date (ISO format)'),
+                scenario_end_date: zod.string().describe('Crisis end date (ISO format)'),
+                scenario_duration_months: zod.number().describe('Duration of crisis in months'),
+                current_net_worth: zod.number().describe('Current net worth'),
+                current_liquid_assets: zod.number().describe('Current liquid assets'),
+                portfolio_holdings: zod
+                  .record(zod.string(), zod.number())
+                  .optional()
+                  .describe('Portfolio holdings (ticker -> weight, 0-1)'),
+                portfolio_value_at_peak: zod
+                  .number()
+                  .describe('Portfolio value at pre-crisis peak'),
+                portfolio_value_at_trough: zod
+                  .number()
+                  .describe('Portfolio value at crisis bottom'),
+                peak_to_trough_loss_pct: zod
+                  .number()
+                  .describe('Peak-to-trough loss percentage (0-1, e.g., 0.35 = 35%)'),
+                peak_to_trough_loss_amount: zod
+                  .number()
+                  .describe('Peak-to-trough loss in absolute amount'),
+                worst_month_return_pct: zod
+                  .number()
+                  .describe('Worst month return percentage (negative, e.g., -0.20)'),
+                worst_month_loss_amount: zod
+                  .number()
+                  .describe('Worst month loss in absolute amount'),
+                liquid_assets_at_trough: zod
+                  .number()
+                  .describe('Remaining liquid assets at crisis bottom'),
+                liquidity_evaporated_amount: zod
+                  .number()
+                  .describe('Liquidity evaporated in absolute amount'),
+                liquidity_evaporated_pct: zod
+                  .number()
+                  .describe('Liquidity evaporated percentage (0-1)'),
+                months_to_recover: zod
+                  .union([zod.number(), zod.null()])
+                  .optional()
+                  .describe('Months to recover to pre-crisis level (None if not recovered)'),
+                recovered: zod
+                  .boolean()
+                  .optional()
+                  .describe('Whether portfolio recovered to pre-crisis level'),
+                max_drawdown: zod.number().describe('Maximum drawdown from Riskfolio (0-1)'),
+                volatility_annualized: zod.number().describe('Annualized volatility during crisis'),
+                cvar_95: zod
+                  .union([zod.number(), zod.null()])
+                  .optional()
+                  .describe('95% CVaR (Conditional Value at Risk)'),
+                var_95: zod
+                  .union([zod.number(), zod.null()])
+                  .optional()
+                  .describe('95% VaR (Value at Risk)'),
+              })
+              .describe(
+                'Historical drawdown analysis using Riskfolio-Lib.\n\nThis model contains RAW NUMERICAL DATA only.\nHuman-readable advice generation is the responsibility of Strategist/Presenter layers.\n\nQuant provides: Numbers\nStrategist interprets: Meaning\nPresenter formats: "虽然你净资产200万，但在2020年这种行情下，你一个月会蒸发40万流动性"'
+              ),
             zod.null(),
           ])
           .optional(),
@@ -1100,6 +1347,10 @@ export const sduiAnalyzeAgentsSduiAnalyzePostResponseLayoutSectionsItemWidgetsIt
   'source_links'
 export const sduiAnalyzeAgentsSduiAnalyzePostResponseLayoutSectionsItemWidgetsItemTitleDefaultThreezero =
   'Sources'
+export const sduiAnalyzeAgentsSduiAnalyzePostResponseLayoutSectionsItemWidgetsItemWidgetDefaultOneone =
+  'tradeoff'
+export const sduiAnalyzeAgentsSduiAnalyzePostResponseLayoutSectionsItemWidgetsItemCurrencyDefaultNine =
+  'HKD'
 export const sduiAnalyzeAgentsSduiAnalyzePostResponseLayoutSectionsItemCollapsedDefault = false
 
 export const sduiAnalyzeAgentsSduiAnalyzePostResponse = zod
@@ -1445,6 +1696,56 @@ export const sduiAnalyzeAgentsSduiAnalyzePostResponse = zod
                         })
                         .describe(
                           'Display source links/citations from Scout search.\n\nUse for: Showing references for advice or research results.'
+                        ),
+                      zod
+                        .object({
+                          widget: zod
+                            .literal('tradeoff')
+                            .default(
+                              sduiAnalyzeAgentsSduiAnalyzePostResponseLayoutSectionsItemWidgetsItemWidgetDefaultOneone
+                            ),
+                          id: zod.string().optional().describe('Unique widget ID for React keys'),
+                          title: zod
+                            .union([zod.string(), zod.null()])
+                            .optional()
+                            .describe('Optional widget title'),
+                          verdict: zod
+                            .enum(['approve', 'caution', 'reject'])
+                            .describe('Overall recommendation verdict'),
+                          verdict_label: zod
+                            .string()
+                            .describe(
+                              "Human-readable verdict (e.g., 'Approved', 'Caution', 'Rejected')"
+                            ),
+                          bull_factors: zod
+                            .array(zod.string())
+                            .optional()
+                            .describe('Reasons TO proceed with the expense'),
+                          bear_factors: zod
+                            .array(zod.string())
+                            .optional()
+                            .describe('Reasons NOT TO proceed with the expense'),
+                          concentration_pct: zod
+                            .union([zod.number(), zod.null()])
+                            .optional()
+                            .describe('What % of net worth is this expense?'),
+                          opportunity_cost: zod
+                            .union([zod.number(), zod.null()])
+                            .optional()
+                            .describe('Opportunity cost if invested instead'),
+                          runway_post: zod
+                            .union([zod.number(), zod.null()])
+                            .optional()
+                            .describe('Runway remaining after expense'),
+                          currency: zod
+                            .string()
+                            .default(
+                              sduiAnalyzeAgentsSduiAnalyzePostResponseLayoutSectionsItemWidgetsItemCurrencyDefaultNine
+                            )
+                            .describe('Currency for formatting'),
+                        })
+                        .describe(
+                          'Trade-off analysis widget for spending decisions.\n\nDisplays Bull Case (reasons TO proceed) and Bear Case (reasons NOT TO).\nUsed for CFO-level decision analysis in simulation results.'
                         ),
                     ])
                   )

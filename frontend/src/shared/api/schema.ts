@@ -54,6 +54,69 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/accounts/{account_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Account
+         * @description Fetch a single account by ID.
+         *
+         *     Args:
+         *         account_id: Firefly III account ID.
+         *
+         *     Returns:
+         *         Account data.
+         */
+        get: operations["get_account_accounts__account_id__get"];
+        /**
+         * Update Account
+         * @description Update an account in Firefly III.
+         *
+         *     Args:
+         *         request: Account update request with fields to update.
+         *         account_id: Firefly III account ID.
+         *
+         *     Returns:
+         *         Update result with updated account data.
+         */
+        put: operations["update_account_accounts__account_id__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/accounts/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Accounts
+         * @description List all accounts, optionally filtered by type.
+         *
+         *     Args:
+         *         account_type: Optional account type filter (asset, liabilities, etc.).
+         *
+         *     Returns:
+         *         List of accounts.
+         */
+        get: operations["list_accounts_accounts__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/beancount/entries": {
         parameters: {
             query?: never;
@@ -393,6 +456,101 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /**
+         * AccountResponse
+         * @description Response schema for account data.
+         */
+        AccountResponse: {
+            /**
+             * Id
+             * @description Firefly III account ID
+             */
+            id: string;
+            /**
+             * Name
+             * @description Account name
+             */
+            name: string;
+            /**
+             * Type
+             * @description Account type (asset, liabilities, etc.)
+             */
+            type: string;
+            /**
+             * Currency Code
+             * @description Currency code
+             */
+            currency_code: string;
+            /**
+             * Current Balance
+             * @description Current balance
+             */
+            current_balance: number;
+            /**
+             * Account Role
+             * @description Account role
+             */
+            account_role?: string | null;
+            /**
+             * Include Net Worth
+             * @description Include in net worth
+             */
+            include_net_worth: boolean;
+            /**
+             * Notes
+             * @description Account notes
+             */
+            notes?: string | null;
+        };
+        /**
+         * AccountUpdateRequest
+         * @description Request schema for updating an account.
+         */
+        AccountUpdateRequest: {
+            /**
+             * Name
+             * @description New account name
+             */
+            name?: string | null;
+            /**
+             * Currency Code
+             * @description Currency code (e.g., HKD, USD)
+             */
+            currency_code?: string | null;
+            /**
+             * Account Role
+             * @description Account role (e.g., defaultAsset, savingAsset, cashWalletAsset, ccAsset)
+             */
+            account_role?: string | null;
+            /**
+             * Include Net Worth
+             * @description Whether to include this account in net worth calculation
+             */
+            include_net_worth?: boolean | null;
+            /**
+             * Notes
+             * @description Account notes
+             */
+            notes?: string | null;
+        };
+        /**
+         * AccountUpdateResponse
+         * @description Response schema for account update operation.
+         */
+        AccountUpdateResponse: {
+            /**
+             * Success
+             * @description Whether the update was successful
+             */
+            success: boolean;
+            /** @description Updated account data */
+            account?: components["schemas"]["AccountResponse"] | null;
+            /**
+             * Message
+             * @description Status message
+             */
+            message: string;
+        };
         /** Anomaly */
         Anomaly: {
             /** Period */
@@ -497,6 +655,12 @@ export interface components {
              * @description Standard deviation
              */
             std: number;
+            /**
+             * Mad
+             * @description Median Absolute Deviation - robust outlier metric
+             * @default 0
+             */
+            mad: number;
             /**
              * Volatility
              * @description Volatility level: Low, High, Unknown
@@ -810,6 +974,57 @@ export interface components {
             deadline?: string | null;
         };
         /**
+         * FinancialProfile
+         * @description Dynamic financial profile determined from multi-dimensional analysis.
+         */
+        FinancialProfile: {
+            /** Profile Type */
+            profile_type: string;
+            /** Confidence */
+            confidence: number;
+            /**
+             * Key Characteristics
+             * @default []
+             */
+            key_characteristics: string[];
+            /**
+             * Optimization Focus
+             * @default []
+             */
+            optimization_focus: string[];
+            /**
+             * Special Routing
+             * @default false
+             */
+            special_routing: boolean;
+            /**
+             * Routing Reason
+             * @default standard_analysis
+             */
+            routing_reason: string;
+        };
+        /**
+         * FinancialStructure
+         * @description Financial structure analysis for dynamic profile detection.
+         */
+        FinancialStructure: {
+            /** Operational Net Worth */
+            operational_net_worth: number;
+            /** Liquidity Coverage Months */
+            liquidity_coverage_months: number;
+            /** Debt Quality Score */
+            debt_quality_score: number;
+            /** Mortgage Debt */
+            mortgage_debt: number;
+            /** Other Debt */
+            other_debt: number;
+            /** Liquid Assets */
+            liquid_assets: number;
+            /** Diagnosis Tags */
+            diagnosis_tags: string[];
+            financial_profile?: components["schemas"]["FinancialProfile"] | null;
+        };
+        /**
          * GeneralAdviceResponse
          * @description Fallback response for queries that don't fit specialized templates.
          *
@@ -856,6 +1071,132 @@ export interface components {
         HTTPValidationError: {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
+        };
+        /**
+         * HistoricalDrawdownAnalysis
+         * @description Historical drawdown analysis using Riskfolio-Lib.
+         *
+         *     This model contains RAW NUMERICAL DATA only.
+         *     Human-readable advice generation is the responsibility of Strategist/Presenter layers.
+         *
+         *     Quant provides: Numbers
+         *     Strategist interprets: Meaning
+         *     Presenter formats: "虽然你净资产200万，但在2020年这种行情下，你一个月会蒸发40万流动性"
+         */
+        HistoricalDrawdownAnalysis: {
+            /**
+             * Scenario Id
+             * @description Scenario identifier (e.g., '2020_covid', '2008_gfc')
+             */
+            scenario_id: string;
+            /**
+             * Scenario Start Date
+             * @description Crisis start date (ISO format)
+             */
+            scenario_start_date: string;
+            /**
+             * Scenario End Date
+             * @description Crisis end date (ISO format)
+             */
+            scenario_end_date: string;
+            /**
+             * Scenario Duration Months
+             * @description Duration of crisis in months
+             */
+            scenario_duration_months: number;
+            /**
+             * Current Net Worth
+             * @description Current net worth
+             */
+            current_net_worth: number;
+            /**
+             * Current Liquid Assets
+             * @description Current liquid assets
+             */
+            current_liquid_assets: number;
+            /**
+             * Portfolio Holdings
+             * @description Portfolio holdings (ticker -> weight, 0-1)
+             */
+            portfolio_holdings?: {
+                [key: string]: number;
+            };
+            /**
+             * Portfolio Value At Peak
+             * @description Portfolio value at pre-crisis peak
+             */
+            portfolio_value_at_peak: number;
+            /**
+             * Portfolio Value At Trough
+             * @description Portfolio value at crisis bottom
+             */
+            portfolio_value_at_trough: number;
+            /**
+             * Peak To Trough Loss Pct
+             * @description Peak-to-trough loss percentage (0-1, e.g., 0.35 = 35%)
+             */
+            peak_to_trough_loss_pct: number;
+            /**
+             * Peak To Trough Loss Amount
+             * @description Peak-to-trough loss in absolute amount
+             */
+            peak_to_trough_loss_amount: number;
+            /**
+             * Worst Month Return Pct
+             * @description Worst month return percentage (negative, e.g., -0.20)
+             */
+            worst_month_return_pct: number;
+            /**
+             * Worst Month Loss Amount
+             * @description Worst month loss in absolute amount
+             */
+            worst_month_loss_amount: number;
+            /**
+             * Liquid Assets At Trough
+             * @description Remaining liquid assets at crisis bottom
+             */
+            liquid_assets_at_trough: number;
+            /**
+             * Liquidity Evaporated Amount
+             * @description Liquidity evaporated in absolute amount
+             */
+            liquidity_evaporated_amount: number;
+            /**
+             * Liquidity Evaporated Pct
+             * @description Liquidity evaporated percentage (0-1)
+             */
+            liquidity_evaporated_pct: number;
+            /**
+             * Months To Recover
+             * @description Months to recover to pre-crisis level (None if not recovered)
+             */
+            months_to_recover?: number | null;
+            /**
+             * Recovered
+             * @description Whether portfolio recovered to pre-crisis level
+             * @default false
+             */
+            recovered: boolean;
+            /**
+             * Max Drawdown
+             * @description Maximum drawdown from Riskfolio (0-1)
+             */
+            max_drawdown: number;
+            /**
+             * Volatility Annualized
+             * @description Annualized volatility during crisis
+             */
+            volatility_annualized: number;
+            /**
+             * Cvar 95
+             * @description 95% CVaR (Conditional Value at Risk)
+             */
+            cvar_95?: number | null;
+            /**
+             * Var 95
+             * @description 95% VaR (Value at Risk)
+             */
+            var_95?: number | null;
         };
         /**
          * IntentType
@@ -1025,6 +1366,7 @@ export interface components {
             net_worth: number;
             /** Assets Breakdown */
             assets_breakdown: components["schemas"]["AssetBreakdownItem"][];
+            financial_structure?: components["schemas"]["FinancialStructure"] | null;
         };
         /**
          * OnboardingWidget
@@ -1188,6 +1530,7 @@ export interface components {
             rebalancing?: components["schemas"]["RebalancingResult"] | null;
             monte_carlo?: components["schemas"]["MonteCarloResult"] | null;
             anomalies?: components["schemas"]["AnomalyReport"] | null;
+            historical_drawdown?: components["schemas"]["HistoricalDrawdownAnalysis"] | null;
             /** Liquid Assets Breakdown */
             liquid_assets_breakdown?: {
                 [key: string]: unknown;
@@ -1409,7 +1752,7 @@ export interface components {
              * Widgets
              * @description Child widgets or nested sections
              */
-            widgets?: (components["schemas"]["Section"] | components["schemas"]["StatCardWidget"] | components["schemas"]["PieChartWidget"] | components["schemas"]["BarChartWidget"] | components["schemas"]["LineChartWidget"] | components["schemas"]["TableWidget"] | components["schemas"]["MarkdownWidget"] | components["schemas"]["TacticalOptionsWidget"] | components["schemas"]["SystemErrorWidget"] | components["schemas"]["OnboardingWidget"] | components["schemas"]["WarningBannerWidget"] | components["schemas"]["SourceLinksWidget"])[];
+            widgets?: (components["schemas"]["Section"] | components["schemas"]["StatCardWidget"] | components["schemas"]["PieChartWidget"] | components["schemas"]["BarChartWidget"] | components["schemas"]["LineChartWidget"] | components["schemas"]["TableWidget"] | components["schemas"]["MarkdownWidget"] | components["schemas"]["TacticalOptionsWidget"] | components["schemas"]["SystemErrorWidget"] | components["schemas"]["OnboardingWidget"] | components["schemas"]["WarningBannerWidget"] | components["schemas"]["SourceLinksWidget"] | components["schemas"]["TradeoffWidget"])[];
             /**
              * Collapsed
              * @description Initially collapsed?
@@ -1477,6 +1820,11 @@ export interface components {
             income_drop_pct: number;
             /** Expense Increase Pct */
             expense_increase_pct: number;
+            /**
+             * Recovery Months
+             * @default 0
+             */
+            recovery_months: number;
         };
         /**
          * SourceLinksWidget
@@ -1645,6 +1993,12 @@ export interface components {
              * @description Status: Safe, Warning, Critical
              */
             status: string;
+            /**
+             * Recommendation
+             * @description Actionable recommendation based on status
+             * @default
+             */
+            recommendation: string;
         };
         /**
          * SystemErrorWidget
@@ -1822,6 +2176,73 @@ export interface components {
              * @default true
              */
             show_risk_badge: boolean;
+        };
+        /**
+         * TradeoffWidget
+         * @description Trade-off analysis widget for spending decisions.
+         *
+         *     Displays Bull Case (reasons TO proceed) and Bear Case (reasons NOT TO).
+         *     Used for CFO-level decision analysis in simulation results.
+         */
+        TradeoffWidget: {
+            /**
+             * Widget
+             * @default tradeoff
+             * @constant
+             */
+            widget: "tradeoff";
+            /**
+             * Id
+             * @description Unique widget ID for React keys
+             */
+            id?: string;
+            /**
+             * Title
+             * @description Optional widget title
+             */
+            title?: string | null;
+            /**
+             * Verdict
+             * @description Overall recommendation verdict
+             * @enum {string}
+             */
+            verdict: "approve" | "caution" | "reject";
+            /**
+             * Verdict Label
+             * @description Human-readable verdict (e.g., 'Approved', 'Caution', 'Rejected')
+             */
+            verdict_label: string;
+            /**
+             * Bull Factors
+             * @description Reasons TO proceed with the expense
+             */
+            bull_factors?: string[];
+            /**
+             * Bear Factors
+             * @description Reasons NOT TO proceed with the expense
+             */
+            bear_factors?: string[];
+            /**
+             * Concentration Pct
+             * @description What % of net worth is this expense?
+             */
+            concentration_pct?: number | null;
+            /**
+             * Opportunity Cost
+             * @description Opportunity cost if invested instead
+             */
+            opportunity_cost?: number | null;
+            /**
+             * Runway Post
+             * @description Runway remaining after expense
+             */
+            runway_post?: number | null;
+            /**
+             * Currency
+             * @description Currency for formatting
+             * @default HKD
+             */
+            currency: string;
         };
         /**
          * UrgencyLevel
@@ -2299,6 +2720,116 @@ export interface operations {
                 page?: number;
                 /** @description Records per page */
                 limit?: number;
+            };
+            header: {
+                /** @description Bearer token for authentication */
+                authorization: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_account_accounts__account_id__get: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Bearer token for authentication */
+                authorization: string;
+            };
+            path: {
+                /** @description Firefly III account ID */
+                account_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_account_accounts__account_id__put: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Bearer token for authentication */
+                authorization: string;
+            };
+            path: {
+                /** @description Firefly III account ID */
+                account_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AccountUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountUpdateResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_accounts_accounts__get: {
+        parameters: {
+            query?: {
+                account_type?: string | null;
             };
             header: {
                 /** @description Bearer token for authentication */

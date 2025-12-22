@@ -107,11 +107,31 @@ class PipelineService:
         if not quant_report or not quant_report.metrics:
             return None
         
-        net_worth = quant_report.metrics.net_worth
-        if not net_worth or not net_worth.financial_structure:
-            return None
-        
-        financial_structure = net_worth.financial_structure
+        # Handle both QuantReport (metrics is QuantMetrics) and AffordabilityReport (metrics is dict)
+        metrics = quant_report.metrics
+        if isinstance(metrics, dict):
+            # AffordabilityReport case - metrics is a dict, try to get net_worth from it
+            net_worth_data = metrics.get("net_worth")
+            if not net_worth_data:
+                return None
+            # net_worth_data is also a dict in this case
+            financial_structure = net_worth_data.get("financial_structure") if isinstance(net_worth_data, dict) else None
+            if not financial_structure:
+                return None
+            # Convert dict to object-like access for downstream code
+            class DictWrapper:
+                def __init__(self, d):
+                    for k, v in d.items():
+                        setattr(self, k, v)
+            financial_structure = DictWrapper(financial_structure)
+            if hasattr(financial_structure, 'financial_profile') and financial_structure.financial_profile:
+                financial_structure.financial_profile = DictWrapper(financial_structure.financial_profile)
+        else:
+            # QuantReport case - metrics is QuantMetrics Pydantic model
+            net_worth = metrics.net_worth
+            if not net_worth or not net_worth.financial_structure:
+                return None
+            financial_structure = net_worth.financial_structure
         
         # Check if financial_profile exists (from analytics layer)
         # This profile is dynamically determined based on actual financial indicators
@@ -445,12 +465,13 @@ class PipelineService:
             # Use display_intent from strategist output dict
             # Apply special routing if profile recommends it
             display_intent = strategist_output.get("display_intent", "show_tactical_advice")
+            original_intent = display_intent
             if self._should_use_special_routing(financial_profile, query, display_intent):
                 display_intent = "show_tactical_advice"  # Upgrade to tactical advice for complex profiles
                 strategist_output["profile_routing_applied"] = True
                 logger.info(
                     "pipeline_special_routing_applied", 
-                    original_intent=display_intent,
+                    original_intent=original_intent,
                     profile_type=financial_profile.get("profile_type") if financial_profile else None,
                 )
 
@@ -902,7 +923,12 @@ class PipelineService:
             if desc := signal.get("description"):
                 text_sources.append(f"Signal: {desc}")
         
-        # Search results content
+        # Structured citations (x.ai inline citations with content)
+        for citation in scout_payload.get("structured_citations", []):
+            if content := citation.get("content") or citation.get("text") or citation.get("snippet"):
+                text_sources.append(f"Citation: {content[:500]}")
+        
+        # Search results content (legacy field, may not exist)
         for result in scout_payload.get("search_results", []):
             if content := result.get("content"):
                 text_sources.append(f"Source: {content[:500]}")

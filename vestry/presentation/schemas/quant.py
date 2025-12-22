@@ -130,8 +130,8 @@ class MonteCarloResult(BaseModel):
     success_rate: float = Field(
         ...,
         ge=0,
-        le=1,
-        description="Probability of achieving financial goals (0-1)",
+        le=100,
+        description="Probability of achieving financial goals (0-100%)",
     )
     simulated_paths: list[MonteCarloPath] = Field(
         default_factory=list,
@@ -187,9 +187,12 @@ class BurnRate(BaseModel):
     model_config = ConfigDict(strict=True)
 
     mean: float = Field(..., description="Average monthly burn rate")
+    median: float = Field(default=0.0, description="Median monthly burn rate")
+    std: float = Field(default=0.0, description="Standard deviation")
+    mad: float = Field(default=0.0, description="Median Absolute Deviation")
     volatility: str = Field(
-        ...,
-        description="Volatility assessment: 'low', 'medium', or 'high'",
+        default="Unknown",
+        description="Volatility assessment: 'Low', 'Medium', 'High', 'Very High', or 'Unknown'",
     )
 
 
@@ -201,7 +204,11 @@ class SurvivalRunway(BaseModel):
     months: float = Field(..., description="Estimated runway in months")
     status: str = Field(
         ...,
-        description="Status: 'healthy', 'caution', or 'critical'",
+        description="Status: 'Safe', 'Warning', or 'Critical'",
+    )
+    recommendation: str = Field(
+        default="",
+        description="Actionable recommendation based on status",
     )
 
 
@@ -233,6 +240,7 @@ class ShockCase(BaseModel):
     shock_expense: float = Field(..., description="Post-shock expense")
     shock_net: float = Field(..., description="Post-shock net cash flow")
     shock_burn: float = Field(..., description="Post-shock burn rate")
+    recovery_months: int = Field(default=0, description="Months to recover from shock scenario")
 
 
 class ExpenseSpike(BaseModel):
@@ -302,6 +310,28 @@ class QuantMetrics(BaseModel):
     rebalancing: Rebalancing | None = Field(
         default=None,
         description="Rebalancing recommendations (optional)",
+    )
+    # Historical drawdown analysis (professional risk modeling)
+    historical_drawdown: dict | None = Field(
+        default=None,
+        description="Historical drawdown analysis for crisis scenarios (optional)",
+    )
+    # Additional metrics from Quant
+    avg_monthly_income: float | None = Field(
+        default=None,
+        description="Average monthly income",
+    )
+    avg_monthly_expense: float | None = Field(
+        default=None,
+        description="Average monthly expense",
+    )
+    avg_monthly_net_flow: float | None = Field(
+        default=None,
+        description="Average monthly net cash flow",
+    )
+    savings_rate: float | None = Field(
+        default=None,
+        description="Savings rate as percentage (avg_net_flow / avg_income * 100)",
     )
 
 

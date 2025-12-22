@@ -13,6 +13,7 @@ import type { QuantMetricsNetWorth } from './quantMetricsNetWorth'
 import type { QuantMetricsRebalancing } from './quantMetricsRebalancing'
 import type { QuantMetricsMonteCarlo } from './quantMetricsMonteCarlo'
 import type { QuantMetricsAnomalies } from './quantMetricsAnomalies'
+import type { QuantMetricsHistoricalDrawdown } from './quantMetricsHistoricalDrawdown'
 import type { QuantMetricsLiquidAssetsBreakdown } from './quantMetricsLiquidAssetsBreakdown'
 import type { QuantMetricsAvgMonthlyIncome } from './quantMetricsAvgMonthlyIncome'
 import type { QuantMetricsAvgMonthlyExpense } from './quantMetricsAvgMonthlyExpense'
@@ -33,6 +34,7 @@ export interface QuantMetrics {
   rebalancing?: QuantMetricsRebalancing
   monte_carlo?: QuantMetricsMonteCarlo
   anomalies?: QuantMetricsAnomalies
+  historical_drawdown?: QuantMetricsHistoricalDrawdown
   liquid_assets_breakdown?: QuantMetricsLiquidAssetsBreakdown
   avg_monthly_income?: QuantMetricsAvgMonthlyIncome
   avg_monthly_expense?: QuantMetricsAvgMonthlyExpense

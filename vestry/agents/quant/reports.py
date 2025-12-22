@@ -6,6 +6,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from vestry.agents.quant.engines.models import HistoricalDrawdownAnalysis
 from vestry.agents.quant.models import (
     Anomaly,
     AnomalyReport,
@@ -36,6 +37,7 @@ def build_report(
     net_worth: dict[str, Any] | None = None,
     monte_carlo: dict[str, Any] | None = None,
     rebalancing: dict[str, Any] | None = None,
+    historical_drawdown: HistoricalDrawdownAnalysis | None = None,
 ) -> QuantReport:
     """Assemble a structured report for Strategist consumption."""
 
@@ -119,6 +121,7 @@ def build_report(
         rebalancing=rebalancing_model,
         monte_carlo=monte_carlo_model,
         anomalies=anomaly_report,
+        historical_drawdown=historical_drawdown,
         avg_monthly_income=avg_inc,
         avg_monthly_expense=avg_exp,
         avg_monthly_net_flow=avg_net,

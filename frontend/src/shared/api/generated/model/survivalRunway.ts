@@ -14,4 +14,6 @@ export interface SurvivalRunway {
   months: number
   /** Status: Safe, Warning, Critical */
   status: string
+  /** Actionable recommendation based on status */
+  recommendation?: string
 }

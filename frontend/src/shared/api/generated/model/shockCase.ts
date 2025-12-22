@@ -19,4 +19,5 @@ export interface ShockCase {
   shock_burn: number
   income_drop_pct: number
   expense_increase_pct: number
+  recovery_months?: number
 }

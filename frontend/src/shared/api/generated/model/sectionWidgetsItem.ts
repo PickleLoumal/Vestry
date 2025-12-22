@@ -17,6 +17,7 @@ import type { SystemErrorWidget } from './systemErrorWidget'
 import type { OnboardingWidget } from './onboardingWidget'
 import type { WarningBannerWidget } from './warningBannerWidget'
 import type { SourceLinksWidget } from './sourceLinksWidget'
+import type { TradeoffWidget } from './tradeoffWidget'
 
 export type SectionWidgetsItem =
   | Section
@@ -31,3 +32,4 @@ export type SectionWidgetsItem =
   | OnboardingWidget
   | WarningBannerWidget
   | SourceLinksWidget
+  | TradeoffWidget

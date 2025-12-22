@@ -26,15 +26,32 @@ class TacticalPresenter(BasePresenter):
     """
 
     def render(self) -> WidgetResponse:
-        """Render tactical advice view."""
+        """Render tactical advice view as professional CFO memo."""
         sections: list[Section] = []
 
-        # NOTE: Key metrics (Net Worth, Runway, Monthly Burn) are now displayed
-        # exclusively in the WealthSidebar to avoid duplication. The SDUI content
-        # area focuses on analysis, advice, and tactical options.
-        # The sidebar receives QuantMetrics via SSOT (Single Source of Truth).
+        # 1. Analysis summary (Header - Bold executive summary)
+        analysis_summary = self.strategist_output.get("analysis_summary", "")
+        if analysis_summary:
+            sections.append(
+                Section(
+                    id="summary",
+                    layout="full",
+                    widgets=[MarkdownWidget(content=f"**{analysis_summary}**")],
+                )
+            )
 
-        # 2. Tactical options
+        # 2. Detailed analysis (CFO Memo body - ALWAYS visible, not collapsed)
+        detailed_analysis = self.strategist_output.get("detailed_analysis", "")
+        if detailed_analysis:
+            sections.append(
+                Section(
+                    id="memo_body",
+                    layout="full",
+                    widgets=[MarkdownWidget(content=detailed_analysis)],
+                )
+            )
+
+        # 3. Tactical options (Actionable recommendations)
         tactical_options = self._get_tactical_options()
         if tactical_options:
             options_data = [
@@ -55,31 +72,7 @@ class TacticalPresenter(BasePresenter):
                 Section(id="options", layout="full", widgets=[options_widget])
             )
 
-        # 3. Analysis summary
-        analysis_summary = self.strategist_output.get("analysis_summary", "")
-        if analysis_summary:
-            sections.append(
-                Section(
-                    id="analysis",
-                    layout="full",
-                    widgets=[MarkdownWidget(content=analysis_summary)],
-                )
-            )
-
-        # 4. Detailed analysis (if available)
-        detailed_analysis = self.strategist_output.get("detailed_analysis", "")
-        if detailed_analysis:
-            sections.append(
-                Section(
-                    id="details",
-                    title="Detailed Analysis",
-                    layout="full",
-                    widgets=[MarkdownWidget(content=detailed_analysis)],
-                    collapsed=True,
-                )
-            )
-
-        # 5. Source links (if Scout provided URLs)
+        # 4. Source links (if Scout provided URLs)
         if sources_section := self._sources_section():
             sections.append(sources_section)
 

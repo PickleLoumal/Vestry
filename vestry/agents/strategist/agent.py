@@ -299,8 +299,39 @@ class StrategistAgent:
                 parts.append(f"- Post-Expense Runway: {sim.get('runway_post_months', 0)} months")
                 if expense := sim.get("expense_buffered_hkd"):
                     parts.append(f"- Expense Amount: {base_currency} {expense:,.0f}")
-                parts.append("")
-                parts.append("**CRITICAL**: If VERDICT is 'Safe', your analysis_summary MUST state that the expense is affordable. If VERDICT is 'Warning' or 'Critical', state the risk clearly.")
+                
+                # === NEW: Risk Assessment Data (v2.0) ===
+                if risk := quant.get("risk_assessment"):
+                    if isinstance(risk, dict):
+                        parts.append("\n### 📊 Risk Assessment (Quant Engine)")
+                        parts.append(f"**RECOMMENDATION: {risk.get('recommendation', 'Unknown')}**")
+                        parts.append(f"- Concentration Ratio: {risk.get('concentration_ratio', 0)*100:.1f}% of net worth ({risk.get('concentration_risk_level', 'Unknown')} risk)")
+                        parts.append(f"- Opportunity Cost (10yr): {base_currency} {risk.get('opportunity_cost_10yr', 0):,.0f}")
+                        parts.append(f"- Emergency Fund After: {risk.get('liquidity_coverage_post', 0):.1f} months ({risk.get('emergency_fund_status', 'Unknown')})")
+                        parts.append(f"- Net Worth: {base_currency} {risk.get('net_worth', 0):,.0f}")
+                        
+                        if success_impact := risk.get("success_rate_impact"):
+                            parts.append(f"- 5-Year Survival Impact: {success_impact:+.1f}%")
+                        
+                        # Bull factors (reasons TO buy)
+                        if bull := risk.get("bull_factors"):
+                            if isinstance(bull, list) and bull:
+                                parts.append("\n**✅ Bull Case (Reasons TO Buy):**")
+                                for factor in bull:
+                                    parts.append(f"- {factor}")
+                        
+                        # Bear factors (reasons NOT TO buy)
+                        if bear := risk.get("bear_factors"):
+                            if isinstance(bear, list) and bear:
+                                parts.append("\n**❌ Bear Case (Reasons NOT TO Buy):**")
+                                for factor in bear:
+                                    parts.append(f"- {factor}")
+                        
+                        parts.append("")
+                        parts.append("**CRITICAL**: Use the Bull/Bear factors above to provide a balanced analysis. Do NOT just say 'Yes you can afford it'. Explain the trade-offs.")
+                else:
+                    parts.append("")
+                    parts.append("**CRITICAL**: If VERDICT is 'Safe', your analysis_summary MUST state that the expense is affordable. If VERDICT is 'Warning' or 'Critical', state the risk clearly.")
             else:
                 # Regular metrics (non-simulation)
                 parts.append("## Financial Data")
@@ -358,6 +389,24 @@ class StrategistAgent:
                 if burn := metrics.get("burn_rate"):
                     if isinstance(burn, dict):
                         parts.append(f"- Monthly Burn: {base_currency} {burn.get('mean', 0):,.0f}")
+
+                # Historical Drawdown Analysis (New engine integration)
+                if drawdown := metrics.get("historical_drawdown"):
+                    if isinstance(drawdown, dict):
+                        scenario = drawdown.get("scenario_id", "crisis")
+                        loss_pct = drawdown.get("peak_to_trough_loss_pct", 0) * 100
+                        loss_amt = drawdown.get("peak_to_trough_loss_amount", 0)
+                        evap_amt = drawdown.get("liquidity_evaporated_amount", 0)
+                        
+                        parts.append("\n### 📉 Historical Crisis Simulation")
+                        parts.append(f"**Scenario**: {scenario}")
+                        parts.append(f"- **Estimated Portfolio Loss**: {loss_pct:.1f}% ({base_currency} {loss_amt:,.0f})")
+                        parts.append(f"- **Liquidity Impact**: {base_currency} {evap_amt:,.0f} evaporated in worst month")
+                        parts.append(f"- **Recovery Estimate**: {drawdown.get('months_to_recover', 'Unknown')} months")
+                        
+                        parts.append("\n**⚠️ INTERPRETATION NOTE (Crisis Analysis)**:")
+                        parts.append(f"In a {scenario}-style event, your liquid assets would drop significantly.")
+                        parts.append(f"Ensure you have enough cash buffer to survive {drawdown.get('scenario_duration_months', 3)} months of extreme volatility.")
 
                 # Top expenses
                 if top_expenses := metrics.get("top_expenses"):

@@ -119,6 +119,20 @@ def build_synthesis_prompt(
         burn_mean = burn_rate.get("mean", 0)
         prompt_parts.append(f"Monthly Burn Rate: {burn_mean:,.2f} {base_currency}\n")
 
+        # Historical Drawdown Analysis (New professional engine integration)
+        if drawdown := m.get("historical_drawdown"):
+            if isinstance(drawdown, dict):
+                scenario = drawdown.get("scenario_id", "crisis")
+                loss_pct = drawdown.get("peak_to_trough_loss_pct", 0) * 100
+                loss_amt = drawdown.get("peak_to_trough_loss_amount", 0)
+                evap_amt = drawdown.get("liquidity_evaporated_amount", 0)
+                
+                prompt_parts.append("--- 📉 Historical Crisis Simulation ---")
+                prompt_parts.append(f"Scenario: {scenario}")
+                prompt_parts.append(f"Estimated Portfolio Loss: {loss_pct:.1f}% ({loss_amt:,.2f} {base_currency})")
+                prompt_parts.append(f"Liquidity Impact: {evap_amt:,.2f} {base_currency} evaporated in worst month")
+                prompt_parts.append(f"Recovery Estimate: {drawdown.get('months_to_recover', 'Unknown')} months\n")
+
     # 2. Scout Context (Market Intelligence)
     prompt_parts.append("--- Market Intelligence (Scout) ---")
     prompt_parts.append(f"Summary: {scout.get('summary', 'No summary')}")

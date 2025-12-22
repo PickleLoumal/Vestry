@@ -114,6 +114,85 @@ class AllocationRecommendation(BaseModel):
     optimization_method: str = Field(..., description="Method used: risk_parity, min_cvar, max_sharpe")
 
 
+class SpendingRiskAssessment(BaseModel):
+    """
+    Comprehensive risk assessment for spending decisions.
+    
+    Aggregates multiple risk dimensions using professional metrics from Riskfolio-Lib.
+    This model provides the "Bull Case" and "Bear Case" data for Strategist synthesis.
+    
+    Architecture Note:
+    - Calculated by CashFlowEngine.simulate_spending_with_risk()
+    - Uses existing engine calculations (no new logic)
+    - Strategist interprets these numbers into advice
+    """
+    
+    model_config = ConfigDict(strict=True)
+    
+    # === Core Simulation Results ===
+    expense_amount: float = Field(..., description="Expense amount in base currency")
+    expense_currency: str = Field(..., description="Original expense currency")
+    liquid_assets_pre: float = Field(..., description="Liquid assets before expense")
+    liquid_assets_post: float = Field(..., description="Liquid assets after expense")
+    runway_pre_months: float = Field(..., description="Runway before expense (months)")
+    runway_post_months: float = Field(..., description="Runway after expense (months)")
+    status: str = Field(..., description="Status: Safe, Warning, Critical, Bankrupt")
+    
+    # === Concentration Risk (KEY INDICATOR) ===
+    concentration_ratio: float = Field(
+        ..., 
+        ge=0, 
+        le=1, 
+        description="Expense as fraction of net worth (0-1). >0.2 = high risk"
+    )
+    concentration_risk_level: str = Field(
+        ..., 
+        description="Low (<10%), Medium (10-20%), High (20-50%), Extreme (>50%)"
+    )
+    
+    # === Opportunity Cost (10-year projection) ===
+    opportunity_cost_10yr: float = Field(
+        ..., 
+        description="Projected value if invested instead (10yr, 7% annual return)"
+    )
+    opportunity_cost_ratio: float = Field(
+        ..., 
+        description="Opportunity cost / expense amount ratio"
+    )
+    
+    # === Liquidity Impact ===
+    liquidity_coverage_pre: float = Field(..., description="Months of expenses covered before")
+    liquidity_coverage_post: float = Field(..., description="Months of expenses covered after")
+    emergency_fund_status: str = Field(
+        ..., 
+        description="Healthy (>6mo), Adequate (3-6mo), Low (<3mo), Critical (<1mo)"
+    )
+    
+    # === Financial Health Context ===
+    net_worth: float = Field(..., description="Current net worth")
+    savings_rate: float | None = Field(None, description="Monthly savings rate (avg_net/avg_income)")
+    debt_quality_score: float | None = Field(None, description="Debt quality score (0-100)")
+    
+    # === Monte Carlo Risk (if available) ===
+    success_rate_pre: float | None = Field(None, description="60-month survival probability before")
+    success_rate_post: float | None = Field(None, description="60-month survival probability after")
+    success_rate_impact: float | None = Field(None, description="Change in success rate")
+    
+    # === Summary Flags for Strategist ===
+    bull_factors: list[str] = Field(
+        default_factory=list, 
+        description="Reasons supporting the purchase"
+    )
+    bear_factors: list[str] = Field(
+        default_factory=list, 
+        description="Reasons against the purchase"
+    )
+    recommendation: str = Field(
+        ..., 
+        description="Overall recommendation: Approve, Caution, Reject"
+    )
+
+
 class HistoricalDrawdownAnalysis(BaseModel):
     """
     Historical drawdown analysis using Riskfolio-Lib.

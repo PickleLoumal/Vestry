@@ -843,6 +843,77 @@ async def query_liquid_assets(
     }
 
 
+async def get_financial_snapshot(
+    months: int = 12,
+    rates: dict[str, float] = DEFAULT_RATES,
+) -> dict[str, float | dict | list]:
+    """
+    Get a complete financial snapshot for simulation/analysis.
+    
+    This is the PRIMARY data retrieval function for spending simulations.
+    Consolidates all SQL/API calls into a single data fetch.
+    
+    Architecture Note:
+    - This function is in the DATA QUERY LAYER
+    - ALL calculations are delegated to engines
+    - Returns raw data for engines to process
+    
+    Args:
+        months: Number of months for cash flow history
+        rates: Currency exchange rates
+    
+    Returns:
+        Financial snapshot containing:
+        - net_worth_data: Complete net worth with financial_structure
+        - cash_flow: Monthly cash flow data
+        - avg_income: Average monthly income
+        - avg_expense: Average monthly expense
+        - avg_net: Average monthly net flow
+        - liquid_assets: Extracted liquid assets value
+        - base_currency: Detected base currency
+    """
+    from vestry.infrastructure.repositories.firefly_db import FireflySQLRepository
+    
+    sql_repo = FireflySQLRepository()
+    await sql_repo.connect()
+    
+    # 1. Get cash flow first to calculate avg_expense
+    cash_flow_list = await sql_repo.get_monthly_cashflow(months=months)
+    
+    if cash_flow_list:
+        avg_expense = sum(cf.get("expense", 0) for cf in cash_flow_list) / len(cash_flow_list)
+        avg_income = sum(cf.get("income", 0) for cf in cash_flow_list) / len(cash_flow_list)
+        avg_net = avg_income - avg_expense
+    else:
+        avg_expense = 0.0
+        avg_income = 0.0
+        avg_net = 0.0
+    
+    # 2. Get net worth with financial_structure (requires avg_expense)
+    net_worth_data = await sql_repo.get_net_worth(avg_monthly_expense=avg_expense)
+    
+    # 3. Extract liquid assets from financial_structure
+    liquid_assets = 0.0
+    financial_structure = net_worth_data.get("financial_structure")
+    if financial_structure and isinstance(financial_structure, dict):
+        liquid_assets = financial_structure.get("liquid_assets", 0.0)
+    if liquid_assets == 0:
+        liquid_assets = net_worth_data.get("total_assets", 0.0)
+    
+    # 4. Detect base currency
+    base_currency = await detect_primary_currency(fallback_currency="HKD", rates=rates)
+    
+    return {
+        "net_worth_data": net_worth_data,
+        "cash_flow": cash_flow_list,
+        "avg_income": avg_income,
+        "avg_expense": avg_expense,
+        "avg_net": avg_net,
+        "liquid_assets": liquid_assets,
+        "base_currency": base_currency,
+    }
+
+
 def calculate_rebalancing(
     assets_breakdown: list[dict[str, str | float]], total_assets: float
 ) -> dict[str, float | list[dict[str, str | float]]]:

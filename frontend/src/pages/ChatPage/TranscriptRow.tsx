@@ -81,6 +81,9 @@ export const TranscriptRow = ({ msg }: TranscriptRowProps) => {
     // Extract simulation data if available (for expense impact analysis)
     const simulation = quantData?.simulation;
     
+    // Extract risk assessment data (comprehensive metrics)
+    const riskAssessment = quantData?.risk_assessment;
+    
     // IMPACT box only shows when there's simulation data (before/after comparison)
     // If no simulation, the sidebar (WealthSidebar) shows the financial overview
     const hasSimulation = !!simulation;
@@ -92,9 +95,17 @@ export const TranscriptRow = ({ msg }: TranscriptRowProps) => {
     // Use emergency runway (burn-only calculation) - simpler and more conservative
     const runwayPre = simulation?.runway_pre_months;
     const runwayPost = simulation?.runway_post_months;
-    const avgNet = simulation?.avg_net_flow ?? 0;
     const expense = simulation?.expense_buffered_hkd ?? 0;
-    const simulatedNetFlow = avgNet - expense;
+    
+    // Risk assessment metrics
+    const concentrationRatio = riskAssessment?.concentration_ratio;
+    const concentrationLevel = riskAssessment?.concentration_risk_level;
+    const opportunityCost = riskAssessment?.opportunity_cost_10yr;
+    const liquidityCoverage = riskAssessment?.liquidity_coverage_post;
+    const emergencyFundStatus = riskAssessment?.emergency_fund_status;
+    const debtQualityScore = riskAssessment?.debt_quality_score;
+    const recommendation = riskAssessment?.recommendation;
+    const netWorth = riskAssessment?.net_worth;
     
     return (
       <div className="flex gap-12 animate-slide-up pr-20">
@@ -133,88 +144,163 @@ export const TranscriptRow = ({ msg }: TranscriptRowProps) => {
 
             {/* Right Column: IMPACT Widget - Only show when simulation data exists (before/after comparison) */}
             {hasSimulation && (
-              <div className="w-full lg:w-[280px] shrink-0 pt-2">
+              <div className="w-full lg:w-[320px] shrink-0 pt-2">
                   <div className="border border-[#D3C7AD]/30 bg-[#FDFBF7] p-5 rounded-xl shadow-sm sticky top-4">
+                    {/* Header with Verdict */}
                     <div className="flex items-center justify-between mb-5 pb-3 border-b border-[#D3C7AD]/20">
-                      <span className="text-[9px] font-mono text-[#28374A]/40 uppercase tracking-[0.15em]">Impact Analysis</span>
-                      {/* Verdict Indicator - Minimal dot + status */}
+                      <span className="text-[9px] font-mono text-[#28374A]/40 uppercase tracking-[0.15em]">Ledger Data</span>
                       {(() => {
-                        const status = (simulation?.status as string) || 'Unknown';
-                        const dotColorMap: Record<string, string> = {
-                          Safe: 'bg-emerald-500',
-                          Warning: 'bg-amber-500',
-                          Critical: 'bg-red-500',
-                          Bankrupt: 'bg-red-700',
+                        const rec = recommendation || simulation?.status || 'Unknown';
+                        const colorMap: Record<string, { dot: string; text: string }> = {
+                          Approve: { dot: 'bg-emerald-500', text: 'text-emerald-600' },
+                          Safe: { dot: 'bg-emerald-500', text: 'text-emerald-600' },
+                          Caution: { dot: 'bg-amber-500', text: 'text-amber-600' },
+                          Warning: { dot: 'bg-amber-500', text: 'text-amber-600' },
+                          Reject: { dot: 'bg-red-500', text: 'text-red-600' },
+                          Critical: { dot: 'bg-red-500', text: 'text-red-600' },
+                          Bankrupt: { dot: 'bg-red-700', text: 'text-red-700' },
                         };
-                        const dotColor = dotColorMap[status] || 'bg-gray-400';
+                        const colors = colorMap[rec] || { dot: 'bg-gray-400', text: 'text-gray-600' };
                         
                         return (
                           <div className="flex items-center gap-1.5">
-                            <div className={`w-1.5 h-1.5 rounded-full ${dotColor}`}></div>
-                            <span className="text-[8px] font-mono text-[#28374A]/40 uppercase">{status}</span>
+                            <div className={`w-1.5 h-1.5 rounded-full ${colors.dot}`}></div>
+                            <span className={`text-[8px] font-mono uppercase font-bold ${colors.text}`}>{rec}</span>
                           </div>
                         );
                       })()}
                     </div>
                     
-                    <div className="space-y-6">
-                      <div>
-                        <div className="text-[8px] font-mono text-[#28374A]/40 uppercase tracking-widest mb-1">Net Worth Impact</div>
-                        <div className="text-xl font-serif flex items-baseline gap-2 flex-wrap">
-                          {liquidAssetsPre !== 0 ? (
-                            <>
-                              <span>HK$ {liquidAssetsPre.toLocaleString()}</span>
-                              {liquidAssetsPost !== undefined && liquidAssetsPost !== liquidAssetsPre && (
-                                <>
-                                  <span className="text-xs text-[#28374A]/40">→</span>
-                                  <span className={liquidAssetsPost < liquidAssetsPre ? 'text-red-600' : 'text-emerald-600'}>
-                                    HK$ {liquidAssetsPost.toLocaleString()}
-                                  </span>
-                                </>
-                              )}
-                            </>
-                          ) : (
-                            <span>HK$ {liquidAssetsPre.toLocaleString()}</span>
+                    <div className="space-y-4">
+                      {/* Primary Metrics: Net Worth & Runway */}
+                      <div className="grid grid-cols-2 gap-4">
+                        <div>
+                          <div className="text-[8px] font-mono text-[#28374A]/40 uppercase tracking-widest mb-1">Assets</div>
+                          <div className="text-base font-serif">
+                            {liquidAssetsPre !== 0 ? (
+                              <span>HK$ {(liquidAssetsPre / 1000000).toFixed(2)}M</span>
+                            ) : (
+                              <span className="text-[#28374A]/40">—</span>
+                            )}
+                          </div>
+                          {liquidAssetsPost !== undefined && liquidAssetsPost !== liquidAssetsPre && (
+                            <div className={`text-xs font-mono mt-0.5 ${liquidAssetsPost < liquidAssetsPre ? 'text-red-600' : 'text-emerald-600'}`}>
+                              → HK$ {(liquidAssetsPost / 1000000).toFixed(2)}M
+                            </div>
                           )}
                         </div>
-                      </div>
-                      
-                      <div>
-                        <div className="text-[8px] font-mono text-[#28374A]/40 uppercase tracking-widest mb-1">Runway Impact</div>
-                        <div className="text-xl font-serif flex items-baseline gap-2 flex-wrap">
-                          {runwayPre !== undefined ? (
-                            <>
-                              {formatRunway(runwayPre)}
-                              {runwayPost !== undefined && (
-                                <>
-                                  <span className="text-xs text-[#28374A]/40">→</span>
-                                  <span className={runwayPost !== undefined && Number(runwayPost) < Number(runwayPre) ? 'text-red-600' : 'text-emerald-600'}>
-                                    {formatRunway(runwayPost)}
-                                  </span>
-                                </>
-                              )}
-                              <span className="text-[9px] font-mono text-[#28374A]/40">mo</span>
-                            </>
-                          ) : (
-                            <span className="text-[#28374A]/40">—</span>
+                        
+                        <div>
+                          <div className="text-[8px] font-mono text-[#28374A]/40 uppercase tracking-widest mb-1">Runway</div>
+                          <div className="text-base font-serif">
+                            {runwayPre !== undefined ? (
+                              <span>{formatRunway(runwayPre)} <span className="text-[9px] text-[#28374A]/40">mo</span></span>
+                            ) : (
+                              <span className="text-[#28374A]/40">—</span>
+                            )}
+                          </div>
+                          {runwayPost !== undefined && runwayPost !== runwayPre && (
+                            <div className={`text-xs font-mono mt-0.5 ${Number(runwayPost) < Number(runwayPre) ? 'text-red-600' : 'text-emerald-600'}`}>
+                              → {formatRunway(runwayPost)} mo
+                            </div>
                           )}
                         </div>
                       </div>
 
+                      {/* Expense Info */}
                       {expense > 0 && (
-                        <div className="pt-4 border-t border-[#D3C7AD]/20">
-                          <div className="flex justify-between items-baseline mb-1">
+                        <div className="pt-3 border-t border-[#D3C7AD]/20">
+                          <div className="flex justify-between items-baseline">
                             <span className="text-[8px] font-mono text-[#28374A]/40 uppercase">Expense</span>
-                            <span className="text-xs font-mono font-bold text-[#28374A]">
+                            <span className="text-sm font-mono font-bold text-[#28374A]">
                               HK$ {Math.round(expense).toLocaleString()}
                             </span>
                           </div>
-                          <div className="flex justify-between items-baseline">
-                            <span className="text-[8px] font-mono text-[#28374A]/40 uppercase">Post-Impact Flow</span>
-                            <span className={`text-xs font-mono font-bold ${simulatedNetFlow < 0 ? 'text-red-600' : 'text-emerald-600'}`}>
-                              HK$ {simulatedNetFlow > 0 ? '+' : ''}{Math.round(simulatedNetFlow).toLocaleString()}/mo
-                            </span>
-                          </div>
+                        </div>
+                      )}
+
+                      {/* Risk Metrics Section */}
+                      {riskAssessment && (
+                        <div className="pt-3 border-t border-[#D3C7AD]/20 space-y-2">
+                          <div className="text-[8px] font-mono text-[#28374A]/40 uppercase tracking-widest mb-2">Risk Metrics</div>
+                          
+                          {/* Concentration */}
+                          {concentrationRatio !== undefined && (
+                            <div className="flex justify-between items-center">
+                              <span className="text-[10px] text-[#28374A]/60">Concentration</span>
+                              <div className="flex items-center gap-1.5">
+                                <span className={`text-xs font-mono font-bold ${
+                                  concentrationRatio > 0.5 ? 'text-red-600' : 
+                                  concentrationRatio > 0.2 ? 'text-amber-600' : 'text-emerald-600'
+                                }`}>
+                                  {(concentrationRatio * 100).toFixed(1)}%
+                                </span>
+                                {concentrationLevel && (
+                                  <span className={`text-[8px] font-mono px-1 py-0.5 rounded ${
+                                    concentrationLevel === 'Extreme' ? 'bg-red-100 text-red-700' :
+                                    concentrationLevel === 'High' ? 'bg-amber-100 text-amber-700' :
+                                    'bg-emerald-100 text-emerald-700'
+                                  }`}>
+                                    {concentrationLevel}
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                          )}
+
+                          {/* Opportunity Cost */}
+                          {opportunityCost !== undefined && opportunityCost > 0 && (
+                            <div className="flex justify-between items-center">
+                              <span className="text-[10px] text-[#28374A]/60">10yr Opp. Cost</span>
+                              <span className="text-xs font-mono font-bold text-amber-600">
+                                HK$ {Math.round(opportunityCost).toLocaleString()}
+                              </span>
+                            </div>
+                          )}
+
+                          {/* Liquidity Coverage */}
+                          {liquidityCoverage !== undefined && (
+                            <div className="flex justify-between items-center">
+                              <span className="text-[10px] text-[#28374A]/60">Emergency Fund</span>
+                              <div className="flex items-center gap-1.5">
+                                <span className="text-xs font-mono font-bold text-[#28374A]">
+                                  {liquidityCoverage.toFixed(1)} mo
+                                </span>
+                                {emergencyFundStatus && (
+                                  <span className={`text-[8px] font-mono px-1 py-0.5 rounded ${
+                                    emergencyFundStatus === 'Critical' ? 'bg-red-100 text-red-700' :
+                                    emergencyFundStatus === 'Low' ? 'bg-amber-100 text-amber-700' :
+                                    'bg-emerald-100 text-emerald-700'
+                                  }`}>
+                                    {emergencyFundStatus}
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                          )}
+
+                          {/* Debt Quality Score */}
+                          {debtQualityScore !== undefined && (
+                            <div className="flex justify-between items-center">
+                              <span className="text-[10px] text-[#28374A]/60">Debt Quality</span>
+                              <span className={`text-xs font-mono font-bold ${
+                                debtQualityScore >= 90 ? 'text-emerald-600' :
+                                debtQualityScore >= 70 ? 'text-amber-600' : 'text-red-600'
+                              }`}>
+                                {debtQualityScore.toFixed(0)}/100
+                              </span>
+                            </div>
+                          )}
+
+                          {/* Net Worth (if different from liquid assets) */}
+                          {netWorth !== undefined && netWorth !== liquidAssetsPre && (
+                            <div className="flex justify-between items-center">
+                              <span className="text-[10px] text-[#28374A]/60">Net Worth</span>
+                              <span className={`text-xs font-mono font-bold ${netWorth < 0 ? 'text-red-600' : 'text-[#28374A]'}`}>
+                                HK$ {(netWorth / 1000000).toFixed(2)}M
+                              </span>
+                            </div>
+                          )}
                         </div>
                       )}
                     </div>

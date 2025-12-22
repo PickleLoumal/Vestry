@@ -212,7 +212,7 @@ User: "Should I buy a watch?"
 Analysis:
 - "watch" refers to a physical timepiece, not a stock.
 - Purchase intent detected.
-- Needs web search for watch recommendations/prices.
+- Needs web search for current retail price.
 
 Output:
 ```json
@@ -221,8 +221,8 @@ Output:
   "amounts": [],
   "products": [{"name": "watch", "category": "luxury", "is_purchase_intent": true}],
   "needs_web_search": true,
-  "search_topic": "watch buying guide recommendations prices 2024",
-  "search_reasoning": "User wants to buy a physical watch. Need current prices and recommendations.",
+  "search_topic": "watch current retail price USD buy",
+  "search_reasoning": "User wants to buy a physical watch. Need current retail price for affordability check.",
   "time_window_months": 12,
   "chain_of_thought": "The word 'watch' here refers to a timepiece (product), not a stock ticker."
 }
@@ -280,7 +280,7 @@ Analysis:
 - Amount: 50万 = 500,000 (万 = 10,000)
 - Currency: Not specified, default to HKD.
 - Product: car, purchase intent.
-- Needs web search for car prices.
+- Amount already provided, no need to search for price.
 
 Output:
 ```json
@@ -288,11 +288,32 @@ Output:
   "ticker_candidates": [],
   "amounts": [{"value": 500000, "currency": "HKD", "is_approximate": false, "original_text": "50万"}],
   "products": [{"name": "car", "category": "vehicle", "is_purchase_intent": true}],
-  "needs_web_search": true,
-  "search_topic": "car purchase Hong Kong 500000 HKD recommendations",
-  "search_reasoning": "User wants to buy a car for 500k HKD. Need market info and recommendations.",
+  "needs_web_search": false,
+  "search_topic": "",
+  "search_reasoning": "User provided specific amount (500k HKD). No need to search for price.",
   "time_window_months": 12,
-  "chain_of_thought": "Extracted 50万 = 500,000 HKD. Car is a product, not a ticker."
+  "chain_of_thought": "Extracted 50万 = 500,000 HKD. Amount is known, simulation can proceed directly."
+}
+```
+
+### Example 5b: Tech product without amount
+User: "I want to buy an Apple Vision Pro, is that ok?"
+Analysis:
+- Product: Apple Vision Pro (electronics).
+- Purchase intent detected.
+- No amount specified - need to search for current retail price.
+
+Output:
+```json
+{
+  "ticker_candidates": [],
+  "amounts": [],
+  "products": [{"name": "Apple Vision Pro", "category": "electronics", "is_purchase_intent": true}],
+  "needs_web_search": true,
+  "search_topic": "Apple Vision Pro official retail price USD",
+  "search_reasoning": "No amount specified. Need to search for current retail price to run affordability simulation.",
+  "time_window_months": 12,
+  "chain_of_thought": "Apple Vision Pro is a consumer electronics product. No price given, must search for current retail price."
 }
 ```
 

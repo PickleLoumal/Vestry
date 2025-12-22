@@ -6,6 +6,8 @@ Used for "show_simulation_result" intent (e.g., "Can I afford X?").
 
 from __future__ import annotations
 
+from typing import Any
+
 from vestry.agents.quant.models import SpendingSimulationReport
 from vestry.presentation.presenters.base import BasePresenter
 from vestry.presentation.schemas.widgets import (
@@ -13,6 +15,7 @@ from vestry.presentation.schemas.widgets import (
     Section,
     SectionLayout,
     StatCardWidget,
+    TradeoffWidget,
     WidgetResponse,
 )
 
@@ -21,41 +24,54 @@ class SimulationPresenter(BasePresenter):
     """
     Presenter for spending simulation results.
 
-    Renders:
-    - Verdict stat card (Safe/Warning/Critical)
-    - Before/After comparison
-    - Runway impact
-    - Analysis summary
+    Renders a professional financial memo layout.
     """
 
     def render(self) -> WidgetResponse:
-        """Render simulation result view.
-        
-        NOTE: Stat cards (Verdict, Assets, Runway, Expense) are now displayed
-        in the IMPACT sidebar (TranscriptRow.tsx), so we only render:
-        - Analysis summary text
-        - Source links
-        
-        This avoids duplication between SDUI cards and the sidebar.
-        """
+        """Render simulation result view as a professional memo."""
         sections: list[Section] = []
 
-        # 1. Analysis summary (main content - AI-generated insight)
+        # 1. Analysis Summary (Main insight - Header style)
         analysis_summary = self.strategist_output.get("analysis_summary", "")
         if analysis_summary:
             sections.append(
                 Section(
-                    id="analysis",
+                    id="summary",
                     layout="full",
-                    widgets=[MarkdownWidget(content=analysis_summary)],
+                    widgets=[MarkdownWidget(content=f"**{analysis_summary}**")],
                 )
             )
 
-        # 2. Source links (if Scout provided URLs)
+        # 2. Detailed analysis (The Professional Memo body)
+        detailed_analysis = self.strategist_output.get("detailed_analysis", "")
+        if detailed_analysis:
+            sections.append(
+                Section(
+                    id="memo_body",
+                    layout="full",
+                    widgets=[MarkdownWidget(content=detailed_analysis)],
+                )
+            )
+
+        # 3. Source links (if Scout provided URLs)
         if sources_section := self._sources_section():
             sections.append(sources_section)
 
         return self._create_response(sections)
+
+    def _get_risk_assessment(self) -> dict[str, Any]:
+        """Extract risk assessment data from quant report."""
+        # From SpendingSimulationReport.risk_assessment
+        if isinstance(self.quant_data, SpendingSimulationReport):
+            if hasattr(self.quant_data, 'risk_assessment') and self.quant_data.risk_assessment:
+                return self.quant_data.risk_assessment.model_dump()
+        
+        # From strategist output (passed through pipeline)
+        if self.strategist_output:
+            if data_highlights := self.strategist_output.get("data_highlights"):
+                return data_highlights
+        
+        return {}
 
     def _get_simulation_data(self) -> dict:
         """Extract simulation data from report."""

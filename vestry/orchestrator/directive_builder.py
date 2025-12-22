@@ -18,6 +18,7 @@ Key Design Principles:
 from __future__ import annotations
 
 import re
+from datetime import datetime
 from typing import Any
 
 from vestry.orchestrator.entity_extractor import ExtractedEntities, MonetaryAmount
@@ -63,6 +64,7 @@ def build_scout_directives(
     # Additional domain-based logic
     if intent:
         domain = intent.domain
+        code = intent.code
         
         # Investment domain: always needs market data
         if domain == IntentDomain.INVESTMENT:
@@ -88,7 +90,8 @@ def build_scout_directives(
                 should_search = True
                 if not search_topic:
                     product_names = ", ".join(p.name for p in validated.products[:3])
-                    search_topic = f"{product_names} price guide recommendations"
+                    current_year = datetime.now().year
+                    search_topic = f"{product_names} current retail price buy {current_year}"
             elif is_recommendation_query:
                 # User asking for recommendations - need to search for options
                 should_search = True
@@ -214,7 +217,7 @@ def build_quant_directives(
         time_window_months=time_window_months,
         has_simulation=simulation_params is not None,
     )
-    
+
     return QuantDirectives(
         analysis_mode=analysis_mode,
         target_categories_intent=target_categories,

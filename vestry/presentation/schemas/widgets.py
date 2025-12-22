@@ -224,6 +224,38 @@ class SourceLinksWidget(WidgetBase):
     urls: list[str] = Field(..., description="List of source URLs")
 
 
+class TradeoffWidget(WidgetBase):
+    """
+    Trade-off analysis widget for spending decisions.
+
+    Displays Bull Case (reasons TO proceed) and Bear Case (reasons NOT TO).
+    Used for CFO-level decision analysis in simulation results.
+    """
+
+    widget: Literal["tradeoff"] = "tradeoff"
+    verdict: Literal["approve", "caution", "reject"] = Field(
+        ..., description="Overall recommendation verdict"
+    )
+    verdict_label: str = Field(..., description="Human-readable verdict (e.g., 'Approved', 'Caution', 'Rejected')")
+    bull_factors: list[str] = Field(
+        default_factory=list, description="Reasons TO proceed with the expense"
+    )
+    bear_factors: list[str] = Field(
+        default_factory=list, description="Reasons NOT TO proceed with the expense"
+    )
+    # Key risk metrics for display
+    concentration_pct: float | None = Field(
+        default=None, description="What % of net worth is this expense?"
+    )
+    opportunity_cost: float | None = Field(
+        default=None, description="Opportunity cost if invested instead"
+    )
+    runway_post: float | None = Field(
+        default=None, description="Runway remaining after expense"
+    )
+    currency: str = Field(default="HKD", description="Currency for formatting")
+
+
 # =============================================================================
 # Widget Union Type
 # =============================================================================
@@ -240,6 +272,7 @@ AnyWidget = (
     | OnboardingWidget
     | WarningBannerWidget
     | SourceLinksWidget
+    | TradeoffWidget
 )
 
 

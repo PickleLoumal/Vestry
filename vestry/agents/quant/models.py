@@ -14,6 +14,10 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, field_serializer
 
+from vestry.agents.quant.engines.models import (
+    HistoricalDrawdownAnalysis,
+    SpendingRiskAssessment,
+)
 from vestry.domain.health import DataHealthReport
 
 
@@ -23,6 +27,7 @@ class BurnRate(BaseModel):
     mean: float = Field(..., description="Average monthly burn rate")
     median: float = Field(..., description="Median monthly burn rate")
     std: float = Field(..., description="Standard deviation")
+    mad: float = Field(default=0.0, description="Median Absolute Deviation - robust outlier metric")
     volatility: str = Field(default="Unknown", description="Volatility level: Low, High, Unknown")
 
 
@@ -31,6 +36,7 @@ class SurvivalRunway(BaseModel):
 
     months: float = Field(..., description="Months until cash depletion")
     status: str = Field(..., description="Status: Safe, Warning, Critical")
+    recommendation: str = Field(default="", description="Actionable recommendation based on status")
 
 
 class CashFlowItem(BaseModel):
@@ -54,6 +60,7 @@ class ShockCase(BaseModel):
     shock_burn: float
     income_drop_pct: float
     expense_increase_pct: float
+    recovery_months: int = 0  # Months to recover from shock scenario
 
 
 class SimulationResult(BaseModel):
@@ -186,6 +193,7 @@ class QuantMetrics(BaseModel):
     rebalancing: RebalancingResult | None = None
     monte_carlo: MonteCarloResult | None = None
     anomalies: AnomalyReport | None = None
+    historical_drawdown: HistoricalDrawdownAnalysis | None = None
 
     # Legacy/Optional fields
     liquid_assets_breakdown: dict[str, Any] | None = None
@@ -224,10 +232,13 @@ class SpendingSimulationReport(BaseModel):
     """
     Report for discrete spending simulation.
     Used by ChatAnalysisService.
+    
+    v2.0: Now includes comprehensive risk_assessment from CashFlowEngine.
     """
 
     simulation: SimulationResult
-    metrics: dict[str, Any]  # Can be refined further if needed
+    metrics: dict[str, Any]  # Legacy field for backward compatibility
+    risk_assessment: SpendingRiskAssessment | None = None  # v2.0: Full risk analysis
 
 
 # =============================================================================
