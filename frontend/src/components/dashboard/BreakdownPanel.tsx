@@ -18,7 +18,7 @@ export function BreakdownPanel({ income, expense }: BreakdownPanelProps) {
     return (
       <Card className="p-6 h-full">
         <div className="flex justify-between items-center mb-6">
-          <h3 className="text-lg font-serif italic text-brown-900">{title}</h3>
+          <h3 className="text-lg font-sans italic text-brown-900">{title}</h3>
         </div>
         <div className="text-brown-900/40 italic text-xs font-mono">No data available</div>
       </Card>
@@ -36,7 +36,7 @@ export function BreakdownPanel({ income, expense }: BreakdownPanelProps) {
   return (
     <Card className="p-6 h-full flex flex-col">
       <div className="flex justify-between items-center mb-6">
-        <h3 className="text-lg font-serif italic text-brown-900">{title}</h3>
+        <h3 className="text-lg font-sans italic text-brown-900">{title}</h3>
         <div className="flex bg-brown-900/5 p-1 rounded-full">
           <button
             onClick={() => setActiveTab('expense')}
@@ -76,7 +76,7 @@ export function BreakdownPanel({ income, expense }: BreakdownPanelProps) {
                   >
                     {item.name}
                   </span>
-                  <span className="font-serif text-brown-600 text-sm whitespace-nowrap">
+                  <span className="font-sans text-brown-600 text-sm whitespace-nowrap">
                     {formattedAmount}
                   </span>
                 </div>

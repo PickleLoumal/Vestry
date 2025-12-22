@@ -51,7 +51,7 @@ export function HeroSection() {
           <div className="mb-10 flex justify-center">
             <Badge>Sovereign Wealth Intelligence</Badge>
           </div>
-          <h1 className="text-[3.5rem] leading-[0.95] md:text-[5.5rem] lg:text-[7rem] font-serif text-brown-900 tracking-tighter mb-6">
+          <h1 className="text-[3.5rem] leading-[0.95] md:text-[5.5rem] lg:text-[7rem] font-sans text-brown-900 tracking-tighter mb-6">
             Ask Your Money<br/>
             <span className="text-brown-600 italic font-light opacity-90">Anything.</span>
           </h1>
@@ -61,7 +61,7 @@ export function HeroSection() {
           </h2>
 
           <p className="text-lg md:text-xl text-brown-900/70 font-sans font-light leading-relaxed mb-12 text-balance mx-auto max-w-3xl">
-            Forget dashboards with static pie charts. Talk to <span className="text-brown-900 font-medium font-serif italic">Vestry.</span> like you would talk to a CFO. 
+            Forget dashboards with static pie charts. Talk to <span className="text-brown-900 font-medium font-sans italic">Vestry.</span> like you would talk to a CFO. 
             
           </p>
 

@@ -132,7 +132,7 @@ export function QuantPage() {
           >
             <span>←</span> Back to Home
           </Link>
-          <h1 className="text-4xl font-serif font-medium tracking-tight text-brown-900">
+          <h1 className="text-4xl font-sans font-medium tracking-tight text-brown-900">
             Vestry. <span className="text-brown-400 font-light text-2xl align-middle">Quant Engine</span>
           </h1>
         </div>

@@ -17,7 +17,7 @@ export function FeatureCard({ title, subtitle, children, className = "" }: Featu
       className
     )}>
       <div className="relative z-10 h-full flex flex-col">
-        <h3 className="text-3xl font-serif text-brown-900 mb-4 tracking-tight">{title}</h3>
+        <h3 className="text-3xl font-sans text-brown-900 mb-4 tracking-tight">{title}</h3>
         <p className="text-base text-brown-900/60 leading-relaxed mb-12 font-sans max-w-sm">{subtitle}</p>
         <div className="mt-auto w-full">
           {children}

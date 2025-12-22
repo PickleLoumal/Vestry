@@ -17,7 +17,7 @@ export const Onboarding: React.FC<OnboardingWidget> = ({
         <div className="text-[10px] font-mono uppercase tracking-[0.2em] text-[#888] mb-4">
           SYSTEM INITIALIZATION
         </div>
-        <h2 className="text-3xl font-serif text-black tracking-tight mb-4">
+        <h2 className="text-3xl font-sans text-black tracking-tight mb-4">
           Welcome to Vestry
         </h2>
         <p className="text-[#666] font-sans font-light leading-relaxed max-w-md">

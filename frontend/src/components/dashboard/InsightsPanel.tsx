@@ -16,7 +16,7 @@ export function InsightsPanel({ anomalies, rebalancing }: InsightsPanelProps) {
   return (
     <Card className="p-6 h-full flex flex-col">
       <div className="flex justify-between items-center mb-6">
-        <h3 className="text-lg font-serif italic text-brown-900">Strategic Insights</h3>
+        <h3 className="text-lg font-sans italic text-brown-900">Strategic Insights</h3>
         {hasAnomalies && (
           <span className="flex items-center gap-1.5 text-[9px] font-mono uppercase tracking-widest text-red-700 bg-red-50 px-2 py-1 rounded-full border border-red-100">
             <span className="w-1.5 h-1.5 bg-red-600 rounded-full animate-pulse"></span>

@@ -575,7 +575,7 @@ const LiveLedger = () => (
       {/* Net Worth */}
       <div>
         <div className="text-[10px] text-[#8C6B50]/60 uppercase tracking-widest mb-1">Net Worth</div>
-        <div className="text-2xl font-serif text-[#EAE0D5]">HK$ 2,450,320</div>
+        <div className="text-2xl font-sans text-[#EAE0D5]">HK$ 2,450,320</div>
         <div className="text-xs font-mono text-[#28C840] mt-1">▲ 1.2% (Last 24h)</div>
       </div>
 
@@ -583,7 +583,7 @@ const LiveLedger = () => (
       <div>
         <div className="text-[10px] text-[#8C6B50]/60 uppercase tracking-widest mb-1">Survival Runway</div>
         <div className="flex items-end gap-2">
-          <div className="text-2xl font-serif text-[#EAE0D5]">14.2</div>
+          <div className="text-2xl font-sans text-[#EAE0D5]">14.2</div>
           <div className="text-xs text-[#8C6B50]/60 mb-1">Months</div>
         </div>
         <div className="w-full h-1 bg-[#3a322e] mt-3 rounded-full overflow-hidden">
@@ -594,7 +594,7 @@ const LiveLedger = () => (
       {/* Budget */}
       <div>
         <div className="text-[10px] text-[#8C6B50]/60 uppercase tracking-widest mb-1">Nov Budget Left</div>
-        <div className="text-xl font-serif text-[#EAE0D5]">HK$ 12,400</div>
+        <div className="text-xl font-sans text-[#EAE0D5]">HK$ 12,400</div>
         <div className="text-xs text-[#8C6B50]/60 mt-1">Day 24 / 30</div>
       </div>
 
@@ -651,8 +651,8 @@ const MainArea = ({ scenario, step, setScenario, currentThinkingText }: MainArea
           // Dashboard View
           <div className="p-8 lg:p-12 flex flex-col justify-center h-full">
             <div className="animate-fade-in-up">
-              <div className="w-12 h-12 bg-[#8C6B50] rounded-full flex items-center justify-center text-[#1a1614] font-serif italic text-2xl mb-6">V</div>
-              <h2 className="text-2xl lg:text-3xl font-serif text-[#EAE0D5] mb-2">Good Morning, Henry.</h2>
+              <div className="w-12 h-12 bg-[#8C6B50] rounded-full flex items-center justify-center text-[#1a1614] font-sans italic text-2xl mb-6">V</div>
+              <h2 className="text-2xl lg:text-3xl font-sans text-[#EAE0D5] mb-2">Good Morning, Henry.</h2>
               <p className="text-[#a89f91] font-light text-sm">Your ledger is synced. Markets are open.</p>
             </div>
 
@@ -664,7 +664,7 @@ const MainArea = ({ scenario, step, setScenario, currentThinkingText }: MainArea
                   className="group text-left p-5 rounded-sm border border-[#3a322e] hover:bg-[#2a2420] hover:border-[#8C6B50]/30 transition-all duration-300 bg-[#1e1a18]"
                 >
                   <div className="text-[9px] uppercase tracking-widest text-[#8C6B50]/60 mb-2 font-mono">{s.label}</div>
-                  <div className="text-[#a89f91] font-serif text-sm lg:text-base group-hover:text-[#EAE0D5] transition-colors leading-tight">"{s.question}"</div>
+                  <div className="text-[#a89f91] font-sans text-sm lg:text-base group-hover:text-[#EAE0D5] transition-colors leading-tight">"{s.question}"</div>
                 </button>
               ))}
             </div>
@@ -699,7 +699,7 @@ const MainArea = ({ scenario, step, setScenario, currentThinkingText }: MainArea
 
             {step > scenario.thinking.length && (
               <div className="flex gap-6 animate-fade-in-up">
-                 <div className="w-10 h-10 rounded-full bg-[#8C6B50] flex items-center justify-center text-[#1a1614] font-serif italic text-xl shrink-0 shadow-glow">V</div>
+                 <div className="w-10 h-10 rounded-full bg-[#8C6B50] flex items-center justify-center text-[#1a1614] font-sans italic text-xl shrink-0 shadow-glow">V</div>
                  
                  {/* NEW: Render Contract Output if available (v3.0) */}
                  {scenario.contractOutput ? (
@@ -724,7 +724,7 @@ const MainArea = ({ scenario, step, setScenario, currentThinkingText }: MainArea
                         <div className="text-[#8C6B50] text-[10px] font-mono">CONFIDENCE 99.2%</div>
                       </div>
                       <div className="p-6 lg:p-8 space-y-6">
-                        <div className="font-serif text-lg lg:text-xl text-[#EAE0D5] leading-relaxed italic border-l-2 border-[#8C6B50] pl-4">
+                        <div className="font-sans text-lg lg:text-xl text-[#EAE0D5] leading-relaxed italic border-l-2 border-[#8C6B50] pl-4">
                           "{formatTextWithHighlights(scenario.answer.summary)}"
                         </div>
                         <div className="grid gap-4 text-[#a89f91] font-light leading-relaxed text-xs lg:text-sm">

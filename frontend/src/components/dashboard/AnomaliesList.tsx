@@ -13,7 +13,7 @@ export function AnomaliesList({ anomalies }: AnomaliesListProps) {
 
   return (
     <Card className="p-8">
-      <h3 className="text-lg font-serif italic text-red-800 mb-6 flex items-center gap-3">
+      <h3 className="text-lg font-sans italic text-red-800 mb-6 flex items-center gap-3">
         <span className="w-1.5 h-1.5 bg-red-800 rounded-full"></span>
         Anomalies
       </h3>

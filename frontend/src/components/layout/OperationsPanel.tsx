@@ -22,7 +22,7 @@ export function OperationsPanel({
 }: OperationsPanelProps) {
   return (
     <Card className="p-8">
-      <h2 className="text-2xl font-serif text-brown-900 mb-6 italic">Operations</h2>
+      <h2 className="text-2xl font-sans text-brown-900 mb-6 italic">Operations</h2>
       
       <div className="space-y-5">
         <Button variant="outline" onClick={onHealthCheck}>

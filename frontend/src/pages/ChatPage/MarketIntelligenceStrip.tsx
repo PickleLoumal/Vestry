@@ -26,7 +26,7 @@ export const MarketIntelligenceStrip = ({
             {isProcessing ? 'Processing' : 'System Ready'}
           </span>
         </div>
-        <span className="font-serif text-xl font-medium tracking-tight text-[#28374A]">Sovereign Counsel</span>
+        <span className="font-sans text-xl font-medium tracking-tight text-[#28374A]">Sovereign Counsel</span>
       </div>
 
       {/* Section B: UNIFIED MARKET INTELLIGENCE STRIP */}
@@ -112,7 +112,7 @@ export const MarketIntelligenceStrip = ({
           <span className="text-[10px] font-mono font-bold text-[#28374A]/40 tracking-[0.15em] uppercase">Agent Status</span>
           </div>
         <div className="flex items-baseline gap-2 overflow-hidden">
-          <span className={`text-xl font-serif tracking-tight uppercase truncate ${isProcessing ? 'text-[#28374A]' : 'text-[#D3C7AD]'}`}>
+          <span className={`text-xl font-sans tracking-tight uppercase truncate ${isProcessing ? 'text-[#28374A]' : 'text-[#D3C7AD]'}`}>
             {isProcessing ? (activeAgent || 'Processing') : 'Idle'}
             </span>
           {isProcessing && (

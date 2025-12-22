@@ -34,7 +34,7 @@ export function MetricCard({
       <div className="text-[10px] font-mono uppercase tracking-widest text-brown-900/40 mb-3">
         {label}
       </div>
-      <div className={cn('text-3xl font-serif text-brown-900', valueClassName)}>
+      <div className={cn('text-3xl font-sans text-brown-900', valueClassName)}>
         {value}
       </div>
       {subtitle && (

@@ -15,7 +15,7 @@ export function PricingSection() {
           {/* Tier 1 */}
           <div className="p-10 rounded-sm border border-brown-900/10 hover:border-brown-900/30 transition-colors bg-paper-light">
             <div className="text-xs font-mono uppercase tracking-widest text-brown-900/40 mb-6">Member</div>
-            <div className="text-4xl font-serif text-brown-900 mb-2">$29<span className="text-sm font-sans opacity-40">/mo</span></div>
+            <div className="text-4xl font-sans text-brown-900 mb-2">$29<span className="text-sm font-sans opacity-40">/mo</span></div>
             <p className="text-sm text-brown-900/60 mb-10">For early stage tracking.</p>
             <ul className="space-y-3 text-sm text-brown-900/70 mb-10">
               <li className="flex items-center gap-3"><span className="text-brown-600 opacity-60"><Icon size={16}>{Icons.Check}</Icon></span> Smart Ledger</li>
@@ -28,7 +28,7 @@ export function PricingSection() {
           <div className="p-10 rounded-sm bg-brown-900 text-paper-light shadow-2xl relative overflow-hidden transform scale-105 z-10">
             <div className="absolute top-0 right-0 bg-brown-600 text-paper-light px-3 py-1 text-[9px] font-mono uppercase tracking-widest">Popular</div>
             <div className="text-xs font-mono uppercase tracking-widest text-white/40 mb-6">Partner</div>
-            <div className="text-4xl font-serif text-white mb-2">$99<span className="text-sm font-sans opacity-40">/mo</span></div>
+            <div className="text-4xl font-sans text-white mb-2">$99<span className="text-sm font-sans opacity-40">/mo</span></div>
             <p className="text-sm text-white/60 mb-10">Full intelligence suite.</p>
             <ul className="space-y-3 text-sm text-white/80 mb-10">
               <li className="flex items-center gap-3"><span className="text-brown-400"><Icon size={16}>{Icons.Check}</Icon></span> All 4 Agents</li>
@@ -41,7 +41,7 @@ export function PricingSection() {
           {/* Tier 3 */}
           <div className="p-10 rounded-sm border border-brown-900/5 bg-white/40 opacity-70 hover:opacity-100 transition-all">
             <div className="text-xs font-mono uppercase tracking-widest text-brown-900/40 mb-6">Sovereign</div>
-            <div className="text-4xl font-serif text-brown-900 mb-2">Custom</div>
+            <div className="text-4xl font-sans text-brown-900 mb-2">Custom</div>
             <p className="text-sm text-brown-900/60 mb-10">Family office infrastructure.</p>
             <ul className="space-y-3 text-sm text-brown-900/60 mb-10">
               <li className="flex items-center gap-3"><span className="text-brown-900/30"><Icon size={16}>{Icons.Check}</Icon></span> Private Cloud</li>

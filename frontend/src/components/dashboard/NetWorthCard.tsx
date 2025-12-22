@@ -44,8 +44,8 @@ export function NetWorthCard({ data }: NetWorthCardProps) {
       legend: { display: false },
       tooltip: {
         backgroundColor: 'rgba(74, 59, 50, 0.95)',
-        titleFont: { family: "'JetBrains Mono'" },
-        bodyFont: { family: "'JetBrains Mono'" },
+        titleFont: { family: 'ui-monospace, "SF Mono", SFMono-Regular, monospace' },
+        bodyFont: { family: 'ui-monospace, "SF Mono", SFMono-Regular, monospace' },
         padding: 12,
         cornerRadius: 2,
         callbacks: {
@@ -64,7 +64,7 @@ export function NetWorthCard({ data }: NetWorthCardProps) {
       <div className="flex justify-between items-start mb-6">
         <div>
           <div className="text-[10px] font-mono uppercase tracking-widest text-brown-900/40 mb-1">Total Net Worth</div>
-          <div className="text-3xl font-serif text-brown-900">{formatCurrency(data.net_worth)}</div>
+          <div className="text-3xl font-sans text-brown-900">{formatCurrency(data.net_worth)}</div>
         </div>
         <div className="text-right">
           <div className="text-[10px] font-mono uppercase tracking-widest text-brown-900/40 mb-1">Liabilities</div>

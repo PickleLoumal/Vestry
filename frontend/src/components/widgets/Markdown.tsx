@@ -22,31 +22,24 @@ const parseCitations = (text: string): React.ReactNode => {
 
     const [, label, value, source] = match
     const sourceStyles: Record<string, string> = {
-      quant: 'bg-emerald-50 text-emerald-800 border-emerald-200', // Real ledger data
-      scout: 'bg-blue-50 text-blue-800 border-blue-200',          // Market intelligence
-      calc: 'bg-amber-50 text-amber-800 border-amber-200',        // Calculated/derived
-    }
-    const sourceLabels: Record<string, string> = {
-      quant: 'Ledger',
-      scout: 'Market',
-      calc: 'Calc',
+      quant: 'bg-[#D1FAE5] text-[#064e3b]', // Subtle Emerald highlighter
+      scout: 'bg-[#DBEAFE] text-[#1e3a8a]', // Subtle Blue highlighter
+      calc: 'bg-[#FEF3C7] text-[#92400e]',  // Subtle Amber highlighter
     }
 
-    const style = sourceStyles[source] || 'bg-gray-50 text-gray-800 border-gray-200'
-    const sourceLabel = sourceLabels[source] || source
+    const style = sourceStyles[source] || 'bg-gray-100 text-gray-900'
 
     parts.push(
-      <span
+      <mark
         key={`${match.index}-${label}`}
         className={cn(
-          'inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[13px] font-medium mx-0.5',
+          'px-1 py-0.5 mx-0.5 rounded-sm font-semibold cursor-default select-none text-[inherit]',
           style
         )}
-        title={`${label}: ${value} (Source: ${sourceLabel})`}
+        title={`${label}: ${value} (Source: ${source})`}
       >
-        <span className="font-semibold">{value}</span>
-        <span className="text-[9px] font-mono opacity-60 uppercase">{sourceLabel}</span>
-      </span>
+        {value}
+      </mark>
     )
 
     lastIndex = match.index + match[0].length
@@ -114,11 +107,11 @@ export const Markdown: React.FC<MarkdownWidget> = ({ title, content }) => {
                 <span><CitationText>{children}</CitationText></span>
               </li>
             ),
-            h1: ({ children }) => <h3 className="text-xl font-serif font-medium text-black mt-10 mb-6 tracking-tight border-b border-[#F5F5F5] pb-2">{children}</h3>,
-            h2: ({ children }) => <h4 className="text-lg font-serif font-medium text-black mt-8 mb-4 tracking-tight">{children}</h4>,
+            h1: ({ children }) => <h3 className="text-xl font-sans font-medium text-black mt-10 mb-6 tracking-tight border-b border-[#F5F5F5] pb-2">{children}</h3>,
+            h2: ({ children }) => <h4 className="text-lg font-sans font-medium text-black mt-8 mb-4 tracking-tight">{children}</h4>,
             h3: ({ children }) => <h5 className="text-[10px] font-mono uppercase tracking-widest text-[#999] mt-6 mb-3">{children}</h5>,
             blockquote: ({ children }) => (
-              <blockquote className="border-l-2 border-black pl-6 py-1 my-8 italic text-[#444] font-serif text-lg leading-relaxed">
+              <blockquote className="border-l-2 border-black pl-6 py-1 my-8 italic text-[#444] font-sans text-lg leading-relaxed">
                 {children}
               </blockquote>
             ),

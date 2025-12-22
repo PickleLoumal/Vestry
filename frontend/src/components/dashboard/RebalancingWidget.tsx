@@ -11,7 +11,7 @@ export function RebalancingWidget({ data }: RebalancingWidgetProps) {
 
   return (
     <Card className="p-8">
-      <h3 className="text-lg font-serif italic text-brown-900 mb-6">Portfolio Drift</h3>
+      <h3 className="text-lg font-sans italic text-brown-900 mb-6">Portfolio Drift</h3>
       <ul className="space-y-4 text-xs font-mono h-[300px] overflow-y-auto pr-2">
         {data.targets.map((item, i) => {
           const isBuy = item.action === 'Buy'
@@ -28,7 +28,7 @@ export function RebalancingWidget({ data }: RebalancingWidgetProps) {
                 <span>Target: {(item.target_allocation * 100).toFixed(1)}%</span>
               </div>
               {item.action !== 'Hold' && (
-                <div className="text-right font-serif text-sm text-brown-900">
+                <div className="text-right font-sans text-sm text-brown-900">
                   {isBuy ? '+' : '-'}{formatCurrency(item.amount)}
                 </div>
               )}

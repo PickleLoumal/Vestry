@@ -71,7 +71,7 @@ export const LineChart: React.FC<LineChartWidget> = ({
       x: {
         grid: { display: false },
         ticks: {
-          font: { family: "'JetBrains Mono'", size: 10 },
+          font: { family: '"Inter Variable", ui-sans-serif, system-ui, sans-serif', size: 10 },
           color: '#888888',
         },
         border: { display: true, color: '#E6E6E6' }
@@ -82,7 +82,7 @@ export const LineChart: React.FC<LineChartWidget> = ({
           drawBorder: false,
         },
         ticks: {
-          font: { family: "'JetBrains Mono'", size: 10 },
+          font: { family: 'ui-monospace, "SF Mono", SFMono-Regular, monospace', size: 10 },
           color: '#888888',
           padding: 8,
           callback: (value: any) => {
@@ -97,7 +97,7 @@ export const LineChart: React.FC<LineChartWidget> = ({
       legend: {
         position: 'bottom' as const,
         labels: {
-          font: { family: "'JetBrains Mono'", size: 10 },
+          font: { family: 'ui-monospace, "SF Mono", SFMono-Regular, monospace', size: 10 },
           color: '#333333',
           usePointStyle: true,
           boxWidth: 6,
@@ -106,8 +106,8 @@ export const LineChart: React.FC<LineChartWidget> = ({
       },
       tooltip: {
         backgroundColor: '#111111',
-        titleFont: { family: "'JetBrains Mono'", size: 10 },
-        bodyFont: { family: "'JetBrains Mono'", size: 10 },
+        titleFont: { family: 'ui-monospace, "SF Mono", SFMono-Regular, monospace', size: 10 },
+        bodyFont: { family: 'ui-monospace, "SF Mono", SFMono-Regular, monospace', size: 10 },
         padding: 10,
         cornerRadius: 0,
         displayColors: false,

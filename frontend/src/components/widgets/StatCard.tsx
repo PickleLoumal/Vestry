@@ -37,7 +37,7 @@ export const StatCard: React.FC<StatCardWidget> = ({
       
       {/* Value */}
       <div className="flex items-baseline gap-2">
-        <span className="text-2xl font-serif text-black tracking-tight leading-none">
+        <span className="text-2xl font-sans text-black tracking-tight leading-none">
           {formatValue(value)}
         </span>
         {unit && unit !== 'HKD' && (

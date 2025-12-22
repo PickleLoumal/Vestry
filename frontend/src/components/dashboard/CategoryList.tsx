@@ -11,7 +11,7 @@ export function CategoryList({ title, data, type }: CategoryListProps) {
   if (!data || data.length === 0) {
     return (
       <Card className="p-8">
-        <h3 className="text-lg font-serif italic text-brown-900 mb-6">{title}</h3>
+        <h3 className="text-lg font-sans italic text-brown-900 mb-6">{title}</h3>
         <ul className="h-[300px]">
           <li className="text-brown-900/40 italic text-xs font-mono">No data available</li>
         </ul>
@@ -30,7 +30,7 @@ export function CategoryList({ title, data, type }: CategoryListProps) {
 
   return (
     <Card className="p-8">
-      <h3 className="text-lg font-serif italic text-brown-900 mb-6">{title}</h3>
+      <h3 className="text-lg font-sans italic text-brown-900 mb-6">{title}</h3>
       <ul className="space-y-0 h-[300px] overflow-y-auto pr-2">
         {parsedData.map((item, i) => {
           const width = (item.amount / maxVal) * 100
@@ -45,7 +45,7 @@ export function CategoryList({ title, data, type }: CategoryListProps) {
                 >
                   {item.name}
                 </span>
-                <span className="font-serif text-brown-600 text-lg whitespace-nowrap">
+                <span className="font-sans text-brown-600 text-lg whitespace-nowrap">
                   {formattedAmount}
                 </span>
               </div>

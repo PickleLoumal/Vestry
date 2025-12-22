@@ -55,14 +55,14 @@ export function StressTestChart({ shockCase, baseBurn }: StressTestChartProps) {
             grid: { color: 'rgba(38, 28, 25, 0.05)' },
             ticks: { 
               color: '#8C6B50', 
-              font: { family: "'JetBrains Mono'" },
+              font: { family: 'ui-monospace, "SF Mono", SFMono-Regular, monospace' },
               callback: (value) => Number(value) / 1000 + 'k'
             },
             border: { display: false }
           },
           x: {
             grid: { display: false },
-            ticks: { color: '#4A3B32', font: { family: "'Inter'" } },
+            ticks: { color: '#4A3B32', font: { family: '"Inter Variable", ui-sans-serif, system-ui, sans-serif' } },
             border: { display: false }
           }
         }
@@ -81,7 +81,7 @@ export function StressTestChart({ shockCase, baseBurn }: StressTestChartProps) {
   return (
     <Card className="p-8">
       <div className="flex justify-between items-center mb-8">
-        <h3 className="text-2xl font-serif italic text-brown-900">Stress Test Simulation</h3>
+        <h3 className="text-2xl font-sans italic text-brown-900">Stress Test Simulation</h3>
         <div className="flex gap-4 text-[10px] font-mono uppercase tracking-widest">
           <span className="flex items-center gap-2">
             <span className="w-2 h-2 bg-brown-900 rounded-full"></span> Baseline
@@ -97,13 +97,13 @@ export function StressTestChart({ shockCase, baseBurn }: StressTestChartProps) {
       <div className="grid grid-cols-2 gap-8 mt-8 border-t border-brown-900/5 pt-6">
         <div>
           <div className="text-[10px] uppercase tracking-widest text-brown-900/40 mb-1">Baseline Burn</div>
-          <div className="text-2xl font-serif text-brown-900">{formatCurrency(baseBurn)}</div>
+          <div className="text-2xl font-sans text-brown-900">{formatCurrency(baseBurn)}</div>
         </div>
         <div>
           <div className="text-[10px] uppercase tracking-widest text-brown-900/40 mb-1">
             Shock Burn (+{shockPct}%)
           </div>
-          <div className="text-2xl font-serif text-red-800">
+          <div className="text-2xl font-sans text-red-800">
             {shockCase ? formatCurrency(shockCase.shock_expense) : '--'}
           </div>
         </div>

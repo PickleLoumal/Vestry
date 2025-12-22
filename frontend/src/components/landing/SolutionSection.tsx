@@ -18,7 +18,7 @@ export function SolutionSection() {
         {/* Left: Navigation */}
         <div className="lg:col-span-4 sticky top-32 h-fit pl-6">
           <Badge>The Solution</Badge>
-          <h2 className="text-6xl font-serif mt-8 mb-8 text-brown-900 tracking-tight">The LLM Family</h2>
+          <h2 className="text-6xl font-sans mt-8 mb-8 text-brown-900 tracking-tight">The LLM Family</h2>
           <p className="text-brown-900/70 leading-relaxed mb-16 font-sans text-xl font-light">
             A team of specialized autonomous agents. They don't just chat; they work.
           </p>
@@ -42,7 +42,7 @@ export function SolutionSection() {
                   <Icon size={20}>{item.icon}</Icon>
                 </div>
                 <div>
-                  <div className={`text-xl font-serif mb-1 ${
+                  <div className={`text-xl font-sans mb-1 ${
                     activeTab === item.id ? 'text-brown-900' : 'text-brown-900/50'
                   }`}>{item.label}</div>
                   <div className="text-[10px] font-mono uppercase tracking-widest text-brown-900/40">{item.role}</div>
@@ -86,7 +86,7 @@ export function SolutionSection() {
                   <div className="w-12 h-12 bg-brown-900/5 rounded-full flex items-center justify-center mx-auto mb-6 text-brown-900">
                     <Icon size={20}>{Icons.Lock}</Icon>
                   </div>
-                  <h3 className="text-xl font-serif mb-2 text-brown-900">Fact Verification Protocol</h3>
+                  <h3 className="text-xl font-sans mb-2 text-brown-900">Fact Verification Protocol</h3>
                   <p className="text-sm text-brown-800/60 mb-8 font-sans">Cross-referencing claims against trusted data sources.</p>
                   
                   <div className="flex items-center justify-between bg-paper-light p-4 rounded border border-brown-900/5 text-left">
@@ -127,11 +127,11 @@ export function SolutionSection() {
 
             {activeTab === 'strategist' && (
               <div className="w-full max-w-lg animate-fade-in-up text-center px-8">
-                <div className="font-serif text-2xl italic leading-relaxed text-brown-900/30">
+                <div className="font-sans text-2xl italic leading-relaxed text-brown-900/30">
                 Given your plan to purchase property <span className="text-brown-900">in Q3</span>, we should <span className="text-brown-900">reduce exposure to high-beta equities</span> <span className="text-brown-900">despite the current bull run</span>. The risk-adjusted return does not align with your liquidity needs.
                 </div>
                 <div className="inline-flex items-center gap-3 px-4 py-2 bg-white rounded-full border border-brown-900/10 shadow-sm mt-8">
-                  <div className="w-8 h-8 bg-brown-900 rounded-full flex items-center justify-center text-paper text-xs font-serif italic">V</div>
+                  <div className="w-8 h-8 bg-brown-900 rounded-full flex items-center justify-center text-paper text-xs font-sans italic">V</div>
                   <div className="text-xs font-mono uppercase tracking-widest text-brown-900/60">Monday Morning Memo</div>
                 </div>
               </div>

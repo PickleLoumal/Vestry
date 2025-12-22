@@ -36,8 +36,8 @@ export const PieChart: React.FC<PieChartWidget> = ({
       legend: { display: false },
       tooltip: {
         backgroundColor: '#111',
-        titleFont: { family: "'JetBrains Mono'", size: 10 },
-        bodyFont: { family: "'JetBrains Mono'", size: 10 },
+        titleFont: { family: 'ui-monospace, "SF Mono", SFMono-Regular, monospace', size: 10 },
+        bodyFont: { family: 'ui-monospace, "SF Mono", SFMono-Regular, monospace', size: 10 },
         padding: 10,
         cornerRadius: 0,
         displayColors: false,
@@ -70,7 +70,7 @@ export const PieChart: React.FC<PieChartWidget> = ({
           {donut && (
             <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
               <div className="text-center">
-                <div className="text-[18px] font-serif text-black leading-none tabular-nums">
+                <div className="text-[18px] font-sans text-black leading-none tabular-nums">
                   {total > 1000000 
                     ? `${(total / 1000000).toFixed(1)}M` 
                     : (total / 1000).toFixed(0) + 'k'

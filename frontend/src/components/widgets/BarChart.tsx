@@ -47,7 +47,7 @@ export const BarChart: React.FC<BarChartWidget> = ({
       x: {
         grid: { display: false },
         ticks: {
-          font: { family: "'JetBrains Mono'", size: 9 },
+          font: { family: 'ui-monospace, "SF Mono", SFMono-Regular, monospace', size: 9 },
           color: '#AAA',
         },
         border: { display: true, color: '#F0F0F0' }
@@ -55,7 +55,7 @@ export const BarChart: React.FC<BarChartWidget> = ({
       y: {
         grid: { color: '#F9F9F9', drawBorder: false },
         ticks: {
-          font: { family: "'JetBrains Mono'", size: 9 },
+          font: { family: 'ui-monospace, "SF Mono", SFMono-Regular, monospace', size: 9 },
           color: '#AAA',
           callback: (value: any) => currency === 'HKD' 
             ? new Intl.NumberFormat('en-US', { notation: "compact" }).format(value)
@@ -68,7 +68,7 @@ export const BarChart: React.FC<BarChartWidget> = ({
       legend: {
         position: 'bottom' as const,
         labels: {
-          font: { family: "'JetBrains Mono'", size: 9 },
+          font: { family: 'ui-monospace, "SF Mono", SFMono-Regular, monospace', size: 9 },
           color: '#666',
           usePointStyle: true,
           boxWidth: 4,
@@ -77,8 +77,8 @@ export const BarChart: React.FC<BarChartWidget> = ({
       },
       tooltip: {
         backgroundColor: '#111',
-        titleFont: { family: "'JetBrains Mono'", size: 10 },
-        bodyFont: { family: "'JetBrains Mono'", size: 10 },
+        titleFont: { family: 'ui-monospace, "SF Mono", SFMono-Regular, monospace', size: 10 },
+        bodyFont: { family: 'ui-monospace, "SF Mono", SFMono-Regular, monospace', size: 10 },
         padding: 8,
         cornerRadius: 0,
         displayColors: false,

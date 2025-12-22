@@ -38,7 +38,7 @@ export function ParadoxSection() {
           >
             <div className="absolute inset-0 bg-[url('https://www.transparenttextures.com/patterns/cubes.png')] opacity-10"></div>
             <div className="mt-8 relative h-full w-full flex flex-col items-center justify-center z-10">
-              <div className="text-8xl font-serif mb-2 text-paper-light tracking-tighter font-light">45%</div>
+              <div className="text-8xl font-sans mb-2 text-paper-light tracking-tighter font-light">45%</div>
               <div className="text-xs font-mono uppercase tracking-widest opacity-60 mb-8 text-center text-paper-light/80">Income Leakage</div>
               <div className="w-full h-1.5 bg-white/10 rounded-full overflow-hidden">
                 <div className="w-[45%] h-full bg-brown-600 shadow-[0_0_10px_rgba(140,107,80,0.5)]"></div>

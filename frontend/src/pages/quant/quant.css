@@ -45,7 +45,7 @@
 
 /* Console Output */
 .console-output {
-  font-family: 'JetBrains Mono', monospace;
+  font-family: ui-monospace, "SF Mono", SFMono-Regular, "JetBrains Mono", Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
   font-size: 0.75rem;
   line-height: 1.5;
 }

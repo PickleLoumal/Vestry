@@ -54,7 +54,7 @@ export interface CardTitleProps {
 
 export function CardTitle({ children, className }: CardTitleProps) {
   return (
-    <h3 className={cn('text-lg font-serif font-medium text-black tracking-tight', className)}>
+    <h3 className={cn('text-lg font-sans font-medium text-black tracking-tight', className)}>
       {children}
     </h3>
   )

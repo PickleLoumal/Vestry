@@ -69,7 +69,7 @@ export const Tradeoff: React.FC<TradeoffProps> = ({
                 Concentration
               </div>
               <div className={cn(
-                'text-lg font-serif',
+                'text-lg font-sans',
                 concentration_pct > 20 ? 'text-red-600' : 'text-[#28374A]'
               )}>
                 {concentration_pct.toFixed(1)}%
@@ -81,7 +81,7 @@ export const Tradeoff: React.FC<TradeoffProps> = ({
               <div className="text-[8px] font-mono text-[#28374A]/40 uppercase tracking-widest mb-0.5">
                 10yr Opportunity Cost
               </div>
-              <div className="text-lg font-serif text-[#28374A]">
+              <div className="text-lg font-sans text-[#28374A]">
                 {currency} {opportunity_cost.toLocaleString()}
               </div>
             </div>
@@ -92,7 +92,7 @@ export const Tradeoff: React.FC<TradeoffProps> = ({
                 Runway After
               </div>
               <div className={cn(
-                'text-lg font-serif',
+                'text-lg font-sans',
                 runway_post < 6 ? 'text-red-600' : runway_post < 12 ? 'text-amber-600' : 'text-[#28374A]'
               )}>
                 {runway_post.toFixed(1)} <span className="text-xs text-[#28374A]/40">mo</span>

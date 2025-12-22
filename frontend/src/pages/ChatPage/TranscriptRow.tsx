@@ -3,7 +3,7 @@ import {
   Globe,
 } from 'lucide-react';
 import type { ChatMessage } from './types';
-import { formatRunway, formatTextWithHighlights } from './utils';
+import { formatRunway, formatTextWithHighlights, FinancialValue } from './utils';
 import { SourcesStack } from './SourcesStack';
 import { LayoutRenderer } from '@/components/widgets';
 
@@ -18,12 +18,12 @@ export const TranscriptRow = ({ msg }: TranscriptRowProps) => {
   if (isUser) {
     return (
       <div className="flex gap-12 animate-slide-up pr-20">
-        <div className="w-[120px] shrink-0 text-right pt-2 flex flex-col items-end gap-1">
-          <span className="text-[10px] font-bold text-[#28374A] uppercase tracking-[0.2em] font-sans">Principal</span>
-          <span className="text-[10px] font-mono text-[#28374A]/40">{msg.timestamp}</span>
+        <div className="w-[120px] shrink-0 text-right pt-2 flex flex-col items-end gap-1.5">
+          <span className="text-label text-[#28374A]">Principal</span>
+          <span className="text-[10px] font-mono text-[#28374A]/25">{msg.timestamp}</span>
         </div>
         <div className="flex-1 border-l border-[#D3C7AD] pl-10 py-1">
-          <div className="text-lg leading-8 text-[#28374A] font-serif whitespace-pre-wrap">
+          <div className="text-lg leading-8 text-[#28374A] font-sans font-medium whitespace-pre-wrap tracking-tight">
             {msg.content}
           </div>
         </div>
@@ -42,9 +42,9 @@ export const TranscriptRow = ({ msg }: TranscriptRowProps) => {
     
     return (
       <div className="flex gap-12 animate-slide-up pr-20 group">
-        <div className="w-[120px] shrink-0 text-right pt-2 flex flex-col items-end gap-1">
-          <span className="text-[10px] font-bold text-[#28374A] uppercase tracking-[0.2em] font-sans opacity-10">Thinking</span>
-          <span className="text-[10px] font-mono text-[#28374A]/30">{msg.timestamp}</span>
+        <div className="w-[120px] shrink-0 text-right pt-2 flex flex-col items-end gap-1.5">
+          <span className="text-label text-[#28374A] opacity-20">Thinking</span>
+          <span className="text-[10px] font-mono text-[#28374A]/20">{msg.timestamp}</span>
         </div>
         
         {/* Absolute Alignment: Line must overlap exactly with border-l of other rows */}
@@ -54,7 +54,7 @@ export const TranscriptRow = ({ msg }: TranscriptRowProps) => {
           
           <div className="flex items-center gap-3 overflow-hidden">
             <div className="thought-shimmer-wrapper">
-              <span className="text-[11px] font-serif tracking-wide text-[#28374A]/40">
+              <span className="text-[11px] font-sans font-semibold tracking-tight text-[#28374A]/40 uppercase text-[9px] tracking-widest">
                 {latestEvent ? latestEvent.message : 'Initiating Analysis...'}
               </span>
             </div>
@@ -99,21 +99,18 @@ export const TranscriptRow = ({ msg }: TranscriptRowProps) => {
     
     // Risk assessment metrics
     const concentrationRatio = riskAssessment?.concentration_ratio;
-    const concentrationLevel = riskAssessment?.concentration_risk_level;
-    const opportunityCost = riskAssessment?.opportunity_cost_10yr;
     const liquidityCoverage = riskAssessment?.liquidity_coverage_post;
-    const emergencyFundStatus = riskAssessment?.emergency_fund_status;
     const debtQualityScore = riskAssessment?.debt_quality_score;
     const recommendation = riskAssessment?.recommendation;
     const netWorth = riskAssessment?.net_worth;
     
     return (
       <div className="flex gap-12 animate-slide-up pr-20">
-        <div className="w-[120px] shrink-0 text-right pt-2 flex flex-col items-end gap-1">
-          <span className="text-[10px] font-bold text-[#28374A] uppercase tracking-[0.2em] font-sans">Strategist</span>
-          <span className="text-[10px] font-mono text-[#28374A]/40">{msg.timestamp}</span>
+        <div className="w-[120px] shrink-0 text-right pt-2 flex flex-col items-end gap-1.5">
+          <span className="text-label text-[#28374A]">Strategist</span>
+          <span className="text-[10px] font-mono text-[#28374A]/25">{msg.timestamp}</span>
           {msg.ref && (
-            <span className="text-[9px] font-mono text-[#28374A]/30 uppercase tracking-widest mt-2 border border-[#D3C7AD]/30 px-1 py-px">REF: {msg.ref}</span>
+            <span className="text-[9px] font-mono text-[#28374A]/20 uppercase tracking-widest mt-2 border border-[#D3C7AD]/20 px-1 py-px">REF: {msg.ref}</span>
           )}
         </div>
         <div className="flex-1 border-l border-[#D3C7AD] pl-10 py-1">
@@ -123,7 +120,7 @@ export const TranscriptRow = ({ msg }: TranscriptRowProps) => {
             {/* Left Column: SDUI Layout Content */}
             <div className="flex-1 min-w-0">
               {msg.sduiResponse.health_warning && (
-                <div className="mb-4 p-3 bg-[#FFFDF5] border border-[#D3C7AD]/30 text-amber-800 text-[10px] font-mono uppercase tracking-wider rounded-sm">
+                <div className="mb-4 p-3 bg-[#FFFDF5] border border-[#D3C7AD]/30 text-amber-800 text-[9px] font-mono uppercase font-bold tracking-[0.15em] rounded-sm">
                   {msg.sduiResponse.health_warning}
                 </div>
               )}
@@ -131,11 +128,11 @@ export const TranscriptRow = ({ msg }: TranscriptRowProps) => {
                 <LayoutRenderer layout={msg.sduiResponse.layout} />
               </div>
               {msg.verified && (
-                <div className="mt-6 flex items-center gap-2 group cursor-pointer w-fit opacity-40 hover:opacity-100 transition-opacity">
+                <div className="mt-6 flex items-center gap-2 group cursor-pointer w-fit opacity-30 hover:opacity-100 transition-opacity">
                   <div className="w-5 h-5 rounded-full border border-[#D3C7AD]/30 flex items-center justify-center bg-white">
                     <Check size={10} className="text-[#28374A]" strokeWidth={2} />
                   </div>
-                  <span className="text-[9px] text-[#28374A]/60 font-bold uppercase tracking-[0.15em] font-sans">
+                  <span className="text-label text-[#28374A]/60">
                     Verified by Guardian Protocol
                   </span>
                 </div>
@@ -145,63 +142,63 @@ export const TranscriptRow = ({ msg }: TranscriptRowProps) => {
             {/* Right Column: IMPACT Widget - Only show when simulation data exists (before/after comparison) */}
             {hasSimulation && (
               <div className="w-full lg:w-[320px] shrink-0 pt-2">
-                  <div className="border border-[#D3C7AD]/30 bg-[#FDFBF7] p-5 rounded-xl shadow-sm sticky top-4">
+                  <div className="border border-[#D3C7AD]/30 bg-white p-6 rounded-xl shadow-sm sticky top-4 font-sans">
                     {/* Header with Verdict */}
-                    <div className="flex items-center justify-between mb-5 pb-3 border-b border-[#D3C7AD]/20">
-                      <span className="text-[9px] font-mono text-[#28374A]/40 uppercase tracking-[0.15em]">Ledger Data</span>
+                    <div className="flex items-center justify-between mb-6 pb-4 border-b border-[#F0EBE0]">
+                      <span className="text-label opacity-40">Audit Report</span>
                       {(() => {
                         const rec = recommendation || simulation?.status || 'Unknown';
                         const colorMap: Record<string, { dot: string; text: string }> = {
-                          Approve: { dot: 'bg-emerald-500', text: 'text-emerald-600' },
-                          Safe: { dot: 'bg-emerald-500', text: 'text-emerald-600' },
-                          Caution: { dot: 'bg-amber-500', text: 'text-amber-600' },
-                          Warning: { dot: 'bg-amber-500', text: 'text-amber-600' },
-                          Reject: { dot: 'bg-red-500', text: 'text-red-600' },
-                          Critical: { dot: 'bg-red-500', text: 'text-red-600' },
-                          Bankrupt: { dot: 'bg-red-700', text: 'text-red-700' },
+                          Approve: { dot: 'bg-emerald-500', text: 'text-emerald-700' },
+                          Safe: { dot: 'bg-emerald-500', text: 'text-emerald-700' },
+                          Caution: { dot: 'bg-amber-500', text: 'text-amber-700' },
+                          Warning: { dot: 'bg-amber-500', text: 'text-amber-700' },
+                          Reject: { dot: 'bg-red-500', text: 'text-red-700' },
+                          Critical: { dot: 'bg-red-500', text: 'text-red-700' },
+                          Bankrupt: { dot: 'bg-red-900', text: 'text-red-900' },
                         };
-                        const colors = colorMap[rec] || { dot: 'bg-gray-400', text: 'text-gray-600' };
+                        const colors = colorMap[rec] || { dot: 'bg-slate-400', text: 'text-slate-600' };
                         
                         return (
-                          <div className="flex items-center gap-1.5">
-                            <div className={`w-1.5 h-1.5 rounded-full ${colors.dot}`}></div>
-                            <span className={`text-[8px] font-mono uppercase font-bold ${colors.text}`}>{rec}</span>
+                          <div className="flex items-center gap-2">
+                            <div className={`w-1 h-1 rounded-full ${colors.dot}`}></div>
+                            <span className={`text-[9px] font-sans uppercase font-bold tracking-widest ${colors.text}`}>{rec}</span>
                           </div>
                         );
                       })()}
                     </div>
                     
-                    <div className="space-y-4">
-                      {/* Primary Metrics: Net Worth & Runway */}
-                      <div className="grid grid-cols-2 gap-4">
+                    <div className="space-y-6">
+                      {/* Primary Metrics: Assets & Runway */}
+                      <div className="grid grid-cols-2 gap-8">
                         <div>
-                          <div className="text-[8px] font-mono text-[#28374A]/40 uppercase tracking-widest mb-1">Assets</div>
-                          <div className="text-base font-serif">
+                          <div className="text-label mb-2">Liquid Assets</div>
+                          <div className="text-xl font-sans font-semibold text-[#28374A] tracking-tight font-financial">
                             {liquidAssetsPre !== 0 ? (
-                              <span>HK$ {(liquidAssetsPre / 1000000).toFixed(2)}M</span>
+                              <span>{(liquidAssetsPre / 1000000).toFixed(2)}M</span>
                             ) : (
-                              <span className="text-[#28374A]/40">—</span>
+                              <span className="text-[#28374A]/20">—</span>
                             )}
                           </div>
                           {liquidAssetsPost !== undefined && liquidAssetsPost !== liquidAssetsPre && (
-                            <div className={`text-xs font-mono mt-0.5 ${liquidAssetsPost < liquidAssetsPre ? 'text-red-600' : 'text-emerald-600'}`}>
-                              → HK$ {(liquidAssetsPost / 1000000).toFixed(2)}M
+                            <div className={`text-[11px] font-sans font-medium mt-1.5 flex items-center gap-1 ${liquidAssetsPost < liquidAssetsPre ? 'text-red-600' : 'text-emerald-600'}`}>
+                              <span className="opacity-30">→</span> {(liquidAssetsPost / 1000000).toFixed(2)}M
                             </div>
                           )}
                         </div>
                         
                         <div>
-                          <div className="text-[8px] font-mono text-[#28374A]/40 uppercase tracking-widest mb-1">Runway</div>
-                          <div className="text-base font-serif">
+                          <div className="text-label mb-2">Runway</div>
+                          <div className="text-xl font-sans font-semibold text-[#28374A] tracking-tight font-financial">
                             {runwayPre !== undefined ? (
-                              <span>{formatRunway(runwayPre)} <span className="text-[9px] text-[#28374A]/40">mo</span></span>
+                              <span>{formatRunway(runwayPre)} <span className="text-[10px] text-[#28374A]/30 font-semibold font-sans">MO</span></span>
                             ) : (
-                              <span className="text-[#28374A]/40">—</span>
+                              <span className="text-[#28374A]/20">—</span>
                             )}
                           </div>
                           {runwayPost !== undefined && runwayPost !== runwayPre && (
-                            <div className={`text-xs font-mono mt-0.5 ${Number(runwayPost) < Number(runwayPre) ? 'text-red-600' : 'text-emerald-600'}`}>
-                              → {formatRunway(runwayPost)} mo
+                            <div className={`text-[11px] font-sans font-medium mt-1.5 flex items-center gap-1 ${Number(runwayPost) < Number(runwayPre) ? 'text-red-600' : 'text-emerald-600'}`}>
+                              <span className="opacity-30">→</span> {formatRunway(runwayPost)} MO
                             </div>
                           )}
                         </div>
@@ -209,51 +206,30 @@ export const TranscriptRow = ({ msg }: TranscriptRowProps) => {
 
                       {/* Expense Info */}
                       {expense > 0 && (
-                        <div className="pt-3 border-t border-[#D3C7AD]/20">
-                          <div className="flex justify-between items-baseline">
-                            <span className="text-[8px] font-mono text-[#28374A]/40 uppercase">Expense</span>
-                            <span className="text-sm font-mono font-bold text-[#28374A]">
-                              HK$ {Math.round(expense).toLocaleString()}
+                        <div className="pt-4 border-t border-[#F0EBE0]">
+                          <div className="flex justify-between items-center">
+                            <span className="text-label">Audit Impact</span>
+                            <span className="text-[13px] font-sans font-bold text-[#28374A] font-financial">
+                              {Math.round(expense).toLocaleString()}
                             </span>
                           </div>
                         </div>
                       )}
 
-                      {/* Risk Metrics Section */}
+                      {/* Risk Profile Section */}
                       {riskAssessment && (
-                        <div className="pt-3 border-t border-[#D3C7AD]/20 space-y-2">
-                          <div className="text-[8px] font-mono text-[#28374A]/40 uppercase tracking-widest mb-2">Risk Metrics</div>
+                        <div className="pt-5 border-t border-[#F0EBE0] space-y-4">
+                          <div className="text-label mb-4">Risk Profile</div>
                           
                           {/* Concentration */}
                           {concentrationRatio !== undefined && (
                             <div className="flex justify-between items-center">
-                              <span className="text-[10px] text-[#28374A]/60">Concentration</span>
-                              <div className="flex items-center gap-1.5">
-                                <span className={`text-xs font-mono font-bold ${
-                                  concentrationRatio > 0.5 ? 'text-red-600' : 
-                                  concentrationRatio > 0.2 ? 'text-amber-600' : 'text-emerald-600'
-                                }`}>
-                                  {(concentrationRatio * 100).toFixed(1)}%
-                                </span>
-                                {concentrationLevel && (
-                                  <span className={`text-[8px] font-mono px-1 py-0.5 rounded ${
-                                    concentrationLevel === 'Extreme' ? 'bg-red-100 text-red-700' :
-                                    concentrationLevel === 'High' ? 'bg-amber-100 text-amber-700' :
-                                    'bg-emerald-100 text-emerald-700'
-                                  }`}>
-                                    {concentrationLevel}
-                                  </span>
-                                )}
-                              </div>
-                            </div>
-                          )}
-
-                          {/* Opportunity Cost */}
-                          {opportunityCost !== undefined && opportunityCost > 0 && (
-                            <div className="flex justify-between items-center">
-                              <span className="text-[10px] text-[#28374A]/60">10yr Opp. Cost</span>
-                              <span className="text-xs font-mono font-bold text-amber-600">
-                                HK$ {Math.round(opportunityCost).toLocaleString()}
+                              <span className="text-[11px] text-[#28374A]/50 font-semibold">Concentration</span>
+                              <span className={`text-[11px] font-sans font-bold font-financial ${
+                                concentrationRatio > 0.5 ? 'text-red-600' : 
+                                concentrationRatio > 0.2 ? 'text-amber-600' : 'text-[#28374A]'
+                              }`}>
+                                {(concentrationRatio * 100).toFixed(1)}%
                               </span>
                             </div>
                           )}
@@ -261,29 +237,18 @@ export const TranscriptRow = ({ msg }: TranscriptRowProps) => {
                           {/* Liquidity Coverage */}
                           {liquidityCoverage !== undefined && (
                             <div className="flex justify-between items-center">
-                              <span className="text-[10px] text-[#28374A]/60">Emergency Fund</span>
-                              <div className="flex items-center gap-1.5">
-                                <span className="text-xs font-mono font-bold text-[#28374A]">
-                                  {liquidityCoverage.toFixed(1)} mo
-                                </span>
-                                {emergencyFundStatus && (
-                                  <span className={`text-[8px] font-mono px-1 py-0.5 rounded ${
-                                    emergencyFundStatus === 'Critical' ? 'bg-red-100 text-red-700' :
-                                    emergencyFundStatus === 'Low' ? 'bg-amber-100 text-amber-700' :
-                                    'bg-emerald-100 text-emerald-700'
-                                  }`}>
-                                    {emergencyFundStatus}
-                                  </span>
-                                )}
-                              </div>
+                              <span className="text-[11px] text-[#28374A]/50 font-semibold">Emergency Reserve</span>
+                              <span className="text-[11px] font-sans font-bold text-[#28374A] font-financial">
+                                {liquidityCoverage.toFixed(1)} MO
+                              </span>
                             </div>
                           )}
 
                           {/* Debt Quality Score */}
                           {debtQualityScore !== undefined && (
                             <div className="flex justify-between items-center">
-                              <span className="text-[10px] text-[#28374A]/60">Debt Quality</span>
-                              <span className={`text-xs font-mono font-bold ${
+                              <span className="text-[11px] text-[#28374A]/50 font-semibold">Liability Quality</span>
+                              <span className={`text-[11px] font-sans font-bold font-financial ${
                                 debtQualityScore >= 90 ? 'text-emerald-600' :
                                 debtQualityScore >= 70 ? 'text-amber-600' : 'text-red-600'
                               }`}>
@@ -292,12 +257,12 @@ export const TranscriptRow = ({ msg }: TranscriptRowProps) => {
                             </div>
                           )}
 
-                          {/* Net Worth (if different from liquid assets) */}
-                          {netWorth !== undefined && netWorth !== liquidAssetsPre && (
-                            <div className="flex justify-between items-center">
-                              <span className="text-[10px] text-[#28374A]/60">Net Worth</span>
-                              <span className={`text-xs font-mono font-bold ${netWorth < 0 ? 'text-red-600' : 'text-[#28374A]'}`}>
-                                HK$ {(netWorth / 1000000).toFixed(2)}M
+                          {/* Net Worth */}
+                          {netWorth !== undefined && (
+                            <div className="flex justify-between items-center pt-3 border-t border-dashed border-[#F0EBE0]">
+                              <span className="text-label opacity-40">Global Equity</span>
+                              <span className={`text-[11px] font-sans font-bold font-financial`} style={{ color: '#5B242A' }}>
+                                {(netWorth / 1000000).toFixed(2)}M
                               </span>
                             </div>
                           )}
@@ -326,7 +291,7 @@ export const TranscriptRow = ({ msg }: TranscriptRowProps) => {
           )}
         </div>
         <div className="flex-1 border-l border-[#D3C7AD] pl-10 py-1">
-          <div className="text-lg leading-8 text-[#28374A] font-serif whitespace-pre-wrap">
+          <div className="text-lg leading-8 text-[#28374A] font-sans whitespace-pre-wrap">
             {msg.content}
           </div>
           {msg.verified && (
@@ -408,7 +373,7 @@ export const TranscriptRow = ({ msg }: TranscriptRowProps) => {
                 </div>
 
                 {/* Main Recommendation */}
-                <div className="text-lg leading-8 text-[#28374A] font-serif whitespace-pre-wrap mb-8">
+                <div className="text-lg leading-8 text-[#28374A] font-sans whitespace-pre-wrap mb-8">
                   "{formatTextWithHighlights(recommendation)}"
                 </div>
 
@@ -513,13 +478,15 @@ export const TranscriptRow = ({ msg }: TranscriptRowProps) => {
                     
                     <div className="space-y-6">
                       <div>
-                        <div className="text-[8px] font-mono text-[#28374A]/40 uppercase tracking-widest mb-1">Liquid Assets</div>
-                        <div className="text-xl font-serif">HK$ {liquidAssets.toLocaleString()}</div>
+                        <div className="text-label mb-1 opacity-40">Liquid Assets</div>
+                        <div className="text-xl font-sans font-semibold">
+                          <FinancialValue value={liquidAssets} />
+                        </div>
                       </div>
                       
                       <div>
-                        <div className="text-[8px] font-mono text-[#28374A]/40 uppercase tracking-widest mb-1">Runway Impact</div>
-                        <div className="text-xl font-serif flex items-baseline gap-2 flex-wrap">
+                        <div className="text-label mb-1 opacity-40">Runway Impact</div>
+                        <div className="text-xl font-sans font-semibold flex items-baseline gap-2 flex-wrap">
                           {formatRunway(runwayPre)}
                           {runwayPost !== undefined && (
                             <>
@@ -527,17 +494,18 @@ export const TranscriptRow = ({ msg }: TranscriptRowProps) => {
                               <span className={runwayPost !== undefined && Number(runwayPost) < Number(runwayPre) ? 'text-red-600' : ''}>{formatRunway(runwayPost)}</span>
                             </>
                           )}
-                          <span className="text-[9px] font-mono text-[#28374A]/40">mo</span>
+                          <span className="text-label opacity-30 ml-1">mo</span>
                         </div>
                       </div>
 
                       {expense > 0 && (
                         <div className="pt-4 border-t border-[#D3C7AD]/20">
                           <div className="flex justify-between items-baseline">
-                            <span className="text-[8px] font-mono text-[#28374A]/40 uppercase">Post-Impact Flow</span>
-                            <span className={`text-xs font-mono font-bold ${simulatedNetFlow < 0 ? 'text-red-600' : 'text-emerald-600'}`}>
-                              HK$ {simulatedNetFlow > 0 ? '+' : ''}{Math.round(simulatedNetFlow).toLocaleString()}
-                            </span>
+                            <span className="text-label">Post-Impact Flow</span>
+                            <div className={`text-xs font-mono font-bold ${simulatedNetFlow < 0 ? 'text-red-600' : 'text-emerald-600'}`}>
+                              {simulatedNetFlow > 0 ? '+' : ''}
+                              <FinancialValue value={Math.round(simulatedNetFlow)} />
+                            </div>
                           </div>
                         </div>
                       )}

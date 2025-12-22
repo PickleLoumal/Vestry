@@ -77,8 +77,8 @@ export function CashFlowChart({ cashFlow }: CashFlowChartProps) {
           legend: { display: false },
           tooltip: {
             backgroundColor: 'rgba(74, 59, 50, 0.95)',
-            titleFont: { family: "'JetBrains Mono'" },
-            bodyFont: { family: "'JetBrains Mono'" },
+            titleFont: { family: 'ui-monospace, "SF Mono", SFMono-Regular, monospace' },
+            bodyFont: { family: 'ui-monospace, "SF Mono", SFMono-Regular, monospace' },
             padding: 12,
             cornerRadius: 2,
             displayColors: false,
@@ -103,7 +103,7 @@ export function CashFlowChart({ cashFlow }: CashFlowChartProps) {
             grid: { color: 'rgba(38, 28, 25, 0.05)' },
             ticks: { 
               color: '#8C6B50', 
-              font: { family: "'JetBrains Mono'", size: 10 },
+              font: { family: 'ui-monospace, "SF Mono", SFMono-Regular, monospace', size: 10 },
               callback: (value) => Number(value) / 1000 + 'k'
             },
             border: { display: false }
@@ -112,7 +112,7 @@ export function CashFlowChart({ cashFlow }: CashFlowChartProps) {
             grid: { display: false },
             ticks: { 
               color: '#4A3B32', 
-              font: { family: "'Inter'", size: 10 } 
+              font: { family: '"Inter Variable", ui-sans-serif, system-ui, sans-serif', size: 10 } 
             },
             border: { display: false }
           }
@@ -130,7 +130,7 @@ export function CashFlowChart({ cashFlow }: CashFlowChartProps) {
   return (
     <Card className="p-8">
       <div className="flex justify-between items-center mb-8">
-        <h3 className="text-2xl font-serif italic text-brown-900">Cash Flow History</h3>
+        <h3 className="text-2xl font-sans italic text-brown-900">Cash Flow History</h3>
         <div className="flex gap-4 text-[10px] font-mono uppercase tracking-widest">
           <span className="flex items-center gap-2">
             <span className="w-2 h-2 bg-brown-600 rounded-full"></span> Net

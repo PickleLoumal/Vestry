@@ -5,7 +5,7 @@ import { THEME } from './constants';
 export const LeftNavigation = () => {
   return (
     <div className={`w-[80px] flex flex-col items-center py-6 border-r ${THEME.line} bg-white z-30 shrink-0`}>
-      <div className="w-10 h-10 bg-[#28374A] text-white flex items-center justify-center font-serif font-bold text-xl mb-16">V</div>
+      <div className="w-10 h-10 bg-[#28374A] text-white flex items-center justify-center font-sans font-bold text-xl mb-16">V</div>
       
       <nav className="flex flex-col gap-2 w-full items-center flex-1">
         <NavIcon icon={LayoutGrid} active label="Dashboard" />

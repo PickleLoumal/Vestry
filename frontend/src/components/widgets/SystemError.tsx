@@ -25,7 +25,7 @@ export const SystemError: React.FC<SystemErrorWidget> = ({
         System Protocol Failure
       </div>
 
-      <h3 className="font-serif text-2xl text-black tracking-tight mb-6">
+      <h3 className="font-sans text-2xl text-black tracking-tight mb-6">
         {message}
       </h3>
       

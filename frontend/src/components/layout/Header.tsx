@@ -11,7 +11,7 @@ export function Header({ isConnected, transactionCount }: HeaderProps) {
           <span className="w-1.5 h-1.5 rounded-full bg-brown-600"></span>
           System Operational
         </div>
-        <h1 className="text-5xl font-serif font-medium tracking-tight text-brown-900 mb-2">
+        <h1 className="text-5xl font-sans font-medium tracking-tight text-brown-900 mb-2">
           Vestry. <span className="text-brown-400 font-light text-3xl align-middle">Quant Engine</span>
         </h1>
         <p className="text-brown-800/60 text-sm font-sans tracking-wide">
