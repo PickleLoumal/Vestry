@@ -294,11 +294,11 @@ export default function ChatPage() {
           {/* TOP GRADUAL BLUR - Fade effect for scrolling content */}
           <GradualBlur 
             position="top" 
-            height="4rem"
-            exponential={false}
-            strength={0}
-            divCount={9}
-            opacity={0.8}
+            height="3rem"
+            exponential={true}
+            strength={5}
+            divCount={4}
+            opacity={0.6}
             zIndex={10}
           />
           

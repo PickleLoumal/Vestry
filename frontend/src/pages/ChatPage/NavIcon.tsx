@@ -9,28 +9,17 @@ interface NavIconProps {
 
 export const NavIcon = ({ icon: Icon, active, label, expanded }: NavIconProps) => (
   <div className={`
-    cursor-pointer transition-all duration-300 group relative flex items-center gap-3 rounded-xl
-    ${expanded ? 'px-4 py-2.5' : 'p-3 justify-center'}
-    ${active 
-      ? 'text-[#28374A] bg-[#28374A]/5' 
-      : 'text-[#28374A]/40 hover:text-[#28374A] hover:bg-[#28374A]/[0.02]'
-    }
+    flex items-center gap-2 h-9 px-2.5 rounded-lg cursor-pointer group relative
+    ${active ? 'bg-black/10 text-black' : 'text-black/50 hover:bg-black/5 hover:text-black/70'}
   `}>
-    <Icon size={18} strokeWidth={1.5} className="shrink-0" />
-    
-    {/* Inline label when expanded */}
-    {expanded && label && (
-      <span className={`text-[13px] tracking-tight transition-opacity duration-300 ${active ? 'font-semibold' : 'font-medium'}`}>
-        {label}
-      </span>
+    <Icon size={18} strokeWidth={2} className="shrink-0" />
+    {expanded && (
+      <span className={`text-[13px] truncate ${active ? 'font-medium' : ''}`}>{label}</span>
     )}
-    
-    {/* Tooltip when collapsed */}
     {!expanded && label && (
-      <div className="absolute left-full ml-3 top-1/2 -translate-y-1/2 bg-[#28374A] text-white text-[10px] px-2.5 py-1.5 rounded-lg whitespace-nowrap opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none shadow-lg">
+      <div className="absolute left-full ml-2 px-2 py-1 bg-black text-white text-xs rounded-md whitespace-nowrap opacity-0 group-hover:opacity-100 pointer-events-none z-50">
         {label}
       </div>
     )}
   </div>
 );
-
