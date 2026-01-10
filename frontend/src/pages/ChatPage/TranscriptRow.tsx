@@ -35,7 +35,9 @@ export const TranscriptRow = ({ msg }: TranscriptRowProps) => {
   if (msg.isLoading) {
     const events = msg.streamingEvents ?? [];
     const latestEvent = events.length > 0 ? events[events.length - 1] : null;
-    const currentAgent = (latestEvent?.agent || 'System').toLowerCase();
+    // Map "system" to "orchestrator" for consistent styling
+    const rawAgent = latestEvent?.agent || 'orchestrator';
+    const currentAgent = rawAgent.toLowerCase() === 'system' ? 'orchestrator' : rawAgent.toLowerCase();
     
     // Line color mapping
     const agentLineClass = `line-${currentAgent}`;

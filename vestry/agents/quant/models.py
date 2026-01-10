@@ -111,6 +111,7 @@ class NetWorth(BaseModel):
     total_assets: float
     total_liabilities: float
     net_worth: float
+    mom_change: float | None = None  # Month-over-month change percentage
     assets_breakdown: list[AssetBreakdownItem]
     financial_structure: FinancialStructure | None = None
 
@@ -178,6 +179,13 @@ class AnomalyReport(BaseModel):
     duplicate_transactions: list[Anomaly]
 
 
+class MonthlySnapshot(BaseModel):
+    """Monthly net worth snapshot for trend visualization."""
+    
+    month: str  # Format: "Jan", "Feb", etc.
+    net_worth: float
+
+
 class QuantMetrics(BaseModel):
     """Aggregated Quant metrics for deep scan."""
 
@@ -203,6 +211,9 @@ class QuantMetrics(BaseModel):
     
     # Derived metrics (calculated in Quant, not in frontend)
     savings_rate: float | None = None  # (avg_net_flow / avg_income) * 100, or None if no income
+    
+    # Historical data for trend visualization
+    monthly_snapshots: list[MonthlySnapshot] | None = None
 
 
 class QuantReport(BaseModel):

@@ -10,9 +10,19 @@ interface FloatingStatusPillProps {
   marketData: MarketDataResponse | null;
 }
 
+// Map backend agent names to display names
+const normalizeAgentName = (agent: string | null): string => {
+  if (!agent) return 'Analyzing';
+  const lower = agent.toLowerCase();
+  // Map "system" to "Orchestrator" for display
+  if (lower === 'system') return 'Orchestrator';
+  // Capitalize first letter
+  return agent.charAt(0).toUpperCase() + agent.slice(1).toLowerCase();
+};
+
 // Agent color mapping - dot colors (bg + glow) - LOW SATURATION palette
 const getAgentDotStyle = (agent: string | null): React.CSSProperties => {
-  const agentLower = (agent || '').toLowerCase();
+  const agentLower = normalizeAgentName(agent).toLowerCase();
   
   // Desaturated, muted color palette for elegant, understated appearance
   const colorMap: Record<string, { color: string; glowMin: string; glowMax: string }> = {
@@ -121,7 +131,7 @@ export const FloatingStatusPill = ({
 
   // 动画常量
   const TOTAL_WIDTH = 1000;
-  const AGENT_WIDTH = 160;
+  const AGENT_WIDTH = 180; // Increased to fit longer agent names like "Strategist"
   const GAP = 16;
   const currentTickerWidth = isProcessing ? TOTAL_WIDTH - AGENT_WIDTH - GAP : TOTAL_WIDTH;
 
@@ -260,9 +270,9 @@ export const FloatingStatusPill = ({
             />
             
             {/* Status Text Group */}
-            <div className="flex flex-col justify-center min-w-0">
-              <span className="status-value truncate text-center">
-                {activeAgent || 'Analyzing'}
+            <div className="flex flex-col justify-center">
+              <span className="status-value text-center whitespace-nowrap">
+                {normalizeAgentName(activeAgent)}
               </span>
             </div>
           </div>

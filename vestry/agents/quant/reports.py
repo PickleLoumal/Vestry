@@ -15,6 +15,7 @@ from vestry.agents.quant.models import (
     CashFlowItem,
     FinancialStructure,
     MonteCarloResult,
+    MonthlySnapshot,
     NetWorth,
     QuantMetrics,
     QuantReport,
@@ -61,10 +62,22 @@ def build_report(
         if "financial_structure" in net_worth:
             financial_structure = FinancialStructure(**net_worth["financial_structure"])
         
+        # Calculate MoM change from cash_flow data
+        mom_change = None
+        if len(cash_flow) >= 2:
+            # Use last two months' net flow to estimate MoM change
+            current_nw = net_worth["net_worth"]
+            last_month_net = cash_flow[-1]["net"] if cash_flow else 0
+            # Estimate previous month's net worth
+            prev_nw = current_nw - last_month_net
+            if prev_nw != 0:
+                mom_change = ((current_nw - prev_nw) / abs(prev_nw)) * 100
+        
         net_worth_model = NetWorth(
             total_assets=net_worth["total_assets"],
             total_liabilities=net_worth["total_liabilities"],
             net_worth=net_worth["net_worth"],
+            mom_change=mom_change,
             assets_breakdown=items,
             financial_structure=financial_structure,
         )
@@ -110,6 +123,34 @@ def build_report(
     # Only calculate if there's positive income to avoid division by zero
     savings_rate_val = (avg_net / avg_inc * 100) if avg_inc > 0 else None
 
+    # Build monthly snapshots for trend visualization
+    # Reconstruct historical net worth from cash flow data (working backwards from current)
+    monthly_snapshots = None
+    if net_worth and cash_flow_models:
+        current_nw = net_worth["net_worth"]
+        snapshots = []
+        
+        # Month abbreviations for display
+        month_abbr = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", 
+                      "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+        
+        # Work backwards from current net worth using net cash flow
+        running_nw = current_nw
+        for cf in reversed(cash_flow_models):
+            # Extract month from period (YYYY-MM format)
+            try:
+                month_num = int(cf.period.split("-")[1])
+                month_label = month_abbr[month_num - 1]
+            except (IndexError, ValueError):
+                month_label = cf.period[-2:]  # Fallback to last 2 chars
+            
+            snapshots.insert(0, MonthlySnapshot(month=month_label, net_worth=running_nw))
+            # Subtract this month's net flow to get previous month's net worth
+            running_nw -= cf.net
+        
+        # Keep only last 6 months for display
+        monthly_snapshots = snapshots[-6:] if len(snapshots) > 6 else snapshots
+
     metrics = QuantMetrics(
         burn_rate=burn_rate_model,
         survival_runway=runway_model,
@@ -126,6 +167,7 @@ def build_report(
         avg_monthly_expense=avg_exp,
         avg_monthly_net_flow=avg_net,
         savings_rate=savings_rate_val,
+        monthly_snapshots=monthly_snapshots,
     )
 
     return QuantReport(metrics=metrics, meta={"transactions_analyzed": tx_count})
