@@ -1,4 +1,9 @@
-import { ChevronRight } from 'lucide-react';
+import { useState, useEffect, useRef } from 'react';
+import { ArrowUp } from 'lucide-react';
+import GlassSurface from '@/components/ui/GlassSurface';
+
+const INPUT_HEIGHT = 56;
+const INPUT_MAX_WIDTH = 720;
 
 interface ChatInputProps {
   input: string;
@@ -8,32 +13,77 @@ interface ChatInputProps {
 }
 
 export const ChatInput = ({ input, setInput, isProcessing, handleSend }: ChatInputProps) => {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const [containerWidth, setContainerWidth] = useState(INPUT_MAX_WIDTH);
+
+  // Track container width for GlassSurface
+  useEffect(() => {
+    const updateWidth = () => {
+      if (containerRef.current) {
+        const width = Math.min(containerRef.current.offsetWidth, INPUT_MAX_WIDTH);
+        setContainerWidth(width);
+      }
+    };
+    
+    updateWidth();
+    window.addEventListener('resize', updateWidth);
+    return () => window.removeEventListener('resize', updateWidth);
+  }, []);
+
   return (
-    <div className="absolute bottom-0 left-0 right-[320px] z-30 pointer-events-none">
-      <div className="max-w-4xl mx-auto pb-12 pointer-events-auto px-12">
-        <div className="bg-white border border-[#D3C7AD]/30 shadow-[0_12px_40px_-12px_rgba(0,0,0,0.06)] flex items-center transition-all hover:shadow-[0_16px_48px_-12px_rgba(0,0,0,0.1)] hover:border-[#D0D0D0]">
-          <div className="w-14 h-14 flex items-center justify-center border-r border-[#D3C7AD]/30 bg-[#FDFBF7] text-[#28374A]/40">
-            <ChevronRight size={18} strokeWidth={1.5} />
+    <div className="absolute bottom-8 left-[100px] right-[360px] z-30 pointer-events-none">
+      <div ref={containerRef} className="max-w-4xl mx-auto pointer-events-auto flex items-center gap-3">
+        {/* Input pill */}
+        <GlassSurface
+          width={containerWidth}
+          height={INPUT_HEIGHT}
+          borderRadius={50}
+          backgroundOpacity={0.8}
+          saturation={0}
+          borderWidth={0}
+          brightness={55}
+          opacity={0.98}
+          blur={13}
+          displace={2.7}
+          distortionScale={-180}
+          redOffset={17}
+          greenOffset={17}
+          blueOffset={20}
+          className="flex-1"
+        >
+          <div className="flex items-center h-full w-full px-6">
+            <input 
+              className="flex-1 bg-transparent text-[15px] text-[#28374A] placeholder:text-[#28374A]/25 outline-none h-full"
+              placeholder="Issue a directive..."
+              value={input}
+              onChange={(e) => setInput(e.target.value)}
+              onKeyDown={(e) => e.key === 'Enter' && handleSend()}
+              disabled={isProcessing}
+              autoFocus
+            />
           </div>
-          <input 
-            className="flex-1 bg-transparent text-lg text-[#28374A] placeholder:text-[#D3C7AD] outline-none h-14 px-6"
-            placeholder="Issue a directive..."
-            value={input}
-            onChange={(e) => setInput(e.target.value)}
-            onKeyDown={(e) => e.key === 'Enter' && handleSend()}
-            disabled={isProcessing}
-            autoFocus
+        </GlassSurface>
+
+        {/* Send button - separate floating circle */}
+        <button 
+          onClick={handleSend}
+          disabled={isProcessing}
+          className={`
+            w-14 h-14 rounded-full flex items-center justify-center shrink-0
+            transition-all duration-200 ease-out
+            ${isProcessing 
+              ? 'bg-[#28374A]/20 cursor-not-allowed' 
+              : 'bg-[#28374A] hover:bg-[#1A2530] hover:scale-105 active:scale-95'
+            }
+          `}
+        >
+          <ArrowUp 
+            size={20} 
+            strokeWidth={2.5}
+            className={`${isProcessing ? 'text-[#28374A]/40' : 'text-white'}`}
           />
-          <button 
-            onClick={handleSend}
-            disabled={isProcessing}
-            className="h-14 px-8 bg-[#28374A] text-white text-[10px] font-bold font-mono uppercase tracking-[0.2em] hover:bg-[#1A2530] transition-colors disabled:bg-[#D3C7AD] disabled:cursor-not-allowed"
-          >
-            {isProcessing ? 'Processing' : 'Execute'}
-          </button>
-        </div>
+        </button>
       </div>
     </div>
   );
 };
-

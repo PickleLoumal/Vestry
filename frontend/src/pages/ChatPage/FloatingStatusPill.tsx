@@ -10,13 +10,63 @@ interface FloatingStatusPillProps {
   marketData: MarketDataResponse | null;
 }
 
+// Agent color mapping - dot colors (bg + glow) - LOW SATURATION palette
+const getAgentDotStyle = (agent: string | null): React.CSSProperties => {
+  const agentLower = (agent || '').toLowerCase();
+  
+  // Desaturated, muted color palette for elegant, understated appearance
+  const colorMap: Record<string, { color: string; glowMin: string; glowMax: string }> = {
+    orchestrator: { 
+      color: '#8b9298', 
+      glowMin: 'rgba(139, 146, 152, 0.3)', 
+      glowMax: 'rgba(139, 146, 152, 0.5)' 
+    }, // Muted slate
+    scout: { 
+      color: '#7a9bb8', 
+      glowMin: 'rgba(122, 155, 184, 0.3)', 
+      glowMax: 'rgba(122, 155, 184, 0.5)' 
+    }, // Dusty blue
+    strategist: { 
+      color: '#7aaa9c', 
+      glowMin: 'rgba(122, 170, 156, 0.3)', 
+      glowMax: 'rgba(122, 170, 156, 0.5)' 
+    }, // Sage green
+    quant: { 
+      color: '#c4a882', 
+      glowMin: 'rgba(196, 168, 130, 0.3)', 
+      glowMax: 'rgba(196, 168, 130, 0.5)' 
+    }, // Warm sand
+    guardian: { 
+      color: '#a89bb8', 
+      glowMin: 'rgba(168, 155, 184, 0.3)', 
+      glowMax: 'rgba(168, 155, 184, 0.5)' 
+    }, // Dusty lavender
+  };
+
+  // Default to Slate (Orchestrator) if unknown
+  const colors = colorMap[agentLower] || colorMap.orchestrator;
+  
+  return {
+    '--agent-color': colors.color,
+    '--agent-glow-active-min': colors.glowMin,
+    '--agent-glow-active-max': colors.glowMax,
+  } as React.CSSProperties;
+};
+
 /**
  * FLOATING STATUS PILL
  * ---------------------
  * A sleek, hovering capsule that consolidates:
- * - System status indicator
+ * - Agent status indicator (breathing LED, color-coded by role)
  * - Brand identity
  * - Live market ticker tape
+ * 
+ * LED Colors by Agent:
+ * - Orchestrator: Slate
+ * - Scout: Blue
+ * - Strategist: Emerald
+ * - Quant: Amber
+ * - Guardian: Purple
  * 
  * Design: React Bits GlassSurface + Swiss precision
  */
@@ -70,16 +120,17 @@ export const FloatingStatusPill = ({
   ] : [];
 
   // 动画常量
-  const TOTAL_WIDTH = 800;
+  const TOTAL_WIDTH = 1000;
   const AGENT_WIDTH = 160;
   const GAP = 16;
   const currentTickerWidth = isProcessing ? TOTAL_WIDTH - AGENT_WIDTH - GAP : TOTAL_WIDTH;
 
   return (
-    <div 
-      className="fixed top-6 left-1/2 -translate-x-1/2 z-50 pointer-events-none flex items-center gap-4 transition-all duration-700 ease-[cubic-bezier(0.23,1,0.32,1)]"
-      style={{ width: `${TOTAL_WIDTH}px` }}
-    >
+    <div className="fixed top-6 left-20 right-[320px] z-50 pointer-events-none">
+      <div 
+        className="mx-auto flex items-center gap-4 transition-all duration-700 ease-[cubic-bezier(0.23,1,0.32,1)]"
+        style={{ width: `${TOTAL_WIDTH}px` }}
+      >
       {/* PART 1: Main Ticker Pill - Using GlassSurface */}
       <div 
         className="transition-all duration-700 ease-[cubic-bezier(0.23,1,0.32,1)]"
@@ -188,7 +239,7 @@ export const FloatingStatusPill = ({
           width={AGENT_WIDTH}
           height={56}
           borderRadius={50}
-          backgroundOpacity={0}
+          backgroundOpacity={0.75}
           saturation={0}
           borderWidth={0}
           brightness={50}
@@ -202,8 +253,11 @@ export const FloatingStatusPill = ({
           className="cursor-default"
         >
           <div className="flex items-center justify-center gap-4 px-6 h-full w-full">
-            {/* Breathing LED Dot */}
-            <div className="w-2.5 h-2.5 rounded-full liquid-glass-dot active shrink-0" />
+            {/* Breathing LED Dot - Color changes by agent */}
+            <div 
+              className="w-2.5 h-2.5 rounded-full liquid-glass-dot active shrink-0" 
+              style={getAgentDotStyle(activeAgent)}
+            />
             
             {/* Status Text Group */}
             <div className="flex flex-col justify-center min-w-0">
@@ -213,6 +267,7 @@ export const FloatingStatusPill = ({
             </div>
           </div>
         </GlassSurface>
+      </div>
       </div>
     </div>
   );

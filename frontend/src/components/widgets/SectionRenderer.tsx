@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useState, useEffect } from 'react'
 import { WidgetRenderer } from './WidgetRenderer'
 import { ChevronDown, ChevronRight } from 'lucide-react'
 import { cn } from '../../lib/utils'
@@ -9,8 +9,14 @@ const isSection = (item: Section | AnyWidget): item is Section => {
   return 'widgets' in item && Array.isArray((item as Section).widgets)
 }
 
-export const SectionRenderer: React.FC<{ section: Section }> = ({ section }) => {
+export const SectionRenderer: React.FC<{ section: Section; delay?: number }> = ({ section, delay = 0 }) => {
   const [isCollapsed, setIsCollapsed] = useState(section.collapsed || false)
+  const [isVisible, setIsVisible] = useState(false)
+
+  useEffect(() => {
+    const timeout = setTimeout(() => setIsVisible(true), delay)
+    return () => clearTimeout(timeout)
+  }, [delay])
 
   // Layout classes - Integrated Style: tight gaps, no boxes
   const layoutClasses = {
@@ -26,8 +32,10 @@ export const SectionRenderer: React.FC<{ section: Section }> = ({ section }) => 
     ? { gridTemplateColumns: `repeat(${section.columns}, minmax(0, 1fr))` } 
     : undefined
 
+  if (!isVisible) return null
+
   return (
-    <div className="w-full mb-8 last:mb-0">
+    <div className="w-full mb-8 last:mb-0 animate-in fade-in slide-in-from-bottom-2 duration-300">
       {/* Section Header - Subtle label instead of heavy line */}
       {section.title && (
         <div 
@@ -59,11 +67,13 @@ export const SectionRenderer: React.FC<{ section: Section }> = ({ section }) => 
               key={item.id || index} 
               className={cn(
                 // For row layout, allow items to grow but keep them lean
-                section.layout === 'row' ? "shrink-0" : "w-full"
+                section.layout === 'row' ? "shrink-0" : "w-full",
+                "animate-in fade-in duration-300"
               )}
+              style={{ animationDelay: `${index * 50}ms` }}
             >
               {isSection(item) ? (
-                <SectionRenderer section={item} />
+                <SectionRenderer section={item} delay={index * 100} />
               ) : (
                 <WidgetRenderer widget={item} />
               )}
@@ -77,9 +87,9 @@ export const SectionRenderer: React.FC<{ section: Section }> = ({ section }) => 
 
 export const LayoutRenderer: React.FC<{ layout: SectionLayout }> = ({ layout }) => {
   return (
-    <div className="flex flex-col gap-6 w-full animate-in fade-in duration-500">
-      {(layout.sections || []).map((section) => (
-        <SectionRenderer key={section.id} section={section} />
+    <div className="flex flex-col gap-6 w-full">
+      {(layout.sections || []).map((section, index) => (
+        <SectionRenderer key={section.id} section={section} delay={index * 150} />
       ))}
     </div>
   )

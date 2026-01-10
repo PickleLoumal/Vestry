@@ -1,6 +1,7 @@
 import { ShieldCheck } from 'lucide-react';
-import { THEME } from './constants';
 import { FinancialValue } from './utils';
+
+const SIDEBAR_WIDTH = 320;
 
 /**
  * QuantMetrics shape from QuantReport (SSOT)
@@ -105,122 +106,126 @@ export const WealthSidebar = ({ quantMetrics }: WealthSidebarProps) => {
   const riskDisplay = getRiskDisplay(riskStatus);
 
   return (
-    <div className={`w-[320px] border-l ${THEME.line} bg-white flex flex-col overflow-y-auto custom-scrollbar z-10`}>
+    <div 
+      className="fixed right-6 top-6 bottom-6 z-40 bg-white/80 backdrop-blur-sm rounded-3xl shadow-[0_8px_32px_rgba(0,0,0,0.08)] border border-black/[0.04] overflow-hidden"
+      style={{ width: `${SIDEBAR_WIDTH}px` }}
+    >
+      <div className="w-full h-full flex flex-col overflow-y-auto custom-scrollbar">
+        {/* Financial Pulse - Data from SSOT (QuantReport) */}
+        <div className="p-8 space-y-12">
       
-      {/* Financial Pulse - Data from SSOT (QuantReport) */}
-      <div className="p-8 space-y-12">
-        
-        {/* Group 1: Capital Structure (Assets & Liabilities) */}
-        <div className="space-y-5">
-          <div className="flex flex-col gap-1.5">
-            <span className="text-label">Net Worth</span>
-            <div className={`tracking-tighter tabular-nums leading-none`} style={{ fontSize: '32px', color: 'var(--color-red-700)' }}>
-              <FinancialValue value={netWorthValue} />
-            </div>
-          </div>
-
-          {/* VISUALIZATION: Assets vs Debt Ratio */}
-          <div className="space-y-3">
-            <div className="w-full h-1 flex rounded-full overflow-hidden bg-brown-900/5">
-              <div className="h-full bg-[#28374A]" style={{ width: `${assetsRatio}%` }}></div>
-              <div className="h-full bg-red-500/10 border-l border-white/20" style={{ width: `${100 - assetsRatio}%` }}></div>
-            </div>
-            <div className="flex justify-between items-start">
-              <div className="flex flex-col gap-0.5">
-                <div className="flex items-center gap-1.5 h-3">
-                  <div className="w-1 h-1 rounded-full bg-[#28374A] opacity-20"></div>
-                  <span className="text-label">Total Assets</span>
-                </div>
-                <div className="text-[15px] text-[#28374A] tabular-nums">
-                  <FinancialValue value={totalAssets} />
-                </div>
-              </div>
-              <div className="flex flex-col items-end text-right gap-0.5">
-                <div className="flex items-center gap-1.5 h-3">
-                  <span className="text-label">Liabilities</span>
-                  <div className="w-1 h-1 rounded-full bg-red-500/20"></div>
-                </div>
-                <div className="text-[15px] text-[#28374A]/30 tabular-nums">
-                  <FinancialValue value={totalLiabilities} />
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* Group 2: Cash Flow Efficiency (Velocity) */}
-        <div className="pt-6 border-t border-[#F0EBE0] space-y-5">
-          <div className="grid grid-cols-2 gap-6 relative">
-            <div className="space-y-1.5">
-              <span className="text-label">Monthly Burn</span>
-              <div className="text-lg text-[#28374A] tabular-nums">
-                <FinancialValue value={monthlyBurn} />
-              </div>
-            </div>
-            <div className="space-y-1.5 border-l border-[#F0EBE0] pl-6">
-              <span className="text-label">Savings Rate</span>
-              <div className={`text-lg tabular-nums ${savingsRate !== null && savingsRate < 0 ? 'text-red-600' : 'text-[#28374A]'}`}>
-                {savingsRate !== null ? `${savingsRate.toFixed(1)}%` : '— —'}
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* Group 3: Financial Resilience (Sustainability) */}
-        <div className="pt-6 border-t border-[#F0EBE0] space-y-5">
-          <div className="grid grid-cols-2 gap-6 relative">
-            <div className="space-y-1.5">
-              <span className="text-label">Runway</span>
-              <div className="text-lg text-[#28374A] tabular-nums">
-                {formatRunway(runwayMonths)}<span className="text-[10px] text-[#28374A]/20 ml-1 uppercase tracking-widest">mo</span>
-              </div>
-            </div>
-            <div className="space-y-1.5 border-l border-[#F0EBE0] pl-6">
-              <span className="text-label">Risk Score</span>
-              <div className={`text-lg tabular-nums ${riskDisplay.color}`}>
-                {riskDisplay.text}
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* Allocation Visualization - Unitary Bar Style */}
-        <div className="pt-8 border-t border-[#F0EBE0] space-y-6">
-          <span className="text-label block">Asset Allocation</span>
+          {/* Group 1: Capital Structure (Assets & Liabilities) */}
           <div className="space-y-5">
-            <div className="w-full h-1 flex rounded-full overflow-hidden bg-[#F0EBE0]">
-              <div className="h-full bg-[#28374A]" style={{ width: `${cashPct}%` }}></div>
-              <div className="h-full bg-[#D3C7AD]" style={{ width: `${investPct}%` }}></div>
-              <div className="h-full bg-[#D3C7AD]/40" style={{ width: `${fixedPct}%` }}></div>
+            <div className="flex flex-col gap-1.5">
+              <span className="text-label">Net Worth</span>
+              <div className={`tracking-tighter tabular-nums leading-none`} style={{ fontSize: '32px', color: 'var(--color-red-700)' }}>
+                <FinancialValue value={netWorthValue} />
+              </div>
             </div>
-            <div className="grid grid-cols-3 gap-2">
-              <div className="flex flex-col gap-0.5">
-                <span className="text-sm text-[#28374A] tabular-nums">{cashPct.toFixed(0)}%</span>
-                <span className="text-[9px] font-semibold text-[#28374A]/30 uppercase tracking-wider">Cash</span>
+
+            {/* VISUALIZATION: Assets vs Debt Ratio */}
+            <div className="space-y-3">
+              <div className="w-full h-1 flex rounded-full overflow-hidden bg-brown-900/5">
+                <div className="h-full bg-[#28374A]" style={{ width: `${assetsRatio}%` }}></div>
+                <div className="h-full bg-red-500/10 border-l border-white/20" style={{ width: `${100 - assetsRatio}%` }}></div>
               </div>
-              <div className="flex flex-col gap-0.5">
-                <span className="text-sm text-[#28374A] tabular-nums">{investPct.toFixed(0)}%</span>
-                <span className="text-[9px] font-semibold text-[#28374A]/30 uppercase tracking-wider">Invest</span>
-              </div>
-              <div className="flex flex-col gap-0.5">
-                <span className="text-sm text-[#28374A] tabular-nums">{fixedPct.toFixed(0)}%</span>
-                <span className="text-[9px] font-semibold text-[#28374A]/30 uppercase tracking-wider">Fixed</span>
+              <div className="flex justify-between items-start">
+                <div className="flex flex-col gap-0.5">
+                  <div className="flex items-center gap-1.5 h-3">
+                    <div className="w-1 h-1 rounded-full bg-[#28374A] opacity-20"></div>
+                    <span className="text-label">Total Assets</span>
+                  </div>
+                  <div className="text-[15px] text-[#28374A] tabular-nums">
+                    <FinancialValue value={totalAssets} />
+                  </div>
+                </div>
+                <div className="flex flex-col items-end text-right gap-0.5">
+                  <div className="flex items-center gap-1.5 h-3">
+                    <span className="text-label">Liabilities</span>
+                    <div className="w-1 h-1 rounded-full bg-red-500/20"></div>
+                  </div>
+                  <div className="text-[15px] text-[#28374A]/30 tabular-nums">
+                    <FinancialValue value={totalLiabilities} />
+                  </div>
+                </div>
               </div>
             </div>
           </div>
-        </div>
 
-        {/* Legal & Security Note */}
-        <div className="pt-8 border-t border-[#F0EBE0]">
-          <div className="flex items-center gap-2 mb-3 opacity-25">
-            <ShieldCheck size={12} className="text-[#28374A]" />
-            <span className="text-[9px] font-bold uppercase tracking-[0.2em]">Guardian V2.1</span>
+          {/* Group 2: Cash Flow Efficiency (Velocity) */}
+          <div className="pt-6 border-t border-[#F0EBE0] space-y-5">
+            <div className="grid grid-cols-2 gap-6 relative">
+              <div className="space-y-1.5">
+                <span className="text-label">Monthly Burn</span>
+                <div className="text-lg text-[#28374A] tabular-nums">
+                  <FinancialValue value={monthlyBurn} />
+                </div>
+              </div>
+              <div className="space-y-1.5 border-l border-[#F0EBE0] pl-6">
+                <span className="text-label">Savings Rate</span>
+                <div className={`text-lg tabular-nums ${savingsRate !== null && savingsRate < 0 ? 'text-red-600' : 'text-[#28374A]'}`}>
+                  {savingsRate !== null ? `${savingsRate.toFixed(1)}%` : '— —'}
+                </div>
+              </div>
+            </div>
           </div>
-          <p className="text-[10px] leading-relaxed text-[#D3C7AD] font-medium italic">
-            All metrics sourced from Quant SSOT. Deterministic local analysis engaged.
-          </p>
-        </div>
 
+          {/* Group 3: Financial Resilience (Sustainability) */}
+          <div className="pt-6 border-t border-[#F0EBE0] space-y-5">
+            <div className="grid grid-cols-2 gap-6 relative">
+              <div className="space-y-1.5">
+                <span className="text-label">Runway</span>
+                <div className="text-lg text-[#28374A] tabular-nums">
+                  {formatRunway(runwayMonths)}<span className="text-[10px] text-[#28374A]/20 ml-1 uppercase tracking-widest">mo</span>
+                </div>
+              </div>
+              <div className="space-y-1.5 border-l border-[#F0EBE0] pl-6">
+                <span className="text-label">Risk Score</span>
+                <div className={`text-lg tabular-nums ${riskDisplay.color}`}>
+                  {riskDisplay.text}
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Allocation Visualization - Unitary Bar Style */}
+          <div className="pt-8 border-t border-[#F0EBE0] space-y-6">
+            <span className="text-label block">Asset Allocation</span>
+            <div className="space-y-5">
+              <div className="w-full h-1 flex rounded-full overflow-hidden bg-[#F0EBE0]">
+                <div className="h-full bg-[#28374A]" style={{ width: `${cashPct}%` }}></div>
+                <div className="h-full bg-[#D3C7AD]" style={{ width: `${investPct}%` }}></div>
+                <div className="h-full bg-[#D3C7AD]/40" style={{ width: `${fixedPct}%` }}></div>
+              </div>
+              <div className="grid grid-cols-3 gap-2">
+                <div className="flex flex-col gap-0.5">
+                  <span className="text-sm text-[#28374A] tabular-nums">{cashPct.toFixed(0)}%</span>
+                  <span className="text-[9px] font-semibold text-[#28374A]/30 uppercase tracking-wider">Cash</span>
+                </div>
+                <div className="flex flex-col gap-0.5">
+                  <span className="text-sm text-[#28374A] tabular-nums">{investPct.toFixed(0)}%</span>
+                  <span className="text-[9px] font-semibold text-[#28374A]/30 uppercase tracking-wider">Invest</span>
+                </div>
+                <div className="flex flex-col gap-0.5">
+                  <span className="text-sm text-[#28374A] tabular-nums">{fixedPct.toFixed(0)}%</span>
+                  <span className="text-[9px] font-semibold text-[#28374A]/30 uppercase tracking-wider">Fixed</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Legal & Security Note */}
+          <div className="pt-8 border-t border-[#F0EBE0]">
+            <div className="flex items-center gap-2 mb-3 opacity-25">
+              <ShieldCheck size={12} className="text-[#28374A]" />
+              <span className="text-[9px] font-bold uppercase tracking-[0.2em]">Guardian V2.1</span>
+            </div>
+            <p className="text-[10px] leading-relaxed text-[#D3C7AD] font-medium italic">
+              All metrics sourced from Quant SSOT. Deterministic local analysis engaged.
+            </p>
+          </div>
+          
+        </div>
       </div>
     </div>
   );

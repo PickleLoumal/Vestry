@@ -123,10 +123,15 @@ export default function ChatPage() {
     return () => clearInterval(interval);
   }, []); // Only run on mount
 
-  // Auto-scroll on new messages
+  // Scroll to user's new message only (not to AI response)
+  const scrollToUserMessage = useRef(false);
+  
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [chatHistory, isProcessing]);
+    if (scrollToUserMessage.current) {
+      messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+      scrollToUserMessage.current = false;
+    }
+  }, [chatHistory]);
 
   const handleSend = async () => {
     if (!input.trim() || isProcessing) return;
@@ -141,7 +146,8 @@ export default function ChatPage() {
     setChatHistory(prev => [...prev, userMsg]);
     setInput('');
     setIsProcessing(true);
-    setActiveAgent('System');
+    setActiveAgent('Orchestrator');
+    scrollToUserMessage.current = true; // Scroll to user's message
 
     // Add loading message
     const loadingMsg: ChatMessage = {
@@ -286,17 +292,17 @@ export default function ChatPage() {
       <LeftNavigation />
 
       {/* 2. MAIN CANVAS */}
-      <div className="flex-1 flex flex-col relative bg-white pl-20">
+      <div className="flex-1 flex flex-col relative pl-[100px] pr-[360px]">
 
         {/* 3. MAIN CONTENT AREA: TRANSCRIPT + SIDEBAR */}
-        <div className="flex-1 flex flex-row overflow-hidden relative">
+        <div className="flex-1 flex flex-row overflow-hidden relative z-[1]">
           
           {/* TOP GRADUAL BLUR - Fade effect for scrolling content */}
           <GradualBlur 
             position="top" 
             height="3rem"
             exponential={true}
-            strength={5}
+            strength={0}
             divCount={4}
             opacity={0.6}
             zIndex={10}
