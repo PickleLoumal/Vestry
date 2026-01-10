@@ -143,7 +143,7 @@ export const FloatingStatusPill = ({
       >
       {/* PART 1: Main Ticker Pill - Using GlassSurface */}
       <div 
-        className="transition-all duration-700 ease-[cubic-bezier(0.23,1,0.32,1)]"
+        className="transition-all duration-[1200ms] ease-[cubic-bezier(0.23,1,0.32,1)]"
         style={{ width: `${currentTickerWidth}px` }}
       >
         <GlassSurface
@@ -237,7 +237,7 @@ export const FloatingStatusPill = ({
 
       {/* PART 2: Liquid Glass Agent Status Button */}
       <div 
-        className="transition-all duration-700 ease-[cubic-bezier(0.23,1,0.32,1)] rounded-full"
+        className="transition-all duration-[1200ms] ease-[cubic-bezier(0.23,1,0.32,1)] rounded-full"
         style={{ 
           width: isProcessing ? `${AGENT_WIDTH}px` : '0px',
           opacity: isProcessing ? 1 : 0,

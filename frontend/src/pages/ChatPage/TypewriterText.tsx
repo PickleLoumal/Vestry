@@ -13,7 +13,7 @@ interface TypewriterTextProps {
  */
 export const TypewriterText = ({ 
   text, 
-  speed = 15, 
+  speed = 35, // Slowed down for more natural reading pace
   className = '',
   onComplete 
 }: TypewriterTextProps) => {
@@ -64,8 +64,8 @@ interface TypewriterLinesProps {
  */
 export const TypewriterLines = ({ 
   lines, 
-  lineDelay = 300,
-  charSpeed = 10,
+  lineDelay = 400, // Increased pause between lines
+  charSpeed = 25, // Slowed down for more natural reading pace
   className = '',
   lineClassName = ''
 }: TypewriterLinesProps) => {
