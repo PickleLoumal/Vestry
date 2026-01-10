@@ -5,6 +5,16 @@ import { cn } from '../../lib/utils'
 import { CitationText } from './CitationText'
 
 export const Markdown: React.FC<MarkdownWidget> = ({ content }) => {
+  // Pre-process content to fix common formatting issues from LLM output
+  const processedContent = content
+    // CRITICAL: Convert literal \n (backslash-n) to actual newlines
+    // This happens when JSON contains \\n which becomes \n in the string
+    .replace(/\\n/g, '\n')
+    // Ensure **I. Section** headers have proper line breaks after them
+    .replace(/(\*\*[IVX]+\.\s[^*]+\*\*)\s*(?=\S)/g, '$1\n\n')
+    // Normalize multiple newlines
+    .replace(/\n{3,}/g, '\n\n');
+    
   return (
     <div className="w-full">
       <div className="prose prose-sm prose-neutral max-w-none text-black leading-relaxed">
@@ -29,12 +39,20 @@ export const Markdown: React.FC<MarkdownWidget> = ({ content }) => {
               };
               
               const text = extractText(children);
-              // Check if this is a section header like "I. Strategic Context" or "II. Decision Rationale"
+              
+              // Check if this is a section header like:
+              // - "I. Strategic Context"
+              // - "II. Decision Rationale (The Bull Case)"
+              // - "III. Risk Analysis (The Bear Case)"
+              // - "IV. CFO Verdict"
               const isSectionHeader = /^[IVX]+\.\s/.test(text);
               
-              if (isSectionHeader) {
+              // Also check for common section patterns without Roman numerals
+              const isSectionTitle = /^(Strategic Context|Decision Rationale|Risk Analysis|CFO Verdict|Bull Case|Bear Case)/i.test(text);
+              
+              if (isSectionHeader || isSectionTitle) {
                 return (
-                  <span className="block font-semibold text-black mt-6 first:mt-0 mb-3">
+                  <span className="block font-semibold text-black text-[15px] mt-6 first:mt-0 mb-2 tracking-tight">
                     <CitationText>{children}</CitationText>
                   </span>
                 );
@@ -128,7 +146,7 @@ export const Markdown: React.FC<MarkdownWidget> = ({ content }) => {
             },
           }}
         >
-          {content}
+          {processedContent}
         </ReactMarkdown>
       </div>
     </div>

@@ -575,6 +575,30 @@ class PipelineService:
                             price=extracted_price,
                             breakdown=scout_payload.get("price_breakdown"),
                         )
+                        # CRITICAL FIX: Update sim_params with Scout's direct extraction
+                        if sim_params:
+                            sim_params = {
+                                **sim_params,
+                                "amount": extracted_price,
+                            }
+                        else:
+                            sim_params = {
+                                "amount": extracted_price,
+                                "currency": "HKD",
+                                "frequency": "one-off",
+                                "product_name": product_name or plan.scout_config.search_topic or "expense",
+                            }
+                        price_info = {
+                            "product": product_name or plan.scout_config.search_topic or "expense",
+                            "price": extracted_price,
+                            "breakdown": scout_payload.get("price_breakdown"),
+                        }
+                        logger.info(
+                            "pipeline_price_extraction_applied",
+                            strategy="scout_direct",
+                            product=price_info["product"],
+                            price=extracted_price,
+                        )
                     else:
                         # Strategy 2: Fallback to LLM extraction from summary
                         if not product_name:
@@ -1016,7 +1040,7 @@ class PipelineService:
         # Combine all text from Scout results
         text_sources = []
         
-        # Summary
+        # Summary (most important - contains agentic search results)
         if summary := scout_payload.get("summary"):
             text_sources.append(f"Summary: {summary}")
         
@@ -1037,28 +1061,33 @@ class PipelineService:
         
         combined_text = "\n".join(text_sources)
         
-        
         if not combined_text.strip():
             return 0.0
         
         # Use LLM (xAI Grok) to extract price
-        # Use product_desc (which includes search_topic) instead of product_name for better context
-        product_query = product_name  # product_name is already product_desc at this point
+        product_query = product_name
         
-        prompt = f"""Extract the total price for "{product_query}" from the following search results.
+        prompt = f"""You are a financial assistant extracting prices from search results.
+
+Query: "{product_query}"
 
 Search Results:
-{combined_text[:3000]}
+{combined_text[:4000]}
 
-Instructions:
-1. Find the most relevant TOTAL price for "{product_query}" in Hong Kong
-2. For trips/travel: calculate TOTAL cost including flights, hotels, meals, and other expenses
-3. Convert any non-HKD prices to HKD (use approximate rates: 1 USD = 7.8 HKD, 1 EUR = 8.5 HKD, 1 CNY = 1.1 HKD)
-4. If multiple prices exist, use the TOTAL/complete price (sum of all components)
-5. Return ONLY a number (no currency symbol, no commas)
-6. If no price is found, return 0
+Task: Extract the TOTAL estimated cost in HKD for the query above.
 
-Price in HKD:"""
+Rules:
+1. For travel/trips: SUM all components (flights + hotels + meals + activities + misc)
+2. Currency conversion rates: 1 USD = 7.8 HKD, 1 EUR = 8.5 HKD, 1 GBP = 10 HKD, 1 CNY = 1.1 HKD
+3. If a range is given (e.g., $3000-$5000), use the MIDPOINT
+4. If "per day" costs are given, multiply by the trip duration (assume 7 days if not specified)
+5. If "per person" costs are given, assume 1 person unless specified otherwise
+6. Round to nearest whole number
+
+Output ONLY a single number (the total in HKD). No text, no currency symbols, no commas.
+If you cannot determine a price, output: 0
+
+Total HKD:"""
 
         try:
             llm_client = AsyncLLMClient(timeout=30)
@@ -1069,15 +1098,15 @@ Price in HKD:"""
             )
             await llm_client.close()
             
-            
             # Clean up any non-numeric characters except decimal point
             price_str = ''.join(c for c in price_str.strip() if c.isdigit() or c == '.')
             
-            
             if price_str:
                 price = float(price_str)
-                # Sanity check: reasonable price range for consumer products
-                if 100 <= price <= 5000000:
+                # Sanity check: reasonable price range
+                # Lower bound: HKD 1,000 (cheap local trip)
+                # Upper bound: HKD 5,000,000 (luxury extended trip)
+                if 1000 <= price <= 5000000:
                     logger.info(
                         "pipeline_price_extracted_llm",
                         product=product_name,
@@ -1085,6 +1114,13 @@ Price in HKD:"""
                         source="xai_grok",
                     )
                     return price
+                else:
+                    logger.warning(
+                        "pipeline_price_sanity_failed",
+                        product=product_name,
+                        price=price,
+                        reason="outside_range_1000_5000000",
+                    )
         except Exception as e:
             logger.warning("pipeline_price_extraction_failed", error=str(e))
         

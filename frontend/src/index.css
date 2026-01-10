@@ -239,4 +239,134 @@ body {
 .line-quant { background-color: #10B981; opacity: 0.4; }
 .line-scout { background-color: #F59E0B; opacity: 0.4; }
 .line-strategist { background-color: #8B5CF6; opacity: 0.4; }
-.line-presenter { background-color: #EC4899; opacity: 0.4; } 
+.line-presenter { background-color: #EC4899; opacity: 0.4; }
+
+/* Floating Status Pill - Market Ticker Animation */
+@keyframes ticker-scroll {
+  0% { transform: translateX(0); }
+  100% { transform: translateX(-50%); }
+}
+
+.animate-ticker {
+  animation: ticker-scroll 40s linear infinite;
+}
+
+/* Floating Pill Glass Effect */
+.glass-pill {
+  background: linear-gradient(
+    135deg,
+    rgba(26, 31, 46, 0.95) 0%,
+    rgba(26, 31, 46, 0.98) 100%
+  );
+  backdrop-filter: blur(24px) saturate(180%);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+}
+
+/* Status Pulse Animation */
+@keyframes status-pulse {
+  0%, 100% { 
+    box-shadow: 0 0 0 0 rgba(52, 211, 153, 0.4);
+  }
+  50% { 
+    box-shadow: 0 0 0 6px rgba(52, 211, 153, 0);
+  }
+}
+
+.status-ready {
+  animation: status-pulse 2s ease-in-out infinite;
+}
+
+@keyframes status-processing {
+  0%, 100% { 
+    box-shadow: 0 0 0 0 rgba(251, 191, 36, 0.4);
+  }
+  50% { 
+    box-shadow: 0 0 0 6px rgba(251, 191, 36, 0);
+  }
+}
+
+.status-processing {
+  animation: status-processing 1.2s ease-in-out infinite;
+}
+
+/* Liquid Glass Button Style */
+.liquid-glass-btn {
+  /* Silver/Grey Base like the reference image */
+  background: linear-gradient(180deg, #E8E8E8 0%, #D4D4D4 100%);
+  
+  /* Complex shadow layering for the 3D glass look */
+  box-shadow: 
+    /* Top high-light edge (inner) */
+    inset 0 1px 1px rgba(255, 255, 255, 0.9),
+    /* Bottom shadow edge (inner) */
+    inset 0 -2px 5px rgba(0, 0, 0, 0.05),
+    /* Inner glow */
+    inset 0 0 15px rgba(255, 255, 255, 0.5),
+    /* Deep drop shadow */
+    0 5px 15px rgba(0, 0, 0, 0.15),
+    /* Sharp edge definition */
+    0 1px 2px rgba(0, 0, 0, 0.1);
+    
+  /* Border with variable opacity to enhance glass effect */
+  border: 1px solid rgba(255, 255, 255, 0.6);
+  border-bottom-color: rgba(255, 255, 255, 0.3);
+  
+  /* Smooth transition */
+  transition: all 0.3s cubic-bezier(0.25, 0.8, 0.25, 1);
+  
+  /* Text defaults */
+  color: #1a1a1a;
+  font-family: var(--font-family-sans);
+  font-weight: 600;
+  text-transform: capitalize; /* As per "Alert" in image */
+}
+
+/* Diffused red glow dot */
+.liquid-glass-dot {
+  background-color: #ef4444;
+  box-shadow: 0 0 8px 2px rgba(239, 68, 68, 0.6);
+  filter: blur(2px);
+  animation: led-breath-idle 3s ease-in-out infinite;
+}
+
+.liquid-glass-dot.active {
+  background-color: #f59e0b; /* Amber for processing */
+  box-shadow: 0 0 8px 2px rgba(245, 158, 11, 0.6);
+  animation: led-breath-active 1.5s ease-in-out infinite;
+}
+
+@keyframes led-breath-idle {
+  0%, 100% { 
+    opacity: 0.8;
+    box-shadow: 0 0 8px 2px rgba(239, 68, 68, 0.4);
+    transform: scale(0.95);
+  }
+  50% { 
+    opacity: 1;
+    box-shadow: 0 0 12px 4px rgba(239, 68, 68, 0.7);
+    transform: scale(1.05);
+  }
+}
+
+@keyframes led-breath-active {
+  0%, 100% { 
+    opacity: 0.9;
+    box-shadow: 0 0 10px 3px rgba(245, 158, 11, 0.5);
+    transform: scale(0.98);
+  }
+  50% { 
+    opacity: 1;
+    box-shadow: 0 0 16px 6px rgba(245, 158, 11, 0.8);
+    transform: scale(1.1);
+  }
+}
+
+.status-value {
+  font-family: var(--font-family-sans);
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  line-height: 1.1;
+  color: #1a1a1a;
+}
+ 

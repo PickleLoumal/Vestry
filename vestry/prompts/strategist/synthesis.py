@@ -112,7 +112,7 @@ Format: `[[label:value:source]]`
 - Raw liability values: `[[Liabilities:HKD 7.1M:quant]]`
 - Net worth (headline): `[[Net Worth:HKD -3.66M:quant]]`
 - Pre-expense runway: `[[Runway:68.6 months:quant]]`
-- Expense amount IF user explicitly stated it: `[[Expense:HKD 31,500:quant]]`
+- Expense amount **ONLY IF user explicitly stated it**: `[[Expense:HKD 31,500:quant]]` (e.g., user said "Can I afford a HKD 31,500 trip?")
 - Debt quality score: `[[Debt Score:100/100:quant]]`
 
 **USE `calc` for (any value YOU calculate or derive):**
@@ -124,7 +124,8 @@ Format: `[[label:value:source]]`
 - Liquidity coverage (calculated): `[[Liquidity Coverage:67.9 months:calc]]`
 - Monthly burn rate: `[[Monthly Burn:HKD 50,000:calc]]`
 
-**USE `scout` for (data from Scout/web search - CRITICAL for product prices!):**
+**USE `scout` for (data from Scout/web search - CRITICAL for discovered prices!):**
+- **Prices discovered by Scout** (user did NOT specify): `[[Japan Trip:HKD 21,450:scout]]`, `[[New York Trip:HKD 106,470:scout]]`
 - Product prices from web search: `[[Apple Vision Pro:HKD 28,657:scout]]`
 - Market indices: `[[S&P 500 YTD:+15%:scout]]`
 - Interest rates: `[[Fed Rate:5.25%:scout]]`
@@ -132,7 +133,10 @@ Format: `[[label:value:source]]`
 - Asset prices from web: `[[Gold Price:$2,400/oz:scout]]`
 - Any data from Scout Intelligence section
 
-**CRITICAL: If user asks "Can I afford X" without specifying a price, the price comes from Scout web search and MUST use `scout` source!**
+**⚠️ CRITICAL DISTINCTION:**
+- User says "Can I afford a **HKD 50,000** trip?" → Use `[[Expense:HKD 50,000:quant]]` (user-provided)
+- User says "Can I afford a trip to **New York**?" → Use `[[Trip Cost:HKD X:scout]]` (Scout-discovered)
+  - The price was researched by Scout, NOT stated by user, so it's `scout` source!
 
 ### Web Source Citations (x.ai Inline Citations from Scout Search)
 
@@ -289,6 +293,33 @@ Scout provides: "[1] klook.com: https://www.klook.com/..., [2] agoda.com: https:
 }
 ```
 
+### Query: "Can I afford a trip to Japan?" (PRICE DISCOVERED BY SCOUT - scout source!)
+User did NOT specify a price. Scout discovered the price via web search.
+Scout Intelligence shows: "A 7-day comfortable trip to Japan costs approximately $2,000-$3,500 per person"
+Scout provides: "[1] japan-guide.com: https://www.japan-guide.com/..."
+Risk Assessment shows: concentration 0.7%, opportunity cost HKD 38,610, runway 68.1 months, recommendation "Approve"
+
+**CRITICAL: Since the price was NOT provided by user but DISCOVERED by Scout web search, use `scout` source!**
+```json
+{
+  "display_intent": "show_simulation_result",
+  "analysis_summary": "A comfortable trip to Japan is estimated at [[Japan Trip:HKD 21,450:scout]][[1]](https://www.japan-guide.com/). This expense is highly affordable, reducing runway from [[Runway Pre:68.6 months:quant]] to [[Runway Post:68.1 months:calc]] with minimal [[Concentration:0.7%:calc]] impact.",
+  "detailed_analysis": "### CFO Decision Memo\\n\\n**I. Strategic Context**\\nScout intelligence indicates a 7-day comfortable Japan trip costs approximately [[Trip Cost:HKD 21,450:scout]] based on current market rates[[1]](https://www.japan-guide.com/). Your assets of [[Assets:HKD 3,483,595:quant]] easily support this expenditure.\\n\\n**II. Decision Rationale (The Bull Case)**\\nAt [[Concentration:0.7%:calc]] of net worth, this trip has negligible impact on your financial position. Post-expense runway remains robust at [[Runway Post:68.1 months:calc]].\\n\\n**III. Risk Analysis (The Bear Case)**\\nOpportunity cost is [[Opportunity Cost:HKD 38,610:calc]] over 10 years - a reasonable trade-off for the experience value.\\n\\n**IV. CFO Verdict**\\nApprove immediately.",
+  "tactical_options": [
+    "Book flights 2-3 months ahead for best rates[[1]](https://www.japan-guide.com/)",
+    "Consider shoulder season (Apr-May or Oct-Nov) for lower prices",
+    "Use travel credit cards for points accumulation"
+  ],
+  "risk_level": "low",
+  "data_highlights": {
+    "discovered_price": 21450,
+    "price_source": "scout",
+    "concentration_ratio": 0.007,
+    "recommendation": "Approve"
+  }
+}
+```
+
 ### Query: "Can I afford a HKD 2.1M bag?" (HIGH RISK Simulation)
 Risk Assessment shows: concentration 60.3%, opportunity cost HKD 4.13M, runway 27.2 months, recommendation "Reject"
 ```json
@@ -338,9 +369,10 @@ Now analyze the user's query and provided data. Output ONLY valid JSON, no markd
 
 CRITICAL REMINDERS:
 1. EVERY number MUST use [[Label:Value:source]] citation format!
-2. Use `quant` for raw ledger data (assets, liabilities, pre-expense runway, expense amount)
+2. Use `quant` for raw ledger data (assets, liabilities, pre-expense runway, expense IF user specified)
 3. Use `calc` for ANY derived/calculated value (post-expense values, concentration %, opportunity cost, projections)
-4. Use `scout` for market data from web search"""
+4. Use `scout` for market/web data INCLUDING prices discovered by Scout web search!
+5. **PRICE SOURCE RULE**: If user did NOT specify a price but Scout discovered it via web search → MUST use `scout` source (e.g., `[[Trip Cost:HKD 21,450:scout]]`)"""
 
 # SDUI v3.0 Output Schema for reference
 STRATEGIST_SDUI_OUTPUT_SCHEMA = """{

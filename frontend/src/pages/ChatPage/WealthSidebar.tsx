@@ -38,23 +38,6 @@ interface WealthSidebarProps {
 }
 
 export const WealthSidebar = ({ quantMetrics }: WealthSidebarProps) => {
-  // Format large numbers with full precision (e.g., -3660000 -> "HK$ -3,660,000")
-  const formatLargeNumber = (value: number | null | undefined): string => {
-    if (value === null || value === undefined) return '— —';
-    return `HK$ ${value.toLocaleString(undefined, { 
-      minimumFractionDigits: 0, 
-      maximumFractionDigits: 0 
-    })}`;
-  };
-
-  const formatNumberOnly = (value: number | null | undefined): string => {
-    if (value === null || value === undefined) return '— —';
-    return value.toLocaleString(undefined, { 
-      minimumFractionDigits: 0, 
-      maximumFractionDigits: 0 
-    });
-  };
-  
   // Extract values from SSOT (QuantMetrics)
   const netWorth = quantMetrics?.net_worth;
   const burnRate = quantMetrics?.burn_rate;
@@ -124,29 +107,7 @@ export const WealthSidebar = ({ quantMetrics }: WealthSidebarProps) => {
   return (
     <div className={`w-[320px] border-l ${THEME.line} bg-white flex flex-col overflow-y-auto custom-scrollbar z-10`}>
       
-      {/* A. Profile Header - Minimalist & Elite */}
-      <div className="p-8 border-b border-[#F0EBE0]">
-        <div className="flex items-center gap-4">
-          <div className="relative">
-            <div className="w-12 h-12 bg-[#28374A] rounded-full flex items-center justify-center text-white text-xl">H</div>
-            <div className="absolute -bottom-1 -right-1 w-4 h-4 bg-white rounded-full flex items-center justify-center shadow-sm border border-[#D3C7AD]/30">
-              <ShieldCheck size={10} className="text-emerald-600" />
-            </div>
-          </div>
-          <div className="flex flex-col gap-1">
-            <div className="flex items-center gap-2">
-              <span className="text-lg text-[#28374A]">Henry</span>
-              <div className="flex gap-1">
-                <span className="text-[8px] font-mono bg-[#F0EBE0] px-1.5 py-0.5 rounded text-[#28374A]/60 tracking-tighter uppercase font-bold">Tier 1</span>
-                <span className="text-[8px] font-mono bg-[#28374A]/5 px-1.5 py-0.5 rounded text-[#28374A]/40 tracking-tighter uppercase font-bold border border-[#28374A]/5">HKD</span>
-              </div>
-            </div>
-            <span className="text-label opacity-30">Principal Counsel</span>
-          </div>
-        </div>
-      </div>
-
-      {/* B. Financial Pulse - Data from SSOT (QuantReport) */}
+      {/* Financial Pulse - Data from SSOT (QuantReport) */}
       <div className="p-8 space-y-12">
         
         {/* Group 1: Capital Structure (Assets & Liabilities) */}

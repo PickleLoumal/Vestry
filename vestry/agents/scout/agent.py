@@ -720,6 +720,20 @@ class ScoutAgent:
                 tickers=directives.target_tickers,
                 requires_macro=directives.fetch_macro,
             )
+            
+            # Phase 4: Extract price for affordability queries
+            extracted_price = None
+            price_breakdown = None
+            if self._is_affordability_query(query):
+                extracted_price, price_breakdown = self._extract_price_from_content(
+                    result.content, query
+                )
+                if extracted_price:
+                    logger.info(
+                        "scout_agentic_price_extracted",
+                        price=extracted_price,
+                        has_breakdown=bool(price_breakdown),
+                    )
 
             # Create payload
             payload = IntelligencePayload(
@@ -733,6 +747,8 @@ class ScoutAgent:
                 macro_data={},
                 source_urls=result.citations,
                 structured_citations=citations_to_dict(parsed_citations),
+                extracted_price=extracted_price,
+                price_breakdown=price_breakdown,
             )
 
             total_time = time.time() - total_start
@@ -800,6 +816,152 @@ class ScoutAgent:
                 )
 
         return signals
+
+    def _is_affordability_query(self, query: str) -> bool:
+        """Check if query is about affordability/pricing."""
+        query_lower = query.lower()
+        affordability_keywords = [
+            "afford", "buy", "purchase", "cost", "price", "budget",
+            "trip", "travel", "vacation", "holiday", "flight", "hotel",
+            "how much", "expensive", "cheap",
+        ]
+        return any(kw in query_lower for kw in affordability_keywords)
+
+    def _extract_price_from_content(
+        self, content: str, query: str
+    ) -> tuple[float | None, dict[str, float] | None]:
+        """
+        Extract total price and breakdown from agentic search content.
+        
+        Uses multiple regex patterns to find prices in various formats and currencies.
+        Returns (total_price_hkd, price_breakdown) or (None, None) if not found.
+        """
+        import re
+        
+        if not content:
+            return None, None
+        
+        # FX rates for conversion to HKD
+        fx_rates = {
+            "USD": 7.8, "US$": 7.8, "US $": 7.8,
+            "HKD": 1.0, "HK$": 1.0, "HK $": 1.0,
+            "EUR": 8.5, "€": 8.5,
+            "GBP": 10.0, "£": 10.0,
+            "CNY": 1.1, "RMB": 1.1,
+            "JPY": 0.052,
+        }
+        
+        prices_found = []
+        breakdown = {}
+        total_prices = []  # Prices explicitly marked as "total"
+        
+        # Multiple patterns for better coverage
+        patterns = [
+            # Pattern 1: Currency symbol before number: $1,234 or $ 1,234
+            r'(?:US\s*\$|HK\s*\$|\$|€|£)\s*([\d,]+(?:\.\d{1,2})?)',
+            # Pattern 2: Number followed by currency word: 1234 USD, 1,234 dollars
+            r'([\d,]+(?:\.\d{1,2})?)\s*(?:USD|HKD|EUR|GBP|dollars?)',
+            # Pattern 3: Ranges like $3,000-$5,000 or $3,000 to $5,000 (capture both ends)
+            r'\$\s*([\d,]+(?:\.\d{1,2})?)\s*(?:-|to)\s*\$?\s*([\d,]+(?:\.\d{1,2})?)',
+        ]
+        
+        def get_fx_rate(context: str) -> float:
+            """Determine FX rate from surrounding context."""
+            context_upper = context.upper()
+            if "HK$" in context or "HKD" in context_upper:
+                return 1.0
+            if "€" in context or "EUR" in context_upper:
+                return 8.5
+            if "£" in context or "GBP" in context_upper:
+                return 10.0
+            if "¥" in context:
+                # Distinguish JPY vs CNY by context
+                if "yen" in context.lower() or "japan" in context.lower():
+                    return 0.052
+                return 1.1  # Default to CNY
+            # Default to USD
+            return 7.8
+        
+        def categorize_price(context_lower: str, hkd_amount: float):
+            """Categorize price by context and add to breakdown."""
+            if any(k in context_lower for k in ["total", "budget", "overall", "grand total", "all-in"]):
+                total_prices.append(hkd_amount)
+            elif any(k in context_lower for k in ["flight", "airfare", "airline", "air ticket"]):
+                breakdown["flights"] = breakdown.get("flights", 0) + hkd_amount
+            elif any(k in context_lower for k in ["hotel", "accommodation", "lodging", "stay", "night"]):
+                breakdown["hotels"] = breakdown.get("hotels", 0) + hkd_amount
+            elif any(k in context_lower for k in ["food", "meal", "dining", "restaurant", "eat"]):
+                breakdown["meals"] = breakdown.get("meals", 0) + hkd_amount
+            elif any(k in context_lower for k in ["transport", "taxi", "uber", "subway", "metro"]):
+                breakdown["transport"] = breakdown.get("transport", 0) + hkd_amount
+            elif any(k in context_lower for k in ["activity", "attraction", "ticket", "tour", "museum"]):
+                breakdown["activities"] = breakdown.get("activities", 0) + hkd_amount
+            else:
+                prices_found.append(hkd_amount)
+        
+        # Extract prices using all patterns
+        for pattern in patterns:
+            for match in re.finditer(pattern, content, re.IGNORECASE):
+                groups = match.groups()
+                context = content[max(0, match.start()-50):min(len(content), match.end()+50)]
+                context_lower = context.lower()
+                rate = get_fx_rate(context)
+                
+                # Handle range patterns (pattern 3)
+                if len(groups) == 2 and groups[1]:
+                    try:
+                        low = float(groups[0].replace(',', ''))
+                        high = float(groups[1].replace(',', ''))
+                        # Use midpoint for ranges
+                        amount = (low + high) / 2
+                        hkd_amount = amount * rate
+                        categorize_price(context_lower, hkd_amount)
+                    except ValueError:
+                        pass
+                else:
+                    # Single price
+                    amount_str = groups[0]
+                    if amount_str:
+                        try:
+                            amount = float(amount_str.replace(',', ''))
+                            # Skip very small amounts (likely per-unit prices)
+                            if amount < 10:
+                                continue
+                            hkd_amount = amount * rate
+                            categorize_price(context_lower, hkd_amount)
+                        except ValueError:
+                            pass
+        
+        # Calculate total
+        if total_prices:
+            # Use explicitly marked total prices
+            total = max(total_prices)
+        elif breakdown:
+            # Sum up categorized expenses
+            total = sum(breakdown.values())
+        elif prices_found:
+            # Fall back to largest price found
+            total = max(prices_found)
+        else:
+            return None, None
+        
+        # Sanity check: reasonable travel budget range (HKD 1,000 - 5,000,000)
+        if 1000 <= total <= 5000000:
+            logger.info(
+                "scout_price_extraction_success",
+                total_hkd=total,
+                breakdown=breakdown,
+                prices_found_count=len(prices_found),
+                total_prices_count=len(total_prices),
+            )
+            return total, breakdown if breakdown else None
+        
+        logger.debug(
+            "scout_price_extraction_sanity_failed",
+            total=total,
+            reason="outside_range",
+        )
+        return None, None
 
     # =====================================================
     # Legacy Methods (preserved for backward compatibility)

@@ -4,10 +4,11 @@ import type { MarketDataResponse } from '@/shared/api/generated/model';
 import { THEME } from './constants';
 import { getTimeCode } from './utils';
 import { LeftNavigation } from './LeftNavigation';
-import { MarketIntelligenceStrip } from './MarketIntelligenceStrip';
+import { FloatingStatusPill } from './FloatingStatusPill';
 import { TranscriptRow } from './TranscriptRow';
 import { WealthSidebar } from './WealthSidebar';
 import { ChatInput } from './ChatInput';
+import GradualBlur from '@/components/ui/GradualBlur';
 
 /**
  * VESTRY TERMINAL - SWISS INTELLIGENCE CHAT
@@ -273,22 +274,44 @@ export default function ChatPage() {
   return (
     <div className={`flex h-screen w-full ${THEME.bg} text-[#28374A] overflow-hidden selection:bg-[#D3C7AD]/30`}>
       
-      {/* 1. LEFT NAVIGATION (Architectural Column) */}
+      {/* FLOATING STATUS PILL - Fixed at top center */}
+      <FloatingStatusPill 
+        isProcessing={isProcessing}
+        activeAgent={activeAgent}
+        marketLoading={marketLoading}
+        marketData={marketData}
+      />
+      
+      {/* 1. LEFT NAVIGATION - Floating Glass Pill */}
       <LeftNavigation />
 
       {/* 2. MAIN CANVAS */}
-      <div className="flex-1 flex flex-col relative bg-white">
-        
-        {/* HEADER: MARKET INTELLIGENCE STRIP */}
-        <MarketIntelligenceStrip 
-          isProcessing={isProcessing}
-          activeAgent={activeAgent}
-          marketLoading={marketLoading}
-          marketData={marketData}
-        />
+      <div className="flex-1 flex flex-col relative bg-white pl-20">
 
         {/* 3. MAIN CONTENT AREA: TRANSCRIPT + SIDEBAR */}
         <div className="flex-1 flex flex-row overflow-hidden relative">
+          
+          {/* TOP GRADUAL BLUR - Fade effect for scrolling content */}
+          <GradualBlur 
+            position="top" 
+            height="4rem"
+            exponential={false}
+            strength={0}
+            divCount={9}
+            opacity={0.8}
+            zIndex={10}
+          />
+          
+          {/* BOTTOM GRADUAL BLUR - Fade effect for scrolling content */}
+          <GradualBlur 
+            position="bottom" 
+            height="5rem"
+            exponential={true}
+            strength={5}
+            divCount={9}
+            opacity={0.6}
+            zIndex={10}
+          />
           
           {/* CENTER STAGE: THE TRANSCRIPT */}
         <div className="flex-1 overflow-y-auto relative scrollbar-hide">

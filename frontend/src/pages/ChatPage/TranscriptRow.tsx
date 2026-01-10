@@ -84,25 +84,39 @@ export const TranscriptRow = ({ msg }: TranscriptRowProps) => {
     // Extract risk assessment data (comprehensive metrics)
     const riskAssessment = quantData?.risk_assessment;
     
-    // IMPACT box only shows when there's simulation data (before/after comparison)
-    // If no simulation, the sidebar (WealthSidebar) shows the financial overview
-    const hasSimulation = !!simulation;
+    // Extract QuantReport metrics (for deep_scan mode without simulation)
+    const metrics = quantData?.metrics;
+    const netWorthData = metrics?.net_worth;
+    const survivalRunway = metrics?.survival_runway;
+    const financialStructure = netWorthData?.financial_structure;
     
-    // For IMPACT display: use simulation data only (not fallback to metrics)
-    const liquidAssetsPre = simulation?.liquid_assets_pre ?? 0;
+    // IMPACT box shows when there's simulation data OR QuantReport metrics
+    // This ensures affordability queries show financial context even without price extraction
+    const hasSimulation = !!simulation;
+    const hasMetrics = !!metrics && (!!netWorthData || !!survivalRunway);
+    const showImpactCard = hasSimulation || hasMetrics;
+    
+    // For IMPACT display: prefer simulation data, fallback to metrics
+    const liquidAssetsPre = simulation?.liquid_assets_pre ?? 
+                           financialStructure?.liquid_assets ?? 
+                           netWorthData?.total_assets ?? 0;
     const liquidAssetsPost = simulation?.liquid_assets_post;
     
     // Use emergency runway (burn-only calculation) - simpler and more conservative
-    const runwayPre = simulation?.runway_pre_months;
+    const runwayPre = simulation?.runway_pre_months ?? survivalRunway?.months;
     const runwayPost = simulation?.runway_post_months;
     const expense = simulation?.expense_buffered_hkd ?? 0;
     
-    // Risk assessment metrics
+    // Risk assessment metrics (from simulation or financial structure)
     const concentrationRatio = riskAssessment?.concentration_ratio;
-    const liquidityCoverage = riskAssessment?.liquidity_coverage_post;
-    const debtQualityScore = riskAssessment?.debt_quality_score;
-    const recommendation = riskAssessment?.recommendation;
-    const netWorth = riskAssessment?.net_worth;
+    const liquidityCoverage = riskAssessment?.liquidity_coverage_post ?? 
+                              financialStructure?.liquidity_coverage_months;
+    const debtQualityScore = riskAssessment?.debt_quality_score ?? 
+                             financialStructure?.debt_quality_score;
+    const recommendation = riskAssessment?.recommendation ?? 
+                           simulation?.status ?? 
+                           survivalRunway?.status;
+    const netWorth = riskAssessment?.net_worth ?? netWorthData?.net_worth;
     
     return (
       <div className="flex gap-12 animate-slide-up pr-20">
@@ -115,7 +129,8 @@ export const TranscriptRow = ({ msg }: TranscriptRowProps) => {
           )}
           
           {/* IMPACT Card - Below metadata, extends beyond column width */}
-          {hasSimulation && (
+          {/* Shows for simulation results OR when metrics are available */}
+          {showImpactCard && (
             <div className="w-[280px] mt-6 text-left">
               <div className="border border-[#D3C7AD]/30 bg-white p-5 rounded-xl shadow-sm">
                 {/* Audit Report Header */}

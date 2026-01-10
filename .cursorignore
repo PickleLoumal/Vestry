@@ -50,8 +50,10 @@ data/*.csv
 *.log
 logs/
 
-# Explicitly allow debug log for debugging
-!.cursor/debug.log
+# Explicitly allow Cursor config files
+!.cursor/
+!.cursor/mcp.json
+!.cursor/rules/
 
 # Git
 .git/
