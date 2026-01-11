@@ -205,7 +205,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/agents/sdui/analyze": {
+    "/agents/analyze": {
         parameters: {
             query?: never;
             header?: never;
@@ -215,14 +215,14 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Sdui Analyze
-         * @description SDUI v3.0: Analyze query and return Server-Driven UI response.
+         * Analyze
+         * @description v4.0: Analyze query and return structured UI response.
          *
-         *     This endpoint implements the SDUI architecture:
-         *     1. Query → Orchestrator (intent classification)
-         *     2. Quant executes with health reporting
+         *     This endpoint implements the intent-driven architecture:
+         *     1. Query -> Orchestrator (intent classification with taxonomy)
+         *     2. Agents execute based on intent.required_agents
          *     3. Health-based routing (error/onboarding/normal)
-         *     4. Strategist generates semantic intent
+         *     4. Strategist generates content based on intent.output_schema
          *     5. Presenter generates deterministic WidgetResponse
          *
          *     The response contains a recursive layout structure with typed widgets
@@ -232,14 +232,14 @@ export interface paths {
          *         WidgetResponse with protocol_version, layout (sections + widgets),
          *         and optional health_warning.
          */
-        post: operations["sdui_analyze_agents_sdui_analyze_post"];
+        post: operations["analyze_agents_analyze_post"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/agents/sdui/analyze/stream": {
+    "/agents/analyze/stream": {
         parameters: {
             query?: never;
             header?: never;
@@ -249,8 +249,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Sdui Analyze Stream
-         * @description SDUI v3.0: Analyze query with streaming progress events.
+         * Analyze Stream
+         * @description v4.0: Analyze query with streaming progress events.
          *
          *     Returns NDJSON stream with:
          *     - type: "event" for progress updates (with event, agent, timestamp, duration_ms, progress, message)
@@ -259,7 +259,7 @@ export interface paths {
          *     Example event:
          *     {
          *         "type": "event",
-         *         "event": "pipeline_sdui_quant_complete",
+         *         "event": "pipeline_quant_complete",
          *         "agent": "Quant",
          *         "timestamp": "2025-12-21T04:42:30.123456Z",
          *         "duration_ms": 1250,
@@ -269,7 +269,7 @@ export interface paths {
          *         "metadata": {"health_status": "HEALTHY", "has_data": true}
          *     }
          */
-        post: operations["sdui_analyze_stream_agents_sdui_analyze_stream_post"];
+        post: operations["analyze_stream_agents_analyze_stream_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2354,7 +2354,7 @@ export interface operations {
             };
         };
     };
-    sdui_analyze_agents_sdui_analyze_post: {
+    analyze_agents_analyze_post: {
         parameters: {
             query?: never;
             header: {
@@ -2370,7 +2370,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description SDUI Widget Response with layout and widgets */
+            /** @description Widget Response with layout and widgets */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -2390,7 +2390,7 @@ export interface operations {
             };
         };
     };
-    sdui_analyze_stream_agents_sdui_analyze_stream_post: {
+    analyze_stream_agents_analyze_stream_post: {
         parameters: {
             query?: never;
             header: {

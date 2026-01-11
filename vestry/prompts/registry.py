@@ -15,7 +15,7 @@ from __future__ import annotations
 from vestry.prompts.shared.persona import VESTRY_CORE_V1, SKEPTIC_AUDITOR_V1
 from vestry.prompts.shared.rules import JSON_OUTPUT_STRICT, SAFETY_RAILS_V1, CITATION_REQUIRED
 from vestry.prompts.shared.skills import CHAIN_OF_THOUGHT_V1
-from vestry.prompts.strategist import STRATEGIST_CFO, STRATEGIST_SYNTHESIS_V1
+from vestry.prompts.strategist import STRATEGIST_SYNTHESIS_V1
 from vestry.prompts.scout import SCOUT_PLANNER, SCOUT_SYNTHESIZER
 from vestry.prompts.guardian import GUARDIAN_AUDITOR
 
@@ -37,17 +37,13 @@ FALLBACK_REGISTRY: dict[str, str] = {
     "shared/skills/chain-of-thought-v1": CHAIN_OF_THOUGHT_V1,
     
     # ===== Strategist =====
-    "strategist-cfo": STRATEGIST_CFO,  # Legacy name
     "strategist/synthesis-v1": STRATEGIST_SYNTHESIS_V1,
     
     # ===== Scout =====
-    "scout-planner": SCOUT_PLANNER,  # Legacy name
     "scout/planner-v1": SCOUT_PLANNER,
-    "scout-synthesizer": SCOUT_SYNTHESIZER,  # Legacy name
     "scout/synthesizer-v1": SCOUT_SYNTHESIZER,
     
     # ===== Guardian =====
-    "guardian-auditor": GUARDIAN_AUDITOR,  # Legacy name
     "guardian/auditor-v1": GUARDIAN_AUDITOR,
 }
 
@@ -98,4 +94,3 @@ def get_prompts_by_category() -> dict[str, list[str]]:
                 break
     
     return categories
-

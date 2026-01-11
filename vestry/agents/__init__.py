@@ -6,11 +6,11 @@ Each agent specializes in a specific domain and contributes to a unified respons
 
 Pipeline Flow:
     ```
-    User Query → Orchestrator → Scout → Quant → Guardian → Strategist → Response
+    User Query → Orchestrator → Scout → Quant → Guardian → Strategist → Presenter
                      ↓
               Intent Classification
                      ↓
-              Directive Building
+              Taxonomy (output_schema, required_agents)
     ```
 
 Agents:
@@ -31,24 +31,16 @@ Agents:
 
     strategist/:
         The CFO Orchestrator - Synthesis and advice generation.
-        Combines all agent outputs into actionable advice with
-        semantic intents for SDUI rendering.
-
-Supporting Modules:
-    pipeline:
-        Agent pipeline executor. Manages agent lifecycle,
-        parallel execution, caching, and result aggregation.
+        Combines all agent outputs into actionable advice.
+        Generates content based on taxonomy.output_schema.
 
 Design Principles:
-    1. **Directive-Based Execution**: Agents receive explicit directives
-       from the Orchestrator, not raw user queries.
-    2. **Cost Control**: Early return when data is unavailable;
-       caching to avoid redundant API calls.
-    3. **Graceful Degradation**: Return partial results with health
-       status instead of throwing exceptions.
+    1. **Intent-Driven Execution**: Agents execute based on taxonomy.required_agents
+    2. **Cost Control**: Skip agents that aren't needed for the query type
+    3. **Graceful Degradation**: Return partial results with health status
 
 Example:
-    Running the full pipeline::
+    Running the analysis pipeline::
 
         from vestry.application.services.pipeline import PipelineService
         from vestry.domain.interfaces import (
@@ -63,7 +55,7 @@ Example:
             guardian_agent=my_guardian,
             strategist_agent=my_strategist,
         )
-        result = await service.run(query="How's my spending this month?")
+        result = await service.deep_scan(query="How's my spending this month?")
 """
 
 from vestry.agents.guardian import GuardianAgent

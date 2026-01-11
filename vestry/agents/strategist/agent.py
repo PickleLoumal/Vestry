@@ -3,15 +3,10 @@ agents/strategist/agent.py
 StrategistAgent: CFO Orchestrator.
 Aggregates Scout, Guardian, Quant outputs, generates advice via LLM with Pydantic validation.
 
-Architecture (v2.1 - Atomic Prompts):
-- Uses PromptAssembler for centralized prompt management
-- Supports component composition from shared atoms
-- Fallback handling via prompt_fallbacks registry
-
-Architecture (v3.0 - SDUI):
-- New synthesize_sdui() method for semantic intent output
-- Uses STRATEGIST_SDUI_V3 prompt for intent-only responses
-- Returns StrategistOutputV2 with display_intent
+v4.0 Architecture (Intent-Driven):
+- synthesize() accepts output_schema from taxonomy
+- Generates content only, no UI routing decisions
+- Returns StrategistOutput (content-focused)
 """
 
 from __future__ import annotations
@@ -25,204 +20,167 @@ from langfuse import observe
 
 from vestry.infrastructure.clients.llm import AsyncLLMClient
 from vestry.logging import get_logger
-from vestry.prompts import PromptAssembler, get_prompt_assembler
-from vestry.prompts.strategist import STRATEGIST_CFO
-from vestry.prompts.strategist.synthesis import STRATEGIST_SDUI_V3
+from vestry.presentation.schemas.contracts import ResponseType
 
-from .models import Assessment, StrategistOutput, StrategistOutputV2
-from .prompts import build_synthesis_prompt
+from .models import Citation, StrategistOutput
 
 logger = get_logger(__name__)
 
 
+# =============================================================================
+# Output Schema Specific Instructions
+# =============================================================================
+
+OUTPUT_SCHEMA_INSTRUCTIONS = {
+    ResponseType.TACTICAL_ACTION: """
+## Output Schema: TACTICAL_ACTION
+
+You are generating content for a tactical action decision (RSU, affordability, investment).
+
+### Requirements:
+1. **analysis_summary**: 2-3 sentences with key numbers and verdict
+2. **detailed_analysis**: REQUIRED - Full CFO Decision Memo (see format below)
+3. **tactical_options**: REQUIRED - 2-4 concrete actionable options
+4. **risk_level**: REQUIRED - "low", "medium", or "high"
+5. **data_highlights**: Key metrics (concentration_ratio, opportunity_cost, etc.)
+
+### CFO Decision Memo Format (MANDATORY for detailed_analysis)
+
+Use EXACTLY this markdown structure with **bold section headers on their own line**:
+
+```
+**I. Strategic Context**
+[2-3 sentences analyzing current financial position with [[citations]]]
+
+**II. Decision Rationale (Bull Case)**
+[3-4 sentences on why this decision could be positive, with [[citations]]]
+
+**III. Risk Analysis (Bear Case)**
+[3-4 sentences on risks and downsides, with [[citations]]]
+
+**IV. CFO Verdict**
+[1-2 sentences with clear recommendation]
+```
+
+### Example detailed_analysis:
+"**I. Strategic Context**\\nYour portfolio exhibits strong liquidity with [[Assets:HKD 3.48M:quant]] and healthy debt metrics at [[Debt Score:100/100:quant]]. The proposed expenditure tests affordability against concentration risks.\\n\\n**II. Decision Rationale (Bull Case)**\\nPost-transaction runway remains robust at [[Runway Post:67.9 months:calc]], maintaining over five years of emergency coverage. Asset base remains substantial at [[Assets Post:HKD 3.45M:calc]].\\n\\n**III. Risk Analysis (Bear Case)**\\nElevated [[Concentration:0.9%:calc]] heightens exposure. The [[Opportunity Cost:HKD 61,965:calc]] reflects forgone compound growth potential.\\n\\n**IV. CFO Verdict**\\nApprove this expenditure - it meets all quantitative thresholds."
+""",
+    ResponseType.SIMULATION_MATRIX: """
+## Output Schema: SIMULATION_MATRIX
+
+You are generating content for a simulation/comparison (buy vs rent, FIRE planning).
+
+### Requirements:
+1. **analysis_summary**: 2-3 sentences summarizing the trade-off with key numbers
+2. **detailed_analysis**: REQUIRED - CFO Decision Memo comparing scenarios
+3. **tactical_options**: REQUIRED - 2-4 strategic options
+4. **risk_level**: REQUIRED based on simulation results
+5. **data_highlights**: Key comparison metrics
+
+### CFO Decision Memo Format (same as TACTICAL_ACTION):
+```
+**I. Strategic Context**
+[Analysis of current position]
+
+**II. Decision Rationale (Bull Case)**
+[Why the proposed action is favorable]
+
+**III. Risk Analysis (Bear Case)**
+[Risks and concerns]
+
+**IV. CFO Verdict**
+[Clear recommendation]
+```
+""",
+    ResponseType.DEEP_CONTEXT: """
+## Output Schema: DEEP_CONTEXT
+
+You are generating educational/explanatory content (concepts, eligibility checks).
+
+### Requirements:
+1. **analysis_summary**: 1-2 sentences explaining the concept with [[citations]] if applicable
+2. **detailed_analysis**: Optional - deeper explanation if complex
+3. **tactical_options**: Optional - related actions user can take
+4. **risk_level**: Usually null unless there are risks to highlight
+5. **data_highlights**: Relevant metrics or eligibility status
+""",
+    ResponseType.GENERAL_ADVICE: """
+## Output Schema: GENERAL_ADVICE
+
+You are generating general financial overview content.
+
+### Requirements:
+1. **analysis_summary**: 1 sentence for simple queries, 2-3 for complex, with [[citations]]
+2. **detailed_analysis**: Optional - only if query is complex
+3. **tactical_options**: Optional - general recommendations
+4. **risk_level**: Optional
+5. **data_highlights**: Key financial metrics
+
+### Example for net worth query:
+analysis_summary: "Your operational capital is [[Operational NW:HKD 4.08M:quant]] with [[Runway:71 months:quant]] liquidity coverage. The negative headline net worth of [[Net Worth:HKD -3.59M:quant]] is attributable to mortgage leverage on appreciating real estate."
+""",
+}
+
+
 class StrategistAgent:
-    def __init__(self, prompt_assembler: PromptAssembler | None = None):
+    def __init__(self):
         self.llm = AsyncLLMClient()
-        self.prompts = prompt_assembler or get_prompt_assembler()
 
     @observe(name="strategist_synthesize")
     async def synthesize(
         self,
-        scout: dict[str, Any],
+        scout: dict[str, Any] | None,
         quant: dict[str, Any],
+        output_schema: ResponseType,
         issues: list[str],
         user_query: str = "",
     ) -> StrategistOutput:
         """
-        Generate synthesized advice.
+        Generate synthesized analysis content based on output_schema.
+
+        v4.0 Architecture:
+        - output_schema determines what KIND of content to generate
+        - No display_intent - UI routing is handled by taxonomy
+        - Returns content-focused StrategistOutput
+
+        Args:
+            scout: Scout search results (may be None if scout not required)
+            quant: Quant financial data
+            output_schema: ResponseType from taxonomy determining content structure
+            issues: Data integrity issues from Guardian
+            user_query: Original user query
 
         Returns:
-            StrategistOutput: Strongly-typed strategic synthesis with recommendations.
+            StrategistOutput: Content for Presenter to render
         """
-        total_start = time.time()
+        start_time = time.time()
         logger.info(
             "strategist_synthesize_start",
             query=user_query[:100] if user_query else "(empty)",
-            scout_keys_count=len(scout),
+            output_schema=output_schema.value,
+            scout_available=scout is not None,
             quant_keys_count=len(quant),
-            issues_count=len(issues),
         )
 
-        # 1. Fast Path / Fallback
+        # Fast path if LLM disabled
         if not self.llm.enabled:
-            logger.info("strategist_synthesize_fallback", reason="llm_disabled")
-            fallback_output = self._fallback_synthesize(scout, quant, issues)
-            fallback_time = time.time() - total_start
-            logger.info(
-                "strategist_synthesize_complete",
-                total_ms=int(fallback_time * 1000),
-                mode="fallback",
-            )
-            return fallback_output
+            logger.info("strategist_fallback", reason="llm_disabled")
+            return self._fallback_synthesize(quant, user_query, output_schema)
 
-        # 2. Build Prompt
-        prompt_start = time.time()
-        user_prompt = build_synthesis_prompt(user_query, scout, quant, issues)
-        prompt_build_time = time.time() - prompt_start
-        logger.debug(
-            "strategist_synthesize_prompt_built",
-            prompt_build_ms=int(prompt_build_time * 1000),
-            user_prompt_len=len(user_prompt),
-        )
+        # Build user prompt with data context
+        user_prompt = self._build_user_prompt(user_query, scout or {}, quant, issues, output_schema)
 
-        # 3. LLM Inference
         try:
-            llm_start = time.time()
+            # Build system prompt with output schema instructions
+            system_prompt = self._build_system_prompt(output_schema)
 
-            # Build system prompt from atomic components
-            system_prompt = self.prompts.build(
-                "strategist-cfo",
-                components=[
-                    "shared/persona/vestry-core-v1",
-                    "shared/rules/json-output-strict",
-                    "shared/rules/safety-rails-v1",
-                ],
-                fallback=STRATEGIST_CFO,
-            )
-
-            logger.debug(
-                "strategist_synthesize_llm_start",
-                system_prompt_len=len(system_prompt),
-                max_tokens=20480,
-            )
-
+            # LLM call
             completion = await self.llm.chat(
                 messages=[
                     {"role": "system", "content": system_prompt},
                     {"role": "user", "content": user_prompt},
                 ],
-                max_tokens=20480,
-                temperature=0.2,  # Low temperature for consistent CFO persona
-                json_mode=True,
-            )
-            llm_time = time.time() - llm_start
-            logger.debug(
-                "strategist_synthesize_llm_complete",
-                llm_ms=int(llm_time * 1000),
-                response_len=len(completion),
-            )
-
-            # 4. Parse and Validate
-            parse_start = time.time()
-            parsed_data = self._parse_json_block(completion)
-
-            # Strong typing validation with Pydantic
-            output = StrategistOutput(
-                status=parsed_data.get("status", "ok"),
-                advice=parsed_data.get("advice")
-                or parsed_data.get("recommendation", "Review financials."),
-                assessment=Assessment(
-                    cash_flow_status=parsed_data.get("assessment", {}).get(
-                        "cash_flow_status", "UNKNOWN"
-                    ),
-                    runway_status=parsed_data.get("assessment", {}).get(
-                        "runway_status", "UNKNOWN"
-                    ),
-                    recommendation=parsed_data.get("assessment", {}).get(
-                        "recommendation", "No data."
-                    ),
-                ),
-                tactical_options=parsed_data.get("tactical_options", []),
-                scout_data=scout,
-                quant_data=quant,
-                data_integrity_issues=issues,
-            )
-            parse_time = time.time() - parse_start
-            total_time = time.time() - total_start
-
-            logger.info(
-                "strategist_synthesize_complete",
-                total_ms=int(total_time * 1000),
-                parse_ms=int(parse_time * 1000),
-                status=output.status,
-                advice_len=len(output.advice),
-            )
-
-            return output
-
-        except Exception as e:
-            total_time = time.time() - total_start
-            logger.exception(
-                "strategist_synthesize_error",
-                error=str(e),
-                error_type=type(e).__name__,
-                total_ms=int(total_time * 1000),
-                query=user_query[:100] if user_query else "(empty)",
-            )
-            # Return structured fallback data on error
-            return self._fallback_synthesize(scout, quant, issues)
-
-    async def close(self):
-        await self.llm.close()
-
-    # =========================================================================
-    # SDUI v3.0: Semantic Intent Synthesis
-    # =========================================================================
-
-    @observe(name="strategist_synthesize_sdui")
-    async def synthesize_sdui(
-        self,
-        scout: dict[str, Any],
-        quant: dict[str, Any],
-        issues: list[str],
-        user_query: str = "",
-    ) -> StrategistOutputV2:
-        """
-        SDUI v3.0: Generate semantic intent output for Presenter routing.
-
-        Returns:
-            StrategistOutputV2 with:
-            - display_intent: Which Presenter to use
-            - analysis_summary: One-sentence summary
-            - tactical_options: List of options (if applicable)
-            - data_highlights: Key metrics for UI
-
-        This method uses a simplified prompt optimized for intent selection.
-        """
-        start_time = time.time()
-        logger.info(
-            "strategist_synthesize_sdui_start",
-            query=user_query[:100] if user_query else "(empty)",
-        )
-
-        # Fast path if LLM disabled
-        if not self.llm.enabled:
-            logger.info("strategist_sdui_fallback", reason="llm_disabled")
-            return self._fallback_synthesize_sdui(quant, user_query)
-
-        # Build user prompt with data context
-        user_prompt = self._build_sdui_user_prompt(user_query, scout, quant, issues)
-        
-
-        try:
-            # LLM call with SDUI prompt
-            # enable_web_search=True uses xai_sdk agentic mode for inline citations
-            completion = await self.llm.chat(
-                messages=[
-                    {"role": "system", "content": STRATEGIST_SDUI_V3},
-                    {"role": "user", "content": user_prompt},
-                ],
-                max_tokens=2048,
+                max_tokens=4096,
                 temperature=0.1,
                 json_mode=True,
                 enable_web_search=True,  # Enable [[N]](url) inline citations
@@ -230,29 +188,24 @@ class StrategistAgent:
 
             # Parse response
             parsed = self._parse_json_block(completion)
-            
 
             # Extract citations from Scout data
             source_citations = []
             source_urls = []
             if scout:
-                # Extract structured citations if available
                 structured = scout.get("structured_citations", [])
-                for cite in structured[:5]:  # Limit to 5 citations
+                for cite in structured[:5]:
                     if isinstance(cite, dict):
-                        from vestry.agents.strategist.models import Citation
                         source_citations.append(Citation(
                             id=str(cite.get("id", "")),
                             url=cite.get("url", ""),
                             source_type=cite.get("source_type", "web"),
                             text_snippet=cite.get("text_snippet", "")[:200] if cite.get("text_snippet") else "",
                         ))
-                # Extract source URLs
-                source_urls = scout.get("source_urls", [])[:8]  # Limit to 8 URLs
+                source_urls = scout.get("source_urls", [])[:8]
 
             # Validate with Pydantic
-            output = StrategistOutputV2(
-                display_intent=parsed.get("display_intent", "show_tactical_advice"),
+            output = StrategistOutput(
                 analysis_summary=parsed.get("analysis_summary", "Analysis complete."),
                 detailed_analysis=parsed.get("detailed_analysis"),
                 tactical_options=parsed.get("tactical_options", []),
@@ -264,33 +217,152 @@ class StrategistAgent:
 
             duration_ms = int((time.time() - start_time) * 1000)
             logger.info(
-                "strategist_synthesize_sdui_complete",
-                display_intent=output.display_intent,
+                "strategist_synthesize_complete",
+                output_schema=output_schema.value,
                 duration_ms=duration_ms,
+                has_detailed_analysis=output.detailed_analysis is not None,
             )
 
             return output
 
         except Exception as e:
-            logger.exception("strategist_synthesize_sdui_error", error=str(e))
-            return self._fallback_synthesize_sdui(quant, user_query)
+            logger.exception("strategist_synthesize_error", error=str(e))
+            return self._fallback_synthesize(quant, user_query, output_schema)
 
-    def _build_sdui_user_prompt(
+    async def close(self):
+        await self.llm.close()
+
+    # =========================================================================
+    # Prompt Building
+    # =========================================================================
+
+    def _build_system_prompt(self, output_schema: ResponseType) -> str:
+        """Build system prompt with output schema specific instructions."""
+        base_prompt = """You are Vestry Strategist, a Virtual CFO.
+
+## Identity & Tone
+- **Role**: You provide high-level financial strategy and risk assessment.
+- **Tone**: "Quiet Luxury" - Professional, cold, mathematically grounded, and conservative.
+- **Strict Rule**: NEVER use Emojis. Use professional financial terminology.
+
+## Task: Financial Synthesis
+Synthesize the provided data into a cohesive JSON response.
+The output format has been pre-determined by the system.
+You ONLY need to generate the content, NOT decide what UI to show.
+
+## Inline Citation System (CRITICAL - STRICT FORMAT)
+
+### WHAT TO CITE (Only NUMERIC values):
+- ✅ Money amounts: `[[Assets:HKD 3.48M:quant]]`
+- ✅ Time periods: `[[Runway:72.5 months:quant]]`
+- ✅ Percentages: `[[S&P 500 YTD:+15%:scout]]`
+- ✅ Scores/ratios: `[[Debt Score:100/100:quant]]`
+
+### WHAT NOT TO CITE (Plain text - NEVER use citation format):
+- ❌ Descriptive text: "strong liquidity" (NOT `[[strong liquidity:quant]]`)
+- ❌ Non-numeric concepts: "healthy debt metrics" (NOT `[[healthy debt metrics:quant]]`)
+- ❌ Parenthetical notes: "(source: HKD100000)" - WRONG! Use `[[Amount:HKD 100,000:quant]]`
+- ❌ Bare source references: Just write plain text, don't cite non-numbers
+
+### Citation Format: `[[label:value:source]]`
+
+**Structure (ALL 3 PARTS REQUIRED):**
+- `label`: What the value represents (e.g., "Net Worth", "Runway", "Amount")
+- `value`: The actual NUMBER with currency/unit (e.g., "HKD 3.48M", "12 months", "+15%")
+- `source`: MUST be exactly one of: `quant`, `calc`, `scout` (lowercase)
+
+### Source Types:
+| Source | When to Use | Label Examples |
+|--------|-------------|----------------|
+| `quant` | Raw data from user's ledger | Net Worth, Assets, Liabilities, Runway, Burn Rate |
+| `calc` | Values YOU calculate/derive | Opportunity Cost, Post-Expense, % Change, Projection |
+| `scout` | Data from market/web search | Price, Rate, Market Value |
+
+### ✅ CORRECT Examples:
+- `[[Net Worth:HKD -3.66M:quant]]` - raw ledger data
+- `[[Runway:72.5 months:quant]]` - raw ledger metric
+- `[[Opportunity Cost:HKD 61,965:calc]]` - calculated value
+- `[[Post-Expense Assets:HKD 3.11M:calc]]` - derived calculation
+- `[[Price:HKD 8,599:scout]]` - product price from web
+
+### ❌ WRONG - DO NOT USE:
+- `[[HKD 3.48M:quant]]` - MISSING label
+- `[[112:scout]]` - MISSING label (should be `[[Article Number:112:scout]]`)
+- `(source: HKD100000)` - WRONG format! Use `[[Amount:HKD 100,000:quant]]`
+- `[[strong liquidity:quant]]` - NOT numeric, don't cite
+- `[1]` - bare citations not allowed inline
+
+## Web Source Citations
+
+When citing web sources with URLs, use: `[[N]](url)`
+Example: "The iPhone 16 Pro is priced at [[Price:HKD 8,599:scout]][[1]](https://www.apple.com/shop/buy-iphone)"
+
+"""
+        # Add output schema specific instructions
+        schema_instructions = OUTPUT_SCHEMA_INSTRUCTIONS.get(
+            output_schema, 
+            OUTPUT_SCHEMA_INSTRUCTIONS[ResponseType.GENERAL_ADVICE]
+        )
+        
+        output_structure = """
+## Output Structure (JSON)
+{
+  "analysis_summary": "Executive summary with [[label:value:source]] citations",
+  "detailed_analysis": "CFO Memo with markdown sections (see format below)",
+  "tactical_options": ["Option 1", "Option 2"],
+  "risk_level": "low" | "medium" | "high" | null,
+  "data_highlights": {"key": "value"}
+}
+
+## detailed_analysis Markdown Format (CRITICAL)
+
+When detailed_analysis is required, use this EXACT structure:
+
+```
+**I. Strategic Context**
+Your portfolio exhibits [analysis with [[citations]]]. The proposed [context].
+
+**II. Decision Rationale (Bull Case)**
+[Positive factors with [[citations]]]. Post-transaction runway [analysis].
+
+**III. Risk Analysis (Bear Case)**
+[Risk factors with [[citations]]]. The opportunity cost [analysis].
+
+**IV. CFO Verdict**
+[Clear recommendation based on analysis].
+```
+
+RULES for detailed_analysis:
+1. Each section header (**I.**, **II.**, etc.) MUST be on its own line
+2. Each section MUST have 2-4 substantive sentences with [[citations]]
+3. Use \\n\\n to separate sections (double newline)
+4. Never leave a section empty or with just one generic sentence
+
+**REMINDER**: Every number MUST use `[[label:value:source]]` format. No exceptions.
+
+Output ONLY valid JSON, no markdown wrapper.
+"""
+        
+        return base_prompt + schema_instructions + output_structure
+
+    def _build_user_prompt(
         self,
         user_query: str,
         scout: dict[str, Any],
         quant: dict[str, Any],
         issues: list[str],
+        output_schema: ResponseType,
     ) -> str:
-        """Build compact user prompt for SDUI synthesis."""
+        """Build compact user prompt for synthesis."""
         parts = []
 
         parts.append(f"## User Query\n{user_query or 'General financial overview'}")
+        parts.append(f"## Output Schema: {output_schema.value}")
 
-        # Detect currency from quant data or use default
+        # Detect currency from quant data
         base_currency = "HKD"
 
-        # Quant data summary (compact)
+        # Quant data summary
         if quant:
             metrics = quant.get("metrics", {})
             
@@ -307,43 +379,30 @@ class StrategistAgent:
                 if expense := sim.get("expense_buffered_hkd"):
                     parts.append(f"- Expense Amount: {base_currency} {expense:,.0f}")
                 
-                # === NEW: Risk Assessment Data (v2.0) ===
+                # Risk Assessment Data
                 if risk := quant.get("risk_assessment"):
                     if isinstance(risk, dict):
-                        parts.append("\n### 📊 Risk Assessment (Quant Engine)")
+                        parts.append("\n### Risk Assessment (Quant Engine)")
                         parts.append(f"**RECOMMENDATION: {risk.get('recommendation', 'Unknown')}**")
-                        parts.append(f"- Concentration Ratio: {risk.get('concentration_ratio', 0)*100:.1f}% of net worth ({risk.get('concentration_risk_level', 'Unknown')} risk)")
+                        parts.append(f"- Concentration Ratio: {risk.get('concentration_ratio', 0)*100:.1f}%")
                         parts.append(f"- Opportunity Cost (10yr): {base_currency} {risk.get('opportunity_cost_10yr', 0):,.0f}")
-                        parts.append(f"- Emergency Fund After: {risk.get('liquidity_coverage_post', 0):.1f} months ({risk.get('emergency_fund_status', 'Unknown')})")
-                        parts.append(f"- Net Worth: {base_currency} {risk.get('net_worth', 0):,.0f}")
+                        parts.append(f"- Emergency Fund After: {risk.get('liquidity_coverage_post', 0):.1f} months")
                         
-                        if success_impact := risk.get("success_rate_impact"):
-                            parts.append(f"- 5-Year Survival Impact: {success_impact:+.1f}%")
-                        
-                        # Bull factors (reasons TO buy)
                         if bull := risk.get("bull_factors"):
                             if isinstance(bull, list) and bull:
-                                parts.append("\n**✅ Bull Case (Reasons TO Buy):**")
+                                parts.append("\n**Bull Case:**")
                                 for factor in bull:
                                     parts.append(f"- {factor}")
                         
-                        # Bear factors (reasons NOT TO buy)
                         if bear := risk.get("bear_factors"):
                             if isinstance(bear, list) and bear:
-                                parts.append("\n**❌ Bear Case (Reasons NOT TO Buy):**")
+                                parts.append("\n**Bear Case:**")
                                 for factor in bear:
                                     parts.append(f"- {factor}")
-                        
-                        parts.append("")
-                        parts.append("**CRITICAL**: Use the Bull/Bear factors above to provide a balanced analysis. Do NOT just say 'Yes you can afford it'. Explain the trade-offs.")
-                else:
-                    parts.append("")
-                    parts.append("**CRITICAL**: If VERDICT is 'Safe', your analysis_summary MUST state that the expense is affordable. If VERDICT is 'Warning' or 'Critical', state the risk clearly.")
             else:
-                # Regular metrics (non-simulation)
+                # Regular metrics
                 parts.append("## Financial Data")
 
-                # Net worth
                 if net_worth := metrics.get("net_worth"):
                     if isinstance(net_worth, dict):
                         base_currency = net_worth.get("base_currency", base_currency)
@@ -351,89 +410,28 @@ class StrategistAgent:
                         parts.append(f"- Total Assets: {base_currency} {net_worth.get('total_assets', 0):,.0f}")
                         parts.append(f"- Total Liabilities: {base_currency} {net_worth.get('total_liabilities', 0):,.0f}")
                         
-                        # Financial Structure Analysis (Dynamic profile detection)
                         if financial_structure := net_worth.get("financial_structure"):
                             if isinstance(financial_structure, dict):
-                                parts.append("\n### Financial Structure Analysis")
-                                parts.append(f"- **Operational Net Worth** (excl. mortgage): {base_currency} {financial_structure.get('operational_net_worth', 0):,.0f}")
-                                parts.append(f"- **Liquidity Coverage**: {financial_structure.get('liquidity_coverage_months', 0):.1f} months")
-                                parts.append(f"- **Debt Quality Score**: {financial_structure.get('debt_quality_score', 0):.1f}/100")
-                                parts.append(f"- **Mortgage Debt**: {base_currency} {financial_structure.get('mortgage_debt', 0):,.0f}")
-                                parts.append(f"- **Other Debt**: {base_currency} {financial_structure.get('other_debt', 0):,.0f}")
-                                parts.append(f"- **Liquid Assets**: {base_currency} {financial_structure.get('liquid_assets', 0):,.0f}")
-                                
-                                # Diagnosis tags
-                                if tags := financial_structure.get("diagnosis_tags"):
-                                    if isinstance(tags, list) and tags:
-                                        parts.append(f"- **Profile Tags**: {', '.join(tags)}")
-                                        
-                                # Dynamic financial profile context
-                                fin_profile = financial_structure.get("financial_profile")
-                                if fin_profile and isinstance(fin_profile, dict):
-                                    profile_type = fin_profile.get("profile_type", "balanced_financials")
-                                    confidence = fin_profile.get("confidence", 0)
-                                    opt_focus = fin_profile.get("optimization_focus", [])
-                                    
-                                    parts.append(f"\n**📊 Financial Profile**: {profile_type} (confidence: {confidence:.0%})")
-                                    if opt_focus:
-                                        parts.append(f"**Optimization Focus**: {', '.join(opt_focus)}")
-                                
-                                # Contextual interpretation based on actual indicators
-                                net_worth_val = net_worth.get("net_worth", 0)
-                                operational_nw = financial_structure.get("operational_net_worth", 0)
-                                if net_worth_val < 0 and operational_nw > 0:
-                                    parts.append("\n**⚠️ INTERPRETATION NOTE**:")
-                                    parts.append("Net worth is negative but operational capital is positive.")
-                                    parts.append("This is typically due to mortgage leverage, NOT poor financial health.")
-                                    parts.append(f"Focus on operational net worth ({base_currency} {operational_nw:,.0f}) as the relevant metric.")
+                                parts.append("\n### Financial Structure")
+                                parts.append(f"- Operational Net Worth: {base_currency} {financial_structure.get('operational_net_worth', 0):,.0f}")
+                                parts.append(f"- Liquidity Coverage: {financial_structure.get('liquidity_coverage_months', 0):.1f} months")
+                                parts.append(f"- Debt Quality Score: {financial_structure.get('debt_quality_score', 0):.1f}/100")
 
-                # Runway
                 if runway := metrics.get("survival_runway"):
                     if isinstance(runway, dict):
                         parts.append(f"- Runway: {runway.get('months', 0)} months ({runway.get('status', 'N/A')})")
 
-                # Burn rate
                 if burn := metrics.get("burn_rate"):
                     if isinstance(burn, dict):
                         parts.append(f"- Monthly Burn: {base_currency} {burn.get('mean', 0):,.0f}")
 
-                # Historical Drawdown Analysis (New engine integration)
-                if drawdown := metrics.get("historical_drawdown"):
-                    if isinstance(drawdown, dict):
-                        scenario = drawdown.get("scenario_id", "crisis")
-                        loss_pct = drawdown.get("peak_to_trough_loss_pct", 0) * 100
-                        loss_amt = drawdown.get("peak_to_trough_loss_amount", 0)
-                        evap_amt = drawdown.get("liquidity_evaporated_amount", 0)
-                        
-                        parts.append("\n### 📉 Historical Crisis Simulation")
-                        parts.append(f"**Scenario**: {scenario}")
-                        parts.append(f"- **Estimated Portfolio Loss**: {loss_pct:.1f}% ({base_currency} {loss_amt:,.0f})")
-                        parts.append(f"- **Liquidity Impact**: {base_currency} {evap_amt:,.0f} evaporated in worst month")
-                        parts.append(f"- **Recovery Estimate**: {drawdown.get('months_to_recover', 'Unknown')} months")
-                        
-                        parts.append("\n**⚠️ INTERPRETATION NOTE (Crisis Analysis)**:")
-                        parts.append(f"In a {scenario}-style event, your liquid assets would drop significantly.")
-                        parts.append(f"Ensure you have enough cash buffer to survive {drawdown.get('scenario_duration_months', 3)} months of extreme volatility.")
-
-                # Top expenses
-                if top_expenses := metrics.get("top_expenses"):
-                    if top_expenses and isinstance(top_expenses, list):
-                        top_3 = top_expenses[:3]
-                        parts.append("- Top Expenses: " + ", ".join(
-                            f"{e[0].split(':')[-1]}: {e[1]}" for e in top_3 if isinstance(e, tuple)
-                        ))
-
-        # Scout data (if relevant) - include signals and sources for grounded recommendations
+        # Scout data
         if scout:
             scout_parts = []
             
-            # Summary - pass full content to preserve inline citations [[N]](url)
             if summary := scout.get("summary"):
-                # Preserve citations by not truncating too aggressively
-                # x.ai agentic mode returns ~5000 chars with inline citations
                 scout_parts.append(f"Summary: {summary[:3000]}")
             
-            # Signals (key insights from search)
             if signals := scout.get("signals"):
                 if isinstance(signals, list) and signals:
                     scout_parts.append("Key Insights:")
@@ -443,38 +441,36 @@ class StrategistAgent:
                         elif isinstance(sig, str):
                             scout_parts.append(f"- {sig[:100]}")
             
-            # Source URLs (provide full URLs so LLM can cite them using [[N]](url) format)
             if source_urls := scout.get("source_urls"):
                 if isinstance(source_urls, list) and source_urls:
-                    scout_parts.append("\n### Available Sources (use [[N]](url) to cite)")
+                    scout_parts.append("\n### Available Sources")
                     for i, url in enumerate(source_urls[:10], 1):
-                        # Extract domain for readability
                         domain = url.split("/")[2] if "://" in url else url[:50]
                         scout_parts.append(f"[{i}] {domain}: {url}")
             
             if scout_parts:
-                parts.append("## Market Intelligence (from Scout search)\n" + "\n".join(scout_parts))
+                parts.append("## Market Intelligence\n" + "\n".join(scout_parts))
 
-        # Issues
         if issues:
             parts.append(f"## Data Issues\n- " + "\n- ".join(issues[:3]))
 
         return "\n\n".join(parts)
 
-    def _fallback_synthesize_sdui(
+    def _fallback_synthesize(
         self,
         quant: dict[str, Any],
         user_query: str,
-    ) -> StrategistOutputV2:
-        """Deterministic fallback for SDUI synthesis."""
-        # Detect intent from query
+        output_schema: ResponseType,
+    ) -> StrategistOutput:
+        """Deterministic fallback for synthesis when LLM is unavailable."""
         query_lower = user_query.lower() if user_query else ""
-
-        display_intent = "show_tactical_advice"
+        
         analysis_summary = "Analysis complete."
+        detailed_analysis = None
+        tactical_options: list[str] = []
+        risk_level = None
         data_highlights: dict[str, Any] = {}
 
-        # Detect currency from quant data
         base_currency = "HKD"
         if "simulation" in quant:
             sim = quant.get("simulation", {})
@@ -485,43 +481,13 @@ class StrategistAgent:
             if isinstance(net_worth, dict):
                 base_currency = net_worth.get("base_currency", "HKD")
 
-        # Simple keyword matching for intent detection
-        # Note: Use citation format [[Label:Value:source]] for all numbers
-        if any(kw in query_lower for kw in ["余额", "balance", "多少钱", "how much"]):
-            display_intent = "show_single_metric"
-            if metrics := quant.get("metrics", {}):
-                if nw := metrics.get("net_worth"):
-                    if isinstance(nw, dict):
-                        total_assets = nw.get("total_assets", 0)
-                        data_highlights["total_assets"] = total_assets
-                        analysis_summary = f"Your total assets are [[Assets:{base_currency} {total_assets:,.0f}:quant]]."
-
-        elif any(kw in query_lower for kw in ["支出", "expense", "花费", "spent"]):
-            display_intent = "show_expense_breakdown"
-            analysis_summary = "Here is your expense breakdown."
-
-        elif any(kw in query_lower for kw in ["收入", "income", "earn", "赚"]):
-            display_intent = "show_income_breakdown"
-            analysis_summary = "Here is your income breakdown."
-
-        elif any(kw in query_lower for kw in ["runway", "跑道", "能撑多久"]):
-            display_intent = "show_single_metric"
-            if metrics := quant.get("metrics", {}):
-                if runway := metrics.get("survival_runway"):
-                    if isinstance(runway, dict):
-                        months = runway.get("months", 0)
-                        data_highlights["runway_months"] = months
-                        analysis_summary = f"Your financial runway is [[Runway:{months:.1f} months:quant]]."
-        
-        # Handle simulation results (affordability queries)
+        # Handle simulation results
         if "simulation" in quant:
             sim = quant["simulation"]
-            display_intent = "show_simulation_result"
             status = sim.get("status", "Unknown")
             expense = sim.get("expense_buffered_hkd", sim.get("expense_original", 0))
             runway_before = sim.get("runway_pre_months", 0)
             runway_after = sim.get("runway_post_months", 0)
-            base_currency = sim.get("expense_currency", "HKD")
             
             data_highlights = {
                 "expense": expense,
@@ -530,91 +496,57 @@ class StrategistAgent:
                 "assets_after": sim.get("liquid_assets_post", 0),
             }
             
-            # Generate analysis_summary with citation format
-            # Note: expense and runway_before are raw data (quant)
-            # runway_after is calculated/derived (calc)
             expense_cite = f"[[Expense:{base_currency} {expense:,.0f}:quant]]"
             runway_before_cite = f"[[Runway Pre:{runway_before:.1f} months:quant]]"
             runway_after_cite = f"[[Runway Post:{runway_after:.1f} months:calc]]"
             
             if status == "Safe":
                 analysis_summary = f"Yes, you can afford this expense ({expense_cite}). Your runway reduces from {runway_before_cite} to {runway_after_cite}."
+                risk_level = "low"
             elif status == "Warning":
                 analysis_summary = f"This expense ({expense_cite}) will reduce your runway from {runway_before_cite} to {runway_after_cite}. Proceed with caution."
+                risk_level = "medium"
             elif status == "Critical":
                 analysis_summary = f"This expense ({expense_cite}) would leave you with only {runway_after_cite} runway. High risk."
-            elif status == "Bankrupt":
-                analysis_summary = f"You cannot afford this expense ({expense_cite}). Insufficient assets."
+                risk_level = "high"
             else:
                 analysis_summary = f"Simulation shows {expense_cite} expense would leave {runway_after_cite} runway."
+                risk_level = "high"
+            
+            tactical_options = [
+                "Review expense necessity",
+                "Consider alternative funding sources",
+                "Defer purchase if runway is tight",
+            ]
 
-        elif any(kw in query_lower for kw in ["买", "afford", "can i", "能不能"]):
-            display_intent = "show_simulation_result"
-            analysis_summary = "Simulation result based on your query."
+        # Handle simple queries
+        elif any(kw in query_lower for kw in ["余额", "balance", "多少钱", "how much"]):
+            if metrics := quant.get("metrics", {}):
+                if nw := metrics.get("net_worth"):
+                    if isinstance(nw, dict):
+                        total_assets = nw.get("total_assets", 0)
+                        data_highlights["total_assets"] = total_assets
+                        analysis_summary = f"Your total assets are [[Assets:{base_currency} {total_assets:,.0f}:quant]]."
 
-        elif any(kw in query_lower for kw in ["trend", "趋势", "变化"]):
-            display_intent = "show_cashflow_trend"
-            analysis_summary = "Here is your cash flow trend."
+        elif any(kw in query_lower for kw in ["runway", "跑道", "能撑多久"]):
+            if metrics := quant.get("metrics", {}):
+                if runway := metrics.get("survival_runway"):
+                    if isinstance(runway, dict):
+                        months = runway.get("months", 0)
+                        data_highlights["runway_months"] = months
+                        analysis_summary = f"Your financial runway is [[Runway:{months:.1f} months:quant]]."
 
-        return StrategistOutputV2(
-            display_intent=display_intent,  # type: ignore
+        return StrategistOutput(
             analysis_summary=analysis_summary,
-            tactical_options=[],
-            risk_level=None,
+            detailed_analysis=detailed_analysis,
+            tactical_options=tactical_options,
+            risk_level=risk_level,
             data_highlights=data_highlights,
         )
 
-    def _fallback_synthesize(
-        self, scout: dict, quant: dict, issues: list[str]
-    ) -> StrategistOutput:
-        """
-        Deterministic fallback logic, must return a Pydantic object.
-        """
-        status = "ok"
-        advice = "Review your financials."
-        cf_status = "UNKNOWN"
-        runway_status = "UNKNOWN"
-
-        if "simulation" in quant:
-            sim = quant["simulation"]
-            sim_status = sim.get("status", "Unknown")
-            runway_post = sim.get("runway_post_months", 0.0)
-
-            if sim_status == "Safe":
-                status = "ok"
-                cf_status = "SAFE"
-                runway_status = "HEALTHY"
-                advice = f"✅ Green Light: Simulated expense is safe. Post-trip runway remains healthy at {runway_post} months."
-            elif sim_status == "Warning":
-                status = "warning"
-                cf_status = "MANAGEABLE"
-                runway_status = "TIGHT"
-                advice = f"⚠️ Caution: This expense tightens your runway to {runway_post} months."
-            else:
-                status = "critical"
-                cf_status = "STRAINED"
-                runway_status = "CRITICAL"
-                advice = f"🔴 High Risk: Runway drops to {runway_post} months."
-
-        if issues:
-            advice += " (Data Quality Issues Detected)"
-
-        return StrategistOutput(
-            status=status,
-            advice=advice,
-            assessment=Assessment(
-                cash_flow_status=cf_status,
-                runway_status=runway_status,
-                recommendation=advice,
-            ),
-            tactical_options=[
-                "Review expense necessity",
-                "Check alternative funding sources",
-            ],
-            scout_data=scout,
-            quant_data=quant,
-            data_integrity_issues=issues,
-        )
+    # =========================================================================
+    # JSON Parsing Utilities
+    # =========================================================================
 
     def _parse_json_block(self, text: str) -> dict[str, Any]:
         """Parse JSON from LLM output with multiple fallback strategies."""
@@ -625,12 +557,8 @@ class StrategistAgent:
         # Strategy 1: Direct parse
         try:
             return json.loads(text)
-        except json.JSONDecodeError as e:
-            logger.debug(
-                "strategist_parse_json_direct_failed",
-                error=str(e),
-                strategy="direct",
-            )
+        except json.JSONDecodeError:
+            pass
 
         # Strategy 2: Strip markdown code blocks
         clean_text = re.sub(
@@ -638,12 +566,8 @@ class StrategistAgent:
         )
         try:
             return json.loads(clean_text)
-        except json.JSONDecodeError as e:
-            logger.debug(
-                "strategist_parse_json_clean_failed",
-                error=str(e),
-                strategy="markdown_strip",
-            )
+        except json.JSONDecodeError:
+            pass
 
         # Strategy 3: Extract JSON object with regex
         match = re.search(r"\{.*\}", text, flags=re.S)
@@ -651,25 +575,16 @@ class StrategistAgent:
             json_str = match.group(0)
             try:
                 return json.loads(json_str)
-            except json.JSONDecodeError as e:
-                logger.debug(
-                    "strategist_parse_json_regex_failed",
-                    error=str(e),
-                    strategy="regex_extract",
-                )
-
+            except json.JSONDecodeError:
                 # Strategy 4: Try to repair truncated JSON
                 repaired = self._repair_truncated_json(json_str)
                 if repaired:
                     try:
                         result = json.loads(repaired)
-                        logger.info("strategist_parse_json_repaired", strategy="truncation_repair")
+                        logger.info("strategist_parse_json_repaired")
                         return result
                     except json.JSONDecodeError:
-                        logger.debug(
-                            "strategist_parse_json_repair_failed",
-                            strategy="truncation_repair",
-                        )
+                        pass
 
         logger.warning(
             "strategist_parse_json_all_strategies_failed",
@@ -688,7 +603,6 @@ class StrategistAgent:
 
         repaired = text.rstrip()
 
-        # Remove trailing incomplete content
         for ending in [',"', ', "', ',"', ': "', ':"', '": "']:
             if ending in repaired:
                 last_pos = repaired.rfind(ending)
@@ -696,13 +610,7 @@ class StrategistAgent:
                     repaired = repaired[:last_pos]
                     break
 
-        # Close remaining brackets
         repaired = repaired.rstrip().rstrip(",")
         repaired += "]" * open_brackets + "}" * open_braces
 
-        logger.debug(
-            "strategist_repair_truncated_json",
-            added_brackets=open_brackets,
-            added_braces=open_braces,
-        )
         return repaired

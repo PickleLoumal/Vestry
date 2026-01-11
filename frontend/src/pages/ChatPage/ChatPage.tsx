@@ -165,8 +165,8 @@ export default function ChatPage() {
     const eventLog: StreamingEvent[] = []; // Accumulate all events
 
     try {
-      // Use streaming SDUI endpoint for real-time progress
-      const response = await fetch('http://127.0.0.1:8000/agents/sdui/analyze/stream', {
+      // Use streaming endpoint for real-time progress (v4.0 architecture)
+      const response = await fetch('http://127.0.0.1:8000/agents/analyze/stream', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',

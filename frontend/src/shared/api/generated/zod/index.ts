@@ -654,13 +654,13 @@ export const quantDeepscanQuantDeepscanPostResponse = zod
   )
 
 /**
- * SDUI v3.0: Analyze query and return Server-Driven UI response.
+ * v4.0: Analyze query and return structured UI response.
 
-This endpoint implements the SDUI architecture:
-1. Query → Orchestrator (intent classification)
-2. Quant executes with health reporting
+This endpoint implements the intent-driven architecture:
+1. Query -> Orchestrator (intent classification with taxonomy)
+2. Agents execute based on intent.required_agents
 3. Health-based routing (error/onboarding/normal)
-4. Strategist generates semantic intent
+4. Strategist generates content based on intent.output_schema
 5. Presenter generates deterministic WidgetResponse
 
 The response contains a recursive layout structure with typed widgets
@@ -669,77 +669,72 @@ that the frontend renders directly without additional logic.
 Returns:
     WidgetResponse with protocol_version, layout (sections + widgets),
     and optional health_warning.
- * @summary Sdui Analyze
+ * @summary Analyze
  */
-export const sduiAnalyzeAgentsSduiAnalyzePostHeader = zod.object({
+export const analyzeAgentsAnalyzePostHeader = zod.object({
   authorization: zod.string().describe('Bearer token for authentication'),
 })
 
-export const sduiAnalyzeAgentsSduiAnalyzePostBodyQueryMax = 4000
+export const analyzeAgentsAnalyzePostBodyQueryMax = 4000
 
-export const sduiAnalyzeAgentsSduiAnalyzePostBody = zod
+export const analyzeAgentsAnalyzePostBody = zod
   .object({
     query: zod
       .string()
       .min(1)
-      .max(sduiAnalyzeAgentsSduiAnalyzePostBodyQueryMax)
+      .max(analyzeAgentsAnalyzePostBodyQueryMax)
       .describe("User's question or command"),
   })
   .describe('Request schema for SDUI chat streaming.')
 
-export const sduiAnalyzeAgentsSduiAnalyzePostResponseProtocolVersionDefault = '1.0'
-export const sduiAnalyzeAgentsSduiAnalyzePostResponseLayoutSectionsItemLayoutDefault = 'column'
-export const sduiAnalyzeAgentsSduiAnalyzePostResponseLayoutSectionsItemWidgetsItemWidgetDefault =
+export const analyzeAgentsAnalyzePostResponseProtocolVersionDefault = '1.0'
+export const analyzeAgentsAnalyzePostResponseLayoutSectionsItemLayoutDefault = 'column'
+export const analyzeAgentsAnalyzePostResponseLayoutSectionsItemWidgetsItemWidgetDefault =
   'stat_card'
-export const sduiAnalyzeAgentsSduiAnalyzePostResponseLayoutSectionsItemWidgetsItemWidgetDefaultOne =
+export const analyzeAgentsAnalyzePostResponseLayoutSectionsItemWidgetsItemWidgetDefaultOne =
   'pie_chart'
-export const sduiAnalyzeAgentsSduiAnalyzePostResponseLayoutSectionsItemWidgetsItemShowLegendDefault = true
-export const sduiAnalyzeAgentsSduiAnalyzePostResponseLayoutSectionsItemWidgetsItemDonutDefault = true
-export const sduiAnalyzeAgentsSduiAnalyzePostResponseLayoutSectionsItemWidgetsItemWidgetDefaultTwo =
+export const analyzeAgentsAnalyzePostResponseLayoutSectionsItemWidgetsItemShowLegendDefault = true
+export const analyzeAgentsAnalyzePostResponseLayoutSectionsItemWidgetsItemDonutDefault = true
+export const analyzeAgentsAnalyzePostResponseLayoutSectionsItemWidgetsItemWidgetDefaultTwo =
   'bar_chart'
-export const sduiAnalyzeAgentsSduiAnalyzePostResponseLayoutSectionsItemWidgetsItemXAxisDefault =
-  'period'
-export const sduiAnalyzeAgentsSduiAnalyzePostResponseLayoutSectionsItemWidgetsItemYAxisDefault =
-  'value'
-export const sduiAnalyzeAgentsSduiAnalyzePostResponseLayoutSectionsItemWidgetsItemWidgetDefaultThree =
+export const analyzeAgentsAnalyzePostResponseLayoutSectionsItemWidgetsItemXAxisDefault = 'period'
+export const analyzeAgentsAnalyzePostResponseLayoutSectionsItemWidgetsItemYAxisDefault = 'value'
+export const analyzeAgentsAnalyzePostResponseLayoutSectionsItemWidgetsItemWidgetDefaultThree =
   'line_chart'
-export const sduiAnalyzeAgentsSduiAnalyzePostResponseLayoutSectionsItemWidgetsItemXAxisDefaultOne =
-  'period'
-export const sduiAnalyzeAgentsSduiAnalyzePostResponseLayoutSectionsItemWidgetsItemLinesDefault = [
-  'value',
-]
-export const sduiAnalyzeAgentsSduiAnalyzePostResponseLayoutSectionsItemWidgetsItemWidgetDefaultFour =
+export const analyzeAgentsAnalyzePostResponseLayoutSectionsItemWidgetsItemXAxisDefaultOne = 'period'
+export const analyzeAgentsAnalyzePostResponseLayoutSectionsItemWidgetsItemLinesDefault = ['value']
+export const analyzeAgentsAnalyzePostResponseLayoutSectionsItemWidgetsItemWidgetDefaultFour =
   'table'
-export const sduiAnalyzeAgentsSduiAnalyzePostResponseLayoutSectionsItemWidgetsItemMaxRowsDefault = 10
-export const sduiAnalyzeAgentsSduiAnalyzePostResponseLayoutSectionsItemWidgetsItemShowTotalDefault = false
-export const sduiAnalyzeAgentsSduiAnalyzePostResponseLayoutSectionsItemWidgetsItemWidgetDefaultFive =
+export const analyzeAgentsAnalyzePostResponseLayoutSectionsItemWidgetsItemMaxRowsDefault = 10
+export const analyzeAgentsAnalyzePostResponseLayoutSectionsItemWidgetsItemShowTotalDefault = false
+export const analyzeAgentsAnalyzePostResponseLayoutSectionsItemWidgetsItemWidgetDefaultFive =
   'markdown'
-export const sduiAnalyzeAgentsSduiAnalyzePostResponseLayoutSectionsItemWidgetsItemWidgetDefaultSix =
+export const analyzeAgentsAnalyzePostResponseLayoutSectionsItemWidgetsItemWidgetDefaultSix =
   'tactical_options'
-export const sduiAnalyzeAgentsSduiAnalyzePostResponseLayoutSectionsItemWidgetsItemShowRiskBadgeDefault = true
-export const sduiAnalyzeAgentsSduiAnalyzePostResponseLayoutSectionsItemWidgetsItemWidgetDefaultSeven =
+export const analyzeAgentsAnalyzePostResponseLayoutSectionsItemWidgetsItemShowRiskBadgeDefault = true
+export const analyzeAgentsAnalyzePostResponseLayoutSectionsItemWidgetsItemWidgetDefaultSeven =
   'system_error'
-export const sduiAnalyzeAgentsSduiAnalyzePostResponseLayoutSectionsItemWidgetsItemWidgetDefaultEight =
+export const analyzeAgentsAnalyzePostResponseLayoutSectionsItemWidgetsItemWidgetDefaultEight =
   'onboarding'
-export const sduiAnalyzeAgentsSduiAnalyzePostResponseLayoutSectionsItemWidgetsItemCurrentStepDefault = 0
-export const sduiAnalyzeAgentsSduiAnalyzePostResponseLayoutSectionsItemWidgetsItemWidgetDefaultNine =
+export const analyzeAgentsAnalyzePostResponseLayoutSectionsItemWidgetsItemCurrentStepDefault = 0
+export const analyzeAgentsAnalyzePostResponseLayoutSectionsItemWidgetsItemWidgetDefaultNine =
   'warning_banner'
-export const sduiAnalyzeAgentsSduiAnalyzePostResponseLayoutSectionsItemWidgetsItemDismissibleDefault = true
-export const sduiAnalyzeAgentsSduiAnalyzePostResponseLayoutSectionsItemWidgetsItemWidgetDefaultOnezero =
+export const analyzeAgentsAnalyzePostResponseLayoutSectionsItemWidgetsItemDismissibleDefault = true
+export const analyzeAgentsAnalyzePostResponseLayoutSectionsItemWidgetsItemWidgetDefaultOnezero =
   'source_links'
-export const sduiAnalyzeAgentsSduiAnalyzePostResponseLayoutSectionsItemWidgetsItemTitleDefaultThreezero =
+export const analyzeAgentsAnalyzePostResponseLayoutSectionsItemWidgetsItemTitleDefaultThreezero =
   'Sources'
-export const sduiAnalyzeAgentsSduiAnalyzePostResponseLayoutSectionsItemWidgetsItemWidgetDefaultOneone =
+export const analyzeAgentsAnalyzePostResponseLayoutSectionsItemWidgetsItemWidgetDefaultOneone =
   'tradeoff'
-export const sduiAnalyzeAgentsSduiAnalyzePostResponseLayoutSectionsItemWidgetsItemCurrencyDefaultNine =
+export const analyzeAgentsAnalyzePostResponseLayoutSectionsItemWidgetsItemCurrencyDefaultNine =
   'HKD'
-export const sduiAnalyzeAgentsSduiAnalyzePostResponseLayoutSectionsItemCollapsedDefault = false
+export const analyzeAgentsAnalyzePostResponseLayoutSectionsItemCollapsedDefault = false
 
-export const sduiAnalyzeAgentsSduiAnalyzePostResponse = zod
+export const analyzeAgentsAnalyzePostResponse = zod
   .object({
     protocol_version: zod
       .string()
-      .default(sduiAnalyzeAgentsSduiAnalyzePostResponseProtocolVersionDefault)
+      .default(analyzeAgentsAnalyzePostResponseProtocolVersionDefault)
       .describe('SDUI protocol version for compatibility'),
     layout: zod
       .object({
@@ -754,7 +749,7 @@ export const sduiAnalyzeAgentsSduiAnalyzePostResponse = zod
                   .describe('Optional section header'),
                 layout: zod
                   .enum(['row', 'column', 'grid', 'tabs', 'full'])
-                  .default(sduiAnalyzeAgentsSduiAnalyzePostResponseLayoutSectionsItemLayoutDefault)
+                  .default(analyzeAgentsAnalyzePostResponseLayoutSectionsItemLayoutDefault)
                   .describe('Layout mode for child widgets'),
                 widgets: zod
                   .array(
@@ -765,7 +760,7 @@ export const sduiAnalyzeAgentsSduiAnalyzePostResponse = zod
                           widget: zod
                             .literal('stat_card')
                             .default(
-                              sduiAnalyzeAgentsSduiAnalyzePostResponseLayoutSectionsItemWidgetsItemWidgetDefault
+                              analyzeAgentsAnalyzePostResponseLayoutSectionsItemWidgetsItemWidgetDefault
                             ),
                           id: zod.string().optional().describe('Unique widget ID for React keys'),
                           title: zod
@@ -804,7 +799,7 @@ export const sduiAnalyzeAgentsSduiAnalyzePostResponse = zod
                           widget: zod
                             .literal('pie_chart')
                             .default(
-                              sduiAnalyzeAgentsSduiAnalyzePostResponseLayoutSectionsItemWidgetsItemWidgetDefaultOne
+                              analyzeAgentsAnalyzePostResponseLayoutSectionsItemWidgetsItemWidgetDefaultOne
                             ),
                           id: zod.string().optional().describe('Unique widget ID for React keys'),
                           title: zod
@@ -817,13 +812,13 @@ export const sduiAnalyzeAgentsSduiAnalyzePostResponse = zod
                           show_legend: zod
                             .boolean()
                             .default(
-                              sduiAnalyzeAgentsSduiAnalyzePostResponseLayoutSectionsItemWidgetsItemShowLegendDefault
+                              analyzeAgentsAnalyzePostResponseLayoutSectionsItemWidgetsItemShowLegendDefault
                             )
                             .describe('Show legend below chart'),
                           donut: zod
                             .boolean()
                             .default(
-                              sduiAnalyzeAgentsSduiAnalyzePostResponseLayoutSectionsItemWidgetsItemDonutDefault
+                              analyzeAgentsAnalyzePostResponseLayoutSectionsItemWidgetsItemDonutDefault
                             )
                             .describe('Render as donut (hole in center)'),
                           currency: zod
@@ -839,7 +834,7 @@ export const sduiAnalyzeAgentsSduiAnalyzePostResponse = zod
                           widget: zod
                             .literal('bar_chart')
                             .default(
-                              sduiAnalyzeAgentsSduiAnalyzePostResponseLayoutSectionsItemWidgetsItemWidgetDefaultTwo
+                              analyzeAgentsAnalyzePostResponseLayoutSectionsItemWidgetsItemWidgetDefaultTwo
                             ),
                           id: zod.string().optional().describe('Unique widget ID for React keys'),
                           title: zod
@@ -852,13 +847,13 @@ export const sduiAnalyzeAgentsSduiAnalyzePostResponse = zod
                           x_axis: zod
                             .string()
                             .default(
-                              sduiAnalyzeAgentsSduiAnalyzePostResponseLayoutSectionsItemWidgetsItemXAxisDefault
+                              analyzeAgentsAnalyzePostResponseLayoutSectionsItemWidgetsItemXAxisDefault
                             )
                             .describe('Key for X axis values'),
                           y_axis: zod
                             .string()
                             .default(
-                              sduiAnalyzeAgentsSduiAnalyzePostResponseLayoutSectionsItemWidgetsItemYAxisDefault
+                              analyzeAgentsAnalyzePostResponseLayoutSectionsItemWidgetsItemYAxisDefault
                             )
                             .describe('Key for Y axis values'),
                           bars: zod
@@ -878,7 +873,7 @@ export const sduiAnalyzeAgentsSduiAnalyzePostResponse = zod
                           widget: zod
                             .literal('line_chart')
                             .default(
-                              sduiAnalyzeAgentsSduiAnalyzePostResponseLayoutSectionsItemWidgetsItemWidgetDefaultThree
+                              analyzeAgentsAnalyzePostResponseLayoutSectionsItemWidgetsItemWidgetDefaultThree
                             ),
                           id: zod.string().optional().describe('Unique widget ID for React keys'),
                           title: zod
@@ -891,13 +886,13 @@ export const sduiAnalyzeAgentsSduiAnalyzePostResponse = zod
                           x_axis: zod
                             .string()
                             .default(
-                              sduiAnalyzeAgentsSduiAnalyzePostResponseLayoutSectionsItemWidgetsItemXAxisDefaultOne
+                              analyzeAgentsAnalyzePostResponseLayoutSectionsItemWidgetsItemXAxisDefaultOne
                             )
                             .describe('Key for X axis values'),
                           lines: zod
                             .array(zod.string())
                             .default(
-                              sduiAnalyzeAgentsSduiAnalyzePostResponseLayoutSectionsItemWidgetsItemLinesDefault
+                              analyzeAgentsAnalyzePostResponseLayoutSectionsItemWidgetsItemLinesDefault
                             )
                             .describe('Keys for line values'),
                           currency: zod
@@ -913,7 +908,7 @@ export const sduiAnalyzeAgentsSduiAnalyzePostResponse = zod
                           widget: zod
                             .literal('table')
                             .default(
-                              sduiAnalyzeAgentsSduiAnalyzePostResponseLayoutSectionsItemWidgetsItemWidgetDefaultFour
+                              analyzeAgentsAnalyzePostResponseLayoutSectionsItemWidgetsItemWidgetDefaultFour
                             ),
                           id: zod.string().optional().describe('Unique widget ID for React keys'),
                           title: zod
@@ -929,7 +924,7 @@ export const sduiAnalyzeAgentsSduiAnalyzePostResponse = zod
                           max_rows: zod
                             .union([zod.number(), zod.null()])
                             .default(
-                              sduiAnalyzeAgentsSduiAnalyzePostResponseLayoutSectionsItemWidgetsItemMaxRowsDefault
+                              analyzeAgentsAnalyzePostResponseLayoutSectionsItemWidgetsItemMaxRowsDefault
                             )
                             .describe('Max rows to display initially'),
                           show_total: zod.boolean().optional().describe('Show total row at bottom'),
@@ -942,7 +937,7 @@ export const sduiAnalyzeAgentsSduiAnalyzePostResponse = zod
                           widget: zod
                             .literal('markdown')
                             .default(
-                              sduiAnalyzeAgentsSduiAnalyzePostResponseLayoutSectionsItemWidgetsItemWidgetDefaultFive
+                              analyzeAgentsAnalyzePostResponseLayoutSectionsItemWidgetsItemWidgetDefaultFive
                             ),
                           id: zod.string().optional().describe('Unique widget ID for React keys'),
                           title: zod
@@ -959,7 +954,7 @@ export const sduiAnalyzeAgentsSduiAnalyzePostResponse = zod
                           widget: zod
                             .literal('tactical_options')
                             .default(
-                              sduiAnalyzeAgentsSduiAnalyzePostResponseLayoutSectionsItemWidgetsItemWidgetDefaultSix
+                              analyzeAgentsAnalyzePostResponseLayoutSectionsItemWidgetsItemWidgetDefaultSix
                             ),
                           id: zod.string().optional().describe('Unique widget ID for React keys'),
                           title: zod
@@ -972,7 +967,7 @@ export const sduiAnalyzeAgentsSduiAnalyzePostResponse = zod
                           show_risk_badge: zod
                             .boolean()
                             .default(
-                              sduiAnalyzeAgentsSduiAnalyzePostResponseLayoutSectionsItemWidgetsItemShowRiskBadgeDefault
+                              analyzeAgentsAnalyzePostResponseLayoutSectionsItemWidgetsItemShowRiskBadgeDefault
                             )
                             .describe('Show risk level badges'),
                         })
@@ -984,7 +979,7 @@ export const sduiAnalyzeAgentsSduiAnalyzePostResponse = zod
                           widget: zod
                             .literal('system_error')
                             .default(
-                              sduiAnalyzeAgentsSduiAnalyzePostResponseLayoutSectionsItemWidgetsItemWidgetDefaultSeven
+                              analyzeAgentsAnalyzePostResponseLayoutSectionsItemWidgetsItemWidgetDefaultSeven
                             ),
                           id: zod.string().optional().describe('Unique widget ID for React keys'),
                           title: zod
@@ -1014,7 +1009,7 @@ export const sduiAnalyzeAgentsSduiAnalyzePostResponse = zod
                           widget: zod
                             .literal('onboarding')
                             .default(
-                              sduiAnalyzeAgentsSduiAnalyzePostResponseLayoutSectionsItemWidgetsItemWidgetDefaultEight
+                              analyzeAgentsAnalyzePostResponseLayoutSectionsItemWidgetsItemWidgetDefaultEight
                             ),
                           id: zod.string().optional().describe('Unique widget ID for React keys'),
                           title: zod
@@ -1042,7 +1037,7 @@ export const sduiAnalyzeAgentsSduiAnalyzePostResponse = zod
                           widget: zod
                             .literal('warning_banner')
                             .default(
-                              sduiAnalyzeAgentsSduiAnalyzePostResponseLayoutSectionsItemWidgetsItemWidgetDefaultNine
+                              analyzeAgentsAnalyzePostResponseLayoutSectionsItemWidgetsItemWidgetDefaultNine
                             ),
                           id: zod.string().optional().describe('Unique widget ID for React keys'),
                           title: zod
@@ -1053,7 +1048,7 @@ export const sduiAnalyzeAgentsSduiAnalyzePostResponse = zod
                           dismissible: zod
                             .boolean()
                             .default(
-                              sduiAnalyzeAgentsSduiAnalyzePostResponseLayoutSectionsItemWidgetsItemDismissibleDefault
+                              analyzeAgentsAnalyzePostResponseLayoutSectionsItemWidgetsItemDismissibleDefault
                             )
                             .describe('Can user dismiss this?'),
                         })
@@ -1065,13 +1060,13 @@ export const sduiAnalyzeAgentsSduiAnalyzePostResponse = zod
                           widget: zod
                             .literal('source_links')
                             .default(
-                              sduiAnalyzeAgentsSduiAnalyzePostResponseLayoutSectionsItemWidgetsItemWidgetDefaultOnezero
+                              analyzeAgentsAnalyzePostResponseLayoutSectionsItemWidgetsItemWidgetDefaultOnezero
                             ),
                           id: zod.string().optional().describe('Unique widget ID for React keys'),
                           title: zod
                             .string()
                             .default(
-                              sduiAnalyzeAgentsSduiAnalyzePostResponseLayoutSectionsItemWidgetsItemTitleDefaultThreezero
+                              analyzeAgentsAnalyzePostResponseLayoutSectionsItemWidgetsItemTitleDefaultThreezero
                             )
                             .describe('Section title'),
                           urls: zod.array(zod.string()).describe('List of source URLs'),
@@ -1084,7 +1079,7 @@ export const sduiAnalyzeAgentsSduiAnalyzePostResponse = zod
                           widget: zod
                             .literal('tradeoff')
                             .default(
-                              sduiAnalyzeAgentsSduiAnalyzePostResponseLayoutSectionsItemWidgetsItemWidgetDefaultOneone
+                              analyzeAgentsAnalyzePostResponseLayoutSectionsItemWidgetsItemWidgetDefaultOneone
                             ),
                           id: zod.string().optional().describe('Unique widget ID for React keys'),
                           title: zod
@@ -1122,7 +1117,7 @@ export const sduiAnalyzeAgentsSduiAnalyzePostResponse = zod
                           currency: zod
                             .string()
                             .default(
-                              sduiAnalyzeAgentsSduiAnalyzePostResponseLayoutSectionsItemWidgetsItemCurrencyDefaultNine
+                              analyzeAgentsAnalyzePostResponseLayoutSectionsItemWidgetsItemCurrencyDefaultNine
                             )
                             .describe('Currency for formatting'),
                         })
@@ -1161,7 +1156,7 @@ export const sduiAnalyzeAgentsSduiAnalyzePostResponse = zod
   )
 
 /**
- * SDUI v3.0: Analyze query with streaming progress events.
+ * v4.0: Analyze query with streaming progress events.
 
 Returns NDJSON stream with:
 - type: "event" for progress updates (with event, agent, timestamp, duration_ms, progress, message)
@@ -1170,7 +1165,7 @@ Returns NDJSON stream with:
 Example event:
 {
     "type": "event",
-    "event": "pipeline_sdui_quant_complete",
+    "event": "pipeline_quant_complete",
     "agent": "Quant",
     "timestamp": "2025-12-21T04:42:30.123456Z",
     "duration_ms": 1250,
@@ -1179,25 +1174,25 @@ Example event:
     "progress": 0.5,
     "metadata": {"health_status": "HEALTHY", "has_data": true}
 }
- * @summary Sdui Analyze Stream
+ * @summary Analyze Stream
  */
-export const sduiAnalyzeStreamAgentsSduiAnalyzeStreamPostHeader = zod.object({
+export const analyzeStreamAgentsAnalyzeStreamPostHeader = zod.object({
   authorization: zod.string().describe('Bearer token for authentication'),
 })
 
-export const sduiAnalyzeStreamAgentsSduiAnalyzeStreamPostBodyQueryMax = 4000
+export const analyzeStreamAgentsAnalyzeStreamPostBodyQueryMax = 4000
 
-export const sduiAnalyzeStreamAgentsSduiAnalyzeStreamPostBody = zod
+export const analyzeStreamAgentsAnalyzeStreamPostBody = zod
   .object({
     query: zod
       .string()
       .min(1)
-      .max(sduiAnalyzeStreamAgentsSduiAnalyzeStreamPostBodyQueryMax)
+      .max(analyzeStreamAgentsAnalyzeStreamPostBodyQueryMax)
       .describe("User's question or command"),
   })
   .describe('Request schema for SDUI chat streaming.')
 
-export const sduiAnalyzeStreamAgentsSduiAnalyzeStreamPostResponse = zod.unknown()
+export const analyzeStreamAgentsAnalyzeStreamPostResponse = zod.unknown()
 
 /**
  * Get market data for the dashboard header.

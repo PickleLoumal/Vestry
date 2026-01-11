@@ -18,13 +18,13 @@ import type { ChatStreamRequest, HTTPValidationError, WidgetResponse } from '../
 import { customFetch } from '../../../fetcher'
 
 /**
- * SDUI v3.0: Analyze query and return Server-Driven UI response.
+ * v4.0: Analyze query and return structured UI response.
 
-This endpoint implements the SDUI architecture:
-1. Query → Orchestrator (intent classification)
-2. Quant executes with health reporting
+This endpoint implements the intent-driven architecture:
+1. Query -> Orchestrator (intent classification with taxonomy)
+2. Agents execute based on intent.required_agents
 3. Health-based routing (error/onboarding/normal)
-4. Strategist generates semantic intent
+4. Strategist generates content based on intent.output_schema
 5. Presenter generates deterministic WidgetResponse
 
 The response contains a recursive layout structure with typed widgets
@@ -33,67 +33,62 @@ that the frontend renders directly without additional logic.
 Returns:
     WidgetResponse with protocol_version, layout (sections + widgets),
     and optional health_warning.
- * @summary Sdui Analyze
+ * @summary Analyze
  */
-export type sduiAnalyzeAgentsSduiAnalyzePostResponse200 = {
+export type analyzeAgentsAnalyzePostResponse200 = {
   data: WidgetResponse
   status: 200
 }
 
-export type sduiAnalyzeAgentsSduiAnalyzePostResponse422 = {
+export type analyzeAgentsAnalyzePostResponse422 = {
   data: HTTPValidationError
   status: 422
 }
 
-export type sduiAnalyzeAgentsSduiAnalyzePostResponseSuccess =
-  sduiAnalyzeAgentsSduiAnalyzePostResponse200 & {
-    headers: Headers
-  }
-export type sduiAnalyzeAgentsSduiAnalyzePostResponseError =
-  sduiAnalyzeAgentsSduiAnalyzePostResponse422 & {
-    headers: Headers
-  }
-
-export type sduiAnalyzeAgentsSduiAnalyzePostResponse =
-  | sduiAnalyzeAgentsSduiAnalyzePostResponseSuccess
-  | sduiAnalyzeAgentsSduiAnalyzePostResponseError
-
-export const getSduiAnalyzeAgentsSduiAnalyzePostUrl = () => {
-  return `/agents/sdui/analyze`
+export type analyzeAgentsAnalyzePostResponseSuccess = analyzeAgentsAnalyzePostResponse200 & {
+  headers: Headers
+}
+export type analyzeAgentsAnalyzePostResponseError = analyzeAgentsAnalyzePostResponse422 & {
+  headers: Headers
 }
 
-export const sduiAnalyzeAgentsSduiAnalyzePost = async (
+export type analyzeAgentsAnalyzePostResponse =
+  | analyzeAgentsAnalyzePostResponseSuccess
+  | analyzeAgentsAnalyzePostResponseError
+
+export const getAnalyzeAgentsAnalyzePostUrl = () => {
+  return `/agents/analyze`
+}
+
+export const analyzeAgentsAnalyzePost = async (
   chatStreamRequest: ChatStreamRequest,
   options?: RequestInit
-): Promise<sduiAnalyzeAgentsSduiAnalyzePostResponse> => {
-  return customFetch<sduiAnalyzeAgentsSduiAnalyzePostResponse>(
-    getSduiAnalyzeAgentsSduiAnalyzePostUrl(),
-    {
-      ...options,
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', ...options?.headers },
-      body: JSON.stringify(chatStreamRequest),
-    }
-  )
+): Promise<analyzeAgentsAnalyzePostResponse> => {
+  return customFetch<analyzeAgentsAnalyzePostResponse>(getAnalyzeAgentsAnalyzePostUrl(), {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(chatStreamRequest),
+  })
 }
 
-export const getSduiAnalyzeAgentsSduiAnalyzePostMutationOptions = <
+export const getAnalyzeAgentsAnalyzePostMutationOptions = <
   TError = HTTPValidationError,
   TContext = unknown,
 >(options?: {
   mutation?: UseMutationOptions<
-    Awaited<ReturnType<typeof sduiAnalyzeAgentsSduiAnalyzePost>>,
+    Awaited<ReturnType<typeof analyzeAgentsAnalyzePost>>,
     TError,
     { data: ChatStreamRequest },
     TContext
   >
 }): UseMutationOptions<
-  Awaited<ReturnType<typeof sduiAnalyzeAgentsSduiAnalyzePost>>,
+  Awaited<ReturnType<typeof analyzeAgentsAnalyzePost>>,
   TError,
   { data: ChatStreamRequest },
   TContext
 > => {
-  const mutationKey = ['sduiAnalyzeAgentsSduiAnalyzePost']
+  const mutationKey = ['analyzeAgentsAnalyzePost']
   const { mutation: mutationOptions } = options
     ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
       ? options
@@ -101,33 +96,30 @@ export const getSduiAnalyzeAgentsSduiAnalyzePostMutationOptions = <
     : { mutation: { mutationKey } }
 
   const mutationFn: MutationFunction<
-    Awaited<ReturnType<typeof sduiAnalyzeAgentsSduiAnalyzePost>>,
+    Awaited<ReturnType<typeof analyzeAgentsAnalyzePost>>,
     { data: ChatStreamRequest }
   > = (props) => {
     const { data } = props ?? {}
 
-    return sduiAnalyzeAgentsSduiAnalyzePost(data)
+    return analyzeAgentsAnalyzePost(data)
   }
 
   return { mutationFn, ...mutationOptions }
 }
 
-export type SduiAnalyzeAgentsSduiAnalyzePostMutationResult = NonNullable<
-  Awaited<ReturnType<typeof sduiAnalyzeAgentsSduiAnalyzePost>>
+export type AnalyzeAgentsAnalyzePostMutationResult = NonNullable<
+  Awaited<ReturnType<typeof analyzeAgentsAnalyzePost>>
 >
-export type SduiAnalyzeAgentsSduiAnalyzePostMutationBody = ChatStreamRequest
-export type SduiAnalyzeAgentsSduiAnalyzePostMutationError = HTTPValidationError
+export type AnalyzeAgentsAnalyzePostMutationBody = ChatStreamRequest
+export type AnalyzeAgentsAnalyzePostMutationError = HTTPValidationError
 
 /**
- * @summary Sdui Analyze
+ * @summary Analyze
  */
-export const useSduiAnalyzeAgentsSduiAnalyzePost = <
-  TError = HTTPValidationError,
-  TContext = unknown,
->(
+export const useAnalyzeAgentsAnalyzePost = <TError = HTTPValidationError, TContext = unknown>(
   options?: {
     mutation?: UseMutationOptions<
-      Awaited<ReturnType<typeof sduiAnalyzeAgentsSduiAnalyzePost>>,
+      Awaited<ReturnType<typeof analyzeAgentsAnalyzePost>>,
       TError,
       { data: ChatStreamRequest },
       TContext
@@ -135,17 +127,17 @@ export const useSduiAnalyzeAgentsSduiAnalyzePost = <
   },
   queryClient?: QueryClient
 ): UseMutationResult<
-  Awaited<ReturnType<typeof sduiAnalyzeAgentsSduiAnalyzePost>>,
+  Awaited<ReturnType<typeof analyzeAgentsAnalyzePost>>,
   TError,
   { data: ChatStreamRequest },
   TContext
 > => {
-  const mutationOptions = getSduiAnalyzeAgentsSduiAnalyzePostMutationOptions(options)
+  const mutationOptions = getAnalyzeAgentsAnalyzePostMutationOptions(options)
 
   return useMutation(mutationOptions, queryClient)
 }
 /**
- * SDUI v3.0: Analyze query with streaming progress events.
+ * v4.0: Analyze query with streaming progress events.
 
 Returns NDJSON stream with:
 - type: "event" for progress updates (with event, agent, timestamp, duration_ms, progress, message)
@@ -154,7 +146,7 @@ Returns NDJSON stream with:
 Example event:
 {
     "type": "event",
-    "event": "pipeline_sdui_quant_complete",
+    "event": "pipeline_quant_complete",
     "agent": "Quant",
     "timestamp": "2025-12-21T04:42:30.123456Z",
     "duration_ms": 1250,
@@ -163,41 +155,41 @@ Example event:
     "progress": 0.5,
     "metadata": {"health_status": "HEALTHY", "has_data": true}
 }
- * @summary Sdui Analyze Stream
+ * @summary Analyze Stream
  */
-export type sduiAnalyzeStreamAgentsSduiAnalyzeStreamPostResponse200 = {
+export type analyzeStreamAgentsAnalyzeStreamPostResponse200 = {
   data: unknown
   status: 200
 }
 
-export type sduiAnalyzeStreamAgentsSduiAnalyzeStreamPostResponse422 = {
+export type analyzeStreamAgentsAnalyzeStreamPostResponse422 = {
   data: HTTPValidationError
   status: 422
 }
 
-export type sduiAnalyzeStreamAgentsSduiAnalyzeStreamPostResponseSuccess =
-  sduiAnalyzeStreamAgentsSduiAnalyzeStreamPostResponse200 & {
+export type analyzeStreamAgentsAnalyzeStreamPostResponseSuccess =
+  analyzeStreamAgentsAnalyzeStreamPostResponse200 & {
     headers: Headers
   }
-export type sduiAnalyzeStreamAgentsSduiAnalyzeStreamPostResponseError =
-  sduiAnalyzeStreamAgentsSduiAnalyzeStreamPostResponse422 & {
+export type analyzeStreamAgentsAnalyzeStreamPostResponseError =
+  analyzeStreamAgentsAnalyzeStreamPostResponse422 & {
     headers: Headers
   }
 
-export type sduiAnalyzeStreamAgentsSduiAnalyzeStreamPostResponse =
-  | sduiAnalyzeStreamAgentsSduiAnalyzeStreamPostResponseSuccess
-  | sduiAnalyzeStreamAgentsSduiAnalyzeStreamPostResponseError
+export type analyzeStreamAgentsAnalyzeStreamPostResponse =
+  | analyzeStreamAgentsAnalyzeStreamPostResponseSuccess
+  | analyzeStreamAgentsAnalyzeStreamPostResponseError
 
-export const getSduiAnalyzeStreamAgentsSduiAnalyzeStreamPostUrl = () => {
-  return `/agents/sdui/analyze/stream`
+export const getAnalyzeStreamAgentsAnalyzeStreamPostUrl = () => {
+  return `/agents/analyze/stream`
 }
 
-export const sduiAnalyzeStreamAgentsSduiAnalyzeStreamPost = async (
+export const analyzeStreamAgentsAnalyzeStreamPost = async (
   chatStreamRequest: ChatStreamRequest,
   options?: RequestInit
-): Promise<sduiAnalyzeStreamAgentsSduiAnalyzeStreamPostResponse> => {
-  return customFetch<sduiAnalyzeStreamAgentsSduiAnalyzeStreamPostResponse>(
-    getSduiAnalyzeStreamAgentsSduiAnalyzeStreamPostUrl(),
+): Promise<analyzeStreamAgentsAnalyzeStreamPostResponse> => {
+  return customFetch<analyzeStreamAgentsAnalyzeStreamPostResponse>(
+    getAnalyzeStreamAgentsAnalyzeStreamPostUrl(),
     {
       ...options,
       method: 'POST',
@@ -207,23 +199,23 @@ export const sduiAnalyzeStreamAgentsSduiAnalyzeStreamPost = async (
   )
 }
 
-export const getSduiAnalyzeStreamAgentsSduiAnalyzeStreamPostMutationOptions = <
+export const getAnalyzeStreamAgentsAnalyzeStreamPostMutationOptions = <
   TError = HTTPValidationError,
   TContext = unknown,
 >(options?: {
   mutation?: UseMutationOptions<
-    Awaited<ReturnType<typeof sduiAnalyzeStreamAgentsSduiAnalyzeStreamPost>>,
+    Awaited<ReturnType<typeof analyzeStreamAgentsAnalyzeStreamPost>>,
     TError,
     { data: ChatStreamRequest },
     TContext
   >
 }): UseMutationOptions<
-  Awaited<ReturnType<typeof sduiAnalyzeStreamAgentsSduiAnalyzeStreamPost>>,
+  Awaited<ReturnType<typeof analyzeStreamAgentsAnalyzeStreamPost>>,
   TError,
   { data: ChatStreamRequest },
   TContext
 > => {
-  const mutationKey = ['sduiAnalyzeStreamAgentsSduiAnalyzeStreamPost']
+  const mutationKey = ['analyzeStreamAgentsAnalyzeStreamPost']
   const { mutation: mutationOptions } = options
     ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
       ? options
@@ -231,33 +223,33 @@ export const getSduiAnalyzeStreamAgentsSduiAnalyzeStreamPostMutationOptions = <
     : { mutation: { mutationKey } }
 
   const mutationFn: MutationFunction<
-    Awaited<ReturnType<typeof sduiAnalyzeStreamAgentsSduiAnalyzeStreamPost>>,
+    Awaited<ReturnType<typeof analyzeStreamAgentsAnalyzeStreamPost>>,
     { data: ChatStreamRequest }
   > = (props) => {
     const { data } = props ?? {}
 
-    return sduiAnalyzeStreamAgentsSduiAnalyzeStreamPost(data)
+    return analyzeStreamAgentsAnalyzeStreamPost(data)
   }
 
   return { mutationFn, ...mutationOptions }
 }
 
-export type SduiAnalyzeStreamAgentsSduiAnalyzeStreamPostMutationResult = NonNullable<
-  Awaited<ReturnType<typeof sduiAnalyzeStreamAgentsSduiAnalyzeStreamPost>>
+export type AnalyzeStreamAgentsAnalyzeStreamPostMutationResult = NonNullable<
+  Awaited<ReturnType<typeof analyzeStreamAgentsAnalyzeStreamPost>>
 >
-export type SduiAnalyzeStreamAgentsSduiAnalyzeStreamPostMutationBody = ChatStreamRequest
-export type SduiAnalyzeStreamAgentsSduiAnalyzeStreamPostMutationError = HTTPValidationError
+export type AnalyzeStreamAgentsAnalyzeStreamPostMutationBody = ChatStreamRequest
+export type AnalyzeStreamAgentsAnalyzeStreamPostMutationError = HTTPValidationError
 
 /**
- * @summary Sdui Analyze Stream
+ * @summary Analyze Stream
  */
-export const useSduiAnalyzeStreamAgentsSduiAnalyzeStreamPost = <
+export const useAnalyzeStreamAgentsAnalyzeStreamPost = <
   TError = HTTPValidationError,
   TContext = unknown,
 >(
   options?: {
     mutation?: UseMutationOptions<
-      Awaited<ReturnType<typeof sduiAnalyzeStreamAgentsSduiAnalyzeStreamPost>>,
+      Awaited<ReturnType<typeof analyzeStreamAgentsAnalyzeStreamPost>>,
       TError,
       { data: ChatStreamRequest },
       TContext
@@ -265,12 +257,12 @@ export const useSduiAnalyzeStreamAgentsSduiAnalyzeStreamPost = <
   },
   queryClient?: QueryClient
 ): UseMutationResult<
-  Awaited<ReturnType<typeof sduiAnalyzeStreamAgentsSduiAnalyzeStreamPost>>,
+  Awaited<ReturnType<typeof analyzeStreamAgentsAnalyzeStreamPost>>,
   TError,
   { data: ChatStreamRequest },
   TContext
 > => {
-  const mutationOptions = getSduiAnalyzeStreamAgentsSduiAnalyzeStreamPostMutationOptions(options)
+  const mutationOptions = getAnalyzeStreamAgentsAnalyzeStreamPostMutationOptions(options)
 
   return useMutation(mutationOptions, queryClient)
 }

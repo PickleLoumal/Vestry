@@ -1,19 +1,17 @@
 """
-Pipeline Service (v3.0 - SDUI).
+Pipeline Service (v4.0 - Intent-Driven Architecture).
 
-Orchestrator-Driven Multi-Agent Analysis Pipeline with SDUI Support.
+Orchestrator-Driven Multi-Agent Analysis Pipeline.
 
-Flow: User Query -> Orchestrator (Plan) -> Scout + Quant (Parallel) -> Guardian -> Strategist -> Presenter
+Flow: User Query -> Orchestrator (Plan with Intent) -> Agents (based on required_agents) -> Strategist -> Presenter
 
-Key Design Changes (v3.0 - SDUI):
+Architecture:
+- Intent-driven routing: Uses taxonomy.required_agents to skip unnecessary agents
+- Output schema from taxonomy: Drives Presenter selection directly
+- No redundant LLM calls: Strategist only generates content, not UI decisions
 - Health-based routing: Routes to Presenters based on DataHealthStatus
-- No exceptions for data issues: EMPTY/PARTIAL/UNAVAILABLE are valid states
-- Presenter layer: Deterministic UI generation from semantic intent
-
-Key Design Changes (v2.1):
-- Dependency Injection: All agents injected via constructor
+- Dependency Injection: All agents injected via constructor (DIP)
 - Protocol-based: Depends on interfaces, not concrete implementations
-- Testable: Easy to mock agents for unit testing
 """
 
 from __future__ import annotations
@@ -37,6 +35,7 @@ from vestry.domain.interfaces import (
 from vestry.logging import get_logger
 from vestry.orchestrator.models import ExecutionPlan, QuantDirectives
 from vestry.presentation.presenters.router import PresenterRouter
+from vestry.presentation.schemas.contracts import ResponseType
 from vestry.presentation.schemas.widgets import WidgetResponse
 
 logger = get_logger(__name__)
@@ -52,10 +51,11 @@ class PipelineService:
     2. Flexible agent substitution
     3. Clear dependency graph
 
-    SDUI v3.0:
-    - New run_sdui() method returns WidgetResponse with deterministic UI
+    v4.0 Intent-Driven Architecture:
+    - deep_scan() returns WidgetResponse using intent-based routing
+    - Uses plan.required_agents to conditionally execute agents
+    - Uses plan.output_schema to route to correct Presenter
     - Health-based routing for graceful degradation
-    - Presenter layer for UI generation
 
     Architecture Note:
     - This is an Application layer service
@@ -172,349 +172,161 @@ class PipelineService:
             },
         }
 
-    def _should_use_special_routing(self, financial_profile: dict[str, Any] | None, query: str, display_intent: str) -> bool:
-        """
-        Determine if special routing should be applied based on financial profile.
-        
-        This replaces the hardcoded HENRY routing with a dynamic system
-        that respects the profile's own routing recommendations.
-        
-        IMPORTANT: Never override show_simulation_result - it already includes
-        tactical options and risk assessment in SimulationPresenter.
-        
-        Args:
-            financial_profile: Extracted financial profile dictionary
-            query: User query
-            display_intent: Current display intent from strategist
-        
-        Returns:
-            True if special routing should be applied
-        """
-        # NEVER override simulation results - SimulationPresenter handles both
-        # tactical options and risk assessment (TradeoffWidget)
-        if display_intent == "show_simulation_result":
-            return False
-        
-        # REMOVED: profile.special_routing check
-        # This was causing simple queries like "What's my balance?" to be upgraded
-        # to tactical advice for all high-income users, which is not desired.
-        
-        # Only apply special routing when user EXPLICITLY asks about financial health
-        # Simple queries should get simple responses (StatCard for balance, etc.)
-        query_lower = query.lower()
-        
-        financial_health_keywords = [
-            "financial health", "财务状况", "financial structure", "资产结构",
-            "how am i doing financially", "financial profile", "资产分析",
-            "analyze my finances", "财务分析",
-        ]
-        
-        # Require explicit financial health query - NOT just "balance" or "net worth"
-        return any(kw in query_lower for kw in financial_health_keywords)
-
-    @observe(name="pipeline_run")
-    async def run(
+    @observe(name="pipeline_deep_scan")
+    async def deep_scan(
         self,
-        portfolio: list[str] | None = None,
         query: str = "Portfolio and macro watch",
-    ) -> dict[str, Any]:
+    ) -> WidgetResponse:
         """
-        Execute the full Vestry analysis pipeline.
+        Execute the analysis pipeline with intent-driven routing.
 
-        v2.1 Architecture:
-        1. Orchestrator plans execution based on user query
-        2. Scout and Quant execute in parallel based on directives
-        3. Guardian validates Quant output
-        4. Strategist synthesizes final response
+        v4.0 Intent-Driven Architecture:
+        1. Orchestrator plans execution with Intent metadata
+        2. Agents execute based on plan.required_agents (skip unnecessary agents)
+        3. Health-based routing for error/onboarding states
+        4. Strategist generates content using plan.output_schema
+        5. Presenter routes based on output_schema from taxonomy
 
-        Error Handling:
-        - Orchestrator failure: Falls back to Deep Scan mode
-        - Agent failure: Continues with available data
-        - Complete failure: Returns error response
+        Returns:
+            WidgetResponse: Structured UI response with widgets and layout
         """
         start_time = time.perf_counter()
-        logger.info("pipeline_start", query=query, portfolio=portfolio)
+        logger.info("pipeline_deep_scan_start", query=query, code_version="v4.0_intent_driven")
 
         try:
             # =====================================================
             # Phase 1: Planning (The Brain)
             # =====================================================
             plan = await self._plan_execution(query)
-
-            # Log reasoning for observability
             logger.info(
                 "pipeline_plan_generated",
-                reasoning=plan.reasoning,
-                scout_search=plan.scout_config.should_search,
+                intent_code=plan.intent_code,
+                required_agents=plan.required_agents,
+                output_schema=plan.output_schema,
                 quant_mode=plan.quant_config.analysis_mode,
             )
 
             # =====================================================
-            # Phase 2: Parallel Execution (Fan-out)
+            # Phase 2: Agent Execution (Based on required_agents)
             # =====================================================
-            scout_task = asyncio.create_task(
-                self._scout.execute(plan.scout_config),
-                name="scout_execute",
-            )
-            quant_task = asyncio.create_task(
-                self._quant.execute(plan.quant_config),
-                name="quant_execute",
-            )
+            required_agents = plan.required_agents
+            output_schema = ResponseType(plan.output_schema)
 
-            # Wait for both with error handling
-            execution_start = time.perf_counter()
-            results = await asyncio.gather(
-                scout_task,
-                quant_task,
-                return_exceptions=True,
-            )
-            execution_duration = time.perf_counter() - execution_start
-
-            # =====================================================
-            # Phase 3: Result Unpacking & Error Handling
-            # =====================================================
-            scout_result, quant_result = results
-
-            # Handle Scout result
+            # Scout execution (only if required)
             scout_payload: dict[str, Any] = {}
-            if isinstance(scout_result, Exception):
-                logger.error("agent_failed", agent="scout", error=str(scout_result))
+            price_info: dict[str, Any] | None = None
+            
+            if "scout" in required_agents and plan.scout_config.should_search:
+                scout_payload, quant_directives, price_info = await self._execute_scout_and_prepare_quant(plan)
             else:
-                scout_payload = scout_result.model_dump()
-                logger.info(
-                    "agent_success",
-                    agent="scout",
-                    summary_len=len(scout_payload.get("summary", "")),
+                # No scout needed - use original quant config
+                quant_directives = plan.quant_config
+                logger.info("pipeline_scout_skipped", reason="not_in_required_agents")
+
+            # Quant execution (only if required)
+            health: DataHealthReport
+            quant_report: QuantReport | None = None
+            
+            if "quant" in required_agents:
+                quant_result: QuantResultWithHealth = await self._quant.execute_with_health(
+                    quant_directives
                 )
-
-            # Handle Quant result
-            quant_dict: dict[str, object] = {}
-            quant_report_obj: QuantReport | None = None
-
-            if isinstance(quant_result, Exception):
-                logger.error("agent_failed", agent="quant", error=str(quant_result))
-                quant_dict = {
-                    "error": str(quant_result),
-                    "focus": "Error",
-                    "metrics": {},
-                    "issues": [],
-                }
+                health = quant_result.health
+                quant_report = quant_result.report
+                
+                logger.info(
+                    "pipeline_quant_complete",
+                    health_status=health.status.value,
+                    has_data=health.is_usable(),
+                )
             else:
-                quant_report_obj = quant_result
-                quant_dict = quant_result.model_dump()
+                # No quant needed - create minimal health report
+                health = DataHealthReport.healthy()
+                logger.info("pipeline_quant_skipped", reason="not_in_required_agents")
+
+            # =====================================================
+            # Phase 3: Health-Based Routing
+            # =====================================================
+            if health.is_critical():
+                logger.info("pipeline_route_error")
+                return self._presenter_router.render_system_error(health)
+
+            if health.needs_onboarding():
+                logger.info("pipeline_route_onboarding")
+                return self._presenter_router.render_onboarding(health)
+
+            # =====================================================
+            # Phase 4: Guardian Validation + Financial Profile
+            # =====================================================
+            quant_dict: dict[str, Any] = {}
+            financial_profile: dict[str, Any] | None = None
+            
+            if quant_report:
+                quant_dict = quant_report.model_dump()
+                
+                # Guardian validation (only if guardian in required_agents)
+                if "guardian" in required_agents:
+                    quant_dict = self._guardian.guard(quant_dict)
+                
+                # Extract financial profile for context
+                financial_profile = self._extract_financial_profile(quant_report)
+                if financial_profile:
+                    quant_dict["financial_profile"] = financial_profile
+
+            # =====================================================
+            # Phase 5: Strategist Analysis
+            # =====================================================
+            strategist_output: dict[str, Any] = {}
+            
+            if "strategist" in required_agents:
+                # Strategist synthesis with output_schema guidance
+                strategist_result = await self._strategist.synthesize(
+                    scout=scout_payload,
+                    quant=quant_dict,
+                    output_schema=output_schema,
+                    issues=quant_dict.get("issues", []),
+                    user_query=query,
+                )
+                strategist_output = strategist_result.model_dump()
+                
                 logger.info(
-                    "agent_success", agent="quant", focus=quant_dict.get("focus")
+                    "pipeline_strategist_complete",
+                    output_schema=output_schema.value,
                 )
+            else:
+                logger.info("pipeline_strategist_skipped", reason="not_in_required_agents")
 
             # =====================================================
-            # Phase 4: Guardian Validation
+            # Phase 6: Presenter Routing (Based on output_schema)
             # =====================================================
-            issues: list[str] = []
-            if (
-                isinstance(quant_report_obj, QuantReport)
-                and quant_report_obj.metrics.top_expenses
-            ):
-                expense_rows = quant_report_obj.metrics.top_expenses
-                issues = self._guardian.verify_expense_summary(expense_rows)
-
-            quant_dict = self._guardian.guard(quant_dict)
-            all_issues = issues + quant_dict.get("issues", [])
-
-            if all_issues:
-                logger.warning(
-                    "guardian_issues_detected", count=len(all_issues), issues=all_issues
-                )
-
-            # =====================================================
-            # Phase 5: Strategist Synthesis
-            # =====================================================
-            final_result = await self._strategist.synthesize(
-                scout=scout_payload,
-                quant=quant_dict,
-                issues=all_issues,
-                user_query=query,
+            response = self._presenter_router.route_by_schema(
+                output_schema=output_schema,
+                quant_data=quant_report,
+                strategist_output=strategist_output,
+                health=health,
             )
 
             total_duration = time.perf_counter() - start_time
             logger.info(
                 "pipeline_complete",
                 duration_s=round(total_duration, 2),
-                execution_duration_s=round(execution_duration, 2),
-                status=final_result.get("status"),
-            )
-
-            return final_result
-
-        except Exception as e:
-            logger.exception("pipeline_critical_failure", error=str(e))
-            return {
-                "status": "error",
-                "error": str(e),
-                "recommendation": "Pipeline encountered a critical error. Please try again.",
-                "query": query,
-            }
-
-        # NOTE: Do NOT call _cleanup() here!
-        # Agents are singletons (via @lru_cache) and should persist across requests.
-        # Closing their HTTP clients would break subsequent requests.
-        # Cleanup should only happen on application shutdown.
-
-    @observe(name="pipeline_run_sdui")
-    async def run_sdui(
-        self,
-        query: str = "Portfolio and macro watch",
-    ) -> WidgetResponse:
-        """
-        Execute the SDUI pipeline with health-based routing.
-
-        SDUI v3.0 Architecture:
-        1. Orchestrator plans execution based on user query
-        2. Quant executes with health reporting (no exceptions for data issues)
-        3. Health-based routing:
-           - UNAVAILABLE -> Error Presenter
-           - EMPTY -> Onboarding Presenter
-           - PARTIAL/HEALTHY -> Strategist -> Intent Router -> Presenter
-        4. Presenter generates deterministic WidgetResponse
-
-        Returns:
-            WidgetResponse: Structured UI response with widgets and layout
-        """
-        start_time = time.perf_counter()
-        logger.info("pipeline_sdui_start", query=query, code_version="v3.1_scout_first")
-
-        try:
-            # =====================================================
-            # Phase 1: Planning (The Brain)
-            # =====================================================
-            plan = await self._plan_execution(query)
-            logger.info(
-                "pipeline_sdui_plan_generated",
-                reasoning=plan.reasoning,
-                quant_mode=plan.quant_config.analysis_mode,
-            )
-
-            # =====================================================
-            # Phase 2 & 3: Scout Search + Quant Preparation (Shared Logic)
-            # =====================================================
-            scout_payload, quant_directives, price_info = await self._execute_scout_and_prepare_quant(plan)
-            
-            # Use the new execute_with_health method that never throws
-            quant_result: QuantResultWithHealth = await self._quant.execute_with_health(
-                quant_directives
-            )
-            health = quant_result.health
-            quant_report = quant_result.report
-
-            logger.info(
-                "pipeline_sdui_quant_complete",
-                health_status=health.status.value,
-                has_data=health.is_usable(),
-            )
-
-            # =====================================================
-            # Phase 4: Health-Based Routing
-            # =====================================================
-            if health.is_critical():
-                # Data unavailable - render error
-                logger.info("pipeline_sdui_route_error")
-                return self._presenter_router.render_system_error(health)
-
-            if health.needs_onboarding():
-                # New user - render onboarding
-                logger.info("pipeline_sdui_route_onboarding")
-                return self._presenter_router.render_onboarding(health)
-
-            # =====================================================
-            # Phase 4.5: Financial Profile Extraction (Dynamic)
-            # =====================================================
-            
-            # Extract dynamic financial profile for routing decisions
-            financial_profile = self._extract_financial_profile(quant_report)
-            if financial_profile and financial_profile.get("special_routing"):
-                logger.info(
-                    "pipeline_financial_profile_extracted",
-                    profile_type=financial_profile.get("profile_type", "unknown"),
-                    confidence=financial_profile.get("confidence", 0),
-                    routing_reason=financial_profile.get("routing_reason", "unknown"),
-                )
-
-            # =====================================================
-            # Phase 5: Strategist Analysis (for usable data)
-            # =====================================================
-
-            # Guardian validation
-            quant_dict = quant_report.model_dump()
-            quant_dict = self._guardian.guard(quant_dict)
-            
-            # Inject financial profile context for strategist
-            if financial_profile:
-                quant_dict["financial_profile"] = financial_profile
-
-            # Strategist synthesis (SDUI mode - returns StrategistOutputV2)
-            strategist_result = await self._strategist.synthesize_sdui(
-                scout=scout_payload,
-                quant=quant_dict,
-                issues=quant_dict.get("issues", []),
-                user_query=query,
-            )
-
-            # Convert to dict for presenter routing
-            strategist_output = strategist_result.model_dump()
-
-            # Use display_intent from strategist output
-            # Apply special routing if profile recommends it
-            display_intent = strategist_result.display_intent
-            original_intent = display_intent
-            if self._should_use_special_routing(financial_profile, query, display_intent):
-                display_intent = "show_tactical_advice"  # Upgrade to tactical advice for complex profiles
-                strategist_output["profile_routing_applied"] = True
-                logger.info(
-                    "pipeline_special_routing_applied", 
-                    original_intent=original_intent,
-                    profile_type=financial_profile.get("profile_type") if financial_profile else None,
-                )
-
-            logger.info(
-                "pipeline_sdui_strategist_complete",
-                display_intent=display_intent,
-            )
-
-            # =====================================================
-            # Phase 5: Presenter Routing
-            # =====================================================
-            response = self._presenter_router.route(
-                display_intent=display_intent,
-                quant_data=quant_report,
-                strategist_output=strategist_output,  # Already a dict
-                health=health,
-            )
-
-            total_duration = time.perf_counter() - start_time
-            logger.info(
-                "pipeline_sdui_complete",
-                duration_s=round(total_duration, 2),
-                display_intent=display_intent,
+                intent_code=plan.intent_code,
+                output_schema=output_schema.value,
                 widget_count=len(response.layout.sections),
             )
 
             return response
 
         except Exception as e:
-            logger.exception("pipeline_sdui_critical_failure", error=str(e))
-            # Return error widget instead of throwing
+            logger.exception("pipeline_critical_failure", error=str(e))
             health = DataHealthReport.unavailable(
                 failed_sources=["pipeline"],
                 error=str(e),
             )
             return self._presenter_router.render_system_error(health)
 
-        # NOTE: Do NOT call _cleanup() here!
-        # Agents are singletons (via @lru_cache) and should persist across requests.
-        # Closing their HTTP clients would break subsequent requests.
-        # Cleanup should only happen on application shutdown.
-
     # =========================================================================
-    # Shared SDUI Helpers
+    # Shared Pipeline Helpers
     # =========================================================================
     
     async def _execute_scout_and_prepare_quant(
@@ -525,7 +337,7 @@ class PipelineService:
         Execute Scout for price discovery and prepare QuantDirectives.
         
         This shared method ensures Scout → Price Extraction → Quant flow
-        is consistent across run_sdui() and run_sdui_stream().
+        is consistent across deep_scan() and deep_scan_stream().
         
         Args:
             plan: Execution plan from orchestrator
@@ -627,12 +439,12 @@ class PipelineService:
                                 "price": extracted_price,
                             }
                             logger.info(
-                                "pipeline_sdui_price_extracted",
+                                "pipeline_price_extracted",
                                 product=product_name,
                                 price=extracted_price,
                             )
             except Exception as e:
-                logger.warning("pipeline_sdui_scout_failed", error=str(e))
+                logger.warning("pipeline_scout_failed", error=str(e))
         
         # Determine analysis mode: simulation when params exist with valid amount
         has_valid_simulation = sim_params and sim_params.get("amount", 0) > 0
@@ -646,7 +458,7 @@ class PipelineService:
         )
         
         logger.info(
-            "pipeline_sdui_quant_directives",
+            "pipeline_quant_directives",
             analysis_mode=quant_directives.analysis_mode,
             has_simulation_params=has_valid_simulation,
             simulation_amount=sim_params.get("amount") if sim_params else None,
@@ -654,16 +466,16 @@ class PipelineService:
         
         return scout_payload, quant_directives, price_info
 
-    async def run_sdui_stream(
+    async def deep_scan_stream(
         self,
         query: str = "Portfolio and macro watch",
     ) -> AsyncGenerator[str, None]:
         """
-        Execute the SDUI pipeline with streaming events.
+        Execute the analysis pipeline with streaming events.
         
         Yields NDJSON events with structured progress information:
         - type: "event" for progress updates, "result" for final response
-        - event: Event name (e.g., "pipeline_sdui_start")
+        - event: Event name (e.g., "pipeline_start")
         - agent: Agent name (e.g., "Quant", "Scout")
         - timestamp: ISO 8601 timestamp
         - duration_ms: Duration in milliseconds (if available)
@@ -687,20 +499,19 @@ class PipelineService:
             """Helper to create structured event."""
             elapsed = time.perf_counter() - start_time
             if progress is None:
-                # Estimate progress based on event name
                 progress_map = {
-                    "pipeline_sdui_start": 0.0,
-                    "pipeline_sdui_plan_generated": 0.1,
-                    "pipeline_sdui_quant_start": 0.2,
-                    "pipeline_sdui_quant_complete": 0.5,
-                    "pipeline_sdui_scout_start": 0.3,
-                    "pipeline_sdui_scout_complete": 0.6,
-                    "pipeline_sdui_strategist_start": 0.7,
-                    "pipeline_sdui_strategist_complete": 0.9,
-                    "pipeline_sdui_presenter_start": 0.95,
-                    "pipeline_sdui_complete": 1.0,
+                    "pipeline_start": 0.0,
+                    "pipeline_plan_generated": 0.1,
+                    "pipeline_quant_start": 0.2,
+                    "pipeline_quant_complete": 0.5,
+                    "pipeline_scout_start": 0.3,
+                    "pipeline_scout_complete": 0.6,
+                    "pipeline_strategist_start": 0.7,
+                    "pipeline_strategist_complete": 0.9,
+                    "pipeline_presenter_start": 0.95,
+                    "pipeline_complete": 1.0,
                 }
-                progress = progress_map.get(event, elapsed / 10.0)  # Fallback: assume 10s total
+                progress = progress_map.get(event, elapsed / 10.0)
             
             return {
                 "type": "event",
@@ -718,7 +529,7 @@ class PipelineService:
             # Phase 1: Planning
             emit_start = time.perf_counter()
             yield json.dumps(emit_event(
-                "pipeline_sdui_start",
+                "pipeline_start",
                 "System",
                 f"Starting analysis pipeline for: {query[:50]}...",
                 progress=0.0,
@@ -727,82 +538,98 @@ class PipelineService:
             
             plan = await self._plan_execution(query)
             plan_duration = int((time.perf_counter() - emit_start) * 1000)
+            required_agents = plan.required_agents
+            output_schema = ResponseType(plan.output_schema)
             
             yield json.dumps(emit_event(
-                "pipeline_sdui_plan_generated",
+                "pipeline_plan_generated",
                 "Orchestrator",
-                f"Execution plan generated: {plan.quant_config.analysis_mode} mode",
+                f"Intent: {plan.intent_code}, Agents: {required_agents}",
                 duration_ms=plan_duration,
                 progress=0.1,
                 metadata={
-                    "reasoning": plan.reasoning[:100],
-                    "quant_mode": plan.quant_config.analysis_mode,
-                    "scout_search": plan.scout_config.should_search,
+                    "intent_code": plan.intent_code,
+                    "required_agents": required_agents,
+                    "output_schema": output_schema.value,
                 },
             )) + "\n"
             
-            # Phase 2: Scout Search + Price Discovery (BEFORE Quant)
-            # Uses shared logic via _execute_scout_and_prepare_quant
-            scout_start = time.perf_counter()
-            if plan.scout_config.should_search:
+            # Phase 2: Scout (if required)
+            scout_payload: dict[str, Any] = {}
+            price_info: dict[str, Any] | None = None
+            
+            if "scout" in required_agents and plan.scout_config.should_search:
+                scout_start = time.perf_counter()
                 yield json.dumps(emit_event(
-                    "pipeline_sdui_scout_start",
+                    "pipeline_scout_start",
                     "Scout",
-                    "Gathering market intelligence & pricing...",
+                    "Gathering market intelligence...",
                     progress=0.2,
                 )) + "\n"
-            
-            scout_payload, quant_directives, price_info = await self._execute_scout_and_prepare_quant(plan)
-            
-            if plan.scout_config.should_search:
+                
+                scout_payload, quant_directives, price_info = await self._execute_scout_and_prepare_quant(plan)
+                
                 scout_duration = int((time.perf_counter() - scout_start) * 1000)
-                price_msg = f" (Price found: HK${price_info['price']:,.0f})" if price_info else ""
+                price_msg = f" (Price: HK${price_info['price']:,.0f})" if price_info else ""
                 yield json.dumps(emit_event(
-                    "pipeline_sdui_scout_complete",
+                    "pipeline_scout_complete",
                     "Scout",
                     f"Market data retrieved{price_msg}",
                     duration_ms=scout_duration,
                     progress=0.3,
-                    metadata={
-                        "market_data_count": len(scout_payload.get("market_data", {})),
-                        "signals_count": len(scout_payload.get("signals", [])),
-                        "price_extracted": price_info,
-                    },
+                    metadata={"price_extracted": price_info},
                 )) + "\n"
+            else:
+                quant_directives = plan.quant_config
+                if "scout" not in required_agents:
+                    yield json.dumps(emit_event(
+                        "pipeline_scout_skipped",
+                        "Scout",
+                        "Scout not required for this intent",
+                        progress=0.3,
+                    )) + "\n"
             
-            # Phase 3: Quant Execution with directives from shared logic
-            quant_start = time.perf_counter()
-            yield json.dumps(emit_event(
-                "pipeline_sdui_quant_start",
-                "Quant",
-                f"Analyzing ledger data ({quant_directives.analysis_mode} mode)...",
-                progress=0.4,
-            )) + "\n"
+            # Phase 3: Quant (if required)
+            health: DataHealthReport
+            quant_report: QuantReport | None = None
             
-            quant_result: QuantResultWithHealth = await self._quant.execute_with_health(
-                quant_directives
-            )
-            quant_duration = int((time.perf_counter() - quant_start) * 1000)
-            health = quant_result.health
-            quant_report = quant_result.report
-            
-            yield json.dumps(emit_event(
-                "pipeline_sdui_quant_complete",
-                "Quant",
-                f"Ledger analysis complete: {health.status.value}",
-                duration_ms=quant_duration,
-                progress=0.6,
-                metadata={
-                    "health_status": health.status.value,
-                    "has_data": health.is_usable(),
-                    "analysis_mode": quant_directives.analysis_mode,
-                },
-            )) + "\n"
+            if "quant" in required_agents:
+                quant_start = time.perf_counter()
+                yield json.dumps(emit_event(
+                    "pipeline_quant_start",
+                    "Quant",
+                    f"Analyzing ledger ({quant_directives.analysis_mode})...",
+                    progress=0.4,
+                )) + "\n"
+                
+                quant_result: QuantResultWithHealth = await self._quant.execute_with_health(
+                    quant_directives
+                )
+                quant_duration = int((time.perf_counter() - quant_start) * 1000)
+                health = quant_result.health
+                quant_report = quant_result.report
+                
+                yield json.dumps(emit_event(
+                    "pipeline_quant_complete",
+                    "Quant",
+                    f"Analysis complete: {health.status.value}",
+                    duration_ms=quant_duration,
+                    progress=0.6,
+                    metadata={"health_status": health.status.value},
+                )) + "\n"
+            else:
+                health = DataHealthReport.healthy()
+                yield json.dumps(emit_event(
+                    "pipeline_quant_skipped",
+                    "Quant",
+                    "Quant not required for this intent",
+                    progress=0.6,
+                )) + "\n"
             
             # Phase 4: Health-Based Routing
             if health.is_critical():
                 yield json.dumps(emit_event(
-                    "pipeline_sdui_route_error",
+                    "pipeline_route_error",
                     "System",
                     "Data unavailable - rendering error state",
                     progress=1.0,
@@ -813,7 +640,7 @@ class PipelineService:
             
             if health.needs_onboarding():
                 yield json.dumps(emit_event(
-                    "pipeline_sdui_route_onboarding",
+                    "pipeline_route_onboarding",
                     "System",
                     "New user detected - rendering onboarding",
                     progress=1.0,
@@ -822,86 +649,73 @@ class PipelineService:
                 yield json.dumps({"type": "result", "data": result.model_dump()}) + "\n"
                 return
             
-            # Phase 5: Strategist
-            strategist_start = time.perf_counter()
-            yield json.dumps(emit_event(
-                "pipeline_sdui_strategist_start",
-                "Strategist",
-                "Synthesizing analysis and recommendations...",
-                progress=0.7,
-            )) + "\n"
+            # Phase 5: Guardian + Strategist
+            quant_dict: dict[str, Any] = {}
+            if quant_report:
+                quant_dict = quant_report.model_dump()
+                if "guardian" in required_agents:
+                    quant_dict = self._guardian.guard(quant_dict)
+                
+                financial_profile = self._extract_financial_profile(quant_report)
+                if financial_profile:
+                    quant_dict["financial_profile"] = financial_profile
             
-            quant_dict = quant_report.model_dump()
-            quant_dict = self._guardian.guard(quant_dict)
-            
-            # Extract dynamic financial profile for routing
-            financial_profile = self._extract_financial_profile(quant_report)
-            if financial_profile:
-                quant_dict["financial_profile"] = financial_profile
-                if financial_profile.get("special_routing"):
-                    yield json.dumps(emit_event(
-                        "pipeline_financial_profile_detected",
-                        "System",
-                        f"Profile: {financial_profile.get('profile_type', 'unknown')} (confidence: {financial_profile.get('confidence', 0):.0%})",
-                        progress=0.75,
-                    )) + "\n"
-            
-            strategist_result = await self._strategist.synthesize_sdui(
-                scout=scout_payload,
-                quant=quant_dict,
-                issues=quant_dict.get("issues", []),
-                user_query=query,
-            )
-            
-            # Convert to dict for presenter routing
-            strategist_output = strategist_result.model_dump()
-            
-            strategist_duration = int((time.perf_counter() - strategist_start) * 1000)
-            display_intent = strategist_result.display_intent
-            
-            # Apply special routing if profile recommends it
-            if self._should_use_special_routing(financial_profile, query, display_intent):
-                display_intent = "show_tactical_advice"  # Upgrade to tactical advice
-                strategist_output["profile_routing_applied"] = True
-                logger.info(
-                    "pipeline_special_routing_applied",
-                    original_intent=display_intent,
-                    profile_type=financial_profile.get("profile_type") if financial_profile else None,
+            strategist_output: dict[str, Any] = {}
+            if "strategist" in required_agents:
+                strategist_start = time.perf_counter()
+                yield json.dumps(emit_event(
+                    "pipeline_strategist_start",
+                    "Strategist",
+                    "Synthesizing recommendations...",
+                    progress=0.7,
+                )) + "\n"
+                
+                strategist_result = await self._strategist.synthesize(
+                    scout=scout_payload,
+                    quant=quant_dict,
+                    output_schema=output_schema,
+                    issues=quant_dict.get("issues", []),
+                    user_query=query,
                 )
-            
-            yield json.dumps(emit_event(
-                "pipeline_sdui_strategist_complete",
-                "Strategist",
-                f"Analysis complete: {display_intent}",
-                duration_ms=strategist_duration,
-                progress=0.9,
-                metadata={
-                    "display_intent": display_intent,
-                    "analysis_summary": strategist_result.analysis_summary[:100],
-                },
-            )) + "\n"
+                strategist_output = strategist_result.model_dump()
+                strategist_duration = int((time.perf_counter() - strategist_start) * 1000)
+                
+                yield json.dumps(emit_event(
+                    "pipeline_strategist_complete",
+                    "Strategist",
+                    f"Analysis complete",
+                    duration_ms=strategist_duration,
+                    progress=0.9,
+                    metadata={"output_schema": output_schema.value},
+                )) + "\n"
+            else:
+                yield json.dumps(emit_event(
+                    "pipeline_strategist_skipped",
+                    "Strategist",
+                    "Strategist not required for this intent",
+                    progress=0.9,
+                )) + "\n"
             
             # Phase 6: Presenter
             presenter_start = time.perf_counter()
             yield json.dumps(emit_event(
-                "pipeline_sdui_presenter_start",
+                "pipeline_presenter_start",
                 "Presenter",
-                f"Generating UI layout: {display_intent}",
+                f"Generating UI: {output_schema.value}",
                 progress=0.95,
             )) + "\n"
             
-            response = self._presenter_router.route(
-                display_intent=display_intent,
+            response = self._presenter_router.route_by_schema(
+                output_schema=output_schema,
                 quant_data=quant_report,
                 strategist_output=strategist_output,
                 health=health,
             )
             
-            presenter_duration = int((time.perf_counter() - presenter_start) * 1000)
             total_duration = time.perf_counter() - start_time
             
             yield json.dumps(emit_event(
-                "pipeline_sdui_complete",
+                "pipeline_complete",
                 "System",
                 f"Pipeline complete in {total_duration:.2f}s",
                 duration_ms=int(total_duration * 1000),
@@ -909,16 +723,16 @@ class PipelineService:
                 metadata={
                     "total_duration_s": round(total_duration, 2),
                     "widget_count": len(response.layout.sections),
-                    "display_intent": display_intent,
+                    "output_schema": output_schema.value,
                 },
             )) + "\n"
             
             yield json.dumps({"type": "result", "data": response.model_dump()}) + "\n"
             
         except Exception as e:
-            logger.exception("pipeline_sdui_critical_failure", error=str(e))
+            logger.exception("pipeline_critical_failure", error=str(e))
             yield json.dumps(emit_event(
-                "pipeline_sdui_error",
+                "pipeline_error",
                 "System",
                 f"Pipeline failed: {str(e)}",
                 progress=1.0,
@@ -1135,37 +949,3 @@ Total HKD:"""
                 logger.warning("cleanup_task_failed", task_index=i, error=str(result))
 
 
-# =====================================================
-# Legacy Function (Backward Compatibility Shim)
-# =====================================================
-
-
-async def run_pipeline(
-    portfolio: list[str] | None = None,
-    query: str = "Portfolio and macro watch",
-) -> dict[str, Any]:
-    """
-    Legacy pipeline entry point for backward compatibility.
-
-    DEPRECATED: Use PipelineService with dependency injection for new code.
-
-    This function instantiates concrete agents directly (violating DIP)
-    for backward compatibility with existing code.
-    """
-    # Import concrete implementations only in legacy shim
-    from vestry.agents.guardian import GuardianAgent
-    from vestry.agents.quant import QuantAgent
-    from vestry.agents.scout import ScoutAgent
-    from vestry.agents.strategist import StrategistAgent
-    from vestry.orchestrator import Orchestrator
-
-    # Create service with concrete implementations
-    service = PipelineService(
-        orchestrator=Orchestrator(),
-        scout_agent=ScoutAgent(),
-        quant_agent=QuantAgent(),
-        guardian_agent=GuardianAgent(),
-        strategist_agent=StrategistAgent(),
-    )
-
-    return await service.run(portfolio=portfolio, query=query)

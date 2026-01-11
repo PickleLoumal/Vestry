@@ -7,12 +7,16 @@ Define abstract contracts for all agents to enable:
 3. Substitutability - swap implementations without changing consumers
 
 Following Clean Architecture: Domain layer knows nothing about Infrastructure.
+
+v4.0 Update:
+- IStrategistAgent.synthesize() now accepts output_schema parameter
+- IPipelineService uses deep_scan() instead of run_sdui()
 """
 
 from __future__ import annotations
 
 from abc import abstractmethod
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Any, AsyncGenerator, Protocol
 
 if TYPE_CHECKING:
     from vestry.agents.quant.models import (
@@ -21,12 +25,13 @@ if TYPE_CHECKING:
         SpendingSimulationReport,
     )
     from vestry.agents.scout.models import IntelligencePayload, ScoutTask
-    from vestry.agents.strategist.models import StrategistOutput, StrategistOutputV2
+    from vestry.agents.strategist.models import StrategistOutput
     from vestry.orchestrator.models import (
         ExecutionPlan,
         QuantDirectives,
         ScoutDirectives,
     )
+    from vestry.presentation.schemas.contracts import ResponseType
     from vestry.presentation.schemas.widgets import WidgetResponse
 
 
@@ -121,7 +126,7 @@ class IQuantAgent(Protocol):
         self, directives: QuantDirectives
     ) -> QuantResultWithHealth:
         """
-        SDUI v2: Execute analysis and return result with health metadata.
+        Execute analysis and return result with health metadata.
 
         Args:
             directives: Structured directives from Orchestrator
@@ -221,51 +226,37 @@ class IStrategistAgent(Protocol):
     """
     Interface for the Strategist Agent.
 
-    Responsibilities:
-    - CFO-level synthesis
-    - Final recommendation generation
-    - Cross-agent data aggregation
+    v4.0 Architecture:
+    - synthesize() accepts output_schema from taxonomy
+    - Generates content only, no UI routing decisions
     """
 
     @abstractmethod
     async def synthesize(
         self,
-        scout: dict[str, Any],
+        scout: dict[str, Any] | None,
         quant: dict[str, Any],
+        output_schema: ResponseType,
         issues: list[str],
         user_query: str = "",
     ) -> StrategistOutput:
         """
-        Generate synthesized strategic advice.
+        Generate synthesized analysis content based on output_schema.
+
+        v4.0 Architecture:
+        - output_schema determines what KIND of content to generate
+        - No display_intent - UI routing is handled by taxonomy
+        - Returns content-focused StrategistOutput
 
         Args:
-            scout: Scout agent output.
+            scout: Scout agent output (may be None if scout not required).
             quant: Quant agent output.
+            output_schema: ResponseType from taxonomy determining content structure.
             issues: Data integrity issues detected.
             user_query: Original user query.
 
         Returns:
-            StrategistOutput: Strongly-typed strategic synthesis with recommendations.
-        """
-        ...
-
-    @abstractmethod
-    async def synthesize_sdui(
-        self,
-        scout: dict[str, Any],
-        quant: dict[str, Any],
-        issues: list[str],
-        user_query: str = "",
-    ) -> StrategistOutputV2:
-        """
-        SDUI v3.0: Generate semantic intent output for Presenter routing.
-
-        Returns:
-            StrategistOutputV2 with:
-            - display_intent: Which Presenter to use
-            - analysis_summary: One-sentence summary
-            - tactical_options: List of options (if applicable)
-            - data_highlights: Key metrics for UI
+            StrategistOutput: Content for Presenter to render.
         """
         ...
 
@@ -279,37 +270,45 @@ class IPipelineService(Protocol):
     """
     Interface for the Analysis Pipeline.
 
-    Orchestrates the full multi-agent analysis flow:
-    Orchestrator -> Scout + Quant (parallel) -> Guardian -> Strategist
+    v4.0 Architecture:
+    - deep_scan() returns WidgetResponse with intent-driven routing
+    - Uses taxonomy.required_agents to skip unnecessary agents
+    - Uses taxonomy.output_schema to route to correct Presenter
     """
 
     @abstractmethod
-    async def run(
-        self,
-        portfolio: list[str] | None = None,
-        query: str = "Portfolio and macro watch",
-    ) -> dict[str, Any]:
-        """
-        Execute the full Vestry analysis pipeline.
-
-        Args:
-            portfolio: Optional list of portfolio tickers.
-            query: User query for analysis.
-
-        Returns:
-            Strategic synthesis results from the pipeline.
-        """
-        ...
-
-    @abstractmethod
-    async def run_sdui(
+    async def deep_scan(
         self,
         query: str = "Portfolio and macro watch",
     ) -> WidgetResponse:
         """
-        Execute the SDUI pipeline with health-based routing.
+        Execute the analysis pipeline with intent-driven routing.
+
+        v4.0 Architecture:
+        - Uses taxonomy.required_agents to skip unnecessary agents
+        - Uses taxonomy.output_schema to route to correct Presenter
+        - Returns WidgetResponse with layout and widgets
+
+        Args:
+            query: User query for analysis.
 
         Returns:
             WidgetResponse: Structured UI response with widgets and layout
+        """
+        ...
+
+    @abstractmethod
+    def deep_scan_stream(
+        self,
+        query: str = "Portfolio and macro watch",
+    ) -> AsyncGenerator[str, None]:
+        """
+        Execute the analysis pipeline with streaming events.
+
+        Args:
+            query: User query for analysis.
+
+        Returns:
+            AsyncGenerator yielding NDJSON events and final result.
         """
         ...

@@ -498,3 +498,22 @@ def get_all_example_queries() -> list[tuple[str, str]]:
             examples.append((query, intent.code))
     return examples
 
+
+def get_widget_spec_for_intent(intent_code: str) -> dict:
+    """
+    Get widget specification for an intent based on its output_schema.
+
+    Args:
+        intent_code: The intent code to look up.
+
+    Returns:
+        Dict with primary, optional widgets and layout configuration.
+        Returns empty dict if intent not found.
+    """
+    from vestry.presentation.schemas.contracts import RESPONSE_TYPE_WIDGETS
+
+    intent = get_intent_by_code(intent_code)
+    if intent:
+        return RESPONSE_TYPE_WIDGETS.get(intent.output_schema, {})
+    return {}
+

@@ -19,12 +19,6 @@ from vestry.domain.entities import Transaction
 from vestry.domain.entities.transaction import TransactionType
 from vestry.logging import get_logger
 
-try:
-    from opentelemetry import trace
-    OTEL_AVAILABLE = True
-except ImportError:
-    OTEL_AVAILABLE = False
-
 logger = get_logger(__name__)
 
 
@@ -85,17 +79,9 @@ class FireflyTransactionRepository:
             "Content-Type": "application/json",
         }
 
-        if OTEL_AVAILABLE:
-            try:
-                span = trace.get_current_span()
-                span_ctx = span.get_span_context()
-                if span_ctx.is_valid:
-                    # Standard W3C traceparent is handled by auto-instrumentation,
-                    # but user requested explicit X-Trace-Id injection for correlation visibility.
-                    trace_id_hex = format(span_ctx.trace_id, "032x")
-                    headers["X-Trace-Id"] = trace_id_hex
-            except Exception:
-                pass
+        # NOTE: X-Trace-Id removed - Firefly III has strict UUID format requirements
+        # that conflict with OpenTelemetry's 128-bit hex trace ID format.
+        # Standard W3C traceparent header is handled by auto-instrumentation.
 
         return headers
 
@@ -190,7 +176,7 @@ class FireflyTransactionRepository:
         """
         result = {}
 
-        for acct_type in ["asset", "liabilities"]:
+        for acct_type in ["asset", "liability"]:
             accounts = await self._fetch_accounts_by_type(acct_type)
             for acc in accounts:
                 attrs = acc.get("attributes", {})
@@ -216,6 +202,7 @@ class FireflyTransactionRepository:
                     "firefly_accounts_fetch_failed",
                     status_code=response.status_code,
                     account_type=account_type,
+                    response_body=response.text[:500] if response.text else "(empty)",
                 )
                 return []
 

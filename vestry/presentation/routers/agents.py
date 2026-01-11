@@ -3,9 +3,9 @@ Agents router.
 
 Handles AI agent pipeline endpoints with Dependency Injection.
 
-SDUI v3.0 Architecture:
-- /sdui/analyze: Synchronous SDUI analysis
-- /sdui/analyze/stream: Streaming SDUI analysis with progress events
+v4.0 Architecture:
+- /analyze: Synchronous analysis with intent-driven routing
+- /analyze/stream: Streaming analysis with progress events
 """
 
 from __future__ import annotations
@@ -24,17 +24,17 @@ router = APIRouter()
 
 
 # =============================================================================
-# SDUI v3.0 Endpoints - Server-Driven UI
+# v4.0 Endpoints - Intent-Driven Architecture
 # =============================================================================
 
 
 @router.post(
-    "/sdui/analyze",
+    "/analyze",
     dependencies=[Depends(verify_bearer_token)],
     response_model=WidgetResponse,
     responses={
         200: {
-            "description": "SDUI Widget Response with layout and widgets",
+            "description": "Widget Response with layout and widgets",
             "content": {
                 "application/json": {
                     "examples": {
@@ -67,18 +67,18 @@ router = APIRouter()
         }
     },
 )
-async def sdui_analyze(
+async def analyze(
     service: Annotated[AnalysisService, Depends(get_analysis_service)],
     body: ChatStreamRequest,
 ) -> WidgetResponse:
     """
-    SDUI v3.0: Analyze query and return Server-Driven UI response.
+    v4.0: Analyze query and return structured UI response.
 
-    This endpoint implements the SDUI architecture:
-    1. Query → Orchestrator (intent classification)
-    2. Quant executes with health reporting
+    This endpoint implements the intent-driven architecture:
+    1. Query -> Orchestrator (intent classification with taxonomy)
+    2. Agents execute based on intent.required_agents
     3. Health-based routing (error/onboarding/normal)
-    4. Strategist generates semantic intent
+    4. Strategist generates content based on intent.output_schema
     5. Presenter generates deterministic WidgetResponse
 
     The response contains a recursive layout structure with typed widgets
@@ -89,22 +89,22 @@ async def sdui_analyze(
         and optional health_warning.
     """
     try:
-        result = await service.deep_scan_sdui(query=body.query)
+        result = await service.deep_scan(query=body.query)
         return result
     except Exception as exc:
         raise HTTPException(status_code=500, detail=str(exc)) from exc
 
 
 @router.post(
-    "/sdui/analyze/stream",
+    "/analyze/stream",
     dependencies=[Depends(verify_bearer_token)],
 )
-async def sdui_analyze_stream(
+async def analyze_stream(
     service: Annotated[AnalysisService, Depends(get_analysis_service)],
     body: ChatStreamRequest,
 ) -> StreamingResponse:
     """
-    SDUI v3.0: Analyze query with streaming progress events.
+    v4.0: Analyze query with streaming progress events.
 
     Returns NDJSON stream with:
     - type: "event" for progress updates (with event, agent, timestamp, duration_ms, progress, message)
@@ -113,7 +113,7 @@ async def sdui_analyze_stream(
     Example event:
     {
         "type": "event",
-        "event": "pipeline_sdui_quant_complete",
+        "event": "pipeline_quant_complete",
         "agent": "Quant",
         "timestamp": "2025-12-21T04:42:30.123456Z",
         "duration_ms": 1250,
@@ -125,7 +125,7 @@ async def sdui_analyze_stream(
     """
     async def generate():
         try:
-            async for chunk in service.deep_scan_sdui_stream(query=body.query):
+            async for chunk in service.deep_scan_stream(query=body.query):
                 yield chunk
         except Exception as e:
             import json

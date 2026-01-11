@@ -92,6 +92,50 @@ class ResponseType(str, Enum):
 
 
 # =============================================================================
+# Widget Specification per Response Type
+# =============================================================================
+
+RESPONSE_TYPE_WIDGETS: dict[ResponseType, dict] = {
+    ResponseType.TACTICAL_ACTION: {
+        "primary": ["markdown", "tactical_options"],
+        "optional": ["stat_card", "source_links", "warning_banner"],
+        "layout": "vertical",
+        "requires_detailed_analysis": True,
+    },
+    ResponseType.SIMULATION_MATRIX: {
+        "primary": ["markdown", "tradeoff"],
+        "optional": ["bar_chart", "tactical_options", "source_links"],
+        "layout": "vertical",
+        "requires_detailed_analysis": True,
+    },
+    ResponseType.DEEP_CONTEXT: {
+        "primary": ["markdown"],
+        "optional": ["table", "source_links"],
+        "layout": "vertical",
+        "requires_detailed_analysis": False,
+    },
+    ResponseType.GENERAL_ADVICE: {
+        "primary": ["markdown"],
+        "optional": ["stat_card", "pie_chart", "bar_chart", "table"],
+        "layout": "vertical",
+        "requires_detailed_analysis": False,
+    },
+}
+
+
+def get_widget_spec(response_type: ResponseType) -> dict:
+    """Get widget specification for a response type.
+
+    Args:
+        response_type: The ResponseType enum value.
+
+    Returns:
+        Dict with primary, optional widgets and layout configuration.
+    """
+    return RESPONSE_TYPE_WIDGETS.get(response_type, RESPONSE_TYPE_WIDGETS[ResponseType.GENERAL_ADVICE])
+
+
+# =============================================================================
 # Shared Components
 # =============================================================================
 

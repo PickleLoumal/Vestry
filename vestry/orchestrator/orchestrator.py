@@ -145,6 +145,7 @@ class Orchestrator:
         Build ExecutionPlan from classification and validated entities.
 
         Uses the centralized directive_builder module.
+        Includes intent metadata for downstream routing (required_agents, output_schema).
         """
         intent = classification.intent
 
@@ -154,12 +155,17 @@ class Orchestrator:
 
         return ExecutionPlan(
             intent_summary=f"{intent.description} (intent: {intent.code})",
+            intent_code=intent.code,
+            required_agents=intent.required_agents,
+            output_schema=intent.output_schema.value,  # Convert enum to string
             current_date_context=datetime.now().strftime("%Y-%m-%d"),
             quant_config=quant_config,
             scout_config=scout_config,
             reasoning=(
                 f"Intent classified as '{intent.code}' with {classification.confidence:.2f} confidence. "
                 f"Domain: {intent.domain.value}. "
+                f"Agents: {intent.required_agents}. "
+                f"Output: {intent.output_schema.value}. "
                 f"Extracted {len(validated.tickers)} valid tickers, "
                 f"rejected {len(validated.rejected_tickers)} candidates."
             ),

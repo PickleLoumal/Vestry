@@ -2,11 +2,15 @@
 Analysis Service.
 
 Orchestrates multi-agent analysis pipelines with Dependency Injection.
+
+v4.0 Architecture:
+- deep_scan(): Returns WidgetResponse with intent-driven routing
+- deep_scan_stream(): Streaming analysis with progress events
 """
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, AsyncGenerator
 
 from vestry.domain.interfaces import IPipelineService
 
@@ -38,30 +42,15 @@ class AnalysisService:
 
     async def deep_scan(
         self,
-        portfolio: list[str] | None = None,
-        query: str | None = None,
-    ) -> dict[str, Any]:
-        """
-        Run a comprehensive deep scan analysis.
-
-        Args:
-            portfolio: Optional list of portfolio tickers.
-            query: User query for Scout to determine intent.
-
-        Returns:
-            Analysis results from the agent pipeline.
-        """
-        return await self._pipeline.run(
-            portfolio=portfolio or [],
-            query=query or "Portfolio and macro watch",
-        )
-
-    async def deep_scan_sdui(
-        self,
         query: str | None = None,
     ) -> WidgetResponse:
         """
-        Run deep scan with SDUI response format.
+        Run deep scan analysis with intent-driven routing.
+
+        v4.0 Architecture:
+        - Uses taxonomy.required_agents to skip unnecessary agents
+        - Uses taxonomy.output_schema to route to correct Presenter
+        - Returns WidgetResponse with layout and widgets
 
         Args:
             query: User query for analysis.
@@ -69,16 +58,16 @@ class AnalysisService:
         Returns:
             WidgetResponse with layout and widgets.
         """
-        return await self._pipeline.run_sdui(
+        return await self._pipeline.deep_scan(
             query=query or "Financial overview",
         )
 
-    def deep_scan_sdui_stream(
+    def deep_scan_stream(
         self,
         query: str | None = None,
-    ):
+    ) -> AsyncGenerator[str, None]:
         """
-        Run deep scan with SDUI streaming events.
+        Run deep scan with streaming events.
 
         Args:
             query: User query for analysis.
@@ -86,13 +75,13 @@ class AnalysisService:
         Returns:
             AsyncGenerator[str, None]: NDJSON stream of events and final result.
         """
-        return self._pipeline.run_sdui_stream(
+        return self._pipeline.deep_scan_stream(
             query=query or "Financial overview",
         )
 
 
 # =====================================================
-# Factory Function (for backward compatibility)
+# Factory Function
 # =====================================================
 
 
@@ -100,8 +89,8 @@ def create_analysis_service() -> AnalysisService:
     """
     Factory function to create AnalysisService with default implementations.
 
-    This function exists for backward compatibility and quick setup.
-    For production and testing, prefer explicit DI via constructor.
+    This function exists for quick setup and testing.
+    For production, prefer explicit DI via constructor.
 
     Returns:
         AnalysisService with concrete agent implementations.

@@ -1,10 +1,10 @@
 """
-Orchestrator Contracts (v4.0).
+Orchestrator Contracts (v5.0).
 
 Core Pydantic schemas for inter-agent communication:
 - QuantDirectives: Configuration for Quant Agent
 - ScoutDirectives: Configuration for Scout Agent
-- ExecutionPlan: Master execution blueprint
+- ExecutionPlan: Master execution blueprint with Intent routing
 
 These schemas define the "contracts" between Orchestrator and Agents.
 """
@@ -12,9 +12,12 @@ These schemas define the "contracts" between Orchestrator and Agents.
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 from pydantic import BaseModel, Field
+
+if TYPE_CHECKING:
+    from vestry.orchestrator.taxonomy import Intent
 
 
 class QuantDirectives(BaseModel):
@@ -134,10 +137,27 @@ class ExecutionPlan(BaseModel):
     Master execution blueprint output by the Orchestrator.
 
     This is the single source of truth for what Scout and Quant should do.
+    Includes the classified Intent for routing decisions (required_agents, output_schema).
     """
+
+    model_config = {"arbitrary_types_allowed": True}
 
     intent_summary: str = Field(
         ..., description="One-sentence technical summary of user intent."
+    )
+
+    intent_code: str = Field(
+        ..., description="Intent code from taxonomy (e.g., 'affordability_check')."
+    )
+
+    required_agents: list[str] = Field(
+        default_factory=lambda: ["scout", "quant", "strategist"],
+        description="List of agents required for this intent (from taxonomy).",
+    )
+
+    output_schema: str = Field(
+        default="general_advice",
+        description="Output schema type from taxonomy (ResponseType value).",
     )
 
     current_date_context: str = Field(
@@ -168,6 +188,9 @@ class ExecutionPlan(BaseModel):
         """
         return cls(
             intent_summary="Fallback: Default financial health scan.",
+            intent_code="general_advice",
+            required_agents=["scout", "quant", "strategist"],
+            output_schema="general_advice",
             current_date_context=datetime.now().strftime("%Y-%m-%d"),
             quant_config=QuantDirectives(
                 analysis_mode="deep_scan",

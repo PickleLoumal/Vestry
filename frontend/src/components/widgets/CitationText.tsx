@@ -2,37 +2,57 @@ import React from 'react'
 import { cn } from '../../lib/utils'
 
 /**
- * Citation System - Supports two formats:
+ * Citation System - Supports STRICT formats only:
  * 
- * 1. Vestry Data Citations: [[label:value:source]]
- *    Format: [[Assets:HKD 3.48M:quant]]
+ * 1. Vestry 3-Part Citations (ONLY format for data citations):
+ *    Format: [[label:value:source]]
+ *    - label: What the value represents (e.g., "Assets", "Runway")
+ *    - value: The numeric value with currency/unit (e.g., "HKD 3.48M")
+ *    - source: MUST be one of: quant, calc, scout (case-insensitive)
+ *    
  *    Sources:
- *    - quant: Raw ledger data (emerald green) - assets, liabilities, pre-expense runway
- *    - calc: Calculated/derived values (amber) - opportunity cost, post-expense values, %
- *    - scout: Market data from OpenBB (blue) - S&P, inflation, interest rates
+ *    - quant: Raw ledger data (emerald green) - assets, liabilities, runway
+ *    - calc: Calculated/derived values (amber) - opportunity cost, projections
+ *    - scout: Market data from web search (blue) - prices, rates
+ *    
+ *    Examples:
+ *    - [[Assets:HKD 3.48M:quant]] ✓
+ *    - [[Opportunity Cost:HKD 61,965:calc]] ✓
+ *    - [[HKD 3.48M:quant]] ✗ (missing label - will NOT be highlighted)
  * 
  * 2. x.ai Inline Citations: [[N]](url)
- *    Format: [[1]](https://example.com) - per x.ai official API docs
- *    Features:
- *    - N is sequential display number starting from 1
- *    - Multiple citations adjacent: [[1]](url1)[[2]](url2)
- *    - Web sources (bloomberg.com, ft.com): blue badge with link icon
- *    - X/Twitter sources (x.com, twitter.com): purple badge with X icon
- *    - Renders as clickable links opening in new tab
+ *    Format: [[1]](https://example.com)
+ *    - Web sources: blue badge with link icon
+ *    - X/Twitter sources: purple badge with X icon
+ * 
+ * 3. Bare Citations: [N]
+ *    Format: [1], [41] - standalone reference numbers
+ *    Renders as superscript reference indicators
  */
 
 /**
  * Parse all citation formats from text
  * Patterns:
- * - Vestry: [[label:value:source]] e.g. [[Assets:HKD 3.48M:quant]]
- * - x.ai: [[N]](url) e.g. [[1]](https://example.com)
+ * - Vestry 3-part: [[label:value:source]] e.g. [[Assets:HKD 3.48M:quant]]
+ *   ONLY matches when source is quant/calc/scout (case-insensitive)
+ * - x.ai with URL: [[N]](url) e.g. [[1]](https://example.com)
+ * - Bare citation: [N] e.g. [1], [41] (standalone reference number)
  */
 export const parseCitations = (text: string): React.ReactNode => {
-  // Combined pattern to match both formats
-  const combinedRegex = /\[\[([^:\]]+):([^:\]]+):([^\]]+)\]\]|\[\[(\d+)\]\]\(([^)]+)\)/g
+  // Combined pattern to match valid formats only
+  // 1. Three-part with valid source: [[label:value:quant|calc|scout]]
+  // 2. x.ai with URL: [[N]](url)
+  // 3. Bare citation: [N] (not inside [[ ]])
+  const combinedRegex = /\[\[([^:\]]+):([^:\]]+):(quant|calc|scout)\]\]|\[\[(\d+)\]\]\(([^)]+)\)|\[(\d+)\](?!\()/gi
   const parts: React.ReactNode[] = []
   let lastIndex = 0
   let match: RegExpExecArray | null
+
+  const sourceStyles: Record<string, string> = {
+    quant: 'bg-[#D1FAE5] text-[#064e3b]', // Emerald - raw ledger data
+    scout: 'bg-[#DBEAFE] text-[#1e3a8a]', // Blue - market/web data
+    calc: 'bg-[#FEF3C7] text-[#92400e]',  // Amber - calculated values
+  }
 
   while ((match = combinedRegex.exec(text)) !== null) {
     // Add text before the citation
@@ -40,20 +60,15 @@ export const parseCitations = (text: string): React.ReactNode => {
       parts.push(text.slice(lastIndex, match.index))
     }
 
-    // Check which pattern matched
+    // Check which pattern matched (groups 1-3 = 3-part, 4-5 = x.ai URL, 6 = bare)
     if (match[1] !== undefined && match[2] !== undefined && match[3] !== undefined) {
-      // Vestry format: [[label:value:source]]
+      // Vestry 3-part format: [[label:value:source]]
       const [, label, value, source] = match
-      const sourceStyles: Record<string, string> = {
-        quant: 'bg-[#D1FAE5] text-[#064e3b]', // Emerald - raw ledger data
-        scout: 'bg-[#DBEAFE] text-[#1e3a8a]', // Blue - market/web data
-        calc: 'bg-[#FEF3C7] text-[#92400e]',  // Amber - calculated values
-      }
-      const style = sourceStyles[source] || 'bg-gray-100 text-gray-900'
+      const style = sourceStyles[source.toLowerCase()] || 'bg-gray-100 text-gray-900'
 
       parts.push(
         <mark
-          key={`vestry-${match.index}-${label}`}
+          key={`vestry3-${match.index}`}
           className={cn(
             'px-1 py-0.5 mx-0.5 rounded-sm font-semibold cursor-default select-none',
             style
@@ -64,7 +79,7 @@ export const parseCitations = (text: string): React.ReactNode => {
         </mark>
       )
     } else if (match[4] !== undefined && match[5] !== undefined) {
-      // x.ai format: [[N]](url)
+      // x.ai format with URL: [[N]](url)
       const citationId = match[4]
       const url = match[5]
       
@@ -84,7 +99,7 @@ export const parseCitations = (text: string): React.ReactNode => {
 
       parts.push(
         <a
-          key={`xai-${match.index}-${citationId}`}
+          key={`xai-${match.index}`}
           href={url}
           target="_blank"
           rel="noopener noreferrer"
@@ -106,6 +121,19 @@ export const parseCitations = (text: string): React.ReactNode => {
           )}
           <span>{citationId}</span>
         </a>
+      )
+    } else if (match[6] !== undefined) {
+      // Bare citation: [N] - display as superscript reference
+      const citationId = match[6]
+      
+      parts.push(
+        <sup
+          key={`bare-${match.index}`}
+          className="text-[10px] font-semibold text-[#1e3a8a] cursor-default select-none"
+          title={`Reference [${citationId}]`}
+        >
+          [{citationId}]
+        </sup>
       )
     }
 

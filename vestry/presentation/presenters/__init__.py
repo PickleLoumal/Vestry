@@ -1,13 +1,18 @@
 """
-SDUI Presenters - Deterministic UI Generation.
+Presenters - Deterministic UI Generation.
 
-The bridge between LLM semantic intent and concrete widget JSON.
-Implements the "LLM is brain, not paintbrush" principle - the LLM decides
+v4.0 Architecture:
+- Routes based on ResponseType from taxonomy (not display_intent)
+- Consolidated presenters: GeneralPresenter handles most cases
+- Strategist generates content only, Presenters handle UI rendering
+
+The bridge between LLM content and concrete widget JSON.
+Implements the "LLM is brain, not paintbrush" principle - taxonomy decides
 WHAT to show, Presenters decide HOW to render it.
 
 Architecture:
-    1. Strategist outputs a `display_intent` (e.g., "show_expense_breakdown")
-    2. PresenterRouter maps intent to the correct Presenter class
+    1. Taxonomy defines `output_schema` (ResponseType) for each intent
+    2. PresenterRouter maps ResponseType to the correct Presenter class
     3. Presenter generates deterministic Widget JSON from Quant data
     4. Frontend renders widgets without any parsing/decision logic
 
@@ -17,31 +22,29 @@ Components:
         All concrete presenters inherit from this.
 
     PresenterRouter:
-        Maps `display_intent` strings to Presenter instances.
-        Handles fallback when intent is unknown.
+        Maps `ResponseType` to Presenter instances.
+        Uses route_by_schema() for taxonomy-driven routing.
 
     Concrete Presenters:
-        - `MetricPresenter`: Net worth, burn rate cards
-        - `ExpensePresenter`: Category breakdowns, pie charts
-        - `CashflowPresenter`: Income vs expense timelines
-        - `TacticalPresenter`: Actionable advice with steps
-        - `SimulationPresenter`: Monte Carlo, shock scenarios
+        - `GeneralPresenter`: GENERAL_ADVICE, DEEP_CONTEXT (consolidated)
+        - `TacticalPresenter`: TACTICAL_ACTION - actionable advice with steps
+        - `SimulationPresenter`: SIMULATION_MATRIX - comparisons, trade-offs
         - `OnboardingPresenter`: Empty data state guidance
-        - `FallbackPresenter`: Generic markdown fallback
         - `ErrorPresenter`: Error state with recovery hints
 
 Example:
-    Routing a Strategist output::
+    Routing based on output_schema::
 
         from vestry.presentation.presenters import PresenterRouter
+        from vestry.presentation.schemas.contracts import ResponseType
 
         router = PresenterRouter()
-        response = router.route(
-            display_intent="show_expense_breakdown",
+        response = router.route_by_schema(
+            output_schema=ResponseType.TACTICAL_ACTION,
             strategist_output=strategist_result,
             quant_data=quant_report,
         )
-        # Returns ChatContractResponse with widgets list
+        # Returns WidgetResponse with layout and widgets
 """
 
 from vestry.presentation.presenters.base import BasePresenter
@@ -51,4 +54,3 @@ __all__ = [
     "BasePresenter",
     "PresenterRouter",
 ]
-

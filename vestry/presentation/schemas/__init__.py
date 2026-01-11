@@ -58,6 +58,7 @@ from vestry.presentation.schemas.agents import (
 )
 from vestry.presentation.schemas.beancount import QueryRequest, QueryResponse
 from vestry.presentation.schemas.contracts import (
+    RESPONSE_TYPE_WIDGETS,
     ChatContractResponse,
     ComplianceAudit,
     DeepContextFramework,
@@ -72,6 +73,7 @@ from vestry.presentation.schemas.contracts import (
     StrategicSimulationMatrix,
     SummaryCard,
     TacticalActionProtocol,
+    get_widget_spec,
 )
 from vestry.presentation.schemas.quant import (
     Anomalies,
@@ -128,9 +130,11 @@ __all__ = [
     "EligibilityItem",
     "ExecutionStep",
     "GeneralAdviceResponse",
+    "get_widget_spec",
     "IntentType",
     "MonetaryAmount",
     "QuantitativeImpact",
+    "RESPONSE_TYPE_WIDGETS",
     "ResponseType",
     "Scenario",
     "StrategicSimulationMatrix",

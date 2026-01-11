@@ -1,8 +1,10 @@
 """
-PresenterRouter - Routes Strategist Intent to Correct Presenter.
+PresenterRouter - Routes Output Schema to Correct Presenter.
 
-This is the central routing mechanism for SDUI v2.
-Maps display_intent strings to concrete Presenter classes.
+v4.0 Architecture:
+- Routes based on ResponseType from taxonomy (not display_intent from Strategist)
+- Strategist only generates content, UI routing is determined by taxonomy
+- Consolidated presenters: GeneralPresenter handles most cases
 """
 
 from __future__ import annotations
@@ -12,6 +14,7 @@ from typing import TYPE_CHECKING, Any
 from vestry.domain.health import DataHealthReport, DataHealthStatus
 from vestry.logging import get_logger
 from vestry.presentation.presenters.base import BasePresenter
+from vestry.presentation.schemas.contracts import ResponseType
 from vestry.presentation.schemas.widgets import WidgetResponse
 
 if TYPE_CHECKING:
@@ -25,41 +28,37 @@ logger = get_logger(__name__)
 # =============================================================================
 
 
-def _get_presenter_map() -> dict[str, type[BasePresenter]]:
-    """Lazily load presenter map to avoid circular imports."""
+def _get_presenter_map_by_schema() -> dict[ResponseType, type[BasePresenter]]:
+    """Lazily load presenter map based on ResponseType."""
     from vestry.presentation.presenters.error_presenter import ErrorPresenter
-    from vestry.presentation.presenters.expense_presenter import ExpensePresenter
-    from vestry.presentation.presenters.metric_presenter import MetricPresenter
-    from vestry.presentation.presenters.cashflow_presenter import CashflowPresenter
+    from vestry.presentation.presenters.general_presenter import GeneralPresenter
     from vestry.presentation.presenters.onboarding_presenter import OnboardingPresenter
     from vestry.presentation.presenters.simulation_presenter import SimulationPresenter
     from vestry.presentation.presenters.tactical_presenter import TacticalPresenter
-    from vestry.presentation.presenters.fallback_presenter import FallbackPresenter
 
     return {
-        "show_single_metric": MetricPresenter,
-        "show_expense_breakdown": ExpensePresenter,
-        "show_income_breakdown": ExpensePresenter,  # Reuse with income focus
-        "show_cashflow_trend": CashflowPresenter,
-        "show_simulation_result": SimulationPresenter,
-        "show_tactical_advice": TacticalPresenter,
-        "show_error": ErrorPresenter,
-        "show_onboarding": OnboardingPresenter,
-        # Fallback for unknown intents
-        "_fallback": FallbackPresenter,
+        ResponseType.TACTICAL_ACTION: TacticalPresenter,
+        ResponseType.SIMULATION_MATRIX: SimulationPresenter,
+        ResponseType.DEEP_CONTEXT: GeneralPresenter,  # Uses GeneralPresenter
+        ResponseType.GENERAL_ADVICE: GeneralPresenter,
     }
 
 
 class PresenterRouter:
     """
-    Routes display_intent to the appropriate Presenter.
+    Routes output_schema to the appropriate Presenter.
+
+    v4.0 Architecture:
+    - Uses ResponseType from taxonomy for routing (not display_intent)
+    - Consolidated presenters: GeneralPresenter handles GENERAL_ADVICE and DEEP_CONTEXT
+    - Health-based routing for error/onboarding states
 
     Usage:
         router = PresenterRouter()
 
-        # Route based on Strategist output
-        response = router.route(
-            display_intent="show_expense_breakdown",
+        # Route based on output_schema from taxonomy
+        response = router.route_by_schema(
+            output_schema=ResponseType.TACTICAL_ACTION,
             quant_data=quant_report,
             strategist_output=strategist_result,
             health=health_report,
@@ -71,27 +70,27 @@ class PresenterRouter:
     """
 
     def __init__(self):
-        self._presenter_map: dict[str, type[BasePresenter]] | None = None
+        self._presenter_map: dict[ResponseType, type[BasePresenter]] | None = None
 
     @property
-    def presenter_map(self) -> dict[str, type[BasePresenter]]:
+    def presenter_map(self) -> dict[ResponseType, type[BasePresenter]]:
         """Lazy-load presenter map."""
         if self._presenter_map is None:
-            self._presenter_map = _get_presenter_map()
+            self._presenter_map = _get_presenter_map_by_schema()
         return self._presenter_map
 
-    def route(
+    def route_by_schema(
         self,
-        display_intent: str,
+        output_schema: ResponseType,
         quant_data: QuantReport | SpendingSimulationReport | None = None,
         strategist_output: dict[str, Any] | None = None,
         health: DataHealthReport | None = None,
     ) -> WidgetResponse:
         """
-        Route to the correct presenter based on display_intent.
+        Route to the correct presenter based on output_schema from taxonomy.
 
         Args:
-            display_intent: Semantic intent from Strategist (e.g., "show_expense_breakdown")
+            output_schema: ResponseType from taxonomy (e.g., ResponseType.TACTICAL_ACTION)
             quant_data: QuantReport or SpendingSimulationReport
             strategist_output: Full strategist output dict
             health: Optional DataHealthReport for warnings
@@ -99,14 +98,14 @@ class PresenterRouter:
         Returns:
             WidgetResponse from the selected presenter
         """
-        presenter_class = self.presenter_map.get(
-            display_intent,
-            self.presenter_map["_fallback"],
-        )
+        # Import here to avoid circular imports
+        from vestry.presentation.presenters.general_presenter import GeneralPresenter
+
+        presenter_class = self.presenter_map.get(output_schema, GeneralPresenter)
 
         logger.info(
-            "presenter_router_route",
-            display_intent=display_intent,
+            "presenter_router_route_by_schema",
+            output_schema=output_schema.value,
             presenter=presenter_class.__name__,
         )
 
@@ -151,23 +150,23 @@ class PresenterRouter:
     def render_with_health_routing(
         self,
         health: DataHealthReport,
-        display_intent: str,
+        output_schema: ResponseType,
         quant_data: QuantReport | SpendingSimulationReport | None = None,
         strategist_output: dict[str, Any] | None = None,
     ) -> WidgetResponse:
         """
-        Route based on health status first, then display_intent.
+        Route based on health status first, then output_schema.
 
         This is the primary entry point for Pipeline integration.
 
         Args:
             health: DataHealthReport for routing decision
-            display_intent: Semantic intent from Strategist
+            output_schema: ResponseType from taxonomy
             quant_data: QuantReport or SpendingSimulationReport
             strategist_output: Full strategist output dict
 
         Returns:
-            WidgetResponse based on health status or display_intent
+            WidgetResponse based on health status or output_schema
         """
         match health.status:
             case DataHealthStatus.UNAVAILABLE:
@@ -179,16 +178,14 @@ class PresenterRouter:
                 return self.render_onboarding(health)
 
             case DataHealthStatus.PARTIAL | DataHealthStatus.HEALTHY:
-                # Normal routing with optional warning
-                return self.route(
-                    display_intent=display_intent,
+                return self.route_by_schema(
+                    output_schema=output_schema,
                     quant_data=quant_data,
                     strategist_output=strategist_output,
                     health=health,
                 )
 
             case _:
-                # Unknown status - treat as error
                 logger.warning("presenter_router_unknown_status", status=health.status)
                 return self.render_system_error(health)
 
@@ -203,4 +200,3 @@ def get_presenter_router() -> PresenterRouter:
     if _router_instance is None:
         _router_instance = PresenterRouter()
     return _router_instance
-
