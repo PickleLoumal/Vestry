@@ -6,9 +6,10 @@ Request/Response models for all API endpoints. All schemas use
 
 Schema Categories:
     agents:
-        Chat request/response models. Includes streaming chunk types.
-        - `ChatStreamRequestV3`, `ChatStreamResponseV3`
-        - `DeepScanRequest`, `IntentInfo`, `ExecutionMetadata`
+        Chat request/response models for SDUI endpoints.
+        - `ChatStreamRequest`: Main request schema
+        - `ChatStreamResponseV3`: Structured multi-format output
+        - `IntentInfo`, `ExecutionMetadata`: Metadata schemas
 
     quant:
         Financial data models for Quant agent responses.
@@ -50,11 +51,8 @@ from vestry.presentation.schemas.accounts import (
     AccountUpdateResponse,
 )
 from vestry.presentation.schemas.agents import (
-    ChatAnalysisRequest,
     ChatStreamRequest,
-    ChatStreamRequestV3,
     ChatStreamResponseV3,
-    DeepScanRequest,
     ExecutionMetadata,
     IntentInfo,
 )
@@ -116,17 +114,14 @@ __all__ = [
     "AccountUpdateRequest",
     "AccountUpdateResponse",
     # Agents
-    "ChatAnalysisRequest",
     "ChatStreamRequest",
-    "ChatStreamRequestV3",
     "ChatStreamResponseV3",
-    "DeepScanRequest",
     "ExecutionMetadata",
     "IntentInfo",
     # Beancount
     "QueryRequest",
     "QueryResponse",
-    # Contracts (NEW)
+    # Contracts
     "ChatContractResponse",
     "ComplianceAudit",
     "DeepContextFramework",

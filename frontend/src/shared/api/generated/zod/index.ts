@@ -290,10 +290,15 @@ This endpoint bypasses the full agent pipeline and returns
 raw Quant metrics for faster dashboard rendering.
 
 Args:
+    agent: QuantAgent injected via DI (singleton).
     body: Deep scan parameters (cash_flow_months, shock percentages, etc.).
 
 Returns:
     QuantReport: Strongly-typed Quant analysis results.
+
+Note:
+    limit/max_pages in request are preserved for backward compatibility
+    but not used - SQL fast path doesn't require pagination.
  * @summary Quant Deepscan
  */
 export const quantDeepscanQuantDeepscanPostHeader = zod.object({
@@ -432,6 +437,7 @@ export const quantDeepscanQuantDeepscanPostResponse = zod
               total_assets: zod.number(),
               total_liabilities: zod.number(),
               net_worth: zod.number(),
+              mom_change: zod.union([zod.number(), zod.null()]).optional(),
               assets_breakdown: zod.array(
                 zod.object({
                   name: zod.string(),
@@ -622,6 +628,19 @@ export const quantDeepscanQuantDeepscanPostResponse = zod
         avg_monthly_expense: zod.union([zod.number(), zod.null()]).optional(),
         avg_monthly_net_flow: zod.union([zod.number(), zod.null()]).optional(),
         savings_rate: zod.union([zod.number(), zod.null()]).optional(),
+        monthly_snapshots: zod
+          .union([
+            zod.array(
+              zod
+                .object({
+                  month: zod.string(),
+                  net_worth: zod.number(),
+                })
+                .describe('Monthly net worth snapshot for trend visualization.')
+            ),
+            zod.null(),
+          ])
+          .optional(),
       })
       .describe('Aggregated Quant metrics for deep scan.'),
     meta: zod
@@ -697,50 +716,6 @@ export const chatStreamAgentsChatStreamPostBody = zod
   .describe('Request schema for generic chat streaming (v2.0).')
 
 export const chatStreamAgentsChatStreamPostResponse = zod.unknown()
-
-/**
- * Analyze spending scenario with Scout + Quant + Strategist (Streaming).
-
-Returns NDJSON stream of logs followed by final result.
- * @summary Chat Analyze
- */
-export const chatAnalyzeAgentsChatAnalyzePostHeader = zod.object({
-  authorization: zod.string().describe('Bearer token for authentication'),
-})
-
-export const chatAnalyzeAgentsChatAnalyzePostBodyQueryMax = 2000
-
-export const chatAnalyzeAgentsChatAnalyzePostBodyExpenseCurrencyDefault = 'HKD'
-export const chatAnalyzeAgentsChatAnalyzePostBodyExpenseCurrencyMin = 3
-export const chatAnalyzeAgentsChatAnalyzePostBodyExpenseCurrencyMax = 3
-
-export const chatAnalyzeAgentsChatAnalyzePostBodyExpenseCurrencyRegExp = new RegExp('^[A-Z]{3}$')
-export const chatAnalyzeAgentsChatAnalyzePostBodyPortfolioContextMax = 20
-
-export const chatAnalyzeAgentsChatAnalyzePostBody = zod
-  .object({
-    query: zod
-      .string()
-      .min(1)
-      .max(chatAnalyzeAgentsChatAnalyzePostBodyQueryMax)
-      .describe("User's scenario question (e.g., 'Should I take a trip to Tokyo?')"),
-    proposed_expense: zod.number().describe('Amount of the proposed expense (must be positive)'),
-    expense_currency: zod
-      .string()
-      .min(chatAnalyzeAgentsChatAnalyzePostBodyExpenseCurrencyMin)
-      .max(chatAnalyzeAgentsChatAnalyzePostBodyExpenseCurrencyMax)
-      .regex(chatAnalyzeAgentsChatAnalyzePostBodyExpenseCurrencyRegExp)
-      .default(chatAnalyzeAgentsChatAnalyzePostBodyExpenseCurrencyDefault)
-      .describe('Currency code for the expense (ISO 4217)'),
-    portfolio_context: zod
-      .array(zod.string())
-      .max(chatAnalyzeAgentsChatAnalyzePostBodyPortfolioContextMax)
-      .optional()
-      .describe("List of currencies/tickers in user's portfolio"),
-  })
-  .describe('Request schema for chat-based spending analysis.')
-
-export const chatAnalyzeAgentsChatAnalyzePostResponse = zod.unknown()
 
 /**
  * Chat v3.0 with structured financial contract outputs.

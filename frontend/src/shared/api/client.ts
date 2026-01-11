@@ -80,21 +80,6 @@ export class ApiClient {
       body: JSON.stringify({ query, limit, max_pages: maxPages, use_cache: useCache }),
     })
   }
-
-  // Agents
-  async deepScan(portfolio: string[] = [], query = 'Portfolio and macro watch') {
-    return this.request<DeepScanResponse>('/agents/deepscan', {
-      method: 'POST',
-      body: JSON.stringify({ portfolio, query }),
-    })
-  }
-
-  async chatAnalyze(params: ChatAnalyzeParams) {
-    return this.request<ChatAnalyzeResponse>('/agents/chat/analyze', {
-      method: 'POST',
-      body: JSON.stringify(params),
-    })
-  }
 }
 
 // Types
@@ -130,45 +115,6 @@ export interface BeancountQueryResponse {
   rows: string[][]
   generated_at: string
   source: { limit: number; max_pages: number }
-}
-
-export interface DeepScanResponse {
-  scout?: unknown
-  quant?: unknown
-  guardian?: unknown
-  strategist?: unknown
-}
-
-export interface ChatAnalyzeParams {
-  query: string
-  proposed_expense: number
-  expense_currency?: string
-  portfolio_context?: string[]
-}
-
-export interface ChatAnalyzeResponse {
-  query: string
-  proposed_expense: {
-    amount: number
-    currency: string
-    hkd_equivalent: number
-  }
-  current_position: {
-    liquid_assets: number
-    avg_monthly_income: number
-    avg_monthly_expense: number
-    avg_net_flow: number
-    current_runway_months: number
-  }
-  post_trip_projection: {
-    simulated_expense: number
-    simulated_net_flow: number
-    new_runway_months: number
-    cash_after_trip: number
-  }
-  assessment: string
-  tactical_options: string[]
-  scout_intel: unknown
 }
 
 // Singleton instance

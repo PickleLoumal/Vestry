@@ -21,6 +21,7 @@ if TYPE_CHECKING:
         SpendingSimulationReport,
     )
     from vestry.agents.scout.models import IntelligencePayload, ScoutTask
+    from vestry.agents.strategist.models import StrategistOutput, StrategistOutputV2
     from vestry.orchestrator.models import (
         ExecutionPlan,
         QuantDirectives,
@@ -87,20 +88,6 @@ class IScoutAgent(Protocol):
     @abstractmethod
     async def close(self) -> None:
         """Clean up resources (HTTP clients, LLM clients, etc.)."""
-        ...
-
-    # Legacy method for backward compatibility
-    @abstractmethod
-    async def gather(
-        self,
-        task: ScoutTask | None = None,
-        portfolio: list[str] | None = None,
-    ) -> IntelligencePayload:
-        """
-        Legacy orchestration pipeline.
-
-        DEPRECATED: Use execute(directives) for new code.
-        """
         ...
 
 
@@ -247,7 +234,7 @@ class IStrategistAgent(Protocol):
         quant: dict[str, Any],
         issues: list[str],
         user_query: str = "",
-    ) -> dict[str, Any]:
+    ) -> StrategistOutput:
         """
         Generate synthesized strategic advice.
 
@@ -258,7 +245,7 @@ class IStrategistAgent(Protocol):
             user_query: Original user query.
 
         Returns:
-            Strategic synthesis with recommendations.
+            StrategistOutput: Strongly-typed strategic synthesis with recommendations.
         """
         ...
 
@@ -269,15 +256,16 @@ class IStrategistAgent(Protocol):
         quant: dict[str, Any],
         issues: list[str],
         user_query: str = "",
-    ) -> dict[str, Any]:
+    ) -> StrategistOutputV2:
         """
         SDUI v3.0: Generate semantic intent output for Presenter routing.
 
-        Returns a dictionary with:
-        - display_intent: Which Presenter to use
-        - analysis_summary: One-sentence summary
-        - tactical_options: List of options (if applicable)
-        - data_highlights: Key metrics for UI
+        Returns:
+            StrategistOutputV2 with:
+            - display_intent: Which Presenter to use
+            - analysis_summary: One-sentence summary
+            - tactical_options: List of options (if applicable)
+            - data_highlights: Key metrics for UI
         """
         ...
 

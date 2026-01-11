@@ -24,10 +24,15 @@ This endpoint bypasses the full agent pipeline and returns
 raw Quant metrics for faster dashboard rendering.
 
 Args:
+    agent: QuantAgent injected via DI (singleton).
     body: Deep scan parameters (cash_flow_months, shock percentages, etc.).
 
 Returns:
     QuantReport: Strongly-typed Quant analysis results.
+
+Note:
+    limit/max_pages in request are preserved for backward compatibility
+    but not used - SQL fast path doesn't require pagination.
  * @summary Quant Deepscan
  */
 export type quantDeepscanQuantDeepscanPostResponse200 = {

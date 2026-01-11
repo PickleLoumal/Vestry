@@ -188,10 +188,15 @@ export interface paths {
          *     raw Quant metrics for faster dashboard rendering.
          *
          *     Args:
+         *         agent: QuantAgent injected via DI (singleton).
          *         body: Deep scan parameters (cash_flow_months, shock percentages, etc.).
          *
          *     Returns:
          *         QuantReport: Strongly-typed Quant analysis results.
+         *
+         *     Note:
+         *         limit/max_pages in request are preserved for backward compatibility
+         *         but not used - SQL fast path doesn't require pagination.
          */
         post: operations["quant_deepscan_quant_deepscan_post"];
         delete?: never;
@@ -245,28 +250,6 @@ export interface paths {
          *     Pipeline: Quick Reply -> Semantic Router -> LangGraph -> Response
          */
         post: operations["chat_stream_agents_chat_stream_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/agents/chat/analyze": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Chat Analyze
-         * @description Analyze spending scenario with Scout + Quant + Strategist (Streaming).
-         *
-         *     Returns NDJSON stream of logs followed by final result.
-         */
-        post: operations["chat_analyze_agents_chat_analyze_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -693,43 +676,6 @@ export interface components {
              * @description Net cash flow (income - expense)
              */
             net: number;
-        };
-        /**
-         * ChatAnalysisRequest
-         * @description Request schema for chat-based spending analysis.
-         * @example {
-         *       "expense_currency": "JPY",
-         *       "portfolio_context": [
-         *         "HKD",
-         *         "USD",
-         *         "JPY"
-         *       ],
-         *       "proposed_expense": 50000,
-         *       "query": "Should I take a trip to Tokyo next month?"
-         *     }
-         */
-        ChatAnalysisRequest: {
-            /**
-             * Query
-             * @description User's scenario question (e.g., 'Should I take a trip to Tokyo?')
-             */
-            query: string;
-            /**
-             * Proposed Expense
-             * @description Amount of the proposed expense (must be positive)
-             */
-            proposed_expense: number;
-            /**
-             * Expense Currency
-             * @description Currency code for the expense (ISO 4217)
-             * @default HKD
-             */
-            expense_currency: string;
-            /**
-             * Portfolio Context
-             * @description List of currencies/tickers in user's portfolio
-             */
-            portfolio_context?: string[];
         };
         /**
          * ChatStreamRequest
@@ -1356,6 +1302,16 @@ export interface components {
             /** Simulated Paths */
             simulated_paths: unknown[];
         };
+        /**
+         * MonthlySnapshot
+         * @description Monthly net worth snapshot for trend visualization.
+         */
+        MonthlySnapshot: {
+            /** Month */
+            month: string;
+            /** Net Worth */
+            net_worth: number;
+        };
         /** NetWorth */
         NetWorth: {
             /** Total Assets */
@@ -1364,6 +1320,8 @@ export interface components {
             total_liabilities: number;
             /** Net Worth */
             net_worth: number;
+            /** Mom Change */
+            mom_change?: number | null;
             /** Assets Breakdown */
             assets_breakdown: components["schemas"]["AssetBreakdownItem"][];
             financial_structure?: components["schemas"]["FinancialStructure"] | null;
@@ -1543,6 +1501,8 @@ export interface components {
             avg_monthly_net_flow?: number | null;
             /** Savings Rate */
             savings_rate?: number | null;
+            /** Monthly Snapshots */
+            monthly_snapshots?: components["schemas"]["MonthlySnapshot"][] | null;
         };
         /**
          * QuantReport
@@ -3026,42 +2986,6 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["ChatStreamRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    chat_analyze_agents_chat_analyze_post: {
-        parameters: {
-            query?: never;
-            header: {
-                /** @description Bearer token for authentication */
-                authorization: string;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ChatAnalysisRequest"];
             };
         };
         responses: {

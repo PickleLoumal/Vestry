@@ -1,91 +1,22 @@
 """
 Agent request/response schemas.
 
-v3.0 Update:
-- Added ChatStreamRequestV3 with session support
-- Added ChatStreamResponseV3 with multi-format output support
-- Added IntentInfo for exposing routing details
+SDUI v3.0:
+- ChatStreamRequest: Main request schema for SDUI endpoints
+- IntentInfo: Routing details
+- ExecutionMetadata: Pipeline execution metadata
+- ChatStreamResponseV3: Structured multi-format output
 """
 
 from __future__ import annotations
 
-from typing import Any, Literal
+from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from vestry.presentation.schemas.contracts import ResponseType
-
-
-class DeepScanRequest(BaseModel):
-    """Request schema for deep scan analysis."""
-
-    model_config = ConfigDict(
-        strict=True,
-        extra="forbid",
-        json_schema_extra={
-            "example": {
-                "portfolio": ["AAPL", "MSFT", "GOOGL"],
-                "query": "Analyze my tech-heavy portfolio exposure",
-            }
-        },
-    )
-
-    portfolio: list[str] = Field(
-        default_factory=list,
-        description="List of portfolio tickers to analyze (e.g., ['AAPL', 'MSFT'])",
-        max_length=50,
-    )
-    query: str = Field(
-        default="Portfolio and macro watch",
-        description="User query for Scout to determine analysis intent",
-        min_length=1,
-        max_length=1000,
-    )
-
-
-class ChatAnalysisRequest(BaseModel):
-    """Request schema for chat-based spending analysis."""
-
-    model_config = ConfigDict(
-        strict=True,
-        extra="forbid",
-        json_schema_extra={
-            "example": {
-                "query": "Should I take a trip to Tokyo next month?",
-                "proposed_expense": 50000.0,
-                "expense_currency": "JPY",
-                "portfolio_context": ["HKD", "USD", "JPY"],
-            }
-        },
-    )
-
-    query: str = Field(
-        ...,
-        description="User's scenario question (e.g., 'Should I take a trip to Tokyo?')",
-        min_length=1,
-        max_length=2000,
-    )
-    proposed_expense: float = Field(
-        ...,
-        gt=0,
-        description="Amount of the proposed expense (must be positive)",
-    )
-    expense_currency: str = Field(
-        default="HKD",
-        description="Currency code for the expense (ISO 4217)",
-        min_length=3,
-        max_length=3,
-        pattern=r"^[A-Z]{3}$",
-    )
-    portfolio_context: list[str] = Field(
-        default_factory=lambda: ["HKD", "USD", "JPY"],
-        description="List of currencies/tickers in user's portfolio",
-        max_length=20,
-    )
-
 
 class ChatStreamRequest(BaseModel):
-    """Request schema for generic chat streaming (v2.0)."""
+    """Request schema for SDUI chat streaming."""
 
     model_config = ConfigDict(
         strict=True,
@@ -102,49 +33,6 @@ class ChatStreamRequest(BaseModel):
         description="User's question or command",
         min_length=1,
         max_length=4000,
-    )
-
-
-# =============================================================================
-# v3.0 Schemas - Semantic Router & Multi-Format Output
-# =============================================================================
-
-
-class ChatStreamRequestV3(BaseModel):
-    """
-    Request schema for chat streaming v3.0.
-
-    New features:
-    - Session ID for context continuity
-    - Memory context injection
-    """
-
-    model_config = ConfigDict(
-        strict=True,
-        extra="forbid",
-        json_schema_extra={
-            "example": {
-                "query": "Should I sell my RSUs from Google?",
-                "session_id": "abc-123-def-456",
-            }
-        },
-    )
-
-    query: str = Field(
-        ...,
-        description="User's question or command",
-        min_length=1,
-        max_length=4000,
-    )
-    session_id: str | None = Field(
-        default=None,
-        description="Optional session ID for context continuity",
-        max_length=100,
-    )
-    memory_context: list[str] | None = Field(
-        default=None,
-        description="Optional memory entries from previous sessions",
-        max_length=10,
     )
 
 

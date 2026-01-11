@@ -7,16 +7,12 @@ know about HTTP, databases, or external API details.
 
 Services:
     AnalysisService:
-        Core financial analysis use case. Aggregates data from repositories
-        and produces analysis reports.
+        Core financial analysis use case. Main entry point for SDUI-based analysis.
+        Routes queries through the multi-agent pipeline via PipelineService.
 
     BeancountService:
         Beancount ledger operations. Handles account queries, balance checks,
         and ledger hydration.
-
-    ChatAnalysisService:
-        Chat-based analysis orchestration. Routes user queries through the
-        multi-agent pipeline (Scout → Quant → Guardian → Strategist).
 
     PipelineService:
         Multi-agent pipeline execution. Manages agent lifecycle, caching,
@@ -34,23 +30,20 @@ Design Pattern:
 Example:
     Using a service with dependency injection::
 
-        from vestry.application import ChatAnalysisService
-        from vestry.domain.interfaces import ITransactionRepository
+        from vestry.application import AnalysisService
+        from vestry.presentation.dependencies import get_analysis_service
 
-        class MyRouter:
-            def __init__(self, repo: ITransactionRepository):
-                self.service = ChatAnalysisService(repo)
-
-            async def handle_query(self, query: str) -> dict:
-                return await self.service.analyze(query)
+        @router.post("/analyze")
+        async def analyze(
+            service: AnalysisService = Depends(get_analysis_service)
+        ):
+            return await service.deep_scan_sdui(query)
 """
 
 from vestry.application.services.analysis import AnalysisService
 from vestry.application.services.beancount import BeancountService
-from vestry.application.services.chat import ChatAnalysisService
 
 __all__ = [
     "AnalysisService",
     "BeancountService",
-    "ChatAnalysisService",
 ]

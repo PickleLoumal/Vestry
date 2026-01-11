@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from functools import lru_cache
 from typing import Literal
 
 from pydantic import BaseModel, Field
@@ -585,16 +586,20 @@ class EntityExtractor:
 
 
 # =============================================================================
-# Singleton Access
+# Singleton Factory (Thread-safe via @lru_cache)
 # =============================================================================
 
-_extractor_instance: EntityExtractor | None = None
 
-
+@lru_cache(maxsize=1)
 def get_entity_extractor() -> EntityExtractor:
-    """Get or create the singleton EntityExtractor instance."""
-    global _extractor_instance
-    if _extractor_instance is None:
-        _extractor_instance = EntityExtractor()
-    return _extractor_instance
+    """
+    Get the singleton EntityExtractor instance.
+
+    Uses @lru_cache for thread-safe singleton pattern.
+    Call .cache_clear() in tests to reset the singleton.
+
+    Returns:
+        EntityExtractor: The singleton instance.
+    """
+    return EntityExtractor()
 

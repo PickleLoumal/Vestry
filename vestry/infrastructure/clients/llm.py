@@ -10,6 +10,7 @@ All LLM interactions use xai_sdk for:
 
 from __future__ import annotations
 
+from functools import lru_cache
 from typing import Any
 
 from vestry.config import settings
@@ -17,21 +18,31 @@ from vestry.logging import get_logger
 
 logger = get_logger(__name__)
 
-# Global xai_sdk client (lazy initialized)
-_xai_client = None
+
+# =============================================================================
+# Singleton Factory (Thread-safe via @lru_cache)
+# =============================================================================
 
 
+@lru_cache(maxsize=1)
 def _get_xai_client():
-    """Get or create the global xai_sdk client."""
-    global _xai_client
-    if _xai_client is None:
-        from xai_sdk import Client
-        _xai_client = Client(api_key=settings.xai_api_key)
-        logger.info(
-            "xai_client_initialized",
-            model=settings.xai_model,
-        )
-    return _xai_client
+    """
+    Get the singleton xai_sdk client.
+
+    Uses @lru_cache for thread-safe singleton pattern.
+    Call .cache_clear() in tests to reset the singleton.
+
+    Returns:
+        xai_sdk.Client: The singleton client instance.
+    """
+    from xai_sdk import Client
+
+    client = Client(api_key=settings.xai_api_key)
+    logger.info(
+        "xai_client_initialized",
+        model=settings.xai_model,
+    )
+    return client
 
 
 class AsyncLLMClient:
@@ -66,9 +77,12 @@ class AsyncLLMClient:
             )
 
     async def close(self):
-        """Clean up resources."""
-        global _xai_client
-        _xai_client = None
+        """
+        Clean up resources.
+
+        Clears the singleton client cache to allow re-initialization.
+        """
+        _get_xai_client.cache_clear()
 
     @property
     def enabled(self) -> bool:

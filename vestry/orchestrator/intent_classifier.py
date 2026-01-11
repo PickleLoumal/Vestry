@@ -12,8 +12,8 @@ Architecture:
 
 from __future__ import annotations
 
-import asyncio
 from dataclasses import dataclass, field
+from functools import lru_cache
 
 import numpy as np
 from numpy.typing import NDArray
@@ -356,16 +356,23 @@ class IntentClassifier:
         return np.dot(corpus_norm, query_norm)
 
 
-# Singleton instance
-_classifier_instance: IntentClassifier | None = None
+# =============================================================================
+# Singleton Factory (Thread-safe via @lru_cache)
+# =============================================================================
 
 
+@lru_cache(maxsize=1)
 def get_intent_classifier() -> IntentClassifier:
-    """Get or create the singleton IntentClassifier instance."""
-    global _classifier_instance
-    if _classifier_instance is None:
-        _classifier_instance = IntentClassifier()
-    return _classifier_instance
+    """
+    Get the singleton IntentClassifier instance.
+
+    Uses @lru_cache for thread-safe singleton pattern.
+    Call .cache_clear() in tests to reset the singleton.
+
+    Returns:
+        IntentClassifier: The singleton instance.
+    """
+    return IntentClassifier()
 
 
 async def initialize_classifier() -> None:

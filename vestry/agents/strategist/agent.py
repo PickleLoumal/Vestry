@@ -47,10 +47,12 @@ class StrategistAgent:
         quant: dict[str, Any],
         issues: list[str],
         user_query: str = "",
-    ) -> dict[str, Any]:
+    ) -> StrategistOutput:
         """
         Generate synthesized advice.
-        Returns a dictionary to maintain compatibility with the Pipeline.
+
+        Returns:
+            StrategistOutput: Strongly-typed strategic synthesis with recommendations.
         """
         total_start = time.time()
         logger.info(
@@ -64,14 +66,14 @@ class StrategistAgent:
         # 1. Fast Path / Fallback
         if not self.llm.enabled:
             logger.info("strategist_synthesize_fallback", reason="llm_disabled")
-            result = self._fallback_synthesize(scout, quant, issues).model_dump()
+            fallback_output = self._fallback_synthesize(scout, quant, issues)
             fallback_time = time.time() - total_start
             logger.info(
                 "strategist_synthesize_complete",
                 total_ms=int(fallback_time * 1000),
                 mode="fallback",
             )
-            return result
+            return fallback_output
 
         # 2. Build Prompt
         prompt_start = time.time()
@@ -156,7 +158,7 @@ class StrategistAgent:
                 advice_len=len(output.advice),
             )
 
-            return output.model_dump()
+            return output
 
         except Exception as e:
             total_time = time.time() - total_start
@@ -168,7 +170,7 @@ class StrategistAgent:
                 query=user_query[:100] if user_query else "(empty)",
             )
             # Return structured fallback data on error
-            return self._fallback_synthesize(scout, quant, issues).model_dump()
+            return self._fallback_synthesize(scout, quant, issues)
 
     async def close(self):
         await self.llm.close()
@@ -184,15 +186,16 @@ class StrategistAgent:
         quant: dict[str, Any],
         issues: list[str],
         user_query: str = "",
-    ) -> dict[str, Any]:
+    ) -> StrategistOutputV2:
         """
         SDUI v3.0: Generate semantic intent output for Presenter routing.
 
-        Returns a dictionary with:
-        - display_intent: Which Presenter to use
-        - analysis_summary: One-sentence summary
-        - tactical_options: List of options (if applicable)
-        - data_highlights: Key metrics for UI
+        Returns:
+            StrategistOutputV2 with:
+            - display_intent: Which Presenter to use
+            - analysis_summary: One-sentence summary
+            - tactical_options: List of options (if applicable)
+            - data_highlights: Key metrics for UI
 
         This method uses a simplified prompt optimized for intent selection.
         """
@@ -266,7 +269,7 @@ class StrategistAgent:
                 duration_ms=duration_ms,
             )
 
-            return output.model_dump()
+            return output
 
         except Exception as e:
             logger.exception("strategist_synthesize_sdui_error", error=str(e))
@@ -462,7 +465,7 @@ class StrategistAgent:
         self,
         quant: dict[str, Any],
         user_query: str,
-    ) -> dict[str, Any]:
+    ) -> StrategistOutputV2:
         """Deterministic fallback for SDUI synthesis."""
         # Detect intent from query
         query_lower = user_query.lower() if user_query else ""
@@ -559,7 +562,7 @@ class StrategistAgent:
             tactical_options=[],
             risk_level=None,
             data_highlights=data_highlights,
-        ).model_dump()
+        )
 
     def _fallback_synthesize(
         self, scout: dict, quant: dict, issues: list[str]

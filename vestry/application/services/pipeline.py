@@ -462,17 +462,20 @@ class PipelineService:
             if financial_profile:
                 quant_dict["financial_profile"] = financial_profile
 
-            # Strategist synthesis (SDUI mode - returns dict with display_intent)
-            strategist_output = await self._strategist.synthesize_sdui(
+            # Strategist synthesis (SDUI mode - returns StrategistOutputV2)
+            strategist_result = await self._strategist.synthesize_sdui(
                 scout=scout_payload,
                 quant=quant_dict,
                 issues=quant_dict.get("issues", []),
                 user_query=query,
             )
 
-            # Use display_intent from strategist output dict
+            # Convert to dict for presenter routing
+            strategist_output = strategist_result.model_dump()
+
+            # Use display_intent from strategist output
             # Apply special routing if profile recommends it
-            display_intent = strategist_output.get("display_intent", "show_tactical_advice")
+            display_intent = strategist_result.display_intent
             original_intent = display_intent
             if self._should_use_special_routing(financial_profile, query, display_intent):
                 display_intent = "show_tactical_advice"  # Upgrade to tactical advice for complex profiles
@@ -855,15 +858,18 @@ class PipelineService:
                         progress=0.75,
                     )) + "\n"
             
-            strategist_output = await self._strategist.synthesize_sdui(
+            strategist_result = await self._strategist.synthesize_sdui(
                 scout=scout_payload,
                 quant=quant_dict,
                 issues=quant_dict.get("issues", []),
                 user_query=query,
             )
             
+            # Convert to dict for presenter routing
+            strategist_output = strategist_result.model_dump()
+            
             strategist_duration = int((time.perf_counter() - strategist_start) * 1000)
-            display_intent = strategist_output.get("display_intent", "show_tactical_advice")
+            display_intent = strategist_result.display_intent
             
             # Apply special routing if profile recommends it
             if self._should_use_special_routing(financial_profile, query, display_intent):
@@ -883,7 +889,7 @@ class PipelineService:
                 progress=0.9,
                 metadata={
                     "display_intent": display_intent,
-                    "analysis_summary": strategist_output.get("analysis_summary", "")[:100],
+                    "analysis_summary": strategist_result.analysis_summary[:100],
                 },
             )) + "\n"
             

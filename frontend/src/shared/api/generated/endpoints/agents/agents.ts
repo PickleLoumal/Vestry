@@ -15,7 +15,6 @@ import type {
 
 import type {
   AgentsDeepscanAgentsDeepscanPost200,
-  ChatAnalysisRequest,
   ChatStreamRequest,
   ChatStreamRequestV3,
   ChatStreamV3AgentsChatV3StreamPost200,
@@ -192,54 +191,6 @@ export const chatStreamAgentsChatStreamPost = async (
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...options?.headers },
       body: JSON.stringify(chatStreamRequest),
-    }
-  )
-}
-
-/**
- * Analyze spending scenario with Scout + Quant + Strategist (Streaming).
-
-Returns NDJSON stream of logs followed by final result.
- * @summary Chat Analyze
- */
-export type chatAnalyzeAgentsChatAnalyzePostResponse200 = {
-  data: unknown
-  status: 200
-}
-
-export type chatAnalyzeAgentsChatAnalyzePostResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type chatAnalyzeAgentsChatAnalyzePostResponseSuccess =
-  chatAnalyzeAgentsChatAnalyzePostResponse200 & {
-    headers: Headers
-  }
-export type chatAnalyzeAgentsChatAnalyzePostResponseError =
-  chatAnalyzeAgentsChatAnalyzePostResponse422 & {
-    headers: Headers
-  }
-
-export type chatAnalyzeAgentsChatAnalyzePostResponse =
-  | chatAnalyzeAgentsChatAnalyzePostResponseSuccess
-  | chatAnalyzeAgentsChatAnalyzePostResponseError
-
-export const getChatAnalyzeAgentsChatAnalyzePostUrl = () => {
-  return `/agents/chat/analyze`
-}
-
-export const chatAnalyzeAgentsChatAnalyzePost = async (
-  chatAnalysisRequest: ChatAnalysisRequest,
-  options?: RequestInit
-): Promise<chatAnalyzeAgentsChatAnalyzePostResponse> => {
-  return customFetch<chatAnalyzeAgentsChatAnalyzePostResponse>(
-    getChatAnalyzeAgentsChatAnalyzePostUrl(),
-    {
-      ...options,
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', ...options?.headers },
-      body: JSON.stringify(chatAnalysisRequest),
     }
   )
 }

@@ -5,6 +5,7 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
+import type { NetWorthMomChange } from './netWorthMomChange'
 import type { AssetBreakdownItem } from './assetBreakdownItem'
 import type { NetWorthFinancialStructure } from './netWorthFinancialStructure'
 
@@ -12,6 +13,7 @@ export interface NetWorth {
   total_assets: number
   total_liabilities: number
   net_worth: number
+  mom_change?: NetWorthMomChange
   assets_breakdown: AssetBreakdownItem[]
   financial_structure?: NetWorthFinancialStructure
 }

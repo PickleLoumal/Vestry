@@ -4,8 +4,8 @@
  * TanStack Query hooks for API operations.
  */
 
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { apiClient, type ChatAnalyzeParams } from './client'
+import { useMutation, useQuery } from '@tanstack/react-query'
+import { apiClient } from './client'
 
 // Query keys
 export const queryKeys = {
@@ -13,7 +13,6 @@ export const queryKeys = {
   transactionsRaw: (page: number, limit: number) => ['transactions', 'raw', page, limit] as const,
   beancountEntries: (limit: number, maxPages: number) =>
     ['beancount', 'entries', limit, maxPages] as const,
-  deepScan: ['agents', 'deepScan'] as const,
 }
 
 /**
@@ -24,30 +23,6 @@ export function useHealthCheck() {
     queryKey: queryKeys.health,
     queryFn: () => apiClient.health(),
     refetchInterval: 30000, // 30 seconds
-  })
-}
-
-/**
- * Deep scan mutation
- */
-export function useDeepScan() {
-  const queryClient = useQueryClient()
-
-  return useMutation({
-    mutationFn: (params?: { portfolio?: string[]; query?: string }) =>
-      apiClient.deepScan(params?.portfolio, params?.query),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.deepScan })
-    },
-  })
-}
-
-/**
- * Chat analysis mutation
- */
-export function useChatAnalysis() {
-  return useMutation({
-    mutationFn: (params: ChatAnalyzeParams) => apiClient.chatAnalyze(params),
   })
 }
 
@@ -74,4 +49,3 @@ export function useTransactionsRaw(page = 1, limit = 50) {
     queryFn: () => apiClient.getTransactionsRaw(page, limit),
   })
 }
-
