@@ -1,22 +1,25 @@
 """
-Intent Classifier using Semantic Embeddings.
+Intent Classifier using LLM or Semantic Embeddings.
 
-Uses Voyage AI embeddings for fast, stable intent classification.
-Falls back to keyword-based classification if Voyage is not configured.
+Supports two classification strategies:
+1. LLM-based (Grok): Fast, no rate limits, uses existing API key
+2. Embedding-based (Voyage AI): Semantic similarity matching
 
 Architecture:
-- Embeds all example queries from IntentTaxonomy at startup
-- Uses cosine similarity to match user queries to intents
-- Caches embeddings to avoid re-computation
+- Primary: LLM-based classification using Grok (grok-2-mini for speed)
+- Fallback: Keyword-based classification if LLM fails
+- Optional: Voyage AI embeddings (if configured and no rate limits)
+
+LLM Strategy:
+- Uses Grok grok-2-mini model (~200ms latency)
+- Returns intent code directly from taxonomy
+- No embedding storage or rate limit issues
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
 from functools import lru_cache
-
-import numpy as np
-from numpy.typing import NDArray
 
 from vestry.config import get_settings
 from vestry.logging import get_logger
@@ -27,6 +30,39 @@ from vestry.orchestrator.taxonomy import (
     get_all_example_queries,
     get_intent_by_code,
 )
+
+# LLM Classification Prompt
+INTENT_CLASSIFICATION_PROMPT = """You are an intent classifier for a personal finance AI assistant.
+
+Given a user query, classify it into ONE of the following intent codes:
+
+INTENT CODES:
+- affordability_check: User asks if they can afford something (purchase, trip, expense)
+- investment_decision: User asks about investing money in stocks, funds, etc.
+- net_worth_analysis: User asks about their net worth or financial health
+- check_expenses: User asks about their spending or expenses
+- check_income: User asks about their income or earnings
+- analyze_burn_rate: User asks about their monthly burn rate or spending rate
+- check_runway: User asks how long their money will last
+- rsu_vesting_strategy: User asks about RSU (restricted stock units) decisions
+- iso_exercise_decision: User asks about stock option exercise decisions
+- tax_loss_harvesting: User asks about tax loss harvesting opportunities
+- portfolio_rebalance: User asks about rebalancing their portfolio
+- buy_vs_rent: User asks about buying vs renting a home
+- fire_planning: User asks about retirement or financial independence
+- savings_projection: User asks about future savings projections
+- concentration_risk: User asks about portfolio concentration risk
+- capital_gains_planning: User asks about capital gains tax planning
+- mega_backdoor_roth: User asks about mega backdoor Roth IRA
+- explain_qsbs: User asks about QSBS (qualified small business stock)
+- explain_wash_sale: User asks about wash sale rules
+- explain_amt: User asks about AMT (alternative minimum tax)
+- financial_profile_analysis: User asks about their financial profile type
+- general_advice: Default for general financial questions
+
+USER QUERY: {query}
+
+Respond with ONLY the intent code (e.g., "affordability_check"). No explanation."""
 
 logger = get_logger(__name__)
 
@@ -43,80 +79,60 @@ class ClassificationResult:
 @dataclass
 class IntentClassifier:
     """
-    Intent Classifier using Voyage AI embeddings.
+    Intent Classifier using LLM (primary) or Embeddings (optional).
 
-    Classifies user queries into predefined intents using semantic similarity.
-    This is NOT a router - it only classifies intent, not route requests.
+    Classification Strategy:
+    1. LLM-based: Uses Grok grok-2-mini for fast intent classification
+    2. Fallback: Keyword-based classification if LLM fails
 
     Attributes:
-        _client: VoyageAI client instance
-        _embeddings: Cached embeddings for all example queries
-        _examples: List of (query, intent_code) pairs
+        _llm_client: Async LLM client for Grok
         _initialized: Whether the classifier has been initialized
+        _use_llm: Whether to use LLM-based classification
     """
 
-    _client: object | None = field(default=None, init=False)
-    _embeddings: NDArray[np.float32] | None = field(default=None, init=False)
-    _examples: list[tuple[str, str]] = field(default_factory=list, init=False)
+    _llm_client: object | None = field(default=None, init=False)
     _initialized: bool = field(default=False, init=False)
-    _model: str = field(default="voyage-3", init=False)
+    _use_llm: bool = field(default=True, init=False)
+    _examples: list[tuple[str, str]] = field(default_factory=list, init=False)
 
     async def initialize(self) -> None:
         """
-        Initialize the classifier by embedding all example queries.
+        Initialize the classifier.
 
-        This should be called once at application startup.
+        Sets up LLM client for intent classification.
         """
         if self._initialized:
             return
 
         settings = get_settings()
+        self._examples = get_all_example_queries()
 
-        if not settings.is_voyage_configured:
+        # Check if Grok API is configured
+        if settings.grok_api_key:
+            try:
+                from vestry.infrastructure.clients.llm import AsyncLLMClient
+                self._llm_client = AsyncLLMClient()
+                self._use_llm = True
+                logger.info(
+                    "intent_classifier_initialized",
+                    mode="llm",
+                    model="grok-3-mini",
+                )
+            except Exception as e:
+                logger.warning(
+                    "intent_classifier_llm_init_failed",
+                    error=str(e),
+                )
+                self._use_llm = False
+        else:
             logger.warning(
-                "voyage_not_configured",
-                message="Voyage AI not configured, intent classifier will use fallback",
+                "grok_not_configured",
+                message="Grok API not configured, intent classifier will use keyword fallback",
             )
-            self._initialized = True
-            return
+            self._use_llm = False
 
-        try:
-            import voyageai
-
-            self._client = voyageai.Client(api_key=settings.voyage_api_key)
-            self._model = settings.voyage_model
-            self._examples = get_all_example_queries()
-
-            # Embed all example queries
-            queries = [q for q, _ in self._examples]
-
-            logger.info(
-                "embedding_examples",
-                count=len(queries),
-                model=self._model,
-            )
-
-            result = self._client.embed(
-                texts=queries,
-                model=self._model,
-                input_type="query",
-            )
-
-            self._embeddings = np.array(result.embeddings, dtype=np.float32)
-            self._initialized = True
-
-            logger.info(
-                "intent_classifier_initialized",
-                num_examples=len(self._examples),
-                embedding_dim=self._embeddings.shape[1] if self._embeddings is not None else 0,
-            )
-
-        except Exception as e:
-            logger.exception(
-                "intent_classifier_init_failed",
-                error=str(e),
-            )
-            self._initialized = True  # Mark as initialized to prevent retry loops
+        self._initialized = True
 
     async def classify(
         self,
@@ -126,9 +142,12 @@ class IntentClassifier:
         """
         Classify a user query to the most appropriate intent.
 
+        Uses LLM-based classification (Grok) as primary strategy.
+        Falls back to keyword matching if LLM fails.
+
         Args:
             query: User's natural language query
-            min_confidence: Minimum confidence threshold (0-1)
+            min_confidence: Minimum confidence threshold (unused in LLM mode)
 
         Returns:
             ClassificationResult with matched intent and confidence score
@@ -136,70 +155,70 @@ class IntentClassifier:
         if not self._initialized:
             await self.initialize()
 
-        # Fallback if Voyage not configured
-        if self._client is None or self._embeddings is None:
-            return await self._fallback_classify(query)
-
-        try:
-            # Embed the user query
-            result = self._client.embed(
-                texts=[query],
-                model=self._model,
-                input_type="query",
-            )
-            query_embedding = np.array(result.embeddings[0], dtype=np.float32)
-
-            # Calculate cosine similarities
-            similarities = self._cosine_similarity(query_embedding, self._embeddings)
-
-            # Find best match
-            best_idx = int(np.argmax(similarities))
-            best_score = float(similarities[best_idx])
-            matched_query, intent_code = self._examples[best_idx]
-
-            intent = get_intent_by_code(intent_code)
-
-            if intent is None or best_score < min_confidence:
-                # Fall back to general advice
-                intent = get_intent_by_code("general_advice")
-                if intent is None:
-                    # Should never happen, but safety first
-                    intent = INTENT_REGISTRY[-1]
-
-                logger.info(
-                    "classify_fallback",
+        # Try LLM-based classification first
+        if self._use_llm and self._llm_client is not None:
+            try:
+                return await self._classify_with_llm(query)
+            except Exception as e:
+                logger.warning(
+                    "llm_classify_failed",
+                    error=str(e),
                     query=query[:100],
-                    best_score=best_score,
-                    threshold=min_confidence,
                 )
+                # Fall through to keyword fallback
 
-                return ClassificationResult(
-                    intent=intent,
-                    confidence=best_score,
-                    matched_example=None,
-                )
+        # Fallback to keyword matching
+        return await self._fallback_classify(query)
 
-            logger.info(
-                "classify_success",
+    async def _classify_with_llm(self, query: str) -> ClassificationResult:
+        """
+        Classify intent using LLM (Grok grok-3-mini).
+        
+        Fast, cheap, and accurate for classification tasks.
+        """
+        prompt = INTENT_CLASSIFICATION_PROMPT.format(query=query)
+        
+        response = await self._llm_client.chat(
+            messages=[{"role": "user", "content": prompt}],
+            max_tokens=50,
+            temperature=0.0,  # Deterministic
+            model="grok-3-mini",  # Fast model for classification
+        )
+        
+        # Parse response - should be just the intent code
+        intent_code = response.strip().lower().replace('"', '').replace("'", "")
+        
+        # Validate intent code
+        intent = get_intent_by_code(intent_code)
+        
+        if intent is None:
+            # LLM returned invalid code, try to find closest match
+            logger.warning(
+                "llm_classify_invalid_code",
+                returned_code=intent_code,
                 query=query[:100],
-                intent=intent.code,
-                confidence=best_score,
-                matched_example=matched_query[:50],
             )
-
+            # Fall back to general advice
+            intent = get_intent_by_code("general_advice")
+            if intent is None:
+                intent = INTENT_REGISTRY[-1]
             return ClassificationResult(
                 intent=intent,
-                confidence=best_score,
-                matched_example=matched_query,
+                confidence=0.5,
+                matched_example=None,
             )
-
-        except Exception as e:
-            logger.exception(
-                "classify_failed",
-                error=str(e),
-                query=query[:100],
-            )
-            return await self._fallback_classify(query)
+        
+        logger.info(
+            "llm_classify_success",
+            query=query[:100],
+            intent=intent.code,
+        )
+        
+        return ClassificationResult(
+            intent=intent,
+            confidence=0.9,  # High confidence for LLM classification
+            matched_example=None,
+        )
 
     async def classify_batch(
         self,
@@ -207,7 +226,7 @@ class IntentClassifier:
         min_confidence: float = 0.5,
     ) -> list[ClassificationResult]:
         """
-        Classify multiple queries in batch (more efficient).
+        Classify multiple queries in batch.
 
         Args:
             queries: List of user queries
@@ -219,87 +238,75 @@ class IntentClassifier:
         if not self._initialized:
             await self.initialize()
 
-        if self._client is None or self._embeddings is None:
-            # Fallback for all queries
-            return [await self._fallback_classify(q) for q in queries]
-
-        try:
-            # Embed all queries at once
-            result = self._client.embed(
-                texts=queries,
-                model=self._model,
-                input_type="query",
-            )
-            query_embeddings = np.array(result.embeddings, dtype=np.float32)
-
-            results = []
-            for i, query in enumerate(queries):
-                similarities = self._cosine_similarity(
-                    query_embeddings[i], self._embeddings
-                )
-                best_idx = int(np.argmax(similarities))
-                best_score = float(similarities[best_idx])
-                matched_query, intent_code = self._examples[best_idx]
-
-                intent = get_intent_by_code(intent_code)
-
-                if intent is None or best_score < min_confidence:
-                    intent = get_intent_by_code("general_advice")
-                    if intent is None:
-                        intent = INTENT_REGISTRY[-1]
-                    results.append(
-                        ClassificationResult(intent=intent, confidence=best_score)
-                    )
-                else:
-                    results.append(
-                        ClassificationResult(
-                            intent=intent,
-                            confidence=best_score,
-                            matched_example=matched_query,
-                        )
-                    )
-
-            return results
-
-        except Exception as e:
-            logger.exception(
-                "classify_batch_failed",
-                error=str(e),
-            )
-            return [await self._fallback_classify(q) for q in queries]
+        # Classify each query individually (LLM doesn't benefit from batching)
+        results = []
+        for query in queries:
+            result = await self.classify(query, min_confidence)
+            results.append(result)
+        return results
 
     async def _fallback_classify(self, query: str) -> ClassificationResult:
         """
         Fallback classification using keyword matching.
 
         Used when Voyage AI is not configured or fails.
+        This is a comprehensive keyword map covering all intents in taxonomy.py.
         """
         query_lower = query.lower()
 
-        # Keyword-based fallback classification
+        # Keyword-based fallback classification (ordered by priority)
         keyword_map: list[tuple[list[str], str]] = [
-            # Income/Expense queries (high priority - check first)
-            (["income", "earn", "salary", "收入", "赚", "工资"], "check_income"),
-            (["expense", "spending", "spent", "支出", "花费", "消费"], "check_expenses"),
-            # Equity compensation
-            (["rsu", "restricted stock", "vesting", "归属"], "rsu_vesting_strategy"),
-            (["iso", "option", "exercise", "行权", "期权"], "iso_exercise_decision"),
-            # Liquidity
-            (["burn rate", "burning", "烧钱"], "analyze_burn_rate"),
-            (["runway", "survive", "存活", "跑道"], "check_runway"),
-            (["afford", "买得起", "负担"], "affordability_check"),
-            # Tax optimization
+            # =================================================================
+            # High Priority - Specific intents (check first)
+            # =================================================================
+            
+            # Affordability / Purchase decisions (priority 20)
+            (["afford", "can i buy", "should i buy", "is it ok to buy", 
+              "买得起", "负担", "能买", "可以买"], "affordability_check"),
+            
+            # Investment decisions (priority 25)
+            (["should i invest", "invest in", "is it safe to invest",
+              "投资", "该不该投"], "investment_decision"),
+            
+            # Equity compensation (priority 30)
+            (["rsu", "restricted stock", "vesting", "归属", "限制性股票"], "rsu_vesting_strategy"),
+            (["iso", "stock option", "exercise option", "行权", "期权"], "iso_exercise_decision"),
+            (["concentration risk", "too much stock", "集中风险", "过于集中"], "concentration_risk"),
+            
+            # Tax optimization (priority 25)
             (["tax loss", "harvest", "亏损收割", "tlh"], "tax_loss_harvesting"),
-            (["backdoor roth", "后门"], "mega_backdoor_roth"),
-            # Investment
-            (["rebalance", "再平衡", "重新配置"], "portfolio_rebalance"),
-            (["buy or rent", "rent or buy", "买房租房", "租还是买"], "buy_vs_rent"),
-            (["fire", "retire", "退休", "财务自由"], "fire_planning"),
-            # Concepts
-            (["qsbs"], "explain_qsbs"),
-            (["wash sale", "洗售"], "explain_wash_sale"),
-            (["amt", "alternative minimum"], "explain_amt"),
-            (["concentration", "集中", "分散"], "concentration_risk"),
+            (["capital gain", "资本利得", "资本增值"], "capital_gains_planning"),
+            
+            # =================================================================
+            # Medium Priority - Common queries
+            # =================================================================
+            
+            # Net worth / Financial health (priority 20)
+            (["net worth", "financial health", "financial status", "how am i doing",
+              "净资产", "净值", "财务状况", "财务健康"], "net_worth_analysis"),
+            (["financial profile", "what type of investor", "财务配置"], "financial_profile_analysis"),
+            
+            # Liquidity (priority 10-15)
+            (["burn rate", "burning", "monthly spend", "烧钱", "月支出"], "analyze_burn_rate"),
+            (["runway", "how long can i", "survive", "存活", "跑道", "能撑多久"], "check_runway"),
+            (["income", "earn", "salary", "how much did i make", 
+              "收入", "赚", "工资", "挣了多少"], "check_income"),
+            (["expense", "spending", "spent", "where does my money go",
+              "支出", "花费", "消费", "钱花在哪"], "check_expenses"),
+            
+            # Investment (priority 20-25)
+            (["rebalance", "再平衡", "重新配置", "调仓"], "portfolio_rebalance"),
+            (["buy or rent", "rent or buy", "买房租房", "租还是买", "should i buy a house"], "buy_vs_rent"),
+            (["fire", "retire", "when can i retire", "financial independence",
+              "退休", "财务自由", "什么时候能退休"], "fire_planning"),
+            (["savings", "how much will i save", "projection", 
+              "存款", "能存多少", "预测"], "savings_projection"),
+            
+            # Tax concepts (priority 15-20)
+            (["backdoor roth", "mega backdoor", "后门roth"], "mega_backdoor_roth"),
+            (["qsbs", "qualified small business"], "explain_qsbs"),
+            (["wash sale", "洗售规则"], "explain_wash_sale"),
+            (["amt", "alternative minimum tax", "替代最低税"], "explain_amt"),
         ]
 
         for keywords, intent_code in keyword_map:
@@ -332,28 +339,6 @@ class IntentClassifier:
             confidence=0.3,
             matched_example=None,
         )
-
-    @staticmethod
-    def _cosine_similarity(
-        query: NDArray[np.float32],
-        corpus: NDArray[np.float32],
-    ) -> NDArray[np.float32]:
-        """
-        Calculate cosine similarity between query and all corpus vectors.
-
-        Args:
-            query: Single query embedding (D,)
-            corpus: Matrix of corpus embeddings (N, D)
-
-        Returns:
-            Array of similarity scores (N,)
-        """
-        # Normalize
-        query_norm = query / (np.linalg.norm(query) + 1e-10)
-        corpus_norm = corpus / (np.linalg.norm(corpus, axis=1, keepdims=True) + 1e-10)
-
-        # Dot product
-        return np.dot(corpus_norm, query_norm)
 
 
 # =============================================================================

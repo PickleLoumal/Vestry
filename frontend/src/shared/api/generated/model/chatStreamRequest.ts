@@ -7,7 +7,7 @@
  */
 
 /**
- * Request schema for generic chat streaming (v2.0).
+ * Request schema for SDUI chat streaming.
  */
 export interface ChatStreamRequest {
   /**

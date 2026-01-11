@@ -96,6 +96,7 @@ class AsyncLLMClient:
         temperature: float = 0.2,
         json_mode: bool = False,
         enable_web_search: bool = False,
+        model: str | None = None,
     ) -> str:
         """
         Chat completion using xai_sdk.
@@ -106,6 +107,8 @@ class AsyncLLMClient:
             temperature: Sampling temperature (0.0-1.0).
             json_mode: If True, hint that JSON output is expected.
             enable_web_search: If True, enables web_search tool for inline citations.
+            model: Optional model override. Defaults to settings.xai_model.
+                   Use "grok-2-mini" for fast, cheap classification tasks.
 
         Returns:
             Response content string (may contain [[N]](url) citations if web_search enabled).
@@ -118,11 +121,14 @@ class AsyncLLMClient:
                 "LLM endpoint not configured. Set XAI_API_KEY in config/.env.local"
             )
 
+        # Use provided model or default
+        effective_model = model or self._model
+
         try:
             if enable_web_search and settings.xai_agentic_mode:
-                return await self._chat_with_tools(messages, max_tokens)
+                return await self._chat_with_tools(messages, max_tokens, effective_model)
             else:
-                return await self._chat_standard(messages, max_tokens, temperature)
+                return await self._chat_standard(messages, max_tokens, temperature, effective_model)
         except ImportError as e:
             logger.error("xai_sdk_import_error", error=str(e))
             raise RuntimeError("xai-sdk not installed. Run: pip install xai-sdk>=1.5.0")
@@ -135,12 +141,14 @@ class AsyncLLMClient:
         messages: list[dict[str, str]],
         max_tokens: int,
         temperature: float,
+        model: str | None = None,
     ) -> str:
         """Standard chat completion without tools."""
         from xai_sdk.chat import system, user
 
         client = _get_xai_client()
-        chat = client.chat.create(model=self._model)
+        effective_model = model or self._model
+        chat = client.chat.create(model=effective_model)
 
         # Add messages
         for msg in messages:
@@ -167,12 +175,14 @@ class AsyncLLMClient:
         self,
         messages: list[dict[str, str]],
         max_tokens: int,
+        model: str | None = None,
     ) -> str:
         """Chat with web_search tool for inline citations."""
         from xai_sdk.chat import system, user
         from xai_sdk.tools import web_search
 
         client = _get_xai_client()
+        effective_model = model or self._model
 
         # Build include options
         include_opts = ["verbose_streaming"]
@@ -181,7 +191,7 @@ class AsyncLLMClient:
 
         # Create chat with web_search tool
         chat = client.chat.create(
-            model=self._model,
+            model=effective_model,
             tools=[web_search()],
             include=include_opts,
             max_turns=3,  # Limit turns for synthesis (not deep research)

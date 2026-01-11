@@ -169,7 +169,8 @@ def build_quant_directives(
     # Default mode
     analysis_mode = "deep_scan"
     target_categories: list[str] = []
-    time_window_months = validated.time_window_months
+    # Ensure time_window_months is at least 1 (QuantDirectives requires ge=1)
+    time_window_months = max(validated.time_window_months, 1) if validated.time_window_months else 12
     simulation_params = None
     
     if intent:

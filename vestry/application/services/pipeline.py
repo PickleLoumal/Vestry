@@ -190,39 +190,27 @@ class PipelineService:
         Returns:
             True if special routing should be applied
         """
-        if not financial_profile:
-            return False
-        
         # NEVER override simulation results - SimulationPresenter handles both
         # tactical options and risk assessment (TradeoffWidget)
         if display_intent == "show_simulation_result":
             return False
         
-        # Primary check: respect the profile's own routing recommendation
-        if financial_profile.get("special_routing", False):
-            return True
+        # REMOVED: profile.special_routing check
+        # This was causing simple queries like "What's my balance?" to be upgraded
+        # to tactical advice for all high-income users, which is not desired.
         
+        # Only apply special routing when user EXPLICITLY asks about financial health
+        # Simple queries should get simple responses (StatCard for balance, etc.)
         query_lower = query.lower()
         
-        # Secondary check: query explicitly requests financial health analysis
         financial_health_keywords = [
-            "net worth", "净资产", "财务状况", "financial health",
-            "financial structure", "资产结构", "how am i doing",
-            "financial profile", "资产分析",
+            "financial health", "财务状况", "financial structure", "资产结构",
+            "how am i doing financially", "financial profile", "资产分析",
+            "analyze my finances", "财务分析",
         ]
         
-        matches_keywords = any(kw in query_lower for kw in financial_health_keywords)
-        
-        # Tertiary check: current intent is too simple for profile complexity
-        simple_intents = ["show_single_metric", "show_expense_breakdown", "show_income_breakdown"]
-        is_simple_intent = display_intent in simple_intents
-        
-        # High-confidence profiles with simple intents should be upgraded
-        confidence = financial_profile.get("confidence", 0)
-        if confidence > 0.7 and is_simple_intent:
-            return True
-        
-        return matches_keywords
+        # Require explicit financial health query - NOT just "balance" or "net worth"
+        return any(kw in query_lower for kw in financial_health_keywords)
 
     @observe(name="pipeline_run")
     async def run(
