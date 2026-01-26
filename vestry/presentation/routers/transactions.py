@@ -82,7 +82,7 @@ async def transactions_raw(
 @router.get("/list", dependencies=[Depends(verify_bearer_token)])
 async def list_transactions(
     page: int = Query(1, ge=1, description="Page number"),
-    limit: int = Query(50, ge=1, le=100, description="Records per page"),
+    limit: int = Query(50, ge=1, le=500, description="Records per page"),
     start_date: date | None = Query(None, description="Filter by start date"),
     end_date: date | None = Query(None, description="Filter by end date"),
 ) -> TransactionListResponse:

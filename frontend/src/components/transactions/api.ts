@@ -40,7 +40,7 @@ export function useTransactionsList(params: {
   startDate?: string
   endDate?: string
 } = {}) {
-  // Backend max limit is 100
+  // Backend max limit is 500 (higher for date-filtered monthly views)
   const { page = 1, limit = 50, startDate, endDate } = params
 
   return useQuery({
@@ -48,7 +48,7 @@ export function useTransactionsList(params: {
     queryFn: async () => {
       const searchParams = new URLSearchParams({
         page: String(page),
-        limit: String(Math.min(limit, 100)), // Respect backend max
+        limit: String(Math.min(limit, 500)), // Respect backend max
       })
       if (startDate) searchParams.set('start_date', startDate)
       if (endDate) searchParams.set('end_date', endDate)

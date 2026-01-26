@@ -22,22 +22,33 @@ interface GroupedTransactions {
   totalIncome: number
 }
 
+/**
+ * Format a Date object to YYYY-MM-DD string in LOCAL timezone.
+ * Avoids UTC conversion issues with toISOString().
+ */
+function formatLocalDate(date: Date): string {
+  const year = date.getFullYear()
+  const month = (date.getMonth() + 1).toString().padStart(2, '0')
+  const day = date.getDate().toString().padStart(2, '0')
+  return `${year}-${month}-${day}`
+}
+
 function getPeriodDates(period: Period): { start: string; end: string } | null {
   const now = new Date()
-  const today = now.toISOString().split('T')[0]
+  const today = formatLocalDate(now)
   
   switch (period) {
     case 'this_month': {
-      const start = new Date(now.getFullYear(), now.getMonth(), 1).toISOString().split('T')[0]
+      const start = formatLocalDate(new Date(now.getFullYear(), now.getMonth(), 1))
       return { start, end: today }
     }
     case 'last_month': {
-      const start = new Date(now.getFullYear(), now.getMonth() - 1, 1).toISOString().split('T')[0]
-      const end = new Date(now.getFullYear(), now.getMonth(), 0).toISOString().split('T')[0]
+      const start = formatLocalDate(new Date(now.getFullYear(), now.getMonth() - 1, 1))
+      const end = formatLocalDate(new Date(now.getFullYear(), now.getMonth(), 0))
       return { start, end }
     }
     case 'this_year': {
-      const start = new Date(now.getFullYear(), 0, 1).toISOString().split('T')[0]
+      const start = formatLocalDate(new Date(now.getFullYear(), 0, 1))
       return { start, end: today }
     }
     case 'all':
@@ -96,8 +107,10 @@ export function TransactionList({ onEdit, className }: TransactionListProps) {
   const startDate = period === 'custom' ? customStartDate : periodDates?.start
   const endDate = period === 'custom' ? customEndDate : periodDates?.end
 
-  // Backend max is 100 per page
-  const limit = 100
+  // Monthly periods don't need pagination - fetch all (up to 500)
+  // Longer periods use smaller limit with pagination
+  const isMonthlyPeriod = period === 'this_month' || period === 'last_month'
+  const limit = isMonthlyPeriod ? 500 : 100
 
   // Fetch transaction list for display
   const { data, isLoading, isError, error, refetch } = useTransactionsList({
@@ -371,8 +384,8 @@ export function TransactionList({ onEdit, className }: TransactionListProps) {
               </div>
             ))}
 
-            {/* Pagination */}
-            {data && data.total > limit && (
+            {/* Pagination - Only for longer periods (not monthly views) */}
+            {data && data.total > limit && (period === 'this_year' || period === 'all' || period === 'custom') && (
               <div className="pt-32 pb-12 flex items-center justify-between border-t border-zinc-100 mt-32 animate-fade-in">
                 <span className="text-[10px] font-mono text-zinc-300 uppercase tracking-widest">
                   Page {page} of {totalPages}

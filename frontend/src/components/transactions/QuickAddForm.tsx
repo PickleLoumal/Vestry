@@ -108,12 +108,17 @@ export function QuickAddForm({ onSuccess, className }: QuickAddFormProps) {
         {/* Amount Input - The Hero */}
         <div className="relative group animate-slide-up" style={{ animationDelay: '0.2s' }}>
           <input
-            type="number"
+            type="text"
+            inputMode="decimal"
             value={amount}
-            onChange={(e) => setAmount(e.target.value)}
+            onChange={(e) => {
+              // Only allow numbers and decimal point
+              const val = e.target.value
+              if (val === '' || /^\d*\.?\d*$/.test(val)) {
+                setAmount(val)
+              }
+            }}
             placeholder="0.00"
-            step="0.01"
-            min="0"
             required
             autoFocus
             disabled={createTransaction.isPending}
@@ -176,47 +181,37 @@ export function QuickAddForm({ onSuccess, className }: QuickAddFormProps) {
             {/* Source Account */}
             <div className="group relative">
               <label className="block text-[10px] uppercase tracking-[0.2em] text-zinc-400 mb-4 transition-colors group-focus-within:text-zinc-900">{sourceLabel}</label>
-              <div className="relative">
-                <select
-                  value={sourceAccountId}
-                  onChange={(e) => setSourceAccountId(e.target.value)}
-                  disabled={createTransaction.isPending || accountsLoading}
-                  className="w-full text-lg font-light border-b border-zinc-100 pb-2 focus:border-zinc-900 focus:outline-none transition-colors bg-transparent appearance-none cursor-pointer pr-8"
-                >
-                  <option value="" disabled>{accountsLoading ? 'Loading...' : 'Select'}</option>
-                  {sourceAccounts.map((acc) => (
-                    <option key={acc.id} value={acc.id}>
-                      {acc.name}
-                    </option>
-                  ))}
-                </select>
-                <div className="absolute right-0 top-1/2 -translate-y-1/2 pointer-events-none text-zinc-300">
-                  ↓
-                </div>
-              </div>
+              <select
+                value={sourceAccountId}
+                onChange={(e) => setSourceAccountId(e.target.value)}
+                disabled={createTransaction.isPending || accountsLoading}
+                className="w-full text-lg font-light border-b border-zinc-100 pb-2 focus:border-zinc-900 focus:outline-none transition-colors bg-transparent appearance-none cursor-pointer"
+              >
+                <option value="" disabled>{accountsLoading ? 'Loading...' : 'Select'}</option>
+                {sourceAccounts.map((acc) => (
+                  <option key={acc.id} value={acc.id}>
+                    {acc.name}
+                  </option>
+                ))}
+              </select>
             </div>
 
             {/* Destination Account */}
             <div className="group relative">
               <label className="block text-[10px] uppercase tracking-[0.2em] text-zinc-400 mb-4 transition-colors group-focus-within:text-zinc-900">{destLabel}</label>
-              <div className="relative">
-                <select
-                  value={destinationAccountId}
-                  onChange={(e) => setDestinationAccountId(e.target.value)}
-                  disabled={createTransaction.isPending || accountsLoading}
-                  className="w-full text-lg font-light border-b border-zinc-100 pb-2 focus:border-zinc-900 focus:outline-none transition-colors bg-transparent appearance-none cursor-pointer pr-8"
-                >
-                  <option value="" disabled>{accountsLoading ? 'Loading...' : 'Select'}</option>
-                  {destAccounts.map((acc) => (
-                    <option key={acc.id} value={acc.id}>
-                      {acc.name}
-                    </option>
-                  ))}
-                </select>
-                <div className="absolute right-0 top-1/2 -translate-y-1/2 pointer-events-none text-zinc-300">
-                  ↓
-                </div>
-              </div>
+              <select
+                value={destinationAccountId}
+                onChange={(e) => setDestinationAccountId(e.target.value)}
+                disabled={createTransaction.isPending || accountsLoading}
+                className="w-full text-lg font-light border-b border-zinc-100 pb-2 focus:border-zinc-900 focus:outline-none transition-colors bg-transparent appearance-none cursor-pointer"
+              >
+                <option value="" disabled>{accountsLoading ? 'Loading...' : 'Select'}</option>
+                {destAccounts.map((acc) => (
+                  <option key={acc.id} value={acc.id}>
+                    {acc.name}
+                  </option>
+                ))}
+              </select>
             </div>
           </div>
 
@@ -224,36 +219,25 @@ export function QuickAddForm({ onSuccess, className }: QuickAddFormProps) {
           {showCategory && (
             <div className="group relative animate-fade-in">
               <label className="block text-[10px] uppercase tracking-[0.2em] text-zinc-400 mb-4 transition-colors group-focus-within:text-zinc-900">Category</label>
-              <div className="relative">
-                <select
-                  value={categoryName}
-                  onChange={(e) => setCategoryName(e.target.value)}
-                  disabled={createTransaction.isPending}
-                  className="w-full text-lg font-light border-b border-zinc-100 pb-2 focus:border-zinc-900 focus:outline-none transition-colors bg-transparent appearance-none cursor-pointer pr-8"
-                >
-                  <option value="" className="text-zinc-300">Uncategorized</option>
-                  {categories.map((cat) => (
-                    <option key={cat.id} value={cat.name}>
-                      {cat.name}
-                    </option>
-                  ))}
-                </select>
-                <div className="absolute right-0 top-1/2 -translate-y-1/2 pointer-events-none text-zinc-300">
-                  ↓
-                </div>
-              </div>
+              <select
+                value={categoryName}
+                onChange={(e) => setCategoryName(e.target.value)}
+                disabled={createTransaction.isPending}
+                className="w-full text-lg font-light border-b border-zinc-100 pb-2 focus:border-zinc-900 focus:outline-none transition-colors bg-transparent appearance-none cursor-pointer"
+              >
+                <option value="" className="text-zinc-300">Uncategorized</option>
+                {categories.map((cat) => (
+                  <option key={cat.id} value={cat.name}>
+                    {cat.name}
+                  </option>
+                ))}
+              </select>
             </div>
           )}
         </div>
 
         {/* Action Bar */}
-        <div className="pt-12 flex items-center justify-between animate-slide-up" style={{ animationDelay: '0.4s' }}>
-          <div className="text-xs text-zinc-400 font-mono tracking-widest">
-            {createTransaction.isPending ? 'SAVING...' : 
-             createTransaction.isSuccess ? 'SAVED' : 
-             'PRESS ENTER TO SAVE'}
-          </div>
-          
+        <div className="pt-12 flex items-center justify-end animate-slide-up" style={{ animationDelay: '0.4s' }}>
           <Button
             type="submit"
             loading={createTransaction.isPending}

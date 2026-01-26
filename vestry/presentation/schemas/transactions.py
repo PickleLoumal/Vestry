@@ -21,7 +21,9 @@ from pydantic import BaseModel, ConfigDict, Field
 class TransactionCreateRequest(BaseModel):
     """Request schema for creating a transaction."""
 
-    model_config = ConfigDict(strict=True, populate_by_name=True)
+    # Note: strict=False for request schemas to allow JSON type coercion
+    # (float -> Decimal, string -> date)
+    model_config = ConfigDict(strict=False, populate_by_name=True)
 
     transaction_type: Annotated[
         Literal["expense", "income", "transfer"],
@@ -47,7 +49,8 @@ class TransactionCreateRequest(BaseModel):
 class TransactionUpdateRequest(BaseModel):
     """Request schema for updating a transaction."""
 
-    model_config = ConfigDict(strict=True, populate_by_name=True)
+    # Note: strict=False for request schemas to allow JSON type coercion
+    model_config = ConfigDict(strict=False, populate_by_name=True)
 
     transaction_type: Annotated[
         Literal["expense", "income", "transfer"] | None,
