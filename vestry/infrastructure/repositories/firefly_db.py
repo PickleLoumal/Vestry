@@ -285,7 +285,7 @@ class FireflySQLRepository:
 
         sql = """
         SELECT 
-            DATE_FORMAT(tj.date, '%%Y-%%m') as month,
+            DATE_FORMAT(tj.date, '%%Y-%%m') as period,
             c.code,
             SUM(CASE WHEN at.id = 14 THEN t.amount ELSE 0 END) as income_raw,
             SUM(CASE WHEN at.id = 7 THEN t.amount ELSE 0 END) as expense_raw
@@ -297,8 +297,9 @@ class FireflySQLRepository:
         WHERE tj.date >= DATE_SUB(NOW(), INTERVAL %s MONTH)
           AND tj.deleted_at IS NULL
           AND at.id IN (7, 14)
-        GROUP BY month, c.code
-        ORDER BY month DESC;
+          AND tj.transaction_type_id NOT IN (3, 4, 5)  -- Exclude liability credit, opening balance, reconciliation
+        GROUP BY period, c.code
+        ORDER BY period DESC;
         """
 
         monthly_map = {}
@@ -308,10 +309,10 @@ class FireflySQLRepository:
                 await cur.execute(sql, (months,))
                 rows = await cur.fetchall()
 
-                for month, currency_code, income_raw, expense_raw in rows:
-                    if month not in monthly_map:
-                        monthly_map[month] = {
-                            "period": month,
+                for period, currency_code, income_raw, expense_raw in rows:
+                    if period not in monthly_map:
+                        monthly_map[period] = {
+                            "period": period,
                             "income": 0.0,
                             "expense": 0.0,
                             "net": 0.0
@@ -320,8 +321,8 @@ class FireflySQLRepository:
                     currency = currency_code or settings.default_base_currency
                     rate = self._rates.get(currency, 1.0)
 
-                    monthly_map[month]["income"] += abs(float(income_raw or 0)) * rate
-                    monthly_map[month]["expense"] += abs(float(expense_raw or 0)) * rate
+                    monthly_map[period]["income"] += abs(float(income_raw or 0)) * rate
+                    monthly_map[period]["expense"] += abs(float(expense_raw or 0)) * rate
 
         # Finalize
         results = []
@@ -359,6 +360,7 @@ class FireflySQLRepository:
         WHERE at.id = %s
           AND tj.deleted_at IS NULL
           AND tj.date >= DATE_SUB(NOW(), INTERVAL 12 MONTH)
+          AND tj.transaction_type_id NOT IN (3, 4, 5)  -- Exclude liability credit, opening balance, reconciliation
         GROUP BY a.name, c.code;
         """
         

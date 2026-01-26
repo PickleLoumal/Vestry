@@ -42,13 +42,8 @@ htmlcov/
 *.bundle.js
 
 # Data files (large, not source code)
-data/chroma_db/
-data/*.csv
 *.sqlite3
 
-# Logs
-*.log
-logs/
 
 # Explicitly allow Cursor config files
 !.cursor/

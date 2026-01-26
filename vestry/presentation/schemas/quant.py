@@ -210,6 +210,10 @@ class SurvivalRunway(BaseModel):
         default="",
         description="Actionable recommendation based on status",
     )
+    monthly_burn: float = Field(
+        default=0.0,
+        description="Actual monthly burn rate (net loss) used for runway calculation",
+    )
 
 
 class CashFlowItem(BaseModel):

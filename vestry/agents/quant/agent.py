@@ -1084,6 +1084,7 @@ class QuantAgent:
                     "months": runway_result.months_until_zero,
                     "status": runway_result.status,
                     "recommendation": runway_result.recommendation,
+                    "monthly_burn": current_burn,  # Actual burn rate used for runway calc
                 }
 
                 # Delegate to CashFlowEngine for shock simulation
@@ -1133,7 +1134,7 @@ class QuantAgent:
                     ),
                     "median_outcome": mc_result.get("median_final_assets", 0.0),
                     "success_rate": round((1 - mc_result.get("bankruptcy_probability", 0)) * 100, 1),
-                    "simulated_paths": [],  # Not storing individual paths for performance
+                    "simulated_paths": mc_result.get("yearly_paths", []),  # Yearly percentile paths for chart
                 }
 
                 anomalies = {

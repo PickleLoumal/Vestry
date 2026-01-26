@@ -135,7 +135,7 @@ export function MonteCarloChart({ data }: MonteCarloChartProps) {
         </div>
         <div>
           <div className="text-[10px] uppercase tracking-widest text-brown-900/40 mb-1">Success Rate</div>
-          <div className="font-mono text-green-700">{(data.success_rate * 100).toFixed(1)}%</div>
+          <div className="font-mono text-green-700">{data.success_rate.toFixed(1)}%</div>
         </div>
         <div>
           <div className="text-[10px] uppercase tracking-widest text-brown-900/40 mb-1">Median End</div>

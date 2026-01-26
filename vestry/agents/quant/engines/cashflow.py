@@ -497,7 +497,7 @@ class CashFlowEngine:
         years = months // 12
         
         # Run Monte Carlo simulation
-        bankruptcy_prob, final_assets = self._monte_carlo_bankruptcy_detailed(
+        bankruptcy_prob, final_assets, yearly_paths = self._monte_carlo_bankruptcy_detailed(
             liquid_assets, monthly_income, monthly_expense, num_simulations, years
         )
         
@@ -507,6 +507,7 @@ class CashFlowEngine:
             "percentile_5": float(np.percentile(final_assets, 5)) if final_assets else 0.0,
             "percentile_95": float(np.percentile(final_assets, 95)) if final_assets else 0.0,
             "num_simulations": num_simulations,
+            "yearly_paths": yearly_paths,  # For chart visualization
         }
 
     def _monte_carlo_bankruptcy_detailed(
@@ -516,34 +517,38 @@ class CashFlowEngine:
         monthly_expense: float,
         iterations: int,
         years: int,
-    ) -> tuple[float, list[float]]:
+    ) -> tuple[float, list[float], list[dict[str, float]]]:
         """
         Run Monte Carlo simulation for bankruptcy probability.
 
         Uses numpy for efficient vectorized simulation.
         
         Returns:
-            Tuple of (bankruptcy_probability, list of final assets for each simulation)
+            Tuple of (bankruptcy_probability, list of final assets, yearly_paths with p10/p50/p90)
         """
         months = years * 12
         bankruptcies = 0
         final_assets_list = []
+        
+        # Track assets at each year-end for all simulations
+        yearly_snapshots: list[list[float]] = [[] for _ in range(years + 1)]  # year 0 to N
 
-        # Volatility assumptions (can be calibrated from user data)
-        income_volatility = 0.1  # 10% monthly income volatility
-        expense_volatility = 0.05  # 5% monthly expense volatility
-        inflation_rate = 0.025 / 12  # Monthly inflation
+        # Volatility assumptions (calibrated for stable employment)
+        income_volatility = 0.05  # 5% monthly income volatility (was 10%)
+        expense_volatility = 0.03  # 3% monthly expense volatility (was 5%)
+        inflation_rate = 0.02 / 12  # 2% annual inflation (was 2.5%)
 
         rng = np.random.default_rng()
 
         for _ in range(iterations):
             assets = liquid_assets
             went_bankrupt = False
+            yearly_snapshots[0].append(assets)  # Year 0 = starting assets
 
             for month in range(months):
                 # Stochastic income (can drop to 0 with small probability)
                 income_shock = rng.normal(1.0, income_volatility)
-                job_loss = rng.random() < 0.005  # 0.5% monthly job loss risk
+                job_loss = rng.random() < 0.001  # 0.1% monthly job loss risk (~1.2% annual)
                 income = 0.0 if job_loss else monthly_income * max(0, income_shock)
 
                 # Stochastic expense (inflation + volatility)
@@ -556,12 +561,36 @@ class CashFlowEngine:
                 if assets <= 0:
                     bankruptcies += 1
                     went_bankrupt = True
+                    # Fill remaining years with 0
+                    current_year = (month // 12) + 1
+                    for y in range(current_year, years + 1):
+                        yearly_snapshots[y].append(0.0)
                     break
+                
+                # Record year-end snapshots
+                if (month + 1) % 12 == 0:
+                    year_idx = (month + 1) // 12
+                    yearly_snapshots[year_idx].append(assets)
 
-            # Record final assets (0 if went bankrupt)
-            final_assets_list.append(0.0 if went_bankrupt else assets)
+            # If didn't go bankrupt, record final assets
+            if not went_bankrupt:
+                final_assets_list.append(assets)
+            else:
+                final_assets_list.append(0.0)
 
-        return bankruptcies / iterations, final_assets_list
+        # Calculate percentiles for each year
+        yearly_paths = []
+        for year_idx in range(years + 1):
+            snapshots = yearly_snapshots[year_idx]
+            if snapshots:
+                yearly_paths.append({
+                    "year": year_idx,
+                    "p10": float(np.percentile(snapshots, 10)),
+                    "p50": float(np.percentile(snapshots, 50)),
+                    "p90": float(np.percentile(snapshots, 90)),
+                })
+
+        return bankruptcies / iterations, final_assets_list, yearly_paths
 
     def simulate_discrete_expense(
         self,

@@ -69,7 +69,8 @@ export const WealthSidebar = ({ quantMetrics }: WealthSidebarProps) => {
   const totalLiabilities = netWorth?.total_liabilities ?? null;
   const netWorthValue = netWorth?.net_worth ?? null;
   const momChange = netWorth?.mom_change ?? null;
-  const monthlyBurn = burnRate?.mean ?? null;
+  // Use actual monthly burn from runway (net loss) instead of historical mean
+  const monthlyBurn = (runway as { monthly_burn?: number })?.monthly_burn ?? burnRate?.mean ?? null;
   const savingsRate = quantMetrics?.savings_rate ?? null;
   const runwayMonths = runway?.months ?? null;
   const riskStatus = runway?.status ?? null;

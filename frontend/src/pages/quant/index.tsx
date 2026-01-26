@@ -96,7 +96,10 @@ export function QuantPage() {
   const monteCarlo = metrics?.monte_carlo
   const rebalancing = metrics?.rebalancing
 
-  let burnRate = metrics?.burn_rate.mean ?? 0
+  // Use actual monthly burn from runway calculation (net loss per month)
+  // Fall back to burn_rate.mean (historical avg of deficit months) if not available
+  const runwayMonthlyBurn = (metrics?.survival_runway as { monthly_burn?: number })?.monthly_burn
+  let burnRate = runwayMonthlyBurn ?? metrics?.burn_rate.mean ?? 0
   let burnLabel = 'Monthly Burn Rate'
   // Compute volatility label from std if not provided
   const burnVolatility = (metrics?.burn_rate as { volatility?: string })?.volatility 
