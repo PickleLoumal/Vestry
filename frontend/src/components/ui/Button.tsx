@@ -15,7 +15,7 @@ export function Button({
   disabled,
   ...props 
 }: ButtonProps) {
-  const baseStyles = 'w-full py-4 font-mono text-xs uppercase tracking-widest transition-all duration-200 rounded-sm'
+  const baseStyles = 'w-full py-4 font-mono text-xs uppercase tracking-widest transition-all duration-200 rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brown-900 focus-visible:ring-offset-2'
   
   const variants = {
     primary: 'vestry-btn shadow-xl shadow-brown-900/10',

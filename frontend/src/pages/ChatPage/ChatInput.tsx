@@ -53,13 +53,15 @@ export const ChatInput = ({ input, setInput, isProcessing, handleSend }: ChatInp
         >
           <div className="flex items-center h-full w-full px-6">
             <input 
-              className="flex-1 bg-transparent text-[15px] text-[#28374A] placeholder:text-[#28374A]/25 outline-none h-full"
-              placeholder="Issue a directive..."
+              className="flex-1 bg-transparent text-[15px] text-[#28374A] placeholder:text-[#28374A]/25 outline-none h-full focus-visible:outline-none"
+              placeholder="Issue a directive…"
               value={input}
               onChange={(e) => setInput(e.target.value)}
-              onKeyDown={(e) => e.key === 'Enter' && handleSend()}
+              onKeyDown={(e) => e.key === 'Enter' && !e.shiftKey && handleSend()}
               disabled={isProcessing}
               autoFocus
+              aria-label="Message input"
+              autoComplete="off"
             />
           </div>
         </GlassSurface>
@@ -68,9 +70,11 @@ export const ChatInput = ({ input, setInput, isProcessing, handleSend }: ChatInp
         <button 
           onClick={handleSend}
           disabled={isProcessing}
+          aria-label={isProcessing ? "Processing…" : "Send message"}
           className={`
             w-14 h-14 rounded-full flex items-center justify-center shrink-0
             transition-all duration-200 ease-out
+            focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#28374A] focus-visible:ring-offset-2
             ${isProcessing 
               ? 'bg-[#28374A]/20 cursor-not-allowed' 
               : 'bg-[#28374A] hover:bg-[#1A2530] hover:scale-105 active:scale-95'
@@ -80,6 +84,7 @@ export const ChatInput = ({ input, setInput, isProcessing, handleSend }: ChatInp
           <ArrowUp 
             size={20} 
             strokeWidth={2.5}
+            aria-hidden="true"
             className={`${isProcessing ? 'text-[#28374A]/40' : 'text-white'}`}
           />
         </button>

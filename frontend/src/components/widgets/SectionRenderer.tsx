@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react'
 import { WidgetRenderer } from './WidgetRenderer'
-import { ChevronDown, ChevronRight } from 'lucide-react'
+import { ChevronDown, ChevronRight } from 'lucide-react';
 import { cn } from '../../lib/utils'
 import type { Section, SectionLayout, AnyWidget } from './types'
 

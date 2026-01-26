@@ -26,7 +26,7 @@ export function ConfigPanel({ apiUrl, apiToken, onUrlChange, onTokenChange }: Co
             id="api-token"
             label="Access Token"
             type="password"
-            placeholder="vestry-brain-token..."
+            placeholder="vestry-brain-token…"
             value={apiToken}
             onChange={(e) => onTokenChange(e.target.value)}
           />

@@ -36,7 +36,7 @@ export function QuantPage() {
 
   const handleHealthCheck = async () => {
     setShowConsole(true)
-    log("Initiating system diagnostic handshake...", "process")
+    log("Initiating system diagnostic handshake…", "process")
     try {
       const data = await healthCheck()
       log(`ACK RECEIVED. System Status: ${data.status.toUpperCase()}`, "success")
@@ -56,20 +56,20 @@ export function QuantPage() {
     log("DEEP SCAN SEQUENCE INITIATED", "info")
 
     try {
-      log("Hydrating ledger from Firefly III...", "process")
+      log("Hydrating ledger from Firefly III…", "process")
       await delay(800)
 
-      log("Constructing in-memory Beancount graph...", "process")
+      log("Constructing in-memory Beancount graph…", "process")
       await delay(800)
 
-      log("Executing BQL analytics queries...", "process")
+      log("Executing BQL analytics queries…", "process")
       await delay(600)
 
-      log("Running Monte Carlo shock simulations...", "process")
+      log("Running Monte Carlo shock simulations…", "process")
       
       const data = await deepScan()
       
-      log("Data stream received. Rendering dashboard...", "success")
+      log("Data stream received. Rendering dashboard…", "success")
       // /quant/deepscan returns QuantReport directly (not wrapped)
       setQuantData(data)
       setDashboardReady(true)

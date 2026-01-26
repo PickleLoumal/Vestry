@@ -1,5 +1,5 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react'
-import { AlertTriangle } from 'lucide-react'
+import { AlertTriangle } from 'lucide-react';
 import { Card, CardContent } from '../ui/Card'
 
 interface Props {

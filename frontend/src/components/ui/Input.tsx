@@ -19,9 +19,10 @@ export function Input({ label, className, id, ...props }: InputProps) {
       <input
         id={id}
         className={cn(
-          'vestry-input w-full p-3 text-sm rounded-sm',
+          'vestry-input w-full p-3 text-sm rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brown-900 focus-visible:ring-offset-1',
           className
         )}
+        autoComplete="off"
         {...props}
       />
     </div>

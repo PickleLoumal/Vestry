@@ -375,4 +375,37 @@ body {
   line-height: 1.1;
   color: #1a1a1a;
 }
+
+/* Accessibility: Respect user's motion preferences */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+  
+  .animate-fade-in-up,
+  .animate-slide-up,
+  .animate-fade-in,
+  .animate-blink,
+  .animate-ticker,
+  .status-ready,
+  .status-processing,
+  .thought-shimmer-wrapper span,
+  .liquid-glass-dot,
+  .liquid-glass-dot.active {
+    animation: none !important;
+  }
+  
+  /* Keep essential visibility without animation */
+  .animate-fade-in-up,
+  .animate-slide-up,
+  .animate-fade-in {
+    opacity: 1 !important;
+    transform: none !important;
+  }
+}
  

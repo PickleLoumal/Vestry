@@ -1,7 +1,7 @@
 import React from 'react'
 import { Card } from '../ui/Card'
 import { Button } from '../ui/Button'
-import { CheckCircle2, Circle, ArrowRight } from 'lucide-react'
+import { CheckCircle2, Circle, ArrowRight } from 'lucide-react';
 import { cn } from '../../lib/utils'
 import type { OnboardingWidget } from './types'
 

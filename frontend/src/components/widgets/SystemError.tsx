@@ -1,6 +1,6 @@
 import React from 'react'
 import { Card } from '../ui/Card'
-import { AlertCircle, RefreshCw, WifiOff } from 'lucide-react'
+import { AlertCircle, RefreshCw, WifiOff } from 'lucide-react';
 import { Button } from '../ui/Button'
 import type { SystemErrorWidget } from './types'
 

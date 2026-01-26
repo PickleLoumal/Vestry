@@ -66,12 +66,12 @@ const SCENARIOS: DemoScenario[] = [
     label: 'Current Runway Check',
     question: "What is my current survival runway?",
     thinking: [
-      { agent: "Scout", action: "Aggregating liquidity across all accounts..." },
-      { agent: "Scout", action: "Syncing real-time credit card liabilities..." },
-      { agent: "Quant", action: "Calculating 6-month rolling burn rate..." },
-      { agent: "Quant", action: "Identifying recurring fixed obligations..." },
-      { agent: "Quant", action: "Adjusting for locked time deposits..." },
-      { agent: "Guardian", action: "Stress-testing against income loss scenario..." }
+      { agent: "Scout", action: "Aggregating liquidity across all accounts…" },
+      { agent: "Scout", action: "Syncing real-time credit card liabilities…" },
+      { agent: "Quant", action: "Calculating 6-month rolling burn rate…" },
+      { agent: "Quant", action: "Identifying recurring fixed obligations…" },
+      { agent: "Quant", action: "Adjusting for locked time deposits…" },
+      { agent: "Guardian", action: "Stress-testing against income loss scenario…" }
     ],
     answer: {
       verdict: "14.2 Months (Safe)",
@@ -90,12 +90,12 @@ const SCENARIOS: DemoScenario[] = [
     label: 'Trip Liquidity Test',
     question: "If I spend 30k on a Tokyo trip next month, is my cash flow safe?",
     thinking: [
-      { agent: "Scout", action: "Checking projected inflow vs outflow..." },
-      { agent: "Scout", action: "Fetching real-time JPY/HKD rates..." },
-      { agent: "Quant", action: "Simulating -30k expense shock..." },
-      { agent: "Quant", action: "Forecasting next month's free cash flow..." },
-      { agent: "Strategist", action: "Evaluating opportunity cost of capital..." },
-      { agent: "Guardian", action: "Checking minimum liquidity thresholds..." }
+      { agent: "Scout", action: "Checking projected inflow vs outflow…" },
+      { agent: "Scout", action: "Fetching real-time JPY/HKD rates…" },
+      { agent: "Quant", action: "Simulating -30k expense shock…" },
+      { agent: "Quant", action: "Forecasting next month's free cash flow…" },
+      { agent: "Strategist", action: "Evaluating opportunity cost of capital…" },
+      { agent: "Guardian", action: "Checking minimum liquidity thresholds…" }
     ],
     answer: {
       verdict: "Approved with Caution",
@@ -116,12 +116,12 @@ const SCENARIOS: DemoScenario[] = [
     label: 'CNY/HKD Strategy',
     question: "Should I convert my RMB holdings to HKD?",
     thinking: [
-      { agent: "Scout", action: "Fetching real-time CNY/HKD rates..." },
-      { agent: "Scout", action: "Retrieving 5-year historical FX data..." },
-      { agent: "Quant", action: "Analyzing historical volatility & support levels..." },
-      { agent: "Guardian", action: "Assessing correlation with income streams..." },
-      { agent: "Strategist", action: "Checking for upcoming HKD liabilities..." },
-      { agent: "Strategist", action: "Evaluating Greater Bay Area spending needs..." }
+      { agent: "Scout", action: "Fetching real-time CNY/HKD rates…" },
+      { agent: "Scout", action: "Retrieving 5-year historical FX data…" },
+      { agent: "Quant", action: "Analyzing historical volatility & support levels…" },
+      { agent: "Guardian", action: "Assessing correlation with income streams…" },
+      { agent: "Strategist", action: "Checking for upcoming HKD liabilities…" },
+      { agent: "Strategist", action: "Evaluating Greater Bay Area spending needs…" }
     ],
     answer: {
       verdict: "Hold Recommended",
@@ -140,12 +140,12 @@ const SCENARIOS: DemoScenario[] = [
     label: 'Portfolio Rebalance',
     question: "What is the most rational rebalance move right now?",
     thinking: [
-      { agent: "Scout", action: "Scanning portfolio allocation..." },
-      { agent: "Scout", action: "Fetching real-time asset prices..." },
-      { agent: "Quant", action: "Calculating portfolio beta & sector exposure..." },
-      { agent: "Guardian", action: "Checking single-stock concentration risk..." },
-      { agent: "Strategist", action: "Comparing against target allocation..." },
-      { agent: "Strategist", action: "Optimizing for tax efficiency..." }
+      { agent: "Scout", action: "Scanning portfolio allocation…" },
+      { agent: "Scout", action: "Fetching real-time asset prices…" },
+      { agent: "Quant", action: "Calculating portfolio beta & sector exposure…" },
+      { agent: "Guardian", action: "Checking single-stock concentration risk…" },
+      { agent: "Strategist", action: "Comparing against target allocation…" },
+      { agent: "Strategist", action: "Optimizing for tax efficiency…" }
     ],
     answer: {
       verdict: "Sell Tech, Buy Income",
@@ -166,11 +166,11 @@ const SCENARIOS: DemoScenario[] = [
     label: 'Structural Risk',
     question: "Is my spending structure risky?",
     thinking: [
-      { agent: "Scout", action: "Categorizing last 12 months of transactions..." },
-      { agent: "Quant", action: "Analyzing fixed vs discretionary ratios..." },
-      { agent: "Guardian", action: "Benchmarking against solvency standards..." },
-      { agent: "Guardian", action: "Simulating inflation impact on fixed costs..." },
-      { agent: "Strategist", action: "Evaluating structural solvency..." }
+      { agent: "Scout", action: "Categorizing last 12 months of transactions…" },
+      { agent: "Quant", action: "Analyzing fixed vs discretionary ratios…" },
+      { agent: "Guardian", action: "Benchmarking against solvency standards…" },
+      { agent: "Guardian", action: "Simulating inflation impact on fixed costs…" },
+      { agent: "Strategist", action: "Evaluating structural solvency…" }
     ],
     answer: {
       verdict: "High Fixed Costs",
@@ -189,11 +189,11 @@ const SCENARIOS: DemoScenario[] = [
     label: 'Anomaly Detection',
     question: "Any abnormal expenses this month?",
     thinking: [
-      { agent: "Guardian", action: "Scanning transaction patterns..." },
-      { agent: "Scout", action: "Cross-referencing merchant IDs..." },
-      { agent: "Quant", action: "Calculating Z-Scores for categories..." },
-      { agent: "Guardian", action: "Verifying subscription recurrence intervals..." },
-      { agent: "Strategist", action: "Filtering out false positives..." }
+      { agent: "Guardian", action: "Scanning transaction patterns…" },
+      { agent: "Scout", action: "Cross-referencing merchant IDs…" },
+      { agent: "Quant", action: "Calculating Z-Scores for categories…" },
+      { agent: "Guardian", action: "Verifying subscription recurrence intervals…" },
+      { agent: "Strategist", action: "Filtering out false positives…" }
     ],
     answer: {
       verdict: "2 Anomalies Detected",
@@ -212,11 +212,11 @@ const SCENARIOS: DemoScenario[] = [
     label: '12-Month Trend',
     question: "What is my spending trend over the last year?",
     thinking: [
-      { agent: "Scout", action: "Fetching 12-month historical ledger..." },
-      { agent: "Quant", action: "Correlating income growth vs expense growth..." },
-      { agent: "Quant", action: "Calculating lifestyle creep index..." },
-      { agent: "Guardian", action: "Adjusting for CPI inflation..." },
-      { agent: "Strategist", action: "Identifying lifestyle inflation drivers..." }
+      { agent: "Scout", action: "Fetching 12-month historical ledger…" },
+      { agent: "Quant", action: "Correlating income growth vs expense growth…" },
+      { agent: "Quant", action: "Calculating lifestyle creep index…" },
+      { agent: "Guardian", action: "Adjusting for CPI inflation…" },
+      { agent: "Strategist", action: "Identifying lifestyle inflation drivers…" }
     ],
     answer: {
       verdict: "Lifestyle Inflation Confirmed",
@@ -237,11 +237,11 @@ const SCENARIOS: DemoScenario[] = [
     label: 'Savings Projection',
     question: "How much will I save next year at this rate?",
     thinking: [
-      { agent: "Scout", action: "Retrieving current asset baselines..." },
-      { agent: "Quant", action: "Running Monte Carlo simulation (10k iterations)..." },
-      { agent: "Quant", action: "Modeling optimistic/pessimistic scenarios..." },
-      { agent: "Guardian", action: "Applying tail risk factors (Health, Job)..." },
-      { agent: "Strategist", action: "Synthesizing probability-weighted outcome..." }
+      { agent: "Scout", action: "Retrieving current asset baselines…" },
+      { agent: "Quant", action: "Running Monte Carlo simulation (10k iterations)…" },
+      { agent: "Quant", action: "Modeling optimistic/pessimistic scenarios…" },
+      { agent: "Guardian", action: "Applying tail risk factors (Health, Job)…" },
+      { agent: "Strategist", action: "Synthesizing probability-weighted outcome…" }
     ],
     answer: {
       verdict: "HK$240,000 (Median)",
@@ -260,11 +260,11 @@ const SCENARIOS: DemoScenario[] = [
     label: 'Rent Increase Sim',
     question: "Can I afford a more expensive apartment (+5k)?",
     thinking: [
-      { agent: "Scout", action: "Projecting future fixed cost schedule..." },
-      { agent: "Quant", action: "Simulating +5k fixed cost increase..." },
-      { agent: "Quant", action: "Recalculating savings rate & runway..." },
-      { agent: "Guardian", action: "Stress-testing liquidity against job loss..." },
-      { agent: "Strategist", action: "Evaluating impact on long-term wealth compounding..." }
+      { agent: "Scout", action: "Projecting future fixed cost schedule…" },
+      { agent: "Quant", action: "Simulating +5k fixed cost increase…" },
+      { agent: "Quant", action: "Recalculating savings rate & runway…" },
+      { agent: "Guardian", action: "Stress-testing liquidity against job loss…" },
+      { agent: "Strategist", action: "Evaluating impact on long-term wealth compounding…" }
     ],
     answer: {
       verdict: "High Risk Warning",
@@ -283,11 +283,11 @@ const SCENARIOS: DemoScenario[] = [
     label: 'Boost Savings',
     question: "How can I increase my savings rate to 30%?",
     thinking: [
-      { agent: "Scout", action: "Auditing discretionary spending categories..." },
-      { agent: "Strategist", action: "Analyzing expense elasticity..." },
-      { agent: "Strategist", action: "Formulating tactical cuts..." },
-      { agent: "Quant", action: "Calculating potential yield on saved capital..." },
-      { agent: "Guardian", action: "Verifying sustainability of proposed cuts..." }
+      { agent: "Scout", action: "Auditing discretionary spending categories…" },
+      { agent: "Strategist", action: "Analyzing expense elasticity…" },
+      { agent: "Strategist", action: "Formulating tactical cuts…" },
+      { agent: "Quant", action: "Calculating potential yield on saved capital…" },
+      { agent: "Guardian", action: "Verifying sustainability of proposed cuts…" }
     ],
     answer: {
       verdict: "Target: 15% -> 30%",
@@ -308,13 +308,13 @@ const SCENARIOS: DemoScenario[] = [
     label: 'RSU Vesting Strategy',
     question: "Should I sell my RSUs from Google?",
     thinking: [
-      { agent: "Scout", action: "Fetching real-time GOOGL price and volatility..." },
-      { agent: "Scout", action: "Retrieving vesting schedule from portfolio..." },
-      { agent: "Quant", action: "Calculating concentration risk score..." },
-      { agent: "Quant", action: "Simulating sell-to-cover vs hold-all tax impact..." },
-      { agent: "Guardian", action: "Checking wash sale rule compliance..." },
-      { agent: "Guardian", action: "Verifying SEC Rule 144 applicability..." },
-      { agent: "Strategist", action: "Synthesizing recommendation..." }
+      { agent: "Scout", action: "Fetching real-time GOOGL price and volatility…" },
+      { agent: "Scout", action: "Retrieving vesting schedule from portfolio…" },
+      { agent: "Quant", action: "Calculating concentration risk score…" },
+      { agent: "Quant", action: "Simulating sell-to-cover vs hold-all tax impact…" },
+      { agent: "Guardian", action: "Checking wash sale rule compliance…" },
+      { agent: "Guardian", action: "Verifying SEC Rule 144 applicability…" },
+      { agent: "Strategist", action: "Synthesizing recommendation…" }
     ],
     answer: {
       verdict: "Sell-to-Cover Recommended",
@@ -362,12 +362,12 @@ const SCENARIOS: DemoScenario[] = [
     label: 'Buy vs Rent Analysis',
     question: "Should I buy an apartment or continue renting?",
     thinking: [
-      { agent: "Scout", action: "Fetching current mortgage rates (30-year fixed)..." },
-      { agent: "Scout", action: "Retrieving local property price-to-rent ratios..." },
-      { agent: "Quant", action: "Running Monte Carlo simulation (1000 iterations)..." },
-      { agent: "Quant", action: "Calculating breakeven horizon..." },
-      { agent: "Strategist", action: "Analyzing lifestyle flexibility factors..." },
-      { agent: "Strategist", action: "Synthesizing value-aligned recommendation..." }
+      { agent: "Scout", action: "Fetching current mortgage rates (30-year fixed)…" },
+      { agent: "Scout", action: "Retrieving local property price-to-rent ratios…" },
+      { agent: "Quant", action: "Running Monte Carlo simulation (1000 iterations)…" },
+      { agent: "Quant", action: "Calculating breakeven horizon…" },
+      { agent: "Strategist", action: "Analyzing lifestyle flexibility factors…" },
+      { agent: "Strategist", action: "Synthesizing value-aligned recommendation…" }
     ],
     answer: {
       verdict: "Rent Recommended",
@@ -690,7 +690,7 @@ const MainArea = ({ scenario, step, setScenario, currentThinkingText }: MainArea
                    {currentThinkingText ? (
                      <span className="animate-pulse">{currentThinkingText}</span>
                    ) : (
-                     "Processing..."
+                     "Processing…"
                    )}
                    <span className="animate-blink">_</span>
                  </div>
@@ -772,7 +772,7 @@ const MainArea = ({ scenario, step, setScenario, currentThinkingText }: MainArea
           <input 
             type="text" 
             readOnly
-            placeholder={scenario ? "Ask a follow-up question..." : "Ask Vestry about your wealth..."}
+            placeholder={scenario ? "Ask a follow-up question…" : "Ask Vestry about your wealth…"}
             className="w-full bg-[#13100e] border border-[#3a322e] rounded-lg py-4 pl-12 pr-12 text-[#EAE0D5] placeholder-[#8C6B50]/30 focus:outline-none focus:border-[#8C6B50]/50 transition-colors font-mono text-xs shadow-lg"
           />
           <div className="absolute right-4 top-1/2 -translate-y-1/2">

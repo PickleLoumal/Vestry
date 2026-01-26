@@ -1,4 +1,4 @@
-refactor: implement intent-driven architecture and optimize citation system
+refactor: implement intent-driven architecture and optimize citation system (v0.11.0)
 
 BREAKING CHANGE: Remove SDUI architecture, migrate to Intent -> Taxonomy -> OutputSchema flow
 

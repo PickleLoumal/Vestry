@@ -6,17 +6,34 @@ export interface ApiConfig {
   token: string
 }
 
+// Safe localStorage access (handles incognito/private browsing mode)
+function getStorageItem(key: string, fallback: string): string {
+  try {
+    return localStorage.getItem(key) || fallback
+  } catch {
+    return fallback
+  }
+}
+
+function setStorageItem(key: string, value: string): void {
+  try {
+    localStorage.setItem(key, value)
+  } catch {
+    // Silently fail in incognito/private browsing mode
+  }
+}
+
 export function useApi() {
   const [config, setConfig] = useState<ApiConfig>(() => ({
-    url: localStorage.getItem('vestry_api_url') || 'http://127.0.0.1:8000',
-    token: localStorage.getItem('vestry_api_token') || 'dev-token'
+    url: getStorageItem('vestry_api_url', 'http://127.0.0.1:8000'),
+    token: getStorageItem('vestry_api_token', 'dev-token')
   }))
 
   const updateConfig = useCallback((newConfig: Partial<ApiConfig>) => {
     setConfig(prev => {
       const updated = { ...prev, ...newConfig }
-      if (newConfig.url) localStorage.setItem('vestry_api_url', newConfig.url)
-      if (newConfig.token) localStorage.setItem('vestry_api_token', newConfig.token)
+      if (newConfig.url) setStorageItem('vestry_api_url', newConfig.url)
+      if (newConfig.token) setStorageItem('vestry_api_token', newConfig.token)
       return updated
     })
   }, [])

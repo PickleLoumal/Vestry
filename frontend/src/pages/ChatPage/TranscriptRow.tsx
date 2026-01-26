@@ -1,7 +1,4 @@
-import { 
-  Check,
-  Globe,
-} from 'lucide-react';
+import { Check, Globe } from 'lucide-react';
 import type { ChatMessage } from './types';
 import { formatRunway, formatTextWithHighlights, FinancialValue } from './utils';
 import { SourcesStack } from './SourcesStack';
@@ -57,7 +54,7 @@ export const TranscriptRow = ({ msg }: TranscriptRowProps) => {
           <div className="flex items-center gap-3 overflow-hidden">
             <div className="thought-shimmer-wrapper">
               <span className="text-[11px] font-semibold tracking-tight text-[#28374A]/40 uppercase text-[9px] tracking-widest">
-                {latestEvent ? latestEvent.message : 'Initiating Analysis...'}
+                {latestEvent ? latestEvent.message : 'Initiating Analysis…'}
               </span>
             </div>
             
@@ -297,7 +294,7 @@ export const TranscriptRow = ({ msg }: TranscriptRowProps) => {
           {msg.verified && (
             <div className="mt-6 flex items-center gap-2 group cursor-pointer w-fit opacity-30 hover:opacity-100 transition-opacity">
               <div className="w-5 h-5 rounded-full border border-[#D3C7AD]/30 flex items-center justify-center bg-white">
-                <Check size={10} className="text-[#28374A]" strokeWidth={2} />
+                <Check size={10} className="text-[#28374A]" strokeWidth={2} aria-hidden="true" />
               </div>
               <span className="text-label text-[#28374A]/60">
                 Verified by Guardian Protocol
@@ -328,7 +325,7 @@ export const TranscriptRow = ({ msg }: TranscriptRowProps) => {
           {msg.verified && (
             <div className="mt-6 flex items-center gap-2 group cursor-pointer w-fit opacity-40 hover:opacity-100 transition-opacity">
               <div className="w-5 h-5 rounded-full border border-[#D3C7AD]/30 flex items-center justify-center bg-white">
-                <Check size={10} className="text-[#28374A]" strokeWidth={2} />
+                <Check size={10} className="text-[#28374A]" strokeWidth={2} aria-hidden="true" />
               </div>
               <span className="text-[9px] text-[#28374A]/60 font-bold uppercase tracking-[0.15em]">
                 Verified by Guardian Protocol
@@ -432,7 +429,7 @@ export const TranscriptRow = ({ msg }: TranscriptRowProps) => {
                   <div className="border-t border-[#D3C7AD]/20 pt-6 mt-6">
                     <div className="flex items-center justify-between mb-4">
                       <div className="flex items-center gap-3">
-                        <Globe size={12} className="text-[#28374A]/60" />
+                        <Globe size={12} className="text-[#28374A]/60" aria-hidden="true" />
                         <span className="text-[9px] font-mono text-[#28374A]/40 uppercase tracking-widest">Market Intelligence</span>
                       </div>
                       
@@ -490,7 +487,7 @@ export const TranscriptRow = ({ msg }: TranscriptRowProps) => {
                 {msg.verified && (
                   <div className="mt-8 flex items-center gap-2 group cursor-pointer w-fit opacity-40 hover:opacity-100 transition-opacity">
                     <div className="w-5 h-5 rounded-full border border-[#D3C7AD]/30 flex items-center justify-center bg-white">
-                      <Check size={10} className="text-[#28374A]" strokeWidth={2} />
+                      <Check size={10} className="text-[#28374A]" strokeWidth={2} aria-hidden="true" />
                     </div>
                     <span className="text-[9px] text-[#28374A]/60 font-bold uppercase tracking-[0.15em]">
                       Verified by Guardian Protocol

@@ -1,5 +1,5 @@
 import React, { useState } from 'react'
-import { AlertTriangle, X } from 'lucide-react'
+import { AlertTriangle, X } from 'lucide-react';
 import type { WarningBannerWidget } from './types'
 
 export const WarningBanner: React.FC<WarningBannerWidget> = ({

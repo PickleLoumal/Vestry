@@ -1,7 +1,7 @@
 import React from 'react'
 import { cn, formatCurrency } from '../../lib/utils'
 import type { StatCardWidget } from './types'
-import { TrendingUp, TrendingDown, Minus } from 'lucide-react'
+import { TrendingUp, TrendingDown, Minus } from 'lucide-react';
 
 export const StatCard: React.FC<StatCardWidget> = ({
   title,

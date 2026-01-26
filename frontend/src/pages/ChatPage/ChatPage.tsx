@@ -44,41 +44,90 @@ export default function ChatPage() {
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const isInitialMarketFetch = useRef(true);
 
-  // Fetch initial metrics on mount - SSOT for sidebar (completely independent of chat)
+  // Fetch initial data on mount - parallelized to eliminate waterfall
   useEffect(() => {
-    const fetchInitialMetrics = async () => {
-      try {
-        const response = await fetch('http://127.0.0.1:8000/quant/deepscan', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'Authorization': 'Bearer dev-token'
-          },
-          body: JSON.stringify({})
-        });
-        
-        if (response.ok) {
-          const data = await response.json();
-          if (data.metrics) {
-            setQuantMetrics(data.metrics);
-          }
-        }
-      } catch (error) {
-        console.log('Initial metrics fetch failed, will populate on first query');
-      }
-    };
-    
-    fetchInitialMetrics();
-  }, []);
-
-  // Fetch real market data from yfinance backend
-  useEffect(() => {
-    const fetchMarketData = async () => {
+    const fetchInitialData = async () => {
       // Only show loading on initial fetch, not on refresh
       if (isInitialMarketFetch.current) {
         setMarketLoading(true);
       }
-      
+
+      // Start both fetches in parallel
+      const metricsPromise = fetch('http://127.0.0.1:8000/quant/deepscan', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer dev-token'
+        },
+        body: JSON.stringify({})
+      });
+
+      const marketPromise = fetch('http://127.0.0.1:8000/market/dashboard', {
+        method: 'GET',
+        headers: {
+          'Authorization': 'Bearer dev-token'
+        }
+      });
+
+      // Await both in parallel
+      const [metricsResult, marketResult] = await Promise.allSettled([
+        metricsPromise,
+        marketPromise
+      ]);
+
+      // Handle metrics response
+      if (metricsResult.status === 'fulfilled' && metricsResult.value.ok) {
+        try {
+          const data = await metricsResult.value.json();
+          if (data.metrics) {
+            setQuantMetrics(data.metrics);
+          }
+        } catch {
+          console.log('Initial metrics parse failed');
+        }
+      } else {
+        console.log('Initial metrics fetch failed, will populate on first query');
+      }
+
+      // Handle market data response
+      if (marketResult.status === 'fulfilled') {
+        try {
+          if (!marketResult.value.ok) {
+            throw new Error(`HTTP ${marketResult.value.status}: ${marketResult.value.statusText}`);
+          }
+          
+          const data: MarketDataResponse = await marketResult.value.json();
+          
+          // Validate data structure
+          if (data && Array.isArray(data.fx_rates) && Array.isArray(data.indices) && Array.isArray(data.crypto)) {
+            setMarketData(data);
+            setMarketLoading(false);
+            isInitialMarketFetch.current = false;
+          } else {
+            console.error('Invalid market data structure:', data);
+            if (isInitialMarketFetch.current) {
+              setMarketLoading(false);
+              isInitialMarketFetch.current = false;
+            }
+          }
+        } catch (error) {
+          console.error('Market data parse failed:', error);
+          if (isInitialMarketFetch.current) {
+            setMarketLoading(false);
+            isInitialMarketFetch.current = false;
+          }
+        }
+      } else {
+        console.error('Market data fetch failed:', marketResult.reason);
+        if (isInitialMarketFetch.current) {
+          setMarketLoading(false);
+          isInitialMarketFetch.current = false;
+        }
+      }
+    };
+
+    // Fetch market data for interval refresh (only market, not metrics)
+    const refreshMarketData = async () => {
       try {
         const response = await fetch('http://127.0.0.1:8000/market/dashboard', {
           method: 'GET',
@@ -93,33 +142,18 @@ export default function ChatPage() {
         
         const data: MarketDataResponse = await response.json();
         
-        // Validate data structure
         if (data && Array.isArray(data.fx_rates) && Array.isArray(data.indices) && Array.isArray(data.crypto)) {
           setMarketData(data);
-          setMarketLoading(false);
-          isInitialMarketFetch.current = false;
-        } else {
-          console.error('Invalid market data structure:', data);
-          // Keep previous data if available
-          if (isInitialMarketFetch.current) {
-            setMarketLoading(false);
-            isInitialMarketFetch.current = false;
-          }
         }
       } catch (error) {
-        console.error('Market data fetch failed:', error);
-        // Keep previous data if available, only set loading to false on initial fetch
-        if (isInitialMarketFetch.current) {
-          setMarketLoading(false);
-          isInitialMarketFetch.current = false;
-        }
+        console.error('Market data refresh failed:', error);
       }
     };
     
-    fetchMarketData();
+    fetchInitialData();
     
     // Refresh market data every 60 seconds
-    const interval = setInterval(fetchMarketData, 60000);
+    const interval = setInterval(refreshMarketData, 60000);
     return () => clearInterval(interval);
   }, []); // Only run on mount
 
