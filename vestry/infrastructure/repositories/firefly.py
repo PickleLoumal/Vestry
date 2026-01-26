@@ -120,20 +120,45 @@ class FireflyTransactionRepository:
         self,
         start_date: date,
         end_date: date,
+        limit: int = 100,
+        max_pages: int = 10,
     ) -> list[Transaction]:
-        """Fetch transactions within a date range."""
+        """Fetch transactions within a date range with pagination."""
         results: list[Transaction] = []
+        page = 1
 
         async with httpx.AsyncClient(timeout=self._timeout) as client:
-            url = (
-                f"{self._api_url}/api/v1/transactions"
-                f"?start={start_date.isoformat()}&end={end_date.isoformat()}"
-            )
-            response = await client.get(url, headers=self._headers)
+            while page <= max_pages:
+                url = (
+                    f"{self._api_url}/api/v1/transactions"
+                    f"?start={start_date.isoformat()}&end={end_date.isoformat()}"
+                    f"&limit={limit}&page={page}"
+                )
+                response = await client.get(url, headers=self._headers)
 
-            if response.status_code == 200:
+                if response.status_code != 200:
+                    logger.error(
+                        "firefly_date_range_fetch_failed",
+                        status_code=response.status_code,
+                        page=page,
+                    )
+                    break
+
                 data = response.json().get("data", [])
-                results = self._map_transactions(data)
+                if not data:
+                    break
+
+                results.extend(self._map_transactions(data))
+                
+                # Check if there are more pages
+                meta = response.json().get("meta", {})
+                pagination = meta.get("pagination", {})
+                total_pages = pagination.get("total_pages", 1)
+                
+                if page >= total_pages:
+                    break
+                    
+                page += 1
 
         return results
 
