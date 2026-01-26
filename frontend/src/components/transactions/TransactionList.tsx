@@ -1,0 +1,403 @@
+import { useState, useMemo, useEffect } from 'react'
+import { DatePicker } from '../ui/DatePicker'
+import { TransactionCard } from './TransactionCard'
+import { PeriodSelector, type Period } from './PeriodSelector'
+import { useTransactionsList, useQuantDeepscan } from './api'
+import { cn } from '../../lib/utils'
+import type { TransactionResponse } from './types'
+
+interface TransactionListProps {
+  onEdit?: (transaction: TransactionResponse) => void
+  className?: string
+}
+
+interface GroupedTransactions {
+  date: string
+  displayDate: string
+  day: string
+  month: string
+  weekday: string
+  transactions: TransactionResponse[]
+  totalExpense: number
+  totalIncome: number
+}
+
+function getPeriodDates(period: Period): { start: string; end: string } | null {
+  const now = new Date()
+  const today = now.toISOString().split('T')[0]
+  
+  switch (period) {
+    case 'this_month': {
+      const start = new Date(now.getFullYear(), now.getMonth(), 1).toISOString().split('T')[0]
+      return { start, end: today }
+    }
+    case 'last_month': {
+      const start = new Date(now.getFullYear(), now.getMonth() - 1, 1).toISOString().split('T')[0]
+      const end = new Date(now.getFullYear(), now.getMonth(), 0).toISOString().split('T')[0]
+      return { start, end }
+    }
+    case 'this_year': {
+      const start = new Date(now.getFullYear(), 0, 1).toISOString().split('T')[0]
+      return { start, end: today }
+    }
+    case 'all':
+      return null
+    case 'custom':
+      return null // Handled by state
+    default:
+      return null
+  }
+}
+
+/**
+ * Get the YYYY-MM periods covered by a date range
+ */
+function getPeriodRange(period: Period): string[] {
+  const now = new Date()
+  
+  switch (period) {
+    case 'this_month': {
+      const year = now.getFullYear()
+      const month = (now.getMonth() + 1).toString().padStart(2, '0')
+      return [`${year}-${month}`]
+    }
+    case 'last_month': {
+      const lastMonth = new Date(now.getFullYear(), now.getMonth() - 1, 1)
+      const year = lastMonth.getFullYear()
+      const month = (lastMonth.getMonth() + 1).toString().padStart(2, '0')
+      return [`${year}-${month}`]
+    }
+    case 'this_year': {
+      const year = now.getFullYear()
+      const periods: string[] = []
+      for (let m = 1; m <= now.getMonth() + 1; m++) {
+        periods.push(`${year}-${m.toString().padStart(2, '0')}`)
+      }
+      return periods
+    }
+    case 'all':
+      return [] // Empty means all periods
+    case 'custom':
+      return [] // Will be handled separately
+    default:
+      return []
+  }
+}
+
+export function TransactionList({ onEdit, className }: TransactionListProps) {
+  const [period, setPeriod] = useState<Period>('this_month')
+  const [page, setPage] = useState(1)
+  const [customStartDate, setCustomStartDate] = useState('')
+  const [customEndDate, setCustomEndDate] = useState('')
+  
+  // Calculate dates based on period
+  const periodDates = useMemo(() => getPeriodDates(period), [period])
+  
+  const startDate = period === 'custom' ? customStartDate : periodDates?.start
+  const endDate = period === 'custom' ? customEndDate : periodDates?.end
+
+  // Backend max is 100 per page
+  const limit = 100
+
+  // Fetch transaction list for display
+  const { data, isLoading, isError, error, refetch } = useTransactionsList({
+    page,
+    limit,
+    startDate: startDate || undefined,
+    endDate: endDate || undefined,
+  })
+
+  // Fetch Quant data for SSOT summary stats
+  // Use 12 months for most periods, or more for 'all'
+  const cashFlowMonths = period === 'all' ? 36 : period === 'this_year' ? 12 : 6
+  const { data: quantData, isLoading: quantLoading } = useQuantDeepscan(cashFlowMonths)
+
+  // Reset page when period changes
+  useEffect(() => {
+    setPage(1)
+  }, [period])
+
+  // Calculate Summary Stats from Quant data (SSOT)
+  const summary = useMemo(() => {
+    const defaultSummary = { income: 0, expense: 0, balance: 0 }
+    
+    if (!quantData?.metrics?.cash_flow) {
+      return defaultSummary
+    }
+
+    const cashFlow = quantData.metrics.cash_flow
+    const targetPeriods = getPeriodRange(period)
+
+    // If no target periods (all or custom), use all cash flow data
+    let filteredCashFlow = cashFlow
+    if (targetPeriods.length > 0) {
+      filteredCashFlow = cashFlow.filter(item => targetPeriods.includes(item.period))
+    }
+
+    const income = filteredCashFlow.reduce((sum, item) => sum + (item.income || 0), 0)
+    const expense = filteredCashFlow.reduce((sum, item) => sum + (item.expense || 0), 0)
+
+    return {
+      income,
+      expense,
+      balance: income - expense,
+    }
+  }, [quantData, period])
+
+  // Entry count comes from the transaction list response (accurate for selected period)
+  const entryCount = data?.total ?? 0
+
+  // Group transactions by date
+  const groupedTransactions = useMemo<GroupedTransactions[]>(() => {
+    if (!data?.transactions) return []
+
+    const groups = new Map<string, TransactionResponse[]>()
+
+    for (const tx of data.transactions) {
+      const dateKey = tx.date
+      if (!groups.has(dateKey)) {
+        groups.set(dateKey, [])
+      }
+      groups.get(dateKey)!.push(tx)
+    }
+
+    // Sort by date descending
+    const sortedDates = Array.from(groups.keys()).sort((a, b) => b.localeCompare(a))
+
+    return sortedDates.map((date) => {
+      const txs = groups.get(date)!
+      const totalExpense = txs
+        .filter((tx) => tx.type === 'expense')
+        .reduce((sum, tx) => sum + tx.amount, 0)
+      const totalIncome = txs
+        .filter((tx) => tx.type === 'income')
+        .reduce((sum, tx) => sum + tx.amount, 0)
+
+      const dateObj = new Date(date)
+      const displayDate = dateObj.toLocaleDateString('en-US', {
+        month: 'long',
+        day: 'numeric',
+        weekday: 'long',
+      })
+      
+      const day = dateObj.getDate().toString().padStart(2, '0')
+      const month = dateObj.toLocaleDateString('en-US', { month: 'short' }).toUpperCase()
+      const weekday = dateObj.toLocaleDateString('en-US', { weekday: 'short' }).toUpperCase()
+
+      return {
+        date,
+        displayDate,
+        day,
+        month,
+        weekday,
+        transactions: txs,
+        totalExpense,
+        totalIncome,
+      }
+    })
+  }, [data?.transactions])
+
+  const totalPages = data ? Math.ceil(data.total / limit) : 1
+  const hasMore = page < totalPages
+
+  return (
+    <div className={cn('h-full flex flex-col relative', className)}>
+      {/* Background Noise Texture */}
+      <div className="absolute inset-0 bg-noise opacity-30 pointer-events-none mix-blend-multiply" />
+      
+      {/* Header & Period Selector */}
+      <div className="mb-16 relative z-10 space-y-12">
+        <div className="flex items-center justify-between">
+          <h2 className="text-[10px] font-mono uppercase tracking-[0.2em] text-zinc-400">
+            Journal
+          </h2>
+          <PeriodSelector value={period} onChange={setPeriod} />
+        </div>
+
+        {/* Custom Date Pickers (Only visible when 'custom' is selected) */}
+        {period === 'custom' && (
+          <div className="flex gap-12 border-b border-zinc-100 pb-8 animate-fade-in">
+            <div className="w-32 group">
+              <DatePicker
+                label="From"
+                value={customStartDate}
+                onChange={(val) => {
+                  setCustomStartDate(val)
+                  setPage(1)
+                }}
+                className="bg-transparent border-none p-0 text-zinc-400 group-hover:text-zinc-900 transition-colors text-xs font-mono cursor-pointer"
+              />
+            </div>
+            <div className="w-32 group">
+              <DatePicker
+                label="To"
+                value={customEndDate}
+                onChange={(val) => {
+                  setCustomEndDate(val)
+                  setPage(1)
+                }}
+                className="bg-transparent border-none p-0 text-zinc-400 group-hover:text-zinc-900 transition-colors text-xs font-mono cursor-pointer"
+              />
+            </div>
+          </div>
+        )}
+
+        {/* Summary Block - Data from Quant (SSOT) */}
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-8 py-8 border-y border-zinc-100/50 animate-slide-up" style={{ animationDelay: '0.1s' }}>
+          <div className="space-y-1">
+            <div className="text-[10px] uppercase tracking-[0.2em] text-zinc-400">Expense</div>
+            <div className={cn(
+              "text-2xl font-light text-zinc-900",
+              quantLoading && "animate-pulse text-zinc-300"
+            )}>
+              HK${summary.expense.toLocaleString()}
+            </div>
+          </div>
+          <div className="space-y-1">
+            <div className="text-[10px] uppercase tracking-[0.2em] text-zinc-400">Income</div>
+            <div className={cn(
+              "text-2xl font-light text-emerald-600",
+              quantLoading && "animate-pulse text-zinc-300"
+            )}>
+              HK${summary.income.toLocaleString()}
+            </div>
+          </div>
+          <div className="space-y-1">
+            <div className="text-[10px] uppercase tracking-[0.2em] text-zinc-400">Balance</div>
+            <div className={cn(
+              "text-2xl font-light",
+              quantLoading && "animate-pulse text-zinc-300",
+              !quantLoading && (summary.balance >= 0 ? "text-zinc-900" : "text-red-500")
+            )}>
+              {summary.balance >= 0 ? '+' : ''}HK${summary.balance.toLocaleString()}
+            </div>
+          </div>
+          <div className="space-y-1">
+            <div className="text-[10px] uppercase tracking-[0.2em] text-zinc-400">Entries</div>
+            <div className={cn(
+              "text-2xl font-light text-zinc-900 font-mono",
+              isLoading && "animate-pulse text-zinc-300"
+            )}>
+              {entryCount}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Content Area */}
+      <div className="flex-1 relative z-10">
+        
+        {/* Loading */}
+        {isLoading && (
+          <div className="py-32 text-center">
+            <div className="text-[10px] font-mono uppercase tracking-[0.3em] text-zinc-300 animate-pulse">
+              Loading Journal...
+            </div>
+          </div>
+        )}
+
+        {/* Error */}
+        {isError && (
+          <div className="py-32 text-center">
+            <p className="text-red-500 text-sm font-light mb-4">
+              {error?.message || 'Unable to load transactions'}
+            </p>
+            <button onClick={() => refetch()} className="text-[10px] uppercase tracking-widest border-b border-zinc-900 pb-px hover:opacity-50 transition-opacity">
+              Retry
+            </button>
+          </div>
+        )}
+
+        {/* Empty */}
+        {!isLoading && !isError && groupedTransactions.length === 0 && (
+          <div className="py-32 text-center">
+            <p className="text-3xl font-light text-zinc-200 tracking-tight">No Entries</p>
+          </div>
+        )}
+
+        {/* List */}
+        {!isLoading && !isError && groupedTransactions.length > 0 && (
+          <div className="space-y-24">
+            {groupedTransactions.map((group, groupIndex) => (
+              <div 
+                key={group.date} 
+                className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-16 animate-slide-up group/date"
+                style={{ animationDelay: `${0.2 + groupIndex * 0.1}s` }}
+              >
+                {/* Date Column - Sticky */}
+                <div className="lg:col-span-3 relative">
+                  <div className="sticky top-8 flex flex-col items-start pt-2">
+                    <div className="text-5xl font-light tracking-tighter text-zinc-900 mb-1">
+                      {group.day}
+                    </div>
+                    <div className="flex items-center gap-3 text-[10px] font-mono uppercase tracking-[0.2em] text-zinc-400">
+                      <span>{group.month}</span>
+                      <span className="w-1 h-1 rounded-full bg-zinc-200" />
+                      <span>{group.weekday}</span>
+                    </div>
+                    
+                    {/* Daily Summary */}
+                    <div className="mt-6 space-y-1 text-[10px] font-mono text-zinc-300 opacity-0 group-hover/date:opacity-100 transition-opacity duration-500">
+                      {group.totalIncome > 0 && (
+                        <div className="flex justify-between w-full gap-4">
+                          <span>IN</span>
+                          <span className="text-emerald-600/60">+{group.totalIncome.toLocaleString()}</span>
+                        </div>
+                      )}
+                      {group.totalExpense > 0 && (
+                        <div className="flex justify-between w-full gap-4">
+                          <span>OUT</span>
+                          <span>-{group.totalExpense.toLocaleString()}</span>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Transactions Column */}
+                <div className="lg:col-span-9 space-y-1 relative border-l border-zinc-100/50 pl-8 lg:pl-16 -ml-8 lg:-ml-16">
+                  {/* Timeline Line Overlay - Optional visual guide */}
+                  <div className="absolute left-0 top-0 bottom-0 w-px bg-gradient-to-b from-transparent via-zinc-100 to-transparent hidden" />
+                  
+                  {group.transactions.map((tx) => (
+                    <div key={tx.id} className="relative">
+                      <TransactionCard
+                        transaction={tx}
+                        onEdit={onEdit}
+                      />
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ))}
+
+            {/* Pagination */}
+            {data && data.total > limit && (
+              <div className="pt-32 pb-12 flex items-center justify-between border-t border-zinc-100 mt-32 animate-fade-in">
+                <span className="text-[10px] font-mono text-zinc-300 uppercase tracking-widest">
+                  Page {page} of {totalPages}
+                </span>
+                <div className="flex gap-12 text-[10px] font-mono uppercase tracking-[0.2em]">
+                  <button
+                    onClick={() => setPage((p) => Math.max(1, p - 1))}
+                    disabled={page === 1}
+                    className="hover:text-zinc-900 disabled:opacity-20 disabled:cursor-not-allowed transition-colors"
+                  >
+                    Previous
+                  </button>
+                  <button
+                    onClick={() => setPage((p) => p + 1)}
+                    disabled={!hasMore}
+                    className="hover:text-zinc-900 disabled:opacity-20 disabled:cursor-not-allowed transition-colors"
+                  >
+                    Next
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}

@@ -1,0 +1,74 @@
+/**
+ * Transaction types for the bookkeeping components.
+ * These mirror the backend schemas and will be replaced by Orval-generated types.
+ */
+
+export type TransactionType = 'expense' | 'income' | 'transfer'
+
+export interface AccountOption {
+  id: string
+  name: string
+  type: string
+  currency_code: string
+  current_balance: number
+}
+
+export interface CategoryOption {
+  id: string
+  name: string
+  notes?: string | null
+}
+
+export interface TransactionResponse {
+  id: string
+  type: string
+  amount: number
+  currency: string
+  description: string
+  date: string  // ISO date string
+  source_account: string
+  source_account_id?: string | null
+  destination_account: string
+  destination_account_id?: string | null
+  category?: string | null
+  tags: string[]
+}
+
+export interface TransactionCreateRequest {
+  type: TransactionType
+  amount: number
+  description: string
+  date: string  // ISO date string YYYY-MM-DD
+  source_account_id: number
+  destination_account_id: number
+  category_name?: string | null
+  tags?: string[]
+  notes?: string | null
+}
+
+export interface TransactionListResponse {
+  transactions: TransactionResponse[]
+  total: number
+  page: number
+  limit: number
+}
+
+export interface AccountsForTypeResponse {
+  source_accounts: AccountOption[]
+  destination_accounts: AccountOption[]
+}
+
+export interface CategoriesListResponse {
+  categories: CategoryOption[]
+}
+
+export interface TransactionCreateResponse {
+  success: boolean
+  transaction?: TransactionResponse | null
+  message: string
+}
+
+export interface TransactionDeleteResponse {
+  success: boolean
+  message: string
+}

@@ -16,12 +16,19 @@ import { config } from '@/shared/config'
 import type { ZodSchema, ZodError } from 'zod'
 
 /**
+ * Default development token.
+ * Used when no token is configured in localStorage.
+ * The backend accepts any token in development mode (when VESTRY_API_TOKEN is not set).
+ */
+const DEV_TOKEN = 'vestry-dev-token'
+
+/**
  * Get the current API token from localStorage.
- * Returns empty string if not set.
+ * Falls back to dev token for development.
  */
 function getAuthToken(): string {
-  if (typeof window === 'undefined') return ''
-  return localStorage.getItem('vestry_api_token') || ''
+  if (typeof window === 'undefined') return DEV_TOKEN
+  return localStorage.getItem('vestry_api_token') || DEV_TOKEN
 }
 
 /**

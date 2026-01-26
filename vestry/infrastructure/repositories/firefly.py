@@ -403,3 +403,310 @@ class FireflyTransactionRepository:
             return datetime.fromisoformat(date_str.replace("Z", "+00:00")).date()
         except (ValueError, AttributeError):
             return date(1970, 1, 1)
+
+    # =========================================================================
+    # Transaction CRUD Operations
+    # =========================================================================
+
+    async def create_transaction(
+        self,
+        transaction_type: str,
+        amount: Decimal,
+        description: str,
+        tx_date: date,
+        source_id: int,
+        destination_id: int,
+        category_name: str | None = None,
+        tags: list[str] | None = None,
+        notes: str | None = None,
+    ) -> Transaction | None:
+        """
+        Create a new transaction in Firefly III.
+
+        Args:
+            transaction_type: "withdrawal" (expense), "deposit" (income), or "transfer"
+            amount: Transaction amount (always positive)
+            description: Transaction description
+            tx_date: Transaction date
+            source_id: Source account ID
+            destination_id: Destination account ID
+            category_name: Optional category name
+            tags: Optional list of tags
+            notes: Optional notes
+
+        Returns:
+            Created Transaction entity or None if failed.
+        """
+        payload = {
+            "error_if_duplicate_hash": False,
+            "apply_rules": True,
+            "transactions": [
+                {
+                    "type": transaction_type,
+                    "date": tx_date.isoformat(),
+                    "amount": str(amount),
+                    "description": description,
+                    "source_id": str(source_id),
+                    "destination_id": str(destination_id),
+                }
+            ],
+        }
+
+        # Add optional fields
+        if category_name:
+            payload["transactions"][0]["category_name"] = category_name
+        if tags:
+            payload["transactions"][0]["tags"] = tags
+        if notes:
+            payload["transactions"][0]["notes"] = notes
+
+        async with httpx.AsyncClient(timeout=self._timeout) as client:
+            url = f"{self._api_url}/api/v1/transactions"
+            response = await client.post(url, headers=self._headers, json=payload)
+
+            if response.status_code in (200, 201):
+                data = response.json().get("data")
+                if data:
+                    transactions = self._map_transactions([data])
+                    if transactions:
+                        logger.info(
+                            "firefly_transaction_created",
+                            transaction_id=transactions[0].id,
+                            type=transaction_type,
+                            amount=str(amount),
+                        )
+                        return transactions[0]
+            else:
+                logger.error(
+                    "firefly_transaction_create_failed",
+                    status_code=response.status_code,
+                    response_text=response.text[:500],
+                )
+
+        return None
+
+    async def update_transaction(
+        self,
+        transaction_id: str,
+        transaction_type: str | None = None,
+        amount: Decimal | None = None,
+        description: str | None = None,
+        tx_date: date | None = None,
+        source_id: int | None = None,
+        destination_id: int | None = None,
+        category_name: str | None = None,
+        tags: list[str] | None = None,
+    ) -> Transaction | None:
+        """
+        Update an existing transaction in Firefly III.
+
+        Args:
+            transaction_id: Firefly III transaction ID
+            Other args: Fields to update (None means no change)
+
+        Returns:
+            Updated Transaction entity or None if failed.
+        """
+        # Build update payload with only provided fields
+        tx_payload: dict[str, Any] = {}
+
+        if transaction_type is not None:
+            tx_payload["type"] = transaction_type
+        if amount is not None:
+            tx_payload["amount"] = str(amount)
+        if description is not None:
+            tx_payload["description"] = description
+        if tx_date is not None:
+            tx_payload["date"] = tx_date.isoformat()
+        if source_id is not None:
+            tx_payload["source_id"] = str(source_id)
+        if destination_id is not None:
+            tx_payload["destination_id"] = str(destination_id)
+        if category_name is not None:
+            tx_payload["category_name"] = category_name
+        if tags is not None:
+            tx_payload["tags"] = tags
+
+        if not tx_payload:
+            logger.warning(
+                "firefly_transaction_update_no_fields",
+                transaction_id=transaction_id,
+            )
+            return None
+
+        payload = {"transactions": [tx_payload]}
+
+        async with httpx.AsyncClient(timeout=self._timeout) as client:
+            url = f"{self._api_url}/api/v1/transactions/{transaction_id}"
+            response = await client.put(url, headers=self._headers, json=payload)
+
+            if response.status_code == 200:
+                data = response.json().get("data")
+                if data:
+                    transactions = self._map_transactions([data])
+                    if transactions:
+                        logger.info(
+                            "firefly_transaction_updated",
+                            transaction_id=transaction_id,
+                            updated_fields=list(tx_payload.keys()),
+                        )
+                        return transactions[0]
+            else:
+                logger.error(
+                    "firefly_transaction_update_failed",
+                    status_code=response.status_code,
+                    transaction_id=transaction_id,
+                    response_text=response.text[:200],
+                )
+
+        return None
+
+    async def delete_transaction(self, transaction_id: str) -> bool:
+        """
+        Delete a transaction from Firefly III.
+
+        Args:
+            transaction_id: Firefly III transaction ID
+
+        Returns:
+            True if deleted successfully, False otherwise.
+        """
+        async with httpx.AsyncClient(timeout=self._timeout) as client:
+            url = f"{self._api_url}/api/v1/transactions/{transaction_id}"
+            response = await client.delete(url, headers=self._headers)
+
+            if response.status_code == 204:
+                logger.info(
+                    "firefly_transaction_deleted",
+                    transaction_id=transaction_id,
+                )
+                return True
+            else:
+                logger.error(
+                    "firefly_transaction_delete_failed",
+                    status_code=response.status_code,
+                    transaction_id=transaction_id,
+                )
+                return False
+
+    # =========================================================================
+    # Categories
+    # =========================================================================
+
+    async def get_categories(self) -> list[dict[str, Any]]:
+        """
+        Fetch all categories from Firefly III.
+
+        Returns:
+            List of category dicts with id, name, and optional notes.
+        """
+        categories: list[dict[str, Any]] = []
+
+        async with httpx.AsyncClient(timeout=self._timeout) as client:
+            url = f"{self._api_url}/api/v1/categories?limit=100"
+            response = await client.get(url, headers=self._headers)
+
+            if response.status_code == 200:
+                data = response.json().get("data", [])
+                for item in data:
+                    attrs = item.get("attributes", {})
+                    categories.append({
+                        "id": str(item.get("id", "")),
+                        "name": attrs.get("name", ""),
+                        "notes": attrs.get("notes"),
+                    })
+            else:
+                logger.error(
+                    "firefly_categories_fetch_failed",
+                    status_code=response.status_code,
+                )
+
+        return categories
+
+    # =========================================================================
+    # Accounts List (for dropdowns)
+    # =========================================================================
+
+    async def get_accounts_for_type(
+        self,
+        transaction_type: str,
+    ) -> dict[str, list[dict[str, Any]]]:
+        """
+        Get accounts suitable for a transaction type.
+
+        For expense (withdrawal): source = asset, destination = expense
+        For income (deposit): source = revenue, destination = asset
+        For transfer: source = asset, destination = asset
+
+        Returns:
+            Dict with "source_accounts" and "destination_accounts" lists.
+        """
+        if transaction_type == "withdrawal":
+            source_types = ["asset"]
+            dest_types = ["expense"]
+        elif transaction_type == "deposit":
+            source_types = ["revenue"]
+            dest_types = ["asset"]
+        else:  # transfer
+            source_types = ["asset"]
+            dest_types = ["asset"]
+
+        source_accounts: list[dict[str, Any]] = []
+        dest_accounts: list[dict[str, Any]] = []
+
+        for acct_type in source_types:
+            accounts = await self._fetch_accounts_by_type(acct_type)
+            for acc in accounts:
+                attrs = acc.get("attributes", {})
+                source_accounts.append({
+                    "id": str(acc.get("id", "")),
+                    "name": attrs.get("name", ""),
+                    "type": acct_type,
+                    "currency_code": attrs.get("currency_code", "HKD"),
+                    "current_balance": float(attrs.get("current_balance", 0) or 0),
+                })
+
+        for acct_type in dest_types:
+            # Avoid duplicate fetch for transfer
+            if acct_type in source_types and transaction_type == "transfer":
+                dest_accounts = source_accounts.copy()
+            else:
+                accounts = await self._fetch_accounts_by_type(acct_type)
+                for acc in accounts:
+                    attrs = acc.get("attributes", {})
+                    dest_accounts.append({
+                        "id": str(acc.get("id", "")),
+                        "name": attrs.get("name", ""),
+                        "type": acct_type,
+                        "currency_code": attrs.get("currency_code", "HKD"),
+                        "current_balance": float(attrs.get("current_balance", 0) or 0),
+                    })
+
+        return {
+            "source_accounts": source_accounts,
+            "destination_accounts": dest_accounts,
+        }
+
+    async def get_all_accounts(self) -> list[dict[str, Any]]:
+        """
+        Fetch all accounts of all types.
+
+        Returns:
+            List of account dicts.
+        """
+        all_accounts: list[dict[str, Any]] = []
+
+        for acct_type in ["asset", "expense", "revenue", "liability"]:
+            accounts = await self._fetch_accounts_by_type(acct_type)
+            for acc in accounts:
+                attrs = acc.get("attributes", {})
+                all_accounts.append({
+                    "id": str(acc.get("id", "")),
+                    "name": attrs.get("name", ""),
+                    "type": acct_type,
+                    "currency_code": attrs.get("currency_code", "HKD"),
+                    "current_balance": float(attrs.get("current_balance", 0) or 0),
+                    "account_role": attrs.get("account_role"),
+                })
+
+        return all_accounts

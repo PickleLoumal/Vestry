@@ -104,6 +104,21 @@ from vestry.presentation.schemas.streaming import (
     StreamChunk,
 )
 
+# Transactions (Daily Bookkeeping)
+from vestry.presentation.schemas.transactions import (
+    AccountOption,
+    AccountsForTypeResponse,
+    AllAccountsResponse,
+    CategoriesListResponse,
+    CategoryResponse,
+    TransactionCreateRequest,
+    TransactionCreateResponse,
+    TransactionDeleteResponse,
+    TransactionListResponse,
+    TransactionResponse,
+    TransactionUpdateRequest,
+)
+
 # Registry (for app.py injection)
 from vestry.presentation.schemas.registry import (
     agent_event,
@@ -164,6 +179,18 @@ __all__ = [
     "ProgressChunk",
     "ResultChunk",
     "StreamChunk",
+    # Transactions (Daily Bookkeeping)
+    "AccountOption",
+    "AccountsForTypeResponse",
+    "AllAccountsResponse",
+    "CategoriesListResponse",
+    "CategoryResponse",
+    "TransactionCreateRequest",
+    "TransactionCreateResponse",
+    "TransactionDeleteResponse",
+    "TransactionListResponse",
+    "TransactionResponse",
+    "TransactionUpdateRequest",
     # Registry
     "agent_event",
     "inject_schemas_to_openapi",

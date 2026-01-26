@@ -10,6 +10,7 @@ import { BrowserRouter, Route, Routes } from 'react-router-dom'
 import { ChatPage } from '../pages'
 import { LandingPage } from '../pages/landing'
 import { QuantPage } from '../pages/quant'
+import { TransactionsPage } from '../pages/TransactionsPage'
 
 // Create a client
 const queryClient = new QueryClient({
@@ -29,6 +30,7 @@ export function App() {
         <Routes>
           <Route path="/" element={<LandingPage />} />
           <Route path="/quant" element={<QuantPage />} />
+          <Route path="/transactions" element={<TransactionsPage />} />
           <Route path="/chat" element={<ChatDemoPage />} />
         </Routes>
       </BrowserRouter>

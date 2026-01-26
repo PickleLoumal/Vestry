@@ -1,0 +1,176 @@
+"""
+Transaction schemas for daily bookkeeping.
+
+Defines request/response models for transaction CRUD operations.
+"""
+
+from __future__ import annotations
+
+from datetime import date as date_type
+from decimal import Decimal
+from typing import Annotated, Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+
+# =============================================================================
+# Request Schemas
+# =============================================================================
+
+
+class TransactionCreateRequest(BaseModel):
+    """Request schema for creating a transaction."""
+
+    model_config = ConfigDict(strict=True, populate_by_name=True)
+
+    transaction_type: Annotated[
+        Literal["expense", "income", "transfer"],
+        Field(alias="type", description="Transaction type: expense, income, or transfer"),
+    ]
+    amount: Annotated[Decimal, Field(gt=0, description="Transaction amount (positive)")]
+    description: Annotated[str, Field(min_length=1, max_length=500)]
+    transaction_date: Annotated[
+        date_type,
+        Field(alias="date", description="Transaction date"),
+    ]
+    source_account_id: Annotated[int, Field(description="Source account ID")]
+    destination_account_id: Annotated[int, Field(description="Destination account ID")]
+    category_name: str | None = Field(
+        default=None, max_length=100, description="Category name (optional)"
+    )
+    tags: list[str] = Field(default_factory=list, description="Optional tags")
+    notes: str | None = Field(
+        default=None, max_length=1000, description="Optional notes"
+    )
+
+
+class TransactionUpdateRequest(BaseModel):
+    """Request schema for updating a transaction."""
+
+    model_config = ConfigDict(strict=True, populate_by_name=True)
+
+    transaction_type: Annotated[
+        Literal["expense", "income", "transfer"] | None,
+        Field(alias="type", default=None),
+    ]
+    amount: Decimal | None = Field(default=None, gt=0)
+    description: str | None = Field(default=None, min_length=1, max_length=500)
+    transaction_date: Annotated[
+        date_type | None,
+        Field(alias="date", default=None),
+    ]
+    source_account_id: int | None = None
+    destination_account_id: int | None = None
+    category_name: str | None = None
+    tags: list[str] | None = None
+
+
+# =============================================================================
+# Response Schemas
+# =============================================================================
+
+
+class TransactionResponse(BaseModel):
+    """Response schema for a single transaction."""
+
+    model_config = ConfigDict(strict=True, populate_by_name=True)
+
+    id: str
+    transaction_type: Annotated[str, Field(alias="type")]
+    amount: float
+    currency: str
+    description: str
+    transaction_date: Annotated[date_type, Field(alias="date")]
+    source_account: str
+    source_account_id: str | None = None
+    destination_account: str
+    destination_account_id: str | None = None
+    category: str | None = None
+    tags: list[str] = Field(default_factory=list)
+
+
+class TransactionListResponse(BaseModel):
+    """Response schema for transaction list."""
+
+    model_config = ConfigDict(strict=True)
+
+    transactions: list[TransactionResponse]
+    total: int
+    page: int
+    limit: int
+
+
+class TransactionCreateResponse(BaseModel):
+    """Response schema for transaction creation."""
+
+    model_config = ConfigDict(strict=True)
+
+    success: bool
+    transaction: TransactionResponse | None = None
+    message: str
+
+
+class TransactionDeleteResponse(BaseModel):
+    """Response schema for transaction deletion."""
+
+    model_config = ConfigDict(strict=True)
+
+    success: bool
+    message: str
+
+
+# =============================================================================
+# Account Schemas (for dropdowns)
+# =============================================================================
+
+
+class AccountOption(BaseModel):
+    """Account option for dropdown selection."""
+
+    model_config = ConfigDict(strict=True, populate_by_name=True)
+
+    id: str
+    name: str
+    account_type: Annotated[str, Field(alias="type")]
+    currency_code: str
+    current_balance: float
+
+
+class AccountsForTypeResponse(BaseModel):
+    """Response with accounts suitable for a transaction type."""
+
+    model_config = ConfigDict(strict=True)
+
+    source_accounts: list[AccountOption]
+    destination_accounts: list[AccountOption]
+
+
+class AllAccountsResponse(BaseModel):
+    """Response with all accounts."""
+
+    model_config = ConfigDict(strict=True)
+
+    accounts: list[AccountOption]
+
+
+# =============================================================================
+# Category Schemas
+# =============================================================================
+
+
+class CategoryResponse(BaseModel):
+    """Response schema for a category."""
+
+    model_config = ConfigDict(strict=True)
+
+    id: str
+    name: str
+    notes: str | None = None
+
+
+class CategoriesListResponse(BaseModel):
+    """Response schema for categories list."""
+
+    model_config = ConfigDict(strict=True)
+
+    categories: list[CategoryResponse]
