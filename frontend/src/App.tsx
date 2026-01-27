@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { BrowserRouter, Routes, Route } from 'react-router-dom'
 import { LandingPage, QuantPage, ChatPage, TransactionsPage } from './pages'
+import { GlobalNav } from './components/ui/GlobalNav'
 
 // Create a client
 const queryClient = new QueryClient({
@@ -17,6 +18,8 @@ function App() {
   return (
     <QueryClientProvider client={queryClient}>
       <BrowserRouter>
+        <GlobalNav />
+        {/* Each page handles its own top padding to avoid background color mismatch */}
         <Routes>
           <Route path="/" element={<LandingPage />} />
           <Route path="/quant" element={<QuantPage />} />

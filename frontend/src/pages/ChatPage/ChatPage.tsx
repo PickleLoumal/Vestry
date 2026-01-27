@@ -312,7 +312,7 @@ export default function ChatPage() {
   };
 
   return (
-    <div className={`flex h-screen w-full ${THEME.bg} text-[#28374A] overflow-hidden selection:bg-[#D3C7AD]/30`}>
+    <div className={`flex min-h-screen w-full pt-[48px] ${THEME.bg} text-[#28374A] overflow-hidden selection:bg-[#D3C7AD]/30`}>
       
       {/* FLOATING STATUS PILL - Fixed at top center */}
       <FloatingStatusPill 

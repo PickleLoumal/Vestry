@@ -125,35 +125,7 @@ export function QuantPage() {
   const netCashFlow = lastMonth.net
 
   return (
-    <div className="min-h-screen p-4 md:p-8 font-sans bg-noise text-brown-900 pb-32">
-      {/* Header */}
-      <header className="flex justify-between items-end mb-8 border-b border-brown-900/10 pb-6 max-w-[1800px] mx-auto">
-        <div>
-          <Link 
-            to="/" 
-            className="inline-flex items-center gap-2 px-3 py-1 rounded-full border border-brown-900/10 bg-white/30 text-[10px] font-mono uppercase tracking-widest text-brown-800 mb-4 hover:bg-white/50 transition-colors"
-          >
-            <span>←</span> Back to Home
-          </Link>
-          <h1 className="text-4xl font-sans font-medium tracking-tight text-brown-900">
-            Vestry. <span className="text-brown-400 font-light text-2xl align-middle">Quant Engine</span>
-          </h1>
-        </div>
-        <div className="text-right font-mono">
-          <div className={`text-[10px] uppercase tracking-widest mb-1 flex items-center justify-end gap-2 ${
-            isConnected ? 'text-green-700' : 'text-red-700/70'
-          }`}>
-            <span className={`w-2 h-2 rounded-full ${
-              isConnected ? 'bg-green-600' : 'bg-red-500 animate-pulse'
-            }`}></span>
-            {isConnected ? 'Connected' : 'Disconnected'}
-          </div>
-          <div className="text-[10px] text-brown-900/40">
-            SYS.VER.0.3.1 // TXS: {meta?.transactions_analyzed ?? '--'}
-          </div>
-        </div>
-      </header>
-      
+    <div className="min-h-screen pt-[64px] px-4 md:px-8 font-sans bg-noise text-brown-900 pb-32">
       <main className="max-w-[1800px] mx-auto">
         
         {/* Operations Toolbar */}

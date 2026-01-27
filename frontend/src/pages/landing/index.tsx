@@ -11,8 +11,7 @@ import {
 
 export function LandingPage() {
   return (
-    <div className="min-h-screen bg-paper bg-noise relative">
-      <Navbar />
+    <div className="min-h-screen bg-paper bg-noise relative pt-[48px]">
       <HeroSection />
       <ParadoxSection />
       <SolutionSection />

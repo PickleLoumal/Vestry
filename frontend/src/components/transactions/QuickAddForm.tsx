@@ -10,7 +10,12 @@ interface QuickAddFormProps {
 }
 
 function getTodayISO(): string {
-  return new Date().toISOString().split('T')[0]
+  // Use local date, not UTC, to avoid timezone issues
+  const now = new Date()
+  const year = now.getFullYear()
+  const month = String(now.getMonth() + 1).padStart(2, '0')
+  const day = String(now.getDate()).padStart(2, '0')
+  return `${year}-${month}-${day}`
 }
 
 export function QuickAddForm({ onSuccess, className }: QuickAddFormProps) {
@@ -22,7 +27,7 @@ export function QuickAddForm({ onSuccess, className }: QuickAddFormProps) {
   const [sourceAccountId, setSourceAccountId] = useState('')
   const [destinationAccountId, setDestinationAccountId] = useState('')
   const [categoryName, setCategoryName] = useState('')
-  const [tags, setTags] = useState('')
+  const [tag, setTag] = useState('日常开支')
 
   // API queries
   const { data: accountsData, isLoading: accountsLoading } = useAccountsForType(type)
@@ -61,7 +66,7 @@ export function QuickAddForm({ onSuccess, className }: QuickAddFormProps) {
         source_account_id: parseInt(sourceAccountId, 10),
         destination_account_id: parseInt(destinationAccountId, 10),
         category_name: categoryName || null,
-        tags: tags ? tags.split(',').map((t) => t.trim()).filter(Boolean) : [],
+        tags: [tag],
       })
 
       if (result.success) {
@@ -70,7 +75,7 @@ export function QuickAddForm({ onSuccess, className }: QuickAddFormProps) {
         setDescription('')
         setDate(getTodayISO())
         setCategoryName('')
-        setTags('')
+        setTag('日常开支')
         onSuccess?.()
       }
     } catch (error) {
@@ -166,16 +171,19 @@ export function QuickAddForm({ onSuccess, className }: QuickAddFormProps) {
               />
             </div>
 
-            {/* Tags */}
+            {/* Tag Selector */}
             <div className="group relative">
-               <label className="block text-[10px] uppercase tracking-[0.2em] text-zinc-400 mb-4 transition-colors group-focus-within:text-zinc-900">Tags</label>
-               <input
-                value={tags}
-                onChange={(e) => setTags(e.target.value)}
-                placeholder="optional"
+              <label className="block text-[10px] uppercase tracking-[0.2em] text-zinc-400 mb-4 transition-colors group-focus-within:text-zinc-900">Tag</label>
+              <select
+                value={tag}
+                onChange={(e) => setTag(e.target.value)}
                 disabled={createTransaction.isPending}
-                className="w-full text-lg font-light border-b border-zinc-100 pb-2 focus:border-zinc-900 focus:outline-none transition-colors placeholder:text-zinc-200 bg-transparent font-mono"
-              />
+                className="w-full text-lg font-light border-b border-zinc-100 pb-2 focus:border-zinc-900 focus:outline-none transition-colors bg-transparent appearance-none cursor-pointer"
+              >
+                <option value="日常开支">日常开支</option>
+                <option value="意外支出">意外支出</option>
+                <option value="固定支出">固定支出</option>
+              </select>
             </div>
 
             {/* Source Account */}
@@ -215,25 +223,27 @@ export function QuickAddForm({ onSuccess, className }: QuickAddFormProps) {
             </div>
           </div>
 
-          {/* Category (Conditional) */}
-          {showCategory && (
-            <div className="group relative animate-fade-in">
-              <label className="block text-[10px] uppercase tracking-[0.2em] text-zinc-400 mb-4 transition-colors group-focus-within:text-zinc-900">Category</label>
-              <select
-                value={categoryName}
-                onChange={(e) => setCategoryName(e.target.value)}
-                disabled={createTransaction.isPending}
-                className="w-full text-lg font-light border-b border-zinc-100 pb-2 focus:border-zinc-900 focus:outline-none transition-colors bg-transparent appearance-none cursor-pointer"
-              >
-                <option value="" className="text-zinc-300">Uncategorized</option>
-                {categories.map((cat) => (
-                  <option key={cat.id} value={cat.name}>
-                    {cat.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-          )}
+          {/* Category (Hidden for transfer to prevent layout shift) */}
+          <div className={cn(
+            "group relative transition-opacity duration-300",
+            showCategory ? "opacity-100" : "opacity-0 pointer-events-none"
+          )}>
+            <label className="block text-[10px] uppercase tracking-[0.2em] text-zinc-400 mb-4 transition-colors group-focus-within:text-zinc-900">Category</label>
+            <select
+              value={categoryName}
+              onChange={(e) => setCategoryName(e.target.value)}
+              disabled={createTransaction.isPending || !showCategory}
+              tabIndex={showCategory ? 0 : -1}
+              className="w-full text-lg font-light border-b border-zinc-100 pb-2 focus:border-zinc-900 focus:outline-none transition-colors bg-transparent appearance-none cursor-pointer"
+            >
+              <option value="" className="text-zinc-300">Uncategorized</option>
+              {categories.map((cat) => (
+                <option key={cat.id} value={cat.name}>
+                  {cat.name}
+                </option>
+              ))}
+            </select>
+          </div>
         </div>
 
         {/* Action Bar */}
