@@ -57,6 +57,338 @@ export const transactionsRawTransactionsRawGetHeader = zod.object({
 export const transactionsRawTransactionsRawGetResponse = zod.record(zod.string(), zod.unknown())
 
 /**
+ * List transactions with pagination and optional date filtering.
+
+Args:
+    page: Page number (1-indexed).
+    limit: Maximum records per page.
+    start_date: Optional start date filter.
+    end_date: Optional end date filter.
+
+Returns:
+    Paginated list of transactions.
+ * @summary List Transactions
+ */
+export const listTransactionsTransactionsListGetQueryPageDefault = 1
+
+export const listTransactionsTransactionsListGetQueryLimitDefault = 50
+export const listTransactionsTransactionsListGetQueryLimitMax = 500
+
+export const listTransactionsTransactionsListGetQueryParams = zod.object({
+  page: zod
+    .number()
+    .min(1)
+    .default(listTransactionsTransactionsListGetQueryPageDefault)
+    .describe('Page number'),
+  limit: zod
+    .number()
+    .min(1)
+    .max(listTransactionsTransactionsListGetQueryLimitMax)
+    .default(listTransactionsTransactionsListGetQueryLimitDefault)
+    .describe('Records per page'),
+  start_date: zod
+    .union([zod.string().date(), zod.null()])
+    .optional()
+    .describe('Filter by start date'),
+  end_date: zod.union([zod.string().date(), zod.null()]).optional().describe('Filter by end date'),
+})
+
+export const listTransactionsTransactionsListGetHeader = zod.object({
+  authorization: zod.string().describe('Bearer token for authentication'),
+})
+
+export const listTransactionsTransactionsListGetResponse = zod
+  .object({
+    transactions: zod.array(
+      zod
+        .object({
+          id: zod.string(),
+          type: zod.string(),
+          amount: zod.number(),
+          currency: zod.string(),
+          description: zod.string(),
+          date: zod.string().date(),
+          source_account: zod.string(),
+          source_account_id: zod.union([zod.string(), zod.null()]).optional(),
+          destination_account: zod.string(),
+          destination_account_id: zod.union([zod.string(), zod.null()]).optional(),
+          category: zod.union([zod.string(), zod.null()]).optional(),
+          tags: zod.array(zod.string()).optional(),
+        })
+        .describe('Response schema for a single transaction.')
+    ),
+    total: zod.number(),
+    page: zod.number(),
+    limit: zod.number(),
+  })
+  .describe('Response schema for transaction list.')
+
+/**
+ * Create a new transaction.
+
+Uses Firefly III's double-entry bookkeeping:
+- expense: Asset account -> Expense account
+- income: Revenue account -> Asset account
+- transfer: Asset account -> Asset account
+
+Args:
+    request: Transaction creation request.
+
+Returns:
+    Created transaction with success status.
+ * @summary Create Transaction
+ */
+export const createTransactionTransactionsPostHeader = zod.object({
+  authorization: zod.string().describe('Bearer token for authentication'),
+})
+
+export const createTransactionTransactionsPostBodyAmountRegExpTwo = new RegExp(
+  '^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$'
+)
+export const createTransactionTransactionsPostBodyDescriptionMax = 500
+
+export const createTransactionTransactionsPostBodyCategoryNameMaxOne = 100
+
+export const createTransactionTransactionsPostBodyNotesMaxOne = 1000
+
+export const createTransactionTransactionsPostBody = zod
+  .object({
+    type: zod
+      .enum(['expense', 'income', 'transfer'])
+      .describe('Transaction type: expense, income, or transfer'),
+    amount: zod
+      .union([
+        zod.number(),
+        zod.string().regex(createTransactionTransactionsPostBodyAmountRegExpTwo),
+      ])
+      .describe('Transaction amount (positive)'),
+    description: zod.string().min(1).max(createTransactionTransactionsPostBodyDescriptionMax),
+    date: zod.string().date().describe('Transaction date'),
+    source_account_id: zod.number().describe('Source account ID'),
+    destination_account_id: zod.number().describe('Destination account ID'),
+    category_name: zod
+      .union([
+        zod.string().max(createTransactionTransactionsPostBodyCategoryNameMaxOne),
+        zod.null(),
+      ])
+      .optional()
+      .describe('Category name (optional)'),
+    tags: zod.array(zod.string()).optional().describe('Optional tags'),
+    notes: zod
+      .union([zod.string().max(createTransactionTransactionsPostBodyNotesMaxOne), zod.null()])
+      .optional()
+      .describe('Optional notes'),
+  })
+  .describe('Request schema for creating a transaction.')
+
+export const createTransactionTransactionsPostResponse = zod
+  .object({
+    success: zod.boolean(),
+    transaction: zod
+      .union([
+        zod
+          .object({
+            id: zod.string(),
+            type: zod.string(),
+            amount: zod.number(),
+            currency: zod.string(),
+            description: zod.string(),
+            date: zod.string().date(),
+            source_account: zod.string(),
+            source_account_id: zod.union([zod.string(), zod.null()]).optional(),
+            destination_account: zod.string(),
+            destination_account_id: zod.union([zod.string(), zod.null()]).optional(),
+            category: zod.union([zod.string(), zod.null()]).optional(),
+            tags: zod.array(zod.string()).optional(),
+          })
+          .describe('Response schema for a single transaction.'),
+        zod.null(),
+      ])
+      .optional(),
+    message: zod.string(),
+  })
+  .describe('Response schema for transaction creation.')
+
+/**
+ * Update an existing transaction.
+
+Args:
+    transaction_id: Transaction ID to update.
+    request: Fields to update.
+
+Returns:
+    Updated transaction with success status.
+ * @summary Update Transaction
+ */
+export const updateTransactionTransactionsTransactionIdPutParams = zod.object({
+  transaction_id: zod.string(),
+})
+
+export const updateTransactionTransactionsTransactionIdPutHeader = zod.object({
+  authorization: zod.string().describe('Bearer token for authentication'),
+})
+
+export const updateTransactionTransactionsTransactionIdPutBodyAmountRegExpTwo = new RegExp(
+  '^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$'
+)
+export const updateTransactionTransactionsTransactionIdPutBodyDescriptionMaxOne = 500
+
+export const updateTransactionTransactionsTransactionIdPutBody = zod
+  .object({
+    type: zod.union([zod.enum(['expense', 'income', 'transfer']), zod.null()]).optional(),
+    amount: zod
+      .union([
+        zod.number(),
+        zod.string().regex(updateTransactionTransactionsTransactionIdPutBodyAmountRegExpTwo),
+        zod.null(),
+      ])
+      .optional(),
+    description: zod
+      .union([
+        zod.string().min(1).max(updateTransactionTransactionsTransactionIdPutBodyDescriptionMaxOne),
+        zod.null(),
+      ])
+      .optional(),
+    date: zod.union([zod.string().date(), zod.null()]).optional(),
+    source_account_id: zod.union([zod.number(), zod.null()]).optional(),
+    destination_account_id: zod.union([zod.number(), zod.null()]).optional(),
+    category_name: zod.union([zod.string(), zod.null()]).optional(),
+    tags: zod.union([zod.array(zod.string()), zod.null()]).optional(),
+  })
+  .describe('Request schema for updating a transaction.')
+
+export const updateTransactionTransactionsTransactionIdPutResponse = zod
+  .object({
+    success: zod.boolean(),
+    transaction: zod
+      .union([
+        zod
+          .object({
+            id: zod.string(),
+            type: zod.string(),
+            amount: zod.number(),
+            currency: zod.string(),
+            description: zod.string(),
+            date: zod.string().date(),
+            source_account: zod.string(),
+            source_account_id: zod.union([zod.string(), zod.null()]).optional(),
+            destination_account: zod.string(),
+            destination_account_id: zod.union([zod.string(), zod.null()]).optional(),
+            category: zod.union([zod.string(), zod.null()]).optional(),
+            tags: zod.array(zod.string()).optional(),
+          })
+          .describe('Response schema for a single transaction.'),
+        zod.null(),
+      ])
+      .optional(),
+    message: zod.string(),
+  })
+  .describe('Response schema for transaction creation.')
+
+/**
+ * Delete a transaction.
+
+Args:
+    transaction_id: Transaction ID to delete.
+
+Returns:
+    Deletion status.
+ * @summary Delete Transaction
+ */
+export const deleteTransactionTransactionsTransactionIdDeleteParams = zod.object({
+  transaction_id: zod.string(),
+})
+
+export const deleteTransactionTransactionsTransactionIdDeleteHeader = zod.object({
+  authorization: zod.string().describe('Bearer token for authentication'),
+})
+
+export const deleteTransactionTransactionsTransactionIdDeleteResponse = zod
+  .object({
+    success: zod.boolean(),
+    message: zod.string(),
+  })
+  .describe('Response schema for transaction deletion.')
+
+/**
+ * Get accounts suitable for a transaction type.
+
+- expense: source = asset accounts, destination = expense accounts
+- income: source = revenue accounts, destination = asset accounts
+- transfer: source = asset accounts, destination = asset accounts
+
+Args:
+    transaction_type: Type of transaction.
+
+Returns:
+    Source and destination account options.
+ * @summary Get Accounts For Type
+ */
+export const getAccountsForTypeTransactionsAccountsForTypeGetQueryParams = zod.object({
+  transaction_type: zod
+    .enum(['expense', 'income', 'transfer'])
+    .describe('Transaction type to get accounts for'),
+})
+
+export const getAccountsForTypeTransactionsAccountsForTypeGetHeader = zod.object({
+  authorization: zod.string().describe('Bearer token for authentication'),
+})
+
+export const getAccountsForTypeTransactionsAccountsForTypeGetResponse = zod
+  .object({
+    source_accounts: zod.array(
+      zod
+        .object({
+          id: zod.string(),
+          name: zod.string(),
+          type: zod.string(),
+          currency_code: zod.string(),
+          current_balance: zod.number(),
+        })
+        .describe('Account option for dropdown selection.')
+    ),
+    destination_accounts: zod.array(
+      zod
+        .object({
+          id: zod.string(),
+          name: zod.string(),
+          type: zod.string(),
+          currency_code: zod.string(),
+          current_balance: zod.number(),
+        })
+        .describe('Account option for dropdown selection.')
+    ),
+  })
+  .describe('Response with accounts suitable for a transaction type.')
+
+/**
+ * Get all accounts of all types.
+
+Returns:
+    List of all accounts.
+ * @summary Get All Accounts
+ */
+export const getAllAccountsTransactionsAccountsAllGetHeader = zod.object({
+  authorization: zod.string().describe('Bearer token for authentication'),
+})
+
+export const getAllAccountsTransactionsAccountsAllGetResponse = zod
+  .object({
+    accounts: zod.array(
+      zod
+        .object({
+          id: zod.string(),
+          name: zod.string(),
+          type: zod.string(),
+          currency_code: zod.string(),
+          current_balance: zod.number(),
+        })
+        .describe('Account option for dropdown selection.')
+    ),
+  })
+  .describe('Response with all accounts.')
+
+/**
  * Fetch a single account by ID.
 
 Args:
@@ -169,6 +501,31 @@ export const listAccountsAccountsGetHeader = zod.object({
 })
 
 export const listAccountsAccountsGetResponse = zod.record(zod.string(), zod.unknown())
+
+/**
+ * List all categories.
+
+Returns:
+    List of categories for dropdown selection.
+ * @summary List Categories
+ */
+export const listCategoriesCategoriesGetHeader = zod.object({
+  authorization: zod.string().describe('Bearer token for authentication'),
+})
+
+export const listCategoriesCategoriesGetResponse = zod
+  .object({
+    categories: zod.array(
+      zod
+        .object({
+          id: zod.string(),
+          name: zod.string(),
+          notes: zod.union([zod.string(), zod.null()]).optional(),
+        })
+        .describe('Response schema for a category.')
+    ),
+  })
+  .describe('Response schema for categories list.')
 
 /**
  * Fetch transactions and convert to Beancount format.

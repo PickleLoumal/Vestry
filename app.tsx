@@ -135,7 +135,7 @@ export default function App() {
            </div>
 
            {/* Section B: MARKET INTELLIGENCE (New) */}
-           <div className={`flex-[1.2] flex items-stretch border-r ${THEME.line} bg-[#FAFAFA]`}>
+           <div className={`flex-[1.2] flex items-stretch border-r ${THEME.line} bg-white`}>
               {MARKET_INDICES.map((m, i) => (
                  <div key={i} className="flex-1 flex flex-col justify-center px-6 border-r border-[#F0F0F0] last:border-none group hover:bg-[#F5F5F5] transition-colors cursor-default">
                     <div className="flex justify-between items-center mb-1">
@@ -210,7 +210,7 @@ export default function App() {
         <div className="absolute bottom-0 left-0 right-0 z-30 pointer-events-none">
            <div className="max-w-4xl mx-auto pb-16 pointer-events-auto px-12">
               <div className="bg-white border border-[#E6E6E6] shadow-[0_12px_40px_-12px_rgba(0,0,0,0.06)] flex items-center transition-all hover:shadow-[0_16px_48px_-12px_rgba(0,0,0,0.1)] hover:border-[#D0D0D0]">
-                 <div className="w-16 h-16 flex items-center justify-center border-r border-[#E6E6E6] bg-[#FAFAFA] text-[#888]">
+                 <div className="w-16 h-16 flex items-center justify-center border-r border-[#E6E6E6] bg-white text-[#888]">
                     <ChevronRight size={20} strokeWidth={1.5} />
                  </div>
                  <input 
@@ -282,7 +282,7 @@ const TranscriptRow = ({ msg, inflationRate, setInflationRate }) => {
 
           {/* Widget Area - Swiss Style */}
           {msg.widget && (
-             <div className="mt-10 border border-[#E6E6E6] bg-[#FAFAFA] p-8 max-w-lg">
+             <div className="mt-10 border border-[#E6E6E6] bg-white p-8 max-w-lg">
                 <div className="flex justify-between items-center mb-8">
                    <div className="flex items-center gap-3">
                       <Zap size={14} className="text-[#666]" />

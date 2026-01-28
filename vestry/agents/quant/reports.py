@@ -128,28 +128,58 @@ def build_report(
     monthly_snapshots = None
     if net_worth and cash_flow_models:
         current_nw = net_worth["net_worth"]
-        snapshots = []
         
         # Month abbreviations for display
         month_abbr = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", 
                       "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
         
+        # Sort cash flow by period ascending (oldest first) for correct chronological order
+        sorted_cf = sorted(cash_flow_models, key=lambda x: x.period)
+        
         # Work backwards from current net worth using net cash flow
+        # Iterate from NEWEST to OLDEST to reconstruct historical values
         running_nw = current_nw
-        for cf in reversed(cash_flow_models):
-            # Extract month from period (YYYY-MM format)
+        snapshots = []
+        
+        for cf in reversed(sorted_cf):  # newest to oldest
+            # Extract year and month from period (YYYY-MM format)
             try:
-                month_num = int(cf.period.split("-")[1])
-                month_label = month_abbr[month_num - 1]
+                parts = cf.period.split("-")
+                year = parts[0][-2:]  # Last 2 digits of year (e.g., "25" for 2025)
+                month_num = int(parts[1])
+                month_label = f"{month_abbr[month_num - 1]} '{year}"  # e.g., "Jan '25"
             except (IndexError, ValueError):
-                month_label = cf.period[-2:]  # Fallback to last 2 chars
+                month_label = cf.period  # Fallback to full period string
             
+            # Insert at beginning to maintain chronological order (oldest first)
             snapshots.insert(0, MonthlySnapshot(month=month_label, net_worth=running_nw))
             # Subtract this month's net flow to get previous month's net worth
             running_nw -= cf.net
         
-        # Keep only last 6 months for display
-        monthly_snapshots = snapshots[-6:] if len(snapshots) > 6 else snapshots
+        # Add starting point (net worth BEFORE the first month of data)
+        # This ensures the Total Change in the chart matches the Cash Flow Total
+        if sorted_cf:
+            first_cf = sorted_cf[0]
+            try:
+                parts = first_cf.period.split("-")
+                year = int(parts[0])
+                month_num = int(parts[1])
+                # Calculate previous month
+                if month_num == 1:
+                    prev_year = year - 1
+                    prev_month = 12
+                else:
+                    prev_year = year
+                    prev_month = month_num - 1
+                start_label = f"{month_abbr[prev_month - 1]} '{str(prev_year)[-2:]}"
+            except (IndexError, ValueError):
+                start_label = "Start"
+            
+            # Insert starting point at the beginning
+            snapshots.insert(0, MonthlySnapshot(month=start_label, net_worth=running_nw))
+        
+        # Return all snapshots in chronological order (oldest to newest)
+        monthly_snapshots = snapshots
 
     metrics = QuantMetrics(
         burn_rate=burn_rate_model,

@@ -31,7 +31,7 @@ export const ChatInput = ({ input, setInput, isProcessing, handleSend }: ChatInp
   }, []);
 
   return (
-    <div className="absolute bottom-8 left-[100px] right-[360px] z-30 pointer-events-none">
+    <div className="fixed bottom-8 left-[100px] right-[360px] z-30 pointer-events-none">
       <div ref={containerRef} className="max-w-4xl mx-auto pointer-events-auto flex items-center gap-3">
         {/* Input pill */}
         <GlassSurface

@@ -17,6 +17,10 @@ Repositories:
         Direct MariaDB access for Firefly III. Used for high-performance
         queries bypassing the REST API overhead.
 
+    FireflyPiggyBankRepository:
+        Firefly III REST API integration for piggy banks (virtual savings).
+        Supports CRUD operations for savings goals.
+
 Implementation Notes:
     - All repositories are async-first
     - Use connection pooling for database access
@@ -33,8 +37,10 @@ Configuration:
 
 from vestry.infrastructure.repositories.beancount import BeancountRepository
 from vestry.infrastructure.repositories.firefly import FireflyTransactionRepository
+from vestry.infrastructure.repositories.piggy_bank import FireflyPiggyBankRepository
 
 __all__ = [
     "BeancountRepository",
+    "FireflyPiggyBankRepository",
     "FireflyTransactionRepository",
 ]

@@ -119,6 +119,19 @@ from vestry.presentation.schemas.transactions import (
     TransactionUpdateRequest,
 )
 
+# Piggy Banks (Virtual Savings)
+from vestry.presentation.schemas.piggy_banks import (
+    PiggyBankCreateRequest,
+    PiggyBankCreateResponse,
+    PiggyBankDeleteResponse,
+    PiggyBankEventResponse,
+    PiggyBankEventsResponse,
+    PiggyBankListResponse,
+    PiggyBankMoneyRequest,
+    PiggyBankResponse,
+    PiggyBankUpdateRequest,
+)
+
 # Registry (for app.py injection)
 from vestry.presentation.schemas.registry import (
     agent_event,
@@ -191,6 +204,16 @@ __all__ = [
     "TransactionListResponse",
     "TransactionResponse",
     "TransactionUpdateRequest",
+    # Piggy Banks (Virtual Savings)
+    "PiggyBankCreateRequest",
+    "PiggyBankCreateResponse",
+    "PiggyBankDeleteResponse",
+    "PiggyBankEventResponse",
+    "PiggyBankEventsResponse",
+    "PiggyBankListResponse",
+    "PiggyBankMoneyRequest",
+    "PiggyBankResponse",
+    "PiggyBankUpdateRequest",
     # Registry
     "agent_event",
     "inject_schemas_to_openapi",

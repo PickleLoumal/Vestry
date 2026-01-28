@@ -49,6 +49,7 @@ from vestry.presentation.routers import (
     categories,
     health,
     market,
+    piggy_banks,
     quant,
     transactions,
 )
@@ -60,6 +61,7 @@ __all__ = [
     "categories",
     "health",
     "market",
+    "piggy_banks",
     "quant",
     "transactions",
 ]

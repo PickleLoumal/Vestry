@@ -45,6 +45,9 @@ export type RebalancingTarget = components['schemas']['RebalancingTarget']
 export type AnomalyReport = components['schemas']['AnomalyReport']
 export type Anomaly = components['schemas']['Anomaly']
 
+// Historical Data
+export type MonthlySnapshot = components['schemas']['MonthlySnapshot']
+
 // Beancount
 export type QueryRequest = components['schemas']['QueryRequest']
 export type QueryResponse = components['schemas']['QueryResponse']

@@ -54,6 +54,156 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/transactions/list": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Transactions
+         * @description List transactions with pagination and optional date filtering.
+         *
+         *     Args:
+         *         page: Page number (1-indexed).
+         *         limit: Maximum records per page.
+         *         start_date: Optional start date filter.
+         *         end_date: Optional end date filter.
+         *
+         *     Returns:
+         *         Paginated list of transactions.
+         */
+        get: operations["list_transactions_transactions_list_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/transactions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create Transaction
+         * @description Create a new transaction.
+         *
+         *     Uses Firefly III's double-entry bookkeeping:
+         *     - expense: Asset account -> Expense account
+         *     - income: Revenue account -> Asset account
+         *     - transfer: Asset account -> Asset account
+         *
+         *     Args:
+         *         request: Transaction creation request.
+         *
+         *     Returns:
+         *         Created transaction with success status.
+         */
+        post: operations["create_transaction_transactions_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/transactions/{transaction_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Update Transaction
+         * @description Update an existing transaction.
+         *
+         *     Args:
+         *         transaction_id: Transaction ID to update.
+         *         request: Fields to update.
+         *
+         *     Returns:
+         *         Updated transaction with success status.
+         */
+        put: operations["update_transaction_transactions__transaction_id__put"];
+        post?: never;
+        /**
+         * Delete Transaction
+         * @description Delete a transaction.
+         *
+         *     Args:
+         *         transaction_id: Transaction ID to delete.
+         *
+         *     Returns:
+         *         Deletion status.
+         */
+        delete: operations["delete_transaction_transactions__transaction_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/transactions/accounts/for-type": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Accounts For Type
+         * @description Get accounts suitable for a transaction type.
+         *
+         *     - expense: source = asset accounts, destination = expense accounts
+         *     - income: source = revenue accounts, destination = asset accounts
+         *     - transfer: source = asset accounts, destination = asset accounts
+         *
+         *     Args:
+         *         transaction_type: Type of transaction.
+         *
+         *     Returns:
+         *         Source and destination account options.
+         */
+        get: operations["get_accounts_for_type_transactions_accounts_for_type_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/transactions/accounts/all": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get All Accounts
+         * @description Get all accounts of all types.
+         *
+         *     Returns:
+         *         List of all accounts.
+         */
+        get: operations["get_all_accounts_transactions_accounts_all_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/accounts/{account_id}": {
         parameters: {
             query?: never;
@@ -109,6 +259,29 @@ export interface paths {
          *         List of accounts.
          */
         get: operations["list_accounts_accounts__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/categories": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Categories
+         * @description List all categories.
+         *
+         *     Returns:
+         *         List of categories for dropdown selection.
+         */
+        get: operations["list_categories_categories_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -360,6 +533,22 @@ export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
         /**
+         * AccountOption
+         * @description Account option for dropdown selection.
+         */
+        AccountOption: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Type */
+            type: string;
+            /** Currency Code */
+            currency_code: string;
+            /** Current Balance */
+            current_balance: number;
+        };
+        /**
          * AccountResponse
          * @description Response schema for account data.
          */
@@ -453,6 +642,24 @@ export interface components {
              * @description Status message
              */
             message: string;
+        };
+        /**
+         * AccountsForTypeResponse
+         * @description Response with accounts suitable for a transaction type.
+         */
+        AccountsForTypeResponse: {
+            /** Source Accounts */
+            source_accounts: components["schemas"]["AccountOption"][];
+            /** Destination Accounts */
+            destination_accounts: components["schemas"]["AccountOption"][];
+        };
+        /**
+         * AllAccountsResponse
+         * @description Response with all accounts.
+         */
+        AllAccountsResponse: {
+            /** Accounts */
+            accounts: components["schemas"]["AccountOption"][];
         };
         /** Anomaly */
         Anomaly: {
@@ -596,6 +803,26 @@ export interface components {
              * @description Net cash flow (income - expense)
              */
             net: number;
+        };
+        /**
+         * CategoriesListResponse
+         * @description Response schema for categories list.
+         */
+        CategoriesListResponse: {
+            /** Categories */
+            categories: components["schemas"]["CategoryResponse"][];
+        };
+        /**
+         * CategoryResponse
+         * @description Response schema for a category.
+         */
+        CategoryResponse: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Notes */
+            notes?: string | null;
         };
         /**
          * ChatStreamRequest
@@ -1629,6 +1856,146 @@ export interface components {
              */
             currency: string;
         };
+        /**
+         * TransactionCreateRequest
+         * @description Request schema for creating a transaction.
+         */
+        TransactionCreateRequest: {
+            /**
+             * Type
+             * @description Transaction type: expense, income, or transfer
+             * @enum {string}
+             */
+            type: "expense" | "income" | "transfer";
+            /**
+             * Amount
+             * @description Transaction amount (positive)
+             */
+            amount: number | string;
+            /** Description */
+            description: string;
+            /**
+             * Date
+             * Format: date
+             * @description Transaction date
+             */
+            date: string;
+            /**
+             * Source Account Id
+             * @description Source account ID
+             */
+            source_account_id: number;
+            /**
+             * Destination Account Id
+             * @description Destination account ID
+             */
+            destination_account_id: number;
+            /**
+             * Category Name
+             * @description Category name (optional)
+             */
+            category_name?: string | null;
+            /**
+             * Tags
+             * @description Optional tags
+             */
+            tags?: string[];
+            /**
+             * Notes
+             * @description Optional notes
+             */
+            notes?: string | null;
+        };
+        /**
+         * TransactionCreateResponse
+         * @description Response schema for transaction creation.
+         */
+        TransactionCreateResponse: {
+            /** Success */
+            success: boolean;
+            transaction?: components["schemas"]["TransactionResponse"] | null;
+            /** Message */
+            message: string;
+        };
+        /**
+         * TransactionDeleteResponse
+         * @description Response schema for transaction deletion.
+         */
+        TransactionDeleteResponse: {
+            /** Success */
+            success: boolean;
+            /** Message */
+            message: string;
+        };
+        /**
+         * TransactionListResponse
+         * @description Response schema for transaction list.
+         */
+        TransactionListResponse: {
+            /** Transactions */
+            transactions: components["schemas"]["TransactionResponse"][];
+            /** Total */
+            total: number;
+            /** Page */
+            page: number;
+            /** Limit */
+            limit: number;
+        };
+        /**
+         * TransactionResponse
+         * @description Response schema for a single transaction.
+         */
+        TransactionResponse: {
+            /** Id */
+            id: string;
+            /** Type */
+            type: string;
+            /** Amount */
+            amount: number;
+            /** Currency */
+            currency: string;
+            /** Description */
+            description: string;
+            /**
+             * Date
+             * Format: date
+             */
+            date: string;
+            /** Source Account */
+            source_account: string;
+            /** Source Account Id */
+            source_account_id?: string | null;
+            /** Destination Account */
+            destination_account: string;
+            /** Destination Account Id */
+            destination_account_id?: string | null;
+            /** Category */
+            category?: string | null;
+            /** Tags */
+            tags?: string[];
+        };
+        /**
+         * TransactionUpdateRequest
+         * @description Request schema for updating a transaction.
+         */
+        TransactionUpdateRequest: {
+            /** Type */
+            type?: ("expense" | "income" | "transfer") | null;
+            /** Amount */
+            amount?: number | string | null;
+            /** Description */
+            description?: string | null;
+            /** Date */
+            date?: string | null;
+            /** Source Account Id */
+            source_account_id?: number | null;
+            /** Destination Account Id */
+            destination_account_id?: number | null;
+            /** Category Name */
+            category_name?: string | null;
+            /** Tags */
+            tags?: string[] | null;
+        };
         /** ValidationError */
         ValidationError: {
             /** Location */
@@ -2131,6 +2498,222 @@ export interface operations {
             };
         };
     };
+    list_transactions_transactions_list_get: {
+        parameters: {
+            query?: {
+                /** @description Page number */
+                page?: number;
+                /** @description Records per page */
+                limit?: number;
+                /** @description Filter by start date */
+                start_date?: string | null;
+                /** @description Filter by end date */
+                end_date?: string | null;
+            };
+            header: {
+                /** @description Bearer token for authentication */
+                authorization: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TransactionListResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_transaction_transactions_post: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Bearer token for authentication */
+                authorization: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TransactionCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TransactionCreateResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_transaction_transactions__transaction_id__put: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Bearer token for authentication */
+                authorization: string;
+            };
+            path: {
+                transaction_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TransactionUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TransactionCreateResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_transaction_transactions__transaction_id__delete: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Bearer token for authentication */
+                authorization: string;
+            };
+            path: {
+                transaction_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TransactionDeleteResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_accounts_for_type_transactions_accounts_for_type_get: {
+        parameters: {
+            query: {
+                /** @description Transaction type to get accounts for */
+                transaction_type: "expense" | "income" | "transfer";
+            };
+            header: {
+                /** @description Bearer token for authentication */
+                authorization: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountsForTypeResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_all_accounts_transactions_accounts_all_get: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Bearer token for authentication */
+                authorization: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AllAccountsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_account_accounts__account_id__get: {
         parameters: {
             query?: never;
@@ -2228,6 +2811,38 @@ export interface operations {
                     "application/json": {
                         [key: string]: unknown;
                     };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_categories_categories_get: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Bearer token for authentication */
+                authorization: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CategoriesListResponse"];
                 };
             };
             /** @description Validation Error */

@@ -1,12 +1,11 @@
 import './quant.css'
 import { useState } from 'react'
-import { Link } from 'react-router-dom'
-import { OperationsBar, Console } from '../../components/layout'
+import { Console } from '../../components/layout'
 import { 
-  MetricCard, 
   StressTestChart, 
   CashFlowChart, 
   NetWorthCard,
+  NetWorthTrendChart,
   MonteCarloChart,
   InsightsPanel,
   BreakdownPanel
@@ -18,11 +17,13 @@ import type {
   MonteCarloResult, 
   NetWorth, 
   AnomalyReport, 
-  RebalancingResult 
+  RebalancingResult,
+  MonthlySnapshot
 } from '@/shared/api/types'
+import { cn } from '../../lib/utils'
 
 export function QuantPage() {
-  const { healthCheck, deepScan } = useApi() // Removed updateConfig/ConfigPanel
+  const { healthCheck, deepScan } = useApi()
   const { logs, log, clearProcessing } = useConsole()
   
   const [isConnected, setIsConnected] = useState(false)
@@ -70,12 +71,9 @@ export function QuantPage() {
       const data = await deepScan()
       
       log("Data stream received. Rendering dashboard…", "success")
-      // /quant/deepscan returns QuantReport directly (not wrapped)
       setQuantData(data)
       setDashboardReady(true)
       setIsConnected(true)
-      // Auto-hide console after success (optional, maybe keep it if user wants)
-      // setShowConsole(false) 
     } catch (e) {
       const msg = e instanceof Error ? e.message : 'Unknown error'
       log(`CRITICAL FAILURE: ${msg}`, "error")
@@ -90,18 +88,13 @@ export function QuantPage() {
   }
 
   const metrics = quantData?.metrics
-  const meta = quantData?.meta as { transactions_analyzed?: number } | undefined
-
   const netWorth = metrics?.net_worth
   const monteCarlo = metrics?.monte_carlo
   const rebalancing = metrics?.rebalancing
 
-  // Use actual monthly burn from runway calculation (net loss per month)
-  // Fall back to burn_rate.mean (historical avg of deficit months) if not available
   const runwayMonthlyBurn = (metrics?.survival_runway as { monthly_burn?: number })?.monthly_burn
   let burnRate = runwayMonthlyBurn ?? metrics?.burn_rate.mean ?? 0
   let burnLabel = 'Monthly Burn Rate'
-  // Compute volatility label from std if not provided
   const burnVolatility = (metrics?.burn_rate as { volatility?: string })?.volatility 
     ?? (metrics?.burn_rate.std && metrics.burn_rate.mean 
       ? (metrics.burn_rate.std / metrics.burn_rate.mean > 0.2 ? 'High' : 'Low') 
@@ -115,120 +108,276 @@ export function QuantPage() {
   const runway = metrics?.survival_runway.months ?? 0
   const runwayStatus = metrics?.survival_runway.status ?? 'Critical'
   const runwayDisplay = runway === Infinity || runway > 999 ? '∞' : `${runway.toFixed(1)} Mo`
-  const runwayIndicator = runwayStatus === 'Critical' ? 'critical' 
-    : (runwayStatus === 'Safe' || runwayStatus === 'Healthy' || runwayStatus === 'Infinite') ? 'safe' 
-    : 'warning'
-
+  
   const lastMonth = metrics?.cash_flow && metrics.cash_flow.length > 0 
     ? metrics.cash_flow[metrics.cash_flow.length - 1] 
     : { net: 0 }
   const netCashFlow = lastMonth.net
 
+  // Calculate starting balance: net_worth - sum(cash_flow.net)
+  // This ensures Cash Flow chart Total equals current net worth
+  const cashFlowStartingBalance = (() => {
+    if (!netWorth?.net_worth || !metrics?.cash_flow) return 0
+    const totalCashFlow = metrics.cash_flow.reduce((sum, item) => sum + item.net, 0)
+    return netWorth.net_worth - totalCashFlow
+  })()
+
   return (
-    <div className="min-h-screen pt-[64px] px-4 md:px-8 font-sans bg-noise text-brown-900 pb-32">
-      <main className="max-w-[1800px] mx-auto">
+    <div className="min-h-screen bg-white text-zinc-900 font-sans pt-[64px] relative selection:bg-zinc-900 selection:text-white">
+      {/* Background Noise Texture */}
+      <div className="absolute inset-0 bg-noise opacity-30 pointer-events-none mix-blend-multiply fixed" />
+
+      <main className="w-full px-8 lg:px-16 py-12 relative z-10">
         
-        {/* Operations Toolbar */}
-        <OperationsBar
-          shockIncome={shockIncome}
-          shockExpense={shockExpense}
-          onShockIncomeChange={setShockIncome}
-          onShockExpenseChange={setShockExpense}
-          onHealthCheck={handleHealthCheck}
-          onDeepScan={handleDeepScan}
-          isScanning={isScanning}
-        />
-
-        <div className={`space-y-6 transition-all duration-700 ${dashboardReady ? 'opacity-100 translate-y-0' : 'opacity-50 translate-y-4'}`}>
-          
-          {/* Row 1: Key Metrics */}
-          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-6">
-            <MetricCard
-              label="Net Worth"
-              value={netWorth ? formatCurrency(netWorth.net_worth) : '--'}
-              subtitle={netWorth ? `Assets: ${formatCurrency(netWorth.total_assets)}` : 'Loading...'}
-              valueClassName="text-brown-900"
-            />
-            <MetricCard
-              label="Survival Runway"
-              value={metrics ? runwayDisplay : '--'}
-              subtitle={`Status: ${runwayStatus}`}
-              indicator={metrics ? runwayIndicator : 'none'}
-              valueClassName={runwayStatus === 'Critical' ? 'text-red-700' : undefined}
-            />
-            <MetricCard
-              label={burnLabel}
-              value={metrics ? formatCurrency(burnRate) : '--'}
-              subtitle={`Volatility: ${burnVolatility}`}
-            />
-            <MetricCard
-              label="Net Cash Flow"
-              value={metrics ? formatCurrency(netCashFlow) : '--'}
-              subtitle="Last Month"
-              valueClassName={netCashFlow >= 0 ? 'text-green-700' : 'text-red-700'}
-            />
-          </div>
-
-          {/* Row 2: Wealth & Projections */}
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-            <div className="lg:col-span-2">
-              <MonteCarloChart data={monteCarlo as MonteCarloResult | undefined} />
-            </div>
-            <div className="lg:col-span-1">
-              <NetWorthCard data={netWorth as NetWorth | undefined} />
+        {/* Header Section - Full Width, Bold Typography, No Italics */}
+        <div className="flex flex-col md:flex-row justify-between items-start md:items-center mb-32 gap-8 border-b border-zinc-900 pb-8">
+          <div>
+            <h1 className="text-[10px] font-mono uppercase tracking-[0.3em] text-zinc-400 mb-2">
+              Financial Intelligence
+            </h1>
+            <div className="text-6xl font-light tracking-tighter text-zinc-900">
+              Quantitative Analysis
             </div>
           </div>
 
-          {/* Row 3: Flows & Stress */}
-          <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
-            <CashFlowChart cashFlow={metrics?.cash_flow ?? []} />
-            <StressTestChart 
-              shockCase={metrics?.shock_case ?? null} 
-              baseBurn={burnRate}
-            />
-          </div>
-
-          {/* Row 4: Details Lists */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            <div className="h-96">
-              <BreakdownPanel 
-                income={metrics?.income_summary} 
-                expense={metrics?.top_expenses} 
-              />
+          <div className="flex items-center gap-12">
+            {/* Simulation Controls - Minimalist */}
+            <div className="flex gap-12 border-r border-zinc-200 pr-12">
+              <div className="group">
+                <label className="block text-[9px] font-mono uppercase tracking-widest text-zinc-400 mb-2 group-hover:text-zinc-600 transition-colors">
+                  Income Shock
+                </label>
+                <div className="flex items-baseline gap-1">
+                  <input 
+                    type="number" 
+                    value={shockIncome}
+                    onChange={(e) => setShockIncome(Number(e.target.value))}
+                    className="bg-transparent border-b border-zinc-200 w-16 text-2xl font-light text-zinc-900 focus:outline-none focus:border-zinc-900 transition-colors"
+                  />
+                  <span className="text-sm font-mono text-zinc-400">%</span>
+                </div>
+              </div>
+              <div className="group">
+                <label className="block text-[9px] font-mono uppercase tracking-widest text-zinc-400 mb-2 group-hover:text-zinc-600 transition-colors">
+                  Expense Shock
+                </label>
+                <div className="flex items-baseline gap-1">
+                  <input 
+                    type="number" 
+                    value={shockExpense}
+                    onChange={(e) => setShockExpense(Number(e.target.value))}
+                    className="bg-transparent border-b border-zinc-200 w-16 text-2xl font-light text-zinc-900 focus:outline-none focus:border-zinc-900 transition-colors"
+                  />
+                  <span className="text-sm font-mono text-zinc-400">%</span>
+                </div>
+              </div>
             </div>
-            <div className="h-96">
-              <InsightsPanel 
-                anomalies={metrics?.anomalies as AnomalyReport | undefined} 
-                rebalancing={rebalancing as RebalancingResult | undefined} 
-              />
+
+            {/* Actions */}
+            <div className="flex gap-8 items-center">
+              <button 
+                onClick={handleHealthCheck}
+                className="text-[10px] font-mono uppercase tracking-[0.2em] text-zinc-400 hover:text-zinc-900 transition-colors py-2"
+              >
+                Diagnostics
+              </button>
+              <button 
+                onClick={handleDeepScan}
+                disabled={isScanning}
+                className="text-[10px] font-mono uppercase tracking-[0.2em] bg-zinc-900 text-white px-8 py-3 hover:bg-zinc-800 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                {isScanning ? 'Scanning...' : 'Deep Scan'}
+              </button>
             </div>
           </div>
         </div>
+
+        <div className={`space-y-48 transition-all duration-1000 ${dashboardReady ? 'opacity-100 translate-y-0' : 'opacity-30 translate-y-8'}`}>
+          
+          {/* Key Metrics - Massive Typography, Full Width Layout */}
+          <div className="grid grid-cols-1 lg:grid-cols-4 gap-16 lg:gap-0 divide-y lg:divide-y-0 lg:divide-x divide-zinc-100">
+            <div className="space-y-4 lg:pr-16">
+              <div className="text-[10px] font-mono uppercase tracking-[0.2em] text-zinc-400">Net Worth</div>
+              <div className={cn("text-5xl lg:text-7xl font-light text-zinc-900 tracking-tighter", !netWorth && "animate-pulse bg-zinc-100 text-transparent rounded w-32")}>
+                {netWorth ? formatCurrency(netWorth.net_worth) : '---'}
+              </div>
+              <div className="text-sm font-mono text-zinc-400 pt-2 border-t border-zinc-50 inline-block mt-2">
+                Assets: {netWorth ? formatCurrency(netWorth.total_assets) : '---'}
+              </div>
+            </div>
+
+            <div className="space-y-4 lg:px-16">
+              <div className="text-[10px] font-mono uppercase tracking-[0.2em] text-zinc-400">Runway</div>
+              <div className={cn(
+                "text-5xl lg:text-7xl font-light tracking-tighter",
+                !metrics && "animate-pulse bg-zinc-100 text-transparent rounded w-24",
+                runwayStatus === 'Critical' ? 'text-rose-600' : 'text-zinc-900'
+              )}>
+                {metrics ? runwayDisplay : '---'}
+              </div>
+              <div className="text-sm font-mono text-zinc-400 pt-2 border-t border-zinc-50 inline-block mt-2 flex items-center gap-2">
+                Status: <span className={cn(
+                  "uppercase",
+                  runwayStatus === 'Critical' ? 'text-rose-600' : 'text-emerald-600'
+                )}>{runwayStatus}</span>
+              </div>
+            </div>
+
+            <div className="space-y-4 lg:px-16">
+              <div className="text-[10px] font-mono uppercase tracking-[0.2em] text-zinc-400">{burnLabel}</div>
+              <div className={cn("text-5xl lg:text-7xl font-light text-zinc-900 tracking-tighter", !metrics && "animate-pulse bg-zinc-100 text-transparent rounded w-32")}>
+                {metrics ? formatCurrency(burnRate) : '---'}
+              </div>
+              <div className="text-sm font-mono text-zinc-400 pt-2 border-t border-zinc-50 inline-block mt-2">
+                Volatility: {burnVolatility}
+              </div>
+            </div>
+
+            <div className="space-y-4 lg:pl-16">
+              <div className="text-[10px] font-mono uppercase tracking-[0.2em] text-zinc-400">Net Cash Flow</div>
+              <div className={cn(
+                "text-5xl lg:text-7xl font-light tracking-tighter",
+                !metrics && "animate-pulse bg-zinc-100 text-transparent rounded w-32",
+                netCashFlow >= 0 ? 'text-emerald-600' : 'text-rose-600'
+              )}>
+                {metrics ? formatCurrency(netCashFlow) : '---'}
+              </div>
+              <div className="text-sm font-mono text-zinc-400 pt-2 border-t border-zinc-50 inline-block mt-2">
+                Last Month
+              </div>
+            </div>
+          </div>
+
+          {/* Primary Analysis Section - Full Width Split */}
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-24">
+            {/* Monte Carlo - Dominant Visual */}
+            <div className="lg:col-span-2 space-y-12">
+              <div className="flex justify-between items-end border-b border-zinc-900 pb-6">
+                <h3 className="text-3xl font-light tracking-tight text-zinc-900">Monte Carlo Projection</h3>
+                <div className="text-[10px] font-mono uppercase tracking-widest text-zinc-400">
+                  10-Year Probability Cloud
+                </div>
+              </div>
+              <div className="h-[500px] w-full grayscale-[0.8] hover:grayscale-0 transition-all duration-700">
+                <MonteCarloChart data={monteCarlo as MonteCarloResult | undefined} />
+              </div>
+            </div>
+
+            {/* Net Worth Breakdown - Supporting Visual */}
+            <div className="lg:col-span-1 space-y-12">
+              <div className="flex justify-between items-end border-b border-zinc-900 pb-6">
+                <h3 className="text-3xl font-light tracking-tight text-zinc-900">Asset Allocation</h3>
+                <div className="text-[10px] font-mono uppercase tracking-widest text-zinc-400">
+                  Current Distribution
+                </div>
+              </div>
+              <div className="h-[500px]">
+                <NetWorthCard data={netWorth as NetWorth | undefined} />
+              </div>
+            </div>
+          </div>
+
+          {/* Trend Analysis - Full Width Strip */}
+          <div className="space-y-12">
+             <div className="flex justify-between items-end border-b border-zinc-900 pb-6">
+                <h3 className="text-3xl font-light tracking-tight text-zinc-900">Wealth Trajectory</h3>
+                <div className="text-[10px] font-mono uppercase tracking-widest text-zinc-400">
+                  Historical Net Worth
+                </div>
+              </div>
+            <div className="h-[450px] w-full">
+              <NetWorthTrendChart 
+                data={metrics?.monthly_snapshots as MonthlySnapshot[] | null | undefined}
+                showPeriodSelector={true}
+              />
+            </div>
+          </div>
+
+          {/* Secondary Analysis Grid - 50/50 Split */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-24">
+            <div className="space-y-12">
+              <div className="flex justify-between items-end border-b border-zinc-900 pb-6">
+                <h3 className="text-3xl font-light tracking-tight text-zinc-900">Cash Flow Waterfall</h3>
+                <div className="text-[10px] font-mono uppercase tracking-widest text-zinc-400">
+                  Income vs Expense
+                </div>
+              </div>
+              <div className="h-[400px]">
+                <CashFlowChart cashFlow={metrics?.cash_flow ?? []} startingBalance={cashFlowStartingBalance} />
+              </div>
+            </div>
+
+            <div className="space-y-12">
+              <div className="flex justify-between items-end border-b border-zinc-900 pb-6">
+                <h3 className="text-3xl font-light tracking-tight text-zinc-900">Stress Testing</h3>
+                <div className="text-[10px] font-mono uppercase tracking-widest text-zinc-400">
+                  Shock Scenario Impact
+                </div>
+              </div>
+              <div className="h-[400px]">
+                <StressTestChart 
+                  shockCase={metrics?.shock_case ?? null} 
+                  baseBurn={burnRate}
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* Detailed Breakdown - Full Width Split */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-24 pb-32">
+            <div className="space-y-12">
+              <div className="flex justify-between items-end border-b border-zinc-900 pb-6">
+                <h3 className="text-3xl font-light tracking-tight text-zinc-900">Flow Breakdown</h3>
+              </div>
+              <div className="h-[500px]">
+                <BreakdownPanel 
+                  income={metrics?.income_summary} 
+                  expense={metrics?.top_expenses} 
+                />
+              </div>
+            </div>
+
+            <div className="space-y-12">
+              <div className="flex justify-between items-end border-b border-zinc-900 pb-6">
+                <h3 className="text-3xl font-light tracking-tight text-zinc-900">Strategic Insights</h3>
+              </div>
+              <div className="h-[500px]">
+                <InsightsPanel 
+                  anomalies={metrics?.anomalies as AnomalyReport | undefined} 
+                  rebalancing={rebalancing as RebalancingResult | undefined} 
+                />
+              </div>
+            </div>
+          </div>
+
+        </div>
       </main>
 
-      {/* Floating Console Drawer */}
-      <div className={`fixed bottom-0 left-0 right-0 bg-paper-light border-t border-brown-900/10 shadow-[0_-4px_20px_rgba(0,0,0,0.05)] transition-transform duration-300 z-50 ${showConsole ? 'translate-y-0' : 'translate-y-full'}`}>
-        <div className="max-w-[1800px] mx-auto">
+      {/* Floating Console Drawer - Minimalist */}
+      <div className={`fixed bottom-0 left-0 right-0 bg-white/90 backdrop-blur-xl border-t border-zinc-200 transition-transform duration-500 z-50 ${showConsole ? 'translate-y-0' : 'translate-y-full'}`}>
+        <div className="w-full px-8 lg:px-16">
           <div 
-            className="flex justify-between items-center p-2 cursor-pointer hover:bg-brown-900/5"
+            className="flex justify-between items-center p-4 cursor-pointer hover:bg-zinc-50"
             onClick={() => setShowConsole(false)}
           >
-            <span className="text-[10px] font-mono uppercase tracking-widest text-brown-900/40 px-2">System Console</span>
-            <span className="text-[10px] text-brown-900/40 px-2">▼ Close</span>
+            <span className="text-[10px] font-mono uppercase tracking-[0.2em] text-zinc-400">System Console</span>
+            <span className="text-[10px] font-mono text-zinc-400">Close</span>
           </div>
-          <div className="h-48 overflow-hidden">
+          <div className="h-48 overflow-hidden px-4 pb-4">
              <Console logs={logs} />
           </div>
         </div>
       </div>
       
-      {/* Console Toggle (if hidden) */}
+      {/* Console Toggle */}
       {!showConsole && (
         <div 
-          className="fixed bottom-4 right-4 z-50 bg-brown-900 text-paper-light px-4 py-2 rounded-full shadow-lg cursor-pointer text-xs font-mono uppercase tracking-widest hover:bg-brown-800 transition-all"
+          className="fixed bottom-8 right-8 z-50"
           onClick={() => setShowConsole(true)}
         >
-          &gt;_ Console
+          <div className="bg-zinc-900 text-white w-10 h-10 flex items-center justify-center rounded-full shadow-2xl cursor-pointer hover:scale-110 transition-transform">
+            <span className="font-mono text-xs">&gt;_</span>
+          </div>
         </div>
       )}
 

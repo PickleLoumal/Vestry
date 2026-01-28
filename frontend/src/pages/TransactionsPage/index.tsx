@@ -32,7 +32,7 @@ export function TransactionsPage() {
         </aside>
 
         {/* Right: The Ledger (Context) */}
-        <div className="flex-1 bg-[#FAFAFA] px-8 lg:px-16 py-12 lg:py-24">
+        <div className="flex-1 bg-white px-8 lg:px-16 py-12 lg:py-24">
           <div className="max-w-4xl mx-auto">
             <TransactionList onEdit={handleEdit} />
           </div>

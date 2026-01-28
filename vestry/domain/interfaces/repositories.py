@@ -8,10 +8,11 @@ from __future__ import annotations
 
 from abc import abstractmethod
 from datetime import date
+from decimal import Decimal
 from typing import TYPE_CHECKING, Protocol
 
 if TYPE_CHECKING:
-    from vestry.domain.entities import Transaction
+    from vestry.domain.entities import PiggyBank, PiggyBankEvent, Transaction
 
 
 class ITransactionRepository(Protocol):
@@ -114,5 +115,173 @@ class IBeancountRepository(Protocol):
 
         Returns:
             Tuple of (headers, rows) where rows are string-formatted values.
+        """
+        ...
+
+
+class IPiggyBankRepository(Protocol):
+    """
+    Interface for piggy bank (virtual savings) data access.
+
+    Piggy banks are virtual allocations of existing account balances.
+    They don't create real transactions - just earmark money for goals.
+    """
+
+    @abstractmethod
+    async def get_all(self) -> list[PiggyBank]:
+        """
+        Fetch all piggy banks.
+
+        Returns:
+            List of PiggyBank entities.
+        """
+        ...
+
+    @abstractmethod
+    async def get_by_id(self, piggy_bank_id: str) -> PiggyBank | None:
+        """
+        Fetch a single piggy bank by ID.
+
+        Args:
+            piggy_bank_id: The piggy bank ID.
+
+        Returns:
+            PiggyBank entity or None if not found.
+        """
+        ...
+
+    @abstractmethod
+    async def get_by_account(self, account_id: str) -> list[PiggyBank]:
+        """
+        Fetch all piggy banks linked to an account.
+
+        Args:
+            account_id: The asset account ID.
+
+        Returns:
+            List of PiggyBank entities linked to the account.
+        """
+        ...
+
+    @abstractmethod
+    async def create(
+        self,
+        name: str,
+        account_id: str,
+        target_amount: Decimal | None = None,
+        current_amount: Decimal | None = None,
+        start_date: date | None = None,
+        target_date: date | None = None,
+        notes: str | None = None,
+        object_group_title: str | None = None,
+    ) -> PiggyBank | None:
+        """
+        Create a new piggy bank.
+
+        Args:
+            name: Name of the savings goal.
+            account_id: ID of the linked asset account.
+            target_amount: Optional target amount to save.
+            current_amount: Initial amount (default 0).
+            start_date: When to start saving.
+            target_date: Target date to reach the goal.
+            notes: Additional notes.
+            object_group_title: Group name for organizing piggy banks.
+
+        Returns:
+            Created PiggyBank entity or None if failed.
+        """
+        ...
+
+    @abstractmethod
+    async def update(
+        self,
+        piggy_bank_id: str,
+        name: str | None = None,
+        target_amount: Decimal | None = None,
+        current_amount: Decimal | None = None,
+        start_date: date | None = None,
+        target_date: date | None = None,
+        notes: str | None = None,
+        active: bool | None = None,
+        object_group_title: str | None = None,
+    ) -> PiggyBank | None:
+        """
+        Update an existing piggy bank.
+
+        Args:
+            piggy_bank_id: ID of the piggy bank to update.
+            Other args: Fields to update (None means no change).
+
+        Returns:
+            Updated PiggyBank entity or None if failed.
+        """
+        ...
+
+    @abstractmethod
+    async def delete(self, piggy_bank_id: str) -> bool:
+        """
+        Delete a piggy bank.
+
+        Args:
+            piggy_bank_id: ID of the piggy bank to delete.
+
+        Returns:
+            True if deleted successfully.
+        """
+        ...
+
+    @abstractmethod
+    async def add_money(
+        self,
+        piggy_bank_id: str,
+        amount: Decimal,
+    ) -> PiggyBank | None:
+        """
+        Add money to a piggy bank.
+
+        This is a virtual operation - it doesn't create a transaction,
+        just increases the earmarked amount.
+
+        Args:
+            piggy_bank_id: ID of the piggy bank.
+            amount: Amount to add (positive number).
+
+        Returns:
+            Updated PiggyBank entity or None if failed.
+        """
+        ...
+
+    @abstractmethod
+    async def remove_money(
+        self,
+        piggy_bank_id: str,
+        amount: Decimal,
+    ) -> PiggyBank | None:
+        """
+        Remove money from a piggy bank.
+
+        This is a virtual operation - it doesn't create a transaction,
+        just decreases the earmarked amount.
+
+        Args:
+            piggy_bank_id: ID of the piggy bank.
+            amount: Amount to remove (positive number).
+
+        Returns:
+            Updated PiggyBank entity or None if failed.
+        """
+        ...
+
+    @abstractmethod
+    async def get_events(self, piggy_bank_id: str) -> list[PiggyBankEvent]:
+        """
+        Get the history of events for a piggy bank.
+
+        Args:
+            piggy_bank_id: ID of the piggy bank.
+
+        Returns:
+            List of PiggyBankEvent entities.
         """
         ...

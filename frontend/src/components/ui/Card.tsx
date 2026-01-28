@@ -10,8 +10,8 @@ export interface CardProps {
 export function Card({ children, className, hover = false }: CardProps) {
   return (
     <div className={cn(
-      // Base: Light grey background, thin grey border, no rounding (or minimal)
-      'bg-[#FAFAFA] border border-[#E6E6E6] p-6',
+      // Base: White background, thin grey border, no rounding (or minimal)
+      'bg-white border border-[#E6E6E6] p-6',
       // Hover: Minimal lift via border darkening and very subtle shadow
       hover && 'transition-all duration-300 hover:border-[#D0D0D0] hover:shadow-[0_4px_20px_-12px_rgba(0,0,0,0.08)]',
       className

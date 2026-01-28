@@ -13,7 +13,7 @@ export const SystemError: React.FC<SystemErrorWidget> = ({
 }) => {
   return (
     <Card className="bg-white border-[#E6E6E6] p-12 flex flex-col items-center text-center max-w-2xl mx-auto shadow-sm">
-      <div className="w-16 h-16 rounded-full bg-[#FAFAFA] border border-[#F0F0F0] flex items-center justify-center mb-8">
+      <div className="w-16 h-16 rounded-full bg-white border border-[#F0F0F0] flex items-center justify-center mb-8">
         {code === 'DATA_UNAVAILABLE' ? (
           <WifiOff className="w-6 h-6 text-black opacity-20" strokeWidth={1.5} />
         ) : (

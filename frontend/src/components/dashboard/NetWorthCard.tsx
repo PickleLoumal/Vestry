@@ -1,7 +1,6 @@
 import { Chart as ChartJS, ArcElement, Tooltip, Legend } from 'chart.js'
 import type { TooltipItem } from 'chart.js'
 import { Doughnut } from 'react-chartjs-2'
-import { Card } from '../ui'
 import { formatCurrency } from '../../lib/utils'
 import type { NetWorth } from '@/shared/api/types'
 
@@ -14,10 +13,9 @@ export interface NetWorthCardProps {
 export function NetWorthCard({ data }: NetWorthCardProps) {
   if (!data) {
     return (
-      <Card className="p-6">
-        <div className="text-[10px] font-mono uppercase tracking-widest text-brown-900/40 mb-3">Net Worth Snapshot</div>
-        <div className="text-brown-900/40 italic text-xs font-mono">Data pending...</div>
-      </Card>
+      <div className="h-full flex items-center justify-center text-zinc-300 font-mono text-xs uppercase tracking-widest">
+        Data pending...
+      </div>
     )
   }
 
@@ -27,11 +25,11 @@ export function NetWorthCard({ data }: NetWorthCardProps) {
       {
         data: data.assets_breakdown.map(a => a.value),
         backgroundColor: [
-          '#4A3B32', // brown-800
-          '#8C6B50', // brown-600
-          '#C4B5A8', // brown-400
-          '#E6DDD3', // brown-100
-          '#261C19', // brown-900
+          '#18181b', // zinc-900
+          '#52525b', // zinc-600
+          '#a1a1aa', // zinc-400
+          '#e4e4e7', // zinc-200
+          '#f4f4f5', // zinc-100
         ],
         borderWidth: 0,
       },
@@ -39,11 +37,11 @@ export function NetWorthCard({ data }: NetWorthCardProps) {
   }
 
   const options = {
-    cutout: '75%',
+    cutout: '85%',
     plugins: {
       legend: { display: false },
       tooltip: {
-        backgroundColor: 'rgba(74, 59, 50, 0.95)',
+        backgroundColor: 'rgba(24, 24, 27, 0.95)',
         titleFont: { family: 'ui-monospace, "SF Mono", SFMono-Regular, monospace' },
         bodyFont: { family: 'ui-monospace, "SF Mono", SFMono-Regular, monospace' },
         padding: 12,
@@ -60,35 +58,35 @@ export function NetWorthCard({ data }: NetWorthCardProps) {
   }
 
   return (
-    <Card className="p-6 h-full flex flex-col">
-      <div className="flex justify-between items-start mb-6">
-        <div>
-          <div className="text-[10px] font-mono uppercase tracking-widest text-brown-900/40 mb-1">Total Net Worth</div>
-          <div className="text-3xl font-sans text-brown-900">{formatCurrency(data.net_worth)}</div>
-        </div>
-        <div className="text-right">
-          <div className="text-[10px] font-mono uppercase tracking-widest text-brown-900/40 mb-1">Liabilities</div>
-          <div className="text-sm font-mono text-red-800">{formatCurrency(data.total_liabilities)}</div>
-        </div>
-      </div>
-
-      <div className="flex-1 flex items-center gap-6">
-        <div className="w-24 h-24 shrink-0 relative">
+    <div className="h-full flex flex-col">
+      <div className="flex-1 flex items-center gap-12">
+        <div className="w-48 h-48 shrink-0 relative">
           <Doughnut data={chartData} options={options} />
+          <div className="absolute inset-0 flex items-center justify-center flex-col pointer-events-none">
+            <div className="text-[10px] font-mono uppercase tracking-widest text-zinc-400 mb-1">Total</div>
+            <div className="text-xl font-light text-zinc-900">{formatCurrency(data.net_worth)}</div>
+          </div>
         </div>
-        <div className="flex-1 space-y-2">
+        <div className="flex-1 space-y-3">
           {data.assets_breakdown.map((asset, i) => (
-            <div key={i} className="flex justify-between items-center text-xs">
-              <div className="flex items-center gap-2">
-                <span className="w-2 h-2 rounded-full" style={{ backgroundColor: chartData.datasets[0].backgroundColor[i % 5] }}></span>
-                <span className="text-brown-900/70">{asset.name}</span>
+            <div key={i} className="flex justify-between items-center text-sm border-b border-zinc-50 pb-2 last:border-0">
+              <div className="flex items-center gap-3">
+                <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: chartData.datasets[0].backgroundColor[i % 5] }}></span>
+                <span className="text-zinc-600 font-light">{asset.name}</span>
               </div>
-              <span className="font-mono text-brown-900">{(asset.allocation * 100).toFixed(1)}%</span>
+              <div className="flex items-center gap-4">
+                <span className="text-zinc-900 font-mono text-xs">{formatCurrency(asset.value)}</span>
+                <span className="font-mono text-zinc-400 text-xs w-12 text-right">{(asset.allocation * 100).toFixed(1)}%</span>
+              </div>
             </div>
           ))}
         </div>
       </div>
-    </Card>
+      
+      <div className="mt-8 pt-6 border-t border-zinc-100 flex justify-between items-center">
+        <div className="text-[10px] uppercase tracking-widest text-zinc-400">Total Liabilities</div>
+        <div className="font-mono text-rose-600">{formatCurrency(data.total_liabilities)}</div>
+      </div>
+    </div>
   )
 }
-
