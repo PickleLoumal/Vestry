@@ -528,6 +528,513 @@ export const listCategoriesCategoriesGetResponse = zod
   .describe('Response schema for categories list.')
 
 /**
+ * List all piggy banks.
+
+Returns all virtual savings goals with their current progress.
+ * @summary List Piggy Banks
+ */
+export const listPiggyBanksPiggyBanksListGetResponsePiggyBanksItemActiveDefault = true
+export const listPiggyBanksPiggyBanksListGetResponsePiggyBanksItemOrderDefault = 0
+
+export const listPiggyBanksPiggyBanksListGetResponse = zod
+  .object({
+    piggy_banks: zod.array(
+      zod
+        .object({
+          id: zod.string(),
+          name: zod.string(),
+          account_id: zod.string(),
+          account_name: zod.string(),
+          currency_code: zod.string(),
+          current_amount: zod.number(),
+          target_amount: zod.union([zod.number(), zod.null()]).optional(),
+          percentage: zod.union([zod.number(), zod.null()]).optional().describe('Progress 0-100%'),
+          left_to_save: zod.union([zod.number(), zod.null()]).optional(),
+          save_per_month: zod.union([zod.number(), zod.null()]).optional(),
+          start_date: zod.union([zod.string().date(), zod.null()]).optional(),
+          target_date: zod.union([zod.string().date(), zod.null()]).optional(),
+          notes: zod.union([zod.string(), zod.null()]).optional(),
+          active: zod
+            .boolean()
+            .default(listPiggyBanksPiggyBanksListGetResponsePiggyBanksItemActiveDefault),
+          order: zod.number().optional(),
+          object_group_id: zod.union([zod.string(), zod.null()]).optional(),
+          object_group_title: zod.union([zod.string(), zod.null()]).optional(),
+        })
+        .describe('Response schema for a single piggy bank.')
+    ),
+    total: zod.number(),
+  })
+  .describe('Response schema for piggy bank list.')
+
+/**
+ * Get a single piggy bank by ID.
+ * @summary Get Piggy Bank
+ */
+export const getPiggyBankPiggyBanksPiggyBankIdGetParams = zod.object({
+  piggy_bank_id: zod.string(),
+})
+
+export const getPiggyBankPiggyBanksPiggyBankIdGetResponseActiveDefault = true
+export const getPiggyBankPiggyBanksPiggyBankIdGetResponseOrderDefault = 0
+
+export const getPiggyBankPiggyBanksPiggyBankIdGetResponse = zod
+  .object({
+    id: zod.string(),
+    name: zod.string(),
+    account_id: zod.string(),
+    account_name: zod.string(),
+    currency_code: zod.string(),
+    current_amount: zod.number(),
+    target_amount: zod.union([zod.number(), zod.null()]).optional(),
+    percentage: zod.union([zod.number(), zod.null()]).optional().describe('Progress 0-100%'),
+    left_to_save: zod.union([zod.number(), zod.null()]).optional(),
+    save_per_month: zod.union([zod.number(), zod.null()]).optional(),
+    start_date: zod.union([zod.string().date(), zod.null()]).optional(),
+    target_date: zod.union([zod.string().date(), zod.null()]).optional(),
+    notes: zod.union([zod.string(), zod.null()]).optional(),
+    active: zod.boolean().default(getPiggyBankPiggyBanksPiggyBankIdGetResponseActiveDefault),
+    order: zod.number().optional(),
+    object_group_id: zod.union([zod.string(), zod.null()]).optional(),
+    object_group_title: zod.union([zod.string(), zod.null()]).optional(),
+  })
+  .describe('Response schema for a single piggy bank.')
+
+/**
+ * Update an existing piggy bank.
+
+Only provided fields will be updated.
+ * @summary Update Piggy Bank
+ */
+export const updatePiggyBankPiggyBanksPiggyBankIdPutParams = zod.object({
+  piggy_bank_id: zod.string(),
+})
+
+export const updatePiggyBankPiggyBanksPiggyBankIdPutBodyNameMaxOne = 255
+
+export const updatePiggyBankPiggyBanksPiggyBankIdPutBodyTargetAmountMinOne = 0
+
+export const updatePiggyBankPiggyBanksPiggyBankIdPutBodyTargetAmountRegExpTwo = new RegExp(
+  '^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$'
+)
+export const updatePiggyBankPiggyBanksPiggyBankIdPutBodyCurrentAmountMinOne = 0
+
+export const updatePiggyBankPiggyBanksPiggyBankIdPutBodyCurrentAmountRegExpTwo = new RegExp(
+  '^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$'
+)
+
+export const updatePiggyBankPiggyBanksPiggyBankIdPutBody = zod
+  .object({
+    name: zod
+      .union([
+        zod.string().min(1).max(updatePiggyBankPiggyBanksPiggyBankIdPutBodyNameMaxOne),
+        zod.null(),
+      ])
+      .optional(),
+    target_amount: zod
+      .union([
+        zod.number().min(updatePiggyBankPiggyBanksPiggyBankIdPutBodyTargetAmountMinOne),
+        zod.string().regex(updatePiggyBankPiggyBanksPiggyBankIdPutBodyTargetAmountRegExpTwo),
+        zod.null(),
+      ])
+      .optional(),
+    current_amount: zod
+      .union([
+        zod.number().min(updatePiggyBankPiggyBanksPiggyBankIdPutBodyCurrentAmountMinOne),
+        zod.string().regex(updatePiggyBankPiggyBanksPiggyBankIdPutBodyCurrentAmountRegExpTwo),
+        zod.null(),
+      ])
+      .optional(),
+    start_date: zod.union([zod.string().date(), zod.null()]).optional(),
+    target_date: zod.union([zod.string().date(), zod.null()]).optional(),
+    notes: zod.union([zod.string(), zod.null()]).optional(),
+    active: zod.union([zod.boolean(), zod.null()]).optional(),
+    object_group_title: zod.union([zod.string(), zod.null()]).optional(),
+  })
+  .describe('Request schema for updating a piggy bank.')
+
+export const updatePiggyBankPiggyBanksPiggyBankIdPutResponsePiggyBankActiveDefault = true
+export const updatePiggyBankPiggyBanksPiggyBankIdPutResponsePiggyBankOrderDefault = 0
+
+export const updatePiggyBankPiggyBanksPiggyBankIdPutResponse = zod
+  .object({
+    success: zod.boolean(),
+    piggy_bank: zod
+      .union([
+        zod
+          .object({
+            id: zod.string(),
+            name: zod.string(),
+            account_id: zod.string(),
+            account_name: zod.string(),
+            currency_code: zod.string(),
+            current_amount: zod.number(),
+            target_amount: zod.union([zod.number(), zod.null()]).optional(),
+            percentage: zod
+              .union([zod.number(), zod.null()])
+              .optional()
+              .describe('Progress 0-100%'),
+            left_to_save: zod.union([zod.number(), zod.null()]).optional(),
+            save_per_month: zod.union([zod.number(), zod.null()]).optional(),
+            start_date: zod.union([zod.string().date(), zod.null()]).optional(),
+            target_date: zod.union([zod.string().date(), zod.null()]).optional(),
+            notes: zod.union([zod.string(), zod.null()]).optional(),
+            active: zod
+              .boolean()
+              .default(updatePiggyBankPiggyBanksPiggyBankIdPutResponsePiggyBankActiveDefault),
+            order: zod.number().optional(),
+            object_group_id: zod.union([zod.string(), zod.null()]).optional(),
+            object_group_title: zod.union([zod.string(), zod.null()]).optional(),
+          })
+          .describe('Response schema for a single piggy bank.'),
+        zod.null(),
+      ])
+      .optional(),
+    message: zod.string(),
+  })
+  .describe('Response schema for piggy bank creation.')
+
+/**
+ * Delete a piggy bank.
+
+This only removes the savings goal - it does not affect
+the actual account balance.
+ * @summary Delete Piggy Bank
+ */
+export const deletePiggyBankPiggyBanksPiggyBankIdDeleteParams = zod.object({
+  piggy_bank_id: zod.string(),
+})
+
+export const deletePiggyBankPiggyBanksPiggyBankIdDeleteResponse = zod
+  .object({
+    success: zod.boolean(),
+    message: zod.string(),
+  })
+  .describe('Response schema for piggy bank deletion.')
+
+/**
+ * Get all piggy banks linked to a specific account.
+ * @summary Get Piggy Banks For Account
+ */
+export const getPiggyBanksForAccountPiggyBanksAccountAccountIdGetParams = zod.object({
+  account_id: zod.string(),
+})
+
+export const getPiggyBanksForAccountPiggyBanksAccountAccountIdGetResponsePiggyBanksItemActiveDefault = true
+export const getPiggyBanksForAccountPiggyBanksAccountAccountIdGetResponsePiggyBanksItemOrderDefault = 0
+
+export const getPiggyBanksForAccountPiggyBanksAccountAccountIdGetResponse = zod
+  .object({
+    piggy_banks: zod.array(
+      zod
+        .object({
+          id: zod.string(),
+          name: zod.string(),
+          account_id: zod.string(),
+          account_name: zod.string(),
+          currency_code: zod.string(),
+          current_amount: zod.number(),
+          target_amount: zod.union([zod.number(), zod.null()]).optional(),
+          percentage: zod.union([zod.number(), zod.null()]).optional().describe('Progress 0-100%'),
+          left_to_save: zod.union([zod.number(), zod.null()]).optional(),
+          save_per_month: zod.union([zod.number(), zod.null()]).optional(),
+          start_date: zod.union([zod.string().date(), zod.null()]).optional(),
+          target_date: zod.union([zod.string().date(), zod.null()]).optional(),
+          notes: zod.union([zod.string(), zod.null()]).optional(),
+          active: zod
+            .boolean()
+            .default(
+              getPiggyBanksForAccountPiggyBanksAccountAccountIdGetResponsePiggyBanksItemActiveDefault
+            ),
+          order: zod.number().optional(),
+          object_group_id: zod.union([zod.string(), zod.null()]).optional(),
+          object_group_title: zod.union([zod.string(), zod.null()]).optional(),
+        })
+        .describe('Response schema for a single piggy bank.')
+    ),
+    total: zod.number(),
+  })
+  .describe('Response schema for piggy bank list.')
+
+/**
+ * Get the event history for a piggy bank.
+
+Shows all deposits and withdrawals for this savings goal.
+ * @summary Get Piggy Bank Events
+ */
+export const getPiggyBankEventsPiggyBanksPiggyBankIdEventsGetParams = zod.object({
+  piggy_bank_id: zod.string(),
+})
+
+export const getPiggyBankEventsPiggyBanksPiggyBankIdEventsGetResponse = zod
+  .object({
+    events: zod.array(
+      zod
+        .object({
+          id: zod.string(),
+          amount: zod.number(),
+          currency: zod.string(),
+          date: zod.string().date(),
+          piggy_bank_id: zod.string(),
+          piggy_bank_name: zod.string(),
+          transaction_journal_id: zod.union([zod.string(), zod.null()]).optional(),
+        })
+        .describe('Response schema for a piggy bank event.')
+    ),
+    total: zod.number(),
+  })
+  .describe('Response schema for piggy bank events list.')
+
+/**
+ * Create a new piggy bank (savings goal).
+
+The piggy bank will be linked to the specified asset account.
+Initial amount defaults to 0 if not specified.
+ * @summary Create Piggy Bank
+ */
+export const createPiggyBankPiggyBanksPostBodyNameMax = 255
+
+export const createPiggyBankPiggyBanksPostBodyTargetAmountMinOne = 0
+
+export const createPiggyBankPiggyBanksPostBodyTargetAmountRegExpTwo = new RegExp(
+  '^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$'
+)
+export const createPiggyBankPiggyBanksPostBodyCurrentAmountMinOne = 0
+
+export const createPiggyBankPiggyBanksPostBodyCurrentAmountRegExpTwo = new RegExp(
+  '^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$'
+)
+export const createPiggyBankPiggyBanksPostBodyNotesMaxOne = 2000
+
+export const createPiggyBankPiggyBanksPostBodyObjectGroupTitleMaxOne = 255
+
+export const createPiggyBankPiggyBanksPostBody = zod
+  .object({
+    name: zod
+      .string()
+      .min(1)
+      .max(createPiggyBankPiggyBanksPostBodyNameMax)
+      .describe('Savings goal name'),
+    account_id: zod.string().describe('ID of the linked asset account'),
+    target_amount: zod
+      .union([
+        zod.number().min(createPiggyBankPiggyBanksPostBodyTargetAmountMinOne),
+        zod.string().regex(createPiggyBankPiggyBanksPostBodyTargetAmountRegExpTwo),
+        zod.null(),
+      ])
+      .optional()
+      .describe('Target amount to save (optional)'),
+    current_amount: zod
+      .union([
+        zod.number().min(createPiggyBankPiggyBanksPostBodyCurrentAmountMinOne),
+        zod.string().regex(createPiggyBankPiggyBanksPostBodyCurrentAmountRegExpTwo),
+        zod.null(),
+      ])
+      .optional()
+      .describe('Initial amount (default 0)'),
+    start_date: zod
+      .union([zod.string().date(), zod.null()])
+      .optional()
+      .describe('When to start saving (optional)'),
+    target_date: zod
+      .union([zod.string().date(), zod.null()])
+      .optional()
+      .describe('Target date to reach the goal (optional)'),
+    notes: zod
+      .union([zod.string().max(createPiggyBankPiggyBanksPostBodyNotesMaxOne), zod.null()])
+      .optional()
+      .describe('Additional notes'),
+    object_group_title: zod
+      .union([
+        zod.string().max(createPiggyBankPiggyBanksPostBodyObjectGroupTitleMaxOne),
+        zod.null(),
+      ])
+      .optional()
+      .describe('Group name for organizing piggy banks'),
+  })
+  .describe('Request schema for creating a piggy bank.')
+
+export const createPiggyBankPiggyBanksPostResponsePiggyBankActiveDefault = true
+export const createPiggyBankPiggyBanksPostResponsePiggyBankOrderDefault = 0
+
+export const createPiggyBankPiggyBanksPostResponse = zod
+  .object({
+    success: zod.boolean(),
+    piggy_bank: zod
+      .union([
+        zod
+          .object({
+            id: zod.string(),
+            name: zod.string(),
+            account_id: zod.string(),
+            account_name: zod.string(),
+            currency_code: zod.string(),
+            current_amount: zod.number(),
+            target_amount: zod.union([zod.number(), zod.null()]).optional(),
+            percentage: zod
+              .union([zod.number(), zod.null()])
+              .optional()
+              .describe('Progress 0-100%'),
+            left_to_save: zod.union([zod.number(), zod.null()]).optional(),
+            save_per_month: zod.union([zod.number(), zod.null()]).optional(),
+            start_date: zod.union([zod.string().date(), zod.null()]).optional(),
+            target_date: zod.union([zod.string().date(), zod.null()]).optional(),
+            notes: zod.union([zod.string(), zod.null()]).optional(),
+            active: zod
+              .boolean()
+              .default(createPiggyBankPiggyBanksPostResponsePiggyBankActiveDefault),
+            order: zod.number().optional(),
+            object_group_id: zod.union([zod.string(), zod.null()]).optional(),
+            object_group_title: zod.union([zod.string(), zod.null()]).optional(),
+          })
+          .describe('Response schema for a single piggy bank.'),
+        zod.null(),
+      ])
+      .optional(),
+    message: zod.string(),
+  })
+  .describe('Response schema for piggy bank creation.')
+
+/**
+ * Add money to a piggy bank.
+
+This is a virtual operation - it doesn't create a real transaction,
+just increases the earmarked amount within the linked account.
+ * @summary Add Money To Piggy Bank
+ */
+export const addMoneyToPiggyBankPiggyBanksPiggyBankIdAddPostParams = zod.object({
+  piggy_bank_id: zod.string(),
+})
+
+export const addMoneyToPiggyBankPiggyBanksPiggyBankIdAddPostBodyAmountRegExpTwo = new RegExp(
+  '^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$'
+)
+
+export const addMoneyToPiggyBankPiggyBanksPiggyBankIdAddPostBody = zod
+  .object({
+    amount: zod
+      .union([
+        zod.number(),
+        zod.string().regex(addMoneyToPiggyBankPiggyBanksPiggyBankIdAddPostBodyAmountRegExpTwo),
+      ])
+      .describe('Amount to add/remove (positive)'),
+  })
+  .describe('Request schema for adding/removing money from a piggy bank.')
+
+export const addMoneyToPiggyBankPiggyBanksPiggyBankIdAddPostResponsePiggyBankActiveDefault = true
+export const addMoneyToPiggyBankPiggyBanksPiggyBankIdAddPostResponsePiggyBankOrderDefault = 0
+
+export const addMoneyToPiggyBankPiggyBanksPiggyBankIdAddPostResponse = zod
+  .object({
+    success: zod.boolean(),
+    piggy_bank: zod
+      .union([
+        zod
+          .object({
+            id: zod.string(),
+            name: zod.string(),
+            account_id: zod.string(),
+            account_name: zod.string(),
+            currency_code: zod.string(),
+            current_amount: zod.number(),
+            target_amount: zod.union([zod.number(), zod.null()]).optional(),
+            percentage: zod
+              .union([zod.number(), zod.null()])
+              .optional()
+              .describe('Progress 0-100%'),
+            left_to_save: zod.union([zod.number(), zod.null()]).optional(),
+            save_per_month: zod.union([zod.number(), zod.null()]).optional(),
+            start_date: zod.union([zod.string().date(), zod.null()]).optional(),
+            target_date: zod.union([zod.string().date(), zod.null()]).optional(),
+            notes: zod.union([zod.string(), zod.null()]).optional(),
+            active: zod
+              .boolean()
+              .default(
+                addMoneyToPiggyBankPiggyBanksPiggyBankIdAddPostResponsePiggyBankActiveDefault
+              ),
+            order: zod.number().optional(),
+            object_group_id: zod.union([zod.string(), zod.null()]).optional(),
+            object_group_title: zod.union([zod.string(), zod.null()]).optional(),
+          })
+          .describe('Response schema for a single piggy bank.'),
+        zod.null(),
+      ])
+      .optional(),
+    message: zod.string(),
+  })
+  .describe('Response schema for piggy bank creation.')
+
+/**
+ * Remove money from a piggy bank.
+
+This is a virtual operation - it doesn't create a real transaction,
+just decreases the earmarked amount.
+ * @summary Remove Money From Piggy Bank
+ */
+export const removeMoneyFromPiggyBankPiggyBanksPiggyBankIdRemovePostParams = zod.object({
+  piggy_bank_id: zod.string(),
+})
+
+export const removeMoneyFromPiggyBankPiggyBanksPiggyBankIdRemovePostBodyAmountRegExpTwo =
+  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
+
+export const removeMoneyFromPiggyBankPiggyBanksPiggyBankIdRemovePostBody = zod
+  .object({
+    amount: zod
+      .union([
+        zod.number(),
+        zod
+          .string()
+          .regex(removeMoneyFromPiggyBankPiggyBanksPiggyBankIdRemovePostBodyAmountRegExpTwo),
+      ])
+      .describe('Amount to add/remove (positive)'),
+  })
+  .describe('Request schema for adding/removing money from a piggy bank.')
+
+export const removeMoneyFromPiggyBankPiggyBanksPiggyBankIdRemovePostResponsePiggyBankActiveDefault = true
+export const removeMoneyFromPiggyBankPiggyBanksPiggyBankIdRemovePostResponsePiggyBankOrderDefault = 0
+
+export const removeMoneyFromPiggyBankPiggyBanksPiggyBankIdRemovePostResponse = zod
+  .object({
+    success: zod.boolean(),
+    piggy_bank: zod
+      .union([
+        zod
+          .object({
+            id: zod.string(),
+            name: zod.string(),
+            account_id: zod.string(),
+            account_name: zod.string(),
+            currency_code: zod.string(),
+            current_amount: zod.number(),
+            target_amount: zod.union([zod.number(), zod.null()]).optional(),
+            percentage: zod
+              .union([zod.number(), zod.null()])
+              .optional()
+              .describe('Progress 0-100%'),
+            left_to_save: zod.union([zod.number(), zod.null()]).optional(),
+            save_per_month: zod.union([zod.number(), zod.null()]).optional(),
+            start_date: zod.union([zod.string().date(), zod.null()]).optional(),
+            target_date: zod.union([zod.string().date(), zod.null()]).optional(),
+            notes: zod.union([zod.string(), zod.null()]).optional(),
+            active: zod
+              .boolean()
+              .default(
+                removeMoneyFromPiggyBankPiggyBanksPiggyBankIdRemovePostResponsePiggyBankActiveDefault
+              ),
+            order: zod.number().optional(),
+            object_group_id: zod.union([zod.string(), zod.null()]).optional(),
+            object_group_title: zod.union([zod.string(), zod.null()]).optional(),
+          })
+          .describe('Response schema for a single piggy bank.'),
+        zod.null(),
+      ])
+      .optional(),
+    message: zod.string(),
+  })
+  .describe('Response schema for piggy bank creation.')
+
+/**
  * Fetch transactions and convert to Beancount format.
 
 Args:

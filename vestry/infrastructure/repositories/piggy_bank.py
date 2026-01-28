@@ -114,6 +114,15 @@ class FireflyPiggyBankRepository:
             if response.status_code == 200:
                 data = response.json().get("data")
                 if data:
+                    # Log the raw response for debugging
+                    attrs = data.get("attributes", {})
+                    logger.info(
+                        "piggy_bank_raw_response",
+                        piggy_bank_id=piggy_bank_id,
+                        has_account_id="account_id" in attrs,
+                        has_accounts="accounts" in attrs,
+                        accounts_data=attrs.get("accounts", [])[:1] if attrs.get("accounts") else None,
+                    )
                     return self._map_piggy_bank(data)
             elif response.status_code == 404:
                 logger.warning(
@@ -159,6 +168,14 @@ class FireflyPiggyBankRepository:
 
             if response.status_code == 200:
                 data = response.json().get("data", [])
+                # Log first event for debugging
+                if data:
+                    first_event = data[0]
+                    logger.info(
+                        "piggy_bank_events_raw",
+                        piggy_bank_id=piggy_bank_id,
+                        first_event_attrs=first_event.get("attributes", {}),
+                    )
                 events = [self._map_event(item, piggy_bank_id) for item in data]
             else:
                 logger.error(
@@ -185,23 +202,45 @@ class FireflyPiggyBankRepository:
         object_group_title: str | None = None,
     ) -> PiggyBank | None:
         """Create a new piggy bank."""
+        from datetime import date as date_today
+        
+        # Firefly III requires start_date, default to today if not provided
+        effective_start_date = start_date or date_today.today()
+        
+        # Fetch the account to get its currency code
+        account_currency = "HKD"  # Default fallback
+        try:
+            async with httpx.AsyncClient(timeout=self._timeout) as client:
+                url = f"{self._api_url}/api/v1/accounts/{account_id}"
+                response = await client.get(url, headers=self._headers)
+                if response.status_code == 200:
+                    account_data = response.json().get("data", {})
+                    attrs = account_data.get("attributes", {})
+                    account_currency = attrs.get("currency_code", "HKD")
+        except Exception as e:
+            logger.warning("piggy_bank_account_fetch_failed", error=str(e))
+        
         payload: dict[str, Any] = {
             "name": name,
-            "account_id": str(account_id),
+            "accounts": [{"account_id": account_id}],
+            "start_date": effective_start_date.isoformat(),
+            "target_amount": str(target_amount) if target_amount else "0",
+            "transaction_currency_code": account_currency,
         }
 
-        if target_amount is not None:
-            payload["target_amount"] = str(target_amount)
         if current_amount is not None:
             payload["current_amount"] = str(current_amount)
-        if start_date is not None:
-            payload["start_date"] = start_date.isoformat()
         if target_date is not None:
             payload["target_date"] = target_date.isoformat()
         if notes is not None:
             payload["notes"] = notes
         if object_group_title is not None:
             payload["object_group_title"] = object_group_title
+        
+        logger.info(
+            "piggy_bank_create_attempt",
+            payload=payload,
+        )
 
         async with httpx.AsyncClient(timeout=self._timeout) as client:
             url = f"{self._api_url}/api/v1/piggy-banks"
@@ -237,9 +276,32 @@ class FireflyPiggyBankRepository:
         notes: str | None = None,
         active: bool | None = None,
         object_group_title: str | None = None,
+        account_id: str | None = None,
     ) -> PiggyBank | None:
         """Update an existing piggy bank."""
-        payload: dict[str, Any] = {}
+        # Firefly III requires the accounts field even for updates
+        # If account_id is not provided, fetch the current piggy bank to get it
+        if account_id is None:
+            current = await self.get_by_id(piggy_bank_id)
+            if current is None:
+                logger.warning(
+                    "piggy_bank_update_not_found",
+                    piggy_bank_id=piggy_bank_id,
+                )
+                return None
+            account_id = current.account_id
+
+        # Validate account_id is not empty
+        if not account_id:
+            logger.error(
+                "piggy_bank_update_missing_account_id",
+                piggy_bank_id=piggy_bank_id,
+            )
+            return None
+
+        payload: dict[str, Any] = {
+            "accounts": [{"account_id": account_id}],
+        }
 
         if name is not None:
             payload["name"] = name
@@ -258,12 +320,11 @@ class FireflyPiggyBankRepository:
         if object_group_title is not None:
             payload["object_group_title"] = object_group_title
 
-        if not payload:
-            logger.warning(
-                "piggy_bank_update_no_fields",
-                piggy_bank_id=piggy_bank_id,
-            )
-            return None
+        logger.info(
+            "piggy_bank_update_attempt",
+            piggy_bank_id=piggy_bank_id,
+            payload=payload,
+        )
 
         async with httpx.AsyncClient(timeout=self._timeout) as client:
             url = f"{self._api_url}/api/v1/piggy-banks/{piggy_bank_id}"
@@ -317,15 +378,57 @@ class FireflyPiggyBankRepository:
         """
         Add money to a piggy bank.
 
-        Uses Firefly III's piggy bank event endpoint to add money.
+        Updates the piggy bank's accounts array with new current_amount.
         """
-        # Fetch current piggy bank to get the current amount
+        # Fetch current piggy bank to get the current amount and account_id
         current = await self.get_by_id(piggy_bank_id)
         if current is None:
             return None
 
         new_amount = current.current_amount + amount
-        return await self.update(piggy_bank_id, current_amount=new_amount)
+        
+        # Firefly III v2: update current_amount through accounts array
+        payload = {
+            "accounts": [
+                {
+                    "account_id": current.account_id,
+                    "current_amount": str(new_amount),
+                }
+            ],
+        }
+        
+        logger.info(
+            "piggy_bank_add_money",
+            piggy_bank_id=piggy_bank_id,
+            old_amount=str(current.current_amount),
+            add_amount=str(amount),
+            new_amount=str(new_amount),
+            payload=payload,
+        )
+
+        async with httpx.AsyncClient(timeout=self._timeout) as client:
+            url = f"{self._api_url}/api/v1/piggy-banks/{piggy_bank_id}"
+            response = await client.put(url, headers=self._headers, json=payload)
+
+            if response.status_code == 200:
+                data = response.json().get("data")
+                if data:
+                    piggy_bank = self._map_piggy_bank(data)
+                    logger.info(
+                        "piggy_bank_money_added",
+                        piggy_bank_id=piggy_bank_id,
+                        amount=str(amount),
+                        new_current_amount=str(piggy_bank.current_amount),
+                    )
+                    return piggy_bank
+            else:
+                logger.error(
+                    "piggy_bank_add_money_failed",
+                    status_code=response.status_code,
+                    piggy_bank_id=piggy_bank_id,
+                    response_text=response.text[:500],
+                )
+        return None
 
     async def remove_money(
         self,
@@ -335,15 +438,57 @@ class FireflyPiggyBankRepository:
         """
         Remove money from a piggy bank.
 
-        Uses Firefly III's piggy bank update to decrease the amount.
+        Updates the piggy bank's accounts array with new current_amount.
         """
-        # Fetch current piggy bank to get the current amount
+        # Fetch current piggy bank to get the current amount and account_id
         current = await self.get_by_id(piggy_bank_id)
         if current is None:
             return None
 
         new_amount = max(Decimal("0"), current.current_amount - amount)
-        return await self.update(piggy_bank_id, current_amount=new_amount)
+        
+        # Firefly III v2: update current_amount through accounts array
+        payload = {
+            "accounts": [
+                {
+                    "account_id": current.account_id,
+                    "current_amount": str(new_amount),
+                }
+            ],
+        }
+        
+        logger.info(
+            "piggy_bank_remove_money",
+            piggy_bank_id=piggy_bank_id,
+            old_amount=str(current.current_amount),
+            remove_amount=str(amount),
+            new_amount=str(new_amount),
+            payload=payload,
+        )
+
+        async with httpx.AsyncClient(timeout=self._timeout) as client:
+            url = f"{self._api_url}/api/v1/piggy-banks/{piggy_bank_id}"
+            response = await client.put(url, headers=self._headers, json=payload)
+
+            if response.status_code == 200:
+                data = response.json().get("data")
+                if data:
+                    piggy_bank = self._map_piggy_bank(data)
+                    logger.info(
+                        "piggy_bank_money_removed",
+                        piggy_bank_id=piggy_bank_id,
+                        amount=str(amount),
+                        new_current_amount=str(piggy_bank.current_amount),
+                    )
+                    return piggy_bank
+            else:
+                logger.error(
+                    "piggy_bank_remove_money_failed",
+                    status_code=response.status_code,
+                    piggy_bank_id=piggy_bank_id,
+                    response_text=response.text[:500],
+                )
+        return None
 
     # =========================================================================
     # Mapping Helpers
@@ -353,11 +498,34 @@ class FireflyPiggyBankRepository:
         """Map Firefly API response to PiggyBank entity."""
         attrs = data.get("attributes", {})
 
+        # Handle both old format (account_id) and new format (accounts array)
+        account_id = ""
+        account_name = ""
+        
+        # Try old format first
+        if attrs.get("account_id"):
+            account_id = str(attrs.get("account_id", ""))
+            account_name = attrs.get("account_name", "")
+        # Try new format with accounts array
+        elif attrs.get("accounts") and len(attrs.get("accounts", [])) > 0:
+            first_account = attrs["accounts"][0]
+            account_id = str(first_account.get("id", "") or first_account.get("account_id", ""))
+            account_name = first_account.get("name", "") or first_account.get("account_name", "")
+        
+        logger.info(
+            "piggy_bank_mapping",
+            piggy_bank_id=data.get("id"),
+            account_id=account_id,
+            account_name=account_name,
+            current_amount=str(attrs.get("current_amount", "0")),
+            raw_attrs_keys=list(attrs.keys()),
+        )
+
         return PiggyBank(
             id=str(data.get("id", "")),
             name=attrs.get("name", ""),
-            account_id=str(attrs.get("account_id", "")),
-            account_name=attrs.get("account_name", ""),
+            account_id=account_id,
+            account_name=account_name,
             currency_code=attrs.get("currency_code", ""),
             current_amount=self._normalize_amount(attrs.get("current_amount")),
             target_amount=self._normalize_amount(attrs.get("target_amount")),
@@ -378,12 +546,37 @@ class FireflyPiggyBankRepository:
     def _map_event(self, data: dict[str, Any], piggy_bank_id: str) -> PiggyBankEvent:
         """Map Firefly API response to PiggyBankEvent entity."""
         attrs = data.get("attributes", {})
+        
+        # Try different date field names
+        event_date = (
+            self._parse_date(attrs.get("date"))
+            or self._parse_date(attrs.get("created_at"))
+            or self._parse_datetime(attrs.get("created_at"))
+        )
+        
+        # If we got a datetime from created_at, extract just the date
+        if event_date and hasattr(event_date, "date"):
+            event_date = event_date.date()
+        
+        # Default to today if no date found
+        if event_date is None:
+            from datetime import date as date_module
+            event_date = date_module.today()
+        
+        logger.debug(
+            "piggy_bank_event_mapping",
+            event_id=data.get("id"),
+            raw_date=attrs.get("date"),
+            raw_created_at=attrs.get("created_at"),
+            parsed_date=str(event_date),
+            attrs_keys=list(attrs.keys()),
+        )
 
         return PiggyBankEvent(
             id=str(data.get("id", "")),
             amount=self._normalize_amount(attrs.get("amount")),
             currency=attrs.get("currency_code", ""),
-            date=self._parse_date(attrs.get("date")) or date(1970, 1, 1),
+            date=event_date,
             piggy_bank_id=piggy_bank_id,
             piggy_bank_name=attrs.get("piggy_bank_name", ""),
             transaction_journal_id=attrs.get("transaction_journal_id"),

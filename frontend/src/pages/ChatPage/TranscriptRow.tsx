@@ -3,6 +3,7 @@ import type { ChatMessage } from './types';
 import { formatRunway, formatTextWithHighlights, FinancialValue } from './utils';
 import { SourcesStack } from './SourcesStack';
 import { LayoutRenderer } from '@/components/widgets';
+import { TextShimmer } from '@/components/core/text-shimmer';
 
 interface TranscriptRowProps {
   msg: ChatMessage;
@@ -52,11 +53,12 @@ export const TranscriptRow = ({ msg }: TranscriptRowProps) => {
           <div className={`absolute left-0 top-1/2 -translate-y-1/2 w-px h-4 transition-colors duration-700 ease-in-out ${agentLineClass}`}></div>
           
           <div className="flex items-center gap-3 overflow-hidden">
-            <div className="thought-shimmer-wrapper">
-              <span className="text-[11px] font-semibold tracking-tight text-[#28374A]/40 uppercase text-[9px] tracking-widest">
-                {latestEvent ? latestEvent.message : 'Initiating Analysis…'}
-              </span>
-            </div>
+            <TextShimmer 
+              className='text-[10px] font-mono font-medium tracking-widest uppercase [--base-color:rgba(40,55,74,0.4)] [--base-gradient-color:#28374A]' 
+              duration={1.2}
+            >
+              {latestEvent ? latestEvent.message : 'Initiating Analysis…'}
+            </TextShimmer>
             
             {latestEvent?.duration_ms && (
               <span className="text-[9px] font-mono text-[#DDD] shrink-0 animate-fade-in">

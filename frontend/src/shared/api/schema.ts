@@ -290,6 +290,172 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/piggy-banks/list": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Piggy Banks
+         * @description List all piggy banks.
+         *
+         *     Returns all virtual savings goals with their current progress.
+         */
+        get: operations["list_piggy_banks_piggy_banks_list_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/piggy-banks/{piggy_bank_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Piggy Bank
+         * @description Get a single piggy bank by ID.
+         */
+        get: operations["get_piggy_bank_piggy_banks__piggy_bank_id__get"];
+        /**
+         * Update Piggy Bank
+         * @description Update an existing piggy bank.
+         *
+         *     Only provided fields will be updated.
+         */
+        put: operations["update_piggy_bank_piggy_banks__piggy_bank_id__put"];
+        post?: never;
+        /**
+         * Delete Piggy Bank
+         * @description Delete a piggy bank.
+         *
+         *     This only removes the savings goal - it does not affect
+         *     the actual account balance.
+         */
+        delete: operations["delete_piggy_bank_piggy_banks__piggy_bank_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/piggy-banks/account/{account_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Piggy Banks For Account
+         * @description Get all piggy banks linked to a specific account.
+         */
+        get: operations["get_piggy_banks_for_account_piggy_banks_account__account_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/piggy-banks/{piggy_bank_id}/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Piggy Bank Events
+         * @description Get the event history for a piggy bank.
+         *
+         *     Shows all deposits and withdrawals for this savings goal.
+         */
+        get: operations["get_piggy_bank_events_piggy_banks__piggy_bank_id__events_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/piggy-banks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create Piggy Bank
+         * @description Create a new piggy bank (savings goal).
+         *
+         *     The piggy bank will be linked to the specified asset account.
+         *     Initial amount defaults to 0 if not specified.
+         */
+        post: operations["create_piggy_bank_piggy_banks_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/piggy-banks/{piggy_bank_id}/add": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add Money To Piggy Bank
+         * @description Add money to a piggy bank.
+         *
+         *     This is a virtual operation - it doesn't create a real transaction,
+         *     just increases the earmarked amount within the linked account.
+         */
+        post: operations["add_money_to_piggy_bank_piggy_banks__piggy_bank_id__add_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/piggy-banks/{piggy_bank_id}/remove": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Remove Money From Piggy Bank
+         * @description Remove money from a piggy bank.
+         *
+         *     This is a virtual operation - it doesn't create a real transaction,
+         *     just decreases the earmarked amount.
+         */
+        post: operations["remove_money_from_piggy_bank_piggy_banks__piggy_bank_id__remove_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/beancount/entries": {
         parameters: {
             query?: never;
@@ -1268,6 +1434,198 @@ export interface components {
              * @description Currency for value formatting
              */
             currency?: string | null;
+        };
+        /**
+         * PiggyBankCreateRequest
+         * @description Request schema for creating a piggy bank.
+         */
+        PiggyBankCreateRequest: {
+            /**
+             * Name
+             * @description Savings goal name
+             */
+            name: string;
+            /**
+             * Account Id
+             * @description ID of the linked asset account
+             */
+            account_id: string;
+            /**
+             * Target Amount
+             * @description Target amount to save (optional)
+             */
+            target_amount?: number | string | null;
+            /**
+             * Current Amount
+             * @description Initial amount (default 0)
+             */
+            current_amount?: number | string | null;
+            /**
+             * Start Date
+             * @description When to start saving (optional)
+             */
+            start_date?: string | null;
+            /**
+             * Target Date
+             * @description Target date to reach the goal (optional)
+             */
+            target_date?: string | null;
+            /**
+             * Notes
+             * @description Additional notes
+             */
+            notes?: string | null;
+            /**
+             * Object Group Title
+             * @description Group name for organizing piggy banks
+             */
+            object_group_title?: string | null;
+        };
+        /**
+         * PiggyBankCreateResponse
+         * @description Response schema for piggy bank creation.
+         */
+        PiggyBankCreateResponse: {
+            /** Success */
+            success: boolean;
+            piggy_bank?: components["schemas"]["PiggyBankResponse"] | null;
+            /** Message */
+            message: string;
+        };
+        /**
+         * PiggyBankDeleteResponse
+         * @description Response schema for piggy bank deletion.
+         */
+        PiggyBankDeleteResponse: {
+            /** Success */
+            success: boolean;
+            /** Message */
+            message: string;
+        };
+        /**
+         * PiggyBankEventResponse
+         * @description Response schema for a piggy bank event.
+         */
+        PiggyBankEventResponse: {
+            /** Id */
+            id: string;
+            /** Amount */
+            amount: number;
+            /** Currency */
+            currency: string;
+            /**
+             * Date
+             * Format: date
+             */
+            date: string;
+            /** Piggy Bank Id */
+            piggy_bank_id: string;
+            /** Piggy Bank Name */
+            piggy_bank_name: string;
+            /** Transaction Journal Id */
+            transaction_journal_id?: string | null;
+        };
+        /**
+         * PiggyBankEventsResponse
+         * @description Response schema for piggy bank events list.
+         */
+        PiggyBankEventsResponse: {
+            /** Events */
+            events: components["schemas"]["PiggyBankEventResponse"][];
+            /** Total */
+            total: number;
+        };
+        /**
+         * PiggyBankListResponse
+         * @description Response schema for piggy bank list.
+         */
+        PiggyBankListResponse: {
+            /** Piggy Banks */
+            piggy_banks: components["schemas"]["PiggyBankResponse"][];
+            /** Total */
+            total: number;
+        };
+        /**
+         * PiggyBankMoneyRequest
+         * @description Request schema for adding/removing money from a piggy bank.
+         */
+        PiggyBankMoneyRequest: {
+            /**
+             * Amount
+             * @description Amount to add/remove (positive)
+             */
+            amount: number | string;
+        };
+        /**
+         * PiggyBankResponse
+         * @description Response schema for a single piggy bank.
+         */
+        PiggyBankResponse: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Account Id */
+            account_id: string;
+            /** Account Name */
+            account_name: string;
+            /** Currency Code */
+            currency_code: string;
+            /** Current Amount */
+            current_amount: number;
+            /** Target Amount */
+            target_amount?: number | null;
+            /**
+             * Percentage
+             * @description Progress 0-100%
+             */
+            percentage?: number | null;
+            /** Left To Save */
+            left_to_save?: number | null;
+            /** Save Per Month */
+            save_per_month?: number | null;
+            /** Start Date */
+            start_date?: string | null;
+            /** Target Date */
+            target_date?: string | null;
+            /** Notes */
+            notes?: string | null;
+            /**
+             * Active
+             * @default true
+             */
+            active: boolean;
+            /**
+             * Order
+             * @default 0
+             */
+            order: number;
+            /** Object Group Id */
+            object_group_id?: string | null;
+            /** Object Group Title */
+            object_group_title?: string | null;
+        };
+        /**
+         * PiggyBankUpdateRequest
+         * @description Request schema for updating a piggy bank.
+         */
+        PiggyBankUpdateRequest: {
+            /** Name */
+            name?: string | null;
+            /** Target Amount */
+            target_amount?: number | string | null;
+            /** Current Amount */
+            current_amount?: number | string | null;
+            /** Start Date */
+            start_date?: string | null;
+            /** Target Date */
+            target_date?: string | null;
+            /** Notes */
+            notes?: string | null;
+            /** Active */
+            active?: boolean | null;
+            /** Object Group Title */
+            object_group_title?: string | null;
         };
         /**
          * QuantDeepScanRequest
@@ -2843,6 +3201,288 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CategoriesListResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_piggy_banks_piggy_banks_list_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PiggyBankListResponse"];
+                };
+            };
+        };
+    };
+    get_piggy_bank_piggy_banks__piggy_bank_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                piggy_bank_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PiggyBankResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_piggy_bank_piggy_banks__piggy_bank_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                piggy_bank_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PiggyBankUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PiggyBankCreateResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_piggy_bank_piggy_banks__piggy_bank_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                piggy_bank_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PiggyBankDeleteResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_piggy_banks_for_account_piggy_banks_account__account_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                account_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PiggyBankListResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_piggy_bank_events_piggy_banks__piggy_bank_id__events_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                piggy_bank_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PiggyBankEventsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_piggy_bank_piggy_banks_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PiggyBankCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PiggyBankCreateResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    add_money_to_piggy_bank_piggy_banks__piggy_bank_id__add_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                piggy_bank_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PiggyBankMoneyRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PiggyBankCreateResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    remove_money_from_piggy_bank_piggy_banks__piggy_bank_id__remove_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                piggy_bank_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PiggyBankMoneyRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PiggyBankCreateResponse"];
                 };
             };
             /** @description Validation Error */

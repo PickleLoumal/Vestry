@@ -24,7 +24,7 @@ const SUBMENU_DATA: Record<string, SubmenuData> = {
       {
         title: 'Quantitative Engine',
         items: [
-          { text: 'Market Overview', href: '/quant' },
+          { text: 'Overview', href: '/quant' },
           { text: 'Portfolio Analysis', href: '/quant/portfolio', comingSoon: true },
           { text: 'Risk Metrics', href: '/quant/risk', comingSoon: true },
           { text: 'Backtesting', href: '/quant/backtest', comingSoon: true },
@@ -56,6 +56,7 @@ const SUBMENU_DATA: Record<string, SubmenuData> = {
           { text: 'Cash Flow', href: '/analytics/cashflow', comingSoon: true },
           { text: 'Net Worth', href: '/analytics/networth', comingSoon: true },
           { text: 'Budgeting', href: '/analytics/budget', comingSoon: true },
+          { text: 'Savings', href: '/savings' },
         ]
       }
     ]
