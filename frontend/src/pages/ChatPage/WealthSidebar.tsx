@@ -186,7 +186,7 @@ export const WealthSidebar = ({ quantMetrics }: WealthSidebarProps) => {
 
   return (
     <div 
-      className="fixed right-6 top-6 bottom-6 z-40 bg-white/90 backdrop-blur-md rounded-[32px] shadow-[0_20px_50px_rgba(0,0,0,0.1)] border border-black/[0.03] overflow-hidden transition-all duration-500"
+      className="fixed right-6 top-[72px] bottom-6 z-40 bg-white/90 backdrop-blur-md rounded-[32px] shadow-[0_20px_50px_rgba(0,0,0,0.1)] border border-black/[0.03] overflow-hidden transition-all duration-500"
       style={{ width: `${SIDEBAR_WIDTH}px` }}
     >
       <div className="w-full h-full flex flex-col overflow-y-auto custom-scrollbar">

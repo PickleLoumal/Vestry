@@ -395,6 +395,25 @@ class PipelineService:
             rendered = self._presenter_router.render_system_error(health)
             yield json.dumps({"type": "result", "data": rendered.model_dump()}) + "\n"
 
+    async def get_sessions(self, limit: int = 100) -> list[str]:
+        """
+        Get list of active session IDs.
+
+        Args:
+            limit: Maximum number of sessions to return.
+
+        Returns:
+            List of session IDs.
+        """
+        if not self._memory:
+            return []
+        
+        try:
+            return await self._memory.get_session_ids(limit=limit)
+        except Exception as e:
+            logger.warning("session_list_failed", error=str(e))
+            return []
+
     async def _store_interaction(
         self,
         session_id: str,

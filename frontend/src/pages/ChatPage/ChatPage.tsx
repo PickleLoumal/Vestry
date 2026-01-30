@@ -1,13 +1,13 @@
 import { useState, useEffect, useRef } from 'react';
 import type { ChatMessage, StreamingEvent } from './types';
 import type { MarketDataResponse } from '@/shared/api/generated/model';
-import { THEME } from './constants';
 import { getTimeCode } from './utils';
-import { LeftNavigation } from './LeftNavigation';
+import { GlobalNav } from '@/components/ui/GlobalNav';
 import { FloatingStatusPill } from './FloatingStatusPill';
 import { TranscriptRow } from './TranscriptRow';
 import { WealthSidebar } from './WealthSidebar';
 import { ChatInput } from './ChatInput';
+import { ChatSessionSidebar } from './ChatSessionSidebar';
 import GradualBlur from '@/components/ui/GradualBlur';
 
 /**
@@ -23,7 +23,7 @@ export default function ChatPage() {
   const [activeAgent, setActiveAgent] = useState<string | null>(null);
   
   // Session ID for conversation memory continuity
-  const [sessionId] = useState(() => crypto.randomUUID());
+  const [sessionId, setSessionId] = useState<string>(() => crypto.randomUUID());
   
   // Real metrics from API response (SSOT: QuantReport.metrics)
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -314,8 +314,27 @@ export default function ChatPage() {
     }
   };
 
+  const handleSessionSelect = (id: string) => {
+    setSessionId(id);
+    setChatHistory([]); // Clear history or fetch history for that session (not implemented yet)
+    // In a real app, we would fetch history here using GET /agents/history/{id}
+  };
+
+  const handleNewSession = () => {
+    const newId = crypto.randomUUID();
+    setSessionId(newId);
+    setChatHistory([{
+      id: Date.now(),
+      role: 'strategist',
+      content: "New session started. Ready for analysis.",
+      timestamp: getTimeCode(),
+      verified: true,
+      ref: 'SYS-NEW'
+    }]);
+  };
+
   return (
-    <div className={`flex min-h-screen w-full pt-[48px] ${THEME.bg} text-[#28374A] overflow-hidden selection:bg-[#D3C7AD]/30`}>
+    <div className="min-h-screen bg-white text-zinc-900 font-sans selection:bg-zinc-900 selection:text-white overflow-hidden">
       
       {/* FLOATING STATUS PILL - Fixed at top center */}
       <FloatingStatusPill 
@@ -325,16 +344,22 @@ export default function ChatPage() {
         marketData={marketData}
       />
       
-      {/* 1. LEFT NAVIGATION - Floating Glass Pill */}
-      <LeftNavigation />
+      <GlobalNav />
 
-      {/* 2. MAIN CANVAS */}
-      <div className="flex-1 flex flex-col relative pl-[100px] pr-[360px]">
+      {/* MAIN LAYOUT */}
+      <div className="flex pt-[48px] h-screen">
+        
+        {/* LEFT SIDEBAR: SESSIONS */}
+        <ChatSessionSidebar 
+          currentSessionId={sessionId}
+          onSessionSelect={handleSessionSelect}
+          onNewSession={handleNewSession}
+        />
 
-        {/* 3. MAIN CONTENT AREA: TRANSCRIPT + SIDEBAR */}
-        <div className="flex-1 flex flex-row overflow-hidden relative z-[1]">
+        {/* MAIN CONTENT AREA */}
+        <main className="flex-1 relative flex flex-col min-w-0">
           
-          {/* TOP GRADUAL BLUR - Fade effect for scrolling content */}
+          {/* TOP GRADUAL BLUR */}
           <GradualBlur 
             position="top" 
             height="3rem"
@@ -343,54 +368,51 @@ export default function ChatPage() {
             divCount={4}
             opacity={0.6}
             zIndex={10}
+            className="pointer-events-none"
           />
           
-          {/* BOTTOM GRADUAL BLUR - Fade effect for scrolling content */}
-          <GradualBlur 
-            position="bottom" 
-            height="5rem"
-            exponential={true}
-            strength={5}
-            divCount={9}
-            opacity={0.6}
-            zIndex={10}
-          />
-          
-          {/* CENTER STAGE: THE TRANSCRIPT */}
-        <div className="flex-1 overflow-y-auto relative scrollbar-hide">
-            <div className="max-w-6xl mx-auto px-12 py-16 min-h-full flex flex-col justify-end">
-            
-            {/* Messages */}
-            <div className="space-y-16">
-              {chatHistory.map((msg) => (
-                <TranscriptRow 
-                  key={msg.id} 
-                  msg={msg}
-                />
-              ))}
+          {/* TRANSCRIPT */}
+          <div className="flex-1 overflow-y-auto relative scrollbar-hide pr-[340px]">
+            <div className="max-w-5xl mx-auto px-12 py-16 min-h-full flex flex-col justify-end">
+              
+              {/* Messages */}
+              <div className="space-y-16">
+                {chatHistory.map((msg) => (
+                  <TranscriptRow 
+                    key={msg.id} 
+                    msg={msg}
+                  />
+                ))}
+              </div>
+              
+              <div ref={messagesEndRef} />
+              
+              {/* Spacer for Input */}
+              <div className="h-40"></div>
             </div>
-            
-            <div ref={messagesEndRef} />
-            
-            {/* Spacer */}
-            <div className="h-40"></div>
           </div>
-        </div>
 
-          {/* 4. RIGHT SIDEBAR: WEALTH INTELLIGENCE (SSOT: QuantMetrics) */}
-          <WealthSidebar quantMetrics={quantMetrics} />
-        </div>
+          {/* INPUT */}
+          <div className="absolute bottom-8 left-0 right-[340px] z-30 pointer-events-none px-12">
+             <ChatInput 
+              input={input}
+              setInput={setInput}
+              isProcessing={isProcessing}
+              handleSend={handleSend}
+            />
+          </div>
 
-        {/* 5. THE INPUT: FLOATING PRECISION */}
-        <ChatInput 
-          input={input}
-          setInput={setInput}
-          isProcessing={isProcessing}
-          handleSend={handleSend}
-        />
+        </main>
+
+        {/* RIGHT SIDEBAR: WEALTH INTELLIGENCE */}
+        {/* We wrap it to position it correctly within the flex layout if needed, 
+            but WealthSidebar is fixed. We need to adjust its top position. */}
+        <div className="w-[340px] hidden xl:block relative">
+           {/* This div reserves space in the flex layout */}
+           <WealthSidebar quantMetrics={quantMetrics} />
+        </div>
 
       </div>
     </div>
   );
 }
-

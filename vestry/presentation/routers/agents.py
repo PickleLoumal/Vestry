@@ -138,3 +138,21 @@ async def analyze_stream(
             yield json.dumps({"type": "error", "detail": str(e)}) + "\n"
 
     return StreamingResponse(generate(), media_type="application/x-ndjson")
+
+
+@router.get(
+    "/sessions",
+    dependencies=[Depends(verify_bearer_token)],
+    response_model=list[str],
+)
+async def get_sessions(
+    service: Annotated[AnalysisService, Depends(get_analysis_service)],
+    limit: int = 100,
+) -> list[str]:
+    """
+    Get list of active session IDs.
+
+    Returns:
+        List of session IDs ordered by most recent activity.
+    """
+    return await service.get_sessions(limit=limit)

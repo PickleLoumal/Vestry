@@ -325,3 +325,16 @@ class IPipelineService(Protocol):
             AsyncGenerator yielding NDJSON events and final result.
         """
         ...
+
+    @abstractmethod
+    async def get_sessions(self, limit: int = 100) -> list[str]:
+        """
+        Get list of active session IDs.
+
+        Args:
+            limit: Maximum number of sessions to return.
+
+        Returns:
+            List of session IDs.
+        """
+        ...

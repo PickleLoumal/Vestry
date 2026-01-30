@@ -86,6 +86,18 @@ class AnalysisService:
             session_id=session_id,
         )
 
+    async def get_sessions(self, limit: int = 100) -> list[str]:
+        """
+        Get list of active session IDs.
+
+        Args:
+            limit: Maximum number of sessions to return.
+
+        Returns:
+            List of session IDs.
+        """
+        return await self._pipeline.get_sessions(limit=limit)
+
 
 # =====================================================
 # Factory Function
