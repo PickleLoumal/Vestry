@@ -144,6 +144,7 @@ class PipelineService:
                     output_schema=output_schema.value,
                     tool_calls=result.tool_calls,
                     strategist_output=strategist_output,
+                    widget_response=response,
                     success=True,
                 )
 
@@ -344,6 +345,7 @@ class PipelineService:
                     output_schema=output_schema.value,
                     tool_calls=result.tool_calls,
                     strategist_output=strategist_output,
+                    widget_response=response,
                     success=True,
                 )
 
@@ -414,6 +416,45 @@ class PipelineService:
             logger.warning("session_list_failed", error=str(e))
             return []
 
+    async def get_session_history(
+        self,
+        session_id: str,
+        limit: int = 20,
+    ) -> list[dict]:
+        """
+        Get conversation history for a specific session.
+
+        Args:
+            session_id: The session identifier.
+            limit: Maximum number of interactions to return.
+
+        Returns:
+            List of interaction dicts with query, response_summary, and widget_response.
+        """
+        if not self._memory:
+            return []
+        
+        try:
+            interactions = await self._memory.retrieve_session_history(
+                session_id=session_id,
+                limit=limit,
+            )
+            # Return in chronological order (oldest first for chat display)
+            return [
+                {
+                    "id": i.interaction_id,
+                    "query": i.query,
+                    "response_summary": i.response_summary,
+                    "tools_used": i.tools_used,
+                    "widget_response": i.widget_response,
+                    "created_at": i.created_at.isoformat(),
+                }
+                for i in reversed(interactions)
+            ]
+        except Exception as e:
+            logger.warning("session_history_failed", error=str(e), session_id=session_id)
+            return []
+
     async def _store_interaction(
         self,
         session_id: str,
@@ -421,6 +462,7 @@ class PipelineService:
         output_schema: str,
         tool_calls: list[Any],
         strategist_output: dict[str, Any],
+        widget_response: WidgetResponse | None = None,
         success: bool = True,
     ) -> None:
         """
@@ -432,6 +474,7 @@ class PipelineService:
             output_schema: The output schema used
             tool_calls: List of tools that were called
             strategist_output: The strategist's synthesized output
+            widget_response: The full WidgetResponse for UI restoration
             success: Whether the pipeline completed successfully
         """
         if not self._memory:
@@ -444,10 +487,12 @@ class PipelineService:
             # Extract tool names from tool call records
             tools_used = [tc.name for tc in tool_calls if hasattr(tc, "name")]
 
-            # Create a summary WITHOUT specific financial values
-            # Only store query intent and tools used - financial data must be fetched fresh
+            # Create a summary for context injection (not the full response)
             tools_str = ", ".join(tools_used) if tools_used else "no tools"
             summary = f"Query: {query[:100]}\nTools used: {tools_str}\nOutput type: {output_schema}"
+
+            # Convert WidgetResponse to dict for storage
+            widget_response_dict = widget_response.model_dump() if widget_response else None
 
             interaction = Interaction(
                 interaction_id=str(uuid.uuid4()),
@@ -456,6 +501,7 @@ class PipelineService:
                 response_summary=summary,
                 tools_used=tools_used,
                 output_schema=output_schema,
+                widget_response=widget_response_dict,
                 success=success,
             )
 
@@ -466,6 +512,7 @@ class PipelineService:
                 session_id=session_id,
                 tools_used=tools_used,
                 query_preview=query[:50],
+                has_widget_response=widget_response is not None,
             )
         except Exception as e:
             # Don't let memory storage failures break the pipeline

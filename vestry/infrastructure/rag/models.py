@@ -36,6 +36,10 @@ class Interaction(BaseModel):
         default=None,
         description="Output schema type if applicable (e.g., 'WidgetResponse')",
     )
+    widget_response: dict | None = Field(
+        default=None,
+        description="Full WidgetResponse JSON for complete UI restoration",
+    )
     created_at: datetime = Field(
         default_factory=datetime.utcnow,
         description="Timestamp when the interaction was created",

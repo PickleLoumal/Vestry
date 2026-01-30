@@ -17,11 +17,11 @@ export const TranscriptRow = ({ msg }: TranscriptRowProps) => {
     return (
       <div className="flex gap-12 animate-slide-up pr-20">
         <div className="w-[120px] shrink-0 text-right pt-2 flex flex-col items-end gap-1.5">
-          <span className="text-label text-zinc-900">Principal</span>
+          <span className="text-[10px] font-mono text-zinc-400 uppercase tracking-[0.2em]">Principal</span>
           <span className="text-[10px] font-mono text-zinc-400">{msg.timestamp}</span>
         </div>
         <div className="flex-1 border-l border-zinc-200 pl-10 py-1">
-          <div className="text-lg leading-8 text-zinc-900 whitespace-pre-wrap tracking-tight">
+          <div className="text-xl font-light leading-relaxed text-zinc-900 whitespace-pre-wrap tracking-tight">
             {msg.content}
           </div>
         </div>
@@ -43,7 +43,7 @@ export const TranscriptRow = ({ msg }: TranscriptRowProps) => {
     return (
       <div className="flex gap-12 animate-slide-up pr-20 group">
         <div className="w-[120px] shrink-0 text-right pt-2 flex flex-col items-end gap-1.5">
-          <span className="text-label text-zinc-900 opacity-20">Thinking</span>
+          <span className="text-[10px] font-mono text-zinc-400 uppercase tracking-[0.2em] opacity-50">Thinking</span>
           <span className="text-[10px] font-mono text-zinc-400 opacity-50">{msg.timestamp}</span>
         </div>
         
@@ -123,7 +123,7 @@ export const TranscriptRow = ({ msg }: TranscriptRowProps) => {
       <div className="flex gap-12 animate-slide-up pr-20">
         {/* Left Column: Metadata + Impact Card (stacked vertically) */}
         <div className="w-[120px] shrink-0 text-right pt-2 flex flex-col items-end gap-1.5">
-          <span className="text-label text-zinc-900">Strategist</span>
+          <span className="text-[10px] font-mono text-zinc-400 uppercase tracking-[0.2em]">Strategist</span>
           <span className="text-[10px] font-mono text-zinc-400">{msg.timestamp}</span>
           {msg.ref && (
             <span className="text-[9px] font-mono text-zinc-400 uppercase tracking-widest mt-2 border border-zinc-200 px-1 py-px">REF: {msg.ref}</span>
@@ -133,7 +133,7 @@ export const TranscriptRow = ({ msg }: TranscriptRowProps) => {
           {/* Shows for simulation results OR when metrics are available */}
           {showImpactCard && (
             <div className="w-[280px] mt-6 text-left">
-              <div className="border border-zinc-200 bg-white p-5 rounded-xl shadow-sm">
+              <div className="border border-zinc-200 bg-white p-6 rounded-sm shadow-[0_20px_40px_-10px_rgba(0,0,0,0.05)]">
                 {/* Audit Report Header */}
                 {(() => {
                   const rec = recommendation || simulation?.status || 'Unknown';
@@ -146,39 +146,39 @@ export const TranscriptRow = ({ msg }: TranscriptRowProps) => {
                     Critical: { dot: 'bg-red-500', text: 'text-red-700' },
                     Bankrupt: { dot: 'bg-red-900', text: 'text-red-900' },
                   };
-                  const colors = colorMap[rec] || { dot: 'bg-slate-400', text: 'text-slate-600' };
+                  const colors = colorMap[rec] || { dot: 'bg-zinc-400', text: 'text-zinc-600' };
                   
                   return (
-                    <div className="mb-5 pb-4 border-b border-zinc-100 flex items-center justify-between">
-                      <span className="text-label opacity-40">Audit Report</span>
+                    <div className="mb-6 pb-4 border-b border-zinc-100 flex items-center justify-between">
+                      <span className="text-[9px] font-mono uppercase tracking-[0.2em] text-zinc-400">Audit Report</span>
                       <div className="flex items-center gap-2">
                         <div className={`w-1.5 h-1.5 rounded-full ${colors.dot}`}></div>
-                        <span className={`text-[9px] uppercase font-bold tracking-widest ${colors.text}`}>{rec}</span>
+                        <span className={`text-[9px] uppercase font-mono tracking-widest ${colors.text}`}>{rec}</span>
                       </div>
                     </div>
                   );
                 })()}
                 
                 {/* Primary Metrics: Assets & Runway */}
-                <div className="space-y-5">
-                  <div className="grid grid-cols-2 gap-6">
+                <div className="space-y-6">
+                  <div className="grid grid-cols-2 gap-8">
                         <div>
-                          <div className="text-label mb-2">Liquid Assets</div>
+                          <div className="text-[9px] font-mono uppercase tracking-widest text-zinc-400 mb-2">Liquid Assets</div>
                           {liquidAssetsPost !== undefined && liquidAssetsPost !== liquidAssetsPre ? (
                             <>
-                              <div className="text-sm text-zinc-400 tracking-tight mb-1">
+                              <div className="text-xs text-zinc-400 tracking-tight mb-1">
                                 {liquidAssetsPre !== 0 ? (
                                   <span>{(liquidAssetsPre / 1000000).toFixed(2)}M</span>
                                 ) : (
                                   <span>—</span>
                                 )}
                               </div>
-                              <div className={`text-xl flex items-center gap-1 ${liquidAssetsPost < liquidAssetsPre ? 'text-red-600' : 'text-emerald-600'}`}>
-                                <span className="opacity-30 text-sm">→</span> {(liquidAssetsPost / 1000000).toFixed(2)}M
+                              <div className={`text-lg font-light flex items-center gap-1 ${liquidAssetsPost < liquidAssetsPre ? 'text-red-600' : 'text-emerald-600'}`}>
+                                <span className="opacity-30 text-xs">→</span> {(liquidAssetsPost / 1000000).toFixed(2)}M
                               </div>
                             </>
                           ) : (
-                            <div className="text-xl text-zinc-900 tracking-tight">
+                            <div className="text-lg font-light text-zinc-900 tracking-tight">
                               {liquidAssetsPre !== 0 ? (
                                 <span>{(liquidAssetsPre / 1000000).toFixed(2)}M</span>
                               ) : (
@@ -189,24 +189,24 @@ export const TranscriptRow = ({ msg }: TranscriptRowProps) => {
                         </div>
                         
                         <div>
-                          <div className="text-label mb-2">Runway</div>
+                          <div className="text-[9px] font-mono uppercase tracking-widest text-zinc-400 mb-2">Runway</div>
                           {runwayPost !== undefined && runwayPost !== runwayPre ? (
                             <>
-                              <div className="text-sm text-zinc-400 tracking-tight mb-1">
+                              <div className="text-xs text-zinc-400 tracking-tight mb-1">
                                 {runwayPre !== undefined ? (
-                                  <span>{formatRunway(runwayPre)} <span className="text-[10px]">MO</span></span>
+                                  <span>{formatRunway(runwayPre)} <span className="text-[9px]">MO</span></span>
                                 ) : (
                                   <span>—</span>
                                 )}
                               </div>
-                              <div className={`text-xl flex items-center gap-1 ${Number(runwayPost) < Number(runwayPre) ? 'text-red-600' : 'text-emerald-600'}`}>
-                                <span className="opacity-30 text-sm">→</span> {formatRunway(runwayPost)} <span className="text-[10px] text-current/40">MO</span>
+                              <div className={`text-lg font-light flex items-center gap-1 ${Number(runwayPost) < Number(runwayPre) ? 'text-red-600' : 'text-emerald-600'}`}>
+                                <span className="opacity-30 text-xs">→</span> {formatRunway(runwayPost)} <span className="text-[9px] text-current/40">MO</span>
                               </div>
                             </>
                           ) : (
-                            <div className="text-xl text-zinc-900 tracking-tight">
+                            <div className="text-lg font-light text-zinc-900 tracking-tight">
                               {runwayPre !== undefined ? (
-                                <span>{formatRunway(runwayPre)} <span className="text-[10px] text-zinc-400">MO</span></span>
+                                <span>{formatRunway(runwayPre)} <span className="text-[9px] text-zinc-400">MO</span></span>
                               ) : (
                                 <span className="text-zinc-300">—</span>
                               )}
@@ -219,8 +219,8 @@ export const TranscriptRow = ({ msg }: TranscriptRowProps) => {
                   {expense > 0 && (
                     <div className="pt-4 border-t border-zinc-100">
                       <div className="flex justify-between items-center">
-                        <span className="text-label">Audit Impact</span>
-                        <span className="text-[13px] text-zinc-900">
+                        <span className="text-[9px] font-mono uppercase tracking-widest text-zinc-400">Audit Impact</span>
+                        <span className="text-xs font-medium text-zinc-900 tabular-nums">
                           {Math.round(expense).toLocaleString()}
                         </span>
                       </div>
@@ -233,8 +233,8 @@ export const TranscriptRow = ({ msg }: TranscriptRowProps) => {
                       {/* Concentration */}
                       {concentrationRatio !== undefined && (
                         <div className="flex justify-between items-center">
-                          <span className="text-[11px] text-zinc-400 font-semibold">Concentration</span>
-                          <span className={`text-[11px] ${
+                          <span className="text-[9px] font-medium text-zinc-400 uppercase tracking-wide">Concentration</span>
+                          <span className={`text-[10px] font-medium ${
                             concentrationRatio > 0.5 ? 'text-red-600' : 
                             concentrationRatio > 0.2 ? 'text-amber-600' : 'text-zinc-900'
                           }`}>
@@ -246,8 +246,8 @@ export const TranscriptRow = ({ msg }: TranscriptRowProps) => {
                       {/* Liquidity Coverage */}
                       {liquidityCoverage !== undefined && (
                         <div className="flex justify-between items-center">
-                          <span className="text-[11px] text-zinc-400 font-semibold">Emergency Reserve</span>
-                          <span className="text-[11px] text-zinc-900">
+                          <span className="text-[9px] font-medium text-zinc-400 uppercase tracking-wide">Emergency Reserve</span>
+                          <span className="text-[10px] font-medium text-zinc-900">
                             {liquidityCoverage.toFixed(1)} MO
                           </span>
                         </div>
@@ -256,8 +256,8 @@ export const TranscriptRow = ({ msg }: TranscriptRowProps) => {
                       {/* Debt Quality Score */}
                       {debtQualityScore !== undefined && (
                         <div className="flex justify-between items-center">
-                          <span className="text-[11px] text-zinc-400 font-semibold">Liability Quality</span>
-                          <span className={`text-[11px] ${
+                          <span className="text-[9px] font-medium text-zinc-400 uppercase tracking-wide">Liability Quality</span>
+                          <span className={`text-[10px] font-medium ${
                             debtQualityScore >= 90 ? 'text-emerald-600' :
                             debtQualityScore >= 70 ? 'text-amber-600' : 'text-red-600'
                           }`}>
@@ -269,8 +269,8 @@ export const TranscriptRow = ({ msg }: TranscriptRowProps) => {
                       {/* Net Worth */}
                       {netWorth !== undefined && (
                         <div className="flex justify-between items-center pt-3 border-t border-dashed border-zinc-100">
-                          <span className="text-label opacity-40">Global Equity</span>
-                          <span className={`text-[11px]`} style={{ color: '#5B242A' }}>
+                          <span className="text-[9px] font-mono uppercase tracking-widest text-zinc-400">Global Equity</span>
+                          <span className={`text-[10px] font-medium`} style={{ color: '#5B242A' }}>
                             {(netWorth / 1000000).toFixed(2)}M
                           </span>
                         </div>
@@ -286,7 +286,7 @@ export const TranscriptRow = ({ msg }: TranscriptRowProps) => {
         {/* Right Column: SDUI Content - with vertical line */}
         <div className="flex-1 border-l border-zinc-200 pl-10 py-1">
           {msg.sduiResponse.health_warning && (
-            <div className="mb-4 p-3 bg-amber-50 border border-amber-200 text-amber-800 text-[9px] font-mono uppercase font-bold tracking-[0.15em] rounded-sm">
+            <div className="mb-6 p-4 bg-amber-50 border border-amber-100 text-amber-900 text-[10px] font-mono uppercase font-mono tracking-[0.15em] rounded-sm">
               {msg.sduiResponse.health_warning}
             </div>
           )}
@@ -294,11 +294,11 @@ export const TranscriptRow = ({ msg }: TranscriptRowProps) => {
             <LayoutRenderer layout={msg.sduiResponse.layout} />
           </div>
           {msg.verified && (
-            <div className="mt-6 flex items-center gap-2 group cursor-pointer w-fit opacity-30 hover:opacity-100 transition-opacity">
+            <div className="mt-8 flex items-center gap-2 group cursor-pointer w-fit opacity-30 hover:opacity-100 transition-opacity">
               <div className="w-5 h-5 rounded-full border border-zinc-200 flex items-center justify-center bg-white">
                 <Check size={10} className="text-zinc-900" strokeWidth={2} aria-hidden="true" />
               </div>
-              <span className="text-label text-zinc-500">
+              <span className="text-[9px] font-mono uppercase tracking-[0.15em] text-zinc-500">
                 Verified by Guardian Protocol
               </span>
             </div>
@@ -314,22 +314,22 @@ export const TranscriptRow = ({ msg }: TranscriptRowProps) => {
     return (
       <div className="flex gap-12 animate-slide-up pr-20">
         <div className="w-[120px] shrink-0 text-right pt-2 flex flex-col items-end gap-1">
-          <span className="text-[10px] font-bold text-zinc-900 uppercase tracking-[0.2em]">Strategist</span>
+          <span className="text-[10px] font-mono text-zinc-400 uppercase tracking-[0.2em]">Strategist</span>
           <span className="text-[10px] font-mono text-zinc-400">{msg.timestamp}</span>
           {msg.ref && (
             <span className="text-[9px] font-mono text-zinc-300 uppercase tracking-widest mt-2 border border-zinc-200 px-1 py-px">REF: {msg.ref}</span>
           )}
         </div>
         <div className="flex-1 border-l border-zinc-200 pl-10 py-1">
-          <div className="text-lg leading-8 text-zinc-900 whitespace-pre-wrap">
+          <div className="text-xl font-light leading-relaxed text-zinc-900 whitespace-pre-wrap">
             {msg.content}
           </div>
           {msg.verified && (
-            <div className="mt-6 flex items-center gap-2 group cursor-pointer w-fit opacity-40 hover:opacity-100 transition-opacity">
+            <div className="mt-8 flex items-center gap-2 group cursor-pointer w-fit opacity-40 hover:opacity-100 transition-opacity">
               <div className="w-5 h-5 rounded-full border border-zinc-200 flex items-center justify-center bg-white">
                 <Check size={10} className="text-zinc-900" strokeWidth={2} aria-hidden="true" />
               </div>
-              <span className="text-[9px] text-zinc-500 font-bold uppercase tracking-[0.15em]">
+              <span className="text-[9px] text-zinc-500 font-mono uppercase tracking-[0.15em]">
                 Verified by Guardian Protocol
               </span>
             </div>
@@ -378,7 +378,7 @@ export const TranscriptRow = ({ msg }: TranscriptRowProps) => {
     <div className="flex gap-12 animate-slide-up pr-20">
       {/* Metadata Column */}
       <div className="w-[120px] shrink-0 text-right pt-2 flex flex-col items-end gap-1">
-        <span className="text-[10px] font-bold text-zinc-900 uppercase tracking-[0.2em]">Strategist</span>
+        <span className="text-[10px] font-mono text-zinc-900 uppercase tracking-[0.2em]">Strategist</span>
         <span className="text-[10px] font-mono text-zinc-400">{msg.timestamp}</span>
         {msg.ref && (
           <span className="text-[9px] font-mono text-zinc-300 uppercase tracking-widest mt-2 border border-zinc-200 px-1 py-px">REF: {msg.ref}</span>
@@ -399,11 +399,11 @@ export const TranscriptRow = ({ msg }: TranscriptRowProps) => {
                     cashFlowStatus === 'MANAGEABLE' || cashFlowStatus === 'TIGHT' ? 'bg-amber-500' :
                     'bg-emerald-500'
                   }`} />
-                  <span className="text-[11px] font-bold uppercase tracking-[0.15em]">{cashFlowStatus}</span>
+                  <span className="text-[11px] font-mono uppercase tracking-[0.15em]">{cashFlowStatus}</span>
                 </div>
 
                 {/* Main Recommendation */}
-                <div className="text-lg leading-8 text-zinc-900 whitespace-pre-wrap mb-8">
+                <div className="text-xl font-light leading-relaxed text-zinc-900 whitespace-pre-wrap mb-8">
                   "{formatTextWithHighlights(recommendation)}"
                 </div>
 
@@ -491,7 +491,7 @@ export const TranscriptRow = ({ msg }: TranscriptRowProps) => {
                     <div className="w-5 h-5 rounded-full border border-zinc-200 flex items-center justify-center bg-white">
                       <Check size={10} className="text-zinc-900" strokeWidth={2} aria-hidden="true" />
                     </div>
-                    <span className="text-[9px] text-zinc-500 font-bold uppercase tracking-[0.15em]">
+                    <span className="text-[9px] text-zinc-500 font-mono uppercase tracking-[0.15em]">
                       Verified by Guardian Protocol
                     </span>
                   </div>
@@ -532,7 +532,7 @@ export const TranscriptRow = ({ msg }: TranscriptRowProps) => {
                         <div className="pt-4 border-t border-zinc-200">
                           <div className="flex justify-between items-baseline">
                             <span className="text-label">Post-Impact Flow</span>
-                            <div className={`text-xs font-mono font-bold ${simulatedNetFlow < 0 ? 'text-red-600' : 'text-emerald-600'}`}>
+                            <div className={`text-xs font-mono font-mono ${simulatedNetFlow < 0 ? 'text-red-600' : 'text-emerald-600'}`}>
                               {simulatedNetFlow > 0 ? '+' : ''}
                               <FinancialValue value={Math.round(simulatedNetFlow)} />
                             </div>
@@ -548,4 +548,3 @@ export const TranscriptRow = ({ msg }: TranscriptRowProps) => {
     </div>
   );
 };
-

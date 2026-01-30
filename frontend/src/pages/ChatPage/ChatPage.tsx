@@ -3,7 +3,7 @@ import type { ChatMessage, StreamingEvent } from './types';
 import type { MarketDataResponse } from '@/shared/api/generated/model';
 import { getTimeCode } from './utils';
 import { GlobalNav } from '@/components/ui/GlobalNav';
-import { FloatingStatusPill } from './FloatingStatusPill';
+import { MarketIntelligenceStrip } from './MarketIntelligenceStrip';
 import { TranscriptRow } from './TranscriptRow';
 import { WealthSidebar } from './WealthSidebar';
 import { ChatInput } from './ChatInput';
@@ -45,6 +45,7 @@ export default function ChatPage() {
   ]);
   
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const scrollContainerRef = useRef<HTMLDivElement>(null);
   const isInitialMarketFetch = useRef(true);
 
   // Fetch initial data on mount - parallelized to eliminate waterfall
@@ -314,10 +315,99 @@ export default function ChatPage() {
     }
   };
 
-  const handleSessionSelect = (id: string) => {
+  const handleSessionSelect = async (id: string) => {
     setSessionId(id);
-    setChatHistory([]); // Clear history or fetch history for that session (not implemented yet)
-    // In a real app, we would fetch history here using GET /agents/history/{id}
+    
+    // Fetch history for this session
+    try {
+      const response = await fetch(`http://127.0.0.1:8000/agents/sessions/${id}/history`, {
+        headers: {
+          'Authorization': 'Bearer dev-token'
+        }
+      });
+      
+      if (response.ok) {
+        const history = await response.json();
+        
+        if (history.length === 0) {
+          setChatHistory([{
+            id: Date.now(),
+            role: 'strategist',
+            content: "Session restored. No previous messages found.",
+            timestamp: getTimeCode(),
+            verified: true,
+            ref: 'SYS-RESTORE'
+          }]);
+          return;
+        }
+        
+        // Convert history to ChatMessage format
+        const messages: ChatMessage[] = [];
+        let msgId = Date.now();
+        for (const item of history) {
+          const timestamp = new Date(item.created_at).toLocaleTimeString('en-US', { 
+            hour12: false, 
+            hour: '2-digit', 
+            minute: '2-digit', 
+            second: '2-digit' 
+          });
+          
+          // Add user message
+          messages.push({
+            id: msgId++,
+            role: 'user',
+            content: item.query,
+            timestamp,
+          });
+          
+          // Add strategist response with full SDUI if available
+          if (item.widget_response) {
+            // Full SDUI response available - render complete UI
+            messages.push({
+              id: msgId++,
+              role: 'strategist',
+              content: '',
+              timestamp,
+              verified: true,
+              ref: `HIST-${item.id.slice(0, 4).toUpperCase()}`,
+              sduiResponse: item.widget_response,
+            });
+          } else {
+            // Fallback to summary for old records without widget_response
+            messages.push({
+              id: msgId++,
+              role: 'strategist',
+              content: item.response_summary,
+              timestamp,
+              verified: true,
+              ref: `HIST-${item.id.slice(0, 4).toUpperCase()}`,
+            });
+          }
+        }
+        
+        setChatHistory(messages);
+        
+        // Scroll to top when loading history
+        setTimeout(() => {
+          scrollContainerRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+        }, 100);
+      } else {
+        setChatHistory([{
+          id: Date.now(),
+          role: 'strategist',
+          content: "Failed to load session history.",
+          timestamp: getTimeCode(),
+        }]);
+      }
+    } catch (error) {
+      console.error('Failed to fetch session history:', error);
+      setChatHistory([{
+        id: Date.now(),
+        role: 'strategist',
+        content: "Error loading session history.",
+        timestamp: getTimeCode(),
+      }]);
+    }
   };
 
   const handleNewSession = () => {
@@ -334,32 +424,38 @@ export default function ChatPage() {
   };
 
   return (
-    <div className="min-h-screen bg-white text-zinc-900 font-sans selection:bg-zinc-900 selection:text-white overflow-hidden">
+    <div className="h-screen bg-white text-zinc-900 font-sans selection:bg-zinc-900 selection:text-white overflow-hidden flex flex-col pt-[48px]">
       
-      {/* FLOATING STATUS PILL - Fixed at top center */}
-      <FloatingStatusPill 
-        isProcessing={isProcessing}
-        activeAgent={activeAgent}
-        marketLoading={marketLoading}
-        marketData={marketData}
-      />
-      
+      {/* GlobalNav is position:fixed, so it's outside the flow */}
       <GlobalNav />
-
-      {/* MAIN LAYOUT */}
-      <div className="flex pt-[48px] h-screen">
-        
-        {/* LEFT SIDEBAR: SESSIONS */}
-        <ChatSessionSidebar 
-          currentSessionId={sessionId}
-          onSessionSelect={handleSessionSelect}
-          onNewSession={handleNewSession}
+      
+      {/* FIXED HEADER - below the fixed GlobalNav */}
+      <div className="flex-shrink-0">
+        <MarketIntelligenceStrip 
+          isProcessing={isProcessing}
+          activeAgent={activeAgent}
+          marketLoading={marketLoading}
+          marketData={marketData}
         />
+      </div>
 
-        {/* MAIN CONTENT AREA */}
-        <main className="flex-1 relative flex flex-col min-w-0">
+
+      {/* TRIPTYCH LAYOUT - Three independent scrolling columns */}
+      <div className="flex flex-1 min-h-0">
+        
+        {/* LEFT COLUMN: Sessions - Independent scroll */}
+        <div className="w-[200px] flex-shrink-0 border-r border-zinc-100 overflow-y-auto scrollbar-hide">
+          <ChatSessionSidebar 
+            currentSessionId={sessionId}
+            onSessionSelect={handleSessionSelect}
+            onNewSession={handleNewSession}
+          />
+        </div>
+
+        {/* CENTER COLUMN: Chat - Independent scroll + floating input */}
+        <main className="flex-1 flex flex-col min-w-0 min-h-0 relative overflow-hidden">
           
-          {/* TOP GRADUAL BLUR */}
+          {/* Top GradualBlur overlay */}
           <GradualBlur 
             position="top" 
             height="3rem"
@@ -371,12 +467,15 @@ export default function ChatPage() {
             className="pointer-events-none"
           />
           
-          {/* TRANSCRIPT */}
-          <div className="flex-1 overflow-y-auto relative scrollbar-hide pr-[340px]">
-            <div className="max-w-5xl mx-auto px-12 py-16 min-h-full flex flex-col justify-end">
+          {/* Scrollable transcript area */}
+          <div ref={scrollContainerRef} className="absolute inset-0 overflow-y-auto scrollbar-hide">
+            <div className="max-w-4xl mx-auto px-12 pt-8 pb-48 min-h-full flex flex-col">
+              
+              {/* Spacer - pushes content to bottom when few messages */}
+              <div className="flex-1" />
               
               {/* Messages */}
-              <div className="space-y-16">
+              <div className="space-y-24">
                 {chatHistory.map((msg) => (
                   <TranscriptRow 
                     key={msg.id} 
@@ -386,15 +485,12 @@ export default function ChatPage() {
               </div>
               
               <div ref={messagesEndRef} />
-              
-              {/* Spacer for Input */}
-              <div className="h-40"></div>
             </div>
           </div>
 
-          {/* INPUT */}
-          <div className="absolute bottom-8 left-0 right-[340px] z-30 pointer-events-none px-12">
-             <ChatInput 
+          {/* FLOATING INPUT - Absolute positioned with gradient fade */}
+          <div className="absolute bottom-0 left-0 right-0 z-20 pointer-events-none px-12 pb-8 pt-24 bg-gradient-to-t from-white via-white/80 to-transparent">
+            <ChatInput 
               input={input}
               setInput={setInput}
               isProcessing={isProcessing}
@@ -404,12 +500,11 @@ export default function ChatPage() {
 
         </main>
 
-        {/* RIGHT SIDEBAR: WEALTH INTELLIGENCE */}
-        {/* We wrap it to position it correctly within the flex layout if needed, 
-            but WealthSidebar is fixed. We need to adjust its top position. */}
-        <div className="w-[340px] hidden xl:block relative">
-           {/* This div reserves space in the flex layout */}
-           <WealthSidebar quantMetrics={quantMetrics} />
+        {/* RIGHT COLUMN: Wealth Sidebar - Independent scroll */}
+        <div className="w-[360px] hidden xl:flex flex-col flex-shrink-0 border-l border-zinc-100 bg-white min-h-0">
+          <div className="flex-1 overflow-y-auto scrollbar-hide">
+            <WealthSidebar quantMetrics={quantMetrics} />
+          </div>
         </div>
 
       </div>

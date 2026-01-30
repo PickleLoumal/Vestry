@@ -156,3 +156,21 @@ async def get_sessions(
         List of session IDs ordered by most recent activity.
     """
     return await service.get_sessions(limit=limit)
+
+
+@router.get(
+    "/sessions/{session_id}/history",
+    dependencies=[Depends(verify_bearer_token)],
+)
+async def get_session_history(
+    session_id: str,
+    service: Annotated[AnalysisService, Depends(get_analysis_service)],
+    limit: int = 20,
+) -> list[dict]:
+    """
+    Get conversation history for a specific session.
+
+    Returns:
+        List of interactions (query + response_summary) ordered by time.
+    """
+    return await service.get_session_history(session_id=session_id, limit=limit)

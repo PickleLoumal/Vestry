@@ -94,10 +94,17 @@ class MemoryService:
                 response_summary TEXT NOT NULL,
                 tools_used TEXT[] DEFAULT '{{}}',
                 output_schema TEXT,
+                widget_response JSONB,
                 embedding vector({self._embedding_dim}),
                 success BOOLEAN DEFAULT TRUE,
                 created_at TIMESTAMPTZ DEFAULT NOW()
             )
+        """)
+
+        # Migration: Add widget_response column if table already exists without it
+        await conn.execute("""
+            ALTER TABLE rag_conversations 
+            ADD COLUMN IF NOT EXISTS widget_response JSONB
         """)
 
         # Create indexes
@@ -155,6 +162,8 @@ class MemoryService:
         Args:
             interaction: The Interaction to store
         """
+        import json as json_lib
+
         if not self._embedder:
             raise RuntimeError("Embedder not configured. Set VOYAGE_API_KEY.")
 
@@ -162,16 +171,24 @@ class MemoryService:
         embedding = self._embedder([interaction.query])[0]
         emb_str = f"[{','.join(str(x) for x in embedding)}]"
 
+        # Convert widget_response dict to JSON string for JSONB storage
+        widget_response_json = (
+            json_lib.dumps(interaction.widget_response)
+            if interaction.widget_response
+            else None
+        )
+
         async with self._connection() as conn:
             await conn.execute(
                 """
                 INSERT INTO rag_conversations
-                (id, session_id, query, response_summary, tools_used, output_schema, embedding, success, created_at)
-                VALUES ($1, $2, $3, $4, $5, $6, $7::vector, $8, $9)
+                (id, session_id, query, response_summary, tools_used, output_schema, widget_response, embedding, success, created_at)
+                VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8::vector, $9, $10)
                 ON CONFLICT (id) DO UPDATE SET
                     response_summary = EXCLUDED.response_summary,
                     tools_used = EXCLUDED.tools_used,
                     output_schema = EXCLUDED.output_schema,
+                    widget_response = EXCLUDED.widget_response,
                     success = EXCLUDED.success
                 """,
                 interaction.interaction_id,
@@ -180,6 +197,7 @@ class MemoryService:
                 interaction.response_summary,
                 interaction.tools_used,
                 interaction.output_schema,
+                widget_response_json,
                 emb_str,
                 interaction.success,
                 interaction.created_at,
@@ -190,6 +208,7 @@ class MemoryService:
             interaction_id=interaction.interaction_id,
             session_id=interaction.session_id,
             tools_used=interaction.tools_used,
+            has_widget_response=interaction.widget_response is not None,
         )
 
     async def retrieve_session_history(
@@ -207,11 +226,13 @@ class MemoryService:
         Returns:
             List of Interactions ordered by most recent first
         """
+        import json as json_lib
+
         async with self._connection() as conn:
             rows = await conn.fetch(
                 """
                 SELECT id, session_id, query, response_summary, tools_used,
-                       output_schema, success, created_at
+                       output_schema, widget_response, success, created_at
                 FROM rag_conversations
                 WHERE session_id = $1
                 ORDER BY created_at DESC
@@ -223,6 +244,14 @@ class MemoryService:
 
         interactions = []
         for row in rows:
+            # Parse widget_response from JSONB
+            widget_response = None
+            if row["widget_response"]:
+                try:
+                    widget_response = json_lib.loads(row["widget_response"])
+                except (json_lib.JSONDecodeError, TypeError):
+                    pass
+
             interactions.append(
                 Interaction(
                     interaction_id=row["id"],
@@ -231,6 +260,7 @@ class MemoryService:
                     response_summary=row["response_summary"],
                     tools_used=row["tools_used"] or [],
                     output_schema=row["output_schema"],
+                    widget_response=widget_response,
                     success=row["success"],
                     created_at=row["created_at"],
                 )

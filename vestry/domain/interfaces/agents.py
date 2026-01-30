@@ -338,3 +338,21 @@ class IPipelineService(Protocol):
             List of session IDs.
         """
         ...
+
+    @abstractmethod
+    async def get_session_history(
+        self,
+        session_id: str,
+        limit: int = 20,
+    ) -> list[dict]:
+        """
+        Get conversation history for a specific session.
+
+        Args:
+            session_id: The session identifier.
+            limit: Maximum number of interactions to return.
+
+        Returns:
+            List of interaction dicts with query and response_summary.
+        """
+        ...

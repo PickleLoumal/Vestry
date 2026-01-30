@@ -16,8 +16,6 @@ ChartJS.register(
   Legend
 );
 
-const SIDEBAR_WIDTH = 320;
-
 /**
  * QuantMetrics shape from QuantReport (SSOT)
  * All data must come from Quant module - no calculations in frontend
@@ -129,7 +127,7 @@ export const WealthSidebar = ({ quantMetrics }: WealthSidebarProps) => {
       case 'Safe': return { text: 'Low Risk', color: 'text-emerald-600' };
       case 'Warning': return { text: 'Medium Risk', color: 'text-amber-600' };
       case 'Critical': return { text: 'High Risk', color: 'text-red-600' };
-      default: return { text: '— —', color: 'text-[#28374A]/40' };
+      default: return { text: '— —', color: 'text-zinc-400' };
     }
   };
   
@@ -145,13 +143,13 @@ export const WealthSidebar = ({ quantMetrics }: WealthSidebarProps) => {
         allocationByCategory.fixed || 0
       ],
       backgroundColor: [
-        '#28374A',
-        '#6B7B8C',
-        '#D3C7AD',
+        '#18181b', // zinc-900
+        '#71717a', // zinc-500
+        '#d4d4d8', // zinc-300
       ],
       borderColor: '#ffffff',
       borderWidth: 2,
-      cutout: '82%',
+      cutout: '85%',
       borderRadius: 2,
       spacing: 0,
     }]
@@ -164,18 +162,18 @@ export const WealthSidebar = ({ quantMetrics }: WealthSidebarProps) => {
       legend: { display: false },
         tooltip: {
         enabled: true,
-        backgroundColor: 'rgba(40, 55, 74, 0.95)',
+        backgroundColor: 'rgba(24, 24, 27, 0.95)',
         titleFont: { size: 10, family: 'Inter', weight: 'bold' as const },
         bodyFont: { size: 10, family: 'Inter' },
         padding: 10,
-        cornerRadius: 8,
+        cornerRadius: 4,
         displayColors: false,
         callbacks: {
           label: (context: any) => {
             const value = context.raw;
             const total = context.dataset.data.reduce((a: number, b: number) => a + b, 0);
             const pct = total > 0 ? ((value / total) * 100).toFixed(1) : 0;
-            return `¥${value.toLocaleString()} (${pct}%)`;
+            return `$${value.toLocaleString()} (${pct}%)`;
           }
         }
       }
@@ -185,199 +183,189 @@ export const WealthSidebar = ({ quantMetrics }: WealthSidebarProps) => {
 
 
   return (
-    <div 
-      className="fixed right-6 top-[72px] bottom-6 z-40 bg-white/90 backdrop-blur-md rounded-[32px] shadow-[0_20px_50px_rgba(0,0,0,0.1)] border border-black/[0.03] overflow-hidden transition-all duration-500"
-      style={{ width: `${SIDEBAR_WIDTH}px` }}
-    >
-      <div className="w-full h-full flex flex-col overflow-y-auto custom-scrollbar">
-        <div className="p-8 space-y-10">
-      
-          {/* Group 1: Capital Structure */}
-          <div className="space-y-4">
-            <div className="flex flex-col gap-1.5">
-              <span className="text-[10px] font-bold uppercase tracking-[0.15em] text-[#28374A]/40 py-[13px]">Current Net Worth</span>
-              <div className="flex items-baseline justify-between">
-                <div className="tracking-tight tabular-nums font-medium leading-none" style={{ fontSize: '32px', color: '#28374A', letterSpacing: '-0.03em' }}>
-                  <FinancialValue value={netWorthValue} />
-                </div>
-                {momChange !== null && (
-                  <div className={`flex items-baseline gap-1.5 font-bold ${
-                    momChange >= 0 ? 'text-emerald-600' : ''
+    <div className="w-full h-full bg-white">
+      <div className="p-8 space-y-12">
+    
+        {/* Group 1: Capital Structure */}
+        <div className="space-y-6">
+          <div className="flex flex-col gap-2">
+            <span className="text-[10px] font-mono uppercase tracking-[0.2em] text-zinc-400">Net Worth</span>
+            <div className="flex items-baseline justify-between">
+              <div className="text-4xl font-light tracking-tighter text-zinc-900">
+                <FinancialValue value={netWorthValue} />
+              </div>
+              {momChange !== null && (
+                <div className={`flex items-baseline gap-1.5 font-medium ${
+                  momChange >= 0 ? 'text-emerald-600' : ''
+                }`}>
+                  <span className={`text-sm tabular-nums tracking-tight ${
+                    momChange < 0 ? 'text-rose-600' : ''
                   }`}>
-                    <span className={`text-[16px] tabular-nums tracking-tighter leading-none ${
-                      momChange < 0 ? 'text-[#D11019]' : ''
-                    }`}>
-                      {momChange >= 0 ? '+' : '-'}{Math.abs(momChange).toFixed(1)}%
-                    </span>
-                    <span className="text-[8px] text-[#28374A]/25 uppercase tracking-[0.2em] leading-none">MOM</span>
-                  </div>
-                )}
-              </div>
-            </div>
-
-            {/* Assets vs Debt Bar */}
-            <div className="space-y-3 pt-2">
-              <div className="w-full h-1.5 flex rounded-full overflow-hidden bg-[#28374A]/[0.03]">
-                <div 
-                  className="h-full bg-[#28374A] transition-all duration-1000 ease-out" 
-                  style={{ width: `${assetsRatio}%` }}
-                ></div>
-                <div 
-                  className="h-full bg-[#D3C7AD]/40 transition-all duration-1000 ease-out" 
-                  style={{ width: `${100 - assetsRatio}%` }}
-                ></div>
-              </div>
-              <div className="flex justify-between items-start">
-                <div className="flex flex-col gap-1">
-                  <span className="text-[9px] font-bold uppercase tracking-wider text-[#28374A]/30">Assets</span>
-                  <span className="text-[13px] text-[#28374A] tabular-nums font-medium"><FinancialValue value={totalAssets} /></span>
+                    {momChange >= 0 ? '+' : '-'}{Math.abs(momChange).toFixed(1)}%
+                  </span>
+                  <span className="text-[9px] text-zinc-400 uppercase tracking-widest">MOM</span>
                 </div>
-                <div className="flex flex-col items-end gap-1">
-                  <span className="text-[9px] font-bold uppercase tracking-wider text-[#28374A]/30">Liabilities</span>
-                  <span className="text-[13px] text-[#28374A]/40 tabular-nums"><FinancialValue value={totalLiabilities} /></span>
-                </div>
-              </div>
+              )}
             </div>
           </div>
 
-          {/* Group 2 & 3: Performance Metrics */}
-          <div className="pt-8 border-t border-[#F0EBE0]/60 grid grid-cols-2 gap-x-8 gap-y-8">
-            <div className="space-y-1.5">
-              <span className="text-[9px] font-bold uppercase tracking-wider text-[#28374A]/30">Monthly Burn</span>
-              <div className="text-[15px] text-[#28374A] tabular-nums font-medium">
-                <FinancialValue value={monthlyBurn} />
-              </div>
+          {/* Assets vs Debt Bar */}
+          <div className="space-y-3">
+            <div className="w-full h-1 flex rounded-full overflow-hidden bg-zinc-100">
+              <div 
+                className="h-full bg-zinc-900 transition-all duration-1000 ease-out" 
+                style={{ width: `${assetsRatio}%` }}
+              ></div>
             </div>
-            <div className="space-y-1.5">
-              <span className="text-[9px] font-bold uppercase tracking-wider text-[#28374A]/30">Savings Rate</span>
-              <div className={`text-[15px] tabular-nums font-medium ${savingsRate !== null && savingsRate < 0 ? 'text-red-600' : 'text-[#28374A]'}`}>
-                {savingsRate !== null ? `${savingsRate.toFixed(1)}%` : '— —'}
+            <div className="flex justify-between items-start">
+              <div className="flex flex-col gap-1">
+                <span className="text-[9px] font-mono uppercase tracking-widest text-zinc-400">Assets</span>
+                <span className="text-xs text-zinc-900 tabular-nums font-medium"><FinancialValue value={totalAssets} /></span>
               </div>
-            </div>
-            <div className="space-y-1.5">
-              <span className="text-[9px] font-bold uppercase tracking-wider text-[#28374A]/30">Runway</span>
-              <div className="text-[15px] text-[#28374A] tabular-nums font-medium">
-                {formatRunway(runwayMonths)}<span className="text-[10px] text-[#28374A]/30 ml-1 font-bold">MO</span>
-              </div>
-            </div>
-            <div className="space-y-1.5">
-              <span className="text-[9px] font-bold uppercase tracking-wider text-[#28374A]/30">Risk Profile</span>
-              <div className={`text-[15px] tabular-nums font-semibold ${riskDisplay.color}`}>
-                {riskDisplay.text}
+              <div className="flex flex-col items-end gap-1">
+                <span className="text-[9px] font-mono uppercase tracking-widest text-zinc-400">Liabilities</span>
+                <span className="text-xs text-zinc-400 tabular-nums"><FinancialValue value={totalLiabilities} /></span>
               </div>
             </div>
           </div>
-
-          {/* Asset Allocation with Doughnut Chart */}
-          <div className="pt-8 border-t border-[#F0EBE0]/60 space-y-6">
-            <span className="text-[10px] font-bold uppercase tracking-[0.15em] text-[#28374A]/40 block">Asset Allocation</span>
-            
-            <div className="flex items-center gap-8">
-              {/* Doughnut Chart */}
-              <div className="w-24 h-24 shrink-0">
-                <Doughnut data={doughnutData} options={doughnutOptions} />
-              </div>
-              
-              {/* Legend */}
-              <div className="flex-1 space-y-3">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2.5">
-                    <div className="w-1.5 h-1.5 rounded-full bg-[#28374A]"></div>
-                    <span className="text-[11px] font-medium text-[#28374A]/60">Cash</span>
-                  </div>
-                  <span className="text-[12px] text-[#28374A] tabular-nums font-bold">{cashPct.toFixed(0)}%</span>
-                </div>
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2.5">
-                    <div className="w-1.5 h-1.5 rounded-full bg-[#6B7B8C]"></div>
-                    <span className="text-[11px] font-medium text-[#28374A]/60">Invest</span>
-                  </div>
-                  <span className="text-[12px] text-[#28374A] tabular-nums font-bold">{investPct.toFixed(0)}%</span>
-                </div>
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2.5">
-                    <div className="w-1.5 h-1.5 rounded-full bg-[#D3C7AD]"></div>
-                    <span className="text-[11px] font-medium text-[#28374A]/60">Fixed</span>
-                  </div>
-                  <span className="text-[12px] text-[#28374A] tabular-nums font-bold">{fixedPct.toFixed(0)}%</span>
-                </div>
-              </div>
-            </div>
-
-            {/* Detailed breakdown by category */}
-            {assetsBreakdown.length > 0 && (
-              <div className="space-y-5 pt-4 border-t border-[#F0EBE0]/40">
-                {/* Cash */}
-                {assetsByCategory.cash && assetsByCategory.cash.length > 0 && (
-                  <div className="space-y-2">
-                    <div className="flex items-center gap-2">
-                      <div className="w-1.5 h-1.5 rounded-full bg-[#28374A]"></div>
-                      <span className="text-[9px] text-[#28374A]/50 uppercase tracking-[0.1em] font-bold">Cash</span>
-                    </div>
-                    <div className="space-y-2 pl-4">
-                      {assetsByCategory.cash.map((item, idx) => (
-                        <div key={idx} className="flex items-center justify-between text-[11px]">
-                          <span className="text-[#28374A]/60 truncate max-w-[140px] font-medium">{item.name}</span>
-                          <span className="text-[#28374A]/80 tabular-nums font-medium">¥{item.value.toLocaleString()}</span>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                {/* Investments */}
-                {assetsByCategory.invest && assetsByCategory.invest.length > 0 && (
-                  <div className="space-y-2">
-                    <div className="flex items-center gap-2">
-                      <div className="w-1.5 h-1.5 rounded-full bg-[#6B7B8C]"></div>
-                      <span className="text-[9px] text-[#28374A]/50 uppercase tracking-[0.1em] font-bold">Invest</span>
-                    </div>
-                    <div className="space-y-2 pl-4">
-                      {assetsByCategory.invest.map((item, idx) => (
-                        <div key={idx} className="flex items-center justify-between text-[11px]">
-                          <span className="text-[#28374A]/60 truncate max-w-[140px] font-medium">{item.name}</span>
-                          <span className="text-[#28374A]/80 tabular-nums font-medium">¥{item.value.toLocaleString()}</span>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                {/* Fixed Assets */}
-                {assetsByCategory.fixed && assetsByCategory.fixed.length > 0 && (
-                  <div className="space-y-2">
-                    <div className="flex items-center gap-2">
-                      <div className="w-1.5 h-1.5 rounded-full bg-[#D3C7AD]"></div>
-                      <span className="text-[9px] text-[#28374A]/50 uppercase tracking-[0.1em] font-bold">Fixed</span>
-                    </div>
-                    <div className="space-y-2 pl-4">
-                      {assetsByCategory.fixed.map((item, idx) => (
-                        <div key={idx} className="flex items-center justify-between text-[11px]">
-                          <span className="text-[#28374A]/60 truncate max-w-[140px] font-medium">{item.name}</span>
-                          <span className="text-[#28374A]/80 tabular-nums font-medium">¥{item.value.toLocaleString()}</span>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
-              </div>
-            )}
-          </div>
-
-          {/* Legal & Security Note */}
-          <div className="pt-8 border-t border-[#F0EBE0]/60">
-            <div className="flex items-center gap-2 mb-2.5 opacity-30">
-              <ShieldCheck size={12} className="text-[#28374A]" />
-              <span className="text-[9px] font-bold uppercase tracking-[0.25em] text-[#28374A]">Guardian V2.1</span>
-            </div>
-            <p className="text-[10px] leading-relaxed text-[#D3C7AD] font-medium italic opacity-80">
-              All metrics sourced from Quant SSOT. Deterministic local analysis engaged.
-            </p>
-          </div>
-          
         </div>
+
+        {/* Group 2 & 3: Performance Metrics */}
+        <div className="pt-8 border-t border-zinc-100 grid grid-cols-2 gap-x-8 gap-y-10">
+          <div className="space-y-2">
+            <span className="text-[9px] font-mono uppercase tracking-widest text-zinc-400">Monthly Burn</span>
+            <div className="text-lg text-zinc-900 tabular-nums font-light tracking-tight">
+              <FinancialValue value={monthlyBurn} />
+            </div>
+          </div>
+          <div className="space-y-2">
+            <span className="text-[9px] font-mono uppercase tracking-widest text-zinc-400">Savings Rate</span>
+            <div className={`text-lg tabular-nums font-light tracking-tight ${savingsRate !== null && savingsRate < 0 ? 'text-rose-600' : 'text-zinc-900'}`}>
+              {savingsRate !== null ? `${savingsRate.toFixed(1)}%` : '— —'}
+            </div>
+          </div>
+          <div className="space-y-2">
+            <span className="text-[9px] font-mono uppercase tracking-widest text-zinc-400">Runway</span>
+            <div className="text-lg text-zinc-900 tabular-nums font-light tracking-tight">
+              {formatRunway(runwayMonths)}<span className="text-[10px] text-zinc-400 ml-1 font-mono">MO</span>
+            </div>
+          </div>
+          <div className="space-y-2">
+            <span className="text-[9px] font-mono uppercase tracking-widest text-zinc-400">Risk Profile</span>
+            <div className={`text-sm tabular-nums font-medium ${riskDisplay.color}`}>
+              {riskDisplay.text}
+            </div>
+          </div>
+        </div>
+
+        {/* Asset Allocation with Doughnut Chart */}
+        <div className="pt-8 border-t border-zinc-100 space-y-8">
+          <span className="text-[10px] font-mono uppercase tracking-[0.2em] text-zinc-400 block">Allocation</span>
+          
+          <div className="flex items-center gap-8">
+            {/* Doughnut Chart */}
+            <div className="w-24 h-24 shrink-0">
+              <Doughnut data={doughnutData} options={doughnutOptions} />
+            </div>
+            
+            {/* Legend */}
+            <div className="flex-1 space-y-3">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-1.5 h-1.5 rounded-full bg-zinc-900"></div>
+                  <span className="text-[10px] font-medium text-zinc-500 uppercase tracking-wide">Cash</span>
+                </div>
+                <span className="text-[11px] text-zinc-900 tabular-nums font-medium">{cashPct.toFixed(0)}%</span>
+              </div>
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-1.5 h-1.5 rounded-full bg-zinc-500"></div>
+                  <span className="text-[10px] font-medium text-zinc-500 uppercase tracking-wide">Invest</span>
+                </div>
+                <span className="text-[11px] text-zinc-900 tabular-nums font-medium">{investPct.toFixed(0)}%</span>
+              </div>
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-1.5 h-1.5 rounded-full bg-zinc-300"></div>
+                  <span className="text-[10px] font-medium text-zinc-500 uppercase tracking-wide">Fixed</span>
+                </div>
+                <span className="text-[11px] text-zinc-900 tabular-nums font-medium">{fixedPct.toFixed(0)}%</span>
+              </div>
+            </div>
+          </div>
+
+          {/* Detailed breakdown by category */}
+          {assetsBreakdown.length > 0 && (
+            <div className="space-y-6 pt-4 border-t border-zinc-50">
+              {/* Cash */}
+              {assetsByCategory.cash && assetsByCategory.cash.length > 0 && (
+                <div className="space-y-3">
+                  <div className="flex items-center gap-2">
+                    <div className="w-1 h-1 rounded-full bg-zinc-900"></div>
+                    <span className="text-[9px] text-zinc-400 uppercase tracking-[0.15em] font-mono">Cash</span>
+                  </div>
+                  <div className="space-y-2 pl-3">
+                    {assetsByCategory.cash.map((item, idx) => (
+                      <div key={idx} className="flex items-center justify-between text-[10px]">
+                        <span className="text-zinc-500 truncate max-w-[140px]">{item.name}</span>
+                        <span className="text-zinc-900 tabular-nums font-medium">${item.value.toLocaleString()}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Investments */}
+              {assetsByCategory.invest && assetsByCategory.invest.length > 0 && (
+                <div className="space-y-3">
+                  <div className="flex items-center gap-2">
+                    <div className="w-1 h-1 rounded-full bg-zinc-500"></div>
+                    <span className="text-[9px] text-zinc-400 uppercase tracking-[0.15em] font-mono">Invest</span>
+                  </div>
+                  <div className="space-y-2 pl-3">
+                    {assetsByCategory.invest.map((item, idx) => (
+                      <div key={idx} className="flex items-center justify-between text-[10px]">
+                        <span className="text-zinc-500 truncate max-w-[140px]">{item.name}</span>
+                        <span className="text-zinc-900 tabular-nums font-medium">${item.value.toLocaleString()}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Fixed Assets */}
+              {assetsByCategory.fixed && assetsByCategory.fixed.length > 0 && (
+                <div className="space-y-3">
+                  <div className="flex items-center gap-2">
+                    <div className="w-1 h-1 rounded-full bg-zinc-300"></div>
+                    <span className="text-[9px] text-zinc-400 uppercase tracking-[0.15em] font-mono">Fixed</span>
+                  </div>
+                  <div className="space-y-2 pl-3">
+                    {assetsByCategory.fixed.map((item, idx) => (
+                      <div key={idx} className="flex items-center justify-between text-[10px]">
+                        <span className="text-zinc-500 truncate max-w-[140px]">{item.name}</span>
+                        <span className="text-zinc-900 tabular-nums font-medium">${item.value.toLocaleString()}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* Legal & Security Note */}
+        <div className="pt-8 border-t border-zinc-100">
+          <div className="flex items-center gap-2 mb-2 opacity-40">
+            <ShieldCheck size={12} className="text-zinc-900" />
+            <span className="text-[9px] font-mono uppercase tracking-[0.25em] text-zinc-900">Guardian V2.1</span>
+          </div>
+          <p className="text-[9px] leading-relaxed text-zinc-400">
+            All metrics sourced from Quant SSOT. Deterministic local analysis engaged.
+          </p>
+        </div>
+        
       </div>
     </div>
-
   );
 };
