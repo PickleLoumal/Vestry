@@ -10,6 +10,7 @@ SDUI v3.0:
 
 from __future__ import annotations
 
+import uuid
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -24,6 +25,7 @@ class ChatStreamRequest(BaseModel):
         json_schema_extra={
             "example": {
                 "query": "How is my portfolio doing compared to inflation?",
+                "session_id": "550e8400-e29b-41d4-a716-446655440000",
             }
         },
     )
@@ -33,6 +35,11 @@ class ChatStreamRequest(BaseModel):
         description="User's question or command",
         min_length=1,
         max_length=4000,
+    )
+
+    session_id: str = Field(
+        default_factory=lambda: str(uuid.uuid4()),
+        description="Session identifier for conversation memory. Auto-generated if not provided.",
     )
 
 

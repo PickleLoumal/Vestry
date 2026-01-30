@@ -89,7 +89,7 @@ async def analyze(
         and optional health_warning.
     """
     try:
-        result = await service.deep_scan(query=body.query)
+        result = await service.deep_scan(query=body.query, session_id=body.session_id)
         return result
     except Exception as exc:
         raise HTTPException(status_code=500, detail=str(exc)) from exc
@@ -125,7 +125,10 @@ async def analyze_stream(
     """
     async def generate():
         try:
-            async for chunk in service.deep_scan_stream(query=body.query):
+            async for chunk in service.deep_scan_stream(
+                query=body.query,
+                session_id=body.session_id,
+            ):
                 yield chunk
         except Exception as e:
             import json

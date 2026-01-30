@@ -16,7 +16,7 @@ Architecture Note:
 from __future__ import annotations
 
 from functools import lru_cache
-from typing import Annotated
+from typing import TYPE_CHECKING, Annotated
 
 from fastapi import Depends
 
@@ -28,6 +28,12 @@ from vestry.domain.interfaces import (
     IScoutAgent,
     IStrategistAgent,
 )
+from vestry.logging import get_logger
+
+if TYPE_CHECKING:
+    from vestry.infrastructure.rag import MemoryService, RagStore
+
+logger = get_logger(__name__)
 
 # =====================================================
 # Agent Factories (Singletons via lru_cache)
@@ -94,6 +100,44 @@ def get_strategist_agent() -> IStrategistAgent:
     return StrategistAgent()
 
 
+@lru_cache(maxsize=1)
+def get_memory_service() -> MemoryService | None:
+    """
+    Get the MemoryService singleton for conversation history.
+
+    Returns None if memory service cannot be initialized (e.g., missing API key).
+    The service initializes its connection pool lazily on first use.
+    """
+    try:
+        from vestry.infrastructure.rag import MemoryService
+
+        service = MemoryService()
+        logger.info("memory_service_created")
+        return service
+    except Exception as e:
+        logger.warning("memory_service_init_failed", error=str(e))
+        return None
+
+
+@lru_cache(maxsize=1)
+def get_rag_store() -> RagStore | None:
+    """
+    Get the RagStore singleton for success case learning.
+
+    Returns None if RagStore cannot be initialized (e.g., missing API key).
+    The store initializes its connection pool lazily on first use.
+    """
+    try:
+        from vestry.infrastructure.rag import RagStore
+
+        store = RagStore()
+        logger.info("rag_store_created")
+        return store
+    except Exception as e:
+        logger.warning("rag_store_init_failed", error=str(e))
+        return None
+
+
 # =====================================================
 # Service Factories
 # =====================================================
@@ -109,13 +153,19 @@ def get_pipeline_service(
 
     This is the composition root for the analysis pipeline.
     All agent dependencies are resolved via FastAPI's DI system.
+    Memory service and RagStore are optional - pipeline works without them.
     """
     from vestry.application.services.pipeline import PipelineService
+
+    memory_service = get_memory_service()
+    rag_store = get_rag_store()
 
     return PipelineService(
         orchestrator=orchestrator,
         guardian_agent=guardian,
         strategist_agent=strategist,
+        memory_service=memory_service,
+        rag_store=rag_store,
     )
 
 

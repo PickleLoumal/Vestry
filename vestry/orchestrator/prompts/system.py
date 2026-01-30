@@ -28,3 +28,20 @@ TOOL_PLANNER_SCHEMA = """Schema:
   "reasoning": "short rationale"
 }
 """
+
+
+MEMORY_CONTEXT_SECTION = """## Conversation History
+
+{memory_context}
+
+Use this context to:
+1. Understand follow-up questions in context of previous interactions
+2. Avoid repeating the same tool calls if data is recent (within this session)
+3. Reference previous analysis results when relevant to the current query
+4. Infer implicit intent from conversation continuity (e.g., "what about X" refers to prior context)
+
+Important:
+- If the user asks a follow-up question, use session history to maintain context
+- If a similar query was answered before, consider if the same tools are needed
+- Recent tool results may already contain the data needed - check before re-running
+"""

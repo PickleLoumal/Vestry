@@ -2,6 +2,14 @@
 Pipeline Service (v5.0 - Tool-Driven Architecture).
 
 Flow: User Query -> Orchestrator (RAG + MCP tools) -> Strategist -> Presenter
+
+v5.1 Memory Integration:
+- Session-based conversation memory for context continuity
+- Stores interactions for learning and follow-up handling
+
+v5.2 Success Case Learning:
+- High-confidence responses (>= threshold) stored to success_cases collection
+- Enables RAG to learn from successful query-tool mappings
 """
 
 from __future__ import annotations
@@ -9,7 +17,8 @@ from __future__ import annotations
 import asyncio
 import json
 import time
-from typing import Any, AsyncGenerator
+import uuid
+from typing import TYPE_CHECKING, Any, AsyncGenerator
 
 from langfuse import observe
 
@@ -20,11 +29,17 @@ from vestry.presentation.presenters.router import PresenterRouter
 from vestry.presentation.schemas.contracts import ResponseType
 from vestry.presentation.schemas.widgets import WidgetResponse
 
+if TYPE_CHECKING:
+    from vestry.infrastructure.rag import Interaction, MemoryContext, MemoryService, RagStore
+
 logger = get_logger(__name__)
 
 
 class PipelineService:
-    """Tool-driven analysis pipeline with Dependency Injection."""
+    """Tool-driven analysis pipeline with Dependency Injection and Memory."""
+
+    # Confidence threshold for success case learning
+    SUCCESS_CASE_CONFIDENCE_THRESHOLD = 0.8
 
     def __init__(
         self,
@@ -32,11 +47,15 @@ class PipelineService:
         guardian_agent: IGuardianAgent,
         strategist_agent: IStrategistAgent,
         presenter_router: PresenterRouter | None = None,
+        memory_service: MemoryService | None = None,
+        rag_store: RagStore | None = None,
     ) -> None:
         self._orchestrator = orchestrator
         self._guardian = guardian_agent
         self._strategist = strategist_agent
         self._presenter_router = presenter_router or PresenterRouter()
+        self._memory = memory_service
+        self._rag_store = rag_store
 
     def _parse_output_schema(self, value: str) -> ResponseType:
         try:
@@ -48,12 +67,38 @@ class PipelineService:
     async def deep_scan(
         self,
         query: str = "Portfolio and macro watch",
+        session_id: str | None = None,
     ) -> WidgetResponse:
         start_time = time.perf_counter()
-        logger.info("pipeline_deep_scan_start", query=query, code_version="v5.0_tool_driven")
+
+        # Generate session_id if not provided
+        if session_id is None:
+            session_id = str(uuid.uuid4())
+
+        logger.info(
+            "pipeline_deep_scan_start",
+            query=query,
+            session_id=session_id,
+            code_version="v5.1_memory",
+        )
 
         try:
-            result = await self._orchestrator.run(query)
+            # 1. Retrieve memory context (if memory service available)
+            memory_context: MemoryContext | None = None
+            if self._memory:
+                try:
+                    memory_context = await self._memory.retrieve_context(session_id, query)
+                    logger.debug(
+                        "memory_context_loaded",
+                        session_id=session_id,
+                        session_count=len(memory_context.session_interactions),
+                        similar_count=len(memory_context.similar_interactions),
+                    )
+                except Exception as mem_err:
+                    logger.warning("memory_retrieval_failed", error=str(mem_err))
+
+            # 2. Run orchestration with memory context
+            result = await self._orchestrator.run(query, memory_context=memory_context)
             output_schema = self._parse_output_schema(result.output_schema)
             health = result.health or DataHealthReport.healthy()
             quant_report = result.quant_report
@@ -89,11 +134,36 @@ class PipelineService:
             )
 
             total_duration = time.perf_counter() - start_time
+
+            # 3. Store interaction to memory (if memory service available)
+            if self._memory:
+                await self._store_interaction(
+                    session_id=session_id,
+                    query=query,
+                    output_schema=output_schema.value,
+                    tool_calls=result.tool_calls,
+                    strategist_output=strategist_output,
+                    success=True,
+                )
+
+            # 4. Success case learning: store high-confidence responses
+            if strategist_result.confidence >= self.SUCCESS_CASE_CONFIDENCE_THRESHOLD:
+                await self._store_success_case(
+                    session_id=session_id,
+                    query=query,
+                    output_schema=output_schema.value,
+                    tool_calls=result.tool_calls,
+                    strategist_output=strategist_output,
+                    confidence=strategist_result.confidence,
+                )
+
             logger.info(
                 "pipeline_complete",
                 duration_s=round(total_duration, 2),
                 output_schema=output_schema.value,
                 widget_count=len(response.layout.sections),
+                session_id=session_id,
+                confidence=strategist_result.confidence,
             )
 
             return response
@@ -109,8 +179,13 @@ class PipelineService:
     async def deep_scan_stream(
         self,
         query: str = "Portfolio and macro watch",
+        session_id: str | None = None,
     ) -> AsyncGenerator[str, None]:
         start_time = time.perf_counter()
+
+        # Generate session_id if not provided
+        if session_id is None:
+            session_id = str(uuid.uuid4())
 
         def emit_event(
             event: str,
@@ -144,11 +219,32 @@ class PipelineService:
                     "System",
                     f"Starting analysis pipeline for: {query[:50]}...",
                     progress=0.0,
-                    metadata={"query": query},
+                    metadata={"query": query, "session_id": session_id},
                 )
             ) + "\n"
 
-            result = await self._orchestrator.run(query)
+            # Retrieve memory context (if available)
+            memory_context: MemoryContext | None = None
+            if self._memory:
+                try:
+                    memory_context = await self._memory.retrieve_context(session_id, query)
+                    if not memory_context.is_empty:
+                        yield json.dumps(
+                            emit_event(
+                                "memory_loaded",
+                                "Memory",
+                                f"Loaded {memory_context.total_interactions} past interactions",
+                                progress=0.05,
+                                metadata={
+                                    "session_count": len(memory_context.session_interactions),
+                                    "similar_count": len(memory_context.similar_interactions),
+                                },
+                            )
+                        ) + "\n"
+                except Exception as mem_err:
+                    logger.warning("memory_retrieval_failed", error=str(mem_err))
+
+            result = await self._orchestrator.run(query, memory_context=memory_context)
             plan_duration = int((time.perf_counter() - emit_start) * 1000)
             output_schema = self._parse_output_schema(result.output_schema)
 
@@ -237,6 +333,29 @@ class PipelineService:
             )
 
             total_duration = time.perf_counter() - start_time
+
+            # Store interaction to memory
+            if self._memory:
+                await self._store_interaction(
+                    session_id=session_id,
+                    query=query,
+                    output_schema=output_schema.value,
+                    tool_calls=result.tool_calls,
+                    strategist_output=strategist_output,
+                    success=True,
+                )
+
+            # Success case learning: store high-confidence responses
+            if strategist_result.confidence >= self.SUCCESS_CASE_CONFIDENCE_THRESHOLD:
+                await self._store_success_case(
+                    session_id=session_id,
+                    query=query,
+                    output_schema=output_schema.value,
+                    tool_calls=result.tool_calls,
+                    strategist_output=strategist_output,
+                    confidence=strategist_result.confidence,
+                )
+
             yield json.dumps(
                 emit_event(
                     "pipeline_complete",
@@ -248,6 +367,8 @@ class PipelineService:
                         "total_duration_s": round(total_duration, 2),
                         "widget_count": len(response.layout.sections),
                         "output_schema": output_schema.value,
+                        "session_id": session_id,
+                        "confidence": strategist_result.confidence,
                     },
                 )
             ) + "\n"
@@ -272,12 +393,152 @@ class PipelineService:
             rendered = self._presenter_router.render_system_error(health)
             yield json.dumps({"type": "result", "data": rendered.model_dump()}) + "\n"
 
+    async def _store_interaction(
+        self,
+        session_id: str,
+        query: str,
+        output_schema: str,
+        tool_calls: list[Any],
+        strategist_output: dict[str, Any],
+        success: bool = True,
+    ) -> None:
+        """
+        Store an interaction to memory for future context.
+
+        Args:
+            session_id: The session identifier
+            query: Original user query
+            output_schema: The output schema used
+            tool_calls: List of tools that were called
+            strategist_output: The strategist's synthesized output
+            success: Whether the pipeline completed successfully
+        """
+        if not self._memory:
+            return
+
+        try:
+            # Import here to avoid circular imports
+            from vestry.infrastructure.rag import Interaction
+
+            # Extract tool names from tool call records
+            tools_used = [tc.name for tc in tool_calls if hasattr(tc, "name")]
+
+            # Create a summary from strategist output
+            summary = strategist_output.get("summary", "")
+            if not summary:
+                # Fallback to headline if summary not available
+                summary = strategist_output.get("headline", f"Query: {query[:100]}")
+
+            # Truncate summary if too long
+            if len(summary) > 500:
+                summary = summary[:497] + "..."
+
+            interaction = Interaction(
+                interaction_id=str(uuid.uuid4()),
+                session_id=session_id,
+                query=query,
+                response_summary=summary,
+                tools_used=tools_used,
+                output_schema=output_schema,
+                success=success,
+            )
+
+            await self._memory.store_interaction(interaction)
+
+            logger.debug(
+                "interaction_stored",
+                session_id=session_id,
+                tools_used=tools_used,
+                query_preview=query[:50],
+            )
+        except Exception as e:
+            # Don't let memory storage failures break the pipeline
+            logger.warning("interaction_storage_failed", error=str(e))
+
+    async def _store_success_case(
+        self,
+        session_id: str,
+        query: str,
+        output_schema: str,
+        tool_calls: list[Any],
+        strategist_output: dict[str, Any],
+        confidence: float,
+    ) -> None:
+        """
+        Store a high-confidence interaction to success_cases for RAG learning.
+
+        This enables the RAG system to learn from successful query-tool mappings,
+        improving future tool selection accuracy.
+
+        Args:
+            session_id: The session identifier
+            query: Original user query
+            output_schema: The output schema used
+            tool_calls: List of tools that were called
+            strategist_output: The strategist's synthesized output
+            confidence: The confidence score (must be >= SUCCESS_CASE_CONFIDENCE_THRESHOLD)
+        """
+        if not self._rag_store:
+            return
+
+        try:
+            # Extract tool names from tool call records
+            tools_used = [tc.name for tc in tool_calls if hasattr(tc, "name")]
+
+            # Create a summary from strategist output
+            summary = strategist_output.get("summary", "")
+            if not summary:
+                summary = strategist_output.get("analysis_summary", "")
+            if not summary:
+                summary = strategist_output.get("headline", f"Query: {query[:100]}")
+
+            # Truncate summary if too long
+            if len(summary) > 500:
+                summary = summary[:497] + "..."
+
+            # Build document text for RAG
+            tools_str = ", ".join(tools_used) if tools_used else "none"
+            document = f"Query: {query}\nTools: {tools_str}\nOutcome: {summary}"
+
+            # Generate unique ID for this success case
+            interaction_id = str(uuid.uuid4())[:8]
+            doc_id = f"case:{session_id[:8]}:{interaction_id}"
+
+            # Store to success_cases collection
+            await self._rag_store.upsert(
+                collection_name="success_cases",
+                documents=[document],
+                metadatas=[{
+                    "tools_used": tools_used,
+                    "session_id": session_id,
+                    "output_schema": output_schema,
+                    "confidence": confidence,
+                    "query_preview": query[:100],
+                }],
+                ids=[doc_id],
+            )
+
+            logger.info(
+                "success_case_stored",
+                doc_id=doc_id,
+                tools_used=tools_used,
+                confidence=confidence,
+                query_preview=query[:50],
+            )
+        except Exception as e:
+            # Don't let success case storage failures break the pipeline
+            logger.warning("success_case_storage_failed", error=str(e))
+
     async def _cleanup(self) -> None:
         """Clean up agent resources with error handling."""
         cleanup_tasks = [
             self._orchestrator.close(),
             self._strategist.close(),
         ]
+        if self._memory:
+            cleanup_tasks.append(self._memory.close())
+        if self._rag_store:
+            cleanup_tasks.append(self._rag_store.close())
         results = await asyncio.gather(*cleanup_tasks, return_exceptions=True)
         for i, result in enumerate(results):
             if isinstance(result, Exception):

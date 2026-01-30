@@ -56,6 +56,7 @@ from vestry.presentation.dependencies.providers import (
     StrategistAgentDep,
     get_analysis_service,
     get_guardian_agent,
+    get_memory_service,
     get_orchestrator,
     get_pipeline_service,
     get_quant_agent,
@@ -69,6 +70,7 @@ __all__ = [
     # Provider functions
     "get_analysis_service",
     "get_guardian_agent",
+    "get_memory_service",
     "get_orchestrator",
     "get_pipeline_service",
     "get_quant_agent",

@@ -26,6 +26,7 @@ if TYPE_CHECKING:
     )
     from vestry.agents.scout.models import IntelligencePayload, ScoutTask
     from vestry.agents.strategist.models import StrategistOutput
+    from vestry.infrastructure.rag.models import MemoryContext
     from vestry.orchestrator.models import OrchestrationResult, QuantDirectives, ScoutDirectives
     from vestry.presentation.schemas.contracts import ResponseType
     from vestry.presentation.schemas.widgets import WidgetResponse
@@ -45,6 +46,7 @@ class IOrchestrator(Protocol):
         self,
         user_query: str,
         account_schema: list[str] | None = None,
+        memory_context: MemoryContext | None = None,
     ) -> OrchestrationResult:
         """
         Execute tool-driven orchestration from user query.
@@ -52,6 +54,7 @@ class IOrchestrator(Protocol):
         Args:
             user_query: Natural language query from user.
             account_schema: Top-2 level account names from the ledger.
+            memory_context: Optional conversation history context for follow-up handling.
 
         Returns:
             OrchestrationResult with tool outputs and routing metadata.
@@ -269,12 +272,14 @@ class IPipelineService(Protocol):
     v5.0 Architecture:
     - deep_scan() returns WidgetResponse with tool-driven routing
     - Uses output_schema to route to correct Presenter
+    - Session-based conversation memory for context continuity
     """
 
     @abstractmethod
     async def deep_scan(
         self,
         query: str = "Portfolio and macro watch",
+        session_id: str | None = None,
     ) -> WidgetResponse:
         """
         Execute the analysis pipeline with tool-driven routing.
@@ -283,9 +288,12 @@ class IPipelineService(Protocol):
         - Orchestrator selects tools dynamically
         - Uses output_schema to route to correct Presenter
         - Returns WidgetResponse with layout and widgets
+        - Maintains conversation memory per session
 
         Args:
             query: User query for analysis.
+            session_id: Optional session identifier for conversation memory.
+                       If None, a new session ID will be generated.
 
         Returns:
             WidgetResponse: Structured UI response with widgets and layout
@@ -296,12 +304,14 @@ class IPipelineService(Protocol):
     def deep_scan_stream(
         self,
         query: str = "Portfolio and macro watch",
+        session_id: str | None = None,
     ) -> AsyncGenerator[str, None]:
         """
         Execute the analysis pipeline with streaming events.
 
         Args:
             query: User query for analysis.
+            session_id: Optional session identifier for conversation memory.
 
         Returns:
             AsyncGenerator yielding NDJSON events and final result.

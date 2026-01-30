@@ -139,6 +139,63 @@ class RagStore:
 
             logger.info("rag_tables_created")
 
+        # Create conversations table for memory system
+        await self._create_conversations_table()
+
+    async def _create_conversations_table(self) -> None:
+        """
+        Create the rag_conversations table for conversation memory.
+
+        This is a separate table from rag_documents, optimized for:
+        1. Session-based retrieval (WHERE session_id = $1)
+        2. Cross-session semantic search (ORDER BY embedding <=> $1)
+        3. Temporal queries (ORDER BY created_at DESC)
+        """
+        async with self._connection() as conn:
+            # Create conversations table
+            await conn.execute(f"""
+                CREATE TABLE IF NOT EXISTS rag_conversations (
+                    id TEXT PRIMARY KEY,
+                    session_id TEXT NOT NULL,
+                    query TEXT NOT NULL,
+                    response_summary TEXT NOT NULL,
+                    tools_used TEXT[] DEFAULT '{{}}',
+                    output_schema TEXT,
+                    embedding vector({self._embedding_dim}),
+                    success BOOLEAN DEFAULT TRUE,
+                    created_at TIMESTAMPTZ DEFAULT NOW()
+                )
+            """)
+
+            # Index for session-based retrieval (most common query pattern)
+            await conn.execute("""
+                CREATE INDEX IF NOT EXISTS idx_conversations_session
+                ON rag_conversations (session_id)
+            """)
+
+            # Index for temporal ordering within sessions
+            await conn.execute("""
+                CREATE INDEX IF NOT EXISTS idx_conversations_created
+                ON rag_conversations (created_at DESC)
+            """)
+
+            # Vector index for semantic search across sessions
+            # IVFFlat becomes effective after ~1000 vectors
+            await conn.execute(f"""
+                CREATE INDEX IF NOT EXISTS idx_conversations_embedding
+                ON rag_conversations
+                USING ivfflat (embedding vector_cosine_ops)
+                WITH (lists = 100)
+            """)
+
+            # Composite index for session + temporal queries
+            await conn.execute("""
+                CREATE INDEX IF NOT EXISTS idx_conversations_session_created
+                ON rag_conversations (session_id, created_at DESC)
+            """)
+
+            logger.info("rag_conversations_table_created")
+
     async def upsert(
         self,
         collection_name: str,

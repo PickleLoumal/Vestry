@@ -1,0 +1,414 @@
+"""
+Memory Service for conversation history.
+
+Provides conversation memory backed by the rag_conversations table,
+enabling both session-based and semantic retrieval of past interactions.
+"""
+
+from __future__ import annotations
+
+from contextlib import asynccontextmanager
+from typing import TYPE_CHECKING, AsyncGenerator
+
+import asyncpg
+
+from vestry.config import get_settings
+from vestry.infrastructure.rag.embeddings import VoyageEmbeddingFunction
+from vestry.infrastructure.rag.models import Interaction, MemoryContext
+from vestry.logging import get_logger
+
+if TYPE_CHECKING:
+    pass
+
+logger = get_logger(__name__)
+
+
+class MemoryService:
+    """
+    Conversation memory backed by rag_conversations table.
+
+    Provides two retrieval strategies:
+    1. Session-based: Exact match on session_id for current conversation context
+    2. Semantic: Vector similarity search across all sessions for similar queries
+
+    Usage:
+        memory = MemoryService()
+        await memory.initialize()
+
+        # Store an interaction
+        await memory.store_interaction(interaction)
+
+        # Retrieve context for a new query
+        context = await memory.retrieve_context(session_id, query)
+
+        # Cleanup
+        await memory.close()
+    """
+
+    def __init__(
+        self,
+        dsn: str | None = None,
+        use_voyage_embeddings: bool = True,
+    ) -> None:
+        """
+        Initialize the MemoryService.
+
+        Args:
+            dsn: PostgreSQL connection string. Defaults to settings.rag_dsn
+            use_voyage_embeddings: Whether to use Voyage AI for embeddings
+        """
+        settings = get_settings()
+        self._dsn = dsn or settings.rag_dsn
+        self._embedding_dim = settings.rag_embedding_dim
+
+        if use_voyage_embeddings and settings.voyage_api_key:
+            self._embedder = VoyageEmbeddingFunction()
+        else:
+            self._embedder = None
+            logger.warning("memory_service_no_embedder", reason="voyage_api_key_not_configured")
+
+        self._pool: asyncpg.Pool | None = None
+
+    async def initialize(self) -> None:
+        """
+        Initialize the database connection pool.
+
+        Call this once at application startup.
+        Note: Table creation is handled by RagStore._create_conversations_table()
+        """
+        await self._ensure_pool()
+        logger.info("memory_service_initialized", dsn=self._dsn.split("@")[-1])
+
+    async def close(self) -> None:
+        """Close the connection pool."""
+        if self._pool:
+            await self._pool.close()
+            self._pool = None
+            logger.info("memory_service_closed")
+
+    @asynccontextmanager
+    async def _connection(self) -> AsyncGenerator[asyncpg.Connection, None]:
+        """Get a connection from the pool."""
+        await self._ensure_pool()
+        async with self._pool.acquire() as conn:  # type: ignore[union-attr]
+            yield conn
+
+    async def _ensure_pool(self) -> None:
+        """Ensure connection pool is created."""
+        if self._pool is None:
+            self._pool = await asyncpg.create_pool(
+                self._dsn,
+                min_size=1,
+                max_size=5,
+                command_timeout=30,
+            )
+
+    async def store_interaction(self, interaction: Interaction) -> None:
+        """
+        Store an interaction to the rag_conversations table.
+
+        Generates an embedding for the query to enable semantic search.
+
+        Args:
+            interaction: The Interaction to store
+        """
+        if not self._embedder:
+            raise RuntimeError("Embedder not configured. Set VOYAGE_API_KEY.")
+
+        # Generate embedding for the query
+        embedding = self._embedder([interaction.query])[0]
+
+        async with self._connection() as conn:
+            await conn.execute(
+                """
+                INSERT INTO rag_conversations
+                (id, session_id, query, response_summary, tools_used, output_schema, embedding, success, created_at)
+                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+                ON CONFLICT (id) DO UPDATE SET
+                    response_summary = EXCLUDED.response_summary,
+                    tools_used = EXCLUDED.tools_used,
+                    output_schema = EXCLUDED.output_schema,
+                    success = EXCLUDED.success
+                """,
+                interaction.interaction_id,
+                interaction.session_id,
+                interaction.query,
+                interaction.response_summary,
+                interaction.tools_used,
+                interaction.output_schema,
+                embedding,
+                interaction.success,
+                interaction.created_at,
+            )
+
+        logger.info(
+            "interaction_stored",
+            interaction_id=interaction.interaction_id,
+            session_id=interaction.session_id,
+            tools_used=interaction.tools_used,
+        )
+
+    async def retrieve_session_history(
+        self,
+        session_id: str,
+        limit: int = 10,
+    ) -> list[Interaction]:
+        """
+        Get recent interactions from the current session (exact match).
+
+        Args:
+            session_id: The session identifier
+            limit: Maximum number of interactions to retrieve
+
+        Returns:
+            List of Interactions ordered by most recent first
+        """
+        async with self._connection() as conn:
+            rows = await conn.fetch(
+                """
+                SELECT id, session_id, query, response_summary, tools_used,
+                       output_schema, success, created_at
+                FROM rag_conversations
+                WHERE session_id = $1
+                ORDER BY created_at DESC
+                LIMIT $2
+                """,
+                session_id,
+                limit,
+            )
+
+        interactions = []
+        for row in rows:
+            interactions.append(
+                Interaction(
+                    interaction_id=row["id"],
+                    session_id=row["session_id"],
+                    query=row["query"],
+                    response_summary=row["response_summary"],
+                    tools_used=row["tools_used"] or [],
+                    output_schema=row["output_schema"],
+                    success=row["success"],
+                    created_at=row["created_at"],
+                )
+            )
+
+        logger.debug(
+            "session_history_retrieved",
+            session_id=session_id,
+            count=len(interactions),
+        )
+
+        return interactions
+
+    async def retrieve_similar(
+        self,
+        query: str,
+        k: int = 3,
+        exclude_session_id: str | None = None,
+    ) -> list[Interaction]:
+        """
+        Semantic search for similar interactions across ALL sessions.
+
+        Args:
+            query: The query text to find similar interactions
+            k: Maximum number of results to return
+            exclude_session_id: Optional session ID to exclude from results
+                               (useful to avoid duplicates with session history)
+
+        Returns:
+            List of Interactions with similarity scores, ordered by similarity
+        """
+        if not self._embedder:
+            raise RuntimeError("Embedder not configured. Set VOYAGE_API_KEY.")
+
+        # Generate query embedding
+        embedding = self._embedder([query])[0]
+
+        async with self._connection() as conn:
+            if exclude_session_id:
+                rows = await conn.fetch(
+                    """
+                    SELECT id, session_id, query, response_summary, tools_used,
+                           output_schema, success, created_at,
+                           1 - (embedding <=> $1::vector) AS similarity
+                    FROM rag_conversations
+                    WHERE session_id != $3
+                    ORDER BY embedding <=> $1::vector
+                    LIMIT $2
+                    """,
+                    embedding,
+                    k,
+                    exclude_session_id,
+                )
+            else:
+                rows = await conn.fetch(
+                    """
+                    SELECT id, session_id, query, response_summary, tools_used,
+                           output_schema, success, created_at,
+                           1 - (embedding <=> $1::vector) AS similarity
+                    FROM rag_conversations
+                    ORDER BY embedding <=> $1::vector
+                    LIMIT $2
+                    """,
+                    embedding,
+                    k,
+                )
+
+        interactions = []
+        for row in rows:
+            interactions.append(
+                Interaction(
+                    interaction_id=row["id"],
+                    session_id=row["session_id"],
+                    query=row["query"],
+                    response_summary=row["response_summary"],
+                    tools_used=row["tools_used"] or [],
+                    output_schema=row["output_schema"],
+                    success=row["success"],
+                    created_at=row["created_at"],
+                    similarity=float(row["similarity"]),
+                )
+            )
+
+        logger.debug(
+            "similar_interactions_retrieved",
+            query_preview=query[:50],
+            count=len(interactions),
+        )
+
+        return interactions
+
+    async def retrieve_context(
+        self,
+        session_id: str,
+        query: str,
+        session_limit: int = 5,
+        similar_limit: int = 3,
+        similarity_threshold: float = 0.5,
+    ) -> MemoryContext:
+        """
+        Combined retrieval: session history + semantic search.
+
+        This is the main method for retrieving conversation context
+        before executing a new query. It combines:
+        1. Recent interactions from the same session (for continuity)
+        2. Semantically similar interactions from other sessions (for learning)
+
+        Args:
+            session_id: The current session identifier
+            query: The new query to find context for
+            session_limit: Max interactions from current session
+            similar_limit: Max similar interactions from other sessions
+            similarity_threshold: Minimum similarity score for cross-session results
+
+        Returns:
+            MemoryContext combining both retrieval strategies
+        """
+        # Retrieve session history
+        session_history = await self.retrieve_session_history(
+            session_id,
+            limit=session_limit,
+        )
+
+        # Retrieve similar interactions from OTHER sessions
+        # (exclude current session to avoid duplicates)
+        similar_across_sessions = await self.retrieve_similar(
+            query,
+            k=similar_limit,
+            exclude_session_id=session_id,
+        )
+
+        # Filter by similarity threshold
+        similar_filtered = [
+            i for i in similar_across_sessions
+            if i.similarity is not None and i.similarity >= similarity_threshold
+        ]
+
+        context = MemoryContext(
+            session_interactions=session_history,
+            similar_interactions=similar_filtered,
+        )
+
+        logger.info(
+            "memory_context_retrieved",
+            session_id=session_id,
+            session_count=len(session_history),
+            similar_count=len(similar_filtered),
+            is_empty=context.is_empty,
+        )
+
+        return context
+
+    async def delete_session(self, session_id: str) -> int:
+        """
+        Delete all interactions from a session.
+
+        Args:
+            session_id: The session to delete
+
+        Returns:
+            Number of interactions deleted
+        """
+        async with self._connection() as conn:
+            result = await conn.execute(
+                """
+                DELETE FROM rag_conversations
+                WHERE session_id = $1
+                """,
+                session_id,
+            )
+
+        deleted = int(result.split()[-1])
+        logger.info(
+            "session_deleted",
+            session_id=session_id,
+            deleted_count=deleted,
+        )
+        return deleted
+
+    async def count_interactions(self, session_id: str | None = None) -> int:
+        """
+        Count interactions, optionally filtered by session.
+
+        Args:
+            session_id: Optional session filter
+
+        Returns:
+            Number of interactions
+        """
+        async with self._connection() as conn:
+            if session_id:
+                row = await conn.fetchrow(
+                    "SELECT COUNT(*) as cnt FROM rag_conversations WHERE session_id = $1",
+                    session_id,
+                )
+            else:
+                row = await conn.fetchrow(
+                    "SELECT COUNT(*) as cnt FROM rag_conversations"
+                )
+
+        return row["cnt"] if row else 0
+
+    async def get_session_ids(self, limit: int = 100) -> list[str]:
+        """
+        Get list of distinct session IDs, ordered by most recent activity.
+
+        Args:
+            limit: Maximum number of sessions to return
+
+        Returns:
+            List of session IDs
+        """
+        async with self._connection() as conn:
+            rows = await conn.fetch(
+                """
+                SELECT DISTINCT session_id, MAX(created_at) as last_activity
+                FROM rag_conversations
+                GROUP BY session_id
+                ORDER BY last_activity DESC
+                LIMIT $1
+                """,
+                limit,
+            )
+
+        return [row["session_id"] for row in rows]

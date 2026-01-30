@@ -43,6 +43,7 @@ class AnalysisService:
     async def deep_scan(
         self,
         query: str | None = None,
+        session_id: str | None = None,
     ) -> WidgetResponse:
         """
         Run deep scan analysis with intent-driven routing.
@@ -51,32 +52,38 @@ class AnalysisService:
         - Orchestrator selects tools dynamically
         - Uses output_schema to route to correct Presenter
         - Returns WidgetResponse with layout and widgets
+        - Session-based conversation memory for context continuity
 
         Args:
             query: User query for analysis.
+            session_id: Optional session identifier for conversation memory.
 
         Returns:
             WidgetResponse with layout and widgets.
         """
         return await self._pipeline.deep_scan(
             query=query or "Financial overview",
+            session_id=session_id,
         )
 
     def deep_scan_stream(
         self,
         query: str | None = None,
+        session_id: str | None = None,
     ) -> AsyncGenerator[str, None]:
         """
         Run deep scan with streaming events.
 
         Args:
             query: User query for analysis.
+            session_id: Optional session identifier for conversation memory.
 
         Returns:
             AsyncGenerator[str, None]: NDJSON stream of events and final result.
         """
         return self._pipeline.deep_scan_stream(
             query=query or "Financial overview",
+            session_id=session_id,
         )
 
 

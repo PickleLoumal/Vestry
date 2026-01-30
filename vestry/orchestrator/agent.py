@@ -14,11 +14,15 @@ from pydantic import BaseModel, Field
 from vestry.agents.quant.models import QuantReport, SpendingSimulationReport
 from vestry.domain.health import DataHealthReport
 from vestry.infrastructure.clients.langchain_llm import get_langchain_llm
-from vestry.infrastructure.rag import RagStore
+from vestry.infrastructure.rag import MemoryContext, RagStore
 from vestry.logging import get_logger
 from vestry.mcp_servers import QuantMcpServer, ScoutMcpServer
 from vestry.orchestrator.models import OrchestrationResult, ToolCallRecord, ToolCallSpec
-from vestry.orchestrator.prompts.system import TOOL_PLANNER_SCHEMA, TOOL_PLANNER_SYSTEM
+from vestry.orchestrator.prompts.system import (
+    MEMORY_CONTEXT_SECTION,
+    TOOL_PLANNER_SCHEMA,
+    TOOL_PLANNER_SYSTEM,
+)
 from vestry.orchestrator.rag_retriever import RagToolRetriever
 from vestry.orchestrator.tools import McpToolRouter
 
@@ -59,6 +63,7 @@ class Orchestrator:
         self,
         user_query: str,
         account_schema: list[str] | None = None,
+        memory_context: MemoryContext | None = None,
     ) -> OrchestrationResult:
         if account_schema is None:
             account_schema = await self._fetch_account_schema()
@@ -66,7 +71,7 @@ class Orchestrator:
         tool_docs = await self._retriever.retrieve(user_query)
         tools_text = self._format_tool_docs(tool_docs)
 
-        plan = await self._plan_tools(user_query, tools_text, account_schema)
+        plan = await self._plan_tools(user_query, tools_text, account_schema, memory_context)
         if not plan.tool_calls:
             plan.tool_calls = [ToolCallSpec(name="quant_deep_scan", arguments={})]
 
@@ -125,14 +130,28 @@ class Orchestrator:
         query: str,
         tools_text: str,
         account_schema: list[str] | None,
+        memory_context: MemoryContext | None = None,
     ) -> ToolPlan:
         account_context = ""
         if account_schema:
             account_context = f"AccountSchema: {', '.join(account_schema[:30])}"
 
+        # Format memory context for prompt injection
+        memory_text = ""
+        if memory_context and not memory_context.is_empty:
+            memory_text = MEMORY_CONTEXT_SECTION.format(
+                memory_context=memory_context.to_prompt_context()
+            )
+
+        # Build system prompt with optional memory context
+        system_prompt = TOOL_PLANNER_SYSTEM
+        if memory_text:
+            system_prompt = f"{system_prompt}\n\n{memory_text}"
+        system_prompt = f"{system_prompt}\n\n{TOOL_PLANNER_SCHEMA}"
+
         prompt = ChatPromptTemplate.from_messages(
             [
-                ("system", f"{TOOL_PLANNER_SYSTEM}\n\n{TOOL_PLANNER_SCHEMA}"),
+                ("system", system_prompt),
                 (
                     "human",
                     "AvailableTools:\n{tools}\n\n{account_context}\nUserQuery: {query}",
@@ -148,13 +167,19 @@ class Orchestrator:
         chain = prompt | llm_with_json | parser
 
         try:
-            return await chain.ainvoke(
+            result = await chain.ainvoke(
                 {
                     "query": query,
                     "tools": tools_text,
                     "account_context": account_context,
                 }
             )
+            logger.debug(
+                "tool_plan_generated",
+                has_memory_context=memory_context is not None and not memory_context.is_empty,
+                tool_count=len(result.tool_calls) if isinstance(result, ToolPlan) else 0,
+            )
+            return result
         except Exception as exc:
             logger.warning("tool_plan_parse_failed", error=str(exc))
             return ToolPlan(output_schema="general_advice", tool_calls=[])
