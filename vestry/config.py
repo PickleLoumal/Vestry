@@ -160,6 +160,45 @@ class Settings(BaseSettings):
     )
 
     # =====================================================
+    # RAG Configuration (PostgreSQL + pgvector)
+    # =====================================================
+
+    rag_postgres_dsn: str | None = Field(
+        default=None,
+        description="PostgreSQL connection string for RAG (e.g., postgresql://user:pass@host:5432/db)",
+    )
+    rag_postgres_host: str = Field(
+        default="localhost",
+        description="PostgreSQL host for RAG",
+    )
+    rag_postgres_port: int = Field(
+        default=5432,
+        description="PostgreSQL port for RAG",
+    )
+    rag_postgres_user: str = Field(
+        default="vestry",
+        description="PostgreSQL user for RAG",
+    )
+    rag_postgres_password: str = Field(
+        default="vestry_password",
+        description="PostgreSQL password for RAG",
+    )
+    rag_postgres_database: str = Field(
+        default="vestry_rag",
+        description="PostgreSQL database name for RAG",
+    )
+    rag_retrieval_k: int = Field(
+        default=6,
+        ge=1,
+        le=20,
+        description="Top-K tool documents to retrieve for RAG",
+    )
+    rag_embedding_dim: int = Field(
+        default=1024,
+        description="Embedding dimension (Voyage AI voyage-3 = 1024)",
+    )
+
+    # =====================================================
     # LangFuse Configuration (Prompt Management)
     # =====================================================
 
@@ -257,6 +296,16 @@ class Settings(BaseSettings):
     def is_otel_configured(self) -> bool:
         """Check if OpenTelemetry is configured."""
         return bool(self.otel_exporter_otlp_endpoint)
+
+    @property
+    def rag_dsn(self) -> str:
+        """Get PostgreSQL DSN for RAG, either from explicit DSN or composed from parts."""
+        if self.rag_postgres_dsn:
+            return self.rag_postgres_dsn
+        return (
+            f"postgresql://{self.rag_postgres_user}:{self.rag_postgres_password}"
+            f"@{self.rag_postgres_host}:{self.rag_postgres_port}/{self.rag_postgres_database}"
+        )
 
 
 @lru_cache(maxsize=1)

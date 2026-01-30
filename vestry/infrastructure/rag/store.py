@@ -1,0 +1,357 @@
+"""
+RAG Store - PostgreSQL + pgvector implementation.
+
+Async vector store for tool descriptions, success cases, and domain knowledge.
+"""
+
+from __future__ import annotations
+
+import json
+from contextlib import asynccontextmanager
+from typing import Any, AsyncGenerator
+
+import asyncpg
+
+from vestry.config import get_settings
+from vestry.infrastructure.rag.collections import DEFAULT_COLLECTIONS
+from vestry.infrastructure.rag.embeddings import VoyageEmbeddingFunction
+from vestry.logging import get_logger
+
+logger = get_logger(__name__)
+
+
+class RagStore:
+    """
+    PostgreSQL + pgvector backed vector store for RAG.
+
+    Collections (stored as 'collection' column):
+    - agent_tools: Tool descriptions for LLM tool selection
+    - success_cases: Historical successful query-tool mappings
+    - domain_knowledge: Financial concepts and terminology
+
+    Usage:
+        store = RagStore()
+        await store.initialize()  # Create tables if needed
+
+        # Upsert documents
+        await store.upsert("agent_tools", documents, metadatas, ids)
+
+        # Query similar documents
+        results = await store.query("agent_tools", "financial analysis", n_results=5)
+
+        # Cleanup
+        await store.close()
+    """
+
+    def __init__(
+        self,
+        dsn: str | None = None,
+        use_voyage_embeddings: bool = True,
+    ) -> None:
+        settings = get_settings()
+        self._dsn = dsn or settings.rag_dsn
+        self._embedding_dim = settings.rag_embedding_dim
+
+        if use_voyage_embeddings and settings.voyage_api_key:
+            self._embedder = VoyageEmbeddingFunction()
+        else:
+            self._embedder = None
+            logger.warning("rag_store_no_embedder", reason="voyage_api_key_not_configured")
+
+        self._pool: asyncpg.Pool | None = None
+
+    @property
+    def collections(self) -> list[str]:
+        """List of available collection names."""
+        return [
+            DEFAULT_COLLECTIONS.agent_tools,
+            DEFAULT_COLLECTIONS.success_cases,
+            DEFAULT_COLLECTIONS.domain_knowledge,
+        ]
+
+    async def initialize(self) -> None:
+        """
+        Initialize the database connection pool and create tables.
+
+        Call this once at application startup.
+        """
+        await self._ensure_pool()
+        await self._create_tables()
+        logger.info("rag_store_initialized", dsn=self._dsn.split("@")[-1])  # Log without password
+
+    async def close(self) -> None:
+        """Close the connection pool."""
+        if self._pool:
+            await self._pool.close()
+            self._pool = None
+            logger.info("rag_store_closed")
+
+    @asynccontextmanager
+    async def _connection(self) -> AsyncGenerator[asyncpg.Connection, None]:
+        """Get a connection from the pool."""
+        await self._ensure_pool()
+        async with self._pool.acquire() as conn:  # type: ignore
+            yield conn
+
+    async def _ensure_pool(self) -> None:
+        """Ensure connection pool is created."""
+        if self._pool is None:
+            self._pool = await asyncpg.create_pool(
+                self._dsn,
+                min_size=2,
+                max_size=10,
+                command_timeout=30,
+            )
+
+    async def _create_tables(self) -> None:
+        """Create the RAG tables and indexes if they don't exist."""
+        async with self._connection() as conn:
+            # Enable pgvector extension
+            await conn.execute("CREATE EXTENSION IF NOT EXISTS vector")
+
+            # Create documents table
+            await conn.execute(f"""
+                CREATE TABLE IF NOT EXISTS rag_documents (
+                    id TEXT PRIMARY KEY,
+                    collection TEXT NOT NULL,
+                    document TEXT NOT NULL,
+                    metadata JSONB DEFAULT '{{}}',
+                    embedding vector({self._embedding_dim}),
+                    created_at TIMESTAMPTZ DEFAULT NOW(),
+                    updated_at TIMESTAMPTZ DEFAULT NOW()
+                )
+            """)
+
+            # Create indexes
+            await conn.execute("""
+                CREATE INDEX IF NOT EXISTS idx_rag_documents_collection
+                ON rag_documents (collection)
+            """)
+
+            # Create vector index (IVFFlat for approximate search)
+            # Note: This index becomes effective after ~1000 vectors
+            await conn.execute(f"""
+                CREATE INDEX IF NOT EXISTS idx_rag_documents_embedding
+                ON rag_documents
+                USING ivfflat (embedding vector_cosine_ops)
+                WITH (lists = 100)
+            """)
+
+            logger.info("rag_tables_created")
+
+    async def upsert(
+        self,
+        collection_name: str,
+        documents: list[str],
+        metadatas: list[dict[str, Any]] | None = None,
+        ids: list[str] | None = None,
+    ) -> None:
+        """
+        Upsert documents into a collection.
+
+        Args:
+            collection_name: Name of the collection (e.g., 'agent_tools')
+            documents: List of document texts
+            metadatas: Optional list of metadata dicts
+            ids: Optional list of document IDs (auto-generated if not provided)
+        """
+        if not documents:
+            return
+
+        if not self._embedder:
+            raise RuntimeError("Embedder not configured. Set VOYAGE_API_KEY.")
+
+        # Generate embeddings
+        embeddings = self._embedder(documents)
+
+        # Prepare data
+        if ids is None:
+            import hashlib
+            ids = [hashlib.sha256(doc.encode()).hexdigest()[:16] for doc in documents]
+
+        if metadatas is None:
+            metadatas = [{} for _ in documents]
+
+        async with self._connection() as conn:
+            # Use a transaction for batch upsert
+            async with conn.transaction():
+                for doc, meta, doc_id, emb in zip(documents, metadatas, ids, embeddings):
+                    await conn.execute("""
+                        INSERT INTO rag_documents (id, collection, document, metadata, embedding, updated_at)
+                        VALUES ($1, $2, $3, $4, $5, NOW())
+                        ON CONFLICT (id) DO UPDATE SET
+                            document = EXCLUDED.document,
+                            metadata = EXCLUDED.metadata,
+                            embedding = EXCLUDED.embedding,
+                            updated_at = NOW()
+                    """, doc_id, collection_name, doc, json.dumps(meta), emb)
+
+        logger.info(
+            "rag_upsert_complete",
+            collection=collection_name,
+            document_count=len(documents),
+        )
+
+    async def query(
+        self,
+        collection_name: str,
+        query_text: str,
+        n_results: int = 6,
+        filter_dict: dict[str, Any] | None = None,
+    ) -> list[dict[str, Any]]:
+        """
+        Query similar documents from a collection.
+
+        Args:
+            collection_name: Name of the collection to query
+            query_text: Query text to find similar documents
+            n_results: Maximum number of results to return
+            filter_dict: Optional metadata filter (currently not implemented)
+
+        Returns:
+            List of dicts with 'id', 'document', 'metadata', 'similarity' keys
+        """
+        if not self._embedder:
+            raise RuntimeError("Embedder not configured. Set VOYAGE_API_KEY.")
+
+        # Generate query embedding
+        query_embedding = self._embedder([query_text])[0]
+
+        async with self._connection() as conn:
+            # Query with cosine similarity (1 - cosine_distance)
+            rows = await conn.fetch("""
+                SELECT
+                    id,
+                    document,
+                    metadata,
+                    1 - (embedding <=> $1::vector) AS similarity
+                FROM rag_documents
+                WHERE collection = $2
+                ORDER BY embedding <=> $1::vector
+                LIMIT $3
+            """, query_embedding, collection_name, n_results)
+
+        results = []
+        for row in rows:
+            results.append({
+                "id": row["id"],
+                "document": row["document"],
+                "metadata": json.loads(row["metadata"]) if row["metadata"] else {},
+                "similarity": float(row["similarity"]),
+            })
+
+        logger.debug(
+            "rag_query_complete",
+            collection=collection_name,
+            query_preview=query_text[:50],
+            result_count=len(results),
+        )
+
+        return results
+
+    async def delete(
+        self,
+        collection_name: str,
+        ids: list[str] | None = None,
+    ) -> int:
+        """
+        Delete documents from a collection.
+
+        Args:
+            collection_name: Name of the collection
+            ids: Optional list of document IDs to delete.
+                 If None, deletes ALL documents in the collection.
+
+        Returns:
+            Number of documents deleted
+        """
+        async with self._connection() as conn:
+            if ids:
+                result = await conn.execute("""
+                    DELETE FROM rag_documents
+                    WHERE collection = $1 AND id = ANY($2)
+                """, collection_name, ids)
+            else:
+                result = await conn.execute("""
+                    DELETE FROM rag_documents
+                    WHERE collection = $1
+                """, collection_name)
+
+        # Parse "DELETE N" result
+        deleted = int(result.split()[-1])
+        logger.info(
+            "rag_delete_complete",
+            collection=collection_name,
+            deleted_count=deleted,
+        )
+        return deleted
+
+    async def count(self, collection_name: str | None = None) -> int:
+        """
+        Count documents in a collection or all collections.
+
+        Args:
+            collection_name: Optional collection name. If None, counts all.
+
+        Returns:
+            Document count
+        """
+        async with self._connection() as conn:
+            if collection_name:
+                row = await conn.fetchrow("""
+                    SELECT COUNT(*) as cnt FROM rag_documents WHERE collection = $1
+                """, collection_name)
+            else:
+                row = await conn.fetchrow("SELECT COUNT(*) as cnt FROM rag_documents")
+
+        return row["cnt"] if row else 0
+
+
+# Synchronous wrapper for compatibility with existing code
+class SyncRagStore:
+    """
+    Synchronous wrapper around async RagStore.
+
+    For use in non-async contexts (e.g., initial tool loading scripts).
+    """
+
+    def __init__(self, dsn: str | None = None):
+        self._async_store = RagStore(dsn=dsn)
+
+    def query(
+        self,
+        collection_name: str,
+        query_text: str,
+        n_results: int = 6,
+        filter_dict: dict[str, Any] | None = None,
+    ) -> list[dict[str, Any]]:
+        """Synchronous query wrapper."""
+        import asyncio
+
+        async def _query():
+            await self._async_store._ensure_pool()
+            return await self._async_store.query(
+                collection_name, query_text, n_results, filter_dict
+            )
+
+        return asyncio.get_event_loop().run_until_complete(_query())
+
+    def upsert(
+        self,
+        collection_name: str,
+        documents: list[str],
+        metadatas: list[dict[str, Any]] | None = None,
+        ids: list[str] | None = None,
+    ) -> None:
+        """Synchronous upsert wrapper."""
+        import asyncio
+
+        async def _upsert():
+            await self._async_store._ensure_pool()
+            await self._async_store.upsert(collection_name, documents, metadatas, ids)
+
+        asyncio.get_event_loop().run_until_complete(_upsert())
+
+    @property
+    def collections(self) -> list[str]:
+        return self._async_store.collections

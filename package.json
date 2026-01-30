@@ -1,5 +1,7 @@
 {
   "dependencies": {
+    "@tabler/icons-react": "^3.36.1",
+    "cobe": "^0.6.5",
     "framer-motion": "^12.29.2",
     "motion": "^12.29.2"
   }

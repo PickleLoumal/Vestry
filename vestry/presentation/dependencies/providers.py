@@ -101,8 +101,6 @@ def get_strategist_agent() -> IStrategistAgent:
 
 def get_pipeline_service(
     orchestrator: Annotated[IOrchestrator, Depends(get_orchestrator)],
-    scout: Annotated[IScoutAgent, Depends(get_scout_agent)],
-    quant: Annotated[IQuantAgent, Depends(get_quant_agent)],
     guardian: Annotated[IGuardianAgent, Depends(get_guardian_agent)],
     strategist: Annotated[IStrategistAgent, Depends(get_strategist_agent)],
 ) -> IPipelineService:
@@ -116,8 +114,6 @@ def get_pipeline_service(
 
     return PipelineService(
         orchestrator=orchestrator,
-        scout_agent=scout,
-        quant_agent=quant,
         guardian_agent=guardian,
         strategist_agent=strategist,
     )

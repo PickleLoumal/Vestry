@@ -26,11 +26,7 @@ if TYPE_CHECKING:
     )
     from vestry.agents.scout.models import IntelligencePayload, ScoutTask
     from vestry.agents.strategist.models import StrategistOutput
-    from vestry.orchestrator.models import (
-        ExecutionPlan,
-        QuantDirectives,
-        ScoutDirectives,
-    )
+    from vestry.orchestrator.models import OrchestrationResult, QuantDirectives, ScoutDirectives
     from vestry.presentation.schemas.contracts import ResponseType
     from vestry.presentation.schemas.widgets import WidgetResponse
 
@@ -40,25 +36,25 @@ class IOrchestrator(Protocol):
     Interface for the Orchestrator (Router/Planner).
 
     Responsibilities:
-    - Analyze user intent
-    - Generate ExecutionPlan with directives for Scout and Quant
+    - Select tools dynamically
+    - Return OrchestrationResult for downstream rendering
     """
 
     @abstractmethod
-    async def plan(
+    async def run(
         self,
         user_query: str,
         account_schema: list[str] | None = None,
-    ) -> ExecutionPlan:
+    ) -> OrchestrationResult:
         """
-        Generate an execution plan from user query.
+        Execute tool-driven orchestration from user query.
 
         Args:
             user_query: Natural language query from user.
             account_schema: Top-2 level account names from the ledger.
 
         Returns:
-            ExecutionPlan with directives for Scout and Quant agents.
+            OrchestrationResult with tool outputs and routing metadata.
         """
         ...
 
@@ -226,8 +222,8 @@ class IStrategistAgent(Protocol):
     """
     Interface for the Strategist Agent.
 
-    v4.0 Architecture:
-    - synthesize() accepts output_schema from taxonomy
+    v5.0 Architecture:
+    - synthesize() accepts output_schema from the orchestrator
     - Generates content only, no UI routing decisions
     """
 
@@ -243,15 +239,15 @@ class IStrategistAgent(Protocol):
         """
         Generate synthesized analysis content based on output_schema.
 
-        v4.0 Architecture:
+        v5.0 Architecture:
         - output_schema determines what KIND of content to generate
-        - No display_intent - UI routing is handled by taxonomy
+        - No display_intent - UI routing is handled by PresenterRouter
         - Returns content-focused StrategistOutput
 
         Args:
             scout: Scout agent output (may be None if scout not required).
             quant: Quant agent output.
-            output_schema: ResponseType from taxonomy determining content structure.
+            output_schema: ResponseType determining content structure.
             issues: Data integrity issues detected.
             user_query: Original user query.
 
@@ -270,10 +266,9 @@ class IPipelineService(Protocol):
     """
     Interface for the Analysis Pipeline.
 
-    v4.0 Architecture:
-    - deep_scan() returns WidgetResponse with intent-driven routing
-    - Uses taxonomy.required_agents to skip unnecessary agents
-    - Uses taxonomy.output_schema to route to correct Presenter
+    v5.0 Architecture:
+    - deep_scan() returns WidgetResponse with tool-driven routing
+    - Uses output_schema to route to correct Presenter
     """
 
     @abstractmethod
@@ -282,11 +277,11 @@ class IPipelineService(Protocol):
         query: str = "Portfolio and macro watch",
     ) -> WidgetResponse:
         """
-        Execute the analysis pipeline with intent-driven routing.
+        Execute the analysis pipeline with tool-driven routing.
 
-        v4.0 Architecture:
-        - Uses taxonomy.required_agents to skip unnecessary agents
-        - Uses taxonomy.output_schema to route to correct Presenter
+        v5.0 Architecture:
+        - Orchestrator selects tools dynamically
+        - Uses output_schema to route to correct Presenter
         - Returns WidgetResponse with layout and widgets
 
         Args:

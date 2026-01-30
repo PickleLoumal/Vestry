@@ -6,11 +6,7 @@ Each agent specializes in a specific domain and contributes to a unified respons
 
 Pipeline Flow:
     ```
-    User Query → Orchestrator → Scout → Quant → Guardian → Strategist → Presenter
-                     ↓
-              Intent Classification
-                     ↓
-              Taxonomy (output_schema, required_agents)
+    User Query → Orchestrator (RAG + MCP) → Quant MCP → Guardian → Strategist → Presenter
     ```
 
 Agents:
@@ -31,12 +27,12 @@ Agents:
 
     strategist/:
         The CFO Orchestrator - Synthesis and advice generation.
-        Combines all agent outputs into actionable advice.
-        Generates content based on taxonomy.output_schema.
+        Combines agent outputs into actionable advice.
+        Generates content based on output_schema from the orchestrator.
 
 Design Principles:
-    1. **Intent-Driven Execution**: Agents execute based on taxonomy.required_agents
-    2. **Cost Control**: Skip agents that aren't needed for the query type
+    1. **Tool-Driven Execution**: Orchestrator selects tools dynamically
+    2. **Cost Control**: Limit tool calls per query
     3. **Graceful Degradation**: Return partial results with health status
 
 Example:
@@ -44,14 +40,11 @@ Example:
 
         from vestry.application.services.pipeline import PipelineService
         from vestry.domain.interfaces import (
-            IOrchestrator, IScoutAgent, IQuantAgent,
-            IGuardianAgent, IStrategistAgent
+            IOrchestrator, IGuardianAgent, IStrategistAgent
         )
 
         service = PipelineService(
             orchestrator=my_orchestrator,
-            scout_agent=my_scout,
-            quant_agent=my_quant,
             guardian_agent=my_guardian,
             strategist_agent=my_strategist,
         )

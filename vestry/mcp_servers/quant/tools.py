@@ -1,0 +1,308 @@
+"""
+Quant MCP tool specifications.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from vestry.mcp_servers.base import ToolSpec
+
+
+def _schema(properties: dict[str, Any], required: list[str] | None = None) -> dict[str, Any]:
+    return {
+        "type": "object",
+        "properties": properties,
+        "required": required or [],
+    }
+
+
+QUANT_TOOL_SPECS: list[ToolSpec] = [
+    ToolSpec(
+        name="quant_deep_scan",
+        server="quant",
+        description="Run a full financial health scan with cash flow and net worth.",
+        input_schema=_schema(
+            {
+                "cash_flow_series": {"type": "array", "items": {"type": "number"}},
+                "current_cash": {"type": "number"},
+                "cash_flow_months": {"type": "integer"},
+                "shock_income_drop_pct": {"type": "number"},
+                "shock_expense_increase_pct": {"type": "number"},
+                "fx_rates": {"type": "object"},
+            }
+        ),
+        output_schema={"type": "object", "description": "QuantReport + health metadata"},
+        tags=["quant", "health", "deep_scan"],
+        examples=["Run a deep scan of my finances."],
+    ),
+    ToolSpec(
+        name="quant_simulate_spending",
+        server="quant",
+        description="Simulate a spending plan and assess liquidity risk.",
+        input_schema=_schema(
+            {
+                "expense_amount": {"type": "number"},
+                "expense_currency": {"type": "string"},
+                "fx_rate": {"type": "number"},
+                "safety_margin_pct": {"type": "number"},
+                "source": {"type": "string"},
+            },
+            required=["expense_amount"],
+        ),
+        output_schema={"type": "object"},
+        tags=["quant", "simulation"],
+        examples=["Can I afford a HKD 30,000 purchase?"],
+    ),
+    ToolSpec(
+        name="quant_analyze_drawdown",
+        server="quant",
+        description="Analyze historical drawdown for crisis scenarios.",
+        input_schema=_schema(
+            {
+                "scenario": {"type": "string"},
+                "use_sql": {"type": "boolean"},
+            }
+        ),
+        output_schema={"type": "object"},
+        tags=["quant", "risk", "drawdown"],
+    ),
+    ToolSpec(
+        name="quant_get_accounts",
+        server="quant",
+        description="Get top-level account schema for context.",
+        input_schema=_schema({}),
+        output_schema={"type": "array", "items": {"type": "string"}},
+        tags=["quant", "context"],
+    ),
+    ToolSpec(
+        name="cashflow_project_runway",
+        server="quant",
+        description="Project runway with base/optimistic/pessimistic scenarios.",
+        input_schema=_schema(
+            {
+                "liquid_assets": {"type": "number"},
+                "monthly_income": {"type": "number"},
+                "monthly_expense": {"type": "number"},
+                "monthly_burn": {"type": "number"},
+                "scenarios": {"type": "array", "items": {"type": "object"}},
+            },
+            required=["liquid_assets", "monthly_income", "monthly_expense"],
+        ),
+        output_schema={"type": "object"},
+        tags=["cashflow", "projection"],
+    ),
+    ToolSpec(
+        name="cashflow_simulate_life_event",
+        server="quant",
+        description="Simulate life event impact on runway.",
+        input_schema=_schema(
+            {
+                "event_type": {"type": "string"},
+                "liquid_assets": {"type": "number"},
+                "monthly_income": {"type": "number"},
+                "monthly_expense": {"type": "number"},
+                "event_params": {"type": "object"},
+            },
+            required=["event_type", "liquid_assets", "monthly_income", "monthly_expense"],
+        ),
+        output_schema={"type": "object"},
+        tags=["cashflow", "simulation"],
+    ),
+    ToolSpec(
+        name="cashflow_bankruptcy_prob",
+        server="quant",
+        description="Monte Carlo bankruptcy probability estimation.",
+        input_schema=_schema(
+            {
+                "liquid_assets": {"type": "number"},
+                "monthly_income": {"type": "number"},
+                "monthly_expense": {"type": "number"},
+                "num_simulations": {"type": "integer"},
+                "months": {"type": "integer"},
+            },
+            required=["liquid_assets", "monthly_income", "monthly_expense"],
+        ),
+        output_schema={"type": "object"},
+        tags=["cashflow", "risk", "monte_carlo"],
+    ),
+    ToolSpec(
+        name="cashflow_simulate_discrete_expense",
+        server="quant",
+        description="Simulate a one-off expense impact.",
+        input_schema=_schema(
+            {
+                "current_liquid_assets": {"type": "number"},
+                "monthly_burn": {"type": "number"},
+                "expense_amount": {"type": "number"},
+                "expense_currency": {"type": "string"},
+                "fx_rate": {"type": "number"},
+                "safety_margin_pct": {"type": "number"},
+                "monthly_expense": {"type": "number"},
+            },
+            required=["expense_amount", "current_liquid_assets", "monthly_burn"],
+        ),
+        output_schema={"type": "object"},
+        tags=["cashflow", "simulation"],
+    ),
+    ToolSpec(
+        name="risk_portfolio_analysis",
+        server="quant",
+        description="Calculate portfolio risk metrics from holdings and returns.",
+        input_schema=_schema(
+            {
+                "holdings": {"type": "object"},
+                "historical_returns": {"type": "object"},
+            },
+            required=["holdings", "historical_returns"],
+        ),
+        output_schema={"type": "object"},
+        tags=["risk", "portfolio"],
+    ),
+    ToolSpec(
+        name="risk_optimize_allocation",
+        server="quant",
+        description="Optimize portfolio allocation using risk objective.",
+        input_schema=_schema(
+            {
+                "holdings": {"type": "object"},
+                "historical_returns": {"type": "object"},
+                "objective": {"type": "string"},
+            },
+            required=["holdings", "historical_returns"],
+        ),
+        output_schema={"type": "object"},
+        tags=["risk", "optimization"],
+    ),
+    ToolSpec(
+        name="risk_stress_test",
+        server="quant",
+        description="Run historical stress test for a given scenario.",
+        input_schema=_schema(
+            {
+                "holdings": {"type": "object"},
+                "scenario": {"type": "string"},
+            },
+            required=["holdings", "scenario"],
+        ),
+        output_schema={"type": "object"},
+        tags=["risk", "stress_test"],
+    ),
+    ToolSpec(
+        name="risk_analyze_drawdown",
+        server="quant",
+        description="Analyze historical drawdown for a portfolio.",
+        input_schema=_schema(
+            {
+                "portfolio_holdings": {"type": "object"},
+                "current_net_worth": {"type": "number"},
+                "current_liquid_assets": {"type": "number"},
+                "scenario": {"type": "string"},
+            },
+            required=["portfolio_holdings", "current_net_worth", "current_liquid_assets"],
+        ),
+        output_schema={"type": "object"},
+        tags=["risk", "drawdown"],
+    ),
+    ToolSpec(
+        name="valuation_debt_score",
+        server="quant",
+        description="Calculate debt score with mortgage and other debts.",
+        input_schema=_schema(
+            {
+                "mortgage_principal": {"type": "number"},
+                "mortgage_rate": {"type": "number"},
+                "mortgage_term_years": {"type": "integer"},
+                "other_debt_monthly": {"type": "number"},
+                "monthly_income": {"type": "number"},
+            },
+            required=[
+                "mortgage_principal",
+                "mortgage_rate",
+                "mortgage_term_years",
+                "other_debt_monthly",
+                "monthly_income",
+            ],
+        ),
+        output_schema={"type": "object"},
+        tags=["valuation", "debt"],
+    ),
+    ToolSpec(
+        name="valuation_prepay_vs_invest",
+        server="quant",
+        description="Compare mortgage prepayment vs investing.",
+        input_schema=_schema(
+            {
+                "prepay_amount": {"type": "number"},
+                "mortgage_rate": {"type": "number"},
+                "expected_return": {"type": "number"},
+                "years": {"type": "integer"},
+            },
+            required=["prepay_amount", "mortgage_rate", "expected_return", "years"],
+        ),
+        output_schema={"type": "object"},
+        tags=["valuation", "decision"],
+    ),
+    ToolSpec(
+        name="market_fx_rates",
+        server="quant",
+        description="Fetch FX rates for a base currency.",
+        input_schema=_schema(
+            {
+                "base_currency": {"type": "string"},
+            }
+        ),
+        output_schema={"type": "object"},
+        tags=["market", "fx"],
+    ),
+    ToolSpec(
+        name="market_macro_indicators",
+        server="quant",
+        description="Fetch macroeconomic indicators (CPI, GDP, rates).",
+        input_schema=_schema({}),
+        output_schema={"type": "object"},
+        tags=["market", "macro"],
+    ),
+    ToolSpec(
+        name="market_historical_returns",
+        server="quant",
+        description="Fetch historical returns for tickers.",
+        input_schema=_schema(
+            {
+                "tickers": {"type": "array", "items": {"type": "string"}},
+                "period": {"type": "string"},
+            },
+            required=["tickers"],
+        ),
+        output_schema={"type": "object"},
+        tags=["market", "returns"],
+    ),
+    ToolSpec(
+        name="scoring_anomaly_detection",
+        server="quant",
+        description="Detect anomalies in numeric series.",
+        input_schema=_schema(
+            {
+                "values": {"type": "array", "items": {"type": "number"}},
+                "z_threshold": {"type": "number"},
+                "labels": {"type": "array", "items": {"type": "string"}},
+            },
+            required=["values"],
+        ),
+        output_schema={"type": "array"},
+        tags=["scoring", "anomaly"],
+    ),
+    ToolSpec(
+        name="scoring_burn_stats",
+        server="quant",
+        description="Calculate burn rate statistics from a series.",
+        input_schema=_schema(
+            {
+                "burn_series": {"type": "array", "items": {"type": "number"}},
+            },
+            required=["burn_series"],
+        ),
+        output_schema={"type": "object"},
+        tags=["scoring", "stats"],
+    ),
+]

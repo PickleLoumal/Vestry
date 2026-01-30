@@ -3,9 +3,9 @@ Analysis Service.
 
 Orchestrates multi-agent analysis pipelines with Dependency Injection.
 
-v4.0 Architecture:
-- deep_scan(): Returns WidgetResponse with intent-driven routing
-- deep_scan_stream(): Streaming analysis with progress events
+    v5.0 Architecture:
+    - deep_scan(): Returns WidgetResponse with tool-driven routing
+    - deep_scan_stream(): Streaming analysis with progress events
 """
 
 from __future__ import annotations
@@ -47,9 +47,9 @@ class AnalysisService:
         """
         Run deep scan analysis with intent-driven routing.
 
-        v4.0 Architecture:
-        - Uses taxonomy.required_agents to skip unnecessary agents
-        - Uses taxonomy.output_schema to route to correct Presenter
+        v5.0 Architecture:
+        - Orchestrator selects tools dynamically
+        - Uses output_schema to route to correct Presenter
         - Returns WidgetResponse with layout and widgets
 
         Args:
@@ -96,16 +96,12 @@ def create_analysis_service() -> AnalysisService:
         AnalysisService with concrete agent implementations.
     """
     from vestry.agents.guardian import GuardianAgent
-    from vestry.agents.quant import QuantAgent
-    from vestry.agents.scout import ScoutAgent
     from vestry.agents.strategist import StrategistAgent
     from vestry.application.services.pipeline import PipelineService
     from vestry.orchestrator import Orchestrator
 
     pipeline = PipelineService(
         orchestrator=Orchestrator(),
-        scout_agent=ScoutAgent(),
-        quant_agent=QuantAgent(),
         guardian_agent=GuardianAgent(),
         strategist_agent=StrategistAgent(),
     )

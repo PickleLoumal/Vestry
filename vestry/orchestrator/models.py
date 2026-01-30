@@ -1,23 +1,22 @@
 """
 Orchestrator Contracts (v5.0).
 
-Core Pydantic schemas for inter-agent communication:
+Core schemas for tool routing and agent directives:
 - QuantDirectives: Configuration for Quant Agent
 - ScoutDirectives: Configuration for Scout Agent
-- ExecutionPlan: Master execution blueprint with Intent routing
-
-These schemas define the "contracts" between Orchestrator and Agents.
+- ToolCallSpec: Tool invocation request
+- OrchestrationResult: Output from tool-driven orchestrator
 """
 
 from __future__ import annotations
 
-from datetime import datetime
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 from pydantic import BaseModel, Field
 
 if TYPE_CHECKING:
-    from vestry.orchestrator.taxonomy import Intent
+    from vestry.agents.quant.models import QuantReport, SpendingSimulationReport
+    from vestry.domain.health import DataHealthReport
 
 
 class QuantDirectives(BaseModel):
@@ -132,81 +131,38 @@ class ScoutDirectives(BaseModel):
     )
 
 
-class ExecutionPlan(BaseModel):
-    """
-    Master execution blueprint output by the Orchestrator.
+class ToolCallSpec(BaseModel):
+    """Tool call request."""
 
-    This is the single source of truth for what Scout and Quant should do.
-    Includes the classified Intent for routing decisions (required_agents, output_schema).
+    name: str
+    arguments: dict[str, Any] = Field(default_factory=dict)
+
+
+class ToolCallRecord(BaseModel):
+    """Recorded tool call with output or error."""
+
+    name: str
+    ok: bool
+    output: dict[str, Any] | None = None
+    error: str | None = None
+
+
+class OrchestrationResult(BaseModel):
+    """
+    Result of tool-driven orchestration.
+
+    Contains tool outputs and routing information for Presenter.
     """
 
     model_config = {"arbitrary_types_allowed": True}
 
-    intent_summary: str = Field(
-        ..., description="One-sentence technical summary of user intent."
-    )
-
-    intent_code: str = Field(
-        ..., description="Intent code from taxonomy (e.g., 'affordability_check')."
-    )
-
-    required_agents: list[str] = Field(
-        default_factory=lambda: ["scout", "quant", "strategist"],
-        description="List of agents required for this intent (from taxonomy).",
-    )
-
     output_schema: str = Field(
         default="general_advice",
-        description="Output schema type from taxonomy (ResponseType value).",
+        description="ResponseType value for Presenter routing.",
     )
-
-    current_date_context: str = Field(
-        ..., description="System date when this plan was generated (YYYY-MM-DD format)."
-    )
-
-    quant_config: QuantDirectives = Field(
-        ..., description="Configuration for Quant Agent."
-    )
-
-    scout_config: ScoutDirectives = Field(
-        ..., description="Configuration for Scout Agent."
-    )
-
-    reasoning: str = Field(
-        ..., description="Chain of Thought: Why was this execution path chosen?"
-    )
-
-    @classmethod
-    def fallback_default(
-        cls, reason: str = "Fallback due to planning failure"
-    ) -> ExecutionPlan:
-        """
-        Create a safe default plan for graceful degradation.
-
-        Used when Orchestrator encounters errors (JSON parse failure, LLM timeout, etc.).
-        Defaults to Deep Scan mode with no external searches.
-        """
-        return cls(
-            intent_summary="Fallback: Default financial health scan.",
-            intent_code="general_advice",
-            required_agents=["scout", "quant", "strategist"],
-            output_schema="general_advice",
-            current_date_context=datetime.now().strftime("%Y-%m-%d"),
-            quant_config=QuantDirectives(
-                analysis_mode="deep_scan",
-                target_categories_intent=[],
-                time_window_months=12,
-                simulation_params=None,
-            ),
-            scout_config=ScoutDirectives(
-                should_search=False,
-                search_topic="",
-                target_tickers=[],
-                fetch_macro=False,
-                use_x_search=False,
-                x_search_focus="",
-                use_agentic_mode=False,
-                max_turns=5,
-            ),
-            reasoning=reason,
-        )
+    quant_report: QuantReport | SpendingSimulationReport | None = None
+    scout_payload: dict[str, Any] | None = None
+    health: DataHealthReport | None = None
+    strategist_output: dict[str, Any] | None = None
+    tool_calls: list[ToolCallRecord] = Field(default_factory=list)
+    reasoning: str | None = None
