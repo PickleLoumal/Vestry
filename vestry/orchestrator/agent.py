@@ -65,15 +65,15 @@ class Orchestrator:
         account_schema: list[str] | None = None,
         memory_context: MemoryContext | None = None,
     ) -> OrchestrationResult:
-        if account_schema is None:
-            account_schema = await self._fetch_account_schema()
+        # No default tool calls - only call tools when LLM decides they're needed
+        # account_schema can be passed explicitly if needed, otherwise left empty
 
         tool_docs = await self._retriever.retrieve(user_query)
         tools_text = self._format_tool_docs(tool_docs)
 
         plan = await self._plan_tools(user_query, tools_text, account_schema, memory_context)
-        if not plan.tool_calls:
-            plan.tool_calls = [ToolCallSpec(name="quant_deep_scan", arguments={})]
+        # Note: Empty tool_calls is allowed for conversational queries (hi, hello, etc.)
+        # The Strategist will handle generating an appropriate response without data
 
         tool_results: list[ToolCallRecord] = []
         quant_report: QuantReport | SpendingSimulationReport | None = None
@@ -118,12 +118,6 @@ class Orchestrator:
         """Clean up resources."""
         # Close RAG store connection pool
         await self._rag_store.close()
-
-    async def _fetch_account_schema(self) -> list[str]:
-        result = await self._tool_router.call("quant_get_accounts", {})
-        if result.ok and isinstance(result.output, list):
-            return result.output
-        return []
 
     async def _plan_tools(
         self,
@@ -174,10 +168,13 @@ class Orchestrator:
                     "account_context": account_context,
                 }
             )
+            # JsonOutputParser returns dict, convert to ToolPlan
+            if isinstance(result, dict):
+                result = ToolPlan.model_validate(result)
             logger.debug(
                 "tool_plan_generated",
                 has_memory_context=memory_context is not None and not memory_context.is_empty,
-                tool_count=len(result.tool_calls) if isinstance(result, ToolPlan) else 0,
+                tool_count=len(result.tool_calls),
             )
             return result
         except Exception as exc:

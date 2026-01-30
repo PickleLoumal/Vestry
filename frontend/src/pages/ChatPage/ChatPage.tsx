@@ -22,6 +22,9 @@ export default function ChatPage() {
   const [isProcessing, setIsProcessing] = useState(false);
   const [activeAgent, setActiveAgent] = useState<string | null>(null);
   
+  // Session ID for conversation memory continuity
+  const [sessionId] = useState(() => crypto.randomUUID());
+  
   // Real metrics from API response (SSOT: QuantReport.metrics)
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const [quantMetrics, setQuantMetrics] = useState<any | null>(null);
@@ -206,7 +209,7 @@ export default function ChatPage() {
           'Content-Type': 'application/json',
           'Authorization': 'Bearer dev-token'
         },
-        body: JSON.stringify({ query: input })
+        body: JSON.stringify({ query: input, session_id: sessionId })
       });
 
       if (!response.ok) {

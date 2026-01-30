@@ -1548,6 +1548,10 @@ export const analyzeAgentsAnalyzePostBody = zod
       .min(1)
       .max(analyzeAgentsAnalyzePostBodyQueryMax)
       .describe("User's question or command"),
+    session_id: zod
+      .string()
+      .optional()
+      .describe('Session identifier for conversation memory. Auto-generated if not provided.'),
   })
   .describe('Request schema for SDUI chat streaming.')
 
@@ -2053,6 +2057,10 @@ export const analyzeStreamAgentsAnalyzeStreamPostBody = zod
       .min(1)
       .max(analyzeStreamAgentsAnalyzeStreamPostBodyQueryMax)
       .describe("User's question or command"),
+    session_id: zod
+      .string()
+      .optional()
+      .describe('Session identifier for conversation memory. Auto-generated if not provided.'),
   })
   .describe('Request schema for SDUI chat streaming.')
 

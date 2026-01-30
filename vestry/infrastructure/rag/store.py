@@ -233,15 +233,17 @@ class RagStore:
             # Use a transaction for batch upsert
             async with conn.transaction():
                 for doc, meta, doc_id, emb in zip(documents, metadatas, ids, embeddings):
+                    # Convert embedding list to pgvector string format
+                    emb_str = f"[{','.join(str(x) for x in emb)}]"
                     await conn.execute("""
                         INSERT INTO rag_documents (id, collection, document, metadata, embedding, updated_at)
-                        VALUES ($1, $2, $3, $4, $5, NOW())
+                        VALUES ($1, $2, $3, $4, $5::vector, NOW())
                         ON CONFLICT (id) DO UPDATE SET
                             document = EXCLUDED.document,
                             metadata = EXCLUDED.metadata,
                             embedding = EXCLUDED.embedding,
                             updated_at = NOW()
-                    """, doc_id, collection_name, doc, json.dumps(meta), emb)
+                    """, doc_id, collection_name, doc, json.dumps(meta), emb_str)
 
         logger.info(
             "rag_upsert_complete",
@@ -271,8 +273,9 @@ class RagStore:
         if not self._embedder:
             raise RuntimeError("Embedder not configured. Set VOYAGE_API_KEY.")
 
-        # Generate query embedding
+        # Generate query embedding and convert to pgvector string format
         query_embedding = self._embedder([query_text])[0]
+        emb_str = f"[{','.join(str(x) for x in query_embedding)}]"
 
         async with self._connection() as conn:
             # Query with cosine similarity (1 - cosine_distance)
@@ -286,7 +289,7 @@ class RagStore:
                 WHERE collection = $2
                 ORDER BY embedding <=> $1::vector
                 LIMIT $3
-            """, query_embedding, collection_name, n_results)
+            """, emb_str, collection_name, n_results)
 
         results = []
         for row in rows:

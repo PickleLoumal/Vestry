@@ -16,4 +16,6 @@ export interface ChatStreamRequest {
    * @maxLength 4000
    */
   query: string
+  /** Session identifier for conversation memory. Auto-generated if not provided. */
+  session_id?: string
 }

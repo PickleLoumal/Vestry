@@ -10,13 +10,13 @@ Core schemas for tool routing and agent directives:
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
-if TYPE_CHECKING:
-    from vestry.agents.quant.models import QuantReport, SpendingSimulationReport
-    from vestry.domain.health import DataHealthReport
+# These imports are needed at runtime for Pydantic model validation
+from vestry.agents.quant.models import QuantReport, SpendingSimulationReport
+from vestry.domain.health import DataHealthReport
 
 
 class QuantDirectives(BaseModel):

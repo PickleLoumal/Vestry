@@ -228,6 +228,9 @@ class IStrategistAgent(Protocol):
     v5.0 Architecture:
     - synthesize() accepts output_schema from the orchestrator
     - Generates content only, no UI routing decisions
+
+    v5.1 Memory Integration:
+    - memory_context provides conversation history for contextual responses
     """
 
     @abstractmethod
@@ -238,6 +241,7 @@ class IStrategistAgent(Protocol):
         output_schema: ResponseType,
         issues: list[str],
         user_query: str = "",
+        memory_context: Any | None = None,
     ) -> StrategistOutput:
         """
         Generate synthesized analysis content based on output_schema.
@@ -247,12 +251,16 @@ class IStrategistAgent(Protocol):
         - No display_intent - UI routing is handled by PresenterRouter
         - Returns content-focused StrategistOutput
 
+        v5.1 Memory Integration:
+        - memory_context enables follow-up question handling
+
         Args:
             scout: Scout agent output (may be None if scout not required).
             quant: Quant agent output.
             output_schema: ResponseType determining content structure.
             issues: Data integrity issues detected.
             user_query: Original user query.
+            memory_context: MemoryContext with conversation history (optional).
 
         Returns:
             StrategistOutput: Content for Presenter to render.

@@ -994,7 +994,8 @@ export interface components {
          * ChatStreamRequest
          * @description Request schema for SDUI chat streaming.
          * @example {
-         *       "query": "How is my portfolio doing compared to inflation?"
+         *       "query": "How is my portfolio doing compared to inflation?",
+         *       "session_id": "550e8400-e29b-41d4-a716-446655440000"
          *     }
          */
         ChatStreamRequest: {
@@ -1003,6 +1004,11 @@ export interface components {
              * @description User's question or command
              */
             query: string;
+            /**
+             * Session Id
+             * @description Session identifier for conversation memory. Auto-generated if not provided.
+             */
+            session_id?: string;
         };
         /**
          * FinancialProfile

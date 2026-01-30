@@ -68,16 +68,55 @@ class MemoryService:
             logger.warning("memory_service_no_embedder", reason="voyage_api_key_not_configured")
 
         self._pool: asyncpg.Pool | None = None
+        self._table_ensured: bool = False
 
     async def initialize(self) -> None:
         """
-        Initialize the database connection pool.
+        Initialize the database connection pool and create table if needed.
 
         Call this once at application startup.
-        Note: Table creation is handled by RagStore._create_conversations_table()
         """
         await self._ensure_pool()
+        # Table will be created on first connection use via _connection()
         logger.info("memory_service_initialized", dsn=self._dsn.split("@")[-1])
+
+    async def _create_table_if_needed(self, conn: asyncpg.Connection) -> None:
+        """Create the rag_conversations table if it doesn't exist."""
+        # Enable pgvector extension
+        await conn.execute("CREATE EXTENSION IF NOT EXISTS vector")
+
+        # Create conversations table
+        await conn.execute(f"""
+            CREATE TABLE IF NOT EXISTS rag_conversations (
+                id TEXT PRIMARY KEY,
+                session_id TEXT NOT NULL,
+                query TEXT NOT NULL,
+                response_summary TEXT NOT NULL,
+                tools_used TEXT[] DEFAULT '{{}}',
+                output_schema TEXT,
+                embedding vector({self._embedding_dim}),
+                success BOOLEAN DEFAULT TRUE,
+                created_at TIMESTAMPTZ DEFAULT NOW()
+            )
+        """)
+
+        # Create indexes
+        await conn.execute("""
+            CREATE INDEX IF NOT EXISTS idx_conversations_session
+            ON rag_conversations (session_id)
+        """)
+
+        await conn.execute("""
+            CREATE INDEX IF NOT EXISTS idx_conversations_created
+            ON rag_conversations (created_at DESC)
+        """)
+
+        await conn.execute("""
+            CREATE INDEX IF NOT EXISTS idx_conversations_session_created
+            ON rag_conversations (session_id, created_at DESC)
+        """)
+
+        logger.debug("rag_conversations_table_ensured")
 
     async def close(self) -> None:
         """Close the connection pool."""
@@ -88,8 +127,12 @@ class MemoryService:
 
     @asynccontextmanager
     async def _connection(self) -> AsyncGenerator[asyncpg.Connection, None]:
-        """Get a connection from the pool."""
+        """Get a connection from the pool, ensuring table exists on first use."""
         await self._ensure_pool()
+        if not self._table_ensured:
+            async with self._pool.acquire() as conn:  # type: ignore[union-attr]
+                await self._create_table_if_needed(conn)
+            self._table_ensured = True
         async with self._pool.acquire() as conn:  # type: ignore[union-attr]
             yield conn
 
@@ -115,15 +158,16 @@ class MemoryService:
         if not self._embedder:
             raise RuntimeError("Embedder not configured. Set VOYAGE_API_KEY.")
 
-        # Generate embedding for the query
+        # Generate embedding for the query and convert to pgvector string format
         embedding = self._embedder([interaction.query])[0]
+        emb_str = f"[{','.join(str(x) for x in embedding)}]"
 
         async with self._connection() as conn:
             await conn.execute(
                 """
                 INSERT INTO rag_conversations
                 (id, session_id, query, response_summary, tools_used, output_schema, embedding, success, created_at)
-                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+                VALUES ($1, $2, $3, $4, $5, $6, $7::vector, $8, $9)
                 ON CONFLICT (id) DO UPDATE SET
                     response_summary = EXCLUDED.response_summary,
                     tools_used = EXCLUDED.tools_used,
@@ -136,7 +180,7 @@ class MemoryService:
                 interaction.response_summary,
                 interaction.tools_used,
                 interaction.output_schema,
-                embedding,
+                emb_str,
                 interaction.success,
                 interaction.created_at,
             )
@@ -221,8 +265,9 @@ class MemoryService:
         if not self._embedder:
             raise RuntimeError("Embedder not configured. Set VOYAGE_API_KEY.")
 
-        # Generate query embedding
+        # Generate query embedding and convert to pgvector string format
         embedding = self._embedder([query])[0]
+        emb_str = f"[{','.join(str(x) for x in embedding)}]"
 
         async with self._connection() as conn:
             if exclude_session_id:
@@ -236,7 +281,7 @@ class MemoryService:
                     ORDER BY embedding <=> $1::vector
                     LIMIT $2
                     """,
-                    embedding,
+                    emb_str,
                     k,
                     exclude_session_id,
                 )
@@ -250,7 +295,7 @@ class MemoryService:
                     ORDER BY embedding <=> $1::vector
                     LIMIT $2
                     """,
-                    embedding,
+                    emb_str,
                     k,
                 )
 

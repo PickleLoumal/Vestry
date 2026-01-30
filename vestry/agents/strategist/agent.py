@@ -134,6 +134,7 @@ class StrategistAgent:
         output_schema: ResponseType,
         issues: list[str],
         user_query: str = "",
+        memory_context: Any | None = None,
     ) -> StrategistOutput:
         """
         Generate synthesized analysis content based on output_schema.
@@ -143,12 +144,17 @@ class StrategistAgent:
         - No display_intent - UI routing is handled by taxonomy
         - Returns content-focused StrategistOutput
 
+        v5.1 Memory Integration:
+        - memory_context provides conversation history for follow-up handling
+        - Enables contextual responses based on previous interactions
+
         Args:
             scout: Scout search results (may be None if scout not required)
             quant: Quant financial data
             output_schema: ResponseType from taxonomy determining content structure
             issues: Data integrity issues from Guardian
             user_query: Original user query
+            memory_context: MemoryContext with conversation history (optional)
 
         Returns:
             StrategistOutput: Content for Presenter to render
@@ -167,8 +173,8 @@ class StrategistAgent:
             logger.info("strategist_fallback", reason="llm_disabled")
             return self._fallback_synthesize(quant, user_query, output_schema)
 
-        # Build user prompt with data context
-        user_prompt = self._build_user_prompt(user_query, scout or {}, quant, issues, output_schema)
+        # Build user prompt with data context and memory
+        user_prompt = self._build_user_prompt(user_query, scout or {}, quant, issues, output_schema, memory_context)
 
         try:
             # Build system prompt with output schema instructions
@@ -205,12 +211,13 @@ class StrategistAgent:
                 source_urls = scout.get("source_urls", [])[:8]
 
             # Validate with Pydantic
+            # Use `or` fallback to handle explicit null values from LLM
             output = StrategistOutput(
-                analysis_summary=parsed.get("analysis_summary", "Analysis complete."),
+                analysis_summary=parsed.get("analysis_summary") or "Analysis complete.",
                 detailed_analysis=parsed.get("detailed_analysis"),
-                tactical_options=parsed.get("tactical_options", []),
+                tactical_options=parsed.get("tactical_options") or [],
                 risk_level=parsed.get("risk_level"),
-                data_highlights=parsed.get("data_highlights", {}),
+                data_highlights=parsed.get("data_highlights") or {},
                 source_citations=source_citations,
                 source_urls=source_urls,
             )
@@ -352,9 +359,16 @@ Output ONLY valid JSON, no markdown wrapper.
         quant: dict[str, Any],
         issues: list[str],
         output_schema: ResponseType,
+        memory_context: Any | None = None,
     ) -> str:
         """Build compact user prompt for synthesis."""
         parts = []
+
+        # Add conversation history first for context
+        if memory_context is not None and hasattr(memory_context, 'to_prompt_context') and not memory_context.is_empty:
+            parts.append("## Conversation History")
+            parts.append(memory_context.to_prompt_context())
+            parts.append("\nUse this context to understand follow-up questions and provide contextual responses.")
 
         parts.append(f"## User Query\n{user_query or 'General financial overview'}")
         parts.append(f"## Output Schema: {output_schema.value}")

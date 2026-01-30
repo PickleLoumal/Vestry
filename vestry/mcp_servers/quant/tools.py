@@ -21,7 +21,7 @@ QUANT_TOOL_SPECS: list[ToolSpec] = [
     ToolSpec(
         name="quant_deep_scan",
         server="quant",
-        description="Run a full financial health scan with cash flow and net worth.",
+        description="Run a full financial health scan. Returns actual financial data: net worth, total assets, liabilities, cash flow, runway, expenses breakdown. USE THIS for any question about balance, money, spending, assets, or financial health.",
         input_schema=_schema(
             {
                 "cash_flow_series": {"type": "array", "items": {"type": "number"}},
@@ -70,7 +70,7 @@ QUANT_TOOL_SPECS: list[ToolSpec] = [
     ToolSpec(
         name="quant_get_accounts",
         server="quant",
-        description="Get top-level account schema for context.",
+        description="Get account category names only (e.g., 'Expenses:Food', 'Assets:Bank'). Does NOT return any financial amounts. Only use when user asks about account structure or categories, NOT for balance/money questions.",
         input_schema=_schema({}),
         output_schema={"type": "array", "items": {"type": "string"}},
         tags=["quant", "context"],

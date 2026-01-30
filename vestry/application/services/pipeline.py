@@ -123,6 +123,7 @@ class PipelineService:
                 output_schema=output_schema,
                 issues=quant_dict.get("issues", []),
                 user_query=query,
+                memory_context=memory_context,
             )
             strategist_output = strategist_result.model_dump()
 
@@ -310,6 +311,7 @@ class PipelineService:
                 output_schema=output_schema,
                 issues=quant_dict.get("issues", []),
                 user_query=query,
+                memory_context=memory_context,
             )
             strategist_output = strategist_result.model_dump()
             strategist_duration = int((time.perf_counter() - strategist_start) * 1000)
@@ -423,15 +425,10 @@ class PipelineService:
             # Extract tool names from tool call records
             tools_used = [tc.name for tc in tool_calls if hasattr(tc, "name")]
 
-            # Create a summary from strategist output
-            summary = strategist_output.get("summary", "")
-            if not summary:
-                # Fallback to headline if summary not available
-                summary = strategist_output.get("headline", f"Query: {query[:100]}")
-
-            # Truncate summary if too long
-            if len(summary) > 500:
-                summary = summary[:497] + "..."
+            # Create a summary WITHOUT specific financial values
+            # Only store query intent and tools used - financial data must be fetched fresh
+            tools_str = ", ".join(tools_used) if tools_used else "no tools"
+            summary = f"Query: {query[:100]}\nTools used: {tools_str}\nOutput type: {output_schema}"
 
             interaction = Interaction(
                 interaction_id=str(uuid.uuid4()),
@@ -485,20 +482,10 @@ class PipelineService:
             # Extract tool names from tool call records
             tools_used = [tc.name for tc in tool_calls if hasattr(tc, "name")]
 
-            # Create a summary from strategist output
-            summary = strategist_output.get("summary", "")
-            if not summary:
-                summary = strategist_output.get("analysis_summary", "")
-            if not summary:
-                summary = strategist_output.get("headline", f"Query: {query[:100]}")
-
-            # Truncate summary if too long
-            if len(summary) > 500:
-                summary = summary[:497] + "..."
-
-            # Build document text for RAG
+            # Build document text for RAG - DO NOT include specific financial values
+            # Only store query → tools mapping to guide future tool selection
             tools_str = ", ".join(tools_used) if tools_used else "none"
-            document = f"Query: {query}\nTools: {tools_str}\nOutcome: {summary}"
+            document = f"Query: {query}\nTools: {tools_str}\nOutput Schema: {output_schema}"
 
             # Generate unique ID for this success case
             interaction_id = str(uuid.uuid4())[:8]
