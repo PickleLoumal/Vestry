@@ -30,7 +30,7 @@ export const StatCard: React.FC<StatCardWidget> = ({
     <div className="flex flex-col min-w-[140px] group py-2">
       {/* Label */}
       <div className="flex justify-between items-center mb-2">
-        <span className="text-[9px] font-mono uppercase tracking-[0.15em] text-[#999] group-hover:text-black transition-colors">
+        <span className="text-[9px] font-medium uppercase tracking-[0.2em] text-[#999] group-hover:text-black transition-colors">
           {title}
         </span>
       </div>
@@ -41,7 +41,7 @@ export const StatCard: React.FC<StatCardWidget> = ({
           {formatValue(value)}
         </span>
         {unit && unit !== 'HKD' && (
-          <span className="text-[9px] font-mono text-[#AAA] uppercase tracking-widest">{unit}</span>
+          <span className="text-[9px] font-medium text-[#AAA] uppercase tracking-[0.2em]">{unit}</span>
         )}
       </div>
 
@@ -50,7 +50,7 @@ export const StatCard: React.FC<StatCardWidget> = ({
         <div className="flex items-center gap-3 mt-2">
           {trend && (
             <div className={cn(
-              "flex items-center gap-1 text-[10px] font-mono tabular-nums leading-none",
+              "flex items-center gap-1 text-[10px] font-medium tabular-nums leading-none",
               trend === 'up' ? "text-emerald-700" : 
               trend === 'down' ? "text-red-700" : 
               "text-[#AAA]"
@@ -61,7 +61,7 @@ export const StatCard: React.FC<StatCardWidget> = ({
           )}
           
           {subtitle && (
-            <span className="text-[10px] text-[#888] leading-none font-light italic">
+            <span className="text-[10px] text-[#888] leading-none font-normal italic">
               {subtitle}
             </span>
           )}

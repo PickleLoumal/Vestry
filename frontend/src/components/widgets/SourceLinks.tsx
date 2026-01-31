@@ -83,7 +83,7 @@ export const SourceLinks: React.FC<SourceLinksProps> = ({
       </div>
       
       {/* Sources count */}
-      <span className="text-[10px] font-mono text-[#888] group-hover:text-black transition-colors">
+      <span className="text-[10px] font-medium text-[#888] group-hover:text-black transition-colors">
         {totalCount} sources
       </span>
       

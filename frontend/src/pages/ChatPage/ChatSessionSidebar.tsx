@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
-import { Plus, MessageSquare, Clock } from 'lucide-react';
+import { PlusIcon, ClockIcon, SearchIcon } from '@/components/ui/Icons';
 import { cn } from '@/lib/utils';
+import { motion } from 'framer-motion';
 
 interface SessionInfo {
   id: string;
@@ -21,6 +22,7 @@ export function ChatSessionSidebar({
 }: ChatSessionSidebarProps) {
   const [sessions, setSessions] = useState<SessionInfo[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [searchQuery, setSearchQuery] = useState('');
 
   useEffect(() => {
     const fetchSessions = async () => {
@@ -33,9 +35,8 @@ export function ChatSessionSidebar({
         if (response.ok) {
           const sessionIds: string[] = await response.json();
           
-          // Fetch preview for each session (first query)
           const sessionsWithPreviews = await Promise.all(
-            sessionIds.slice(0, 10).map(async (id) => {
+            sessionIds.slice(0, 15).map(async (id) => {
               try {
                 const historyRes = await fetch(
                   `http://127.0.0.1:8000/agents/sessions/${id}/history?limit=1`,
@@ -45,7 +46,7 @@ export function ChatSessionSidebar({
                   const history = await historyRes.json();
                   return {
                     id,
-                    preview: history[0]?.query?.slice(0, 40) || 'Empty session',
+                    preview: history[0]?.query?.slice(0, 50) || 'Empty session',
                     messageCount: history.length,
                   };
                 }
@@ -66,83 +67,106 @@ export function ChatSessionSidebar({
     };
 
     fetchSessions();
-  }, [currentSessionId]); // Refresh when session changes
+  }, [currentSessionId]);
+
+  const filteredSessions = sessions.filter(s => 
+    s.preview?.toLowerCase().includes(searchQuery.toLowerCase()) || 
+    s.id.toLowerCase().includes(searchQuery.toLowerCase())
+  );
 
   return (
-    <div className="h-full flex flex-col bg-zinc-50/30">
+    <div className="h-full flex flex-col bg-white">
       {/* Header */}
-      <div className="p-6 border-b border-zinc-100 flex-shrink-0">
+      <div className="p-8 space-y-6">
         <button
           onClick={onNewSession}
           aria-label="Start new chat session"
-          className="w-full flex items-center justify-center gap-2.5 px-4 py-3 bg-zinc-900 text-white text-[10px] uppercase tracking-[0.15em] font-bold hover:bg-zinc-800 transition-colors rounded-md focus-visible:ring-2 focus-visible:ring-zinc-900 focus-visible:ring-offset-2"
+          className="w-full flex items-center justify-center gap-2.5 px-4 py-3 bg-zinc-900 text-white text-[12px] font-medium hover:bg-black transition-all rounded-sm active:scale-[0.98]"
         >
-          <Plus className="w-3.5 h-3.5" aria-hidden="true" />
-          New Session
+          <PlusIcon className="w-3 h-3" aria-hidden="true" />
+          New Chat
         </button>
+
+        <div className="relative group">
+          <SearchIcon className="absolute left-0 top-1/2 -translate-y-1/2 w-3 h-3 text-zinc-400 group-focus-within:text-zinc-900 transition-colors" />
+          <input 
+            type="text"
+            placeholder="Search…"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            className="w-full bg-transparent border-b border-zinc-100 rounded-none pl-6 pr-0 py-2 text-[12px] outline-none focus:border-zinc-400 transition-all placeholder:text-zinc-400 font-normal tracking-normal"
+          />
+        </div>
       </div>
 
       {/* Session List */}
-      <div className="flex-1 overflow-y-auto">
-        <div className="px-6 py-4 text-[9px] uppercase tracking-[0.2em] text-zinc-400 font-bold">
-          History
+      <div className="flex-1 overflow-y-auto scrollbar-hide px-4">
+        <div className="px-4 py-2 text-[11px] font-medium text-zinc-500 flex items-center justify-between">
+          <span>History</span>
+          <span className="tabular-nums opacity-50">{filteredSessions.length}</span>
         </div>
         
-        {isLoading ? (
-          <div className="px-6 py-3 text-xs text-zinc-400">Loading…</div>
-        ) : sessions.length === 0 ? (
-          <div className="px-6 py-8 text-center">
-            <MessageSquare className="w-8 h-8 text-zinc-200 mx-auto mb-3" aria-hidden="true" />
-            <p className="text-xs text-zinc-400">No conversations yet</p>
-            <p className="text-[10px] text-zinc-300 mt-1">Start a new session above</p>
-          </div>
-        ) : (
-          <div className="space-y-1 px-2">
-            {sessions.map((session) => (
-              <button
-                key={session.id}
-                onClick={() => onSessionSelect(session.id)}
-                aria-label={`Open session: ${session.preview}`}
-                className={cn(
-                  "w-full text-left px-4 py-3.5 rounded-lg transition-all duration-200",
-                  session.id === currentSessionId 
-                    ? "bg-white shadow-sm border border-zinc-200" 
-                    : "hover:bg-white/60 border border-transparent"
-                )}
-              >
-                <div className="flex items-start gap-3">
-                  <MessageSquare 
-                    className={cn(
-                      "w-3.5 h-3.5 mt-0.5 flex-shrink-0 transition-colors",
-                      session.id === currentSessionId ? "text-zinc-900" : "text-zinc-300"
-                    )} 
-                    aria-hidden="true"
-                  />
-                  <div className="flex-1 min-w-0">
-                    <p className={cn(
-                      "text-[11px] leading-relaxed truncate",
-                      session.id === currentSessionId 
-                        ? "text-zinc-900 font-medium" 
-                        : "text-zinc-600"
-                    )}>
-                      {session.preview}
-                    </p>
-                    <p className="text-[9px] text-zinc-400 font-mono mt-1">
-                      {session.id.slice(0, 8)}
-                    </p>
+        <div className="mt-2">
+          {isLoading ? (
+            Array.from({ length: 5 }).map((_, i) => (
+              <div key={i} className="h-10 border-b border-zinc-50 animate-pulse mx-4" />
+            ))
+          ) : filteredSessions.length === 0 ? (
+            <div className="px-6 py-12 text-center">
+              <p className="text-[11px] text-zinc-300">No sessions found</p>
+            </div>
+          ) : (
+            <div className="divide-y divide-zinc-50">
+              {filteredSessions.map((session) => (
+                <button
+                  key={session.id}
+                  onClick={() => onSessionSelect(session.id)}
+                  className={cn(
+                    "w-full text-left px-4 py-4 transition-all duration-300 group relative",
+                    session.id === currentSessionId 
+                      ? "bg-white" 
+                      : "hover:bg-zinc-50/30"
+                  )}
+                >
+                  <div className="flex items-start gap-3">
+                    <div className="flex-1 min-w-0">
+                      <p className={cn(
+                        "text-[13px] leading-snug truncate tracking-normal transition-colors font-normal",
+                        session.id === currentSessionId 
+                          ? "text-zinc-900" 
+                          : "text-zinc-500 group-hover:text-zinc-700"
+                      )}>
+                        {session.preview}
+                      </p>
+                      <div className="flex items-center gap-2 mt-1 opacity-60 group-hover:opacity-90 transition-opacity">
+                        <span className="text-[10px] text-zinc-400 font-medium">
+                          {session.id.slice(0, 8)}
+                        </span>
+                      </div>
+                    </div>
                   </div>
-                </div>
-              </button>
-            ))}
-          </div>
-        )}
+                  
+                  {session.id === currentSessionId && (
+                    <motion.div 
+                      layoutId="active-indicator"
+                      className="absolute left-0 top-4 bottom-4 w-[1.5px] bg-zinc-900"
+                    />
+                  )}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
       </div>
       
       {/* Footer */}
-      <div className="p-4 border-t border-zinc-100">
-        <div className="flex items-center justify-center gap-1.5 text-[9px] text-zinc-400">
-          <Clock className="w-3 h-3" aria-hidden="true" />
-          <span>Stored in pgvector</span>
+      <div className="p-8 border-t border-zinc-50">
+        <div className="flex items-center justify-between text-[11px] text-zinc-400 font-medium">
+          <div className="flex items-center gap-2">
+            <ClockIcon className="w-3 h-3" aria-hidden="true" />
+            <span>Secure</span>
+          </div>
+          <span className="opacity-60">v4.2</span>
         </div>
       </div>
     </div>

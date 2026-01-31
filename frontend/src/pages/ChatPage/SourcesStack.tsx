@@ -58,7 +58,7 @@ export const SourcesStack = ({ citations }: SourcesStackProps) => {
       </div>
       
       {/* Sources count */}
-      <span className="text-[10px] font-mono text-[#28374A]/40 group-hover:text-[#28374A] transition-colors">
+      <span className="text-[10px] font-medium text-[#28374A]/40 group-hover:text-[#28374A] transition-colors">
         {citations.filter(url => url && url.startsWith('http')).length} sources
       </span>
       

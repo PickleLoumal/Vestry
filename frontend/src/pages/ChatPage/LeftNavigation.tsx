@@ -56,7 +56,7 @@ export const LeftNavigation = () => {
                 <span className="text-[13px] font-medium text-[#28374A]/90 truncate leading-tight">
                   Henry J.
                 </span>
-                <span className="text-[10px] text-[#28374A]/40 truncate leading-tight font-mono tracking-wide uppercase">
+                <span className="text-[10px] text-[#28374A]/40 truncate leading-tight font-medium tracking-[0.2em] uppercase">
                   Principal Counsel
                 </span>
               </div>

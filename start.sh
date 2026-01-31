@@ -141,8 +141,8 @@ start_backend() {
     cd "$PROJECT_ROOT"
     
     # 检查后端是否已经在运行
-    if lsof -i:${BACKEND_PORT} >/dev/null 2>&1; then
-        local existing_pid=$(lsof -ti:${BACKEND_PORT} 2>/dev/null | head -1)
+    if lsof -nP -iTCP:${BACKEND_PORT} -sTCP:LISTEN >/dev/null 2>&1; then
+        local existing_pid=$(lsof -tiTCP:${BACKEND_PORT} -sTCP:LISTEN 2>/dev/null | head -1)
         echo -e "${GREEN}[Backend]${NC} Already running on port ${BACKEND_PORT} (PID: $existing_pid) ✓"
         echo -e "${GREEN}[Backend]${NC} API Docs: http://localhost:${BACKEND_PORT}/docs"
         BACKEND_PID=$existing_pid
@@ -172,14 +172,14 @@ start_frontend() {
     # 检查前端是否已经在运行 (检查 5173, 5174, 5175)
     local running_port=""
     for port in 5173 5174 5175; do
-        if lsof -i:${port} >/dev/null 2>&1; then
+        if lsof -nP -iTCP:${port} -sTCP:LISTEN >/dev/null 2>&1; then
             running_port=$port
             break
         fi
     done
     
     if [ -n "$running_port" ]; then
-        local existing_pid=$(lsof -ti:${running_port} 2>/dev/null | head -1)
+        local existing_pid=$(lsof -tiTCP:${running_port} -sTCP:LISTEN 2>/dev/null | head -1)
         echo -e "${YELLOW}[Frontend]${NC} Already running on port ${running_port} (PID: $existing_pid) ✓"
         echo -e "${YELLOW}[Frontend]${NC} URL: http://localhost:${running_port}"
         FRONTEND_PID=$existing_pid
@@ -242,8 +242,8 @@ stop_services() {
     fi
     
     # Also kill any remaining processes on our ports
-    lsof -ti:$BACKEND_PORT | xargs kill -9 2>/dev/null || true
-    lsof -ti:$FRONTEND_PORT | xargs kill -9 2>/dev/null || true
+    lsof -tiTCP:$BACKEND_PORT -sTCP:LISTEN | xargs kill -9 2>/dev/null || true
+    lsof -tiTCP:$FRONTEND_PORT -sTCP:LISTEN | xargs kill -9 2>/dev/null || true
     
     echo -e "${BLUE}All services stopped.${NC}"
     exit 0
@@ -280,8 +280,8 @@ case "${1:-all}" in
         ;;
     stop)
         echo -e "${RED}Stopping any running Vestry services...${NC}"
-        lsof -ti:$BACKEND_PORT | xargs kill -9 2>/dev/null || true
-        lsof -ti:$FRONTEND_PORT | xargs kill -9 2>/dev/null || true
+        lsof -tiTCP:$BACKEND_PORT -sTCP:LISTEN | xargs kill -9 2>/dev/null || true
+        lsof -tiTCP:$FRONTEND_PORT -sTCP:LISTEN | xargs kill -9 2>/dev/null || true
         echo -e "${GREEN}Done.${NC}"
         ;;
     codegen)

@@ -36,8 +36,8 @@ export const PieChart: React.FC<PieChartWidget> = ({
       legend: { display: false },
       tooltip: {
         backgroundColor: '#111',
-        titleFont: { family: 'ui-monospace, "SF Mono", SFMono-Regular, monospace', size: 10 },
-        bodyFont: { family: 'ui-monospace, "SF Mono", SFMono-Regular, monospace', size: 10 },
+        titleFont: { family: '"Inter Variable", ui-sans-serif, system-ui, sans-serif', size: 10 },
+        bodyFont: { family: '"Inter Variable", ui-sans-serif, system-ui, sans-serif', size: 10 },
         padding: 10,
         cornerRadius: 0,
         displayColors: false,
@@ -58,7 +58,7 @@ export const PieChart: React.FC<PieChartWidget> = ({
   return (
     <div className="w-full py-4">
       {title && (
-        <div className="text-[9px] font-mono uppercase tracking-[0.15em] text-[#999] mb-8">
+        <div className="text-[9px] font-medium uppercase tracking-[0.2em] text-[#999] mb-8">
           {title}
         </div>
       )}
@@ -99,7 +99,7 @@ export const PieChart: React.FC<PieChartWidget> = ({
                   <span className="text-[11px] text-black/40 tabular-nums">
                     {currency === 'HKD' ? formatCurrency(item.value) : item.value.toLocaleString()}
                   </span>
-                  <span className="font-mono text-black tabular-nums w-8 text-right">
+                  <span className="font-medium text-black tabular-nums w-8 text-right">
                     {total > 0 ? ((item.value / total) * 100).toFixed(0) : 0}%
                   </span>
                 </div>

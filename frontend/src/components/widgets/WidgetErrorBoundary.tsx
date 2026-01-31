@@ -33,8 +33,8 @@ export class WidgetErrorBoundary extends Component<Props, State> {
           <CardContent className="flex items-center gap-3 py-4">
             <AlertTriangle className="text-red-500 w-5 h-5" />
             <div>
-              <p className="font-mono text-xs font-medium text-red-900">Widget Error</p>
-              <p className="text-[10px] font-mono text-red-700/60">
+              <p className="text-xs font-medium text-red-900">Widget Error</p>
+              <p className="text-[10px] font-normal text-red-700/60">
                 {this.props.widget?.widget}: {this.state.error?.message}
               </p>
             </div>

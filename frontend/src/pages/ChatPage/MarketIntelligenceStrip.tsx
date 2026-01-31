@@ -1,4 +1,4 @@
-import { TrendingUp, TrendingDown } from 'lucide-react';
+import { TrendingUpIcon, TrendingDownIcon } from '@/components/ui/Icons';
 import type { MarketDataResponse } from '@/shared/api/generated/model';
 import { useRef, useState } from 'react';
 
@@ -67,24 +67,7 @@ export const MarketIntelligenceStrip = ({
 
   return (
     <div className="w-full h-12 min-h-[48px] bg-white border-b border-zinc-100 flex items-center px-6">
-      {/* Left: Agent Status */}
-      <div className="flex items-center gap-4 border-r border-zinc-100 pr-6 mr-6 h-full shrink-0 min-w-[200px]">
-        <div className="flex items-center gap-2">
-          <div className={`w-1.5 h-1.5 rounded-full transition-colors duration-500 ${
-            isProcessing ? 'bg-emerald-500 animate-pulse' : 'bg-zinc-300'
-          }`} />
-          <span className="text-[10px] font-mono font-medium tracking-widest text-zinc-500">
-            STATUS:
-          </span>
-        </div>
-        <span className={`text-[10px] font-mono font-bold tracking-widest uppercase transition-colors duration-300 ${
-          isProcessing ? 'text-zinc-900' : 'text-zinc-400'
-        }`}>
-          {isProcessing ? normalizeAgentName(activeAgent) : 'READY'}
-        </span>
-      </div>
-
-      {/* Right: Market Ticker */}
+      {/* Market Ticker - Full Width */}
       <div 
         className="flex-1 h-full overflow-hidden relative flex items-center"
         onMouseEnter={() => setIsPaused(true)}
@@ -112,15 +95,15 @@ export const MarketIntelligenceStrip = ({
                 key={`${item.label}-${idx}`}
                 className="flex items-center gap-3 px-6 shrink-0"
               >
-                <span className="text-[10px] font-mono font-bold text-zinc-400 tracking-widest uppercase">
+                <span className="text-[11px] font-medium text-zinc-500">
                   {item.label}
                 </span>
-                <span className="text-[11px] font-medium text-zinc-900 tabular-nums font-mono">
+                <span className="text-[12px] font-medium text-zinc-900 tabular-nums">
                   {item.price}
                 </span>
                 <span 
                   className={`
-                    flex items-center gap-0.5 text-[10px] font-mono tabular-nums font-medium
+                    flex items-center gap-0.5 text-[10px] font-medium tabular-nums
                     ${item.trend === 'up' 
                       ? 'text-emerald-600' 
                       : 'text-rose-600'
@@ -128,8 +111,8 @@ export const MarketIntelligenceStrip = ({
                   `}
                 >
                   {item.trend === 'up' 
-                    ? <TrendingUp size={10} strokeWidth={2.5} /> 
-                    : <TrendingDown size={10} strokeWidth={2.5} />
+                    ? <TrendingUpIcon className="w-2.5 h-2.5" strokeWidth={2.5} /> 
+                    : <TrendingDownIcon className="w-2.5 h-2.5" strokeWidth={2.5} />
                   }
                   {item.change}
                 </span>
@@ -138,7 +121,7 @@ export const MarketIntelligenceStrip = ({
             ))}
           </div>
         ) : (
-          <span className="text-[10px] font-mono text-zinc-300 tracking-widest uppercase">
+          <span className="text-[11px] font-medium text-zinc-400">
             MARKET FEED OFFLINE
           </span>
         )}

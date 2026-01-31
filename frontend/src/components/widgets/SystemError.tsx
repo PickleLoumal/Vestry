@@ -21,7 +21,7 @@ export const SystemError: React.FC<SystemErrorWidget> = ({
         )}
       </div>
 
-      <div className="text-[10px] font-mono uppercase tracking-[0.2em] text-[#888] mb-4">
+      <div className="text-[10px] font-medium uppercase tracking-[0.2em] text-[#888] mb-4">
         System Protocol Failure
       </div>
 
@@ -30,14 +30,14 @@ export const SystemError: React.FC<SystemErrorWidget> = ({
       </h3>
       
       {code && (
-        <div className="text-[9px] font-mono text-[#AAA] mb-10 tracking-widest">
+        <div className="text-[9px] font-medium text-[#AAA] mb-10 uppercase tracking-[0.2em]">
           ERR_CODE: {code}
         </div>
       )}
 
       {action_label && (
         <Button 
-          className="bg-black text-white hover:bg-[#222] gap-3 px-8 h-12 rounded-none font-mono text-[10px] uppercase tracking-[0.2em]"
+          className="bg-black text-white hover:bg-[#222] gap-3 px-8 h-12 rounded-none font-medium text-[10px] uppercase tracking-[0.2em]"
           onClick={() => action_href && (window.location.href = action_href)}
         >
           {action_required === 'retry' && <RefreshCw className="w-3 h-3" />}

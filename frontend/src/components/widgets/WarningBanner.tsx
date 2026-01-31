@@ -16,7 +16,7 @@ export const WarningBanner: React.FC<WarningBannerWidget> = ({
         <AlertTriangle className="w-4 h-4 text-amber-600" strokeWidth={1.5} />
       </div>
       
-      <div className="flex-1 text-[11px] font-mono uppercase tracking-wider text-black/60 leading-relaxed">
+      <div className="flex-1 text-[11px] font-medium uppercase tracking-[0.2em] text-black/60 leading-relaxed">
         {message}
       </div>
       

@@ -9,12 +9,13 @@ import { WealthSidebar } from './WealthSidebar';
 import { ChatInput } from './ChatInput';
 import { ChatSessionSidebar } from './ChatSessionSidebar';
 import GradualBlur from '@/components/ui/GradualBlur';
+import { motion, AnimatePresence } from 'framer-motion';
 
 /**
  * VESTRY TERMINAL - SWISS INTELLIGENCE CHAT
  * ------------------------------------
  * Design Philosophy: International Typographic Style (Swiss Style).
- * Functionality: Full streaming API integration with multi-agent orchestration.
+ * Refined Layout: Clean grids, purposeful whitespace, and structured hierarchy.
  */
 
 export default function ChatPage() {
@@ -191,7 +192,7 @@ export default function ChatPage() {
     const loadingMsg: ChatMessage = {
       id: Date.now() + 1,
       role: 'strategist',
-      content: 'Initiating secure analysis pipeline...',
+      content: 'Initiating secure analysis pipeline…',
       timestamp: getTimeCode(),
       isLoading: true
     };
@@ -424,13 +425,13 @@ export default function ChatPage() {
   };
 
   return (
-    <div className="h-screen bg-white text-zinc-900 font-sans selection:bg-zinc-900 selection:text-white overflow-hidden flex flex-col pt-[48px]">
+    <div className="h-screen bg-[#FDFDFD] text-zinc-900 font-sans text-[16px] font-normal tracking-[-0.01em] selection:bg-zinc-900 selection:text-white overflow-hidden flex flex-col pt-[48px]">
       
       {/* GlobalNav is position:fixed, so it's outside the flow */}
       <GlobalNav />
       
       {/* FIXED HEADER - below the fixed GlobalNav */}
-      <div className="flex-shrink-0">
+      <div className="flex-shrink-0 z-30">
         <MarketIntelligenceStrip 
           isProcessing={isProcessing}
           activeAgent={activeAgent}
@@ -444,44 +445,54 @@ export default function ChatPage() {
       <div className="flex flex-1 min-h-0">
         
         {/* LEFT COLUMN: Sessions - Independent scroll */}
-        <div className="w-[200px] flex-shrink-0 border-r border-zinc-100 overflow-y-auto scrollbar-hide">
+        <aside className="w-[240px] flex-shrink-0 border-r border-zinc-100 overflow-y-auto scrollbar-hide bg-zinc-50/50">
           <ChatSessionSidebar 
             currentSessionId={sessionId}
             onSessionSelect={handleSessionSelect}
             onNewSession={handleNewSession}
           />
-        </div>
+        </aside>
 
         {/* CENTER COLUMN: Chat - Independent scroll + floating input */}
-        <main className="flex-1 flex flex-col min-w-0 min-h-0 relative overflow-hidden">
+        <main className="flex-1 flex flex-col min-w-0 min-h-0 relative overflow-hidden bg-white">
           
           {/* Top GradualBlur overlay */}
           <GradualBlur 
             position="top" 
-            height="3rem"
+            height="4rem"
             exponential={true}
             strength={0}
             divCount={4}
-            opacity={0.6}
+            opacity={0.8}
             zIndex={10}
             className="pointer-events-none"
           />
           
           {/* Scrollable transcript area */}
           <div ref={scrollContainerRef} className="absolute inset-0 overflow-y-auto scrollbar-hide">
-            <div className="max-w-4xl mx-auto px-12 pt-8 pb-48 min-h-full flex flex-col">
+            <div className="max-w-5xl mx-auto px-8 md:px-16 pt-12 pb-48 min-h-full flex flex-col">
               
               {/* Spacer - pushes content to bottom when few messages */}
               <div className="flex-1" />
               
               {/* Messages */}
-              <div className="space-y-24">
-                {chatHistory.map((msg) => (
-                  <TranscriptRow 
-                    key={msg.id} 
-                    msg={msg}
-                  />
-                ))}
+              <div className="space-y-16 md:space-y-24">
+                <AnimatePresence initial={false}>
+                  {chatHistory.map((msg, index) => (
+                    <motion.div
+                      key={msg.id}
+                      initial={{ opacity: 0, y: 20 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      transition={{ 
+                        duration: 0.5, 
+                        ease: [0.23, 1, 0.32, 1],
+                        delay: index === chatHistory.length - 1 ? 0 : 0.1
+                      }}
+                    >
+                      <TranscriptRow msg={msg} />
+                    </motion.div>
+                  ))}
+                </AnimatePresence>
               </div>
               
               <div ref={messagesEndRef} />
@@ -489,23 +500,25 @@ export default function ChatPage() {
           </div>
 
           {/* FLOATING INPUT - Absolute positioned with gradient fade */}
-          <div className="absolute bottom-0 left-0 right-0 z-20 pointer-events-none px-12 pb-8 pt-24 bg-gradient-to-t from-white via-white/80 to-transparent">
-            <ChatInput 
-              input={input}
-              setInput={setInput}
-              isProcessing={isProcessing}
-              handleSend={handleSend}
-            />
+          <div className="absolute bottom-0 left-0 right-0 z-20 pointer-events-none px-8 md:px-16 pb-10 pt-32 bg-gradient-to-t from-white via-white/95 to-transparent">
+            <div className="max-w-4xl mx-auto w-full">
+              <ChatInput 
+                input={input}
+                setInput={setInput}
+                isProcessing={isProcessing}
+                handleSend={handleSend}
+              />
+            </div>
           </div>
 
         </main>
 
         {/* RIGHT COLUMN: Wealth Sidebar - Independent scroll */}
-        <div className="w-[360px] hidden xl:flex flex-col flex-shrink-0 border-l border-zinc-100 bg-white min-h-0">
+        <aside className="w-[380px] hidden xl:flex flex-col flex-shrink-0 border-l border-zinc-100 bg-white min-h-0">
           <div className="flex-1 overflow-y-auto scrollbar-hide">
             <WealthSidebar quantMetrics={quantMetrics} />
           </div>
-        </div>
+        </aside>
 
       </div>
     </div>

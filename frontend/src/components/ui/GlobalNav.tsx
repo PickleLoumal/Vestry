@@ -113,7 +113,7 @@ function MobileMenu({ isOpen, onClose }: { isOpen: boolean; onClose: () => void 
       <div className={cn("globalnav-mobile-menu", isOpen && "show")}>
         {Object.entries(SUBMENU_DATA).map(([key, data]) => (
           <div key={key} className="globalnav-mobile-section">
-            <h3 className="globalnav-mobile-section-title uppercase tracking-widest text-[10px] text-brown-900/40 mb-4 px-6">
+            <h3 className="globalnav-mobile-section-title text-[11px] font-medium text-brown-900/60 mb-4 px-6">
               {key}
             </h3>
             {data.groups.map((group, gIdx) => (
@@ -262,11 +262,6 @@ export function GlobalNav() {
           >
             <Link to="/transactions" className="globalnav-link">
               <span className="globalnav-link-text">Ledger</span>
-            </Link>
-          </li>
-          <li className="globalnav-item">
-            <Link to="/chat" className="globalnav-link">
-              <span className="globalnav-link-text">Terminal</span>
             </Link>
           </li>
         </ul>

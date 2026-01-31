@@ -12,7 +12,7 @@ export const TacticalOptions: React.FC<TacticalOptionsWidget> = ({
   return (
     <div className="w-full">
       {title && (
-        <div className="text-[9px] font-mono uppercase tracking-[0.15em] text-[#999] mb-6">
+        <div className="text-[9px] font-medium uppercase tracking-[0.2em] text-[#999] mb-6">
           {title}
         </div>
       )}
@@ -24,7 +24,7 @@ export const TacticalOptions: React.FC<TacticalOptionsWidget> = ({
             className="group flex gap-6 py-5 items-start cursor-pointer transition-colors first:pt-0 last:pb-0"
           >
             {/* Index Number: Swiss Terminal Style 01. */}
-            <div className="text-[10px] font-mono text-[#CCC] pt-1 w-8 shrink-0 group-hover:text-black transition-colors">
+            <div className="text-[10px] font-medium text-[#CCC] pt-1 w-8 shrink-0 group-hover:text-black transition-colors">
               {String(i + 1).padStart(2, '0')}.
             </div>
             
@@ -37,7 +37,7 @@ export const TacticalOptions: React.FC<TacticalOptionsWidget> = ({
                 
                 {show_risk_badge && option.risk_level && (
                   <span className={cn(
-                    "text-[8px] font-mono uppercase tracking-widest px-1 border self-start mt-1",
+                    "text-[8px] font-medium uppercase tracking-[0.2em] px-1 border self-start mt-1",
                     String(option.risk_level).toLowerCase() === 'high' ? "text-red-600 border-red-100" :
                     String(option.risk_level).toLowerCase() === 'medium' ? "text-amber-600 border-amber-100" :
                     "text-emerald-600 border-emerald-100"
@@ -48,7 +48,7 @@ export const TacticalOptions: React.FC<TacticalOptionsWidget> = ({
               </div>
 
               {/* Title as sub-metadata if it's meaningful, otherwise low-key */}
-              <h4 className="text-[10px] font-mono uppercase tracking-wider text-[#999]">
+              <h4 className="text-[10px] font-medium uppercase tracking-[0.2em] text-[#999]">
                 {String(option.title || '')}
               </h4>
             </div>
