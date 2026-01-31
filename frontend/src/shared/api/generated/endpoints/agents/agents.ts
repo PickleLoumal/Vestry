@@ -27,31 +27,30 @@ import type {
   GetSessionHistoryAgentsSessionsSessionIdHistoryGetParams,
   GetSessionsAgentsSessionsGetParams,
   HTTPValidationError,
-  WidgetResponse,
+  ResultChunk,
 } from '../../model'
 
 import { customFetch } from '../../../fetcher'
 
 /**
- * v4.0: Analyze query and return structured UI response.
+ * v6.0: Analyze query and return dual-path response payload.
 
 This endpoint implements the intent-driven architecture:
 1. Query -> Orchestrator (intent classification with taxonomy)
 2. Agents execute based on intent.required_agents
 3. Health-based routing (error/onboarding/normal)
-4. Strategist generates content based on intent.output_schema
-5. Presenter generates deterministic WidgetResponse
+4. Output tool generates content based on output_schema
+5. Pipeline assembles SDUI or contract payload
 
 The response contains a recursive layout structure with typed widgets
 that the frontend renders directly without additional logic.
 
 Returns:
-    WidgetResponse with protocol_version, layout (sections + widgets),
-    and optional health_warning.
+    ResultChunk with response_type and render payload.
  * @summary Analyze
  */
 export type analyzeAgentsAnalyzePostResponse200 = {
-  data: WidgetResponse
+  data: ResultChunk
   status: 200
 }
 
@@ -156,7 +155,7 @@ export const useAnalyzeAgentsAnalyzePost = <TError = HTTPValidationError, TConte
 
 Returns NDJSON stream with:
 - type: "event" for progress updates (with event, agent, timestamp, duration_ms, progress, message)
-- type: "result" for final WidgetResponse
+- type: "result" for final ResultChunk (SDUI or contract payload)
 
 Example event:
 {

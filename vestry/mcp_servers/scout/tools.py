@@ -23,7 +23,10 @@ SCOUT_TOOL_SPECS: list[ToolSpec] = [
         server="scout",
         description=(
             "Search the web for real-time information, news, prices, and market updates. "
-            "Use when external data or current events are required."
+            "Use when external data or current events are required. "
+            "OUTPUT FIELDS: summary (str), extracted_price (float|null - price in HKD for product queries), "
+            "signals (list), source_urls (list). "
+            "For price queries, use output field 'extracted_price' for injection."
         ),
         input_schema=_schema(
             {
@@ -31,8 +34,17 @@ SCOUT_TOOL_SPECS: list[ToolSpec] = [
             },
             required=["query"],
         ),
-        output_schema={"type": "object", "description": "IntelligencePayload"},
-        tags=["scout", "search", "web"],
+        output_schema={
+            "type": "object",
+            "description": "IntelligencePayload",
+            "properties": {
+                "summary": {"type": "string"},
+                "extracted_price": {"type": "number", "description": "Price in HKD (null if not a price query)"},
+                "signals": {"type": "array"},
+                "source_urls": {"type": "array"},
+            },
+        },
+        tags=["scout", "search", "web", "price"],
         examples=[
             "What's the current price of Apple Vision Pro?",
             "Latest Fed interest rate news",

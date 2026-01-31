@@ -3,8 +3,8 @@ Analysis Service.
 
 Orchestrates multi-agent analysis pipelines with Dependency Injection.
 
-    v5.0 Architecture:
-    - deep_scan(): Returns WidgetResponse with tool-driven routing
+    v6.0 Architecture:
+    - deep_scan(): Returns ResultChunk with dual-path rendering
     - deep_scan_stream(): Streaming analysis with progress events
 """
 
@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, AsyncGenerator
 from vestry.domain.interfaces import IPipelineService
 
 if TYPE_CHECKING:
-    from vestry.presentation.schemas.widgets import WidgetResponse
+    from vestry.presentation.schemas.streaming import ResultChunk
 
 
 class AnalysisService:
@@ -44,14 +44,13 @@ class AnalysisService:
         self,
         query: str | None = None,
         session_id: str | None = None,
-    ) -> WidgetResponse:
+    ) -> ResultChunk:
         """
         Run deep scan analysis with intent-driven routing.
 
-        v5.0 Architecture:
+        v6.0 Architecture:
         - Orchestrator selects tools dynamically
-        - Uses output_schema to route to correct Presenter
-        - Returns WidgetResponse with layout and widgets
+        - Returns ResultChunk with SDUI or contract payload
         - Session-based conversation memory for context continuity
 
         Args:
@@ -59,7 +58,7 @@ class AnalysisService:
             session_id: Optional session identifier for conversation memory.
 
         Returns:
-            WidgetResponse with layout and widgets.
+            ResultChunk with response_type and render payload.
         """
         return await self._pipeline.deep_scan(
             query=query or "Financial overview",

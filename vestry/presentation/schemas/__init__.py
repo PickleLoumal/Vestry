@@ -29,7 +29,9 @@ Schema Categories:
         Agent event chunks for NDJSON streaming.
         - `LogChunk`: Agent activity updates (Anti-Dopamine UX)
         - `ProgressChunk`: Multi-step operation progress
-        - `ResultChunk`: Final payload with widgets
+        - `ResultChunk`: Final payload with dual-path support:
+          * `data`: SDUI widgets for LayoutRenderer
+          * `contract_response`: Typed contracts for ContractRenderer
         - `ErrorChunk`: Graceful error with recovery hints
 
     registry:

@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import type { ChatMessage, StreamingEvent } from './types';
-import type { MarketDataResponse } from '@/shared/api/generated/model';
+import type { MarketDataResponse } from '@/shared/api';
 import { getTimeCode } from './utils';
 import { GlobalNav } from '@/components/ui/GlobalNav';
 import { MarketIntelligenceStrip } from './MarketIntelligenceStrip';
@@ -265,7 +265,7 @@ export default function ChatPage() {
                 } : m
               ));
             } else if (event.type === 'result') {
-              pendingResult = event.data;
+              pendingResult = event;
             } else if (event.type === 'error') {
               throw new Error(event.detail || 'Unknown error');
             }
@@ -280,6 +280,17 @@ export default function ChatPage() {
         // NOTE: Sidebar (WealthSidebar) is completely independent of chat content.
         // It shows static financial overview from initial /quant/deepscan call only.
         // SDUI response data is for IMPACT box in TranscriptRow, NOT for sidebar.
+        if (!pendingResult.response_type) {
+          throw new Error('Missing response_type in result payload');
+        }
+
+        const isSimulation = pendingResult.response_type === 'simulation_matrix';
+        if (isSimulation && !pendingResult.contract_response) {
+          throw new Error('Missing contract_response for simulation_matrix');
+        }
+        if (!isSimulation && !pendingResult.data?.layout) {
+          throw new Error('Missing SDUI payload for non-simulation response');
+        }
         
         const responseMsg: ChatMessage = {
           id: Date.now() + 2,
@@ -288,7 +299,9 @@ export default function ChatPage() {
           timestamp: getTimeCode(),
           verified: true,
           ref: `REC-${Math.floor(Math.random() * 900) + 100}`,
-          sduiResponse: pendingResult,
+          sduiResponse: isSimulation ? undefined : pendingResult.data,
+          contractResponse: isSimulation ? pendingResult.contract_response : undefined,
+          responseType: pendingResult.response_type,
         };
         
         setChatHistory(prev => [
@@ -361,9 +374,29 @@ export default function ChatPage() {
             timestamp,
           });
           
-          // Add strategist response with full SDUI if available
-          if (item.widget_response) {
-            // Full SDUI response available - render complete UI
+          const responseType = item.output_schema;
+          if (!responseType) {
+            continue;
+          }
+
+          if (responseType === 'simulation_matrix') {
+            if (!item.contract_response) {
+              continue;
+            }
+            messages.push({
+              id: msgId++,
+              role: 'strategist',
+              content: '',
+              timestamp,
+              verified: true,
+              ref: `HIST-${item.id.slice(0, 4).toUpperCase()}`,
+              contractResponse: item.contract_response,
+              responseType: responseType,
+            });
+          } else {
+            if (!item.widget_response) {
+              continue;
+            }
             messages.push({
               id: msgId++,
               role: 'strategist',
@@ -372,16 +405,7 @@ export default function ChatPage() {
               verified: true,
               ref: `HIST-${item.id.slice(0, 4).toUpperCase()}`,
               sduiResponse: item.widget_response,
-            });
-          } else {
-            // Fallback to summary for old records without widget_response
-            messages.push({
-              id: msgId++,
-              role: 'strategist',
-              content: item.response_summary,
-              timestamp,
-              verified: true,
-              ref: `HIST-${item.id.slice(0, 4).toUpperCase()}`,
+              responseType: responseType,
             });
           }
         }
@@ -470,7 +494,7 @@ export default function ChatPage() {
           
           {/* Scrollable transcript area */}
           <div ref={scrollContainerRef} className="absolute inset-0 overflow-y-auto scrollbar-hide">
-            <div className="max-w-5xl mx-auto px-8 md:px-16 pt-12 pb-48 min-h-full flex flex-col">
+            <div className="max-w-6xl mx-auto px-8 md:px-16 pt-12 pb-48 min-h-full flex flex-col">
               
               {/* Spacer - pushes content to bottom when few messages */}
               <div className="flex-1" />
@@ -501,7 +525,7 @@ export default function ChatPage() {
 
           {/* FLOATING INPUT - Absolute positioned with gradient fade */}
           <div className="absolute bottom-0 left-0 right-0 z-20 pointer-events-none px-8 md:px-16 pb-10 pt-32 bg-gradient-to-t from-white via-white/95 to-transparent">
-            <div className="max-w-4xl mx-auto w-full">
+            <div className="max-w-5xl mx-auto w-full">
               <ChatInput 
                 input={input}
                 setInput={setInput}

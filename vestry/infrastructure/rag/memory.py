@@ -95,6 +95,7 @@ class MemoryService:
                 tools_used TEXT[] DEFAULT '{{}}',
                 output_schema TEXT,
                 widget_response JSONB,
+                contract_response JSONB,
                 embedding vector({self._embedding_dim}),
                 success BOOLEAN DEFAULT TRUE,
                 created_at TIMESTAMPTZ DEFAULT NOW()
@@ -105,6 +106,12 @@ class MemoryService:
         await conn.execute("""
             ALTER TABLE rag_conversations 
             ADD COLUMN IF NOT EXISTS widget_response JSONB
+        """)
+
+        # Migration: Add contract_response column
+        await conn.execute("""
+            ALTER TABLE rag_conversations 
+            ADD COLUMN IF NOT EXISTS contract_response JSONB
         """)
 
         # Create indexes
@@ -178,17 +185,25 @@ class MemoryService:
             else None
         )
 
+        # Convert contract_response dict to JSON string for JSONB storage
+        contract_response_json = (
+            json_lib.dumps(interaction.contract_response)
+            if interaction.contract_response
+            else None
+        )
+
         async with self._connection() as conn:
             await conn.execute(
                 """
                 INSERT INTO rag_conversations
-                (id, session_id, query, response_summary, tools_used, output_schema, widget_response, embedding, success, created_at)
-                VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8::vector, $9, $10)
+                (id, session_id, query, response_summary, tools_used, output_schema, widget_response, contract_response, embedding, success, created_at)
+                VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8::jsonb, $9::vector, $10, $11)
                 ON CONFLICT (id) DO UPDATE SET
                     response_summary = EXCLUDED.response_summary,
                     tools_used = EXCLUDED.tools_used,
                     output_schema = EXCLUDED.output_schema,
                     widget_response = EXCLUDED.widget_response,
+                    contract_response = EXCLUDED.contract_response,
                     success = EXCLUDED.success
                 """,
                 interaction.interaction_id,
@@ -198,6 +213,7 @@ class MemoryService:
                 interaction.tools_used,
                 interaction.output_schema,
                 widget_response_json,
+                contract_response_json,
                 emb_str,
                 interaction.success,
                 interaction.created_at,
@@ -232,7 +248,7 @@ class MemoryService:
             rows = await conn.fetch(
                 """
                 SELECT id, session_id, query, response_summary, tools_used,
-                       output_schema, widget_response, success, created_at
+                       output_schema, widget_response, contract_response, success, created_at
                 FROM rag_conversations
                 WHERE session_id = $1
                 ORDER BY created_at DESC
@@ -252,6 +268,14 @@ class MemoryService:
                 except (json_lib.JSONDecodeError, TypeError):
                     pass
 
+            # Parse contract_response from JSONB
+            contract_response = None
+            if row["contract_response"]:
+                try:
+                    contract_response = json_lib.loads(row["contract_response"])
+                except (json_lib.JSONDecodeError, TypeError):
+                    pass
+
             interactions.append(
                 Interaction(
                     interaction_id=row["id"],
@@ -261,6 +285,7 @@ class MemoryService:
                     tools_used=row["tools_used"] or [],
                     output_schema=row["output_schema"],
                     widget_response=widget_response,
+                    contract_response=contract_response,
                     success=row["success"],
                     created_at=row["created_at"],
                 )
@@ -292,6 +317,8 @@ class MemoryService:
         Returns:
             List of Interactions with similarity scores, ordered by similarity
         """
+        import json as json_lib
+
         if not self._embedder:
             raise RuntimeError("Embedder not configured. Set VOYAGE_API_KEY.")
 
@@ -304,7 +331,7 @@ class MemoryService:
                 rows = await conn.fetch(
                     """
                     SELECT id, session_id, query, response_summary, tools_used,
-                           output_schema, success, created_at,
+                           output_schema, widget_response, contract_response, success, created_at,
                            1 - (embedding <=> $1::vector) AS similarity
                     FROM rag_conversations
                     WHERE session_id != $3
@@ -319,7 +346,7 @@ class MemoryService:
                 rows = await conn.fetch(
                     """
                     SELECT id, session_id, query, response_summary, tools_used,
-                           output_schema, success, created_at,
+                           output_schema, widget_response, contract_response, success, created_at,
                            1 - (embedding <=> $1::vector) AS similarity
                     FROM rag_conversations
                     ORDER BY embedding <=> $1::vector
@@ -331,6 +358,22 @@ class MemoryService:
 
         interactions = []
         for row in rows:
+            # Parse widget_response from JSONB
+            widget_response = None
+            if row.get("widget_response"):
+                try:
+                    widget_response = json_lib.loads(row["widget_response"])
+                except (json_lib.JSONDecodeError, TypeError):
+                    pass
+
+            # Parse contract_response from JSONB
+            contract_response = None
+            if row.get("contract_response"):
+                try:
+                    contract_response = json_lib.loads(row["contract_response"])
+                except (json_lib.JSONDecodeError, TypeError):
+                    pass
+
             interactions.append(
                 Interaction(
                     interaction_id=row["id"],
@@ -339,6 +382,8 @@ class MemoryService:
                     response_summary=row["response_summary"],
                     tools_used=row["tools_used"] or [],
                     output_schema=row["output_schema"],
+                    widget_response=widget_response,
+                    contract_response=contract_response,
                     success=row["success"],
                     created_at=row["created_at"],
                     similarity=float(row["similarity"]),

@@ -132,10 +132,48 @@ class ScoutDirectives(BaseModel):
 
 
 class ToolCallSpec(BaseModel):
-    """Tool call request."""
+    """
+    Tool call request with optional dependency and parameter injection.
+
+    Supports:
+    - Parallel execution: Tools without depends_on run concurrently
+    - Sequential execution: Tools with depends_on wait for dependencies
+    - Parameter injection: inject_from maps output fields to input arguments
+
+    Example:
+        {
+            "name": "quant_simulate_spending",
+            "arguments": {"expense_currency": "HKD"},
+            "depends_on": ["scout_web_search"],
+            "inject_from": {"expense_amount": "scout_web_search.extracted_price"}
+        }
+
+    This will:
+    1. Wait for scout_web_search to complete
+    2. Extract `extracted_price` from scout's output
+    3. Inject it as `expense_amount` argument
+    4. Then execute quant_simulate_spending
+    """
 
     name: str
     arguments: dict[str, Any] = Field(default_factory=dict)
+
+    depends_on: list[str] = Field(
+        default_factory=list,
+        description=(
+            "List of tool names this tool depends on. "
+            "This tool will wait for all dependencies to complete before execution."
+        ),
+    )
+
+    inject_from: dict[str, str] = Field(
+        default_factory=dict,
+        description=(
+            "Map of argument_name -> 'tool_name.output_field' for parameter injection. "
+            "Example: {'expense_amount': 'scout_web_search.extracted_price'} "
+            "will extract extracted_price from scout's output and inject as expense_amount."
+        ),
+    )
 
 
 class ToolCallRecord(BaseModel):

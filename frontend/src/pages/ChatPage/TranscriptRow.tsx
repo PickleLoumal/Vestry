@@ -2,6 +2,7 @@ import { CheckIcon, ShieldCheckIcon } from '@/components/ui/Icons';
 import type { ChatMessage } from './types';
 import { formatRunway } from './utils';
 import { LayoutRenderer } from '@/components/widgets';
+import { SimulationMatrixCard } from '@/components/contracts/SimulationMatrixCard';
 import { TextShimmer } from '@/components/core/text-shimmer';
 import { motion } from 'framer-motion';
 
@@ -21,7 +22,7 @@ export const TranscriptRow = ({ msg }: TranscriptRowProps) => {
           <span className="text-[11px] text-zinc-400 tabular-nums">{msg.timestamp}</span>
         </div>
         <div className="flex-1 border-l border-zinc-50 pl-8 md:pl-10 py-1">
-          <div className="text-[16px] font-normal leading-relaxed text-zinc-900 whitespace-pre-wrap max-w-3xl">
+          <div className="text-[16px] font-normal leading-relaxed text-zinc-900 whitespace-pre-wrap max-w-4xl">
             {msg.content}
           </div>
         </div>
@@ -58,6 +59,39 @@ export const TranscriptRow = ({ msg }: TranscriptRowProps) => {
               </span>
             )}
           </div>
+        </div>
+      </div>
+    );
+  }
+
+  // Contract Response - render using specialized contract cards (same layout as SDUI)
+  if (msg.contractResponse && msg.responseType === 'simulation_matrix') {
+    return (
+      <div className="flex gap-8 md:gap-12">
+        {/* Left Column: Metadata */}
+        <div className="w-[100px] md:w-[120px] shrink-0 text-right pt-1.5 flex flex-col items-end gap-1">
+          <span className="text-[11px] font-medium text-zinc-500">Strategist</span>
+          <span className="text-[11px] text-zinc-400 tabular-nums">{msg.timestamp}</span>
+          {msg.ref && (
+            <span className="text-[10px] font-medium text-zinc-500 mt-3 border border-zinc-100 px-1.5 py-0.5 rounded-sm">REF: {msg.ref}</span>
+          )}
+        </div>
+        
+        {/* Right Column: Contract Content */}
+        <div className="flex-1 border-l border-zinc-50 pl-8 md:pl-10 py-1">
+          <div className="max-w-5xl">
+            <SimulationMatrixCard {...msg.contractResponse} />
+          </div>
+          {msg.verified && (
+            <div className="mt-10 flex items-center gap-3 group cursor-pointer w-fit opacity-30 hover:opacity-100 transition-all duration-500">
+              <div className="w-5 h-5 rounded-full border border-zinc-200 flex items-center justify-center bg-white group-hover:bg-emerald-50 group-hover:border-emerald-100 transition-colors">
+                <CheckIcon className="w-3 h-3 text-zinc-400 group-hover:text-emerald-600 transition-colors" strokeWidth={2} />
+              </div>
+              <span className="text-[11px] font-medium text-zinc-500 group-hover:text-zinc-600">
+                Verified by Guardian Protocol
+              </span>
+            </div>
+          )}
         </div>
       </div>
     );
@@ -219,7 +253,7 @@ export const TranscriptRow = ({ msg }: TranscriptRowProps) => {
               <p className="leading-relaxed">{msg.sduiResponse.health_warning}</p>
             </div>
           )}
-          <div className="max-w-4xl">
+          <div className="max-w-5xl">
             <LayoutRenderer layout={msg.sduiResponse.layout} />
           </div>
           {msg.verified && (
@@ -245,7 +279,7 @@ export const TranscriptRow = ({ msg }: TranscriptRowProps) => {
         <span className="text-[11px] text-zinc-400 tabular-nums">{msg.timestamp}</span>
       </div>
       <div className="flex-1 border-l border-zinc-50 pl-8 md:pl-10 py-1">
-        <div className="text-[16px] font-normal leading-relaxed text-zinc-900 whitespace-pre-wrap max-w-3xl">
+        <div className="text-[16px] font-normal leading-relaxed text-zinc-900 whitespace-pre-wrap max-w-4xl">
           {msg.content}
         </div>
         {msg.verified && (

@@ -1,8 +1,12 @@
 // Type definitions for ChatPage
 
 // Import OpenAPI-generated types
-import type { WidgetResponse } from '@/shared/api/generated/model';
-import type { ChatResponse } from '@/shared/api/types';
+import type {
+  ChatResponse,
+  ResponseType,
+  StrategicSimulationMatrix,
+  WidgetResponse,
+} from '@/shared/api';
 
 // Re-export for convenience (used in MarketIntelligenceStrip)
 export type { MarketQuote, MarketDataResponse } from '@/shared/api/generated/model';
@@ -46,5 +50,7 @@ export interface ChatMessage {
   progress?: number; // Progress percentage (0.0 - 1.0) for loading messages
   streamingEvents?: StreamingEvent[]; // Full event log for loading state
   sduiResponse?: WidgetResponse; // SDUI widget layout (from OpenAPI)
+  contractResponse?: StrategicSimulationMatrix; // Contract-based response (simulation_matrix)
+  responseType?: ResponseType; // ResponseType for routing
 }
 

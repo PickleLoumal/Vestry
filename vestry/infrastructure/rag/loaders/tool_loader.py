@@ -52,6 +52,23 @@ def _tool_to_document(tool: ToolDescription) -> str:
     return "\n".join(parts)
 
 
+def _get_tool_type(server: str) -> str:
+    """
+    Determine tool type based on server name.
+
+    Tool types:
+    - "data": Tools that fetch/compute data (quant, scout)
+    - "output": Tools that format output (strategist)
+
+    This enables two-phase tool selection:
+    - Phase 1: Select data tools based on query
+    - Phase 2: Select output tools based on data context
+    """
+    if server == "strategist":
+        return "output"
+    return "data"
+
+
 async def load_tool_descriptions(store: RagStore, tools: list[ToolDescription]) -> int:
     """
     Upsert tool descriptions into the RAG store.
@@ -76,6 +93,7 @@ async def load_tool_descriptions(store: RagStore, tools: list[ToolDescription]) 
                 "tool_name": tool.name,
                 "server": tool.server,
                 "tags": tool.tags,
+                "tool_type": _get_tool_type(tool.server),
             }
         )
         ids.append(tool.tool_id)

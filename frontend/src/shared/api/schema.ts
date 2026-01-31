@@ -555,21 +555,20 @@ export interface paths {
         put?: never;
         /**
          * Analyze
-         * @description v4.0: Analyze query and return structured UI response.
+         * @description v6.0: Analyze query and return dual-path response payload.
          *
          *     This endpoint implements the intent-driven architecture:
          *     1. Query -> Orchestrator (intent classification with taxonomy)
          *     2. Agents execute based on intent.required_agents
          *     3. Health-based routing (error/onboarding/normal)
-         *     4. Strategist generates content based on intent.output_schema
-         *     5. Presenter generates deterministic WidgetResponse
+         *     4. Output tool generates content based on output_schema
+         *     5. Pipeline assembles SDUI or contract payload
          *
          *     The response contains a recursive layout structure with typed widgets
          *     that the frontend renders directly without additional logic.
          *
          *     Returns:
-         *         WidgetResponse with protocol_version, layout (sections + widgets),
-         *         and optional health_warning.
+         *         ResultChunk with response_type and render payload.
          */
         post: operations["analyze_agents_analyze_post"];
         delete?: never;
@@ -593,7 +592,7 @@ export interface paths {
          *
          *     Returns NDJSON stream with:
          *     - type: "event" for progress updates (with event, agent, timestamp, duration_ms, progress, message)
-         *     - type: "result" for final WidgetResponse
+         *     - type: "result" for final ResultChunk (SDUI or contract payload)
          *
          *     Example event:
          *     {
@@ -905,59 +904,6 @@ export interface components {
             allocation: number;
         };
         /**
-         * BarChartWidget
-         * @description Time series or comparison as bar chart.
-         *
-         *     Use for: monthly cash flow, trend over time
-         */
-        BarChartWidget: {
-            /**
-             * Widget
-             * @default bar_chart
-             * @constant
-             */
-            widget: "bar_chart";
-            /**
-             * Id
-             * @description Unique widget ID for React keys
-             */
-            id?: string;
-            /**
-             * Title
-             * @description Optional widget title
-             */
-            title?: string | null;
-            /**
-             * Data
-             * @description Chart data: [{period, value, ...}]
-             */
-            data: {
-                [key: string]: unknown;
-            }[];
-            /**
-             * X Axis
-             * @description Key for X axis values
-             * @default period
-             */
-            x_axis: string;
-            /**
-             * Y Axis
-             * @description Key for Y axis values
-             * @default value
-             */
-            y_axis: string;
-            /**
-             * Bars
-             * @description Multiple bar keys for grouped charts
-             */
-            bars?: string[] | null;
-            /**
-             * Currency
-             * @description Currency for value formatting
-             */
-            currency?: string | null;
-        };
-        /**
          * BurnRate
          * @description Monthly burn rate statistics.
          */
@@ -1239,85 +1185,6 @@ export interface components {
             var_95?: number | null;
         };
         /**
-         * LineChartWidget
-         * @description Trend line chart for time series data.
-         *
-         *     Use for: net worth over time, projection
-         */
-        LineChartWidget: {
-            /**
-             * Widget
-             * @default line_chart
-             * @constant
-             */
-            widget: "line_chart";
-            /**
-             * Id
-             * @description Unique widget ID for React keys
-             */
-            id?: string;
-            /**
-             * Title
-             * @description Optional widget title
-             */
-            title?: string | null;
-            /**
-             * Data
-             * @description Chart data: [{period, value, ...}]
-             */
-            data: {
-                [key: string]: unknown;
-            }[];
-            /**
-             * X Axis
-             * @description Key for X axis values
-             * @default period
-             */
-            x_axis: string;
-            /**
-             * Lines
-             * @description Keys for line values
-             * @default [
-             *       "value"
-             *     ]
-             */
-            lines: string[];
-            /**
-             * Currency
-             * @description Currency for value formatting
-             */
-            currency?: string | null;
-        };
-        /**
-         * MarkdownWidget
-         * @description Markdown text content.
-         *
-         *     Use for: analysis summary, explanations
-         */
-        MarkdownWidget: {
-            /**
-             * Widget
-             * @default markdown
-             * @constant
-             */
-            widget: "markdown";
-            /**
-             * Id
-             * @description Unique widget ID for React keys
-             */
-            id?: string;
-            /**
-             * Title
-             * @description Optional widget title
-             */
-            title?: string | null;
-            /**
-             * Content
-             * @description Markdown content to render
-             */
-            content: string;
-        };
-        /**
          * MarketDataResponse
          * @description Market data response containing multiple quotes.
          */
@@ -1391,101 +1258,6 @@ export interface components {
             /** Assets Breakdown */
             assets_breakdown: components["schemas"]["AssetBreakdownItem"][];
             financial_structure?: components["schemas"]["FinancialStructure"] | null;
-        };
-        /**
-         * OnboardingWidget
-         * @description New user onboarding guidance.
-         *
-         *     Use for: empty state, first-time setup
-         */
-        OnboardingWidget: {
-            /**
-             * Widget
-             * @default onboarding
-             * @constant
-             */
-            widget: "onboarding";
-            /**
-             * Id
-             * @description Unique widget ID for React keys
-             */
-            id?: string;
-            /**
-             * Title
-             * @description Optional widget title
-             */
-            title?: string | null;
-            /**
-             * Steps
-             * @description Onboarding steps: [{title, description, status}]
-             */
-            steps: {
-                [key: string]: string;
-            }[];
-            /**
-             * Current Step
-             * @description Index of current step
-             * @default 0
-             */
-            current_step: number;
-            /**
-             * Cta Label
-             * @description Call-to-action button label
-             */
-            cta_label?: string | null;
-            /**
-             * Cta Href
-             * @description CTA link
-             */
-            cta_href?: string | null;
-        };
-        /**
-         * PieChartWidget
-         * @description Proportional breakdown as pie/donut chart.
-         *
-         *     Use for: expense breakdown, asset allocation
-         */
-        PieChartWidget: {
-            /**
-             * Widget
-             * @default pie_chart
-             * @constant
-             */
-            widget: "pie_chart";
-            /**
-             * Id
-             * @description Unique widget ID for React keys
-             */
-            id?: string;
-            /**
-             * Title
-             * @description Optional widget title
-             */
-            title?: string | null;
-            /**
-             * Data
-             * @description Chart data: [{name, value, color?}]
-             */
-            data: {
-                [key: string]: unknown;
-            }[];
-            /**
-             * Show Legend
-             * @description Show legend below chart
-             * @default true
-             */
-            show_legend: boolean;
-            /**
-             * Donut
-             * @description Render as donut (hole in center)
-             * @default true
-             */
-            donut: boolean;
-            /**
-             * Currency
-             * @description Currency for value formatting
-             */
-            currency?: string | null;
         };
         /**
          * PiggyBankCreateRequest
@@ -1877,56 +1649,50 @@ export interface components {
             amount: number;
         };
         /**
-         * Section
-         * @description Layout container for grouping widgets.
+         * ResultChunk
+         * @description Final result chunk containing the response payload.
          *
-         *     Supports recursive nesting for complex layouts.
+         *     This is the last chunk emitted in a streaming response.
+         *     Supports dual-path rendering for different response types.
+         *
+         *     Frontend Handling:
+         *         When type="result" is received, stop the loading state
+         *         and route to the appropriate renderer:
+         *         - simulation_matrix → ContractRenderer (use contract_response)
+         *         - Other types → LayoutRenderer (use data)
+         *
+         *     Dual-Path Architecture:
+         *         - `data`: SDUI widget layout (WidgetResponse) - for general_advice, tactical_action, deep_context
+         *         - `contract_response`: Typed contract object - for simulation_matrix (and future contract types)
+         *
+         *         Only one of `data` or `contract_response` will be populated based on response_type.
          */
-        Section: {
+        ResultChunk: {
             /**
-             * Id
-             * @description Unique section ID
-             */
-            id: string;
-            /**
-             * Title
-             * @description Optional section header
-             */
-            title?: string | null;
-            /**
-             * Layout
-             * @description Layout mode for child widgets
-             * @default column
+             * @description Chunk type discriminator (enum property replaced by openapi-typescript)
              * @enum {string}
              */
-            layout: "row" | "column" | "grid" | "tabs" | "full";
+            type: "result";
             /**
-             * Widgets
-             * @description Child widgets or nested sections
+             * Response Type
+             * @description Type of the response payload for frontend routing
+             * @enum {string}
              */
-            widgets?: (components["schemas"]["Section"] | components["schemas"]["StatCardWidget"] | components["schemas"]["PieChartWidget"] | components["schemas"]["BarChartWidget"] | components["schemas"]["LineChartWidget"] | components["schemas"]["TableWidget"] | components["schemas"]["MarkdownWidget"] | components["schemas"]["TacticalOptionsWidget"] | components["schemas"]["SystemErrorWidget"] | components["schemas"]["OnboardingWidget"] | components["schemas"]["WarningBannerWidget"] | components["schemas"]["SourceLinksWidget"] | components["schemas"]["TradeoffWidget"])[];
+            response_type: "tactical_action" | "simulation_matrix" | "deep_context" | "general_advice";
             /**
-             * Collapsed
-             * @description Initially collapsed?
-             * @default false
+             * Data
+             * @description SDUI widget response payload for LayoutRenderer. Populated when response_type is NOT simulation_matrix. Structure: WidgetResponse with sections and widgets.
              */
-            collapsed: boolean;
+            data?: {
+                [key: string]: unknown;
+            };
             /**
-             * Columns
-             * @description Grid columns (for layout=grid)
+             * Contract Response
+             * @description Typed contract response for ContractRenderer. Populated when response_type is simulation_matrix. Structure: StrategicSimulationMatrix contract object. Future: Will support TacticalActionProtocol, DeepContextFramework, etc.
              */
-            columns?: number | null;
-        };
-        /**
-         * SectionLayout
-         * @description Top-level layout container.
-         */
-        SectionLayout: {
-            /**
-             * Sections
-             * @description Top-level sections
-             */
-            sections?: components["schemas"]["Section"][];
+            contract_response?: {
+                [key: string]: unknown;
+            } | null;
         };
         /**
          * ShockCase
@@ -1958,90 +1724,6 @@ export interface components {
             recovery_months: number;
         };
         /**
-         * SourceLinksWidget
-         * @description Display source links/citations from Scout search.
-         *
-         *     Use for: Showing references for advice or research results.
-         */
-        SourceLinksWidget: {
-            /**
-             * Widget
-             * @default source_links
-             * @constant
-             */
-            widget: "source_links";
-            /**
-             * Id
-             * @description Unique widget ID for React keys
-             */
-            id?: string;
-            /**
-             * Title
-             * @description Section title
-             * @default Sources
-             */
-            title: string;
-            /**
-             * Urls
-             * @description List of source URLs
-             */
-            urls: string[];
-        };
-        /**
-         * StatCardWidget
-         * @description Single numeric value display with optional trend indicator.
-         *
-         *     Use for: balance, runway, total expense, single KPI
-         */
-        StatCardWidget: {
-            /**
-             * Widget
-             * @default stat_card
-             * @constant
-             */
-            widget: "stat_card";
-            /**
-             * Id
-             * @description Unique widget ID for React keys
-             */
-            id?: string;
-            /**
-             * Title
-             * @description Optional widget title
-             */
-            title?: string | null;
-            /**
-             * Value
-             * @description The primary value to display
-             */
-            value: number | string;
-            /**
-             * Unit
-             * @description Unit label (e.g., 'HKD', 'months')
-             */
-            unit?: string | null;
-            /**
-             * Subtitle
-             * @description Secondary text below value
-             */
-            subtitle?: string | null;
-            /**
-             * Trend
-             * @description Trend indicator arrow direction
-             */
-            trend?: ("up" | "down" | "neutral") | null;
-            /**
-             * Trend Value
-             * @description Trend change text (e.g., '+12%', '-5,000')
-             */
-            trend_value?: string | null;
-            /**
-             * Status
-             * @description Status color indicator
-             */
-            status?: ("ok" | "warning" | "critical") | null;
-        };
-        /**
          * SurvivalRunway
          * @description Financial runway calculation.
          */
@@ -2062,209 +1744,6 @@ export interface components {
              * @default
              */
             recommendation: string;
-        };
-        /**
-         * SystemErrorWidget
-         * @description Error state with recovery guidance.
-         *
-         *     Use for: data unavailable, connection errors
-         */
-        SystemErrorWidget: {
-            /**
-             * Widget
-             * @default system_error
-             * @constant
-             */
-            widget: "system_error";
-            /**
-             * Id
-             * @description Unique widget ID for React keys
-             */
-            id?: string;
-            /**
-             * Title
-             * @description Optional widget title
-             */
-            title?: string | null;
-            /**
-             * Code
-             * @description Error code (e.g., DATA_UNAVAILABLE)
-             */
-            code: string;
-            /**
-             * Message
-             * @description User-friendly error message
-             */
-            message: string;
-            /**
-             * Action Required
-             * @description Action user should take
-             */
-            action_required?: string | null;
-            /**
-             * Action Label
-             * @description Button label for action
-             */
-            action_label?: string | null;
-            /**
-             * Action Href
-             * @description Link for action button
-             */
-            action_href?: string | null;
-        };
-        /**
-         * TableWidget
-         * @description Tabular data display.
-         *
-         *     Use for: transaction list, detailed breakdown
-         */
-        TableWidget: {
-            /**
-             * Widget
-             * @default table
-             * @constant
-             */
-            widget: "table";
-            /**
-             * Id
-             * @description Unique widget ID for React keys
-             */
-            id?: string;
-            /**
-             * Title
-             * @description Optional widget title
-             */
-            title?: string | null;
-            /**
-             * Columns
-             * @description Column definitions: [{key, label, align?}]
-             */
-            columns: {
-                [key: string]: string;
-            }[];
-            /**
-             * Rows
-             * @description Row data as list of dicts
-             */
-            rows: {
-                [key: string]: unknown;
-            }[];
-            /**
-             * Max Rows
-             * @description Max rows to display initially
-             * @default 10
-             */
-            max_rows: number | null;
-            /**
-             * Show Total
-             * @description Show total row at bottom
-             * @default false
-             */
-            show_total: boolean;
-        };
-        /**
-         * TacticalOptionsWidget
-         * @description List of actionable recommendations.
-         *
-         *     Use for: tactical advice, options to consider
-         */
-        TacticalOptionsWidget: {
-            /**
-             * Widget
-             * @default tactical_options
-             * @constant
-             */
-            widget: "tactical_options";
-            /**
-             * Id
-             * @description Unique widget ID for React keys
-             */
-            id?: string;
-            /**
-             * Title
-             * @description Optional widget title
-             */
-            title?: string | null;
-            /**
-             * Options
-             * @description Options: [{title, description, risk_level?, action?}]
-             */
-            options: {
-                [key: string]: unknown;
-            }[];
-            /**
-             * Show Risk Badge
-             * @description Show risk level badges
-             * @default true
-             */
-            show_risk_badge: boolean;
-        };
-        /**
-         * TradeoffWidget
-         * @description Trade-off analysis widget for spending decisions.
-         *
-         *     Displays Bull Case (reasons TO proceed) and Bear Case (reasons NOT TO).
-         *     Used for CFO-level decision analysis in simulation results.
-         */
-        TradeoffWidget: {
-            /**
-             * Widget
-             * @default tradeoff
-             * @constant
-             */
-            widget: "tradeoff";
-            /**
-             * Id
-             * @description Unique widget ID for React keys
-             */
-            id?: string;
-            /**
-             * Title
-             * @description Optional widget title
-             */
-            title?: string | null;
-            /**
-             * Verdict
-             * @description Overall recommendation verdict
-             * @enum {string}
-             */
-            verdict: "approve" | "caution" | "reject";
-            /**
-             * Verdict Label
-             * @description Human-readable verdict (e.g., 'Approved', 'Caution', 'Rejected')
-             */
-            verdict_label: string;
-            /**
-             * Bull Factors
-             * @description Reasons TO proceed with the expense
-             */
-            bull_factors?: string[];
-            /**
-             * Bear Factors
-             * @description Reasons NOT TO proceed with the expense
-             */
-            bear_factors?: string[];
-            /**
-             * Concentration Pct
-             * @description What % of net worth is this expense?
-             */
-            concentration_pct?: number | null;
-            /**
-             * Opportunity Cost
-             * @description Opportunity cost if invested instead
-             */
-            opportunity_cost?: number | null;
-            /**
-             * Runway Post
-             * @description Runway remaining after expense
-             */
-            runway_post?: number | null;
-            /**
-             * Currency
-             * @description Currency for formatting
-             * @default HKD
-             */
-            currency: string;
         };
         /**
          * TransactionCreateRequest
@@ -2416,69 +1895,6 @@ export interface components {
             type: string;
         };
         /**
-         * WarningBannerWidget
-         * @description Warning banner for partial data or stale data.
-         *
-         *     Use for: PARTIAL health status warnings
-         */
-        WarningBannerWidget: {
-            /**
-             * Widget
-             * @default warning_banner
-             * @constant
-             */
-            widget: "warning_banner";
-            /**
-             * Id
-             * @description Unique widget ID for React keys
-             */
-            id?: string;
-            /**
-             * Title
-             * @description Optional widget title
-             */
-            title?: string | null;
-            /**
-             * Message
-             * @description Warning message text
-             */
-            message: string;
-            /**
-             * Dismissible
-             * @description Can user dismiss this?
-             * @default true
-             */
-            dismissible: boolean;
-        };
-        /**
-         * WidgetResponse
-         * @description Complete SDUI response with layout and metadata.
-         *
-         *     This is the canonical response format for SDUI v2.
-         */
-        WidgetResponse: {
-            /**
-             * Protocol Version
-             * @description SDUI protocol version for compatibility
-             * @default 1.0
-             */
-            protocol_version: string;
-            /** @description Widget layout structure */
-            layout: components["schemas"]["SectionLayout"];
-            /**
-             * Health Warning
-             * @description Warning message from DataHealthReport
-             */
-            health_warning?: string | null;
-            /**
-             * Metadata
-             * @description Additional metadata (timing, source, etc.)
-             */
-            metadata?: {
-                [key: string]: unknown;
-            };
-        };
-        /**
          * LogChunk
          * @description Agent execution log entry for real-time UI updates.
          *
@@ -2564,38 +1980,6 @@ export interface components {
              * @example Fetching historical data for AAPL (3/5)
              */
             message: string;
-        };
-        /**
-         * ResultChunk
-         * @description Final result chunk containing the response payload.
-         *
-         *     This is the last chunk emitted in a streaming response.
-         *     The `data` field contains the actual response object.
-         *
-         *     Frontend Handling:
-         *         When type="result" is received, stop the loading state
-         *         and render the appropriate contract widget based on
-         *         data.response_type.
-         */
-        ResultChunk: {
-            /**
-             * @description Chunk type discriminator (enum property replaced by openapi-typescript)
-             * @enum {string}
-             */
-            type: "result";
-            /**
-             * Response Type
-             * @description Type of the response payload for frontend routing
-             * @enum {string}
-             */
-            response_type: "tactical_action" | "simulation_matrix" | "deep_context" | "general_advice";
-            /**
-             * Data
-             * @description The actual response payload. Structure depends on response_type. See TacticalActionProtocol, StrategicSimulationMatrix, etc.
-             */
-            data: {
-                [key: string]: unknown;
-            };
         };
         /**
          * ErrorChunk
@@ -2795,12 +2179,19 @@ export interface components {
                  * @description Final result chunk containing the response payload.
                  *
                  *     This is the last chunk emitted in a streaming response.
-                 *     The `data` field contains the actual response object.
+                 *     Supports dual-path rendering for different response types.
                  *
                  *     Frontend Handling:
                  *         When type="result" is received, stop the loading state
-                 *         and render the appropriate contract widget based on
-                 *         data.response_type.
+                 *         and route to the appropriate renderer:
+                 *         - simulation_matrix → ContractRenderer (use contract_response)
+                 *         - Other types → LayoutRenderer (use data)
+                 *
+                 *     Dual-Path Architecture:
+                 *         - `data`: SDUI widget layout (WidgetResponse) - for general_advice, tactical_action, deep_context
+                 *         - `contract_response`: Typed contract object - for simulation_matrix (and future contract types)
+                 *
+                 *         Only one of `data` or `contract_response` will be populated based on response_type.
                  */
                 ResultChunk: {
                     /**
@@ -2818,11 +2209,19 @@ export interface components {
                     response_type: "tactical_action" | "simulation_matrix" | "deep_context" | "general_advice";
                     /**
                      * Data
-                     * @description The actual response payload. Structure depends on response_type. See TacticalActionProtocol, StrategicSimulationMatrix, etc.
+                     * @description SDUI widget response payload for LayoutRenderer. Populated when response_type is NOT simulation_matrix. Structure: WidgetResponse with sections and widgets.
                      */
-                    data: {
+                    data?: {
                         [key: string]: unknown;
                     };
+                    /**
+                     * Contract Response
+                     * @description Typed contract response for ContractRenderer. Populated when response_type is simulation_matrix. Structure: StrategicSimulationMatrix contract object. Future: Will support TacticalActionProtocol, DeepContextFramework, etc.
+                     * @default null
+                     */
+                    contract_response: {
+                        [key: string]: unknown;
+                    } | null;
                 };
             };
         };
@@ -3677,13 +3076,13 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Widget Response with layout and widgets */
+            /** @description ResultChunk with SDUI or contract payload */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["WidgetResponse"];
+                    "application/json": components["schemas"]["ResultChunk"];
                 };
             };
             /** @description Validation Error */

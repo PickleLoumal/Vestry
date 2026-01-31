@@ -23,7 +23,7 @@ import { z } from 'zod'
  */
 export const LogChunkSchema = z.object({
   type: z.literal('log'),
-  agent: z.enum(['scout', 'quant', 'guardian', 'orchestrator', 'unknown']),
+  agent: z.enum(['orchestrator', 'scout', 'quant', 'guardian', 'strategist']),
   action: z.string().min(1),
   timestamp: z.number().optional(),
   metadata: z.record(z.unknown()).optional(),
@@ -65,11 +65,12 @@ export const ResultChunkSchema = z.object({
   type: z.literal('result'),
   response_type: z.enum([
     'tactical_action',
-    'strategic_simulation',
-    'general_response',
-    'error',
+    'simulation_matrix',
+    'deep_context',
+    'general_advice',
   ]),
-  data: z.record(z.unknown()), // Flexible for different response types
+  data: z.record(z.unknown()),
+  contract_response: z.record(z.unknown()).nullable().optional(),
 })
 
 /**

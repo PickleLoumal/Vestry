@@ -40,7 +40,7 @@ export const ChatInput = ({ input, setInput, isProcessing, handleSend }: ChatInp
 
   return (
     <div className="w-full pointer-events-none">
-      <div ref={containerRef} className="max-w-4xl mx-auto pointer-events-auto flex items-end gap-3">
+      <div ref={containerRef} className="max-w-5xl mx-auto pointer-events-auto flex items-end gap-3">
         {/* Input pill */}
         <div className="flex-1 relative">
           <motion.div

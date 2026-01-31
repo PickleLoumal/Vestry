@@ -1,7 +1,7 @@
 """
-Pipeline Service (v5.0 - Tool-Driven Architecture).
+Pipeline Service (v6.0 - Tool-Driven Architecture).
 
-Flow: User Query -> Orchestrator (RAG + MCP tools) -> Strategist -> Presenter
+Flow: User Query -> Orchestrator (RAG + MCP tools) -> Response Assembly
 
 v5.1 Memory Integration:
 - Session-based conversation memory for context continuity
@@ -25,8 +25,10 @@ from langfuse import observe
 from vestry.domain.health import DataHealthReport
 from vestry.domain.interfaces import IGuardianAgent, IOrchestrator, IStrategistAgent
 from vestry.logging import get_logger
+from vestry.presentation.builders import SimulationContractBuilder
 from vestry.presentation.presenters.router import PresenterRouter
 from vestry.presentation.schemas.contracts import ResponseType
+from vestry.presentation.schemas.streaming import ResultChunk
 from vestry.presentation.schemas.widgets import WidgetResponse
 
 if TYPE_CHECKING:
@@ -68,7 +70,7 @@ class PipelineService:
         self,
         query: str = "Portfolio and macro watch",
         session_id: str | None = None,
-    ) -> WidgetResponse:
+    ) -> ResultChunk:
         start_time = time.perf_counter()
 
         # Generate session_id if not provided
@@ -102,37 +104,52 @@ class PipelineService:
             output_schema = self._parse_output_schema(result.output_schema)
             health = result.health or DataHealthReport.healthy()
             quant_report = result.quant_report
-            scout_payload = result.scout_payload
+            strategist_output = result.strategist_output
 
             if health.is_critical():
                 logger.info("pipeline_route_error")
-                return self._presenter_router.render_system_error(health)
+                rendered = self._presenter_router.render_system_error(health)
+                return ResultChunk(
+                    response_type=ResponseType.GENERAL_ADVICE.value,
+                    data=rendered.model_dump(),
+                    contract_response=None,
+                )
 
             if health.needs_onboarding():
                 logger.info("pipeline_route_onboarding")
-                return self._presenter_router.render_onboarding(health)
+                rendered = self._presenter_router.render_onboarding(health)
+                return ResultChunk(
+                    response_type=ResponseType.GENERAL_ADVICE.value,
+                    data=rendered.model_dump(),
+                    contract_response=None,
+                )
 
-            quant_dict: dict[str, Any] = {}
-            if quant_report:
-                quant_dict = quant_report.model_dump()
-                quant_dict = self._guardian.guard(quant_dict)
+            if not strategist_output:
+                raise RuntimeError("Strategist output missing from orchestrator result")
 
-            strategist_result = await self._strategist.synthesize(
-                scout=scout_payload,
-                quant=quant_dict,
-                output_schema=output_schema,
-                issues=quant_dict.get("issues", []),
-                user_query=query,
-                memory_context=memory_context,
-            )
-            strategist_output = strategist_result.model_dump()
+            widget_response: WidgetResponse | None = None
+            contract_response: dict[str, Any] | None = None
 
-            response = self._presenter_router.route_by_schema(
-                output_schema=output_schema,
-                quant_data=quant_report,
-                strategist_output=strategist_output,
-                health=health,
-            )
+            if output_schema == ResponseType.SIMULATION_MATRIX:
+                from vestry.agents.quant.models import SpendingSimulationReport
+
+                if not isinstance(quant_report, SpendingSimulationReport):
+                    raise RuntimeError(
+                        "Simulation output requires SpendingSimulationReport"
+                    )
+
+                contract = SimulationContractBuilder(
+                    report=quant_report,
+                    item_name="the item",
+                ).build()
+                contract_response = contract.model_dump(mode="json")
+            else:
+                widget_response = self._presenter_router.route_by_schema(
+                    output_schema=output_schema,
+                    quant_data=quant_report,
+                    strategist_output=strategist_output,
+                    health=health,
+                )
 
             total_duration = time.perf_counter() - start_time
 
@@ -144,31 +161,38 @@ class PipelineService:
                     output_schema=output_schema.value,
                     tool_calls=result.tool_calls,
                     strategist_output=strategist_output,
-                    widget_response=response,
+                    widget_response=widget_response,
+                    contract_response=contract_response,
                     success=True,
                 )
 
             # 4. Success case learning: store high-confidence responses
-            if strategist_result.confidence >= self.SUCCESS_CASE_CONFIDENCE_THRESHOLD:
+            confidence = strategist_output.get("confidence")
+            if isinstance(confidence, (int, float)) and confidence >= self.SUCCESS_CASE_CONFIDENCE_THRESHOLD:
                 await self._store_success_case(
                     session_id=session_id,
                     query=query,
                     output_schema=output_schema.value,
                     tool_calls=result.tool_calls,
                     strategist_output=strategist_output,
-                    confidence=strategist_result.confidence,
+                    confidence=float(confidence),
                 )
 
             logger.info(
                 "pipeline_complete",
                 duration_s=round(total_duration, 2),
                 output_schema=output_schema.value,
-                widget_count=len(response.layout.sections),
+                widget_count=len(widget_response.layout.sections) if widget_response else 0,
+                has_contract_response=contract_response is not None,
                 session_id=session_id,
-                confidence=strategist_result.confidence,
+                confidence=confidence,
             )
 
-            return response
+            return ResultChunk(
+                response_type=output_schema.value,
+                data=widget_response.model_dump() if widget_response else {},
+                contract_response=contract_response,
+            )
 
         except Exception as e:
             logger.exception("pipeline_critical_failure", error=str(e))
@@ -176,7 +200,12 @@ class PipelineService:
                 failed_sources=["pipeline"],
                 error=str(e),
             )
-            return self._presenter_router.render_system_error(health)
+            rendered = self._presenter_router.render_system_error(health)
+            return ResultChunk(
+                response_type=ResponseType.GENERAL_ADVICE.value,
+                data=rendered.model_dump(),
+                contract_response=None,
+            )
 
     async def deep_scan_stream(
         self,
@@ -263,7 +292,7 @@ class PipelineService:
 
             health = result.health or DataHealthReport.healthy()
             quant_report = result.quant_report
-            scout_payload = result.scout_payload
+            strategist_output = result.strategist_output
 
             if health.is_critical():
                 yield json.dumps(
@@ -275,7 +304,11 @@ class PipelineService:
                     )
                 ) + "\n"
                 rendered = self._presenter_router.render_system_error(health)
-                yield json.dumps({"type": "result", "data": rendered.model_dump()}) + "\n"
+                yield ResultChunk(
+                    response_type=ResponseType.GENERAL_ADVICE.value,
+                    data=rendered.model_dump(),
+                    contract_response=None,
+                ).model_dump_json() + "\n"
                 return
 
             if health.needs_onboarding():
@@ -288,52 +321,61 @@ class PipelineService:
                     )
                 ) + "\n"
                 rendered = self._presenter_router.render_onboarding(health)
-                yield json.dumps({"type": "result", "data": rendered.model_dump()}) + "\n"
+                yield ResultChunk(
+                    response_type=ResponseType.GENERAL_ADVICE.value,
+                    data=rendered.model_dump(),
+                    contract_response=None,
+                ).model_dump_json() + "\n"
                 return
 
-            quant_dict: dict[str, Any] = {}
-            if quant_report:
-                quant_dict = quant_report.model_dump()
-                quant_dict = self._guardian.guard(quant_dict)
+            if not strategist_output:
+                raise RuntimeError("Strategist output missing from orchestrator result")
 
-            strategist_start = time.perf_counter()
+            assemble_start = time.perf_counter()
             yield json.dumps(
                 emit_event(
-                    "pipeline_strategist_start",
+                    "pipeline_response_start",
                     "Strategist",
-                    "Synthesizing recommendations...",
+                    "Finalizing response...",
                     progress=0.6,
                 )
             ) + "\n"
 
-            strategist_result = await self._strategist.synthesize(
-                scout=scout_payload,
-                quant=quant_dict,
-                output_schema=output_schema,
-                issues=quant_dict.get("issues", []),
-                user_query=query,
-                memory_context=memory_context,
-            )
-            strategist_output = strategist_result.model_dump()
-            strategist_duration = int((time.perf_counter() - strategist_start) * 1000)
+            widget_response: WidgetResponse | None = None
+            contract_response: dict[str, Any] | None = None
 
+            if output_schema == ResponseType.SIMULATION_MATRIX:
+                from vestry.agents.quant.models import SpendingSimulationReport
+
+                if not isinstance(quant_report, SpendingSimulationReport):
+                    raise RuntimeError(
+                        "Simulation output requires SpendingSimulationReport"
+                    )
+
+                contract = SimulationContractBuilder(
+                    report=quant_report,
+                    item_name="the item",
+                ).build()
+                contract_response = contract.model_dump(mode="json")
+            else:
+                widget_response = self._presenter_router.route_by_schema(
+                    output_schema=output_schema,
+                    quant_data=quant_report,
+                    strategist_output=strategist_output,
+                    health=health,
+                )
+
+            assemble_duration = int((time.perf_counter() - assemble_start) * 1000)
             yield json.dumps(
                 emit_event(
-                    "pipeline_strategist_complete",
+                    "pipeline_response_complete",
                     "Strategist",
-                    "Analysis complete",
-                    duration_ms=strategist_duration,
+                    "Response ready",
+                    duration_ms=assemble_duration,
                     progress=0.8,
                     metadata={"output_schema": output_schema.value},
                 )
             ) + "\n"
-
-            response = self._presenter_router.route_by_schema(
-                output_schema=output_schema,
-                quant_data=quant_report,
-                strategist_output=strategist_output,
-                health=health,
-            )
 
             total_duration = time.perf_counter() - start_time
 
@@ -345,19 +387,21 @@ class PipelineService:
                     output_schema=output_schema.value,
                     tool_calls=result.tool_calls,
                     strategist_output=strategist_output,
-                    widget_response=response,
+                    widget_response=widget_response,
+                    contract_response=contract_response,
                     success=True,
                 )
 
             # Success case learning: store high-confidence responses
-            if strategist_result.confidence >= self.SUCCESS_CASE_CONFIDENCE_THRESHOLD:
+            confidence = strategist_output.get("confidence")
+            if isinstance(confidence, (int, float)) and confidence >= self.SUCCESS_CASE_CONFIDENCE_THRESHOLD:
                 await self._store_success_case(
                     session_id=session_id,
                     query=query,
                     output_schema=output_schema.value,
                     tool_calls=result.tool_calls,
                     strategist_output=strategist_output,
-                    confidence=strategist_result.confidence,
+                    confidence=float(confidence),
                 )
 
             yield json.dumps(
@@ -369,15 +413,20 @@ class PipelineService:
                     progress=1.0,
                     metadata={
                         "total_duration_s": round(total_duration, 2),
-                        "widget_count": len(response.layout.sections),
+                        "widget_count": len(widget_response.layout.sections) if widget_response else 0,
                         "output_schema": output_schema.value,
                         "session_id": session_id,
-                        "confidence": strategist_result.confidence,
+                        "confidence": confidence,
+                        "has_contract_response": contract_response is not None,
                     },
                 )
             ) + "\n"
 
-            yield json.dumps({"type": "result", "data": response.model_dump()}) + "\n"
+            yield ResultChunk(
+                response_type=output_schema.value,
+                data=widget_response.model_dump() if widget_response else {},
+                contract_response=contract_response,
+            ).model_dump_json() + "\n"
 
         except Exception as e:
             logger.exception("pipeline_critical_failure", error=str(e))
@@ -395,7 +444,11 @@ class PipelineService:
                 error=str(e),
             )
             rendered = self._presenter_router.render_system_error(health)
-            yield json.dumps({"type": "result", "data": rendered.model_dump()}) + "\n"
+            yield ResultChunk(
+                response_type=ResponseType.GENERAL_ADVICE.value,
+                data=rendered.model_dump(),
+                contract_response=None,
+            ).model_dump_json() + "\n"
 
     async def get_sessions(self, limit: int = 100) -> list[str]:
         """
@@ -446,7 +499,9 @@ class PipelineService:
                     "query": i.query,
                     "response_summary": i.response_summary,
                     "tools_used": i.tools_used,
+                    "output_schema": i.output_schema,
                     "widget_response": i.widget_response,
+                    "contract_response": i.contract_response,
                     "created_at": i.created_at.isoformat(),
                 }
                 for i in reversed(interactions)
@@ -463,6 +518,7 @@ class PipelineService:
         tool_calls: list[Any],
         strategist_output: dict[str, Any],
         widget_response: WidgetResponse | None = None,
+        contract_response: dict[str, Any] | None = None,
         success: bool = True,
     ) -> None:
         """
@@ -475,6 +531,7 @@ class PipelineService:
             tool_calls: List of tools that were called
             strategist_output: The strategist's synthesized output
             widget_response: The full WidgetResponse for UI restoration
+            contract_response: The full Contract JSON for UI restoration
             success: Whether the pipeline completed successfully
         """
         if not self._memory:
@@ -502,6 +559,7 @@ class PipelineService:
                 tools_used=tools_used,
                 output_schema=output_schema,
                 widget_response=widget_response_dict,
+                contract_response=contract_response,
                 success=success,
             )
 

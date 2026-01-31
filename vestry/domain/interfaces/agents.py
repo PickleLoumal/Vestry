@@ -29,7 +29,7 @@ if TYPE_CHECKING:
     from vestry.infrastructure.rag.models import MemoryContext
     from vestry.orchestrator.models import OrchestrationResult, QuantDirectives, ScoutDirectives
     from vestry.presentation.schemas.contracts import ResponseType
-    from vestry.presentation.schemas.widgets import WidgetResponse
+    from vestry.presentation.schemas.streaming import ResultChunk
 
 
 class IOrchestrator(Protocol):
@@ -288,14 +288,13 @@ class IPipelineService(Protocol):
         self,
         query: str = "Portfolio and macro watch",
         session_id: str | None = None,
-    ) -> WidgetResponse:
+    ) -> ResultChunk:
         """
         Execute the analysis pipeline with tool-driven routing.
 
-        v5.0 Architecture:
+        v6.0 Architecture:
         - Orchestrator selects tools dynamically
-        - Uses output_schema to route to correct Presenter
-        - Returns WidgetResponse with layout and widgets
+        - Returns ResultChunk with SDUI or contract response
         - Maintains conversation memory per session
 
         Args:
@@ -304,7 +303,7 @@ class IPipelineService(Protocol):
                        If None, a new session ID will be generated.
 
         Returns:
-            WidgetResponse: Structured UI response with widgets and layout
+            ResultChunk: Final response payload with response_type routing
         """
         ...
 

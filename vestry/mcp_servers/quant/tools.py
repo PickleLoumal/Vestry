@@ -21,7 +21,13 @@ QUANT_TOOL_SPECS: list[ToolSpec] = [
     ToolSpec(
         name="quant_deep_scan",
         server="quant",
-        description="Run a full financial health scan. Returns actual financial data: net worth, total assets, liabilities, cash flow, runway, expenses breakdown. USE THIS for any question about balance, money, spending, assets, or financial health.",
+        description=(
+            "Run a full financial health scan. Returns CURRENT financial status: "
+            "net worth, total assets, liabilities, cash flow, runway, expense breakdown. "
+            "USE for questions about existing state: 'What is my balance?', "
+            "'How much do I have?', 'What is my net worth?', 'Show my finances'. "
+            "Do NOT use for affordability questions - use quant_simulate_spending instead."
+        ),
         input_schema=_schema(
             {
                 "cash_flow_series": {"type": "array", "items": {"type": "number"}},
@@ -33,26 +39,44 @@ QUANT_TOOL_SPECS: list[ToolSpec] = [
             }
         ),
         output_schema={"type": "object", "description": "QuantReport + health metadata"},
-        tags=["quant", "health", "deep_scan"],
-        examples=["Run a deep scan of my finances."],
+        tags=["quant", "health", "deep_scan", "balance", "net_worth", "status"],
+        examples=[
+            "What is my balance?",
+            "How much money do I have?",
+            "Show my net worth",
+            "Run a deep scan of my finances",
+        ],
     ),
     ToolSpec(
         name="quant_simulate_spending",
         server="quant",
-        description="Simulate a spending plan and assess liquidity risk.",
+        description=(
+            "Simulate a purchase or spending decision and assess AFFORDABILITY. "
+            "USE for questions like: 'Can I afford X?', 'Should I buy X?', "
+            "'What happens if I spend Y?', 'Is it safe to purchase Z?'. "
+            "Returns SpendingSimulationReport with: runway impact (before/after), "
+            "risk assessment, and recommendation (PROCEED/CAUTION/STOP). "
+            "Requires expense_amount - get price from scout_web_search first if unknown."
+        ),
         input_schema=_schema(
             {
-                "expense_amount": {"type": "number"},
-                "expense_currency": {"type": "string"},
+                "expense_amount": {"type": "number", "description": "Purchase amount in HKD or specify currency"},
+                "expense_currency": {"type": "string", "description": "Currency code (default: HKD)"},
                 "fx_rate": {"type": "number"},
                 "safety_margin_pct": {"type": "number"},
-                "source": {"type": "string"},
+                "source": {"type": "string", "description": "Item name or purchase description"},
             },
             required=["expense_amount"],
         ),
-        output_schema={"type": "object"},
-        tags=["quant", "simulation"],
-        examples=["Can I afford a HKD 30,000 purchase?"],
+        output_schema={"type": "object", "description": "SpendingSimulationReport with runway and risk"},
+        tags=["quant", "simulation", "afford", "buy", "purchase", "spending_decision", "affordability"],
+        examples=[
+            "Can I afford a HKD 30,000 purchase?",
+            "Should I buy an iPhone?",
+            "What if I spend $5000 on vacation?",
+            "Is it safe to buy a MacBook Pro?",
+            "Can I afford an Apple Vision Pro?",
+        ],
     ),
     ToolSpec(
         name="quant_analyze_drawdown",

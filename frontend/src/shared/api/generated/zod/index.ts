@@ -1518,21 +1518,20 @@ export const quantDeepscanQuantDeepscanPostResponse = zod
   )
 
 /**
- * v4.0: Analyze query and return structured UI response.
+ * v6.0: Analyze query and return dual-path response payload.
 
 This endpoint implements the intent-driven architecture:
 1. Query -> Orchestrator (intent classification with taxonomy)
 2. Agents execute based on intent.required_agents
 3. Health-based routing (error/onboarding/normal)
-4. Strategist generates content based on intent.output_schema
-5. Presenter generates deterministic WidgetResponse
+4. Output tool generates content based on output_schema
+5. Pipeline assembles SDUI or contract payload
 
 The response contains a recursive layout structure with typed widgets
 that the frontend renders directly without additional logic.
 
 Returns:
-    WidgetResponse with protocol_version, layout (sections + widgets),
-    and optional health_warning.
+    ResultChunk with response_type and render payload.
  * @summary Analyze
  */
 export const analyzeAgentsAnalyzePostHeader = zod.object({
@@ -1555,472 +1554,32 @@ export const analyzeAgentsAnalyzePostBody = zod
   })
   .describe('Request schema for SDUI chat streaming.')
 
-export const analyzeAgentsAnalyzePostResponseProtocolVersionDefault = '1.0'
-export const analyzeAgentsAnalyzePostResponseLayoutSectionsItemLayoutDefault = 'column'
-export const analyzeAgentsAnalyzePostResponseLayoutSectionsItemWidgetsItemWidgetDefault =
-  'stat_card'
-export const analyzeAgentsAnalyzePostResponseLayoutSectionsItemWidgetsItemWidgetDefaultOne =
-  'pie_chart'
-export const analyzeAgentsAnalyzePostResponseLayoutSectionsItemWidgetsItemShowLegendDefault = true
-export const analyzeAgentsAnalyzePostResponseLayoutSectionsItemWidgetsItemDonutDefault = true
-export const analyzeAgentsAnalyzePostResponseLayoutSectionsItemWidgetsItemWidgetDefaultTwo =
-  'bar_chart'
-export const analyzeAgentsAnalyzePostResponseLayoutSectionsItemWidgetsItemXAxisDefault = 'period'
-export const analyzeAgentsAnalyzePostResponseLayoutSectionsItemWidgetsItemYAxisDefault = 'value'
-export const analyzeAgentsAnalyzePostResponseLayoutSectionsItemWidgetsItemWidgetDefaultThree =
-  'line_chart'
-export const analyzeAgentsAnalyzePostResponseLayoutSectionsItemWidgetsItemXAxisDefaultOne = 'period'
-export const analyzeAgentsAnalyzePostResponseLayoutSectionsItemWidgetsItemLinesDefault = ['value']
-export const analyzeAgentsAnalyzePostResponseLayoutSectionsItemWidgetsItemWidgetDefaultFour =
-  'table'
-export const analyzeAgentsAnalyzePostResponseLayoutSectionsItemWidgetsItemMaxRowsDefault = 10
-export const analyzeAgentsAnalyzePostResponseLayoutSectionsItemWidgetsItemShowTotalDefault = false
-export const analyzeAgentsAnalyzePostResponseLayoutSectionsItemWidgetsItemWidgetDefaultFive =
-  'markdown'
-export const analyzeAgentsAnalyzePostResponseLayoutSectionsItemWidgetsItemWidgetDefaultSix =
-  'tactical_options'
-export const analyzeAgentsAnalyzePostResponseLayoutSectionsItemWidgetsItemShowRiskBadgeDefault = true
-export const analyzeAgentsAnalyzePostResponseLayoutSectionsItemWidgetsItemWidgetDefaultSeven =
-  'system_error'
-export const analyzeAgentsAnalyzePostResponseLayoutSectionsItemWidgetsItemWidgetDefaultEight =
-  'onboarding'
-export const analyzeAgentsAnalyzePostResponseLayoutSectionsItemWidgetsItemCurrentStepDefault = 0
-export const analyzeAgentsAnalyzePostResponseLayoutSectionsItemWidgetsItemWidgetDefaultNine =
-  'warning_banner'
-export const analyzeAgentsAnalyzePostResponseLayoutSectionsItemWidgetsItemDismissibleDefault = true
-export const analyzeAgentsAnalyzePostResponseLayoutSectionsItemWidgetsItemWidgetDefaultOnezero =
-  'source_links'
-export const analyzeAgentsAnalyzePostResponseLayoutSectionsItemWidgetsItemTitleDefaultThreezero =
-  'Sources'
-export const analyzeAgentsAnalyzePostResponseLayoutSectionsItemWidgetsItemWidgetDefaultOneone =
-  'tradeoff'
-export const analyzeAgentsAnalyzePostResponseLayoutSectionsItemWidgetsItemCurrencyDefaultNine =
-  'HKD'
-export const analyzeAgentsAnalyzePostResponseLayoutSectionsItemCollapsedDefault = false
+export const analyzeAgentsAnalyzePostResponseTypeDefault = 'result'
 
 export const analyzeAgentsAnalyzePostResponse = zod
   .object({
-    protocol_version: zod
-      .string()
-      .default(analyzeAgentsAnalyzePostResponseProtocolVersionDefault)
-      .describe('SDUI protocol version for compatibility'),
-    layout: zod
-      .object({
-        sections: zod
-          .array(
-            zod
-              .object({
-                id: zod.string().describe('Unique section ID'),
-                title: zod
-                  .union([zod.string(), zod.null()])
-                  .optional()
-                  .describe('Optional section header'),
-                layout: zod
-                  .enum(['row', 'column', 'grid', 'tabs', 'full'])
-                  .default(analyzeAgentsAnalyzePostResponseLayoutSectionsItemLayoutDefault)
-                  .describe('Layout mode for child widgets'),
-                widgets: zod
-                  .array(
-                    zod.union([
-                      zod.unknown(),
-                      zod
-                        .object({
-                          widget: zod
-                            .literal('stat_card')
-                            .default(
-                              analyzeAgentsAnalyzePostResponseLayoutSectionsItemWidgetsItemWidgetDefault
-                            ),
-                          id: zod.string().optional().describe('Unique widget ID for React keys'),
-                          title: zod
-                            .union([zod.string(), zod.null()])
-                            .optional()
-                            .describe('Optional widget title'),
-                          value: zod
-                            .union([zod.number(), zod.string()])
-                            .describe('The primary value to display'),
-                          unit: zod
-                            .union([zod.string(), zod.null()])
-                            .optional()
-                            .describe("Unit label (e.g., 'HKD', 'months')"),
-                          subtitle: zod
-                            .union([zod.string(), zod.null()])
-                            .optional()
-                            .describe('Secondary text below value'),
-                          trend: zod
-                            .union([zod.enum(['up', 'down', 'neutral']), zod.null()])
-                            .optional()
-                            .describe('Trend indicator arrow direction'),
-                          trend_value: zod
-                            .union([zod.string(), zod.null()])
-                            .optional()
-                            .describe("Trend change text (e.g., '+12%', '-5,000')"),
-                          status: zod
-                            .union([zod.enum(['ok', 'warning', 'critical']), zod.null()])
-                            .optional()
-                            .describe('Status color indicator'),
-                        })
-                        .describe(
-                          'Single numeric value display with optional trend indicator.\n\nUse for: balance, runway, total expense, single KPI'
-                        ),
-                      zod
-                        .object({
-                          widget: zod
-                            .literal('pie_chart')
-                            .default(
-                              analyzeAgentsAnalyzePostResponseLayoutSectionsItemWidgetsItemWidgetDefaultOne
-                            ),
-                          id: zod.string().optional().describe('Unique widget ID for React keys'),
-                          title: zod
-                            .union([zod.string(), zod.null()])
-                            .optional()
-                            .describe('Optional widget title'),
-                          data: zod
-                            .array(zod.record(zod.string(), zod.unknown()))
-                            .describe('Chart data: [{name, value, color?}]'),
-                          show_legend: zod
-                            .boolean()
-                            .default(
-                              analyzeAgentsAnalyzePostResponseLayoutSectionsItemWidgetsItemShowLegendDefault
-                            )
-                            .describe('Show legend below chart'),
-                          donut: zod
-                            .boolean()
-                            .default(
-                              analyzeAgentsAnalyzePostResponseLayoutSectionsItemWidgetsItemDonutDefault
-                            )
-                            .describe('Render as donut (hole in center)'),
-                          currency: zod
-                            .union([zod.string(), zod.null()])
-                            .optional()
-                            .describe('Currency for value formatting'),
-                        })
-                        .describe(
-                          'Proportional breakdown as pie/donut chart.\n\nUse for: expense breakdown, asset allocation'
-                        ),
-                      zod
-                        .object({
-                          widget: zod
-                            .literal('bar_chart')
-                            .default(
-                              analyzeAgentsAnalyzePostResponseLayoutSectionsItemWidgetsItemWidgetDefaultTwo
-                            ),
-                          id: zod.string().optional().describe('Unique widget ID for React keys'),
-                          title: zod
-                            .union([zod.string(), zod.null()])
-                            .optional()
-                            .describe('Optional widget title'),
-                          data: zod
-                            .array(zod.record(zod.string(), zod.unknown()))
-                            .describe('Chart data: [{period, value, ...}]'),
-                          x_axis: zod
-                            .string()
-                            .default(
-                              analyzeAgentsAnalyzePostResponseLayoutSectionsItemWidgetsItemXAxisDefault
-                            )
-                            .describe('Key for X axis values'),
-                          y_axis: zod
-                            .string()
-                            .default(
-                              analyzeAgentsAnalyzePostResponseLayoutSectionsItemWidgetsItemYAxisDefault
-                            )
-                            .describe('Key for Y axis values'),
-                          bars: zod
-                            .union([zod.array(zod.string()), zod.null()])
-                            .optional()
-                            .describe('Multiple bar keys for grouped charts'),
-                          currency: zod
-                            .union([zod.string(), zod.null()])
-                            .optional()
-                            .describe('Currency for value formatting'),
-                        })
-                        .describe(
-                          'Time series or comparison as bar chart.\n\nUse for: monthly cash flow, trend over time'
-                        ),
-                      zod
-                        .object({
-                          widget: zod
-                            .literal('line_chart')
-                            .default(
-                              analyzeAgentsAnalyzePostResponseLayoutSectionsItemWidgetsItemWidgetDefaultThree
-                            ),
-                          id: zod.string().optional().describe('Unique widget ID for React keys'),
-                          title: zod
-                            .union([zod.string(), zod.null()])
-                            .optional()
-                            .describe('Optional widget title'),
-                          data: zod
-                            .array(zod.record(zod.string(), zod.unknown()))
-                            .describe('Chart data: [{period, value, ...}]'),
-                          x_axis: zod
-                            .string()
-                            .default(
-                              analyzeAgentsAnalyzePostResponseLayoutSectionsItemWidgetsItemXAxisDefaultOne
-                            )
-                            .describe('Key for X axis values'),
-                          lines: zod
-                            .array(zod.string())
-                            .default(
-                              analyzeAgentsAnalyzePostResponseLayoutSectionsItemWidgetsItemLinesDefault
-                            )
-                            .describe('Keys for line values'),
-                          currency: zod
-                            .union([zod.string(), zod.null()])
-                            .optional()
-                            .describe('Currency for value formatting'),
-                        })
-                        .describe(
-                          'Trend line chart for time series data.\n\nUse for: net worth over time, projection'
-                        ),
-                      zod
-                        .object({
-                          widget: zod
-                            .literal('table')
-                            .default(
-                              analyzeAgentsAnalyzePostResponseLayoutSectionsItemWidgetsItemWidgetDefaultFour
-                            ),
-                          id: zod.string().optional().describe('Unique widget ID for React keys'),
-                          title: zod
-                            .union([zod.string(), zod.null()])
-                            .optional()
-                            .describe('Optional widget title'),
-                          columns: zod
-                            .array(zod.record(zod.string(), zod.string()))
-                            .describe('Column definitions: [{key, label, align?}]'),
-                          rows: zod
-                            .array(zod.record(zod.string(), zod.unknown()))
-                            .describe('Row data as list of dicts'),
-                          max_rows: zod
-                            .union([zod.number(), zod.null()])
-                            .default(
-                              analyzeAgentsAnalyzePostResponseLayoutSectionsItemWidgetsItemMaxRowsDefault
-                            )
-                            .describe('Max rows to display initially'),
-                          show_total: zod.boolean().optional().describe('Show total row at bottom'),
-                        })
-                        .describe(
-                          'Tabular data display.\n\nUse for: transaction list, detailed breakdown'
-                        ),
-                      zod
-                        .object({
-                          widget: zod
-                            .literal('markdown')
-                            .default(
-                              analyzeAgentsAnalyzePostResponseLayoutSectionsItemWidgetsItemWidgetDefaultFive
-                            ),
-                          id: zod.string().optional().describe('Unique widget ID for React keys'),
-                          title: zod
-                            .union([zod.string(), zod.null()])
-                            .optional()
-                            .describe('Optional widget title'),
-                          content: zod.string().describe('Markdown content to render'),
-                        })
-                        .describe(
-                          'Markdown text content.\n\nUse for: analysis summary, explanations'
-                        ),
-                      zod
-                        .object({
-                          widget: zod
-                            .literal('tactical_options')
-                            .default(
-                              analyzeAgentsAnalyzePostResponseLayoutSectionsItemWidgetsItemWidgetDefaultSix
-                            ),
-                          id: zod.string().optional().describe('Unique widget ID for React keys'),
-                          title: zod
-                            .union([zod.string(), zod.null()])
-                            .optional()
-                            .describe('Optional widget title'),
-                          options: zod
-                            .array(zod.record(zod.string(), zod.unknown()))
-                            .describe('Options: [{title, description, risk_level?, action?}]'),
-                          show_risk_badge: zod
-                            .boolean()
-                            .default(
-                              analyzeAgentsAnalyzePostResponseLayoutSectionsItemWidgetsItemShowRiskBadgeDefault
-                            )
-                            .describe('Show risk level badges'),
-                        })
-                        .describe(
-                          'List of actionable recommendations.\n\nUse for: tactical advice, options to consider'
-                        ),
-                      zod
-                        .object({
-                          widget: zod
-                            .literal('system_error')
-                            .default(
-                              analyzeAgentsAnalyzePostResponseLayoutSectionsItemWidgetsItemWidgetDefaultSeven
-                            ),
-                          id: zod.string().optional().describe('Unique widget ID for React keys'),
-                          title: zod
-                            .union([zod.string(), zod.null()])
-                            .optional()
-                            .describe('Optional widget title'),
-                          code: zod.string().describe('Error code (e.g., DATA_UNAVAILABLE)'),
-                          message: zod.string().describe('User-friendly error message'),
-                          action_required: zod
-                            .union([zod.string(), zod.null()])
-                            .optional()
-                            .describe('Action user should take'),
-                          action_label: zod
-                            .union([zod.string(), zod.null()])
-                            .optional()
-                            .describe('Button label for action'),
-                          action_href: zod
-                            .union([zod.string(), zod.null()])
-                            .optional()
-                            .describe('Link for action button'),
-                        })
-                        .describe(
-                          'Error state with recovery guidance.\n\nUse for: data unavailable, connection errors'
-                        ),
-                      zod
-                        .object({
-                          widget: zod
-                            .literal('onboarding')
-                            .default(
-                              analyzeAgentsAnalyzePostResponseLayoutSectionsItemWidgetsItemWidgetDefaultEight
-                            ),
-                          id: zod.string().optional().describe('Unique widget ID for React keys'),
-                          title: zod
-                            .union([zod.string(), zod.null()])
-                            .optional()
-                            .describe('Optional widget title'),
-                          steps: zod
-                            .array(zod.record(zod.string(), zod.string()))
-                            .describe('Onboarding steps: [{title, description, status}]'),
-                          current_step: zod.number().optional().describe('Index of current step'),
-                          cta_label: zod
-                            .union([zod.string(), zod.null()])
-                            .optional()
-                            .describe('Call-to-action button label'),
-                          cta_href: zod
-                            .union([zod.string(), zod.null()])
-                            .optional()
-                            .describe('CTA link'),
-                        })
-                        .describe(
-                          'New user onboarding guidance.\n\nUse for: empty state, first-time setup'
-                        ),
-                      zod
-                        .object({
-                          widget: zod
-                            .literal('warning_banner')
-                            .default(
-                              analyzeAgentsAnalyzePostResponseLayoutSectionsItemWidgetsItemWidgetDefaultNine
-                            ),
-                          id: zod.string().optional().describe('Unique widget ID for React keys'),
-                          title: zod
-                            .union([zod.string(), zod.null()])
-                            .optional()
-                            .describe('Optional widget title'),
-                          message: zod.string().describe('Warning message text'),
-                          dismissible: zod
-                            .boolean()
-                            .default(
-                              analyzeAgentsAnalyzePostResponseLayoutSectionsItemWidgetsItemDismissibleDefault
-                            )
-                            .describe('Can user dismiss this?'),
-                        })
-                        .describe(
-                          'Warning banner for partial data or stale data.\n\nUse for: PARTIAL health status warnings'
-                        ),
-                      zod
-                        .object({
-                          widget: zod
-                            .literal('source_links')
-                            .default(
-                              analyzeAgentsAnalyzePostResponseLayoutSectionsItemWidgetsItemWidgetDefaultOnezero
-                            ),
-                          id: zod.string().optional().describe('Unique widget ID for React keys'),
-                          title: zod
-                            .string()
-                            .default(
-                              analyzeAgentsAnalyzePostResponseLayoutSectionsItemWidgetsItemTitleDefaultThreezero
-                            )
-                            .describe('Section title'),
-                          urls: zod.array(zod.string()).describe('List of source URLs'),
-                        })
-                        .describe(
-                          'Display source links/citations from Scout search.\n\nUse for: Showing references for advice or research results.'
-                        ),
-                      zod
-                        .object({
-                          widget: zod
-                            .literal('tradeoff')
-                            .default(
-                              analyzeAgentsAnalyzePostResponseLayoutSectionsItemWidgetsItemWidgetDefaultOneone
-                            ),
-                          id: zod.string().optional().describe('Unique widget ID for React keys'),
-                          title: zod
-                            .union([zod.string(), zod.null()])
-                            .optional()
-                            .describe('Optional widget title'),
-                          verdict: zod
-                            .enum(['approve', 'caution', 'reject'])
-                            .describe('Overall recommendation verdict'),
-                          verdict_label: zod
-                            .string()
-                            .describe(
-                              "Human-readable verdict (e.g., 'Approved', 'Caution', 'Rejected')"
-                            ),
-                          bull_factors: zod
-                            .array(zod.string())
-                            .optional()
-                            .describe('Reasons TO proceed with the expense'),
-                          bear_factors: zod
-                            .array(zod.string())
-                            .optional()
-                            .describe('Reasons NOT TO proceed with the expense'),
-                          concentration_pct: zod
-                            .union([zod.number(), zod.null()])
-                            .optional()
-                            .describe('What % of net worth is this expense?'),
-                          opportunity_cost: zod
-                            .union([zod.number(), zod.null()])
-                            .optional()
-                            .describe('Opportunity cost if invested instead'),
-                          runway_post: zod
-                            .union([zod.number(), zod.null()])
-                            .optional()
-                            .describe('Runway remaining after expense'),
-                          currency: zod
-                            .string()
-                            .default(
-                              analyzeAgentsAnalyzePostResponseLayoutSectionsItemWidgetsItemCurrencyDefaultNine
-                            )
-                            .describe('Currency for formatting'),
-                        })
-                        .describe(
-                          'Trade-off analysis widget for spending decisions.\n\nDisplays Bull Case (reasons TO proceed) and Bear Case (reasons NOT TO).\nUsed for CFO-level decision analysis in simulation results.'
-                        ),
-                    ])
-                  )
-                  .optional()
-                  .describe('Child widgets or nested sections'),
-                collapsed: zod.boolean().optional().describe('Initially collapsed?'),
-                columns: zod
-                  .union([zod.number(), zod.null()])
-                  .optional()
-                  .describe('Grid columns (for layout=grid)'),
-              })
-              .describe(
-                'Layout container for grouping widgets.\n\nSupports recursive nesting for complex layouts.'
-              )
-          )
-          .optional()
-          .describe('Top-level sections'),
-      })
-      .describe('Top-level layout container.'),
-    health_warning: zod
-      .union([zod.string(), zod.null()])
-      .optional()
-      .describe('Warning message from DataHealthReport'),
-    metadata: zod
+    type: zod
+      .literal('result')
+      .default(analyzeAgentsAnalyzePostResponseTypeDefault)
+      .describe('Chunk type discriminator'),
+    response_type: zod
+      .enum(['tactical_action', 'simulation_matrix', 'deep_context', 'general_advice'])
+      .describe('Type of the response payload for frontend routing'),
+    data: zod
       .record(zod.string(), zod.unknown())
       .optional()
-      .describe('Additional metadata (timing, source, etc.)'),
+      .describe(
+        'SDUI widget response payload for LayoutRenderer. Populated when response_type is NOT simulation_matrix. Structure: WidgetResponse with sections and widgets.'
+      ),
+    contract_response: zod
+      .union([zod.record(zod.string(), zod.unknown()), zod.null()])
+      .optional()
+      .describe(
+        'Typed contract response for ContractRenderer. Populated when response_type is simulation_matrix. Structure: StrategicSimulationMatrix contract object. Future: Will support TacticalActionProtocol, DeepContextFramework, etc.'
+      ),
   })
   .describe(
-    'Complete SDUI response with layout and metadata.\n\nThis is the canonical response format for SDUI v2.'
+    'Final result chunk containing the response payload.\n\nThis is the last chunk emitted in a streaming response.\nSupports dual-path rendering for different response types.\n\nFrontend Handling:\n    When type="result" is received, stop the loading state\n    and route to the appropriate renderer:\n    - simulation_matrix → ContractRenderer (use contract_response)\n    - Other types → LayoutRenderer (use data)\n\nDual-Path Architecture:\n    - `data`: SDUI widget layout (WidgetResponse) - for general_advice, tactical_action, deep_context\n    - `contract_response`: Typed contract object - for simulation_matrix (and future contract types)\n\n    Only one of `data` or `contract_response` will be populated based on response_type.'
   )
 
 /**
@@ -2028,7 +1587,7 @@ export const analyzeAgentsAnalyzePostResponse = zod
 
 Returns NDJSON stream with:
 - type: "event" for progress updates (with event, agent, timestamp, duration_ms, progress, message)
-- type: "result" for final WidgetResponse
+- type: "result" for final ResultChunk (SDUI or contract payload)
 
 Example event:
 {

@@ -265,7 +265,8 @@ class RagStore:
             collection_name: Name of the collection to query
             query_text: Query text to find similar documents
             n_results: Maximum number of results to return
-            filter_dict: Optional metadata filter (currently not implemented)
+            filter_dict: Optional metadata filter (e.g., {"tool_type": "data"})
+                         Filters on JSONB metadata column using @> containment.
 
         Returns:
             List of dicts with 'id', 'document', 'metadata', 'similarity' keys
@@ -278,18 +279,33 @@ class RagStore:
         emb_str = f"[{','.join(str(x) for x in query_embedding)}]"
 
         async with self._connection() as conn:
-            # Query with cosine similarity (1 - cosine_distance)
-            rows = await conn.fetch("""
-                SELECT
-                    id,
-                    document,
-                    metadata,
-                    1 - (embedding <=> $1::vector) AS similarity
-                FROM rag_documents
-                WHERE collection = $2
-                ORDER BY embedding <=> $1::vector
-                LIMIT $3
-            """, emb_str, collection_name, n_results)
+            if filter_dict:
+                # Query with metadata filter using JSONB containment operator
+                filter_json = json.dumps(filter_dict)
+                rows = await conn.fetch("""
+                    SELECT
+                        id,
+                        document,
+                        metadata,
+                        1 - (embedding <=> $1::vector) AS similarity
+                    FROM rag_documents
+                    WHERE collection = $2 AND metadata @> $4::jsonb
+                    ORDER BY embedding <=> $1::vector
+                    LIMIT $3
+                """, emb_str, collection_name, n_results, filter_json)
+            else:
+                # Query without filter
+                rows = await conn.fetch("""
+                    SELECT
+                        id,
+                        document,
+                        metadata,
+                        1 - (embedding <=> $1::vector) AS similarity
+                    FROM rag_documents
+                    WHERE collection = $2
+                    ORDER BY embedding <=> $1::vector
+                    LIMIT $3
+                """, emb_str, collection_name, n_results)
 
         results = []
         for row in rows:
@@ -300,11 +316,15 @@ class RagStore:
                 "similarity": float(row["similarity"]),
             })
 
-        logger.debug(
-            "rag_query_complete",
+        # Log with detailed info for debugging two-phase tool selection
+        logger.info(
+            "rag_store_query_complete",
             collection=collection_name,
             query_preview=query_text[:50],
             result_count=len(results),
+            filter_dict=filter_dict,
+            top_similarity=round(results[0]["similarity"], 3) if results else None,
+            bottom_similarity=round(results[-1]["similarity"], 3) if results else None,
         )
 
         return results

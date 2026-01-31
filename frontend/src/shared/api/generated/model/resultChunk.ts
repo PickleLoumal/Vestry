@@ -7,23 +7,33 @@
  */
 import type { ResultChunkResponseType } from './resultChunkResponseType'
 import type { ResultChunkData } from './resultChunkData'
+import type { ResultChunkContractResponse } from './resultChunkContractResponse'
 
 /**
  * Final result chunk containing the response payload.
 
 This is the last chunk emitted in a streaming response.
-The `data` field contains the actual response object.
+Supports dual-path rendering for different response types.
 
 Frontend Handling:
     When type="result" is received, stop the loading state
-    and render the appropriate contract widget based on
-    data.response_type.
+    and route to the appropriate renderer:
+    - simulation_matrix → ContractRenderer (use contract_response)
+    - Other types → LayoutRenderer (use data)
+
+Dual-Path Architecture:
+    - `data`: SDUI widget layout (WidgetResponse) - for general_advice, tactical_action, deep_context
+    - `contract_response`: Typed contract object - for simulation_matrix (and future contract types)
+
+    Only one of `data` or `contract_response` will be populated based on response_type.
  */
 export interface ResultChunk {
   /** Chunk type discriminator */
   type?: 'result'
   /** Type of the response payload for frontend routing */
   response_type: ResultChunkResponseType
-  /** The actual response payload. Structure depends on response_type. See TacticalActionProtocol, StrategicSimulationMatrix, etc. */
-  data: ResultChunkData
+  /** SDUI widget response payload for LayoutRenderer. Populated when response_type is NOT simulation_matrix. Structure: WidgetResponse with sections and widgets. */
+  data?: ResultChunkData
+  /** Typed contract response for ContractRenderer. Populated when response_type is simulation_matrix. Structure: StrategicSimulationMatrix contract object. Future: Will support TacticalActionProtocol, DeepContextFramework, etc. */
+  contract_response?: ResultChunkContractResponse
 }

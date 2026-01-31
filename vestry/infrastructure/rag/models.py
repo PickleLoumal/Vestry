@@ -40,6 +40,10 @@ class Interaction(BaseModel):
         default=None,
         description="Full WidgetResponse JSON for complete UI restoration",
     )
+    contract_response: dict | None = Field(
+        default=None,
+        description="Full Contract JSON for complete UI restoration (e.g., StrategicSimulationMatrix)",
+    )
     created_at: datetime = Field(
         default_factory=datetime.utcnow,
         description="Timestamp when the interaction was created",

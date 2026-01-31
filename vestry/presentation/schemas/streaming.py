@@ -20,6 +20,15 @@ Usage in Backend:
         yield LogChunk(agent="scout", action="Fetching market data").model_dump_json() + "\\n"
         yield LogChunk(agent="quant", action="Analyzing cash flow").model_dump_json() + "\\n"
         yield ResultChunk(data=final_response).model_dump_json() + "\\n"
+
+Dual-Path Response Architecture (v2.0):
+    ResultChunk now supports two rendering paths:
+    1. SDUI Path: `data` field contains widget layout (WidgetResponse)
+    2. Contract Path: `contract_response` field contains typed contract (StrategicSimulationMatrix, etc.)
+
+    Frontend routing:
+    - response_type == "simulation_matrix" → Use `contract_response` with ContractRenderer
+    - Other response types → Use `data` with LayoutRenderer
 """
 
 from __future__ import annotations
@@ -154,12 +163,19 @@ class ResultChunk(BaseStreamChunk):
     Final result chunk containing the response payload.
 
     This is the last chunk emitted in a streaming response.
-    The `data` field contains the actual response object.
+    Supports dual-path rendering for different response types.
 
     Frontend Handling:
         When type="result" is received, stop the loading state
-        and render the appropriate contract widget based on
-        data.response_type.
+        and route to the appropriate renderer:
+        - simulation_matrix → ContractRenderer (use contract_response)
+        - Other types → LayoutRenderer (use data)
+
+    Dual-Path Architecture:
+        - `data`: SDUI widget layout (WidgetResponse) - for general_advice, tactical_action, deep_context
+        - `contract_response`: Typed contract object - for simulation_matrix (and future contract types)
+
+        Only one of `data` or `contract_response` will be populated based on response_type.
     """
 
     type: Literal["result"] = Field(
@@ -177,10 +193,21 @@ class ResultChunk(BaseStreamChunk):
     )
 
     data: dict[str, Any] = Field(
+        default_factory=dict,
         description=(
-            "The actual response payload. "
-            "Structure depends on response_type. "
-            "See TacticalActionProtocol, StrategicSimulationMatrix, etc."
+            "SDUI widget response payload for LayoutRenderer. "
+            "Populated when response_type is NOT simulation_matrix. "
+            "Structure: WidgetResponse with sections and widgets."
+        ),
+    )
+
+    contract_response: dict[str, Any] | None = Field(
+        default=None,
+        description=(
+            "Typed contract response for ContractRenderer. "
+            "Populated when response_type is simulation_matrix. "
+            "Structure: StrategicSimulationMatrix contract object. "
+            "Future: Will support TacticalActionProtocol, DeepContextFramework, etc."
         ),
     )
 

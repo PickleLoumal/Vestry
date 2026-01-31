@@ -16,21 +16,28 @@ from vestry.domain.health import DataHealthReport
 from vestry.infrastructure.clients.langchain_llm import get_langchain_llm
 from vestry.infrastructure.rag import MemoryContext, RagStore
 from vestry.logging import get_logger
-from vestry.mcp_servers import QuantMcpServer, ScoutMcpServer
+from vestry.mcp_servers import QuantMcpServer, ScoutMcpServer, StrategistMcpServer
 from vestry.orchestrator.models import OrchestrationResult, ToolCallRecord, ToolCallSpec
 from vestry.orchestrator.prompts.system import (
     MEMORY_CONTEXT_SECTION,
+    OUTPUT_PLANNER_SCHEMA,
+    OUTPUT_PLANNER_SYSTEM,
     TOOL_PLANNER_SCHEMA,
     TOOL_PLANNER_SYSTEM,
 )
 from vestry.orchestrator.rag_retriever import RagToolRetriever
+from vestry.orchestrator.scheduler import ToolScheduler
 from vestry.orchestrator.tools import McpToolRouter
 
 logger = get_logger(__name__)
 
 
-class ToolPlan(BaseModel):
-    output_schema: str = Field(default="general_advice")
+class DataToolPlan(BaseModel):
+    tool_calls: list[ToolCallSpec] = Field(default_factory=list)
+    reasoning: str = Field(default="")
+
+
+class OutputToolPlan(BaseModel):
     tool_calls: list[ToolCallSpec] = Field(default_factory=list)
     reasoning: str = Field(default="")
 
@@ -51,12 +58,15 @@ class Orchestrator:
         self._rag_store = rag_store or RagStore()
         self._quant_server = QuantMcpServer()
         self._scout_server = ScoutMcpServer()
+        self._strategist_server = StrategistMcpServer()
         self._tool_router = tool_router or McpToolRouter(
-            [self._quant_server, self._scout_server]
+            [self._quant_server, self._scout_server, self._strategist_server]
         )
         self._retriever = RagToolRetriever(
-            self._rag_store, [self._quant_server, self._scout_server]
+            self._rag_store,
+            [self._quant_server, self._scout_server, self._strategist_server],
         )
+        self._scheduler = ToolScheduler(self._tool_router)
         self._llm = llm or get_langchain_llm()
 
     async def run(
@@ -65,23 +75,184 @@ class Orchestrator:
         account_schema: list[str] | None = None,
         memory_context: MemoryContext | None = None,
     ) -> OrchestrationResult:
-        # No default tool calls - only call tools when LLM decides they're needed
-        # account_schema can be passed explicitly if needed, otherwise left empty
+        logger.info(
+            "orchestrator_run_start",
+            query_preview=user_query[:80],
+            has_memory_context=memory_context is not None and not memory_context.is_empty,
+        )
 
-        tool_docs = await self._retriever.retrieve(user_query)
-        tools_text = self._format_tool_docs(tool_docs)
+        # ═══════════════════════════════════════════════════════════════════════
+        # PHASE 1: Data Tool Selection (RAG → LLM → Execute)
+        # ═══════════════════════════════════════════════════════════════════════
+        logger.info("phase1_rag_retrieval_start", phase="data_tools")
+        data_tool_docs = await self._retriever.retrieve_data_tools(user_query)
+        data_tools_text = self._format_tool_docs(data_tool_docs)
 
-        plan = await self._plan_tools(user_query, tools_text, account_schema, memory_context)
-        # Note: Empty tool_calls is allowed for conversational queries (hi, hello, etc.)
-        # The Strategist will handle generating an appropriate response without data
+        # Log retrieved tools for debugging
+        retrieved_data_tools = [
+            doc.get("metadata", {}).get("tool_name", "unknown")
+            for doc in data_tool_docs
+        ]
+        logger.info(
+            "phase1_rag_retrieval_complete",
+            phase="data_tools",
+            retrieved_count=len(data_tool_docs),
+            tools=retrieved_data_tools,
+        )
 
-        tool_results: list[ToolCallRecord] = []
+        logger.info("phase1_llm_planning_start", phase="data_tools")
+        data_plan = await self._plan_data_tools(
+            user_query, data_tools_text, account_schema, memory_context
+        )
+        planned_data_tools = [call.name for call in data_plan.tool_calls]
+        logger.info(
+            "phase1_llm_planning_complete",
+            phase="data_tools",
+            planned_count=len(data_plan.tool_calls),
+            tools=planned_data_tools,
+            reasoning=data_plan.reasoning[:200] if data_plan.reasoning else None,
+        )
+
+        # Execute tools using scheduler (parallel + dependency resolution)
+        logger.info(
+            "phase1_scheduler_execution_start",
+            tool_count=len(data_plan.tool_calls),
+            has_dependencies=any(call.depends_on for call in data_plan.tool_calls),
+        )
+
+        tool_results, tool_outputs = await self._scheduler.execute(data_plan.tool_calls)
+
+        # Extract results from tool outputs
         quant_report: QuantReport | SpendingSimulationReport | None = None
         scout_payload: dict[str, Any] | None = None
         health: DataHealthReport | None = None
 
-        for call in plan.tool_calls:
-            result = await self._tool_router.call(call.name, call.arguments)
+        for record in tool_results:
+            if not record.ok or not record.output:
+                continue
+
+            if self._is_scout_tool(record.name):
+                scout_payload = self._merge_scout_payload(scout_payload, record.output)
+            else:
+                report, health_report = self._extract_quant_result(record.output)
+                if report is not None:
+                    quant_report = report
+                    logger.debug(
+                        "phase1_quant_report_extracted",
+                        report_type=type(report).__name__,
+                        source=record.name,
+                    )
+                if health_report is not None:
+                    health = health_report
+
+        if health is None:
+            health = DataHealthReport.healthy()
+
+        logger.info(
+            "phase1_execution_complete",
+            tools_executed=len(tool_results),
+            tools_succeeded=sum(1 for r in tool_results if r.ok),
+            has_quant_report=quant_report is not None,
+            quant_report_type=type(quant_report).__name__ if quant_report else None,
+            has_scout_payload=scout_payload is not None,
+            health_status=health.status.value,
+        )
+
+        # ═══════════════════════════════════════════════════════════════════════
+        # PHASE 2: Output Tool Selection (RAG → LLM → Execute)
+        # ═══════════════════════════════════════════════════════════════════════
+        logger.info("phase2_data_summary_build_start", phase="output_tools")
+        data_summary = self._build_data_summary(
+            user_query=user_query,
+            quant_report=quant_report,
+            scout_payload=scout_payload,
+            health=health,
+            tool_calls=tool_results,
+        )
+        logger.debug(
+            "phase2_data_summary_built",
+            summary_preview=data_summary[:300] if data_summary else None,
+            summary_lines=data_summary.count("\n") + 1 if data_summary else 0,
+        )
+
+        logger.info("phase2_rag_retrieval_start", phase="output_tools")
+        output_tool_docs = await self._retriever.retrieve_output_tools(
+            user_query, data_summary=data_summary
+        )
+        output_tools_text = self._format_tool_docs(output_tool_docs)
+
+        # Log retrieved output tools
+        retrieved_output_tools = [
+            doc.get("metadata", {}).get("tool_name", "unknown")
+            for doc in output_tool_docs
+        ]
+        logger.info(
+            "phase2_rag_retrieval_complete",
+            phase="output_tools",
+            retrieved_count=len(output_tool_docs),
+            tools=retrieved_output_tools,
+        )
+
+        logger.info("phase2_llm_planning_start", phase="output_tools")
+        output_plan = await self._plan_output_tool(
+            user_query, output_tools_text, data_summary, memory_context
+        )
+        planned_output_tools = [call.name for call in output_plan.tool_calls]
+        logger.info(
+            "phase2_llm_planning_complete",
+            phase="output_tools",
+            planned_count=len(output_plan.tool_calls),
+            tools=planned_output_tools,
+            reasoning=output_plan.reasoning[:200] if output_plan.reasoning else None,
+        )
+
+        strategist_output: dict[str, Any] | None = None
+        output_schema = self._infer_output_schema(quant_report)
+        logger.debug(
+            "phase2_output_schema_inferred",
+            output_schema=output_schema,
+            quant_report_type=type(quant_report).__name__ if quant_report else None,
+        )
+
+        if not output_plan.tool_calls:
+            fallback_tool = self._default_output_tool(output_schema)
+            output_plan = OutputToolPlan(
+                tool_calls=[ToolCallSpec(name=fallback_tool, arguments={})],
+                reasoning="fallback_no_output_plan",
+            )
+            logger.warning(
+                "phase2_fallback_triggered",
+                reason="llm_returned_empty_plan",
+                inferred_output_schema=output_schema,
+                fallback_tool=fallback_tool,
+            )
+
+        if output_plan.tool_calls:
+            if len(output_plan.tool_calls) > 1:
+                logger.warning(
+                    "phase2_multiple_tools_planned",
+                    tool_count=len(output_plan.tool_calls),
+                    using_first=output_plan.tool_calls[0].name,
+                )
+            call = output_plan.tool_calls[0]
+
+            quant_payload: dict[str, Any] = (
+                quant_report.model_dump() if quant_report else {}
+            )
+            arguments = dict(call.arguments or {})
+            arguments["scout_payload"] = scout_payload
+            arguments["quant_data"] = quant_payload
+            arguments["issues"] = quant_payload.get("issues", [])
+            arguments["user_query"] = user_query
+            arguments["memory_context"] = memory_context
+
+            logger.info(
+                "phase2_execution_start",
+                tool_name=call.name,
+                has_quant_data=bool(quant_payload),
+                has_scout_payload=scout_payload is not None,
+            )
+            result = await self._tool_router.call(call.name, arguments)
             tool_results.append(
                 ToolCallRecord(
                     name=call.name,
@@ -90,28 +261,49 @@ class Orchestrator:
                     error=result.error,
                 )
             )
+            logger.info(
+                "phase2_execution_complete",
+                tool_name=call.name,
+                ok=result.ok,
+                error=result.error[:100] if result.error else None,
+            )
 
             if result.ok and isinstance(result.output, dict):
-                if self._is_scout_tool(call.name):
-                    scout_payload = self._merge_scout_payload(scout_payload, result.output)
-                    continue
+                strategist_output = result.output.get("strategist_output")
+                output_schema = result.output.get("response_type", output_schema)
+                logger.info(
+                    "phase2_strategist_output_extracted",
+                    response_type=output_schema,
+                    has_strategist_output=strategist_output is not None,
+                )
 
-                report, health_report = self._extract_quant_result(result.output)
-                if report is not None:
-                    quant_report = report
-                if health_report is not None:
-                    health = health_report
+        reasoning_parts = [
+            part
+            for part in [data_plan.reasoning, output_plan.reasoning]
+            if part
+        ]
 
-        if health is None:
-            health = DataHealthReport.healthy()
+        # ═══════════════════════════════════════════════════════════════════════
+        # ORCHESTRATION COMPLETE
+        # ═══════════════════════════════════════════════════════════════════════
+        all_tools_used = [r.name for r in tool_results]
+        logger.info(
+            "orchestrator_run_complete",
+            output_schema=output_schema,
+            total_tools_executed=len(tool_results),
+            tools_used=all_tools_used,
+            has_strategist_output=strategist_output is not None,
+            health_status=health.status.value,
+        )
 
         return OrchestrationResult(
-            output_schema=plan.output_schema,
+            output_schema=output_schema,
             quant_report=quant_report,
             scout_payload=scout_payload,
             health=health,
+            strategist_output=strategist_output,
             tool_calls=tool_results,
-            reasoning=plan.reasoning,
+            reasoning=" | ".join(reasoning_parts) if reasoning_parts else None,
         )
 
     async def close(self) -> None:
@@ -119,13 +311,13 @@ class Orchestrator:
         # Close RAG store connection pool
         await self._rag_store.close()
 
-    async def _plan_tools(
+    async def _plan_data_tools(
         self,
         query: str,
         tools_text: str,
         account_schema: list[str] | None,
         memory_context: MemoryContext | None = None,
-    ) -> ToolPlan:
+    ) -> DataToolPlan:
         account_context = ""
         if account_schema:
             account_context = f"AccountSchema: {', '.join(account_schema[:30])}"
@@ -152,7 +344,7 @@ class Orchestrator:
                 ),
             ]
         )
-        parser = JsonOutputParser(pydantic_object=ToolPlan)
+        parser = JsonOutputParser(pydantic_object=DataToolPlan)
         # Use LangChain's native binding for JSON mode
         llm_with_json = self._llm.bind(
             response_format={"type": "json_object"},
@@ -168,18 +360,167 @@ class Orchestrator:
                     "account_context": account_context,
                 }
             )
-            # JsonOutputParser returns dict, convert to ToolPlan
+            # JsonOutputParser returns dict, convert to DataToolPlan
             if isinstance(result, dict):
-                result = ToolPlan.model_validate(result)
+                result = DataToolPlan.model_validate(result)
             logger.debug(
-                "tool_plan_generated",
+                "data_tool_plan_generated",
                 has_memory_context=memory_context is not None and not memory_context.is_empty,
                 tool_count=len(result.tool_calls),
             )
             return result
         except Exception as exc:
             logger.warning("tool_plan_parse_failed", error=str(exc))
-            return ToolPlan(output_schema="general_advice", tool_calls=[])
+            return DataToolPlan(tool_calls=[])
+
+    async def _plan_output_tool(
+        self,
+        query: str,
+        tools_text: str,
+        data_summary: str,
+        memory_context: MemoryContext | None = None,
+    ) -> OutputToolPlan:
+        # Format memory context for prompt injection
+        memory_text = ""
+        if memory_context and not memory_context.is_empty:
+            memory_text = MEMORY_CONTEXT_SECTION.format(
+                memory_context=memory_context.to_prompt_context()
+            )
+
+        system_prompt = OUTPUT_PLANNER_SYSTEM
+        if memory_text:
+            system_prompt = f"{system_prompt}\n\n{memory_text}"
+        system_prompt = f"{system_prompt}\n\n{OUTPUT_PLANNER_SCHEMA}"
+
+        prompt = ChatPromptTemplate.from_messages(
+            [
+                ("system", system_prompt),
+                (
+                    "human",
+                    "AvailableTools:\n{tools}\n\nUserQuery: {query}\n\nDataSummary:\n{data_summary}",
+                ),
+            ]
+        )
+        parser = JsonOutputParser(pydantic_object=OutputToolPlan)
+        llm_with_json = self._llm.bind(
+            response_format={"type": "json_object"},
+            temperature=0.0,
+        )
+        chain = prompt | llm_with_json | parser
+
+        try:
+            result = await chain.ainvoke(
+                {
+                    "query": query,
+                    "tools": tools_text,
+                    "data_summary": data_summary or "No data summary available.",
+                }
+            )
+            if isinstance(result, dict):
+                result = OutputToolPlan.model_validate(result)
+            logger.debug(
+                "output_tool_plan_generated",
+                has_memory_context=memory_context is not None and not memory_context.is_empty,
+                tool_count=len(result.tool_calls),
+            )
+            return result
+        except Exception as exc:
+            logger.warning("output_tool_plan_parse_failed", error=str(exc))
+            return OutputToolPlan(tool_calls=[])
+
+    def _build_data_summary(
+        self,
+        user_query: str,
+        quant_report: QuantReport | SpendingSimulationReport | None,
+        scout_payload: dict[str, Any] | None,
+        health: DataHealthReport | None,
+        tool_calls: list[ToolCallRecord],
+    ) -> str:
+        lines: list[str] = [f"User query: {user_query}"]
+
+        if tool_calls:
+            ok_tools = [call.name for call in tool_calls if call.ok]
+            lines.append(
+                f"Tools executed: {', '.join(ok_tools) if ok_tools else 'none'}"
+            )
+
+        if health:
+            lines.append(f"Data health: {health.status.value}")
+            if health.missing_data_types:
+                lines.append(
+                    f"Missing data types: {', '.join(health.missing_data_types)}"
+                )
+
+        if quant_report:
+            if isinstance(quant_report, SpendingSimulationReport):
+                sim = quant_report.simulation
+                lines.append(
+                    "Simulation: "
+                    f"status={sim.status}, "
+                    f"expense={sim.expense_buffered_hkd} {sim.expense_currency}, "
+                    f"runway_pre={sim.runway_pre_months}, "
+                    f"runway_post={sim.runway_post_months}"
+                )
+                risk = quant_report.risk_assessment
+                if risk:
+                    lines.append(
+                        "Risk assessment: "
+                        f"recommendation={risk.recommendation}, "
+                        f"concentration_ratio={risk.concentration_ratio}"
+                    )
+            else:
+                metrics = quant_report.metrics
+                net_worth = metrics.net_worth
+                if net_worth:
+                    lines.append(
+                        "Net worth: "
+                        f"assets={net_worth.total_assets}, "
+                        f"liabilities={net_worth.total_liabilities}, "
+                        f"net_worth={net_worth.net_worth}"
+                    )
+                runway = metrics.survival_runway
+                if runway:
+                    lines.append(
+                        f"Runway: {runway.months} months ({runway.status})"
+                    )
+                burn = metrics.burn_rate
+                if burn:
+                    lines.append(f"Burn rate mean: {burn.mean}")
+                if quant_report.issues:
+                    lines.append(
+                        f"Quant issues: {', '.join(quant_report.issues[:3])}"
+                    )
+
+        if scout_payload:
+            if summary := scout_payload.get("summary"):
+                lines.append(f"Scout summary: {summary[:300]}")
+            if extracted_price := scout_payload.get("extracted_price"):
+                lines.append(f"Extracted price: {extracted_price}")
+            signals = scout_payload.get("signals")
+            if isinstance(signals, list) and signals:
+                lines.append(f"Scout signals count: {len(signals)}")
+
+        return "\n".join(lines) if lines else "No data tools returned results."
+
+    @staticmethod
+    def _infer_output_schema(
+        quant_report: QuantReport | SpendingSimulationReport | None,
+    ) -> str:
+        if isinstance(quant_report, SpendingSimulationReport):
+            return "simulation_matrix"
+        return "general_advice"
+
+    @staticmethod
+    def _default_output_tool(output_schema: str) -> str:
+        match output_schema:
+            case "simulation_matrix":
+                return "strategist_simulation_matrix"
+            case "tactical_action":
+                return "strategist_tactical_action"
+            case "deep_context":
+                return "strategist_deep_context"
+            case _:
+                return "strategist_general_advice"
 
     def _format_tool_docs(self, tool_docs: list[dict[str, Any]]) -> str:
         if not tool_docs:

@@ -1,29 +1,16 @@
 /**
  * SimulationMatrixCard - Renders Buy vs Rent / FIRE planning comparisons
  *
- * Design metaphor: Parallel universe comparison view
- * Emphasizes: Long-term outcome differences, sensitivity analysis
- *
- * Types are imported from OpenAPI codegen output.
- * Run `just codegen-offline` to regenerate types after backend changes.
+ * Design: Native output style matching SDUI SectionRenderer
+ * - Uses same gap/spacing as SectionRenderer (gap-6, mb-8)
+ * - Section labels: text-[11px] font-medium text-zinc-500
+ * - No container wrapper, flows naturally with transcript
  */
 
 import React from 'react';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/Card';
-import { Badge } from '@/components/common/Badge';
-import type {
-  StrategicSimulationMatrix,
-  MonetaryAmount,
-} from '@/shared/api/types';
+import type { StrategicSimulationMatrix, MonetaryAmount } from '@/shared/api';
 
-// Re-export the type for external use
 export type SimulationMatrixProps = StrategicSimulationMatrix;
-
-const riskColors = {
-  low: 'bg-emerald-500/20 text-emerald-300',
-  medium: 'bg-amber-500/20 text-amber-300',
-  high: 'bg-red-500/20 text-red-300',
-};
 
 const formatAmount = (amount: MonetaryAmount | null | undefined): string => {
   if (!amount || amount.amount === null || amount.amount === undefined) return '—';
@@ -45,175 +32,154 @@ export const SimulationMatrixCard: React.FC<SimulationMatrixProps> = ({
   sensitivity_analysis,
   monte_carlo_iterations,
 }) => {
-  // Reserved for future use (highlighting recommended scenario)
-  const _recommendedScenario = scenarios.find(
-    (s) => s.scenario_id === decision_metrics.recommended_scenario
-  );
-
   return (
-    <Card className="bg-zinc-900/80 border-zinc-700/50 overflow-hidden">
-      {/* Header */}
-      <CardHeader className="pb-3 border-b border-zinc-700/50">
-        <div className="flex items-center justify-between">
-          <CardTitle className="text-lg font-semibold text-zinc-100">
-            {simulation_title}
-          </CardTitle>
-          <Badge className="bg-purple-500/20 text-purple-300 border-purple-500/30">
-            {simulation_horizon}
-          </Badge>
-        </div>
-        {monte_carlo_iterations && (
-          <p className="text-xs text-zinc-500 mt-1">
-            Based on {monte_carlo_iterations.toLocaleString()} Monte Carlo simulations
-          </p>
-        )}
-      </CardHeader>
+    <div className="flex flex-col gap-6 w-full">
+      {/* Header - inline with content flow */}
+      <div className="text-[16px] font-normal text-zinc-900 leading-relaxed">
+        {simulation_title}
+        <span className="text-zinc-500 ml-3">
+          {simulation_horizon}
+          {monte_carlo_iterations && ` · ${monte_carlo_iterations.toLocaleString()} simulations`}
+        </span>
+      </div>
 
-      <CardContent className="pt-4 space-y-6">
-        {/* Scenario Comparison */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {scenarios.map((scenario) => {
-            const isRecommended = scenario.scenario_id === decision_metrics.recommended_scenario;
-            return (
-              <div
-                key={scenario.scenario_id}
-                className={`relative rounded-lg p-4 border transition-all ${
-                  isRecommended
-                    ? 'bg-cyan-500/10 border-cyan-500/40'
-                    : 'bg-zinc-800/50 border-zinc-700/30'
-                }`}
-              >
-                {isRecommended && (
-                  <div className="absolute -top-2 -right-2">
-                    <span className="bg-cyan-500 text-zinc-900 text-xs font-bold px-2 py-0.5 rounded">
-                      RECOMMENDED
-                    </span>
-                  </div>
-                )}
-
-                <div className="flex items-center gap-2 mb-3">
-                  <span className="text-2xl">
-                    {scenario.scenario_id === 'A' ? '🏠' : '📈'}
-                  </span>
-                  <h4 className="font-medium text-zinc-200">{scenario.scenario_name}</h4>
-                </div>
-
-                <p className="text-sm text-zinc-400 mb-4">{scenario.description}</p>
-
-                {/* Outcome Metrics */}
-                <div className="space-y-3">
-                  <div>
-                    <div className="text-xs text-zinc-500 uppercase tracking-wide">
-                      Projected Net Worth
-                    </div>
-                    <div className="text-xl font-mono text-zinc-200 mt-0.5">
-                      {formatAmount(scenario.outcome.net_worth_outcome)}
-                    </div>
-                  </div>
-
-                  <div className="flex gap-3">
-                    <div className="flex-1">
-                      <div className="text-xs text-zinc-500">Liquidity</div>
-                      <div className="flex items-center gap-2 mt-1">
-                        <div className="flex-1 h-2 bg-zinc-700 rounded-full overflow-hidden">
-                          <div
-                            className="h-full bg-cyan-500 rounded-full transition-all"
-                            style={{ width: `${scenario.outcome.liquidity_score}%` }}
-                          />
-                        </div>
-                        <span className="text-xs font-mono text-zinc-400">
-                          {scenario.outcome.liquidity_score}
-                        </span>
-                      </div>
-                    </div>
-                    <div>
-                      <div className="text-xs text-zinc-500">Risk</div>
-                      <Badge className={`mt-1 ${riskColors[scenario.outcome.risk_level]}`}>
-                        {scenario.outcome.risk_level}
-                      </Badge>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Assumptions */}
-                {scenario.outcome?.key_assumptions && scenario.outcome.key_assumptions.length > 0 && (
-                  <div className="mt-4 pt-3 border-t border-zinc-700/50">
-                    <div className="text-xs text-zinc-500 mb-1">Key Assumptions</div>
-                    <ul className="text-xs text-zinc-400 space-y-0.5">
-                      {scenario.outcome.key_assumptions.map((assumption, idx) => (
-                        <li key={idx}>• {assumption}</li>
-                      ))}
-                    </ul>
-                  </div>
-                )}
-              </div>
-            );
-          })}
-        </div>
-
-        {/* Decision Metrics */}
-        <div className="bg-zinc-800/50 rounded-lg p-4 border border-zinc-700/30">
-          <h4 className="text-sm font-medium text-zinc-300 mb-3">📊 Decision Metrics</h4>
-          <div className="grid grid-cols-2 gap-4">
-            {decision_metrics.crossover_point && (
-              <div>
-                <div className="text-xs text-zinc-500">Crossover Point</div>
-                <div className="text-sm text-zinc-200 mt-0.5">
-                  {decision_metrics.crossover_point}
-                </div>
-              </div>
-            )}
-            {decision_metrics.break_even_horizon && (
-              <div>
-                <div className="text-xs text-zinc-500">Break-even Rate</div>
-                <div className="text-sm text-zinc-200 mt-0.5">
-                  {decision_metrics.break_even_horizon}
-                </div>
-              </div>
-            )}
-            <div>
-              <div className="text-xs text-zinc-500">Confidence</div>
-              <div className="flex items-center gap-2 mt-0.5">
-                <div className="flex-1 h-1.5 bg-zinc-700 rounded-full overflow-hidden">
-                  <div
-                    className="h-full bg-purple-500 rounded-full"
-                    style={{ width: `${decision_metrics.confidence_level}%` }}
-                  />
-                </div>
-                <span className="text-xs font-mono text-zinc-400">
-                  {decision_metrics.confidence_level}%
+      {/* Scenarios as Sections */}
+      {scenarios.map((scenario) => {
+        const isRecommended = scenario.scenario_id === decision_metrics.recommended_scenario;
+        
+        return (
+          <div key={scenario.scenario_id} className="w-full mb-8 last:mb-0 animate-in fade-in slide-in-from-bottom-2 duration-300">
+            {/* Section Label */}
+            <div className="flex items-center gap-2 mb-4">
+              {isRecommended && (
+                <div className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+              )}
+              <span className="text-[11px] font-medium text-zinc-500">
+                {scenario.scenario_name}
+              </span>
+              {isRecommended && (
+                <span className="text-[10px] font-medium text-emerald-600 bg-emerald-50 px-1.5 py-0.5 rounded-sm">
+                  Recommended
                 </span>
+              )}
+            </div>
+
+            {/* Section Content - Vertical Layout: Metrics first, then Description */}
+            <div className="flex flex-col gap-6">
+              {/* Metrics Row */}
+              <div className="flex flex-row gap-x-12 gap-y-4">
+                <div>
+                  <div className="text-[11px] font-medium text-zinc-500 mb-1">Net Worth</div>
+                  <div className="text-xl font-medium text-zinc-900 tabular-nums">
+                    {formatAmount(scenario.outcome.net_worth_outcome)}
+                  </div>
+                </div>
+
+                <div>
+                  <div className="text-[11px] font-medium text-zinc-500 mb-1">Liquidity</div>
+                  <div className="flex items-center gap-2 mt-1">
+                    <div className="w-16 h-1 bg-zinc-100 rounded-full overflow-hidden">
+                      <div 
+                        className="h-full bg-zinc-400 rounded-full" 
+                        style={{ width: `${scenario.outcome.liquidity_score}%` }}
+                      />
+                    </div>
+                    <span className="text-[11px] text-zinc-600 tabular-nums">
+                      {scenario.outcome.liquidity_score}
+                    </span>
+                  </div>
+                </div>
+
+                <div>
+                  <div className="text-[11px] font-medium text-zinc-500 mb-1">Risk</div>
+                  <span className={`text-[14px] font-medium ${
+                    scenario.outcome.risk_level === 'low' ? 'text-emerald-600' :
+                    scenario.outcome.risk_level === 'medium' ? 'text-amber-600' :
+                    'text-red-600'
+                  }`}>
+                    {scenario.outcome.risk_level === 'low' ? 'Low' :
+                     scenario.outcome.risk_level === 'medium' ? 'Medium' : 'High'}
+                  </span>
+                </div>
               </div>
+
+              {/* Description */}
+              <div className="text-[16px] font-normal text-zinc-900 leading-relaxed">
+                {scenario.description}
+              </div>
+              
+              {/* Assumptions */}
+              {scenario.outcome?.key_assumptions && scenario.outcome.key_assumptions.length > 0 && (
+                <div className="space-y-1.5">
+                  {scenario.outcome.key_assumptions.map((assumption, idx) => (
+                    <div key={idx} className="text-[14px] font-normal text-zinc-600 leading-relaxed">
+                      {assumption}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        );
+      })}
+
+      {/* Analysis Section */}
+      <div className="w-full mb-8 last:mb-0 animate-in fade-in slide-in-from-bottom-2 duration-300">
+        <div className="flex items-center gap-2 mb-4">
+          <span className="text-[11px] font-medium text-zinc-500">
+            Analysis
+          </span>
+        </div>
+        
+        <div className="flex flex-col md:flex-row gap-x-12 gap-y-6">
+          {decision_metrics.crossover_point && (
+            <div className="shrink-0">
+              <div className="text-[11px] text-zinc-500 mb-1">Crossover</div>
+              <div className="text-[14px] font-normal text-zinc-900">
+                {decision_metrics.crossover_point}
+              </div>
+            </div>
+          )}
+          
+          {decision_metrics.break_even_horizon && (
+            <div className="shrink-0">
+              <div className="text-[11px] text-zinc-500 mb-1">Break-even</div>
+              <div className="text-[14px] font-normal text-zinc-900">
+                {decision_metrics.break_even_horizon}
+              </div>
+            </div>
+          )}
+          
+          <div className="shrink-0">
+            <div className="text-[11px] text-zinc-500 mb-1">Confidence</div>
+            <div className="text-[14px] font-normal text-zinc-900 tabular-nums">
+              {decision_metrics.confidence_level}%
             </div>
           </div>
         </div>
+      </div>
 
-        {/* Sensitivity Analysis */}
-        {sensitivity_analysis && sensitivity_analysis.length > 0 && (
-          <div>
-            <h4 className="text-sm font-medium text-zinc-300 mb-3">🎯 Sensitivity Analysis</h4>
-            <div className="space-y-2">
-              {sensitivity_analysis.map((analysis, idx) => (
-                <div
-                  key={idx}
-                  className="bg-zinc-800/30 rounded-lg p-3 border border-zinc-700/20"
-                >
-                  <div className="flex items-center justify-between mb-1">
-                    <span className="text-sm text-zinc-300">{analysis.variable}</span>
-                    <span className="text-xs font-mono text-zinc-500">
-                      Base: {analysis.base_value}
-                    </span>
-                  </div>
-                  <p className="text-xs text-zinc-400">{analysis.impact_statement}</p>
-                </div>
-              ))}
-            </div>
+      {/* Sensitivity Section */}
+      {sensitivity_analysis && sensitivity_analysis.length > 0 && (
+        <div className="w-full mb-8 last:mb-0 animate-in fade-in slide-in-from-bottom-2 duration-300">
+          <div className="flex items-center gap-2 mb-4">
+            <span className="text-[11px] font-medium text-zinc-500">
+              Sensitivity
+            </span>
           </div>
-        )}
-      </CardContent>
-    </Card>
+          
+          <div className="flex flex-col gap-3">
+            {sensitivity_analysis.map((analysis, idx) => (
+              <div key={idx} className="text-[14px] font-normal text-zinc-900 leading-relaxed">
+                {analysis.variable}
+                <span className="text-zinc-500 ml-2">— {analysis.impact_statement}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
   );
 };
 
 export default SimulationMatrixCard;
-

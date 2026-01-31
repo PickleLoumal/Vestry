@@ -7,6 +7,6 @@
  */
 
 /**
- * The actual response payload. Structure depends on response_type. See TacticalActionProtocol, StrategicSimulationMatrix, etc.
+ * SDUI widget response payload for LayoutRenderer. Populated when response_type is NOT simulation_matrix. Structure: WidgetResponse with sections and widgets.
  */
 export type ResultChunkData = { [key: string]: unknown }
