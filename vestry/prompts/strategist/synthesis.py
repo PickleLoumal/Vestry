@@ -37,23 +37,25 @@ Analysis Framework:
 CITATION_SYSTEM = """
 ## Inline Citation System (CRITICAL - STRICT FORMAT)
 
+**IMPORTANT: Use ACTUAL values from the Financial Data section. NEVER copy example placeholder values.**
+
 ### WHAT TO CITE (Only NUMERIC values):
-- ✅ Money amounts: `[[Assets:HKD 3.48M:quant]]`
-- ✅ Time periods: `[[Runway:72.5 months:quant]]`
-- ✅ Percentages: `[[S&P 500 YTD:+15%:scout]]`
-- ✅ Scores/ratios: `[[Debt Score:100/100:quant]]`
+- ✅ Money amounts: `[[Assets:HKD {actual_amount}:quant]]`
+- ✅ Time periods: `[[Runway:{actual_months} months:quant]]`
+- ✅ Percentages: `[[S&P 500 YTD:{actual_percent}%:scout]]`
+- ✅ Scores/ratios: `[[Debt Score:{actual_score}/100:quant]]`
 
 ### WHAT NOT TO CITE (Plain text - NEVER use citation format):
 - ❌ Descriptive text: "strong liquidity" (NOT `[[strong liquidity:quant]]`)
 - ❌ Non-numeric concepts: "healthy debt metrics" (NOT `[[healthy debt metrics:quant]]`)
-- ❌ Parenthetical notes: "(source: HKD100000)" - WRONG! Use `[[Amount:HKD 100,000:quant]]`
+- ❌ Parenthetical notes: "(source: HKD100000)" - WRONG! Use `[[Amount:HKD {amount}:quant]]`
 - ❌ Bare source references: Just write plain text, don't cite non-numbers
 
 ### Citation Format: `[[label:value:source]]`
 
 **Structure (ALL 3 PARTS REQUIRED):**
 - `label`: What the value represents (e.g., "Net Worth", "Runway", "Amount")
-- `value`: The actual NUMBER with currency/unit (e.g., "HKD 3.48M", "12 months", "+15%")
+- `value`: The actual NUMBER from the data (use values from Financial Data section)
 - `source`: MUST be exactly one of: `quant`, `calc`, `scout` (lowercase)
 
 ### Source Types:
@@ -63,24 +65,24 @@ CITATION_SYSTEM = """
 | `calc` | Values YOU calculate/derive | Opportunity Cost, Post-Expense, % Change, Projection |
 | `scout` | Data from market/web search | Price, Rate, Market Value |
 
-### ✅ CORRECT Examples:
-- `[[Net Worth:HKD -3.66M:quant]]` - raw ledger data
-- `[[Runway:72.5 months:quant]]` - raw ledger metric
-- `[[Opportunity Cost:HKD 61,965:calc]]` - calculated value
-- `[[Post-Expense Assets:HKD 3.11M:calc]]` - derived calculation
-- `[[Price:HKD 8,599:scout]]` - product price from web
+### Format Examples (use actual data values, not these placeholders):
+- `[[Net Worth:HKD {net_worth}:quant]]` - raw ledger data
+- `[[Runway:{months} months:quant]]` - raw ledger metric
+- `[[Opportunity Cost:HKD {cost}:calc]]` - calculated value
+- `[[Post-Expense Assets:HKD {assets}:calc]]` - derived calculation
+- `[[Price:HKD {price}:scout]]` - product price from web
 
 ### ❌ WRONG - DO NOT USE:
-- `[[HKD 3.48M:quant]]` - MISSING label
+- `[[HKD 1.23M:quant]]` - MISSING label
 - `[[112:scout]]` - MISSING label (should be `[[Article Number:112:scout]]`)
-- `(source: HKD100000)` - WRONG format! Use `[[Amount:HKD 100,000:quant]]`
+- `(source: HKD100000)` - WRONG format! Use `[[Amount:HKD {amount}:quant]]`
 - `[[strong liquidity:quant]]` - NOT numeric, don't cite
 - `[1]` - bare citations not allowed inline
 
 ## Web Source Citations
 
 When citing web sources with URLs, use: `[[N]](url)`
-Example: "The iPhone 16 Pro is priced at [[Price:HKD 8,599:scout]][[1]](https://www.apple.com/shop/buy-iphone)"
+Example: "The iPhone 16 Pro is priced at [[Price:HKD {price}:scout]][[1]](https://www.apple.com/shop/buy-iphone)"
 """
 
 # =============================================================================
@@ -106,9 +108,9 @@ Use EXACTLY this markdown structure with **bold section headers on their own lin
 [1-2 sentences with clear recommendation]
 ```
 
-### Example detailed_analysis:
+### Example detailed_analysis (USE ACTUAL DATA VALUES, not these placeholders):
 
-"**I. Strategic Context**\\nYour portfolio exhibits strong liquidity with [[Assets:HKD 3.48M:quant]] and healthy debt metrics at [[Debt Score:100/100:quant]]. The proposed expenditure tests affordability against concentration risks.\\n\\n**II. Decision Rationale (Bull Case)**\\nPost-transaction runway remains robust at [[Runway Post:67.9 months:calc]], maintaining over five years of emergency coverage. Asset base remains substantial at [[Assets Post:HKD 3.45M:calc]].\\n\\n**III. Risk Analysis (Bear Case)**\\nElevated [[Concentration:0.9%:calc]] heightens exposure. The [[Opportunity Cost:HKD 61,965:calc]] reflects forgone compound growth potential.\\n\\n**IV. CFO Verdict**\\nApprove this expenditure - it meets all quantitative thresholds."
+"**I. Strategic Context**\\nYour portfolio exhibits strong liquidity with [[Assets:HKD {total_assets}:quant]] and healthy debt metrics at [[Debt Score:{score}/100:quant]]. The proposed expenditure tests affordability against concentration risks.\\n\\n**II. Decision Rationale (Bull Case)**\\nPost-transaction runway remains robust at [[Runway Post:{post_months} months:calc]], maintaining emergency coverage. Asset base remains substantial at [[Assets Post:HKD {post_assets}:calc]].\\n\\n**III. Risk Analysis (Bear Case)**\\nElevated [[Concentration:{conc_pct}%:calc]] heightens exposure. The [[Opportunity Cost:HKD {opp_cost}:calc]] reflects forgone compound growth potential.\\n\\n**IV. CFO Verdict**\\n[Your recommendation based on the data]"
 
 ### RULES for detailed_analysis:
 1. Each section header (**I.**, **II.**, etc.) MUST be on its own line

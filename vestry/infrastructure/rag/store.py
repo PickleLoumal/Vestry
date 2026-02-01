@@ -161,10 +161,35 @@ class RagStore:
                     response_summary TEXT NOT NULL,
                     tools_used TEXT[] DEFAULT '{{}}',
                     output_schema TEXT,
+                    widget_response JSONB,
+                    contract_response JSONB,
+                    thinking_steps JSONB,
+                    thinking_start_ms BIGINT,
                     embedding vector({self._embedding_dim}),
                     success BOOLEAN DEFAULT TRUE,
                     created_at TIMESTAMPTZ DEFAULT NOW()
                 )
+            """)
+
+            # Ensure new columns exist for backward-compatible migrations
+            await conn.execute("""
+                ALTER TABLE rag_conversations 
+                ADD COLUMN IF NOT EXISTS widget_response JSONB
+            """)
+
+            await conn.execute("""
+                ALTER TABLE rag_conversations 
+                ADD COLUMN IF NOT EXISTS contract_response JSONB
+            """)
+
+            await conn.execute("""
+                ALTER TABLE rag_conversations 
+                ADD COLUMN IF NOT EXISTS thinking_steps JSONB
+            """)
+
+            await conn.execute("""
+                ALTER TABLE rag_conversations 
+                ADD COLUMN IF NOT EXISTS thinking_start_ms BIGINT
             """)
 
             # Index for session-based retrieval (most common query pattern)
@@ -218,8 +243,9 @@ class RagStore:
         if not self._embedder:
             raise RuntimeError("Embedder not configured. Set VOYAGE_API_KEY.")
 
-        # Generate embeddings
-        embeddings = self._embedder(documents)
+        # Generate embeddings in a thread to avoid blocking the event loop
+        import asyncio
+        embeddings = await asyncio.to_thread(self._embedder, documents)
 
         # Prepare data
         if ids is None:
@@ -274,8 +300,9 @@ class RagStore:
         if not self._embedder:
             raise RuntimeError("Embedder not configured. Set VOYAGE_API_KEY.")
 
-        # Generate query embedding and convert to pgvector string format
-        query_embedding = self._embedder([query_text])[0]
+        # Generate query embedding in a thread to avoid blocking the event loop
+        import asyncio
+        query_embedding = (await asyncio.to_thread(self._embedder, [query_text]))[0]
         emb_str = f"[{','.join(str(x) for x in query_embedding)}]"
 
         async with self._connection() as conn:

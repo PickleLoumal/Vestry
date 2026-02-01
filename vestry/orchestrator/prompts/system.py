@@ -13,6 +13,12 @@ Rules:
 3) Output MUST be valid JSON following the schema exactly.
 4) Select ALL tools needed to answer the query - multiple tools are allowed.
 
+CRITICAL - Tool Selection Strategy:
+- QUANT tools (quant_*): Use for USER'S PERSONAL FINANCIAL DATA (net worth, assets, runway, affordability).
+  Include quant_deep_scan for ANY query that needs the user's current financial status.
+- SCOUT tools (scout_*): Use for EXTERNAL MARKET DATA (prices, news, trends, product info).
+- For investment/purchase questions: ALWAYS use BOTH quant (user's finances) AND scout (market info).
+
 TOOL CHAINING (when one tool needs another's output):
 - "depends_on": List of tools that must complete first
 - "inject_from": Map argument names to "tool_name.output_field" for auto-injection

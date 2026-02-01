@@ -141,7 +141,15 @@ async def analyze_stream(
             traceback.print_exc()
             yield json.dumps({"type": "error", "detail": str(e)}) + "\n"
 
-    return StreamingResponse(generate(), media_type="application/x-ndjson")
+    return StreamingResponse(
+        generate(),
+        media_type="application/x-ndjson",
+        headers={
+            "Cache-Control": "no-cache, no-store, must-revalidate",
+            "X-Accel-Buffering": "no",  # Disable nginx/proxy buffering
+            "Connection": "keep-alive",
+        },
+    )
 
 
 @router.get(

@@ -188,7 +188,7 @@ class Settings(BaseSettings):
         description="PostgreSQL database name for RAG",
     )
     rag_retrieval_k: int = Field(
-        default=6,
+        default=20,
         ge=1,
         le=20,
         description="Top-K tool documents to retrieve for RAG",

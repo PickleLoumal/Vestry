@@ -41,6 +41,8 @@ class PipelineService:
 
     # Confidence threshold for success case learning
     SUCCESS_CASE_CONFIDENCE_THRESHOLD = 0.8
+    # Cap stored thinking steps to avoid unbounded memory growth
+    MAX_THINKING_STEPS_TO_STORE = 200
 
     def __init__(
         self,
@@ -236,10 +238,26 @@ class PipelineService:
         Each chunk includes elapsed_ms and phase for collapsible UI rendering.
         """
         start_time = time.perf_counter()
+        thinking_steps: list[dict[str, Any]] = []
+        thinking_start_ms: int | None = None
 
         # Generate session_id if not provided
         if session_id is None:
             session_id = str(uuid.uuid4())
+
+        def record_thinking_step(chunk: LogChunk) -> None:
+            """Persist a bounded list of LogChunks for session history."""
+            nonlocal thinking_start_ms
+            step = chunk.model_dump(mode="json")
+            if thinking_start_ms is None:
+                timestamp = step.get("timestamp")
+                if isinstance(timestamp, (int, float)):
+                    thinking_start_ms = int(timestamp)
+                else:
+                    thinking_start_ms = int(time.time() * 1000)
+            thinking_steps.append(step)
+            if len(thinking_steps) > self.MAX_THINKING_STEPS_TO_STORE:
+                thinking_steps[:] = thinking_steps[-self.MAX_THINKING_STEPS_TO_STORE :]
 
         def emit_log(
             agent: Literal["orchestrator", "scout", "quant", "guardian", "strategist"],
@@ -249,14 +267,16 @@ class PipelineService:
         ) -> str:
             """Create and serialize a standard LogChunk for streaming."""
             elapsed_ms = int((time.perf_counter() - start_time) * 1000)
-            return LogChunk(
+            chunk = LogChunk(
                 agent=agent,
                 action=action,
                 timestamp=time.time() * 1000,
                 elapsed_ms=elapsed_ms,
                 phase=phase,
                 metadata=metadata,
-            ).model_dump_json() + "\n"
+            )
+            record_thinking_step(chunk)
+            return chunk.model_dump_json(exclude_none=True) + "\n"
 
         try:
             emit_start = time.perf_counter()
@@ -299,14 +319,13 @@ class PipelineService:
                 phase: Literal["init", "memory", "tools", "synthesis", "complete"],
                 metadata: dict[str, Any] | None,
             ) -> None:
-                event_queue.put_nowait(
-                    emit_log(
-                        agent=agent,
-                        action=action,
-                        phase=phase,
-                        metadata=metadata,
-                    )
+                line = emit_log(
+                    agent=agent,
+                    action=action,
+                    phase=phase,
+                    metadata=metadata,
                 )
+                event_queue.put_nowait(line)
 
             orchestrator_task = asyncio.create_task(
                 self._orchestrator.run(
@@ -322,6 +341,8 @@ class PipelineService:
                 try:
                     line = await asyncio.wait_for(event_queue.get(), timeout=0.05)
                     yield line
+                    # Yield to event loop after each event
+                    await asyncio.sleep(0)
                 except asyncio.TimeoutError:
                     continue
 
@@ -351,7 +372,7 @@ class PipelineService:
                     response_type=ResponseType.GENERAL_ADVICE.value,
                     data=rendered.model_dump(),
                     contract_response=None,
-                ).model_dump_json() + "\n"
+                ).model_dump_json(exclude_none=True) + "\n"
                 return
 
             if health.needs_onboarding():
@@ -365,7 +386,7 @@ class PipelineService:
                     response_type=ResponseType.GENERAL_ADVICE.value,
                     data=rendered.model_dump(),
                     contract_response=None,
-                ).model_dump_json() + "\n"
+                ).model_dump_json(exclude_none=True) + "\n"
                 return
 
             if not strategist_output:
@@ -412,6 +433,21 @@ class PipelineService:
 
             total_duration = time.perf_counter() - start_time
 
+            # Include "Analysis complete" in persisted thinking steps
+            complete_line = emit_log(
+                agent="orchestrator",
+                action="Analysis complete",
+                phase="complete",
+                metadata={
+                    "total_duration_ms": int(total_duration * 1000),
+                    "widget_count": len(widget_response.layout.sections) if widget_response else 0,
+                    "output_schema": output_schema.value,
+                    "session_id": session_id,
+                    "confidence": strategist_output.get("confidence"),
+                    "has_contract_response": contract_response is not None,
+                },
+            )
+
             # Store interaction to memory
             if self._memory:
                 await self._store_interaction(
@@ -422,6 +458,8 @@ class PipelineService:
                     strategist_output=strategist_output,
                     widget_response=widget_response,
                     contract_response=contract_response,
+                    thinking_steps=thinking_steps if thinking_steps else None,
+                    thinking_start_ms=thinking_start_ms,
                     success=True,
                 )
 
@@ -437,25 +475,13 @@ class PipelineService:
                     confidence=float(confidence),
                 )
 
-            yield emit_log(
-                agent="orchestrator",
-                action="Analysis complete",
-                phase="complete",
-                metadata={
-                    "total_duration_ms": int(total_duration * 1000),
-                    "widget_count": len(widget_response.layout.sections) if widget_response else 0,
-                    "output_schema": output_schema.value,
-                    "session_id": session_id,
-                    "confidence": confidence,
-                    "has_contract_response": contract_response is not None,
-                },
-            )
+            yield complete_line
 
             yield ResultChunk(
                 response_type=output_schema.value,
                 data=widget_response.model_dump() if widget_response else {},
                 contract_response=contract_response,
-            ).model_dump_json() + "\n"
+            ).model_dump_json(exclude_none=True) + "\n"
 
         except Exception as e:
             logger.exception("pipeline_critical_failure", error=str(e))
@@ -474,7 +500,7 @@ class PipelineService:
                 response_type=ResponseType.GENERAL_ADVICE.value,
                 data=rendered.model_dump(),
                 contract_response=None,
-            ).model_dump_json() + "\n"
+            ).model_dump_json(exclude_none=True) + "\n"
 
     async def get_sessions(self, limit: int = 100) -> list[str]:
         """
@@ -528,6 +554,8 @@ class PipelineService:
                     "output_schema": i.output_schema,
                     "widget_response": i.widget_response,
                     "contract_response": i.contract_response,
+                    "thinking_steps": i.thinking_steps,
+                    "thinking_start_ms": i.thinking_start_ms,
                     "created_at": i.created_at.isoformat(),
                 }
                 for i in reversed(interactions)
@@ -545,6 +573,8 @@ class PipelineService:
         strategist_output: dict[str, Any],
         widget_response: WidgetResponse | None = None,
         contract_response: dict[str, Any] | None = None,
+        thinking_steps: list[dict[str, Any]] | None = None,
+        thinking_start_ms: int | None = None,
         success: bool = True,
     ) -> None:
         """
@@ -558,6 +588,8 @@ class PipelineService:
             strategist_output: The strategist's synthesized output
             widget_response: The full WidgetResponse for UI restoration
             contract_response: The full Contract JSON for UI restoration
+            thinking_steps: Serialized LogChunk list for session history
+            thinking_start_ms: Unix timestamp in milliseconds for thinking start
             success: Whether the pipeline completed successfully
         """
         if not self._memory:
@@ -586,6 +618,8 @@ class PipelineService:
                 output_schema=output_schema,
                 widget_response=widget_response_dict,
                 contract_response=contract_response,
+                thinking_steps=thinking_steps,
+                thinking_start_ms=thinking_start_ms,
                 success=success,
             )
 

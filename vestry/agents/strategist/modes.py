@@ -50,8 +50,8 @@ Use EXACTLY this markdown structure with **bold section headers on their own lin
 [1-2 sentences with clear recommendation]
 ```
 
-### Example detailed_analysis:
-"**I. Strategic Context**\\nYour portfolio exhibits strong liquidity with [[Assets:HKD 3.48M:quant]] and healthy debt metrics at [[Debt Score:100/100:quant]]. The proposed expenditure tests affordability against concentration risks.\\n\\n**II. Decision Rationale (Bull Case)**\\nPost-transaction runway remains robust at [[Runway Post:67.9 months:calc]], maintaining over five years of emergency coverage. Asset base remains substantial at [[Assets Post:HKD 3.45M:calc]].\\n\\n**III. Risk Analysis (Bear Case)**\\nElevated [[Concentration:0.9%:calc]] heightens exposure. The [[Opportunity Cost:HKD 61,965:calc]] reflects forgone compound growth potential.\\n\\n**IV. CFO Verdict**\\nApprove this expenditure - it meets all quantitative thresholds."
+### Example detailed_analysis (USE ACTUAL DATA VALUES, not these placeholders):
+"**I. Strategic Context**\\nYour portfolio exhibits strong liquidity with [[Assets:HKD {total_assets}:quant]] and healthy debt metrics at [[Debt Score:{score}/100:quant]]. The proposed expenditure tests affordability against concentration risks.\\n\\n**II. Decision Rationale (Bull Case)**\\nPost-transaction runway remains robust at [[Runway Post:{post_months} months:calc]], maintaining emergency coverage. Asset base remains substantial at [[Assets Post:HKD {post_assets}:calc]].\\n\\n**III. Risk Analysis (Bear Case)**\\nElevated [[Concentration:{conc_pct}%:calc]] heightens exposure. The [[Opportunity Cost:HKD {opp_cost}:calc]] reflects forgone compound growth potential.\\n\\n**IV. CFO Verdict**\\n[Your recommendation based on the data]"
 """,
     ),
     ResponseType.SIMULATION_MATRIX: OutputMode(
@@ -113,8 +113,8 @@ You are generating general financial overview content.
 4. **risk_level**: Optional
 5. **data_highlights**: Key financial metrics
 
-### Example for net worth query:
-analysis_summary: "Your operational capital is [[Operational NW:HKD 4.08M:quant]] with [[Runway:71 months:quant]] liquidity coverage. The negative headline net worth of [[Net Worth:HKD -3.59M:quant]] is attributable to mortgage leverage on appreciating real estate."
+### Example format for net worth query (USE ACTUAL DATA VALUES):
+analysis_summary: "Your operational capital is [[Operational NW:HKD {op_nw}:quant]] with [[Runway:{months} months:quant]] liquidity coverage. The negative headline net worth of [[Net Worth:HKD {net_worth}:quant]] is attributable to mortgage leverage on appreciating real estate."
 """,
     ),
 }

@@ -23,58 +23,50 @@ const MAX_THINKING_STEPS = 20;
 const THROTTLE_INTERVAL_MS = 50;
 
 // =============================================================================
-// Utility: Simple Throttle (avoids lodash dependency)
+// Utility: Batched Throttle for Streaming Updates
 // =============================================================================
 
 /**
- * Creates a throttled function that limits execution to once per interval.
- * Uses trailing edge execution (executes the most recent call after interval).
+ * Creates a throttled function that BATCHES all calls during the interval.
+ * Unlike a normal throttle that only keeps the last call, this accumulates
+ * all items and flushes them together - critical for streaming data.
  */
-function createThrottle<T extends (...args: any[]) => void>(
-  fn: T,
+function createBatchedThrottle<T>(
+  fn: (items: T[]) => void,
   interval: number
-): { throttled: T; flush: () => void } {
-  let lastArgs: Parameters<T> | null = null;
+): { add: (item: T) => void; flush: () => void } {
+  let batch: T[] = [];
   let timeoutId: ReturnType<typeof setTimeout> | null = null;
   let lastExecution = 0;
 
-  const throttled = ((...args: Parameters<T>) => {
-    const now = Date.now();
-    const timeSinceLastExecution = now - lastExecution;
-
-    if (timeSinceLastExecution >= interval) {
-      // Enough time has passed, execute immediately
-      lastExecution = now;
-      fn(...args);
-    } else {
-      // Store args and schedule execution
-      lastArgs = args;
-      if (!timeoutId) {
-        timeoutId = setTimeout(() => {
-          if (lastArgs) {
-            lastExecution = Date.now();
-            fn(...lastArgs);
-            lastArgs = null;
-          }
-          timeoutId = null;
-        }, interval - timeSinceLastExecution);
-      }
+  const flushBatch = () => {
+    if (batch.length > 0) {
+      fn(batch);
+      batch = [];
+      lastExecution = Date.now();
     }
-  }) as T;
-
-  const flush = () => {
     if (timeoutId) {
       clearTimeout(timeoutId);
       timeoutId = null;
     }
-    if (lastArgs) {
-      fn(...lastArgs);
-      lastArgs = null;
-      lastExecution = Date.now();
+  };
+
+  const add = (item: T) => {
+    batch.push(item);
+    
+    const now = Date.now();
+    const timeSinceLastExecution = now - lastExecution;
+
+    if (timeSinceLastExecution >= interval) {
+      // Enough time has passed, flush immediately
+      flushBatch();
+    } else if (!timeoutId) {
+      // Schedule a flush
+      timeoutId = setTimeout(flushBatch, interval - timeSinceLastExecution);
     }
   };
 
-  return { throttled, flush };
+  return { add, flush: flushBatch };
 }
 
 /**
@@ -267,10 +259,10 @@ export default function ChatPage() {
     };
     setChatHistory(prev => [...prev, loadingMsg]);
 
-    const updateThinkingSteps = (chunk: LogChunk) => {
+    const updateThinkingSteps = (chunks: LogChunk[]) => {
       setChatHistory(prev => prev.map(m => {
         if (!m.isLoading) return m;
-        const steps = [...(m.thinkingSteps ?? []), chunk];
+        const steps = [...(m.thinkingSteps ?? []), ...chunks];
         return {
           ...m,
           thinkingSteps: steps.slice(-MAX_THINKING_STEPS),
@@ -278,7 +270,7 @@ export default function ChatPage() {
       }));
     };
 
-    const { throttled: throttledUpdate, flush: flushThinkingSteps } = createThrottle(
+    const { add: addThinkingStep, flush: flushThinkingSteps } = createBatchedThrottle(
       updateThinkingSteps,
       THROTTLE_INTERVAL_MS
     );
@@ -348,7 +340,7 @@ export default function ChatPage() {
       await parseStreamingResponse(response, {
         onLog: (chunk) => {
           setActiveAgent(chunk.agent);
-          throttledUpdate(chunk);
+          addThinkingStep(chunk);
         },
         onResult: (chunk) => {
           flushThinkingSteps();
@@ -418,6 +410,18 @@ export default function ChatPage() {
             minute: '2-digit', 
             second: '2-digit' 
           });
+
+          const rawThinkingSteps = Array.isArray(item.thinking_steps) ? item.thinking_steps : [];
+          const thinkingSteps = rawThinkingSteps.map((step: LogChunk) => ({
+            ...step,
+            timestamp: typeof step.timestamp === 'string'
+              ? Number(step.timestamp)
+              : step.timestamp,
+          }));
+          const thinkingStartTime = typeof item.thinking_start_ms === 'number'
+            ? item.thinking_start_ms
+            : (thinkingSteps[0]?.timestamp ?? new Date(item.created_at).getTime());
+          const hasThinkingSteps = thinkingSteps.length > 0;
           
           // Add user message
           messages.push({
@@ -445,6 +449,8 @@ export default function ChatPage() {
               ref: `HIST-${item.id.slice(0, 4).toUpperCase()}`,
               contractResponse: item.contract_response,
               responseType: responseType,
+              thinkingSteps: hasThinkingSteps ? thinkingSteps : undefined,
+              thinkingStartTime: hasThinkingSteps ? thinkingStartTime : undefined,
             });
           } else {
             if (!item.widget_response) {
@@ -459,6 +465,8 @@ export default function ChatPage() {
               ref: `HIST-${item.id.slice(0, 4).toUpperCase()}`,
               sduiResponse: item.widget_response,
               responseType: responseType,
+              thinkingSteps: hasThinkingSteps ? thinkingSteps : undefined,
+              thinkingStartTime: hasThinkingSteps ? thinkingStartTime : undefined,
             });
           }
         }

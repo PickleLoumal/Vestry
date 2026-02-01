@@ -8,7 +8,7 @@ and the context retrieved for LLM prompt injection.
 from __future__ import annotations
 
 from datetime import datetime
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from pydantic import BaseModel, Field
 
@@ -43,6 +43,14 @@ class Interaction(BaseModel):
     contract_response: dict | None = Field(
         default=None,
         description="Full Contract JSON for complete UI restoration (e.g., StrategicSimulationMatrix)",
+    )
+    thinking_steps: list[dict[str, Any]] | None = Field(
+        default=None,
+        description="Serialized LogChunk list for thinking chain restoration",
+    )
+    thinking_start_ms: int | None = Field(
+        default=None,
+        description="Unix timestamp in milliseconds when thinking started",
     )
     created_at: datetime = Field(
         default_factory=datetime.utcnow,

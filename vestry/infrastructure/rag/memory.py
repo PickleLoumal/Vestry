@@ -8,7 +8,7 @@ enabling both session-based and semantic retrieval of past interactions.
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
-from typing import TYPE_CHECKING, AsyncGenerator
+from typing import TYPE_CHECKING, Any, AsyncGenerator
 
 import asyncpg
 
@@ -96,6 +96,8 @@ class MemoryService:
                 output_schema TEXT,
                 widget_response JSONB,
                 contract_response JSONB,
+                thinking_steps JSONB,
+                thinking_start_ms BIGINT,
                 embedding vector({self._embedding_dim}),
                 success BOOLEAN DEFAULT TRUE,
                 created_at TIMESTAMPTZ DEFAULT NOW()
@@ -112,6 +114,18 @@ class MemoryService:
         await conn.execute("""
             ALTER TABLE rag_conversations 
             ADD COLUMN IF NOT EXISTS contract_response JSONB
+        """)
+
+        # Migration: Add thinking_steps column
+        await conn.execute("""
+            ALTER TABLE rag_conversations 
+            ADD COLUMN IF NOT EXISTS thinking_steps JSONB
+        """)
+
+        # Migration: Add thinking_start_ms column
+        await conn.execute("""
+            ALTER TABLE rag_conversations 
+            ADD COLUMN IF NOT EXISTS thinking_start_ms BIGINT
         """)
 
         # Create indexes
@@ -160,6 +174,21 @@ class MemoryService:
                 command_timeout=30,
             )
 
+    @staticmethod
+    def _parse_jsonb(value: Any) -> Any | None:
+        """Parse JSONB values returned by asyncpg safely."""
+        if value is None:
+            return None
+        if isinstance(value, (dict, list)):
+            return value
+        if isinstance(value, str):
+            import json as json_lib
+            try:
+                return json_lib.loads(value)
+            except (json_lib.JSONDecodeError, TypeError):
+                return None
+        return None
+
     async def store_interaction(self, interaction: Interaction) -> None:
         """
         Store an interaction to the rag_conversations table.
@@ -170,12 +199,13 @@ class MemoryService:
             interaction: The Interaction to store
         """
         import json as json_lib
+        import asyncio
 
         if not self._embedder:
             raise RuntimeError("Embedder not configured. Set VOYAGE_API_KEY.")
 
-        # Generate embedding for the query and convert to pgvector string format
-        embedding = self._embedder([interaction.query])[0]
+        # Generate embedding in a thread to avoid blocking the event loop
+        embedding = (await asyncio.to_thread(self._embedder, [interaction.query]))[0]
         emb_str = f"[{','.join(str(x) for x in embedding)}]"
 
         # Convert widget_response dict to JSON string for JSONB storage
@@ -191,19 +221,28 @@ class MemoryService:
             if interaction.contract_response
             else None
         )
+        
+        # Convert thinking_steps list to JSON string for JSONB storage
+        thinking_steps_json = (
+            json_lib.dumps(interaction.thinking_steps)
+            if interaction.thinking_steps
+            else None
+        )
 
         async with self._connection() as conn:
             await conn.execute(
                 """
                 INSERT INTO rag_conversations
-                (id, session_id, query, response_summary, tools_used, output_schema, widget_response, contract_response, embedding, success, created_at)
-                VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8::jsonb, $9::vector, $10, $11)
+                (id, session_id, query, response_summary, tools_used, output_schema, widget_response, contract_response, thinking_steps, thinking_start_ms, embedding, success, created_at)
+                VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8::jsonb, $9::jsonb, $10, $11::vector, $12, $13)
                 ON CONFLICT (id) DO UPDATE SET
                     response_summary = EXCLUDED.response_summary,
                     tools_used = EXCLUDED.tools_used,
                     output_schema = EXCLUDED.output_schema,
                     widget_response = EXCLUDED.widget_response,
                     contract_response = EXCLUDED.contract_response,
+                    thinking_steps = EXCLUDED.thinking_steps,
+                    thinking_start_ms = EXCLUDED.thinking_start_ms,
                     success = EXCLUDED.success
                 """,
                 interaction.interaction_id,
@@ -214,6 +253,8 @@ class MemoryService:
                 interaction.output_schema,
                 widget_response_json,
                 contract_response_json,
+                thinking_steps_json,
+                interaction.thinking_start_ms,
                 emb_str,
                 interaction.success,
                 interaction.created_at,
@@ -242,13 +283,12 @@ class MemoryService:
         Returns:
             List of Interactions ordered by most recent first
         """
-        import json as json_lib
-
         async with self._connection() as conn:
             rows = await conn.fetch(
                 """
                 SELECT id, session_id, query, response_summary, tools_used,
-                       output_schema, widget_response, contract_response, success, created_at
+                       output_schema, widget_response, contract_response, thinking_steps,
+                       thinking_start_ms, success, created_at
                 FROM rag_conversations
                 WHERE session_id = $1
                 ORDER BY created_at DESC
@@ -260,21 +300,10 @@ class MemoryService:
 
         interactions = []
         for row in rows:
-            # Parse widget_response from JSONB
-            widget_response = None
-            if row["widget_response"]:
-                try:
-                    widget_response = json_lib.loads(row["widget_response"])
-                except (json_lib.JSONDecodeError, TypeError):
-                    pass
-
-            # Parse contract_response from JSONB
-            contract_response = None
-            if row["contract_response"]:
-                try:
-                    contract_response = json_lib.loads(row["contract_response"])
-                except (json_lib.JSONDecodeError, TypeError):
-                    pass
+            # Parse JSONB columns
+            widget_response = self._parse_jsonb(row["widget_response"])
+            contract_response = self._parse_jsonb(row["contract_response"])
+            thinking_steps = self._parse_jsonb(row["thinking_steps"])
 
             interactions.append(
                 Interaction(
@@ -286,6 +315,8 @@ class MemoryService:
                     output_schema=row["output_schema"],
                     widget_response=widget_response,
                     contract_response=contract_response,
+                    thinking_steps=thinking_steps,
+                    thinking_start_ms=row.get("thinking_start_ms"),
                     success=row["success"],
                     created_at=row["created_at"],
                 )
@@ -318,12 +349,13 @@ class MemoryService:
             List of Interactions with similarity scores, ordered by similarity
         """
         import json as json_lib
+        import asyncio
 
         if not self._embedder:
             raise RuntimeError("Embedder not configured. Set VOYAGE_API_KEY.")
 
-        # Generate query embedding and convert to pgvector string format
-        embedding = self._embedder([query])[0]
+        # Generate query embedding in a thread to avoid blocking the event loop
+        embedding = (await asyncio.to_thread(self._embedder, [query]))[0]
         emb_str = f"[{','.join(str(x) for x in embedding)}]"
 
         async with self._connection() as conn:
@@ -358,21 +390,9 @@ class MemoryService:
 
         interactions = []
         for row in rows:
-            # Parse widget_response from JSONB
-            widget_response = None
-            if row.get("widget_response"):
-                try:
-                    widget_response = json_lib.loads(row["widget_response"])
-                except (json_lib.JSONDecodeError, TypeError):
-                    pass
-
-            # Parse contract_response from JSONB
-            contract_response = None
-            if row.get("contract_response"):
-                try:
-                    contract_response = json_lib.loads(row["contract_response"])
-                except (json_lib.JSONDecodeError, TypeError):
-                    pass
+            # Parse JSONB columns
+            widget_response = self._parse_jsonb(row.get("widget_response"))
+            contract_response = self._parse_jsonb(row.get("contract_response"))
 
             interactions.append(
                 Interaction(

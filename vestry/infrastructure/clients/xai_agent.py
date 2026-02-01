@@ -13,6 +13,7 @@ Features:
 
 from __future__ import annotations
 
+import asyncio
 import os
 from dataclasses import dataclass, field
 from typing import Any, Callable
@@ -172,7 +173,23 @@ class XAIAgentClient:
             model=self.model,
         )
 
-        # Stream response (recommended by x.ai docs)
+        # Run synchronous streaming in thread to avoid blocking event loop
+        result = await asyncio.to_thread(self._stream_search, chat, query)
+
+        logger.info(
+            "xai_agent_search_complete",
+            query=query[:100],
+            tool_calls_count=len(result.tool_calls),
+            citations_count=len(result.citations),
+            inline_citations_count=len(result.inline_citations),
+            tokens_used=result.usage.get("completion_tokens", 0),
+            server_side_tool_usage=result.server_side_tool_usage,
+        )
+
+        return result
+
+    def _stream_search(self, chat: Any, query: str) -> XAISearchResult:
+        """Synchronous streaming - runs in thread pool to avoid blocking."""
         final_content = ""
         all_tool_calls = []
         all_inline_citations = []
@@ -217,16 +234,6 @@ class XAIAgentClient:
                 "reasoning_tokens": response.usage.reasoning_tokens or 0,
                 "cached_tokens": response.usage.cached_prompt_text_tokens or 0,
             }
-
-        logger.info(
-            "xai_agent_search_complete",
-            query=query[:100],
-            tool_calls_count=len(all_tool_calls),
-            citations_count=len(citations),
-            inline_citations_count=len(all_inline_citations),
-            tokens_used=usage.get("completion_tokens", 0),
-            server_side_tool_usage=server_side_tool_usage,
-        )
 
         return XAISearchResult(
             content=final_content,
@@ -289,7 +296,22 @@ class XAIAgentClient:
             include_x=include_x,
         )
 
-        # Stream and categorize tool calls
+        # Run synchronous streaming in thread to avoid blocking event loop
+        result = await asyncio.to_thread(self._stream_social, chat)
+
+        logger.info(
+            "xai_social_search_complete",
+            web_calls=result.metadata.get("web_search_calls", 0),
+            x_calls=result.metadata.get("x_search_calls", 0),
+            citations_count=len(result.citations),
+            inline_citations_count=len(result.inline_citations),
+            server_side_tool_usage=result.server_side_tool_usage,
+        )
+
+        return result
+
+    def _stream_social(self, chat: Any) -> AgentResult:
+        """Synchronous social streaming - runs in thread pool to avoid blocking."""
         final_content = ""
         all_tool_calls = []
         all_inline_citations = []
@@ -339,15 +361,6 @@ class XAIAgentClient:
                 "reasoning_tokens": response.usage.reasoning_tokens or 0,
                 "cached_tokens": response.usage.cached_prompt_text_tokens or 0,
             }
-
-        logger.info(
-            "xai_social_search_complete",
-            web_calls=len(web_calls),
-            x_calls=len(x_calls),
-            citations_count=len(citations),
-            inline_citations_count=len(all_inline_citations),
-            server_side_tool_usage=server_side_tool_usage,
-        )
 
         return AgentResult(
             content=final_content,
@@ -439,7 +452,37 @@ class XAIAgentClient:
             max_turns=max_turns,
         )
 
-        # Stream with progress tracking
+        # Run synchronous streaming in thread to avoid blocking event loop
+        result = await asyncio.to_thread(self._stream_agentic, chat, on_progress)
+
+        logger.info(
+            "xai_agentic_complete",
+            query=query[:100],
+            tool_calls_count=len(result.tool_calls),
+            turns_used=result.turns_used,
+            citations_count=len(result.citations),
+            inline_citations_count=len(result.inline_citations),
+            server_side_tool_usage=result.server_side_tool_usage,
+        )
+
+        # Final progress callback
+        if on_progress:
+            on_progress(
+                AgentProgress(
+                    turn=result.turns_used,
+                    tool_calls=[],
+                    reasoning_tokens=result.usage.get("reasoning_tokens", 0),
+                    is_final=True,
+                    content=result.content,
+                )
+            )
+
+        return result
+
+    def _stream_agentic(
+        self, chat: Any, on_progress: Callable[[AgentProgress], None] | None
+    ) -> AgentResult:
+        """Synchronous agentic streaming - runs in thread pool to avoid blocking."""
         final_content = ""
         all_tool_calls = []
         all_inline_citations = []
@@ -462,7 +505,7 @@ class XAIAgentClient:
                         current_turn += 1
                         last_tool_id = tool_call.id
 
-                    # Progress callback
+                    # Progress callback (called from thread - safe for most use cases)
                     if on_progress:
                         reasoning_tokens = 0
                         if hasattr(response, "usage") and response.usage:
@@ -507,28 +550,6 @@ class XAIAgentClient:
         # Calculate turns used (unique tool call IDs represent distinct tool invocations)
         unique_tool_ids = set(tc.id for tc in all_tool_calls)
         turns_used = len(unique_tool_ids)
-
-        logger.info(
-            "xai_agentic_complete",
-            query=query[:100],
-            tool_calls_count=len(all_tool_calls),
-            turns_used=turns_used,
-            citations_count=len(citations),
-            inline_citations_count=len(all_inline_citations),
-            server_side_tool_usage=server_side_tool_usage,
-        )
-
-        # Final progress callback
-        if on_progress:
-            on_progress(
-                AgentProgress(
-                    turn=turns_used,
-                    tool_calls=[],
-                    reasoning_tokens=usage.get("reasoning_tokens", 0),
-                    is_final=True,
-                    content=final_content,
-                )
-            )
 
         return AgentResult(
             content=final_content,
