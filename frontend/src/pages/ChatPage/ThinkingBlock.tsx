@@ -1,19 +1,183 @@
-import { useState, useEffect, useMemo } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
+import { useState, useEffect, useMemo, useId } from 'react';
+import type { ReactNode } from 'react';
+import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
 import { ChevronRightIcon } from '@/components/ui/Icons';
 import { TextShimmer } from '@/components/core/text-shimmer';
 import type { LogChunk } from '@/shared/api/streaming';
 
-/**
- * Agent colors - low saturation/softer look
- */
-const AGENT_COLORS: Record<string, string> = {
-  orchestrator: 'bg-violet-400/90',
-  scout: 'bg-blue-400/90',
-  quant: 'bg-emerald-400/90',
-  guardian: 'bg-amber-400/90',
-  strategist: 'bg-zinc-400/90',
+type MetadataValue = Record<string, unknown>;
+
+type TickerValueItem = {
+  ticker: string;
+  price?: number | null;
+  currency?: string | null;
+  change_percent?: number | null;
+  source?: string | null;
 };
+
+type IndicatorValueItem = {
+  indicator: string;
+  value?: number | string | null;
+};
+
+const toStringValue = (value: unknown): string | null => (
+  typeof value === 'string' && value.trim() ? value : null
+);
+
+const toNumberValue = (value: unknown): number | null => (
+  typeof value === 'number' && Number.isFinite(value) ? value : null
+);
+
+const toStringArray = (value: unknown): string[] => {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+  return value
+    .filter((item): item is string => typeof item === 'string')
+    .map((item) => item.trim())
+    .filter((item) => item.length > 0);
+};
+
+const uniqueStrings = (items: string[]): string[] => {
+  const seen = new Set<string>();
+  const unique: string[] = [];
+  items.forEach((item) => {
+    if (!seen.has(item)) {
+      unique.push(item);
+      seen.add(item);
+    }
+  });
+  return unique;
+};
+
+const toRecordArray = (value: unknown): Record<string, unknown>[] => {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+  return value.filter((item): item is Record<string, unknown> => (
+    typeof item === 'object' && item !== null && !Array.isArray(item)
+  ));
+};
+
+const toTickerValues = (value: unknown): TickerValueItem[] => (
+  toRecordArray(value)
+    .map((entry) => ({
+      ticker: toStringValue(entry.ticker) ?? '',
+      price: toNumberValue(entry.price),
+      currency: toStringValue(entry.currency),
+      change_percent: toNumberValue(entry.change_percent),
+      source: toStringValue(entry.source),
+    }))
+    .filter((entry) => entry.ticker.length > 0)
+);
+
+const toIndicatorValues = (value: unknown): IndicatorValueItem[] => (
+  toRecordArray(value)
+    .map((entry) => ({
+      indicator: toStringValue(entry.indicator) ?? '',
+      value: typeof entry.value === 'number' || typeof entry.value === 'string'
+        ? entry.value
+        : null,
+    }))
+    .filter((entry) => entry.indicator.length > 0)
+);
+
+const formatNumber = (value: number, options: Intl.NumberFormatOptions = {}) => (
+  new Intl.NumberFormat('en-US', options).format(value)
+);
+
+const formatDuration = (durationMs: number): string => {
+  if (!Number.isFinite(durationMs)) {
+    return '';
+  }
+  if (durationMs >= 1000) {
+    return `${formatNumber(durationMs / 1000, { maximumFractionDigits: 1 })}s`;
+  }
+  return `${formatNumber(durationMs, { maximumFractionDigits: 0 })}ms`;
+};
+
+const formatCurrencyValue = (value: number, currency?: string | null): string => {
+  if (!Number.isFinite(value)) {
+    return '—';
+  }
+  const decimals = Math.abs(value) < 1 ? 4 : 2;
+  if (currency) {
+    try {
+      return new Intl.NumberFormat('en-US', {
+        style: 'currency',
+        currency,
+        maximumFractionDigits: decimals,
+      }).format(value);
+    } catch {
+      // Fall through to number-only format
+    }
+  }
+  return formatNumber(value, { maximumFractionDigits: decimals });
+};
+
+const formatPercentValue = (value: number): string => {
+  if (!Number.isFinite(value)) {
+    return '—';
+  }
+  return new Intl.NumberFormat('en-US', {
+    style: 'percent',
+    maximumFractionDigits: 2,
+    signDisplay: 'exceptZero',
+  }).format(value / 100);
+};
+
+const INDICATOR_ABBREVIATIONS: Record<string, string> = {
+  cpi: 'CPI',
+  gdp: 'GDP',
+  yoy: 'YoY',
+  mom: 'MoM',
+  qoq: 'QoQ',
+};
+
+const formatIndicatorLabel = (value: string): string => (
+  value
+    .split('_')
+    .map((part) => {
+      const lower = part.toLowerCase();
+      if (INDICATOR_ABBREVIATIONS[lower]) {
+        return INDICATOR_ABBREVIATIONS[lower];
+      }
+      return `${part.charAt(0).toUpperCase()}${part.slice(1)}`;
+    })
+    .join(' ')
+);
+
+const toSourceLabel = (value: string): string => {
+  if (!value) {
+    return value;
+  }
+  try {
+    const url = new URL(value.startsWith('http') ? value : `https://${value}`);
+    return url.hostname.replace('www.', '');
+  } catch {
+    return value;
+  }
+};
+
+const toSourceHref = (value: string): string | undefined => {
+  if (!value) {
+    return undefined;
+  }
+  if (value.startsWith('http://') || value.startsWith('https://')) {
+    return value;
+  }
+  if (value.includes('.') && !value.includes(' ')) {
+    return `https://${value}`;
+  }
+  return undefined;
+};
+
+const renderMetaRow = (label: string, content: ReactNode) => (
+  <div className="flex items-start gap-4 leading-relaxed">
+    <span className="w-12 shrink-0 text-[11px] font-medium text-zinc-400 select-none pt-[4px]">{label}</span>
+    <div className="min-w-0 flex-1 text-[13px] text-zinc-700 font-sans">{content}</div>
+  </div>
+);
 
 interface ThinkingBlockProps {
   steps: LogChunk[];
@@ -26,10 +190,12 @@ export const ThinkingBlock = ({
   steps,
   startTime,
   isComplete,
-  placeholderText = 'Initiating analysis…',
+  placeholderText = 'Thinking...',
 }: ThinkingBlockProps) => {
   const [isExpanded, setIsExpanded] = useState(false);
   const [elapsed, setElapsed] = useState(0);
+  const panelId = useId();
+  const shouldReduceMotion = useReducedMotion();
   
   useEffect(() => {
     if (isComplete) {
@@ -63,12 +229,13 @@ export const ThinkingBlock = ({
     return groups;
   }, [steps]);
 
-  const elapsedSeconds = (elapsed / 1000).toFixed(1);
+  const elapsedSeconds = formatNumber(elapsed / 1000, { maximumFractionDigits: 1 });
   
   if (steps.length === 0 && !isComplete) {
     return (
-      <div className="flex items-center gap-2">
-        <TextShimmer className="text-[12px] font-medium text-zinc-500">
+      <div className="flex items-center gap-2 py-2">
+        <div className="h-1.5 w-1.5 rounded-full bg-zinc-400 animate-pulse" />
+        <TextShimmer className="text-sm text-zinc-500">
           {placeholderText}
         </TextShimmer>
       </div>
@@ -76,98 +243,651 @@ export const ThinkingBlock = ({
   }
   
   return (
-    <div className="select-none max-w-prose">
+    <div className="my-4">
       {/* Header */}
       <button
+        type="button"
         onClick={() => setIsExpanded(!isExpanded)}
-        className="flex w-full items-center gap-2 text-zinc-500 text-[12px] transition-colors hover:text-zinc-700 group"
+        aria-expanded={isExpanded}
+        aria-controls={panelId}
+        className="group flex items-center gap-2 text-left transition-colors focus-visible:outline-none"
       >
-        <motion.div
+        <div className="flex items-center gap-2">
+          {isComplete ? (
+            <span className="text-sm text-zinc-500 group-hover:text-zinc-800 transition-colors">
+              Thought for {elapsedSeconds}s
+            </span>
+          ) : (
+            <span className="text-sm text-zinc-800">
+              Thinking <span className="text-zinc-400 ml-1 font-normal">{elapsedSeconds}s</span>
+            </span>
+          )}
+        </div>
+        
+        <motion.span
+          aria-hidden="true"
           animate={{ rotate: isExpanded ? 90 : 0 }}
-          transition={{ duration: 0.15 }}
+          transition={shouldReduceMotion ? { duration: 0 } : { duration: 0.15 }}
+          className="text-zinc-400 group-hover:text-zinc-600"
         >
-          <ChevronRightIcon className="w-3.5 h-3.5" strokeWidth={2} />
-        </motion.div>
-        {isComplete ? (
-          <span className="font-medium">Thought for {elapsedSeconds}s</span>
-        ) : (
-          <span className="font-medium">
-            <TextShimmer as="span" className="inline">Thinking</TextShimmer>
-            <span className="text-zinc-500"> for {elapsedSeconds}s</span>
-          </span>
-        )}
+          <ChevronRightIcon className="h-3.5 w-3.5" strokeWidth={1.5} />
+        </motion.span>
       </button>
       
       {/* Steps Content */}
       <AnimatePresence initial={false}>
         {isExpanded && (
           <motion.div
-            initial={{ height: 0, opacity: 0 }}
-            animate={{ height: 'auto', opacity: 1 }}
-            exit={{ height: 0, opacity: 0 }}
-            transition={{ duration: 0.2, ease: [0.23, 1, 0.32, 1] }}
+            id={panelId}
+            initial={shouldReduceMotion ? false : { opacity: 0, height: 0 }}
+            animate={{ opacity: 1, height: 'auto' }}
+            exit={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, height: 0 }}
+            transition={shouldReduceMotion ? { duration: 0 } : { duration: 0.2, ease: [0.23, 1, 0.32, 1] }}
             className="overflow-hidden"
           >
-            <div className="mt-4 space-y-3">
-              {groupedSteps.map((group, groupIndex) => {
-                const agentColor = AGENT_COLORS[group.agent] || AGENT_COLORS.orchestrator;
-                const agentName = group.agent.charAt(0).toUpperCase() + group.agent.slice(1);
-                const isLastGroup = groupIndex === groupedSteps.length - 1;
+            <div className="pt-10 pb-2">
+              <div className="">
+                {groupedSteps.map((group, groupIndex) => {
+                  const agentName = group.agent.charAt(0).toUpperCase() + group.agent.slice(1);
+                  const isLastGroup = groupIndex === groupedSteps.length - 1;
 
-                return (
-                  <motion.div
-                    key={`${group.agent}-${groupIndex}`}
-                    initial={{ opacity: 0, y: -4 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    transition={{ delay: groupIndex * 0.05 }}
-                  >
-                    {/* Agent Row */}
-                    <div className="flex items-start gap-3 text-[13px]">
-                      {/* Dot + Line column */}
-                      <div className="relative flex flex-col items-center w-4 shrink-0 self-stretch">
-                        <div className={`w-2.5 h-2.5 rounded-full ${agentColor} shrink-0 mt-[4px]`} />
-                        {/* Solid line - starts below dot with gap */}
-                        {(group.steps.length > 0 || !isLastGroup) && (
-                          <div className="flex-1 w-px bg-zinc-200 mt-1.5 min-h-[8px]" />
-                        )}
+                  return (
+                    <div key={`${group.agent}-${groupIndex}`} className="flex gap-0 group">
+                      {/* Timeline column: dot + line */}
+                      <div className="w-4 shrink-0 flex flex-col items-center relative">
+                        {/* Dot - aligned with text baseline */}
+                        <div className="h-1 w-1 rounded-full bg-zinc-300 z-10 mt-1.5 ring-20 ring-white" />
+                        
+                        {/* Line - connects dots */}
+                        <div className={`w-px bg-zinc-200 absolute left-1/2 -translate-x-1/2 bottom-0 ${
+                          groupIndex === 0 ? 'top-1.5' : 'top-0'
+                        }`} />
                       </div>
-                      {/* Agent Name */}
-                      <div className="font-medium text-zinc-700 leading-normal">
-                        {agentName}
+
+                      {/* Content column */}
+                      <div className="flex-1 pl-4 pb-6">
+                        <div className="text-[11px] font-medium text-zinc-500 select-none mb-3">
+                          {agentName}
+                        </div>
+
+                      <div className="space-y-4">
+                        {group.steps.map((step, stepIndex) => {
+                          const isLastStepInGroup = stepIndex === group.steps.length - 1;
+                          const isActiveStep = !isComplete && isLastGroup && isLastStepInGroup;
+                          const metadata = (step.metadata ?? {}) as MetadataValue;
+                          const provider = toStringValue(metadata.provider);
+                          const sources = uniqueStrings(toStringArray(metadata.sources));
+                          const sourceUrls = uniqueStrings(toStringArray(metadata.source_urls));
+                          const tickers = uniqueStrings(toStringArray(metadata.tickers));
+                          const indicators = uniqueStrings(toStringArray(metadata.indicators));
+                          const tickerValues = toTickerValues(metadata.ticker_values);
+                          const indicatorValues = toIndicatorValues(metadata.indicator_values);
+                          const durationMs = toNumberValue(metadata.duration_ms);
+                          
+                          const headerMeta = [
+                            provider,
+                            durationMs ? formatDuration(durationMs) : null
+                          ].filter(Boolean).join(' • ');
+                          
+                          const sourceItems = [
+                            ...sourceUrls.map(url => ({ label: toSourceLabel(url), href: toSourceHref(url) })),
+                            ...sources.map(s => ({ label: s, href: undefined }))
+                          ];
+
+                          const showTickers = tickers.length > 0 && tickerValues.length === 0;
+                          const showIndicators = indicators.length > 0 && indicatorValues.length === 0;
+                          
+                          const hasMetadata = Boolean(
+                            sourceItems.length
+                            || showTickers
+                            || showIndicators
+                            || tickerValues.length
+                            || indicatorValues.length
+                          );
+
+                          /**
+                           * Renders step actions with minimalist typography.
+                           * Tool names and technical terms use monospace font.
+                           * Verb prefixes (Completed, Starting, etc.) are muted.
+                           */
+                          const renderStepAction = (action: string) => {
+                            // Pattern: "Completed tool_name"
+                            const completedMatch = action.match(/^Completed\s+(.+)$/);
+                            if (completedMatch) {
+                              return (
+                                <span className="inline-flex items-baseline gap-2">
+                                  <span className="text-zinc-400 font-normal">Completed</span>
+                                  <span className="font-mono text-[12px] text-zinc-700 tracking-tight">
+                                    {completedMatch[1]}
+                                  </span>
+                                </span>
+                              );
+                            }
+
+                            // Pattern: "Starting tool_name" or "Starting agentic research (max N turns)"
+                            const startingMatch = action.match(/^Starting\s+(.+)$/);
+                            if (startingMatch) {
+                              const content = startingMatch[1];
+                              // Check for agentic research pattern
+                              const agenticMatch = content.match(/^agentic research\s*\((.+)\)$/);
+                              if (agenticMatch) {
+                                return (
+                                  <span className="inline-flex items-baseline gap-2">
+                                    <span className="text-zinc-400 font-normal">Starting</span>
+                                    <span className="text-zinc-700">agentic research</span>
+                                    <span className="text-zinc-400 text-[11px]">({agenticMatch[1]})</span>
+                                  </span>
+                                );
+                              }
+                              return (
+                                <span className="inline-flex items-baseline gap-2">
+                                  <span className="text-zinc-400 font-normal">Starting</span>
+                                  <span className="font-mono text-[12px] text-zinc-700 tracking-tight">
+                                    {content}
+                                  </span>
+                                </span>
+                              );
+                            }
+
+                            // Pattern: "Planned N data tools: tool1, tool2, ..."
+                            const plannedMatch = action.match(/^Planned\s+(\d+)\s+data tools?:\s*(.*)$/);
+                            if (plannedMatch) {
+                              const count = plannedMatch[1];
+                              const tools = plannedMatch[2].split(',').map(t => t.trim()).filter(Boolean);
+                              return (
+                                <span className="inline-flex items-baseline gap-2 flex-wrap">
+                                  <span className="text-zinc-400 font-normal">Planned</span>
+                                  <span className="text-zinc-700">{count} tools</span>
+                                  {tools.length > 0 && (
+                                    <span className="font-mono text-[11px] text-zinc-500 tracking-tight">
+                                      {tools.join(' · ')}
+                                    </span>
+                                  )}
+                                </span>
+                              );
+                            }
+
+                            // Pattern: "Failed tool_name: error message"
+                            const failedMatch = action.match(/^Failed\s+([^:]+):\s*(.+)$/);
+                            if (failedMatch) {
+                              return (
+                                <span className="inline-flex items-baseline gap-2">
+                                  <span className="text-zinc-400 font-normal">Failed</span>
+                                  <span className="font-mono text-[12px] text-zinc-700 tracking-tight">
+                                    {failedMatch[1]}
+                                  </span>
+                                  <span className="text-zinc-400 text-[11px] truncate max-w-[200px]">
+                                    {failedMatch[2]}
+                                  </span>
+                                </span>
+                              );
+                            }
+
+                            // Pattern: "Loaded N past interactions"
+                            const loadedMatch = action.match(/^Loaded\s+(\d+)\s+(.+)$/);
+                            if (loadedMatch) {
+                              return (
+                                <span className="inline-flex items-baseline gap-2">
+                                  <span className="text-zinc-400 font-normal">Loaded</span>
+                                  <span className="text-zinc-700">{loadedMatch[1]}</span>
+                                  <span className="text-zinc-500">{loadedMatch[2]}</span>
+                                </span>
+                              );
+                            }
+
+                            // Pattern: "Turn N: M tool calls"
+                            const turnMatch = action.match(/^Turn\s+(\d+):\s*(.+)$/);
+                            if (turnMatch) {
+                              return (
+                                <span className="inline-flex items-baseline gap-2">
+                                  <span className="text-zinc-400 font-normal">Turn {turnMatch[1]}</span>
+                                  <span className="text-zinc-500">{turnMatch[2]}</span>
+                                </span>
+                              );
+                            }
+
+                            // Pattern: "Synthesizing response via method"
+                            const synthMatch = action.match(/^Synthesizing\s+response\s+via\s+(.+)$/);
+                            if (synthMatch) {
+                              return (
+                                <span className="inline-flex items-baseline gap-2">
+                                  <span className="text-zinc-400 font-normal">Synthesizing via</span>
+                                  <span className="font-mono text-[12px] text-zinc-700 tracking-tight">
+                                    {synthMatch[1]}
+                                  </span>
+                                </span>
+                              );
+                            }
+
+                            // Pattern: "Generating response_type response"
+                            const genMatch = action.match(/^Generating\s+(.+)\s+response$/);
+                            if (genMatch) {
+                              return (
+                                <span className="inline-flex items-baseline gap-2">
+                                  <span className="text-zinc-400 font-normal">Generating</span>
+                                  <span className="font-mono text-[12px] text-zinc-700 tracking-tight">
+                                    {genMatch[1]}
+                                  </span>
+                                </span>
+                              );
+                            }
+
+                            // Pattern: "Intelligence synthesis complete" or "Response synthesis complete"
+                            const synthCompleteMatch = action.match(/^(.+)\s+synthesis\s+complete$/i);
+                            if (synthCompleteMatch) {
+                              return (
+                                <span className="inline-flex items-baseline gap-2">
+                                  <span className="text-zinc-500">{synthCompleteMatch[1]} synthesis</span>
+                                  <span className="text-zinc-400 font-normal">complete</span>
+                                </span>
+                              );
+                            }
+
+                            // Pattern: "Found N results from web + X" or "Found N results"
+                            const foundMatch = action.match(/^Found\s+(\d+)\s+(.+)$/);
+                            if (foundMatch) {
+                              return (
+                                <span className="inline-flex items-baseline gap-2">
+                                  <span className="text-zinc-400 font-normal">Found</span>
+                                  <span className="text-zinc-700">{foundMatch[1]}</span>
+                                  <span className="text-zinc-500">{foundMatch[2]}</span>
+                                </span>
+                              );
+                            }
+
+                            // Pattern: "Fetched N ticker prices" or "Fetched N macro indicators"
+                            const fetchedMatch = action.match(/^Fetched\s+(\d+)\s+(.+)$/);
+                            if (fetchedMatch) {
+                              return (
+                                <span className="inline-flex items-baseline gap-2">
+                                  <span className="text-zinc-400 font-normal">Fetched</span>
+                                  <span className="text-zinc-700">{fetchedMatch[1]}</span>
+                                  <span className="text-zinc-500">{fetchedMatch[2]}</span>
+                                </span>
+                              );
+                            }
+
+                            // Pattern: "Fetching ticker prices" or "Fetching macro indicators"
+                            const fetchingMatch = action.match(/^Fetching\s+(.+)$/);
+                            if (fetchingMatch) {
+                              return (
+                                <span className="inline-flex items-baseline gap-2">
+                                  <span className="text-zinc-400 font-normal">Fetching</span>
+                                  <span className="text-zinc-500">{fetchingMatch[1]}</span>
+                                </span>
+                              );
+                            }
+
+                            // Pattern: "Searching: query..." (with colon = query content)
+                            const searchingQueryMatch = action.match(/^Searching:\s+(.+)$/);
+                            if (searchingQueryMatch) {
+                              return (
+                                <span className="inline-flex items-baseline gap-2">
+                                  <span className="text-zinc-400 font-normal">Searching</span>
+                                  <span className="text-zinc-500 truncate max-w-[300px]">
+                                    {searchingQueryMatch[1]}
+                                  </span>
+                                </span>
+                              );
+                            }
+
+                            // Pattern: "Searching X/Twitter: query..." (with colon = query content)
+                            const searchingXQueryMatch = action.match(/^Searching X\/Twitter:\s+(.+)$/);
+                            if (searchingXQueryMatch) {
+                              return (
+                                <span className="inline-flex items-baseline gap-2">
+                                  <span className="text-zinc-400 font-normal">Searching</span>
+                                  <span className="font-mono text-[12px] text-zinc-700 tracking-tight">X</span>
+                                  <span className="text-zinc-500 truncate max-w-[300px]">
+                                    {searchingXQueryMatch[1]}
+                                  </span>
+                                </span>
+                              );
+                            }
+
+                            // Pattern: "Searching web + X", "Searching the web", "Searching X/Twitter" (mode without query)
+                            const searchingModeMatch = action.match(/^Searching\s+(web \+ X|the web|X\/Twitter)$/);
+                            if (searchingModeMatch) {
+                              const mode = searchingModeMatch[1];
+                              const modeDisplay = mode === 'X/Twitter' ? 'X' : mode;
+                              return (
+                                <span className="inline-flex items-baseline gap-2">
+                                  <span className="text-zinc-400 font-normal">Searching</span>
+                                  <span className="text-zinc-500">{modeDisplay}</span>
+                                </span>
+                              );
+                            }
+
+                            // Pattern: "Querying provider_name"
+                            const queryingMatch = action.match(/^Querying\s+(.+)$/);
+                            if (queryingMatch) {
+                              return (
+                                <span className="inline-flex items-baseline gap-2">
+                                  <span className="text-zinc-400 font-normal">Querying</span>
+                                  <span className="font-mono text-[12px] text-zinc-700 tracking-tight">
+                                    {queryingMatch[1]}
+                                  </span>
+                                </span>
+                              );
+                            }
+
+                            // Pattern: "Trying DuckDuckGo fallback" or similar fallback messages
+                            const fallbackMatch = action.match(/^(.+)\s+fallback$/i);
+                            if (fallbackMatch) {
+                              return (
+                                <span className="inline-flex items-baseline gap-2">
+                                  <span className="text-zinc-500">{fallbackMatch[1]}</span>
+                                  <span className="text-zinc-400 font-normal">fallback</span>
+                                </span>
+                              );
+                            }
+
+                            // Pattern: "X search failed, falling back to web only"
+                            const failedFallbackMatch = action.match(/^(.+)\s+failed,\s+(.+)$/);
+                            if (failedFallbackMatch) {
+                              return (
+                                <span className="inline-flex items-baseline gap-2">
+                                  <span className="text-zinc-500">{failedFallbackMatch[1]}</span>
+                                  <span className="text-zinc-400 font-normal">failed</span>
+                                  <span className="text-zinc-400 text-[11px]">{failedFallbackMatch[2]}</span>
+                                </span>
+                              );
+                            }
+
+                            // Pattern: "Starting analysis pipeline"
+                            if (action === 'Starting analysis pipeline') {
+                              return (
+                                <span className="inline-flex items-baseline gap-2">
+                                  <span className="text-zinc-400 font-normal">Starting</span>
+                                  <span className="text-zinc-700">analysis pipeline</span>
+                                </span>
+                              );
+                            }
+
+                            // Pattern: "Starting full intelligence gathering"
+                            if (action === 'Starting full intelligence gathering') {
+                              return (
+                                <span className="inline-flex items-baseline gap-2">
+                                  <span className="text-zinc-400 font-normal">Starting</span>
+                                  <span className="text-zinc-700">full intelligence gathering</span>
+                                </span>
+                              );
+                            }
+
+                            // Pattern: "Running deep financial scan" or "Running Monte Carlo..." or "Running stress test: scenario"
+                            const runningMatch = action.match(/^Running\s+(.+)$/);
+                            if (runningMatch) {
+                              const content = runningMatch[1];
+                              // Check for stress test pattern
+                              const stressTestMatch = content.match(/^stress test:\s+(.+)$/);
+                              if (stressTestMatch) {
+                                return (
+                                  <span className="inline-flex items-baseline gap-2">
+                                    <span className="text-zinc-400 font-normal">Running</span>
+                                    <span className="text-zinc-500">stress test</span>
+                                    <span className="font-mono text-[12px] text-zinc-700 tracking-tight">
+                                      {stressTestMatch[1]}
+                                    </span>
+                                  </span>
+                                );
+                              }
+                              return (
+                                <span className="inline-flex items-baseline gap-2">
+                                  <span className="text-zinc-400 font-normal">Running</span>
+                                  <span className="text-zinc-500">{content}</span>
+                                </span>
+                              );
+                            }
+
+                            // Pattern: "Connecting to Firefly SQL" or "Connecting to ..."
+                            const connectingMatch = action.match(/^Connecting to\s+(.+)$/);
+                            if (connectingMatch) {
+                              return (
+                                <span className="inline-flex items-baseline gap-2">
+                                  <span className="text-zinc-400 font-normal">Connecting to</span>
+                                  <span className="font-mono text-[12px] text-zinc-700 tracking-tight">
+                                    {connectingMatch[1]}
+                                  </span>
+                                </span>
+                              );
+                            }
+
+                            // Pattern: "Analyzing provided cash flow data" or "Analyzing historical drawdown: scenario"
+                            const analyzingMatch = action.match(/^Analyzing\s+(.+)$/);
+                            if (analyzingMatch) {
+                              const content = analyzingMatch[1];
+                              const drawdownMatch = content.match(/^historical drawdown:\s+(.+)$/);
+                              if (drawdownMatch) {
+                                return (
+                                  <span className="inline-flex items-baseline gap-2">
+                                    <span className="text-zinc-400 font-normal">Analyzing</span>
+                                    <span className="text-zinc-500">historical drawdown</span>
+                                    <span className="font-mono text-[12px] text-zinc-700 tracking-tight">
+                                      {drawdownMatch[1]}
+                                    </span>
+                                  </span>
+                                );
+                              }
+                              return (
+                                <span className="inline-flex items-baseline gap-2">
+                                  <span className="text-zinc-400 font-normal">Analyzing</span>
+                                  <span className="text-zinc-500">{content}</span>
+                                </span>
+                              );
+                            }
+
+                            // Pattern: "Analysis complete: healthy/warning/critical" or "Simulation complete: approved"
+                            const completeStatusMatch = action.match(/^(.+)\s+complete:\s+(.+)$/);
+                            if (completeStatusMatch) {
+                              return (
+                                <span className="inline-flex items-baseline gap-2">
+                                  <span className="text-zinc-500">{completeStatusMatch[1]}</span>
+                                  <span className="text-zinc-400 font-normal">complete</span>
+                                  <span className="font-mono text-[12px] text-zinc-700 tracking-tight">
+                                    {completeStatusMatch[2]}
+                                  </span>
+                                </span>
+                              );
+                            }
+
+                            // Pattern: "Analysis complete" (final, no status)
+                            if (action === 'Analysis complete') {
+                              return (
+                                <span className="inline-flex items-baseline gap-2">
+                                  <span className="text-zinc-500">Analysis</span>
+                                  <span className="text-zinc-400 font-normal">complete</span>
+                                </span>
+                              );
+                            }
+
+                            // Pattern: "Tool execution complete"
+                            if (action === 'Tool execution complete') {
+                              return (
+                                <span className="inline-flex items-baseline gap-2">
+                                  <span className="text-zinc-500">Tool execution</span>
+                                  <span className="text-zinc-400 font-normal">complete</span>
+                                </span>
+                              );
+                            }
+
+                            // Pattern: "Synthesizing response" or "Synthesizing N sources"
+                            const synthesizingMatch = action.match(/^Synthesizing\s+(.+)$/);
+                            if (synthesizingMatch) {
+                              const content = synthesizingMatch[1];
+                              // Check for "N sources" pattern
+                              const sourcesMatch = content.match(/^(\d+)\s+sources$/);
+                              if (sourcesMatch) {
+                                return (
+                                  <span className="inline-flex items-baseline gap-2">
+                                    <span className="text-zinc-400 font-normal">Synthesizing</span>
+                                    <span className="text-zinc-700">{sourcesMatch[1]}</span>
+                                    <span className="text-zinc-500">sources</span>
+                                  </span>
+                                );
+                              }
+                              return (
+                                <span className="inline-flex items-baseline gap-2">
+                                  <span className="text-zinc-400 font-normal">Synthesizing</span>
+                                  <span className="text-zinc-500">{content}</span>
+                                </span>
+                              );
+                            }
+
+                            // Pattern: "Response ready"
+                            if (action === 'Response ready') {
+                              return (
+                                <span className="inline-flex items-baseline gap-2">
+                                  <span className="text-zinc-500">Response</span>
+                                  <span className="text-zinc-400 font-normal">ready</span>
+                                </span>
+                              );
+                            }
+
+                            // Pattern: "Simulating HKD 10,000 expense"
+                            const simulatingMatch = action.match(/^Simulating\s+(.+)$/);
+                            if (simulatingMatch) {
+                              return (
+                                <span className="inline-flex items-baseline gap-2">
+                                  <span className="text-zinc-400 font-normal">Simulating</span>
+                                  <span className="text-zinc-500">{simulatingMatch[1]}</span>
+                                </span>
+                              );
+                            }
+
+                            // Pattern: "Projecting financial runway"
+                            const projectingMatch = action.match(/^Projecting\s+(.+)$/);
+                            if (projectingMatch) {
+                              return (
+                                <span className="inline-flex items-baseline gap-2">
+                                  <span className="text-zinc-400 font-normal">Projecting</span>
+                                  <span className="text-zinc-500">{projectingMatch[1]}</span>
+                                </span>
+                              );
+                            }
+
+                            // Pattern: "New user detected - rendering onboarding" or "Data unavailable - rendering error state"
+                            const dashStatusMatch = action.match(/^(.+)\s+-\s+(.+)$/);
+                            if (dashStatusMatch) {
+                              return (
+                                <span className="inline-flex items-baseline gap-2">
+                                  <span className="text-zinc-500">{dashStatusMatch[1]}</span>
+                                  <span className="text-zinc-300">—</span>
+                                  <span className="text-zinc-400">{dashStatusMatch[2]}</span>
+                                </span>
+                              );
+                            }
+
+                            // Pattern: "Retrieving relevant tools from knowledge base"
+                            const retrievingMatch = action.match(/^Retrieving\s+(.+)$/);
+                            if (retrievingMatch) {
+                              return (
+                                <span className="inline-flex items-baseline gap-2">
+                                  <span className="text-zinc-400 font-normal">Retrieving</span>
+                                  <span className="text-zinc-500">{retrievingMatch[1]}</span>
+                                </span>
+                              );
+                            }
+
+                            // Pattern: "Planning data collection strategy"
+                            const planningMatch = action.match(/^Planning\s+(.+)$/);
+                            if (planningMatch) {
+                              return (
+                                <span className="inline-flex items-baseline gap-2">
+                                  <span className="text-zinc-400 font-normal">Planning</span>
+                                  <span className="text-zinc-500">{planningMatch[1]}</span>
+                                </span>
+                              );
+                            }
+
+                            // Default: return as-is
+                            return <span>{action}</span>;
+                          };
+
+                          return (
+                            <div
+                              key={`${step.agent}-${stepIndex}`}
+                              className="group/step"
+                            >
+                              <div className="flex items-baseline justify-between gap-4 text-[13px] text-zinc-700 leading-relaxed">
+                                {isActiveStep ? (
+                                  <TextShimmer className="text-[13px] text-zinc-900">
+                                    {renderStepAction(step.action)}
+                                  </TextShimmer>
+                                ) : (
+                                  renderStepAction(step.action)
+                                )}
+                                {headerMeta && (
+                                  <span className="text-[11px] text-zinc-400 select-none whitespace-nowrap">
+                                    {headerMeta}
+                                  </span>
+                                )}
+                              </div>
+                              
+                              {hasMetadata && (
+                                <div className="mt-3 space-y-3">
+                                  {sourceItems.length > 0 && renderMetaRow('Sources', (
+                                    <div className="flex flex-wrap gap-2">
+                                      {sourceItems.map((item, i) => (
+                                        item.href ? (
+                                          <a 
+                                            key={i} 
+                                            href={item.href}
+                                            target="_blank"
+                                            rel="noopener noreferrer"
+                                            className="bg-zinc-100 hover:bg-zinc-200 text-zinc-600 px-2 py-0.5 rounded text-[11px] transition-colors truncate max-w-[200px]"
+                                          >
+                                            {item.label}
+                                          </a>
+                                        ) : (
+                                          <span key={i} className="bg-zinc-100 text-zinc-600 px-2 py-0.5 rounded text-[11px]">
+                                            {item.label}
+                                          </span>
+                                        )
+                                      ))}
+                                    </div>
+                                  ))}
+                                  
+                                  {tickerValues.length > 0 && renderMetaRow('Prices', (
+                                    <div className="flex flex-wrap gap-x-5 gap-y-1">
+                                      {tickerValues.map((item, i) => (
+                                        <span key={i}>
+                                          <span className="text-zinc-500">{item.ticker}</span>
+                                          <span className="ml-2 text-zinc-900">{formatCurrencyValue(item.price ?? 0, item.currency)}</span>
+                                          {item.change_percent != null && (
+                                            <span className={`ml-1.5 text-[11px] ${item.change_percent >= 0 ? 'text-emerald-500/60' : 'text-rose-500/60'}`}>
+                                              {item.change_percent > 0 ? '+' : ''}{formatPercentValue(item.change_percent)}
+                                            </span>
+                                          )}
+                                        </span>
+                                      ))}
+                                    </div>
+                                  ))}
+                                  
+                                  {showTickers && renderMetaRow('Tickers', tickers.join(', '))}
+                                  
+                                  {indicatorValues.length > 0 && renderMetaRow('Data', (
+                                    <div className="flex flex-wrap gap-x-5 gap-y-1">
+                                      {indicatorValues.map((item, i) => (
+                                        <span key={i}>
+                                          <span className="text-zinc-500">{formatIndicatorLabel(item.indicator)}</span>
+                                          <span className="ml-2 text-zinc-900">{item.value}</span>
+                                        </span>
+                                      ))}
+                                    </div>
+                                  ))}
+                                  
+                                  {showIndicators && renderMetaRow('Data', indicators.map(formatIndicatorLabel).join(', '))}
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
                       </div>
                     </div>
-
-                    {/* Steps (Uncolored) */}
-                    {group.steps.map((step, stepIndex) => {
-                      const isLastStepInGroup = stepIndex === group.steps.length - 1;
-                      const isLastStepOverall = isLastGroup && isLastStepInGroup;
-                      const isActive = !isComplete && isLastStepOverall;
-
-                      return (
-                        <div key={stepIndex} className="flex items-start gap-3 text-[12px] mt-1.5">
-                          {/* Dot + Line column */}
-                          <div className="relative flex flex-col items-center w-4 shrink-0 self-stretch">
-                            <div className={`w-[5px] h-[5px] rounded-full mt-[5px] shrink-0 ${isActive ? 'bg-zinc-400 animate-pulse' : 'bg-zinc-300'}`} />
-                            {/* Solid line - only if not last step overall */}
-                            {!isLastStepOverall && (
-                              <div className="flex-1 w-px bg-zinc-200 mt-1.5 min-h-[6px]" />
-                            )}
-                          </div>
-                          
-                          {/* Content */}
-                          <div className={`leading-normal ${isActive ? 'text-zinc-600' : 'text-zinc-400'}`}>
-                            {isActive ? (
-                              <TextShimmer className="inline">{step.action}</TextShimmer>
-                            ) : (
-                              step.action
-                            )}
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </motion.div>
-                );
-              })}
+                  );
+                })}
+              </div>
             </div>
           </motion.div>
         )}

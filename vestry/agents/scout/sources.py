@@ -563,6 +563,12 @@ class AsyncMarketDataClient:
                 price = float(
                     row.get("last_price") or row.get("price") or row.get("close") or 0.0
                 )
+                # Try to get change_percent from various possible column names
+                change_percent = (
+                    row.get("change_percent")
+                    or row.get("regularMarketChangePercent")
+                    or row.get("percent_change")
+                )
                 if price > 0:
                     return MarketDataSnapshot(
                         ticker=ticker,
@@ -570,6 +576,7 @@ class AsyncMarketDataClient:
                         currency=str(row.get("currency", "USD")),
                         pe_ratio=float(row.get("pe_ratio") or row.get("pe") or 0.0)
                         or None,
+                        change_percent=float(change_percent) if change_percent is not None else None,
                         source="openbb",
                     )
         except Exception as e:
@@ -589,12 +596,25 @@ class AsyncMarketDataClient:
 
         try:
             asset = yf.Ticker(ticker)
-            info = asset.fast_info
-            if hasattr(info, "last_price") and info.last_price:
+            # Use full info for change_percent, fall back to fast_info for price
+            full_info = asset.info
+            price = full_info.get("regularMarketPrice") or full_info.get("previousClose")
+            currency = full_info.get("currency")
+            change_percent = full_info.get("regularMarketChangePercent")
+            
+            if not price:
+                # Fallback to fast_info
+                fast = asset.fast_info
+                if hasattr(fast, "last_price") and fast.last_price:
+                    price = float(fast.last_price)
+                    currency = fast.currency if hasattr(fast, "currency") else "USD"
+            
+            if price:
                 return MarketDataSnapshot(
                     ticker=ticker,
-                    price=float(info.last_price),
-                    currency=info.currency if hasattr(info, "currency") else "USD",
+                    price=float(price),
+                    currency=currency,
+                    change_percent=float(change_percent) if change_percent is not None else None,
                     source="yfinance",
                 )
         except Exception as e:

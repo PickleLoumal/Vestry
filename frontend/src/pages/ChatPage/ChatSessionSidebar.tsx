@@ -3,22 +3,52 @@ import { PlusIcon, ClockIcon, SearchIcon } from '@/components/ui/Icons';
 import { cn } from '@/lib/utils';
 import { motion } from 'framer-motion';
 
+const formatRelativeTime = (dateString: string | undefined): string => {
+  if (!dateString) return '';
+  
+  // Ensure timestamp is treated as UTC if no timezone specified
+  const hasTimezone = dateString.endsWith('Z') || dateString.includes('+') || /T\d{2}:\d{2}:\d{2}[+-]/.test(dateString);
+  const normalizedDate = hasTimezone ? dateString : `${dateString}Z`;
+  
+  const date = new Date(normalizedDate);
+  const now = new Date();
+  const diffMs = now.getTime() - date.getTime();
+  const diffMins = Math.floor(diffMs / 60000);
+  const diffHours = Math.floor(diffMs / 3600000);
+  const diffDays = Math.floor(diffMs / 86400000);
+  
+  if (diffMins < 1) return 'Just now';
+  if (diffMins < 60) return `${diffMins}m ago`;
+  if (diffHours < 24) return `${diffHours}h ago`;
+  if (diffDays < 7) return `${diffDays}d ago`;
+  
+  // Format as date for older items
+  return date.toLocaleDateString('en-US', { 
+    month: 'short', 
+    day: 'numeric',
+    year: date.getFullYear() !== now.getFullYear() ? 'numeric' : undefined
+  });
+};
+
 interface SessionInfo {
   id: string;
   preview?: string;
   messageCount?: number;
+  createdAt?: string;
 }
 
 interface ChatSessionSidebarProps {
   currentSessionId: string;
   onSessionSelect: (sessionId: string) => void;
   onNewSession: () => void;
+  refreshTrigger?: number; // Increment to force refresh
 }
 
 export function ChatSessionSidebar({ 
   currentSessionId, 
   onSessionSelect, 
-  onNewSession 
+  onNewSession,
+  refreshTrigger = 0
 }: ChatSessionSidebarProps) {
   const [sessions, setSessions] = useState<SessionInfo[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -35,8 +65,9 @@ export function ChatSessionSidebar({
         if (response.ok) {
           const sessionIds: string[] = await response.json();
           
+          // Fetch previews for all sessions (up to 30 to allow proper sorting)
           const sessionsWithPreviews = await Promise.all(
-            sessionIds.slice(0, 15).map(async (id) => {
+            sessionIds.slice(0, 30).map(async (id) => {
               try {
                 const historyRes = await fetch(
                   `http://127.0.0.1:8000/agents/sessions/${id}/history?limit=1`,
@@ -48,6 +79,7 @@ export function ChatSessionSidebar({
                     id,
                     preview: history[0]?.query?.slice(0, 50) || 'Empty session',
                     messageCount: history.length,
+                    createdAt: history[0]?.created_at,
                   };
                 }
               } catch {
@@ -57,7 +89,17 @@ export function ChatSessionSidebar({
             })
           );
           
-          setSessions(sessionsWithPreviews);
+          // Sort by creation time (newest first), THEN slice to show top 20
+          const sortedSessions = sessionsWithPreviews
+            .sort((a, b) => {
+              if (!a.createdAt && !b.createdAt) return 0;
+              if (!a.createdAt) return 1;
+              if (!b.createdAt) return -1;
+              return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
+            })
+            .slice(0, 20);
+          
+          setSessions(sortedSessions);
         }
       } catch (error) {
         console.error('Failed to fetch sessions:', error);
@@ -67,7 +109,7 @@ export function ChatSessionSidebar({
     };
 
     fetchSessions();
-  }, [currentSessionId]);
+  }, [currentSessionId, refreshTrigger]);
 
   const filteredSessions = sessions.filter(s => 
     s.preview?.toLowerCase().includes(searchQuery.toLowerCase()) || 
@@ -138,9 +180,9 @@ export function ChatSessionSidebar({
                       )}>
                         {session.preview}
                       </p>
-                      <div className="flex items-center gap-2 mt-1 opacity-60 group-hover:opacity-90 transition-opacity">
-                        <span className="text-[10px] text-zinc-400 font-medium">
-                          {session.id.slice(0, 8)}
+                      <div className="flex items-center gap-2 mt-1.5 opacity-60 group-hover:opacity-90 transition-opacity">
+                        <span className="text-[11px] text-zinc-400">
+                          {formatRelativeTime(session.createdAt)}
                         </span>
                       </div>
                     </div>

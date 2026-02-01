@@ -7,7 +7,7 @@ and the context retrieved for LLM prompt injection.
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any
 
 from pydantic import BaseModel, Field
@@ -53,8 +53,8 @@ class Interaction(BaseModel):
         description="Unix timestamp in milliseconds when thinking started",
     )
     created_at: datetime = Field(
-        default_factory=datetime.utcnow,
-        description="Timestamp when the interaction was created",
+        default_factory=lambda: datetime.now(timezone.utc),
+        description="Timestamp when the interaction was created (timezone-aware UTC)",
     )
     success: bool = Field(
         default=True,

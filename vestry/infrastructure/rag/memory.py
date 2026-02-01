@@ -201,12 +201,11 @@ class MemoryService:
         import json as json_lib
         import asyncio
 
-        if not self._embedder:
-            raise RuntimeError("Embedder not configured. Set VOYAGE_API_KEY.")
-
-        # Generate embedding in a thread to avoid blocking the event loop
-        embedding = (await asyncio.to_thread(self._embedder, [interaction.query]))[0]
-        emb_str = f"[{','.join(str(x) for x in embedding)}]"
+        emb_str: str | None = None
+        if self._embedder:
+            # Generate embedding in a thread to avoid blocking the event loop
+            embedding = (await asyncio.to_thread(self._embedder, [interaction.query]))[0]
+            emb_str = f"[{','.join(str(x) for x in embedding)}]"
 
         # Convert widget_response dict to JSON string for JSONB storage
         widget_response_json = (
@@ -352,7 +351,8 @@ class MemoryService:
         import asyncio
 
         if not self._embedder:
-            raise RuntimeError("Embedder not configured. Set VOYAGE_API_KEY.")
+            logger.debug("similarity_search_skipped", reason="embedder_unavailable")
+            return []
 
         # Generate query embedding in a thread to avoid blocking the event loop
         embedding = (await asyncio.to_thread(self._embedder, [query]))[0]

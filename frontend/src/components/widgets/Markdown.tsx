@@ -10,6 +10,8 @@ export const Markdown: React.FC<MarkdownWidget> = ({ content }) => {
     // CRITICAL: Convert literal \n (backslash-n) to actual newlines
     // This happens when JSON contains \\n which becomes \n in the string
     .replace(/\\n/g, '\n')
+    // Clean Grok XML citations: convert to simple [N] format before Markdown parsing
+    .replace(/<grok:render\s+type="render_inline_citation">\s*<argument\s+name="citation_id">(\d+)<\/argument>\s*<\/grok:render>/gi, '[$1]')
     // Ensure **I. Section** headers have proper line breaks after them
     .replace(/(\*\*[IVX]+\.\s[^*]+\*\*)\s*(?=\S)/g, '$1\n\n')
     // Normalize multiple newlines
@@ -58,8 +60,9 @@ export const Markdown: React.FC<MarkdownWidget> = ({ content }) => {
                 );
               }
               
+              // Non-section bold text: render without bold (minimalist style)
               return (
-                <span className="font-semibold text-black">
+                <span className="text-black">
                   <CitationText>{children}</CitationText>
                 </span>
               );

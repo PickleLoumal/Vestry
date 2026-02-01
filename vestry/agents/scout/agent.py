@@ -19,6 +19,7 @@ import time
 from collections.abc import Callable, Sequence
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any, Protocol
+from urllib.parse import urlparse
 
 from langfuse import observe
 
@@ -47,6 +48,7 @@ if TYPE_CHECKING:
 
 logger = get_logger(__name__)
 tracer = get_tracer(__name__)
+MAX_METADATA_ITEMS = 6
 
 
 class SearchClientProtocol(Protocol):
@@ -227,7 +229,12 @@ class ScoutAgent:
                         topic_preview=directives.search_topic[:50],
                     )
                     if on_event:
-                        on_event("scout", f"Searching web + X: {directives.search_topic[:40]}...", "tools", None)
+                        on_event(
+                            "scout",
+                            "Searching web + X",
+                            "tools",
+                            {"search_mode": "web_x"},
+                        )
                     tasks.append(
                         self._timed_social_search(
                             directives.search_topic, x_search_focus, on_event
@@ -241,7 +248,12 @@ class ScoutAgent:
                         topic_preview=directives.search_topic[:50],
                     )
                     if on_event:
-                        on_event("scout", f"Searching: {directives.search_topic[:40]}...", "tools", None)
+                        on_event(
+                            "scout",
+                            "Searching the web",
+                            "tools",
+                            {"search_mode": "web_only"},
+                        )
                     tasks.append(self._timed_search(directives.search_topic, on_event))
                     task_names.append("search")
             elif use_x_search and x_search_focus and settings.xai_x_search_enabled:
@@ -252,7 +264,12 @@ class ScoutAgent:
                     focus_preview=x_search_focus[:50],
                 )
                 if on_event:
-                    on_event("scout", f"Searching X/Twitter: {x_search_focus[:40]}...", "tools", None)
+                    on_event(
+                        "scout",
+                        "Searching X/Twitter",
+                        "tools",
+                        {"search_mode": "x_only"},
+                    )
                 tasks.append(self._timed_social_search(x_search_focus, x_search_focus, on_event))
                 task_names.append("x_search")
             else:
@@ -267,7 +284,15 @@ class ScoutAgent:
                     tickers_count=len(directives.target_tickers),
                 )
                 if on_event:
-                    on_event("scout", f"Fetching prices: {', '.join(directives.target_tickers[:3])}...", "tools", {"tickers": directives.target_tickers})
+                    tickers, tickers_total = self._limit_metadata_list(
+                        directives.target_tickers
+                    )
+                    on_event(
+                        "scout",
+                        "Fetching ticker prices",
+                        "tools",
+                        {"tickers": tickers, "tickers_total": tickers_total},
+                    )
                 tasks.append(self._timed_market_snapshot(directives.target_tickers, on_event))
                 task_names.append("market")
             else:
@@ -329,7 +354,15 @@ class ScoutAgent:
                 synth_start = time.time()
                 logger.debug("scout_execute_synthesis_start", search_results_count=len(search_results))
                 if on_event:
-                    on_event("scout", f"Synthesizing {len(search_results)} sources", "synthesis", {"sources": len(search_results)})
+                    sources, sources_total = self._limit_metadata_list(
+                        self._extract_domains(search_results)
+                    )
+                    on_event(
+                        "scout",
+                        f"Synthesizing {len(search_results)} sources",
+                        "synthesis",
+                        {"sources": sources, "sources_total": sources_total},
+                    )
                 payload = await self.synthesizer.synthesize(
                     task=task,
                     intent=intent,
@@ -406,7 +439,12 @@ class ScoutAgent:
         logger.debug("scout_search_start", provider=provider_name, topic_preview=topic[:50])
         
         if on_event:
-            on_event("scout", f"Querying {provider_name}", "tools", {"provider": provider_name})
+            on_event(
+                "scout",
+                f"Querying {provider_name}",
+                "tools",
+                {"provider": provider_name},
+            )
 
         try:
             result = await self.web_search.search([topic], depth="basic")
@@ -428,7 +466,29 @@ class ScoutAgent:
                 results_count=len(result),
             )
             if on_event:
-                on_event("scout", f"Found {len(result)} results", "tools", {"results": len(result), "duration_ms": int(search_time * 1000)})
+                sources, sources_total = self._limit_metadata_list(
+                    self._extract_domains(result)
+                )
+                source_urls, source_urls_total = self._limit_metadata_list(
+                    [entry.url for entry in result if isinstance(entry, SearchResult)]
+                )
+                metadata = {
+                    "results": len(result),
+                    "duration_ms": int(search_time * 1000),
+                    "provider": provider_name,
+                    "query": topic,
+                    "sources": sources,
+                    "sources_total": sources_total,
+                }
+                if source_urls:
+                    metadata["source_urls"] = source_urls
+                    metadata["source_urls_total"] = source_urls_total
+                on_event(
+                    "scout",
+                    f"Found {len(result)} results",
+                    "tools",
+                    metadata,
+                )
             return result
 
         except Exception as e:
@@ -455,7 +515,28 @@ class ScoutAgent:
                     results_count=len(result),
                 )
                 if on_event:
-                    on_event("scout", f"Fallback succeeded: {len(result)} results", "tools", {"results": len(result)})
+                    sources, sources_total = self._limit_metadata_list(
+                        self._extract_domains(result)
+                    )
+                    source_urls, source_urls_total = self._limit_metadata_list(
+                        [entry.url for entry in result if isinstance(entry, SearchResult)]
+                    )
+                    metadata = {
+                        "results": len(result),
+                        "provider": "DuckDuckGo",
+                        "query": topic,
+                        "sources": sources,
+                        "sources_total": sources_total,
+                    }
+                    if source_urls:
+                        metadata["source_urls"] = source_urls
+                        metadata["source_urls_total"] = source_urls_total
+                    on_event(
+                        "scout",
+                        f"Fallback succeeded: {len(result)} results",
+                        "tools",
+                        metadata,
+                    )
                 return result
             except Exception as ddg_error:
                 total_time = time.time() - start
@@ -494,7 +575,12 @@ class ScoutAgent:
         logger.debug("scout_social_search_start", topic_preview=topic[:50], x_focus_preview=x_focus[:50] if x_focus else "")
         
         if on_event:
-            on_event("scout", "Querying x.ai with web + X/Twitter", "tools", None)
+            on_event(
+                "scout",
+                "Querying x.ai with web + X/Twitter",
+                "tools",
+                {"provider": "x.ai", "search_mode": "web_x"},
+            )
 
         # Ensure XAI client is available
         if self._xai_client is None:
@@ -520,7 +606,30 @@ class ScoutAgent:
                 results_count=len(result),
             )
             if on_event:
-                on_event("scout", f"Found {len(result)} results from web + X", "tools", {"results": len(result), "duration_ms": int(social_time * 1000)})
+                sources, sources_total = self._limit_metadata_list(
+                    self._extract_domains(result)
+                )
+                source_urls, source_urls_total = self._limit_metadata_list(
+                    [entry.url for entry in result if isinstance(entry, SearchResult)]
+                )
+                metadata = {
+                    "results": len(result),
+                    "duration_ms": int(social_time * 1000),
+                    "provider": "x.ai",
+                    "query": topic,
+                    "sources": sources,
+                    "sources_total": sources_total,
+                    "search_mode": "web_x",
+                }
+                if source_urls:
+                    metadata["source_urls"] = source_urls
+                    metadata["source_urls_total"] = source_urls_total
+                on_event(
+                    "scout",
+                    f"Found {len(result)} results from web + X",
+                    "tools",
+                    metadata,
+                )
             return result
 
         except Exception as e:
@@ -571,7 +680,21 @@ class ScoutAgent:
                 tickers_count=len(result),
             )
             if on_event:
-                on_event("scout", f"Fetched {len(result)} ticker prices", "tools", {"tickers": len(result), "duration_ms": int(market_time * 1000)})
+                tickers, tickers_total = self._limit_metadata_list(list(result.keys()))
+                data_sources = self._extract_market_sources(result)
+                ticker_values = self._build_ticker_value_items(result, tickers)
+                on_event(
+                    "scout",
+                    f"Fetched {len(result)} ticker prices",
+                    "tools",
+                    {
+                        "tickers": tickers,
+                        "tickers_total": tickers_total,
+                        "ticker_values": ticker_values,
+                        "data_sources": data_sources,
+                        "duration_ms": int(market_time * 1000),
+                    },
+                )
             return result
         except Exception as e:
             market_time = time.time() - start
@@ -609,7 +732,23 @@ class ScoutAgent:
                 keys_count=len(result),
             )
             if on_event:
-                on_event("scout", f"Fetched {len(result)} macro indicators", "tools", {"indicators": len(result), "duration_ms": int(macro_time * 1000)})
+                indicators, indicators_total = self._limit_metadata_list(
+                    list(result.keys())
+                )
+                data_sources = ["openbb"] if indicators_total > 0 else []
+                indicator_values = self._build_indicator_value_items(result, indicators)
+                on_event(
+                    "scout",
+                    f"Fetched {len(result)} macro indicators",
+                    "tools",
+                    {
+                        "indicators": indicators,
+                        "indicators_total": indicators_total,
+                        "indicator_values": indicator_values,
+                        "data_sources": data_sources,
+                        "duration_ms": int(macro_time * 1000),
+                    },
+                )
             return result
         except Exception as e:
             macro_time = time.time() - start
@@ -690,6 +829,115 @@ class ScoutAgent:
                     )
 
         return signals
+
+    @staticmethod
+    def _normalize_domain(url: str) -> str | None:
+        if not url:
+            return None
+        parsed = urlparse(url)
+        if not parsed.netloc and "://" not in url:
+            parsed = urlparse(f"https://{url}")
+        domain = parsed.netloc.strip()
+        return domain or None
+
+    def _extract_domains(self, results: Sequence[SearchResult]) -> list[str]:
+        domains: list[str] = []
+        seen: set[str] = set()
+        for result in results:
+            domain = self._normalize_domain(result.url)
+            if domain and domain not in seen:
+                domains.append(domain)
+                seen.add(domain)
+        return domains
+
+    def _extract_domains_from_urls(self, urls: Sequence[str]) -> list[str]:
+        domains: list[str] = []
+        seen: set[str] = set()
+        for url in urls:
+            domain = self._normalize_domain(url)
+            if domain and domain not in seen:
+                domains.append(domain)
+                seen.add(domain)
+        return domains
+
+    def _extract_market_sources(self, market_data: dict[str, MarketDataSnapshot]) -> list[str]:
+        sources: list[str] = []
+        seen: set[str] = set()
+        for entry in market_data.values():
+            source: str | None = None
+            if isinstance(entry, MarketDataSnapshot):
+                source = entry.source
+            elif isinstance(entry, dict):
+                source = entry.get("source")
+            if source and source not in seen:
+                sources.append(source)
+                seen.add(source)
+        return sources
+
+    def _build_ticker_value_items(
+        self,
+        market_data: dict[str, MarketDataSnapshot],
+        tickers: Sequence[str],
+    ) -> list[dict[str, Any]]:
+        items: list[dict[str, Any]] = []
+        for ticker in tickers:
+            entry = market_data.get(ticker)
+            if entry is None:
+                continue
+            if isinstance(entry, MarketDataSnapshot):
+                price = entry.price
+                currency = entry.currency
+                change_percent = entry.change_percent
+                source = entry.source
+            elif isinstance(entry, dict):
+                price = entry.get("price")
+                currency = entry.get("currency")
+                change_percent = entry.get("change_percent")
+                source = entry.get("source")
+            else:
+                continue
+
+            item: dict[str, Any] = {"ticker": ticker}
+            if isinstance(price, (int, float)):
+                item["price"] = float(price)
+            if isinstance(currency, str) and currency:
+                item["currency"] = currency
+            if isinstance(change_percent, (int, float)):
+                item["change_percent"] = float(change_percent)
+            if isinstance(source, str) and source:
+                item["source"] = source
+            items.append(item)
+        return items
+
+    def _build_indicator_value_items(
+        self,
+        macro_data: dict[str, Any],
+        indicators: Sequence[str],
+    ) -> list[dict[str, Any]]:
+        items: list[dict[str, Any]] = []
+        for indicator in indicators:
+            value = macro_data.get(indicator)
+            if isinstance(value, bool):
+                continue
+            if isinstance(value, (int, float)):
+                items.append({"indicator": indicator, "value": float(value)})
+            elif isinstance(value, str) and value.strip():
+                items.append({"indicator": indicator, "value": value.strip()})
+        return items
+
+    def _limit_metadata_list(self, items: Sequence[str]) -> tuple[list[str], int]:
+        cleaned: list[str] = []
+        seen: set[str] = set()
+        for item in items:
+            if not isinstance(item, str):
+                continue
+            value = item.strip()
+            if not value or value in seen:
+                continue
+            cleaned.append(value)
+            seen.add(value)
+        total = len(cleaned)
+        return cleaned[:MAX_METADATA_ITEMS], total
 
     def _safe_unpack[T](self, result: T | Exception, default: T) -> T:
         """Safely unpack a result, returning default if it's an exception."""
@@ -830,6 +1078,29 @@ class ScoutAgent:
                 result.inline_citations,
             )
             citation_meta = get_citation_metadata(parsed_citations)
+
+            if on_event and result.citations:
+                sources, sources_total = self._limit_metadata_list(
+                    self._extract_domains_from_urls(result.citations)
+                )
+                source_urls, source_urls_total = self._limit_metadata_list(
+                    result.citations
+                )
+                if sources_total > 0:
+                    on_event(
+                        "scout",
+                        f"Collected {sources_total} sources",
+                        "tools",
+                        {
+                            "provider": "x.ai",
+                            "search_mode": "agentic",
+                            "query": query,
+                            "sources": sources,
+                            "sources_total": sources_total,
+                            "source_urls": source_urls,
+                            "source_urls_total": source_urls_total,
+                        },
+                    )
 
             # Build signals from citations
             signals = self._extract_signals_from_agentic(result, parsed_citations)

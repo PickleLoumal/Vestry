@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import type { ChatMessage } from './types';
 import type { MarketDataResponse } from '@/shared/api';
 import { parseStreamingResponse, type LogChunk, type ResultChunk } from '@/shared/api/streaming';
@@ -17,10 +17,29 @@ import { motion, AnimatePresence } from 'framer-motion';
 // =============================================================================
 
 /** Maximum thinking steps to retain (prevents memory issues in long conversations) */
-const MAX_THINKING_STEPS = 20;
+const MAX_THINKING_STEPS = 200;
 
 /** Throttle interval for UI updates during streaming (milliseconds) */
 const THROTTLE_INTERVAL_MS = 50;
+
+/** Persist last active session between refreshes */
+const SESSION_STORAGE_KEY = 'vestry_active_session';
+
+const getStorageItem = (key: string): string | null => {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+};
+
+const setStorageItem = (key: string, value: string): void => {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    // Ignore storage errors (private mode, disabled storage).
+  }
+};
 
 // =============================================================================
 // Utility: Batched Throttle for Streaming Updates
@@ -82,7 +101,11 @@ export default function ChatPage() {
   const [activeAgent, setActiveAgent] = useState<string | null>(null);
   
   // Session ID for conversation memory continuity
-  const [sessionId, setSessionId] = useState<string>(() => crypto.randomUUID());
+  const initialSessionId = useMemo(() => getStorageItem(SESSION_STORAGE_KEY), []);
+  const [sessionId, setSessionId] = useState<string>(
+    () => initialSessionId ?? crypto.randomUUID()
+  );
+  const hasRestoredSession = useRef(false);
   
   // Real metrics from API response (SSOT: QuantReport.metrics)
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -91,6 +114,9 @@ export default function ChatPage() {
   // Real market data from yfinance
   const [marketData, setMarketData] = useState<MarketDataResponse | null>(null);
   const [marketLoading, setMarketLoading] = useState(true);
+  
+  // Trigger to refresh session sidebar after message sent
+  const [sessionRefreshTrigger, setSessionRefreshTrigger] = useState(0);
   
   const [chatHistory, setChatHistory] = useState<ChatMessage[]>([
     {
@@ -230,154 +256,7 @@ export default function ChatPage() {
     }
   }, [chatHistory]);
 
-  const handleSend = async () => {
-    if (!input.trim() || isProcessing) return;
-    
-    const userMsg: ChatMessage = {
-      id: Date.now(),
-      role: 'user',
-      content: input,
-      timestamp: getTimeCode()
-    };
-    
-    setChatHistory(prev => [...prev, userMsg]);
-    setInput('');
-    setIsProcessing(true);
-    setActiveAgent('Orchestrator');
-    scrollToUserMessage.current = true; // Scroll to user's message
-
-    // Add loading message
-    const thinkingStartTime = Date.now();
-    const loadingMsg: ChatMessage = {
-      id: Date.now() + 1,
-      role: 'strategist',
-      content: 'Initiating secure analysis pipeline…',
-      timestamp: getTimeCode(),
-      isLoading: true,
-      thinkingSteps: [],
-      thinkingStartTime
-    };
-    setChatHistory(prev => [...prev, loadingMsg]);
-
-    const updateThinkingSteps = (chunks: LogChunk[]) => {
-      setChatHistory(prev => prev.map(m => {
-        if (!m.isLoading) return m;
-        const steps = [...(m.thinkingSteps ?? []), ...chunks];
-        return {
-          ...m,
-          thinkingSteps: steps.slice(-MAX_THINKING_STEPS),
-        };
-      }));
-    };
-
-    const { add: addThinkingStep, flush: flushThinkingSteps } = createBatchedThrottle(
-      updateThinkingSteps,
-      THROTTLE_INTERVAL_MS
-    );
-
-    let hasResult = false;
-
-    const handleResult = (chunk: ResultChunk) => {
-      if (hasResult) return;
-      hasResult = true;
-
-      // NOTE: Sidebar (WealthSidebar) is completely independent of chat content.
-      // It shows static financial overview from initial /quant/deepscan call only.
-      // SDUI response data is for IMPACT box in TranscriptRow, NOT for sidebar.
-      if (!chunk.response_type) {
-        throw new Error('Missing response_type in result payload');
-      }
-
-      const isSimulation = chunk.response_type === 'simulation_matrix';
-      if (isSimulation && !chunk.contract_response) {
-        throw new Error('Missing contract_response for simulation_matrix');
-      }
-      if (!isSimulation && !(chunk.data as { layout?: unknown })?.layout) {
-        throw new Error('Missing SDUI payload for non-simulation response');
-      }
-
-      setChatHistory(prev => {
-        // Extract thinking steps from loading message before removing it
-        const loadingMsg = prev.find(m => m.isLoading);
-        const preservedThinkingSteps = loadingMsg?.thinkingSteps;
-        const preservedThinkingStartTime = loadingMsg?.thinkingStartTime;
-
-        const responseMsg: ChatMessage = {
-          id: Date.now() + 2,
-          role: 'strategist',
-          content: '',
-          timestamp: getTimeCode(),
-          verified: true,
-          ref: `REC-${Math.floor(Math.random() * 900) + 100}`,
-          sduiResponse: isSimulation ? undefined : (chunk.data as unknown as ChatMessage['sduiResponse']),
-          contractResponse: isSimulation
-            ? (chunk.contract_response as unknown as ChatMessage['contractResponse'])
-            : undefined,
-          responseType: chunk.response_type,
-          // Preserve thinking chain for display after completion
-          thinkingSteps: preservedThinkingSteps,
-          thinkingStartTime: preservedThinkingStartTime,
-        };
-
-        return [
-          ...prev.filter(m => !m.isLoading),
-          responseMsg
-        ];
-      });
-    };
-
-    try {
-      // Use streaming endpoint for real-time progress (v4.0 architecture)
-      const response = await fetch('http://127.0.0.1:8000/agents/analyze/stream', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': 'Bearer dev-token'
-        },
-        body: JSON.stringify({ query: input, session_id: sessionId })
-      });
-
-      await parseStreamingResponse(response, {
-        onLog: (chunk) => {
-          setActiveAgent(chunk.agent);
-          addThinkingStep(chunk);
-        },
-        onResult: (chunk) => {
-          flushThinkingSteps();
-          handleResult(chunk);
-        },
-        onError: (chunk) => {
-          throw new Error(chunk.detail || 'Unknown error');
-        },
-        onValidationError: (error, rawLine) => {
-          if (import.meta.env?.DEV) {
-            console.warn('[ChatPage] Stream validation failed:', error.format(), '\nRaw:', rawLine);
-          }
-        },
-      });
-    } catch (error) {
-      console.error("Analysis failed", error);
-      const errorMessage = error instanceof Error ? error.message : String(error);
-      setChatHistory(prev => [
-        ...prev.filter(m => !m.isLoading),
-        {
-          id: Date.now() + 2,
-          role: 'system',
-          content: `Error: ${errorMessage}`,
-          timestamp: getTimeCode()
-        }
-      ]);
-    } finally {
-      flushThinkingSteps();
-      setActiveAgent(null);
-      setIsProcessing(false);
-    }
-  };
-
-  const handleSessionSelect = async (id: string) => {
-    setSessionId(id);
-    
-    // Fetch history for this session
+  const loadSessionHistory = useCallback(async (id: string) => {
     try {
       const response = await fetch(`http://127.0.0.1:8000/agents/sessions/${id}/history`, {
         headers: {
@@ -494,11 +373,179 @@ export default function ChatPage() {
         timestamp: getTimeCode(),
       }]);
     }
+  }, []);
+
+  useEffect(() => {
+    if (!initialSessionId || hasRestoredSession.current) {
+      return;
+    }
+    hasRestoredSession.current = true;
+    void loadSessionHistory(initialSessionId);
+  }, [initialSessionId, loadSessionHistory]);
+
+  useEffect(() => {
+    setStorageItem(SESSION_STORAGE_KEY, sessionId);
+  }, [sessionId]);
+
+  const handleSend = async () => {
+    if (!input.trim() || isProcessing) return;
+    
+    const userMsg: ChatMessage = {
+      id: Date.now(),
+      role: 'user',
+      content: input,
+      timestamp: getTimeCode()
+    };
+    
+    setChatHistory(prev => [...prev, userMsg]);
+    setInput('');
+    setIsProcessing(true);
+    setActiveAgent('Orchestrator');
+    scrollToUserMessage.current = true; // Scroll to user's message
+
+    // Add loading message
+    const thinkingStartTime = Date.now();
+    const loadingMsg: ChatMessage = {
+      id: Date.now() + 1,
+      role: 'strategist',
+      content: 'Initiating secure analysis pipeline…',
+      timestamp: getTimeCode(),
+      isLoading: true,
+      thinkingSteps: [],
+      thinkingStartTime
+    };
+    setChatHistory(prev => [...prev, loadingMsg]);
+
+    const updateThinkingSteps = (chunks: LogChunk[]) => {
+      setChatHistory(prev => prev.map(m => {
+        if (!m.isLoading) return m;
+        const steps = [...(m.thinkingSteps ?? []), ...chunks];
+        const trimmed = steps.length > MAX_THINKING_STEPS
+          ? [steps[0], ...steps.slice(-(MAX_THINKING_STEPS - 1))]
+          : steps;
+        return {
+          ...m,
+          thinkingSteps: trimmed,
+        };
+      }));
+    };
+
+    const { add: addThinkingStep, flush: flushThinkingSteps } = createBatchedThrottle(
+      updateThinkingSteps,
+      THROTTLE_INTERVAL_MS
+    );
+
+    let hasResult = false;
+
+    const handleResult = (chunk: ResultChunk) => {
+      if (hasResult) return;
+      hasResult = true;
+
+      // NOTE: Sidebar (WealthSidebar) is completely independent of chat content.
+      // It shows static financial overview from initial /quant/deepscan call only.
+      // SDUI response data is for IMPACT box in TranscriptRow, NOT for sidebar.
+      if (!chunk.response_type) {
+        throw new Error('Missing response_type in result payload');
+      }
+
+      const isSimulation = chunk.response_type === 'simulation_matrix';
+      if (isSimulation && !chunk.contract_response) {
+        throw new Error('Missing contract_response for simulation_matrix');
+      }
+      if (!isSimulation && !(chunk.data as { layout?: unknown })?.layout) {
+        throw new Error('Missing SDUI payload for non-simulation response');
+      }
+
+      setChatHistory(prev => {
+        // Extract thinking steps from loading message before removing it
+        const loadingMsg = prev.find(m => m.isLoading);
+        const preservedThinkingSteps = loadingMsg?.thinkingSteps;
+        const preservedThinkingStartTime = loadingMsg?.thinkingStartTime;
+
+        const responseMsg: ChatMessage = {
+          id: Date.now() + 2,
+          role: 'strategist',
+          content: '',
+          timestamp: getTimeCode(),
+          verified: true,
+          ref: `REC-${Math.floor(Math.random() * 900) + 100}`,
+          sduiResponse: isSimulation ? undefined : (chunk.data as unknown as ChatMessage['sduiResponse']),
+          contractResponse: isSimulation
+            ? (chunk.contract_response as unknown as ChatMessage['contractResponse'])
+            : undefined,
+          responseType: chunk.response_type,
+          // Preserve thinking chain for display after completion
+          thinkingSteps: preservedThinkingSteps,
+          thinkingStartTime: preservedThinkingStartTime,
+        };
+
+        return [
+          ...prev.filter(m => !m.isLoading),
+          responseMsg
+        ];
+      });
+    };
+
+    try {
+      // Use streaming endpoint for real-time progress (v4.0 architecture)
+      const response = await fetch('http://127.0.0.1:8000/agents/analyze/stream', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer dev-token'
+        },
+        body: JSON.stringify({ query: input, session_id: sessionId })
+      });
+
+      await parseStreamingResponse(response, {
+        onLog: (chunk) => {
+          setActiveAgent(chunk.agent);
+          addThinkingStep(chunk);
+        },
+        onResult: (chunk) => {
+          flushThinkingSteps();
+          handleResult(chunk);
+        },
+        onError: (chunk) => {
+          throw new Error(chunk.detail || 'Unknown error');
+        },
+        onValidationError: (error, rawLine) => {
+          if (import.meta.env?.DEV) {
+            console.warn('[ChatPage] Stream validation failed:', error.format(), '\nRaw:', rawLine);
+          }
+        },
+      });
+    } catch (error) {
+      console.error("Analysis failed", error);
+      const errorMessage = error instanceof Error ? error.message : String(error);
+      setChatHistory(prev => [
+        ...prev.filter(m => !m.isLoading),
+        {
+          id: Date.now() + 2,
+          role: 'system',
+          content: `Error: ${errorMessage}`,
+          timestamp: getTimeCode()
+        }
+      ]);
+    } finally {
+      flushThinkingSteps();
+      setActiveAgent(null);
+      setIsProcessing(false);
+      // Refresh session list to show updated preview/time
+      setSessionRefreshTrigger(prev => prev + 1);
+    }
+  };
+
+  const handleSessionSelect = async (id: string) => {
+    setSessionId(id);
+    setStorageItem(SESSION_STORAGE_KEY, id);
+    await loadSessionHistory(id);
   };
 
   const handleNewSession = () => {
     const newId = crypto.randomUUID();
     setSessionId(newId);
+    setStorageItem(SESSION_STORAGE_KEY, newId);
     setChatHistory([{
       id: Date.now(),
       role: 'strategist',
@@ -535,6 +582,7 @@ export default function ChatPage() {
             currentSessionId={sessionId}
             onSessionSelect={handleSessionSelect}
             onNewSession={handleNewSession}
+            refreshTrigger={sessionRefreshTrigger}
           />
         </aside>
 
