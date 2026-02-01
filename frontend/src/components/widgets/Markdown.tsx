@@ -80,7 +80,7 @@ export const Markdown: React.FC<MarkdownWidget> = ({ content }) => {
               if (text.toLowerCase().includes('cfo decision memo')) {
                 return null;
               }
-              return <h5 className="text-[10px] font-medium uppercase tracking-[0.2em] text-[#999] mt-4 mb-3 first:mt-0">{children}</h5>;
+              return <h5 className="text-[11px] font-medium text-zinc-500 mt-4 mb-3 first:mt-0">{children}</h5>;
             },
             blockquote: ({ children }) => (
               <blockquote className="border-l-2 border-black pl-6 py-1 my-8 italic text-[#444] text-lg leading-relaxed">

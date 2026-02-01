@@ -125,7 +125,7 @@ export const LineChart: React.FC<LineChartWidget> = ({
   return (
     <Card className="p-8 h-full flex flex-col min-h-[350px]">
       {title && (
-        <div className="text-[9px] font-mono uppercase tracking-[0.15em] text-[#888] mb-6">
+        <div className="text-[11px] font-medium text-zinc-500 mb-4">
           {title}
         </div>
       )}

@@ -12,7 +12,7 @@ export const TacticalOptions: React.FC<TacticalOptionsWidget> = ({
   return (
     <div className="w-full">
       {title && (
-        <div className="text-[9px] font-medium uppercase tracking-[0.2em] text-[#999] mb-6">
+        <div className="text-[11px] font-medium text-zinc-500 mb-4">
           {title}
         </div>
       )}
@@ -37,10 +37,10 @@ export const TacticalOptions: React.FC<TacticalOptionsWidget> = ({
                 
                 {show_risk_badge && option.risk_level && (
                   <span className={cn(
-                    "text-[8px] font-medium uppercase tracking-[0.2em] px-1 border self-start mt-1",
-                    String(option.risk_level).toLowerCase() === 'high' ? "text-red-600 border-red-100" :
-                    String(option.risk_level).toLowerCase() === 'medium' ? "text-amber-600 border-amber-100" :
-                    "text-emerald-600 border-emerald-100"
+                    "text-[10px] font-medium px-1.5 py-0.5 rounded-sm self-start",
+                    String(option.risk_level).toLowerCase() === 'high' ? "text-red-600 bg-red-50" :
+                    String(option.risk_level).toLowerCase() === 'medium' ? "text-amber-600 bg-amber-50" :
+                    "text-emerald-600 bg-emerald-50"
                   )}>
                     {String(option.risk_level)}
                   </span>
@@ -48,7 +48,7 @@ export const TacticalOptions: React.FC<TacticalOptionsWidget> = ({
               </div>
 
               {/* Title as sub-metadata if it's meaningful, otherwise low-key */}
-              <h4 className="text-[10px] font-medium uppercase tracking-[0.2em] text-[#999]">
+              <h4 className="text-[11px] font-medium text-zinc-500">
                 {String(option.title || '')}
               </h4>
             </div>

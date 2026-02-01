@@ -87,16 +87,16 @@ export const TacticalActionCard: React.FC<TacticalActionProps> = ({
         <div className="grid grid-cols-2 gap-4">
           {quantitative_impact.cash_inflow_estimate && (
             <div className="bg-emerald-500/10 rounded-lg p-3 border border-emerald-500/20">
-              <div className="text-xs text-emerald-400 uppercase tracking-wide">Cash Inflow</div>
-              <div className="text-xl font-mono text-emerald-300 mt-1">
+              <div className="text-[11px] font-medium text-emerald-400 mb-1">Cash Inflow</div>
+              <div className="text-xl font-mono text-emerald-300">
                 {formatAmount(quantitative_impact.cash_inflow_estimate)}
               </div>
             </div>
           )}
           {quantitative_impact.tax_liability_reserved && (
             <div className="bg-amber-500/10 rounded-lg p-3 border border-amber-500/20">
-              <div className="text-xs text-amber-400 uppercase tracking-wide">Tax Reserved</div>
-              <div className="text-xl font-mono text-amber-300 mt-1">
+              <div className="text-[11px] font-medium text-amber-400 mb-1">Tax Reserved</div>
+              <div className="text-xl font-mono text-amber-300">
                 {formatAmount(quantitative_impact.tax_liability_reserved)}
               </div>
             </div>
@@ -105,7 +105,7 @@ export const TacticalActionCard: React.FC<TacticalActionProps> = ({
 
         {/* Execution Plan */}
         <div>
-          <h4 className="text-sm font-medium text-zinc-300 mb-3 flex items-center gap-2">
+          <h4 className="text-[11px] font-medium text-zinc-400 mb-3 flex items-center gap-2">
             <span>📋</span> Execution Plan
           </h4>
           <div className="space-y-2">
@@ -136,7 +136,7 @@ export const TacticalActionCard: React.FC<TacticalActionProps> = ({
         {/* Compliance Warnings */}
         {compliance_audit?.warnings && compliance_audit.warnings.length > 0 && (
           <div className="bg-amber-500/10 rounded-lg p-3 border border-amber-500/20">
-            <h4 className="text-xs font-medium text-amber-400 uppercase tracking-wide mb-2">
+            <h4 className="text-[11px] font-medium text-amber-400 mb-2">
               ⚠️ Compliance Warnings
             </h4>
             <ul className="space-y-1">

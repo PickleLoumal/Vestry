@@ -50,7 +50,7 @@ export const SectionRenderer: React.FC<{ section: Section; delay?: number }> = (
               {isCollapsed ? <ChevronRight className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
             </div>
           )}
-          <span className="text-[10px] font-medium uppercase tracking-[0.2em] text-[#999]">
+          <span className="text-[11px] font-medium text-zinc-500">
             {section.title}
           </span>
         </div>

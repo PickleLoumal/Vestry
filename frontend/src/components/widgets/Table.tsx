@@ -14,7 +14,7 @@ export const Table: React.FC<TableWidget> = ({
   return (
     <div className="w-full py-2">
       {title && (
-        <div className="text-[9px] font-medium uppercase tracking-[0.2em] text-[#999] mb-6">
+        <div className="text-[11px] font-medium text-zinc-500 mb-4">
           {title}
         </div>
       )}
@@ -27,7 +27,7 @@ export const Table: React.FC<TableWidget> = ({
                 <th
                   key={col.key}
                   className={cn(
-                    "pb-3 text-[9px] font-medium uppercase tracking-[0.2em] text-[#999]",
+                    "pb-3 text-[11px] font-medium text-zinc-500",
                     col.align === 'right' ? "text-right" : "text-left"
                   )}
                 >

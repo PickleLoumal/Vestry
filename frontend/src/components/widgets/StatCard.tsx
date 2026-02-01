@@ -30,7 +30,7 @@ export const StatCard: React.FC<StatCardWidget> = ({
     <div className="flex flex-col min-w-[140px] group py-2">
       {/* Label */}
       <div className="flex justify-between items-center mb-2">
-        <span className="text-[9px] font-medium uppercase tracking-[0.2em] text-[#999] group-hover:text-black transition-colors">
+        <span className="text-[11px] font-medium text-zinc-500 group-hover:text-zinc-900 transition-colors">
           {title}
         </span>
       </div>
@@ -41,7 +41,7 @@ export const StatCard: React.FC<StatCardWidget> = ({
           {formatValue(value)}
         </span>
         {unit && unit !== 'HKD' && (
-          <span className="text-[9px] font-medium text-[#AAA] uppercase tracking-[0.2em]">{unit}</span>
+          <span className="text-[11px] font-medium text-zinc-400">{unit}</span>
         )}
       </div>
 

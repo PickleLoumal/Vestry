@@ -58,7 +58,7 @@ export const PieChart: React.FC<PieChartWidget> = ({
   return (
     <div className="w-full py-4">
       {title && (
-        <div className="text-[9px] font-medium uppercase tracking-[0.2em] text-[#999] mb-8">
+        <div className="text-[11px] font-medium text-zinc-500 mb-4">
           {title}
         </div>
       )}

@@ -28,6 +28,10 @@ import { cn } from '../../lib/utils'
  * 3. Bare Citations: [N]
  *    Format: [1], [41] - standalone reference numbers
  *    Renders as superscript reference indicators
+ * 
+ * 4. Grok XML Citations:
+ *    Format: <grok:render type="render_inline_citation"><argument name="citation_id">N</argument></grok:render>
+ *    Renders as superscript reference indicators (same as bare citations)
  */
 
 /**
@@ -37,13 +41,15 @@ import { cn } from '../../lib/utils'
  *   ONLY matches when source is quant/calc/scout (case-insensitive)
  * - x.ai with URL: [[N]](url) e.g. [[1]](https://example.com)
  * - Bare citation: [N] e.g. [1], [41] (standalone reference number)
+ * - Grok XML: <grok:render type="render_inline_citation"><argument name="citation_id">N</argument></grok:render>
  */
 export const parseCitations = (text: string): React.ReactNode => {
   // Combined pattern to match valid formats only
   // 1. Three-part with valid source: [[label:value:quant|calc|scout]]
   // 2. x.ai with URL: [[N]](url)
   // 3. Bare citation: [N] (not inside [[ ]])
-  const combinedRegex = /\[\[([^:\]]+):([^:\]]+):(quant|calc|scout)\]\]|\[\[(\d+)\]\]\(([^)]+)\)|\[(\d+)\](?!\()/gi
+  // 4. Grok XML citation: <grok:render type="render_inline_citation"><argument name="citation_id">N</argument></grok:render>
+  const combinedRegex = /\[\[([^:\]]+):([^:\]]+):(quant|calc|scout)\]\]|\[\[(\d+)\]\]\(([^)]+)\)|\[(\d+)\](?!\()|<grok:render\s+type="render_inline_citation">\s*<argument\s+name="citation_id">(\d+)<\/argument>\s*<\/grok:render>/gi
   const parts: React.ReactNode[] = []
   let lastIndex = 0
   let match: RegExpExecArray | null
@@ -129,6 +135,19 @@ export const parseCitations = (text: string): React.ReactNode => {
       parts.push(
         <sup
           key={`bare-${match.index}`}
+          className="text-[10px] font-semibold text-[#1e3a8a] cursor-default select-none"
+          title={`Reference [${citationId}]`}
+        >
+          [{citationId}]
+        </sup>
+      )
+    } else if (match[7] !== undefined) {
+      // Grok XML citation: <grok:render type="render_inline_citation">...</grok:render>
+      const citationId = match[7]
+      
+      parts.push(
+        <sup
+          key={`grok-${match.index}`}
           className="text-[10px] font-semibold text-[#1e3a8a] cursor-default select-none"
           title={`Reference [${citationId}]`}
         >
