@@ -1905,6 +1905,10 @@ export interface components {
          *         Display as a timestamped activity feed, e.g.:
          *         "[Scout] Fetching AAPL market data..."
          *         "[Quant] Analyzing 12-month cash flow..."
+         *
+         *     OpenAI-style Thinking Chain:
+         *         Use elapsed_ms and phase fields to render a collapsible
+         *         "Thought for Xs" UI component that groups steps by phase.
          */
         LogChunk: {
             /**
@@ -1941,6 +1945,18 @@ export interface components {
             metadata: {
                 [key: string]: unknown;
             } | null;
+            /**
+             * Elapsed Ms
+             * @description Elapsed time in milliseconds since stream start, for UI timing display
+             * @default null
+             */
+            elapsed_ms: number | null;
+            /**
+             * Phase
+             * @description Pipeline phase for UI grouping in collapsible thinking chain
+             * @default null
+             */
+            phase: ("init" | "memory" | "tools" | "synthesis" | "complete") | null;
         };
         /**
          * ProgressChunk
@@ -2094,6 +2110,10 @@ export interface components {
                  *         Display as a timestamped activity feed, e.g.:
                  *         "[Scout] Fetching AAPL market data..."
                  *         "[Quant] Analyzing 12-month cash flow..."
+                 *
+                 *     OpenAI-style Thinking Chain:
+                 *         Use elapsed_ms and phase fields to render a collapsible
+                 *         "Thought for Xs" UI component that groups steps by phase.
                  */
                 LogChunk: {
                     /**
@@ -2132,6 +2152,18 @@ export interface components {
                     metadata: {
                         [key: string]: unknown;
                     } | null;
+                    /**
+                     * Elapsed Ms
+                     * @description Elapsed time in milliseconds since stream start, for UI timing display
+                     * @default null
+                     */
+                    elapsed_ms: number | null;
+                    /**
+                     * Phase
+                     * @description Pipeline phase for UI grouping in collapsible thinking chain
+                     * @default null
+                     */
+                    phase: ("init" | "memory" | "tools" | "synthesis" | "complete") | null;
                 };
                 /**
                  * ProgressChunk

@@ -20,6 +20,9 @@ import { z } from 'zod'
 /**
  * Log chunk schema for agent activity logs.
  * Part of the "Anti-Dopamine UX" - shows users what the AI is doing.
+ * 
+ * Used by ThinkingBlock component to display collapsible thinking chain
+ * similar to OpenAI's "Thought for Xs" UI pattern.
  */
 export const LogChunkSchema = z.object({
   type: z.literal('log'),
@@ -27,6 +30,10 @@ export const LogChunkSchema = z.object({
   action: z.string().min(1),
   timestamp: z.number().optional(),
   metadata: z.record(z.unknown()).optional(),
+  /** Elapsed time since stream start (milliseconds) */
+  elapsed_ms: z.number().optional(),
+  /** Pipeline phase for UI grouping */
+  phase: z.enum(['init', 'memory', 'tools', 'synthesis', 'complete']).optional(),
 })
 
 /**

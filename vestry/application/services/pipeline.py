@@ -15,10 +15,9 @@ v5.2 Success Case Learning:
 from __future__ import annotations
 
 import asyncio
-import json
 import time
 import uuid
-from typing import TYPE_CHECKING, Any, AsyncGenerator
+from typing import TYPE_CHECKING, Any, AsyncGenerator, Literal
 
 from langfuse import observe
 
@@ -28,7 +27,7 @@ from vestry.logging import get_logger
 from vestry.presentation.builders import SimulationContractBuilder
 from vestry.presentation.presenters.router import PresenterRouter
 from vestry.presentation.schemas.contracts import ResponseType
-from vestry.presentation.schemas.streaming import ResultChunk
+from vestry.presentation.schemas.streaming import LogChunk, ResultChunk
 from vestry.presentation.schemas.widgets import WidgetResponse
 
 if TYPE_CHECKING:
@@ -100,7 +99,25 @@ class PipelineService:
                     logger.warning("memory_retrieval_failed", error=str(mem_err))
 
             # 2. Run orchestration with memory context
-            result = await self._orchestrator.run(query, memory_context=memory_context)
+            def ignore_event(
+                agent: Literal[
+                    "orchestrator",
+                    "scout",
+                    "quant",
+                    "guardian",
+                    "strategist",
+                ],
+                action: str,
+                phase: Literal["init", "memory", "tools", "synthesis", "complete"],
+                metadata: dict[str, Any] | None,
+            ) -> None:
+                return None
+
+            result = await self._orchestrator.run(
+                query,
+                ignore_event,
+                memory_context=memory_context,
+            )
             output_schema = self._parse_output_schema(result.output_schema)
             health = result.health or DataHealthReport.healthy()
             quant_report = result.quant_report
@@ -212,47 +229,43 @@ class PipelineService:
         query: str = "Portfolio and macro watch",
         session_id: str | None = None,
     ) -> AsyncGenerator[str, None]:
+        """
+        Stream analysis pipeline with standard LogChunk events.
+
+        Emits LogChunk objects for real-time UI updates (OpenAI-style thinking chain).
+        Each chunk includes elapsed_ms and phase for collapsible UI rendering.
+        """
         start_time = time.perf_counter()
 
         # Generate session_id if not provided
         if session_id is None:
             session_id = str(uuid.uuid4())
 
-        def emit_event(
-            event: str,
-            agent: str,
-            message: str,
-            duration_ms: int | None = None,
-            progress: float | None = None,
+        def emit_log(
+            agent: Literal["orchestrator", "scout", "quant", "guardian", "strategist"],
+            action: str,
+            phase: Literal["init", "memory", "tools", "synthesis", "complete"],
             metadata: dict[str, Any] | None = None,
-        ) -> dict[str, Any]:
-            elapsed = time.perf_counter() - start_time
-            if progress is None:
-                progress = min(1.0, elapsed / 8.0)
-
-            return {
-                "type": "event",
-                "event": event,
-                "agent": agent,
-                "timestamp": time.strftime("%Y-%m-%dT%H:%M:%S.%fZ", time.gmtime()),
-                "duration_ms": duration_ms,
-                "elapsed_ms": int(elapsed * 1000),
-                "message": message,
-                "progress": min(1.0, max(0.0, progress)),
-                "metadata": metadata or {},
-            }
+        ) -> str:
+            """Create and serialize a standard LogChunk for streaming."""
+            elapsed_ms = int((time.perf_counter() - start_time) * 1000)
+            return LogChunk(
+                agent=agent,
+                action=action,
+                timestamp=time.time() * 1000,
+                elapsed_ms=elapsed_ms,
+                phase=phase,
+                metadata=metadata,
+            ).model_dump_json() + "\n"
 
         try:
             emit_start = time.perf_counter()
-            yield json.dumps(
-                emit_event(
-                    "pipeline_start",
-                    "System",
-                    f"Starting analysis pipeline for: {query[:50]}...",
-                    progress=0.0,
-                    metadata={"query": query, "session_id": session_id},
-                )
-            ) + "\n"
+            yield emit_log(
+                agent="orchestrator",
+                action="Starting analysis pipeline",
+                phase="init",
+                metadata={"query_preview": query[:50], "session_id": session_id},
+            )
 
             # Retrieve memory context (if available)
             memory_context: MemoryContext | None = None
@@ -260,49 +273,79 @@ class PipelineService:
                 try:
                     memory_context = await self._memory.retrieve_context(session_id, query)
                     if not memory_context.is_empty:
-                        yield json.dumps(
-                            emit_event(
-                                "memory_loaded",
-                                "Memory",
-                                f"Loaded {memory_context.total_interactions} past interactions",
-                                progress=0.05,
-                                metadata={
-                                    "session_count": len(memory_context.session_interactions),
-                                    "similar_count": len(memory_context.similar_interactions),
-                                },
-                            )
-                        ) + "\n"
+                        yield emit_log(
+                            agent="orchestrator",
+                            action=f"Loaded {memory_context.total_interactions} past interactions",
+                            phase="memory",
+                            metadata={
+                                "session_count": len(memory_context.session_interactions),
+                                "similar_count": len(memory_context.similar_interactions),
+                            },
+                        )
                 except Exception as mem_err:
                     logger.warning("memory_retrieval_failed", error=str(mem_err))
 
-            result = await self._orchestrator.run(query, memory_context=memory_context)
+            event_queue: asyncio.Queue[str] = asyncio.Queue()
+
+            def emit_orchestrator_event(
+                agent: Literal[
+                    "orchestrator",
+                    "scout",
+                    "quant",
+                    "guardian",
+                    "strategist",
+                ],
+                action: str,
+                phase: Literal["init", "memory", "tools", "synthesis", "complete"],
+                metadata: dict[str, Any] | None,
+            ) -> None:
+                event_queue.put_nowait(
+                    emit_log(
+                        agent=agent,
+                        action=action,
+                        phase=phase,
+                        metadata=metadata,
+                    )
+                )
+
+            orchestrator_task = asyncio.create_task(
+                self._orchestrator.run(
+                    query,
+                    emit_orchestrator_event,
+                    memory_context=memory_context,
+                )
+            )
+
+            while True:
+                if orchestrator_task.done() and event_queue.empty():
+                    break
+                try:
+                    line = await asyncio.wait_for(event_queue.get(), timeout=0.05)
+                    yield line
+                except asyncio.TimeoutError:
+                    continue
+
+            result = await orchestrator_task
             plan_duration = int((time.perf_counter() - emit_start) * 1000)
             output_schema = self._parse_output_schema(result.output_schema)
 
-            yield json.dumps(
-                emit_event(
-                    "pipeline_tools_complete",
-                    "Orchestrator",
-                    "Tool execution complete",
-                    duration_ms=plan_duration,
-                    progress=0.3,
-                    metadata={"tool_calls": len(result.tool_calls)},
-                )
-            ) + "\n"
+            yield emit_log(
+                agent="orchestrator",
+                action="Tool execution complete",
+                phase="tools",
+                metadata={"tool_calls": len(result.tool_calls), "duration_ms": plan_duration},
+            )
 
             health = result.health or DataHealthReport.healthy()
             quant_report = result.quant_report
             strategist_output = result.strategist_output
 
             if health.is_critical():
-                yield json.dumps(
-                    emit_event(
-                        "pipeline_route_error",
-                        "System",
-                        "Data unavailable - rendering error state",
-                        progress=1.0,
-                    )
-                ) + "\n"
+                yield emit_log(
+                    agent="orchestrator",
+                    action="Data unavailable - rendering error state",
+                    phase="complete",
+                )
                 rendered = self._presenter_router.render_system_error(health)
                 yield ResultChunk(
                     response_type=ResponseType.GENERAL_ADVICE.value,
@@ -312,14 +355,11 @@ class PipelineService:
                 return
 
             if health.needs_onboarding():
-                yield json.dumps(
-                    emit_event(
-                        "pipeline_route_onboarding",
-                        "System",
-                        "New user detected - rendering onboarding",
-                        progress=1.0,
-                    )
-                ) + "\n"
+                yield emit_log(
+                    agent="orchestrator",
+                    action="New user detected - rendering onboarding",
+                    phase="complete",
+                )
                 rendered = self._presenter_router.render_onboarding(health)
                 yield ResultChunk(
                     response_type=ResponseType.GENERAL_ADVICE.value,
@@ -332,14 +372,11 @@ class PipelineService:
                 raise RuntimeError("Strategist output missing from orchestrator result")
 
             assemble_start = time.perf_counter()
-            yield json.dumps(
-                emit_event(
-                    "pipeline_response_start",
-                    "Strategist",
-                    "Finalizing response...",
-                    progress=0.6,
-                )
-            ) + "\n"
+            yield emit_log(
+                agent="strategist",
+                action="Synthesizing response",
+                phase="synthesis",
+            )
 
             widget_response: WidgetResponse | None = None
             contract_response: dict[str, Any] | None = None
@@ -366,16 +403,12 @@ class PipelineService:
                 )
 
             assemble_duration = int((time.perf_counter() - assemble_start) * 1000)
-            yield json.dumps(
-                emit_event(
-                    "pipeline_response_complete",
-                    "Strategist",
-                    "Response ready",
-                    duration_ms=assemble_duration,
-                    progress=0.8,
-                    metadata={"output_schema": output_schema.value},
-                )
-            ) + "\n"
+            yield emit_log(
+                agent="strategist",
+                action="Response ready",
+                phase="synthesis",
+                metadata={"output_schema": output_schema.value, "duration_ms": assemble_duration},
+            )
 
             total_duration = time.perf_counter() - start_time
 
@@ -404,23 +437,19 @@ class PipelineService:
                     confidence=float(confidence),
                 )
 
-            yield json.dumps(
-                emit_event(
-                    "pipeline_complete",
-                    "System",
-                    f"Pipeline complete in {total_duration:.2f}s",
-                    duration_ms=int(total_duration * 1000),
-                    progress=1.0,
-                    metadata={
-                        "total_duration_s": round(total_duration, 2),
-                        "widget_count": len(widget_response.layout.sections) if widget_response else 0,
-                        "output_schema": output_schema.value,
-                        "session_id": session_id,
-                        "confidence": confidence,
-                        "has_contract_response": contract_response is not None,
-                    },
-                )
-            ) + "\n"
+            yield emit_log(
+                agent="orchestrator",
+                action="Analysis complete",
+                phase="complete",
+                metadata={
+                    "total_duration_ms": int(total_duration * 1000),
+                    "widget_count": len(widget_response.layout.sections) if widget_response else 0,
+                    "output_schema": output_schema.value,
+                    "session_id": session_id,
+                    "confidence": confidence,
+                    "has_contract_response": contract_response is not None,
+                },
+            )
 
             yield ResultChunk(
                 response_type=output_schema.value,
@@ -430,15 +459,12 @@ class PipelineService:
 
         except Exception as e:
             logger.exception("pipeline_critical_failure", error=str(e))
-            yield json.dumps(
-                emit_event(
-                    "pipeline_error",
-                    "System",
-                    f"Pipeline failed: {str(e)}",
-                    progress=1.0,
-                    metadata={"error": str(e), "error_type": type(e).__name__},
-                )
-            ) + "\n"
+            yield emit_log(
+                agent="orchestrator",
+                action=f"Pipeline failed: {type(e).__name__}",
+                phase="complete",
+                metadata={"error": str(e), "error_type": type(e).__name__},
+            )
             health = DataHealthReport.unavailable(
                 failed_sources=["pipeline"],
                 error=str(e),

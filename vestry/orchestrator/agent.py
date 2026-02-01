@@ -4,7 +4,7 @@ Tool-driven orchestrator using RAG + MCP tool routing.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Callable, Literal
 
 from langchain_core.output_parsers import JsonOutputParser
 from langchain_core.prompts import ChatPromptTemplate
@@ -30,7 +30,6 @@ from vestry.orchestrator.scheduler import ToolScheduler
 from vestry.orchestrator.tools import McpToolRouter
 
 logger = get_logger(__name__)
-
 
 class DataToolPlan(BaseModel):
     tool_calls: list[ToolCallSpec] = Field(default_factory=list)
@@ -72,9 +71,41 @@ class Orchestrator:
     async def run(
         self,
         user_query: str,
+        on_event: Callable[
+            [
+                Literal["orchestrator", "scout", "quant", "guardian", "strategist"],
+                str,
+                Literal["init", "memory", "tools", "synthesis", "complete"],
+                dict[str, Any] | None,
+            ],
+            None,
+        ],
         account_schema: list[str] | None = None,
         memory_context: MemoryContext | None = None,
     ) -> OrchestrationResult:
+        """
+        Run orchestration with streaming event callback.
+
+        Args:
+            user_query: The user's query
+            on_event: Callback for streaming events to UI.
+                      Signature: (agent, action, phase, metadata) -> None
+            account_schema: Optional list of account types for context
+            memory_context: Optional memory context from previous interactions
+
+        Returns:
+            OrchestrationResult with all data from the orchestration
+        """
+
+        def emit(
+            agent: Literal["orchestrator", "scout", "quant", "guardian", "strategist"],
+            action: str,
+            phase: Literal["init", "memory", "tools", "synthesis", "complete"],
+            metadata: dict[str, Any] | None = None,
+        ) -> None:
+            """Emit event to callback if provided."""
+            on_event(agent, action, phase, metadata)
+
         logger.info(
             "orchestrator_run_start",
             query_preview=user_query[:80],
@@ -84,6 +115,7 @@ class Orchestrator:
         # ═══════════════════════════════════════════════════════════════════════
         # PHASE 1: Data Tool Selection (RAG → LLM → Execute)
         # ═══════════════════════════════════════════════════════════════════════
+        emit("orchestrator", "Retrieving relevant tools from knowledge base", "tools")
         logger.info("phase1_rag_retrieval_start", phase="data_tools")
         data_tool_docs = await self._retriever.retrieve_data_tools(user_query)
         data_tools_text = self._format_tool_docs(data_tool_docs)
@@ -99,7 +131,14 @@ class Orchestrator:
             retrieved_count=len(data_tool_docs),
             tools=retrieved_data_tools,
         )
+        emit(
+            "orchestrator",
+            f"Found {len(data_tool_docs)} relevant tools",
+            "tools",
+            {"tools": retrieved_data_tools},
+        )
 
+        emit("orchestrator", "Planning data collection strategy", "tools")
         logger.info("phase1_llm_planning_start", phase="data_tools")
         data_plan = await self._plan_data_tools(
             user_query, data_tools_text, account_schema, memory_context
@@ -112,15 +151,24 @@ class Orchestrator:
             tools=planned_data_tools,
             reasoning=data_plan.reasoning[:200] if data_plan.reasoning else None,
         )
+        emit(
+            "orchestrator",
+            f"Planned {len(data_plan.tool_calls)} data tools: {', '.join(planned_data_tools) or 'none'}",
+            "tools",
+            {"tools": planned_data_tools},
+        )
 
         # Execute tools using scheduler (parallel + dependency resolution)
+        # The scheduler now handles fine-grained events via the on_event callback
         logger.info(
             "phase1_scheduler_execution_start",
             tool_count=len(data_plan.tool_calls),
             has_dependencies=any(call.depends_on for call in data_plan.tool_calls),
         )
 
-        tool_results, tool_outputs = await self._scheduler.execute(data_plan.tool_calls)
+        tool_results, tool_outputs = await self._scheduler.execute(
+            data_plan.tool_calls, on_event=emit
+        )
 
         # Extract results from tool outputs
         quant_report: QuantReport | SpendingSimulationReport | None = None
@@ -252,7 +300,8 @@ class Orchestrator:
                 has_quant_data=bool(quant_payload),
                 has_scout_payload=scout_payload is not None,
             )
-            result = await self._tool_router.call(call.name, arguments)
+            emit("strategist", f"Synthesizing response via {call.name.split('.')[-1]}", "synthesis")
+            result = await self._tool_router.call(call.name, arguments, emit)
             tool_results.append(
                 ToolCallRecord(
                     name=call.name,

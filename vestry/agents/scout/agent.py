@@ -137,12 +137,27 @@ class ScoutAgent:
         await self.synthesizer.llm.close()
 
     @observe(name="scout_execute")
-    async def execute(self, directives: ScoutDirectives) -> IntelligencePayload:
+    async def execute(
+        self,
+        directives: ScoutDirectives,
+        on_event: Callable[
+            [
+                Literal["orchestrator", "scout", "quant", "guardian", "strategist"],
+                str,
+                Literal["init", "memory", "tools", "synthesis", "complete"],
+                dict[str, Any] | None,
+            ],
+            None,
+        ]
+        | None = None,
+    ) -> IntelligencePayload:
         """
         Execute intelligence gathering based on Orchestrator directives.
 
         Args:
             directives: Structured directives from Orchestrator
+            on_event: Optional callback for streaming fine-grained events.
+                      Signature: (agent, action, phase, metadata) -> None
 
         Returns:
             IntelligencePayload with gathered intelligence
@@ -179,7 +194,7 @@ class ScoutAgent:
                     "scout_execute_delegate_to_agentic",
                     reason="use_agentic_mode=True",
                 )
-                return await self.execute_agentic(directives)
+                return await self.execute_agentic(directives, on_event=on_event)
 
             # Check for X search intent
             use_x_search = getattr(directives, "use_x_search", False)
@@ -211,9 +226,11 @@ class ScoutAgent:
                         mode="web_x_combined",
                         topic_preview=directives.search_topic[:50],
                     )
+                    if on_event:
+                        on_event("scout", f"Searching web + X: {directives.search_topic[:40]}...", "tools", None)
                     tasks.append(
                         self._timed_social_search(
-                            directives.search_topic, x_search_focus
+                            directives.search_topic, x_search_focus, on_event
                         )
                     )
                     task_names.append("social_search")
@@ -223,7 +240,9 @@ class ScoutAgent:
                         mode="web_only",
                         topic_preview=directives.search_topic[:50],
                     )
-                    tasks.append(self._timed_search(directives.search_topic))
+                    if on_event:
+                        on_event("scout", f"Searching: {directives.search_topic[:40]}...", "tools", None)
+                    tasks.append(self._timed_search(directives.search_topic, on_event))
                     task_names.append("search")
             elif use_x_search and x_search_focus and settings.xai_x_search_enabled:
                 # X-only search when search_topic is empty but x_search_focus is set
@@ -232,7 +251,9 @@ class ScoutAgent:
                     mode="x_only",
                     focus_preview=x_search_focus[:50],
                 )
-                tasks.append(self._timed_social_search(x_search_focus, x_search_focus))
+                if on_event:
+                    on_event("scout", f"Searching X/Twitter: {x_search_focus[:40]}...", "tools", None)
+                tasks.append(self._timed_social_search(x_search_focus, x_search_focus, on_event))
                 task_names.append("x_search")
             else:
                 tasks.append(self._empty_list())
@@ -245,7 +266,9 @@ class ScoutAgent:
                     tickers=directives.target_tickers,
                     tickers_count=len(directives.target_tickers),
                 )
-                tasks.append(self._timed_market_snapshot(directives.target_tickers))
+                if on_event:
+                    on_event("scout", f"Fetching prices: {', '.join(directives.target_tickers[:3])}...", "tools", {"tickers": directives.target_tickers})
+                tasks.append(self._timed_market_snapshot(directives.target_tickers, on_event))
                 task_names.append("market")
             else:
                 tasks.append(self._empty_dict())
@@ -254,7 +277,9 @@ class ScoutAgent:
             # 3. Macro Data (conditional)
             if directives.fetch_macro:
                 logger.debug("scout_execute_macro_fetch")
-                tasks.append(self._timed_macro_fetch())
+                if on_event:
+                    on_event("scout", "Fetching macro indicators", "tools", None)
+                tasks.append(self._timed_macro_fetch(on_event))
                 task_names.append("macro")
             else:
                 tasks.append(self._empty_dict())
@@ -303,6 +328,8 @@ class ScoutAgent:
             if search_results:
                 synth_start = time.time()
                 logger.debug("scout_execute_synthesis_start", search_results_count=len(search_results))
+                if on_event:
+                    on_event("scout", f"Synthesizing {len(search_results)} sources", "synthesis", {"sources": len(search_results)})
                 payload = await self.synthesizer.synthesize(
                     task=task,
                     intent=intent,
@@ -316,6 +343,8 @@ class ScoutAgent:
                     "scout_execute_synthesis_complete",
                     duration_ms=int(synth_time * 1000),
                 )
+                if on_event:
+                    on_event("scout", "Intelligence synthesis complete", "synthesis", {"duration_ms": int(synth_time * 1000)})
             else:
                 # Build payload directly without LLM synthesis
                 logger.debug("scout_execute_synthesis_skipped", reason="no_search_results")
@@ -351,7 +380,20 @@ class ScoutAgent:
 
             return payload
 
-    async def _timed_search(self, topic: str) -> list:
+    async def _timed_search(
+        self,
+        topic: str,
+        on_event: Callable[
+            [
+                Literal["orchestrator", "scout", "quant", "guardian", "strategist"],
+                str,
+                Literal["init", "memory", "tools", "synthesis", "complete"],
+                dict[str, Any] | None,
+            ],
+            None,
+        ]
+        | None = None,
+    ) -> list:
         """
         Web search with timing and fallback to DuckDuckGo.
 
@@ -362,6 +404,9 @@ class ScoutAgent:
         start = time.time()
         provider_name = "x.ai" if settings.xai_api_key else "DuckDuckGo"
         logger.debug("scout_search_start", provider=provider_name, topic_preview=topic[:50])
+        
+        if on_event:
+            on_event("scout", f"Querying {provider_name}", "tools", {"provider": provider_name})
 
         try:
             result = await self.web_search.search([topic], depth="basic")
@@ -369,6 +414,8 @@ class ScoutAgent:
             # If x.ai returns empty, try DuckDuckGo fallback
             if not result and settings.xai_api_key:
                 logger.debug("scout_search_xai_empty", attempting_fallback="duckduckgo")
+                if on_event:
+                    on_event("scout", "Trying DuckDuckGo fallback", "tools", None)
                 if self._ddg_client is None:
                     self._ddg_client = DuckDuckGoSearchClient()
                 result = await self._ddg_client.search([topic], depth="basic")
@@ -380,6 +427,8 @@ class ScoutAgent:
                 duration_ms=int(search_time * 1000),
                 results_count=len(result),
             )
+            if on_event:
+                on_event("scout", f"Found {len(result)} results", "tools", {"results": len(result), "duration_ms": int(search_time * 1000)})
             return result
 
         except Exception as e:
@@ -390,6 +439,8 @@ class ScoutAgent:
                 error_type=type(e).__name__,
                 attempting_fallback="duckduckgo",
             )
+            if on_event:
+                on_event("scout", f"{provider_name} failed, trying fallback", "tools", {"error": str(e)})
 
             # Fallback to DuckDuckGo
             try:
@@ -403,6 +454,8 @@ class ScoutAgent:
                     duration_ms=int(fallback_time * 1000),
                     results_count=len(result),
                 )
+                if on_event:
+                    on_event("scout", f"Fallback succeeded: {len(result)} results", "tools", {"results": len(result)})
                 return result
             except Exception as ddg_error:
                 total_time = time.time() - start
@@ -416,7 +469,21 @@ class ScoutAgent:
                 )
                 raise
 
-    async def _timed_social_search(self, topic: str, x_focus: str = "") -> list:
+    async def _timed_social_search(
+        self,
+        topic: str,
+        x_focus: str = "",
+        on_event: Callable[
+            [
+                Literal["orchestrator", "scout", "quant", "guardian", "strategist"],
+                str,
+                Literal["init", "memory", "tools", "synthesis", "complete"],
+                dict[str, Any] | None,
+            ],
+            None,
+        ]
+        | None = None,
+    ) -> list:
         """
         Combined web + X/Twitter search with timing.
 
@@ -425,6 +492,9 @@ class ScoutAgent:
         """
         start = time.time()
         logger.debug("scout_social_search_start", topic_preview=topic[:50], x_focus_preview=x_focus[:50] if x_focus else "")
+        
+        if on_event:
+            on_event("scout", "Querying x.ai with web + X/Twitter", "tools", None)
 
         # Ensure XAI client is available
         if self._xai_client is None:
@@ -449,6 +519,8 @@ class ScoutAgent:
                 duration_ms=int(social_time * 1000),
                 results_count=len(result),
             )
+            if on_event:
+                on_event("scout", f"Found {len(result)} results from web + X", "tools", {"results": len(result), "duration_ms": int(social_time * 1000)})
             return result
 
         except Exception as e:
@@ -458,10 +530,12 @@ class ScoutAgent:
                 error_type=type(e).__name__,
                 attempting_fallback="web_only",
             )
+            if on_event:
+                on_event("scout", "X search failed, falling back to web only", "tools", {"error": str(e)})
 
             # Fall back to regular web search
             try:
-                result = await self._timed_search(topic)
+                result = await self._timed_search(topic, on_event)
                 return result
             except Exception as fallback_error:
                 logger.error(
@@ -471,7 +545,20 @@ class ScoutAgent:
                 )
                 raise
 
-    async def _timed_market_snapshot(self, tickers: list[str]) -> dict:
+    async def _timed_market_snapshot(
+        self,
+        tickers: list[str],
+        on_event: Callable[
+            [
+                Literal["orchestrator", "scout", "quant", "guardian", "strategist"],
+                str,
+                Literal["init", "memory", "tools", "synthesis", "complete"],
+                dict[str, Any] | None,
+            ],
+            None,
+        ]
+        | None = None,
+    ) -> dict:
         """Market snapshot with timing."""
         start = time.time()
         logger.debug("scout_market_snapshot_start", tickers=tickers, tickers_count=len(tickers))
@@ -483,6 +570,8 @@ class ScoutAgent:
                 duration_ms=int(market_time * 1000),
                 tickers_count=len(result),
             )
+            if on_event:
+                on_event("scout", f"Fetched {len(result)} ticker prices", "tools", {"tickers": len(result), "duration_ms": int(market_time * 1000)})
             return result
         except Exception as e:
             market_time = time.time() - start
@@ -495,7 +584,19 @@ class ScoutAgent:
             )
             raise
 
-    async def _timed_macro_fetch(self) -> dict:
+    async def _timed_macro_fetch(
+        self,
+        on_event: Callable[
+            [
+                Literal["orchestrator", "scout", "quant", "guardian", "strategist"],
+                str,
+                Literal["init", "memory", "tools", "synthesis", "complete"],
+                dict[str, Any] | None,
+            ],
+            None,
+        ]
+        | None = None,
+    ) -> dict:
         """Macro data fetch with timing."""
         start = time.time()
         logger.debug("scout_macro_fetch_start")
@@ -507,6 +608,8 @@ class ScoutAgent:
                 duration_ms=int(macro_time * 1000),
                 keys_count=len(result),
             )
+            if on_event:
+                on_event("scout", f"Fetched {len(result)} macro indicators", "tools", {"indicators": len(result), "duration_ms": int(macro_time * 1000)})
             return result
         except Exception as e:
             macro_time = time.time() - start
@@ -616,6 +719,16 @@ class ScoutAgent:
         self,
         directives: ScoutDirectives,
         on_progress: Callable[[str], None] | None = None,
+        on_event: Callable[
+            [
+                Literal["orchestrator", "scout", "quant", "guardian", "strategist"],
+                str,
+                Literal["init", "memory", "tools", "synthesis", "complete"],
+                dict[str, Any] | None,
+            ],
+            None,
+        ]
+        | None = None,
     ) -> IntelligencePayload:
         """
         Execute full agentic research task using x.ai Agent Tools.
@@ -675,6 +788,9 @@ class ScoutAgent:
             tools=tools,
             max_turns=max_turns,
         )
+        
+        if on_event:
+            on_event("scout", f"Starting agentic research (max {max_turns} turns)", "tools", {"max_turns": max_turns, "tools": tools})
 
         # Progress wrapper
         def progress_wrapper(progress: AgentProgress):
@@ -684,6 +800,11 @@ class ScoutAgent:
                 tool_calls_count=len(progress.tool_calls),
                 reasoning_tokens=progress.reasoning_tokens,
             )
+            if on_event:
+                on_event("scout", f"Turn {progress.turn}: {len(progress.tool_calls)} tool calls", "tools", {
+                    "turn": progress.turn,
+                    "tool_calls": len(progress.tool_calls),
+                })
             if on_progress:
                 on_progress(progress)
 

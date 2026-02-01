@@ -122,3 +122,17 @@ export const AllocationIcon = (props: SVGProps<SVGSVGElement>) => (
     <path d="M22 12A10 10 0 0 0 12 2v10z" />
   </Icon>
 );
+
+// SF Symbol: chevron.right (Expandable)
+export const ChevronRightIcon = (props: SVGProps<SVGSVGElement>) => (
+  <Icon {...props}>
+    <path d="m9 18 6-6-6-6" />
+  </Icon>
+);
+
+// SF Symbol: sparkles (Thinking)
+export const SparklesIcon = (props: SVGProps<SVGSVGElement>) => (
+  <Icon {...props}>
+    <path d="m12 3-1.9 5.8a2 2 0 0 1-1.287 1.288L3 12l5.8 1.9a2 2 0 0 1 1.288 1.287L12 21l1.9-5.8a2 2 0 0 1 1.287-1.288L21 12l-5.8-1.9a2 2 0 0 1-1.288-1.287Z" />
+  </Icon>
+);

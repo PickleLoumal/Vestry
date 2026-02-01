@@ -4,7 +4,7 @@ Scout MCP server - exposes Scout Agent capabilities as tools.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Callable, Literal
 
 from pydantic import BaseModel
 
@@ -42,43 +42,74 @@ class ScoutMcpServer:
     def list_tools(self):
         return SCOUT_TOOL_SPECS
 
-    async def call_tool(self, tool_name: str, arguments: dict[str, Any]) -> ToolResult:
+    async def call_tool(
+        self,
+        tool_name: str,
+        arguments: dict[str, Any],
+        on_event: Callable[
+            [
+                Literal["orchestrator", "scout", "quant", "guardian", "strategist"],
+                str,
+                Literal["init", "memory", "tools", "synthesis", "complete"],
+                dict[str, Any] | None,
+            ],
+            None,
+        ]
+        | None = None,
+    ) -> ToolResult:
+        """
+        Execute a Scout tool with optional fine-grained event streaming.
+
+        Args:
+            tool_name: Name of the tool
+            arguments: Tool arguments
+            on_event: Optional callback for streaming internal step events
+        """
         try:
             match tool_name:
                 case "scout_web_search":
+                    if on_event:
+                        on_event("scout", f"Searching: {arguments['query'][:40]}...", "tools", None)
                     directives = ScoutDirectives(
                         should_search=True,
                         search_topic=arguments["query"],
                     )
-                    payload = await self._scout.execute(directives)
+                    payload = await self._scout.execute(directives, on_event=on_event)
                     return ToolResult(name=tool_name, ok=True, output=_normalize_output(payload))
 
                 case "scout_x_search":
+                    if on_event:
+                        on_event("scout", f"Searching X/Twitter: {arguments['query'][:40]}...", "tools", None)
                     directives = ScoutDirectives(
                         should_search=True,
                         search_topic=arguments["query"],
                         use_x_search=True,
                         x_search_focus=arguments.get("x_focus", ""),
                     )
-                    payload = await self._scout.execute(directives)
+                    payload = await self._scout.execute(directives, on_event=on_event)
                     return ToolResult(name=tool_name, ok=True, output=_normalize_output(payload))
 
                 case "scout_market_snapshot":
+                    tickers = arguments["tickers"]
+                    if on_event:
+                        on_event("scout", f"Fetching market data: {', '.join(tickers[:3])}...", "tools", {"tickers": tickers})
                     directives = ScoutDirectives(
                         should_search=False,
                         search_topic="",
-                        target_tickers=arguments["tickers"],
+                        target_tickers=tickers,
                     )
-                    payload = await self._scout.execute(directives)
+                    payload = await self._scout.execute(directives, on_event=on_event)
                     return ToolResult(name=tool_name, ok=True, output=_normalize_output(payload))
 
                 case "scout_macro_data":
+                    if on_event:
+                        on_event("scout", "Fetching macro economic indicators", "tools", None)
                     directives = ScoutDirectives(
                         should_search=False,
                         search_topic="",
                         fetch_macro=True,
                     )
-                    payload = await self._scout.execute(directives)
+                    payload = await self._scout.execute(directives, on_event=on_event)
                     return ToolResult(name=tool_name, ok=True, output=_normalize_output(payload))
 
                 case "scout_full_intelligence":
@@ -86,6 +117,13 @@ class ScoutMcpServer:
                     should_search = arguments.get("should_search")
                     if should_search is None:
                         should_search = bool(query)
+
+                    if on_event:
+                        on_event("scout", "Starting full intelligence gathering", "tools", {
+                            "has_query": bool(query),
+                            "tickers": arguments.get("tickers", []),
+                            "fetch_macro": arguments.get("fetch_macro", False),
+                        })
 
                     directives = ScoutDirectives(
                         should_search=should_search,
@@ -97,7 +135,7 @@ class ScoutMcpServer:
                         use_agentic_mode=arguments.get("use_agentic_mode", False),
                         max_turns=arguments.get("max_turns", 5),
                     )
-                    payload = await self._scout.execute(directives)
+                    payload = await self._scout.execute(directives, on_event=on_event)
                     return ToolResult(name=tool_name, ok=True, output=_normalize_output(payload))
 
                 case _:

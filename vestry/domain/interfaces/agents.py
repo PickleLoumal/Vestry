@@ -16,7 +16,7 @@ v4.0 Update:
 from __future__ import annotations
 
 from abc import abstractmethod
-from typing import TYPE_CHECKING, Any, AsyncGenerator, Protocol
+from typing import TYPE_CHECKING, Any, AsyncGenerator, Callable, Literal, Protocol
 
 if TYPE_CHECKING:
     from vestry.agents.quant.models import (
@@ -45,6 +45,15 @@ class IOrchestrator(Protocol):
     async def run(
         self,
         user_query: str,
+        on_event: Callable[
+            [
+                Literal["orchestrator", "scout", "quant", "guardian", "strategist"],
+                str,
+                Literal["init", "memory", "tools", "synthesis", "complete"],
+                dict[str, Any] | None,
+            ],
+            None,
+        ],
         account_schema: list[str] | None = None,
         memory_context: MemoryContext | None = None,
     ) -> OrchestrationResult:
@@ -53,6 +62,7 @@ class IOrchestrator(Protocol):
 
         Args:
             user_query: Natural language query from user.
+            on_event: Callback for streaming events to the presentation layer.
             account_schema: Top-2 level account names from the ledger.
             memory_context: Optional conversation history context for follow-up handling.
 

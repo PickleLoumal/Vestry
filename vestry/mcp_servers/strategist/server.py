@@ -10,7 +10,7 @@ Provides 4 tools corresponding to 4 output modes:
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Callable, Literal
 
 from pydantic import BaseModel
 
@@ -75,13 +75,28 @@ class StrategistMcpServer:
         """Return available Strategist tools."""
         return STRATEGIST_TOOL_SPECS
 
-    async def call_tool(self, tool_name: str, arguments: dict[str, Any]) -> ToolResult:
+    async def call_tool(
+        self,
+        tool_name: str,
+        arguments: dict[str, Any],
+        on_event: Callable[
+            [
+                Literal["orchestrator", "scout", "quant", "guardian", "strategist"],
+                str,
+                Literal["init", "memory", "tools", "synthesis", "complete"],
+                dict[str, Any] | None,
+            ],
+            None,
+        ]
+        | None = None,
+    ) -> ToolResult:
         """
         Call a Strategist tool.
 
         Args:
             tool_name: One of the 4 strategist_* tools
             arguments: Tool arguments including quant_data, scout_payload, user_query, etc.
+            on_event: Optional callback for streaming fine-grained events
 
         Returns:
             ToolResult with strategist_output and response_type
@@ -103,6 +118,11 @@ class StrategistMcpServer:
                 has_scout=bool(arguments.get("scout_payload")),
             )
 
+            if on_event:
+                on_event("strategist", f"Generating {response_type.value} response", "synthesis", {
+                    "response_type": response_type.value,
+                })
+
             result = await self._strategist.synthesize(
                 scout=arguments.get("scout_payload"),
                 quant=arguments.get("quant_data", {}),
@@ -111,6 +131,9 @@ class StrategistMcpServer:
                 user_query=arguments.get("user_query", ""),
                 memory_context=arguments.get("memory_context"),
             )
+
+            if on_event:
+                on_event("strategist", "Response synthesis complete", "synthesis", None)
 
             return ToolResult(
                 name=tool_name,

@@ -8,6 +8,9 @@ import type {
   WidgetResponse,
 } from '@/shared/api';
 
+// Import streaming types for thinking chain
+import type { LogChunk } from '@/shared/api/streaming';
+
 // Re-export for convenience (used in MarketIntelligenceStrip)
 export type { MarketQuote, MarketDataResponse } from '@/shared/api/generated/model';
 
@@ -22,12 +25,8 @@ export interface SourceItem {
 /**
  * Streaming event for UI display
  * 
- * NOTE: This is a frontend-specific type for the chat UI.
- * The backend sends events with type='event' which includes additional fields
- * like duration_ms, elapsed_ms, and progress that aren't in the standard LogChunk.
- * 
- * Consider migrating to use LogChunk/ProgressChunk from @/shared/api/streaming
- * if the backend format aligns with the standard streaming schema.
+ * @deprecated Use LogChunk from @/shared/api/streaming instead.
+ * Kept for backward compatibility during migration.
  */
 export interface StreamingEvent {
   agent: string;
@@ -48,7 +47,12 @@ export interface ChatMessage {
   response?: ChatResponse;
   isLoading?: boolean;
   progress?: number; // Progress percentage (0.0 - 1.0) for loading messages
+  /** @deprecated Use thinkingSteps instead */
   streamingEvents?: StreamingEvent[]; // Full event log for loading state
+  /** Thinking chain steps using standard LogChunk format */
+  thinkingSteps?: LogChunk[];
+  /** Timestamp when thinking started (for "Thought for Xs" display) */
+  thinkingStartTime?: number;
   sduiResponse?: WidgetResponse; // SDUI widget layout (from OpenAPI)
   contractResponse?: StrategicSimulationMatrix; // Contract-based response (simulation_matrix)
   responseType?: ResponseType; // ResponseType for routing

@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
-import type { ChatMessage, StreamingEvent } from './types';
+import type { ChatMessage } from './types';
 import type { MarketDataResponse } from '@/shared/api';
+import { parseStreamingResponse, type LogChunk, type ResultChunk } from '@/shared/api/streaming';
 import { getTimeCode } from './utils';
 import { GlobalNav } from '@/components/ui/GlobalNav';
 import { MarketIntelligenceStrip } from './MarketIntelligenceStrip';
@@ -10,6 +11,71 @@ import { ChatInput } from './ChatInput';
 import { ChatSessionSidebar } from './ChatSessionSidebar';
 import GradualBlur from '@/components/ui/GradualBlur';
 import { motion, AnimatePresence } from 'framer-motion';
+
+// =============================================================================
+// Constants for Performance Optimization
+// =============================================================================
+
+/** Maximum thinking steps to retain (prevents memory issues in long conversations) */
+const MAX_THINKING_STEPS = 20;
+
+/** Throttle interval for UI updates during streaming (milliseconds) */
+const THROTTLE_INTERVAL_MS = 50;
+
+// =============================================================================
+// Utility: Simple Throttle (avoids lodash dependency)
+// =============================================================================
+
+/**
+ * Creates a throttled function that limits execution to once per interval.
+ * Uses trailing edge execution (executes the most recent call after interval).
+ */
+function createThrottle<T extends (...args: any[]) => void>(
+  fn: T,
+  interval: number
+): { throttled: T; flush: () => void } {
+  let lastArgs: Parameters<T> | null = null;
+  let timeoutId: ReturnType<typeof setTimeout> | null = null;
+  let lastExecution = 0;
+
+  const throttled = ((...args: Parameters<T>) => {
+    const now = Date.now();
+    const timeSinceLastExecution = now - lastExecution;
+
+    if (timeSinceLastExecution >= interval) {
+      // Enough time has passed, execute immediately
+      lastExecution = now;
+      fn(...args);
+    } else {
+      // Store args and schedule execution
+      lastArgs = args;
+      if (!timeoutId) {
+        timeoutId = setTimeout(() => {
+          if (lastArgs) {
+            lastExecution = Date.now();
+            fn(...lastArgs);
+            lastArgs = null;
+          }
+          timeoutId = null;
+        }, interval - timeSinceLastExecution);
+      }
+    }
+  }) as T;
+
+  const flush = () => {
+    if (timeoutId) {
+      clearTimeout(timeoutId);
+      timeoutId = null;
+    }
+    if (lastArgs) {
+      fn(...lastArgs);
+      lastArgs = null;
+      lastExecution = Date.now();
+    }
+  };
+
+  return { throttled, flush };
+}
 
 /**
  * VESTRY TERMINAL - SWISS INTELLIGENCE CHAT
@@ -189,19 +255,84 @@ export default function ChatPage() {
     scrollToUserMessage.current = true; // Scroll to user's message
 
     // Add loading message
+    const thinkingStartTime = Date.now();
     const loadingMsg: ChatMessage = {
       id: Date.now() + 1,
       role: 'strategist',
       content: 'Initiating secure analysis pipeline…',
       timestamp: getTimeCode(),
-      isLoading: true
+      isLoading: true,
+      thinkingSteps: [],
+      thinkingStartTime
     };
     setChatHistory(prev => [...prev, loadingMsg]);
 
-    // Streaming state
-    let pendingResult: any = null;
-    let buffer = '';
-    const eventLog: StreamingEvent[] = []; // Accumulate all events
+    const updateThinkingSteps = (chunk: LogChunk) => {
+      setChatHistory(prev => prev.map(m => {
+        if (!m.isLoading) return m;
+        const steps = [...(m.thinkingSteps ?? []), chunk];
+        return {
+          ...m,
+          thinkingSteps: steps.slice(-MAX_THINKING_STEPS),
+        };
+      }));
+    };
+
+    const { throttled: throttledUpdate, flush: flushThinkingSteps } = createThrottle(
+      updateThinkingSteps,
+      THROTTLE_INTERVAL_MS
+    );
+
+    let hasResult = false;
+
+    const handleResult = (chunk: ResultChunk) => {
+      if (hasResult) return;
+      hasResult = true;
+
+      // NOTE: Sidebar (WealthSidebar) is completely independent of chat content.
+      // It shows static financial overview from initial /quant/deepscan call only.
+      // SDUI response data is for IMPACT box in TranscriptRow, NOT for sidebar.
+      if (!chunk.response_type) {
+        throw new Error('Missing response_type in result payload');
+      }
+
+      const isSimulation = chunk.response_type === 'simulation_matrix';
+      if (isSimulation && !chunk.contract_response) {
+        throw new Error('Missing contract_response for simulation_matrix');
+      }
+      if (!isSimulation && !(chunk.data as { layout?: unknown })?.layout) {
+        throw new Error('Missing SDUI payload for non-simulation response');
+      }
+
+      setChatHistory(prev => {
+        // Extract thinking steps from loading message before removing it
+        const loadingMsg = prev.find(m => m.isLoading);
+        const preservedThinkingSteps = loadingMsg?.thinkingSteps;
+        const preservedThinkingStartTime = loadingMsg?.thinkingStartTime;
+
+        const responseMsg: ChatMessage = {
+          id: Date.now() + 2,
+          role: 'strategist',
+          content: '',
+          timestamp: getTimeCode(),
+          verified: true,
+          ref: `REC-${Math.floor(Math.random() * 900) + 100}`,
+          sduiResponse: isSimulation ? undefined : (chunk.data as unknown as ChatMessage['sduiResponse']),
+          contractResponse: isSimulation
+            ? (chunk.contract_response as unknown as ChatMessage['contractResponse'])
+            : undefined,
+          responseType: chunk.response_type,
+          // Preserve thinking chain for display after completion
+          thinkingSteps: preservedThinkingSteps,
+          thinkingStartTime: preservedThinkingStartTime,
+        };
+
+        return [
+          ...prev.filter(m => !m.isLoading),
+          responseMsg
+        ];
+      });
+    };
 
     try {
       // Use streaming endpoint for real-time progress (v4.0 architecture)
@@ -214,116 +345,38 @@ export default function ChatPage() {
         body: JSON.stringify({ query: input, session_id: sessionId })
       });
 
-      if (!response.ok) {
-        throw new Error(`API Error: ${response.status} ${response.statusText}`);
-      }
-
-      if (!response.body) {
-        throw new Error('Response body is null');
-      }
-
-      // Stream NDJSON events
-      const reader = response.body.getReader();
-      const decoder = new TextDecoder();
-
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-
-        buffer += decoder.decode(value, { stream: true });
-        const lines = buffer.split('\n');
-        buffer = lines.pop() || ''; // Keep incomplete line in buffer
-
-        for (const line of lines) {
-          if (!line.trim()) continue;
-
-          try {
-            const event = JSON.parse(line);
-
-            if (event.type === 'event') {
-              // Update UI with real-time event
-              setActiveAgent(event.agent);
-              
-              // Add to accumulated event log
-              const streamEvent: StreamingEvent = {
-                agent: event.agent,
-                message: event.message,
-                timestamp: event.timestamp,
-                duration_ms: event.duration_ms,
-                elapsed_ms: event.elapsed_ms,
-                progress: event.progress,
-              };
-              eventLog.push(streamEvent);
-              
-              // Update loading message with full event log
-              setChatHistory(prev => prev.map(m => 
-                m.isLoading ? { 
-                  ...m, 
-                  content: event.message,
-                  progress: event.progress,
-                  streamingEvents: [...eventLog], // Copy to trigger re-render
-                } : m
-              ));
-            } else if (event.type === 'result') {
-              pendingResult = event;
-            } else if (event.type === 'error') {
-              throw new Error(event.detail || 'Unknown error');
-            }
-          } catch (e) {
-            console.error('Failed to parse event:', line, e);
+      await parseStreamingResponse(response, {
+        onLog: (chunk) => {
+          setActiveAgent(chunk.agent);
+          throttledUpdate(chunk);
+        },
+        onResult: (chunk) => {
+          flushThinkingSteps();
+          handleResult(chunk);
+        },
+        onError: (chunk) => {
+          throw new Error(chunk.detail || 'Unknown error');
+        },
+        onValidationError: (error, rawLine) => {
+          if (import.meta.env?.DEV) {
+            console.warn('[ChatPage] Stream validation failed:', error.format(), '\nRaw:', rawLine);
           }
-        }
-      }
-
-      // Show final result
-      if (pendingResult) {
-        // NOTE: Sidebar (WealthSidebar) is completely independent of chat content.
-        // It shows static financial overview from initial /quant/deepscan call only.
-        // SDUI response data is for IMPACT box in TranscriptRow, NOT for sidebar.
-        if (!pendingResult.response_type) {
-          throw new Error('Missing response_type in result payload');
-        }
-
-        const isSimulation = pendingResult.response_type === 'simulation_matrix';
-        if (isSimulation && !pendingResult.contract_response) {
-          throw new Error('Missing contract_response for simulation_matrix');
-        }
-        if (!isSimulation && !pendingResult.data?.layout) {
-          throw new Error('Missing SDUI payload for non-simulation response');
-        }
-        
-        const responseMsg: ChatMessage = {
-          id: Date.now() + 2,
-          role: 'strategist',
-          content: '',
-          timestamp: getTimeCode(),
-          verified: true,
-          ref: `REC-${Math.floor(Math.random() * 900) + 100}`,
-          sduiResponse: isSimulation ? undefined : pendingResult.data,
-          contractResponse: isSimulation ? pendingResult.contract_response : undefined,
-          responseType: pendingResult.response_type,
-        };
-        
-        setChatHistory(prev => [
-          ...prev.filter(m => !m.isLoading),
-          responseMsg
-        ]);
-      }
-      
-      setActiveAgent(null);
-      setIsProcessing(false);
-
+        },
+      });
     } catch (error) {
       console.error("Analysis failed", error);
+      const errorMessage = error instanceof Error ? error.message : String(error);
       setChatHistory(prev => [
         ...prev.filter(m => !m.isLoading),
         {
           id: Date.now() + 2,
           role: 'system',
-          content: `Error: ${error}`,
+          content: `Error: ${errorMessage}`,
           timestamp: getTimeCode()
         }
       ]);
+    } finally {
+      flushThinkingSteps();
       setActiveAgent(null);
       setIsProcessing(false);
     }

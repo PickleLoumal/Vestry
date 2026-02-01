@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import asyncio
 from collections import defaultdict
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Callable, Literal
 
 from vestry.logging import get_logger
 from vestry.orchestrator.models import ToolCallRecord, ToolCallSpec
@@ -35,10 +35,11 @@ class ToolScheduler:
     - Sequential execution respecting dependencies
     - Automatic parameter injection from tool outputs
     - Cycle detection in dependency graph
+    - Fine-grained event streaming for UI
 
     Usage:
         scheduler = ToolScheduler(tool_router)
-        results, outputs = await scheduler.execute(tool_specs)
+        results, outputs = await scheduler.execute(tool_specs, on_event=emit)
     """
 
     def __init__(self, tool_router: McpToolRouter) -> None:
@@ -47,12 +48,24 @@ class ToolScheduler:
     async def execute(
         self,
         specs: list[ToolCallSpec],
+        on_event: Callable[
+            [
+                Literal["orchestrator", "scout", "quant", "guardian", "strategist"],
+                str,
+                Literal["init", "memory", "tools", "synthesis", "complete"],
+                dict[str, Any] | None,
+            ],
+            None,
+        ]
+        | None = None,
     ) -> tuple[list[ToolCallRecord], dict[str, dict[str, Any]]]:
         """
         Execute tools respecting dependencies and injecting parameters.
 
         Args:
             specs: List of ToolCallSpec with optional dependencies
+            on_event: Optional callback for streaming fine-grained events.
+                      Signature: (agent, action, phase, metadata) -> None
 
         Returns:
             Tuple of:
@@ -87,7 +100,7 @@ class ToolScheduler:
 
             # Execute all tools in this wave in parallel
             tasks = [
-                self._execute_single(spec, outputs)
+                self._execute_single(spec, outputs, on_event)
                 for spec in wave
             ]
             wave_results = await asyncio.gather(*tasks, return_exceptions=True)
@@ -104,6 +117,15 @@ class ToolScheduler:
                         tool=spec.name,
                         error=str(result),
                     )
+                    # Emit error event
+                    if on_event:
+                        agent = self._infer_agent_from_tool(spec.name)
+                        on_event(
+                            agent,
+                            f"Failed: {spec.name.split('.')[-1]}",
+                            "tools",
+                            {"error": str(result)},
+                        )
                 else:
                     record = result
                     if record.ok and record.output:
@@ -123,6 +145,16 @@ class ToolScheduler:
         self,
         spec: ToolCallSpec,
         completed_outputs: dict[str, dict[str, Any]],
+        on_event: Callable[
+            [
+                Literal["orchestrator", "scout", "quant", "guardian", "strategist"],
+                str,
+                Literal["init", "memory", "tools", "synthesis", "complete"],
+                dict[str, Any] | None,
+            ],
+            None,
+        ]
+        | None = None,
     ) -> ToolCallRecord:
         """Execute a single tool with parameter injection."""
         # Build final arguments with injections
@@ -148,6 +180,19 @@ class ToolScheduler:
                     reason="source_not_found",
                 )
 
+        # Infer agent type from tool name for events
+        agent = self._infer_agent_from_tool(spec.name)
+        tool_short_name = spec.name.split(".")[-1]
+
+        # Emit tool start event
+        if on_event:
+            on_event(
+                agent,
+                f"Starting {tool_short_name}",
+                "tools",
+                {"tool": spec.name, "args": list(final_args.keys())},
+            )
+
         logger.debug(
             "scheduler_tool_call_start",
             tool=spec.name,
@@ -155,7 +200,25 @@ class ToolScheduler:
             has_injections=bool(spec.inject_from),
         )
 
-        result = await self._router.call(spec.name, final_args)
+        # Call tool with event callback for fine-grained internal events
+        result = await self._router.call(spec.name, final_args, on_event)
+
+        # Emit tool complete event
+        if on_event:
+            if result.ok:
+                on_event(
+                    agent,
+                    f"Completed {tool_short_name}",
+                    "tools",
+                    {"tool": spec.name, "success": True},
+                )
+            else:
+                on_event(
+                    agent,
+                    f"Failed {tool_short_name}: {result.error or 'unknown error'}",
+                    "tools",
+                    {"tool": spec.name, "success": False, "error": result.error},
+                )
 
         return ToolCallRecord(
             name=spec.name,
@@ -163,6 +226,21 @@ class ToolScheduler:
             output=result.output if isinstance(result.output, dict) else None,
             error=result.error,
         )
+
+    def _infer_agent_from_tool(
+        self, tool_name: str
+    ) -> Literal["orchestrator", "scout", "quant", "guardian", "strategist"]:
+        """Infer agent type from tool name for event routing."""
+        tool_lower = tool_name.lower()
+        if "scout" in tool_lower:
+            return "scout"
+        if "quant" in tool_lower or "cashflow" in tool_lower or "risk" in tool_lower or "market" in tool_lower or "valuation" in tool_lower or "scoring" in tool_lower:
+            return "quant"
+        if "strategist" in tool_lower:
+            return "strategist"
+        if "guardian" in tool_lower:
+            return "guardian"
+        return "orchestrator"
 
     def _extract_value(
         self,

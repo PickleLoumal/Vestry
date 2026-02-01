@@ -4,7 +4,7 @@ Tool router for MCP servers.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Callable, Literal
 
 from vestry.logging import get_logger
 from vestry.mcp_servers.base import BaseMcpServer, ToolResult, ToolSpec
@@ -36,7 +36,29 @@ class McpToolRouter:
             tools.extend(server.list_tools())
         return tools
 
-    async def call(self, tool_name: str, arguments: dict[str, Any]) -> ToolResult:
+    async def call(
+        self,
+        tool_name: str,
+        arguments: dict[str, Any],
+        on_event: Callable[
+            [
+                Literal["orchestrator", "scout", "quant", "guardian", "strategist"],
+                str,
+                Literal["init", "memory", "tools", "synthesis", "complete"],
+                dict[str, Any] | None,
+            ],
+            None,
+        ]
+        | None = None,
+    ) -> ToolResult:
+        """
+        Call a tool by name.
+
+        Args:
+            tool_name: Fully qualified (server.tool) or short tool name
+            arguments: Tool arguments
+            on_event: Optional callback for streaming fine-grained events
+        """
         if tool_name not in self._tool_map:
             return ToolResult(
                 name=tool_name,
@@ -50,4 +72,4 @@ class McpToolRouter:
             tool=spec.name,
             server=server.server_name,
         )
-        return await server.call_tool(spec.name, arguments)
+        return await server.call_tool(spec.name, arguments, on_event)

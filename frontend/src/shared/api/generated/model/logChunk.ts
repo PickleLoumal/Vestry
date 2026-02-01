@@ -8,6 +8,8 @@
 import type { LogChunkAgent } from './logChunkAgent'
 import type { LogChunkTimestamp } from './logChunkTimestamp'
 import type { LogChunkMetadata } from './logChunkMetadata'
+import type { LogChunkElapsedMs } from './logChunkElapsedMs'
+import type { LogChunkPhase } from './logChunkPhase'
 
 /**
  * Agent execution log entry for real-time UI updates.
@@ -19,6 +21,10 @@ Frontend Rendering:
     Display as a timestamped activity feed, e.g.:
     "[Scout] Fetching AAPL market data..."
     "[Quant] Analyzing 12-month cash flow..."
+
+OpenAI-style Thinking Chain:
+    Use elapsed_ms and phase fields to render a collapsible
+    "Thought for Xs" UI component that groups steps by phase.
  */
 export interface LogChunk {
   /** Chunk type discriminator for frontend routing */
@@ -31,4 +37,8 @@ export interface LogChunk {
   timestamp?: LogChunkTimestamp
   /** Optional structured metadata for debugging */
   metadata?: LogChunkMetadata
+  /** Elapsed time in milliseconds since stream start, for UI timing display */
+  elapsed_ms?: LogChunkElapsedMs
+  /** Pipeline phase for UI grouping in collapsible thinking chain */
+  phase?: LogChunkPhase
 }

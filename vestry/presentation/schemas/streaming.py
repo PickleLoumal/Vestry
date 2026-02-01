@@ -69,6 +69,10 @@ class LogChunk(BaseStreamChunk):
         Display as a timestamped activity feed, e.g.:
         "[Scout] Fetching AAPL market data..."
         "[Quant] Analyzing 12-month cash flow..."
+
+    OpenAI-style Thinking Chain:
+        Use elapsed_ms and phase fields to render a collapsible
+        "Thought for Xs" UI component that groups steps by phase.
     """
 
     type: Literal["log"] = Field(
@@ -104,6 +108,26 @@ class LogChunk(BaseStreamChunk):
     metadata: dict[str, Any] | None = Field(
         default=None,
         description="Optional structured metadata for debugging",
+    )
+
+    elapsed_ms: int | None = Field(
+        default=None,
+        description="Elapsed time since stream start in milliseconds",
+    )
+
+    phase: Literal["init", "memory", "tools", "synthesis", "complete"] | None = Field(
+        default=None,
+        description="Pipeline phase for UI grouping",
+    )
+
+    elapsed_ms: int | None = Field(
+        default=None,
+        description="Elapsed time in milliseconds since stream start, for UI timing display",
+    )
+
+    phase: Literal["init", "memory", "tools", "synthesis", "complete"] | None = Field(
+        default=None,
+        description="Pipeline phase for UI grouping in collapsible thinking chain",
     )
 
 
