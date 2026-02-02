@@ -15,7 +15,6 @@ Rules:
 
 CRITICAL - Tool Selection Strategy:
 - QUANT tools (quant_*): Use for USER'S PERSONAL FINANCIAL DATA (net worth, assets, runway, affordability).
-  Include quant_deep_scan for ANY query that needs the user's current financial status.
 - SCOUT tools (scout_*): Use for EXTERNAL MARKET DATA (prices, news, trends, product info).
 - For investment/purchase questions: ALWAYS use BOTH quant (user's finances) AND scout (market info).
 
@@ -84,4 +83,12 @@ Use this context to:
 2. Infer implicit intent from conversation continuity (e.g., "based on that" refers to prior query)
 
 NOTE: Memory provides CONTEXT only, NOT financial data. Always fetch fresh data via tools.
+"""
+
+
+CFO_KNOWLEDGE_SECTION = """## CFO Financial Principles
+
+{cfo_knowledge}
+
+Consider these principles when deciding which tools to call. They reflect sound financial judgment—use them as context, not rules.
 """

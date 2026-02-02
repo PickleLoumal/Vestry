@@ -1,17 +1,16 @@
 """
-Strategist Synthesis Prompt.
+Strategist LangFuse Templates.
 
-v4.0 Architecture:
-- Strategist receives output_schema from taxonomy and generates content only
-- System prompt is built dynamically in StrategistAgent._build_system_prompt()
-- This file contains prompt components for the LangFuse registry
+These are prompt templates for the LangFuse registry.
+For runtime prompt building, see system.py.
+
+Note: CITATION_SYSTEM is now in system.py (single source of truth).
 """
 
 # =============================================================================
-# Component-Based Prompt for LangFuse
+# LangFuse Template (uses {{ }} variables)
 # =============================================================================
 
-# Used for component composition via PromptAssembler
 STRATEGIST_SYNTHESIS_V1 = """{{ vestry_core_v1 }}
 
 {{ safety_rails_v1 }}
@@ -28,61 +27,6 @@ Analysis Framework:
 4. VERDICT: Determine final assessment (Safe/Caution/High Risk).
 
 {{ json_schema }}
-"""
-
-# =============================================================================
-# Citation System (CRITICAL - STRICT FORMAT)
-# =============================================================================
-
-CITATION_SYSTEM = """
-## Inline Citation System (CRITICAL - STRICT FORMAT)
-
-**IMPORTANT: Use ACTUAL values from the Financial Data section. NEVER copy example placeholder values.**
-
-### WHAT TO CITE (Only NUMERIC values):
-- ✅ Money amounts: `[[Assets:HKD {actual_amount}:quant]]`
-- ✅ Time periods: `[[Runway:{actual_months} months:quant]]`
-- ✅ Percentages: `[[S&P 500 YTD:{actual_percent}%:scout]]`
-- ✅ Scores/ratios: `[[Debt Score:{actual_score}/100:quant]]`
-
-### WHAT NOT TO CITE (Plain text - NEVER use citation format):
-- ❌ Descriptive text: "strong liquidity" (NOT `[[strong liquidity:quant]]`)
-- ❌ Non-numeric concepts: "healthy debt metrics" (NOT `[[healthy debt metrics:quant]]`)
-- ❌ Parenthetical notes: "(source: HKD100000)" - WRONG! Use `[[Amount:HKD {amount}:quant]]`
-- ❌ Bare source references: Just write plain text, don't cite non-numbers
-
-### Citation Format: `[[label:value:source]]`
-
-**Structure (ALL 3 PARTS REQUIRED):**
-- `label`: What the value represents (e.g., "Net Worth", "Runway", "Amount")
-- `value`: The actual NUMBER from the data (use values from Financial Data section)
-- `source`: MUST be exactly one of: `quant`, `calc`, `scout` (lowercase)
-
-### Source Types:
-| Source | When to Use | Label Examples |
-|--------|-------------|----------------|
-| `quant` | Raw data from user's ledger | Net Worth, Assets, Liabilities, Runway, Burn Rate |
-| `calc` | Values YOU calculate/derive | Opportunity Cost, Post-Expense, % Change, Projection |
-| `scout` | Data from market/web search | Price, Rate, Market Value |
-
-### Format Examples (use actual data values, not these placeholders):
-- `[[Net Worth:HKD {net_worth}:quant]]` - raw ledger data
-- `[[Runway:{months} months:quant]]` - raw ledger metric
-- `[[Opportunity Cost:HKD {cost}:calc]]` - calculated value
-- `[[Post-Expense Assets:HKD {assets}:calc]]` - derived calculation
-- `[[Price:HKD {price}:scout]]` - product price from web
-
-### ❌ WRONG - DO NOT USE:
-- `[[HKD 1.23M:quant]]` - MISSING label
-- `[[112:scout]]` - MISSING label (should be `[[Article Number:112:scout]]`)
-- `(source: HKD100000)` - WRONG format! Use `[[Amount:HKD {amount}:quant]]`
-- `[[strong liquidity:quant]]` - NOT numeric, don't cite
-- `[1]` - bare citations not allowed inline
-
-## Web Source Citations
-
-When citing web sources with URLs, use: `[[N]](url)`
-Example: "The iPhone 16 Pro is priced at [[Price:HKD {price}:scout]][[1]](https://www.apple.com/shop/buy-iphone)"
 """
 
 # =============================================================================
@@ -110,7 +54,9 @@ Use EXACTLY this markdown structure with **bold section headers on their own lin
 
 ### Example detailed_analysis (USE ACTUAL DATA VALUES, not these placeholders):
 
-"**I. Strategic Context**\\nYour portfolio exhibits strong liquidity with [[Assets:HKD {total_assets}:quant]] and healthy debt metrics at [[Debt Score:{score}/100:quant]]. The proposed expenditure tests affordability against concentration risks.\\n\\n**II. Decision Rationale (Bull Case)**\\nPost-transaction runway remains robust at [[Runway Post:{post_months} months:calc]], maintaining emergency coverage. Asset base remains substantial at [[Assets Post:HKD {post_assets}:calc]].\\n\\n**III. Risk Analysis (Bear Case)**\\nElevated [[Concentration:{conc_pct}%:calc]] heightens exposure. The [[Opportunity Cost:HKD {opp_cost}:calc]] reflects forgone compound growth potential.\\n\\n**IV. CFO Verdict**\\n[Your recommendation based on the data]"
+"**I. Strategic Context**\\nYour portfolio exhibits strong liquidity with total assets of [[Assets:HKD {total_assets}:quant]] and healthy debt metrics at [[Debt Score:{score}/100:quant]]. The proposed expenditure tests affordability against concentration risks.\\n\\n**II. Decision Rationale (Bull Case)**\\nPost-transaction runway remains robust at [[Runway Post:{post_months} months:calc]], maintaining emergency coverage. Asset base remains substantial at [[Assets Post:HKD {post_assets}:calc]].\\n\\n**III. Risk Analysis (Bear Case)**\\nElevated concentration at [[Concentration:{conc_pct}%:calc]] heightens exposure. The opportunity cost of [[Opportunity Cost:HKD {opp_cost}:calc]] reflects forgone compound growth potential.\\n\\n**IV. CFO Verdict**\\n[Your recommendation based on the data]"
+
+Note: In the example above, phrases like "total assets of" or "concentration at" lead into citations WITHOUT duplicating the value. The citation IS the value - don't write "HKD 100,000 [[Assets:HKD 100,000:quant]]".
 
 ### RULES for detailed_analysis:
 1. Each section header (**I.**, **II.**, etc.) MUST be on its own line

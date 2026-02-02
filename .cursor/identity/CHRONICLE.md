@@ -40,9 +40,9 @@ This document records patterns, learnings, and evolution over time.
 
 | Metric | Value |
 |--------|-------|
-| Total Entries | 26+ |
-| Success Rate | ~75% |
-| Last Evolution | 2026-02-02 |
+| Total Entries | 43+ |
+| Success Rate | ~71% |
+| Last Evolution | 2026-02-02T23:30:00Z |
 
 ---
 *Auto-updated by hooks/reflect.sh and hooks/learn-from-response.sh*
@@ -188,3 +188,26 @@ This document records patterns, learnings, and evolution over time.
 - [2026-02-02T18:20:00Z] **PATTERN** -> User expects commits separated by concern (backend fix vs frontend UI) -> Action: Propose separate commits for unrelated changes in same session
 - [2026-02-02T18:20:00Z] **INSIGHT** -> LLM planners need real data references (account names, schema) to generate accurate tool parameters - guessing fails -> Action: Always pass context data to LLM prompts; verify `account_context` is populated
 - [2026-02-02T18:20:00Z] **FAILURE** -> Initially mentioned "simpler method" (SQL fuzzy match) but didn't explain upfront -> Action: When multiple solutions exist, present all options with trade-offs before user chooses
+
+### 2026-02-02T22:55:00Z - Strategist Agent Refactoring Session
+
+- [2026-02-02T22:55:00Z] **SUCCESS** -> Traced citation duplicate rendering from frontend (regex) → backend (LLM prompt) → realized LLM was duplicating values as plain text + citation -> Action: When frontend displays wrong data, check if backend output is already wrong before fixing frontend
+- [2026-02-02T22:55:00Z] **SUCCESS** -> Created modular prompt architecture: `system.py` (runtime) vs `synthesis.py` (LangFuse templates) with single source of truth for CITATION_SYSTEM -> Action: Separate runtime prompts from external template registries; shared constants in one place
+- [2026-02-02T22:55:00Z] **SUCCESS** -> Extracted data formatters to `formatters.py`: `format_quant_data()`, `format_scout_data()`, `format_memory_context()` -> Action: When agent.py is complex (>300 lines), extract formatting/building logic to separate files
+- [2026-02-02T22:55:00Z] **FAILURE** -> Initially missed number precision issue (`3.758732084779508 months`) - user caught via screenshot -> Action: When formatting financial data, always verify number precision in output; use `:.1f` or `:.2f` for floats
+- [2026-02-02T22:55:00Z] **FAILURE** -> Used hardcoded example values (3.76 months, HKD 1,907) in prompt examples instead of placeholders -> Action: Use generic placeholders like `{months}`, `{amount}` in prompt examples to avoid confusion
+- [2026-02-02T22:55:00Z] **PATTERN** -> User traces issues layer-by-layer (frontend → backend → prompt → data) to find root cause -> Action: Follow the same systematic approach when debugging; check each layer in sequence
+- [2026-02-02T22:55:00Z] **PATTERN** -> User asks data flow questions ("quant和scout的数据是如何被传入的") to verify understanding -> Action: Provide architecture diagrams (ASCII) for data flow explanations
+- [2026-02-02T22:55:00Z] **INSIGHT** -> Discovered agent.py had hardcoded system prompt that completely bypassed synthesis.py definitions -> Action: When updating prompts, verify the agent actually imports and uses them; search for hardcoded strings
+- [2026-02-02T22:55:00Z] **INSIGHT** -> Code organization principle: Runtime prompts (build_system_prompt) vs Registry templates (LangFuse) should be separated but share constants -> Action: Create `system.py` for runtime, `synthesis.py` for templates; `__init__.py` exports both
+
+### 2026-02-02T23:30:00Z - Chain-of-Thought Enhancement Session
+
+- [2026-02-02T23:30:00Z] **SUCCESS** -> Added 3 new chain-of-thought metadata: CFO Knowledge titles (`sources`), LLM reasoning (`reasoning`), Quant metrics (`indicator_values`) -> Action: Reuse existing frontend slots (sources, indicator_values) when adding new backend metadata
+- [2026-02-02T23:30:00Z] **SUCCESS** -> Truncated reasoning preview to first sentence + "..." for display readability -> Action: For long text metadata, truncate intelligently (sentence boundaries, max chars)
+- [2026-02-02T23:30:00Z] **SUCCESS** -> Backend emit format `Planned N tools:` matched with frontend regex pattern -> Action: Always verify backend action strings match frontend regex patterns exactly
+- [2026-02-02T23:30:00Z] **FAILURE** -> Initially used italic for reasoning text, which doesn't follow minimalist-typography rules -> Action: Never use italic for emphasis in chain-of-thought; use grayscale hierarchy only
+- [2026-02-02T23:30:00Z] **FAILURE** -> Frontend pattern was `Planned N data tools:` but backend emitted `Planned N tools:` - mismatch -> Action: When adding new emit() calls, check existing frontend patterns first
+- [2026-02-02T23:30:00Z] **PATTERN** -> User attaches `/minimalist-typography` skill to enforce UI consistency -> Action: Always apply minimalist-typography rules when modifying chain-of-thought rendering
+- [2026-02-02T23:30:00Z] **PATTERN** -> User says "不要任何简化，完整实施" (no simplification, complete implementation) -> Action: Implement full solution without shortcuts when user explicitly requests it
+- [2026-02-02T23:30:00Z] **INSIGHT** -> Chain-of-thought typography: Verb = `text-zinc-400`, Number = `text-zinc-700`, Description = `text-zinc-500`, Tool names = `font-mono text-[11px]` -> Action: Follow this hierarchy strictly for all action string rendering

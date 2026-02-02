@@ -157,8 +157,29 @@ class QuantMcpServer:
                             on_event("quant", "Connecting to Firefly SQL", "tools", None)
                         result = await self._quant.execute_with_health(directives)
                         if on_event:
+                            # Build indicator_values for key Quant metrics display
+                            indicator_values: list[dict[str, Any]] = []
+                            report = result.report
+                            if hasattr(report, "metrics"):
+                                metrics = report.metrics
+                                # Net worth
+                                if metrics.net_worth and metrics.net_worth.net_worth:
+                                    nw = metrics.net_worth.net_worth
+                                    nw_str = f"HKD {nw/1e6:.2f}M" if nw >= 1e6 else f"HKD {nw/1e3:.0f}K"
+                                    indicator_values.append({"indicator": "Net Worth", "value": nw_str})
+                                # Runway
+                                if metrics.survival_runway and metrics.survival_runway.months:
+                                    runway = metrics.survival_runway.months
+                                    runway_str = f"{runway:.1f} months" if runway < 100 else "100+ months"
+                                    indicator_values.append({"indicator": "Runway", "value": runway_str})
+                                # Burn rate
+                                if metrics.burn_rate and metrics.burn_rate.mean:
+                                    burn = metrics.burn_rate.mean
+                                    burn_str = f"HKD {burn/1e3:.1f}K/mo"
+                                    indicator_values.append({"indicator": "Burn Rate", "value": burn_str})
                             on_event("quant", f"Analysis complete: {result.health.status.value}", "tools", {
                                 "status": result.health.status.value,
+                                "indicator_values": indicator_values if indicator_values else None,
                             })
                         output = {
                             "report": result.report.model_dump(),

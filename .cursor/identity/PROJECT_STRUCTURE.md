@@ -1,19 +1,18 @@
 # Vestry Project Structure
 
-*Last scanned: 2026-02-02T14:01:07Z*
+*Last scanned: 2026-02-02T22:55:00Z*
 
 ## Backend (vestry/)
 
 ### Domain Layer
 - `entities/`: asset, cash_flow, piggy_bank, portfolio, transaction
-- `interfaces/`: agents.py, clients.py, repositories.py (protocols)
-- `identity/`: SOUL.md, IDENTITY.md, CHRONICLE.md (agent persona)
-- `health.py`: DataHealthReport, data status enums
+- `interfaces/`: agents, clients, repositories (abstract protocols)
+- `health.py`: DataHealthReport, DataHealthStatus
 
 ### Application Layer
-- `services/analysis.py`: analysis service entry
+- `services/analysis.py`: AnalysisService entry point
 - `services/beancount.py`: Beancount ledger operations
-- `services/pipeline.py`: pipeline orchestration, success case storage, account_schema injection
+- `services/pipeline.py`: PipelineService - orchestration, markdown response assembly
 
 ### Infrastructure Layer
 
@@ -43,39 +42,32 @@
 | `loaders/charlie_loader.py` | Parse Charlie CFO docs into `rag_knowledge` |
 
 **Database Tables:**
-| Table | Purpose | Collection Field |
-|-------|---------|------------------|
-| `rag_documents` | Tool descriptions, success cases | `agent_tools`, `success_cases` |
-| `rag_conversations` | Conversation memory | N/A (session_id based) |
-| `rag_knowledge` | CFO/financial knowledge | category/source |
+| Table | Purpose | Key Fields |
+|-------|---------|------------|
+| `rag_documents` | Tool descriptions, success cases | collection, content, embedding |
+| `rag_conversations` | Conversation memory | session_id, messages |
+| `rag_knowledge` | CFO/financial knowledge | category, source, title, content, tags |
 
 ### Presentation Layer
 
-#### SDUI Widget System
+#### Routers
+- `accounts.py`, `agents.py`, `beancount.py`, `categories.py`
+- `health.py`, `market.py`, `piggy_banks.py`, `quant.py`, `transactions.py`
+
+#### Schemas
 | File | Purpose |
 |------|---------|
-| `schemas/widgets.py` | 12 widget schemas (StatCard, PieChart, BarChart, LineChart, Table, Markdown, TacticalOptions, SystemError, Onboarding, WarningBanner, SourceLinks, Tradeoff) |
-| `schemas/contracts.py` | `ResponseType` enum, contract schemas (TacticalActionProtocol, StrategicSimulationMatrix, DeepContextFramework) |
-| `presenters/router.py` | Routes `ResponseType` → Presenter |
-| `presenters/base.py` | `BasePresenter` abstract class |
-| `presenters/general_presenter.py` | General advice rendering |
-| `presenters/simulation_presenter.py` | Simulation matrix rendering |
-| `presenters/tactical_presenter.py` | Tactical action rendering |
-| `presenters/error_presenter.py` | Error state rendering |
-| `presenters/onboarding_presenter.py` | Onboarding flow rendering |
-| `builders/simulation_builder.py` | `SimulationContractBuilder` |
+| `streaming.py` | `LogChunk`, `ProgressChunk`, `ResultChunk`, `ErrorChunk` |
+| `contracts.py` | `ResponseType` enum (routing/logging only) |
+| `registry.py` | `@agent_event` decorator for OpenAPI exposure |
+| `base.py`, `accounts.py`, `agents.py`, `beancount.py`, `piggy_banks.py`, `quant.py`, `transactions.py` | Domain DTOs |
 
-#### Routers & Schemas
-- `routers/`: accounts, agents, beancount, categories, health, market, piggy_banks, quant, transactions
-- `schemas/`: accounts, agents, base, beancount, piggy_banks, quant, streaming, transactions, registry, widget_registry
-- `dependencies/`: auth, providers
-
-#### Streaming
+#### Streaming (v3.0 Markdown-First)
 | Schema | Purpose |
 |--------|---------|
 | `LogChunk` | Agent activity logs (Anti-Dopamine UX) |
 | `ProgressChunk` | Long-running operation progress |
-| `ResultChunk` | Final response with `data` (SDUI) or `contract_response` |
+| `ResultChunk` | Final response with `markdown` + `source_urls` |
 | `ErrorChunk` | Graceful error handling |
 
 ### Agents
@@ -83,34 +75,50 @@
 | Agent | Role | Key Files |
 |-------|------|-----------|
 | **Scout** | Web research, market intel, price extraction | `agent.py`, `sources.py`, `llm.py`, `memory.py`, `cache.py` |
-| **Strategist** | CFO synthesis, advice generation | `agent.py`, `modes.py`, `models.py` |
+| **Strategist** | CFO synthesis, markdown generation | `agent.py`, `formatters.py`, `models.py` |
 | **Guardian** | Compliance, risk rules, auditing | `agent.py`, `auditor.py`, `rules.py`, `rulesets/*.yaml` |
 | **Quant** | Financial calculations, simulations | `agent.py`, `engines/`, `simulations.py`, `reports.py`, `analytics.py`, `loader.py` |
 
-#### Strategist Output Model
-```python
-class StrategistOutput:
-    analysis_summary: str      # Executive summary with [[citations]]
-    detailed_analysis: str     # CFO Memo markdown
-    tactical_options: list     # Actionable recommendations
-    risk_level: str           # low/medium/high
-    data_highlights: dict     # Key metrics
-    source_citations: list    # From Scout
-    source_urls: list         # Reference links
-    confidence: float         # 0-1
+#### Strategist Data Flow
+```
+Orchestrator
+  │
+  ├─ quant_data (from Quant tools)
+  ├─ scout_payload (from Scout tools)
+  ├─ cfo_knowledge (from KnowledgeStore RAG)
+  ├─ memory_context (from MemoryService)
+  └─ user_query
+      │
+      ▼
+StrategistMcpServer.call()
+      │
+      ▼
+StrategistAgent.synthesize()
+  │
+  ├─ build_system_prompt(cfo_knowledge)     ← prompts/strategist/system.py
+  │     ├─ STRATEGIST_IDENTITY
+  │     ├─ CITATION_SYSTEM
+  │     ├─ build_cfo_knowledge_section()
+  │     └─ OUTPUT_FORMAT
+  │
+  └─ _build_user_prompt()                    ← agents/strategist/formatters.py
+        ├─ format_memory_context()
+        ├─ format_quant_data()
+        └─ format_scout_data()
 ```
 
-#### Strategist Modes (modes.py)
-| ResponseType | Instructions |
-|--------------|--------------|
-| `TACTICAL_ACTION` | CFO Decision Memo with I/II/III/IV structure |
-| `SIMULATION_MATRIX` | Scenario comparison |
-| `DEEP_CONTEXT` | Educational content |
-| `GENERAL_ADVICE` | General financial overview |
+#### Strategist Output Model (v5.0)
+```python
+class StrategistOutput:
+    markdown: str           # Full response with inline [[citations]]
+    source_citations: list  # From Scout
+    source_urls: list       # Reference links
+    confidence: float       # 0-1
+```
 
 ### Quant Engines
 - `engines/cashflow.py`: CashFlowEngine (runway, burn, Monte Carlo)
-- `engines/risk_model.py`: RiskModelEngine (stress test, portfolio)
+- `engines/risk_model.py`: drawdown, sensitivity, stress tests
 - `engines/valuation.py`: debt score, prepay vs invest
 - `engines/scoring.py`: anomaly detection, burn stats
 - `engines/market_data.py`: FX, macro data
@@ -127,25 +135,28 @@ class StrategistOutput:
 | `prompts/system.py` | TOOL_PLANNER_SYSTEM, OUTPUT_PLANNER_SYSTEM |
 | `graphs/state.py` | Graph state management |
 
-### MCP Servers
+### MCP Servers (32 Tools)
 | Server | Tools | Purpose |
 |--------|-------|---------|
-| `quant/` | 28 tools (quant_deep_scan, simulate_spending, get_*, cashflow_*, risk_*, market_*, valuation_*, scoring_*) | Financial data and calculations |
-| `scout/` | scout_web_search, scout_full_intelligence, scout_macro_data | External research |
-| `strategist/` | strategist_general_advice, strategist_simulation_matrix, strategist_tactical_action, strategist_deep_context | Output synthesis |
+| `quant/` | 23 tools | Financial data and calculations |
+| `scout/` | 5 tools | External research |
+| `strategist/` | 4 tools | Output synthesis |
 
 - `base.py`: ToolSpec, ToolResult, BaseMcpServer protocol
 
 ### Prompts
 - `assembler.py`: prompt assembly
-- `registry.py`: prompt registry
-- `guardian/auditor.py`: auditor prompts
-- `scout/`: planner.py, synthesizer.py
-- `strategist/synthesis.py`: synthesis prompts
-- `shared/`:
-  - `persona/`: vestry_core, skeptic_auditor
-  - `rules/`: citation, json_output, safety_rails
-  - `skills/`: chain_of_thought
+- `registry.py`: prompt registry (LangFuse fallbacks)
+- `shared/persona/`: vestry_core, skeptic_auditor
+- `shared/rules/`: citation, json_output, safety_rails
+- `shared/skills/`: chain_of_thought
+- `strategist/`:
+  | File | Purpose |
+  |------|---------|
+  | `system.py` | Runtime prompts: `STRATEGIST_IDENTITY`, `CITATION_SYSTEM`, `OUTPUT_FORMAT`, `build_system_prompt()`, `build_cfo_knowledge_section()` |
+  | `synthesis.py` | LangFuse templates: `CFO_MEMO_FORMAT`, examples (imports CITATION_SYSTEM from system.py) |
+- `scout/`: planner, synthesizer
+- `guardian/auditor.py`: auditor prompt
 
 ### Utils
 - `citations.py`: citation parsing/formatting
@@ -160,11 +171,11 @@ Current layout is **components-first**; target architecture is FSD.
 ### Pages
 | Page | Route | Purpose |
 |------|-------|---------|
-| `ChatPage/` | /chat | Main AI assistant interface |
-| `landing/` | / | Marketing landing page |
-| `quant/` | /quant | Quantitative dashboard |
+| `ChatPage/` | / | Main CFO chat interface |
 | `SavingsPage/` | /savings | Piggy bank management |
 | `TransactionsPage/` | /transactions | Transaction list |
+| `landing/` | /landing | Marketing page |
+| `quant/` | /quant | Quant dashboard |
 
 ### ChatPage Components
 | File | Purpose |
@@ -173,7 +184,7 @@ Current layout is **components-first**; target architecture is FSD.
 | `ChatInput.tsx` | Message input |
 | `ChatSessionSidebar.tsx` | Session history |
 | `ThinkingBlock.tsx` | Streaming thinking indicator (minimalist typography) |
-| `TranscriptRow.tsx` | Message rendering (SDUI + contracts) |
+| `TranscriptRow.tsx` | Message rendering (markdown + citations) |
 | `WealthSidebar.tsx` | Financial summary with doughnut chart |
 | `MarketIntelligenceStrip.tsx` | Market data (deprecated, moved to GlobalNav) |
 | `SourcesStack.tsx` | Citation sources |
@@ -183,27 +194,11 @@ Current layout is **components-first**; target architecture is FSD.
 | `utils.tsx` | formatRunway, FinancialValue, formatTextWithHighlights |
 | `types.ts` | ChatMessage, streaming event types |
 
-### SDUI Widget Components (components/widgets/)
-| Component | Backend Schema | Purpose |
-|-----------|---------------|---------|
-| `StatCard.tsx` | `StatCardWidget` | Single metric display |
-| `PieChart.tsx` | `PieChartWidget` | Proportional breakdown |
-| `BarChart.tsx` | `BarChartWidget` | Time series comparison |
-| `LineChart.tsx` | `LineChartWidget` | Trend lines |
-| `Table.tsx` | `TableWidget` | Tabular data |
-| `Markdown.tsx` | `MarkdownWidget` | Markdown rendering with citations |
-| `TacticalOptions.tsx` | `TacticalOptionsWidget` | Actionable recommendations |
-| `SystemError.tsx` | `SystemErrorWidget` | Error state |
-| `Onboarding.tsx` | `OnboardingWidget` | New user flow |
-| `WarningBanner.tsx` | `WarningBannerWidget` | Partial data warnings |
-| `SourceLinks.tsx` | `SourceLinksWidget` | Reference URLs |
-| `SectionRenderer.tsx` | `Section` | Layout sections |
-| `WidgetRenderer.tsx` | - | Widget type discriminator |
-| `CitationText.tsx` | - | Inline citation parser |
-| `UnknownWidget.tsx` | - | Fallback for unknown types |
-| `WidgetErrorBoundary.tsx` | - | Error boundary |
-| `types.ts` | - | Type guards and re-exports |
-| `index.ts` | - | Barrel export |
+### Widget Components (components/widgets/)
+| Component | Purpose |
+|-----------|---------|
+| `Markdown.tsx` | Markdown rendering with citation support |
+| `CitationText.tsx` | Inline citation parser (`[[label:value:source]]`) |
 
 #### Citation System (CitationText.tsx)
 | Format | Pattern | Example | Rendering |
@@ -240,13 +235,11 @@ Current layout is **components-first**; target architecture is FSD.
 - `useConsole.ts`: console logger
 
 ### Shared
-- `api/`: client, fetcher, hooks, schemas (245 generated types), streaming, types
+- `api/`: client, fetcher, hooks, schemas (267 generated types), streaming, types
 - `config.ts`: environment config
 - `index.ts`: exports
 
-### App Structure
-- `app/index.tsx`: app root with providers
-- `app/providers/index.ts`: React providers
+### Root
 - `App.tsx`, `main.tsx`: entry points
 - `index.css`: global styles
 
@@ -259,15 +252,17 @@ Current layout is **components-first**; target architecture is FSD.
 | `vestry/presentation/app.py` | FastAPI entry |
 | `vestry/orchestrator/agent.py` | Two-phase orchestration |
 | `vestry/orchestrator/scheduler.py` | Parallel execution with dependencies |
-| `vestry/agents/strategist/agent.py` | CFO synthesis (~650 lines) |
-| `vestry/agents/strategist/modes.py` | ResponseType-specific instructions |
-| `vestry/mcp_servers/quant/tools.py` | 28 quant tool definitions |
+| `vestry/agents/strategist/agent.py` | CFO synthesis (~250 lines, refactored) |
+| `vestry/agents/strategist/formatters.py` | Data formatters: `format_quant_data()`, `format_scout_data()`, `format_memory_context()` |
+| `vestry/agents/strategist/models.py` | StrategistOutput (v5.0 markdown-first) |
+| `vestry/prompts/strategist/system.py` | Runtime system prompt builder |
+| `vestry/mcp_servers/quant/tools.py` | 23 quant tool definitions |
 | `vestry/infrastructure/rag/store.py` | RagStore (pgvector) |
 | `vestry/infrastructure/rag/knowledge_store.py` | KnowledgeStore (rag_knowledge) |
 | `vestry/infrastructure/rag/loaders/charlie_loader.py` | Charlie knowledge ingestion |
 | `vestry/infrastructure/repositories/firefly_db.py` | Enhanced SQL queries |
-| `vestry/presentation/presenters/router.py` | SDUI presenter routing |
-| `vestry/presentation/schemas/widgets.py` | 12 widget schemas |
+| `vestry/application/services/pipeline.py` | PipelineService (markdown assembly) |
+| `vestry/presentation/schemas/streaming.py` | ResultChunk (markdown + source_urls) |
 | `frontend/src/main.tsx` | React entry |
 | `frontend/src/pages/ChatPage/ChatPage.tsx` | Main chat UI |
 | `frontend/src/pages/ChatPage/TranscriptRow.tsx` | Message rendering |
@@ -284,51 +279,48 @@ Current layout is **components-first**; target architecture is FSD.
 
 ## Architecture Notes
 
-### Data Flow
+### Data Flow (v5.0 Markdown-First)
 ```
 User Query → Orchestrator
   ├─ Phase 1: RAG(data_tools) → LLM Planner → Scheduler → Quant/Scout
   ├─ Phase 2: RAG(output_tools) → LLM Planner → Strategist
-  └─ PresenterRouter → WidgetResponse/ContractResponse → UI
+  └─ Pipeline → ResultChunk(markdown, source_urls) → UI
 ```
 
-### RAG Architecture (Current)
+### RAG Architecture
 ```
-┌─────────────────────────────────────────────────────────────┐
-│                     RAG Usage                                │
-├─────────────────────────────────────────────────────────────┤
-│ 1. Tool RAG       │ rag_documents (agent_tools)             │
-│                   │ → retrieve_data_tools() / output_tools()│
-├───────────────────┼─────────────────────────────────────────┤
-│ 2. Memory RAG     │ rag_conversations                       │
-│                   │ → memory.retrieve_context()             │
-├───────────────────┼─────────────────────────────────────────┤
-│ 3. Success Cases  │ rag_documents (success_cases)           │
-│                   │ → stored for learning (confidence ≥0.8) │
-├───────────────────┼─────────────────────────────────────────┤
-│ 4. CFO Knowledge  │ rag_knowledge                            │
-│                   │ → KnowledgeStore.search()                │
-└───────────────────┴─────────────────────────────────────────┘
+┌─────────────────────────────────────────────────────────────────┐
+│                     RAG Usage                                    │
+├─────────────────────────────────────────────────────────────────┤
+│ 1. Tool RAG       │ rag_documents (agent_tools)                 │
+│                   │ → retrieve_data_tools() / output_tools()    │
+├───────────────────┼─────────────────────────────────────────────┤
+│ 2. Memory RAG     │ rag_conversations                           │
+│                   │ → memory.retrieve_context()                 │
+├───────────────────┼─────────────────────────────────────────────┤
+│ 3. Success Cases  │ rag_documents (success_cases)               │
+│                   │ → stored for learning (confidence ≥0.8)     │
+├───────────────────┼─────────────────────────────────────────────┤
+│ 4. CFO Knowledge  │ rag_knowledge                               │
+│                   │ → KnowledgeStore.search()                   │
+└───────────────────┴─────────────────────────────────────────────┘
 ```
 
-### SDUI Response Flow
+### Response Architecture (v5.0)
 ```
-ResponseType → PresenterRouter.route_by_schema()
-  ├─ GENERAL_ADVICE    → GeneralPresenter    → WidgetResponse
-  ├─ TACTICAL_ACTION   → TacticalPresenter   → WidgetResponse
-  ├─ SIMULATION_MATRIX → SimulationPresenter → ContractResponse
-  └─ DEEP_CONTEXT      → GeneralPresenter    → WidgetResponse
+ResultChunk:
+  markdown: str        # Full CFO response with [[citations]]
+  source_urls: list    # Reference links from Scout
 
 Frontend:
-  ├─ WidgetResponse   → LayoutRenderer → SectionRenderer → WidgetRenderer
-  └─ ContractResponse → SimulationMatrixCard
+  TranscriptRow → Markdown → CitationText → colored badges
 ```
 
 ### Key Patterns
 - **Two-Phase RAG**: Phase 1 retrieves data tools, Phase 2 retrieves output tools with data context
 - **Dependency Injection**: `inject_from` in ToolCallSpec allows chaining tool outputs
 - **MCP Protocol**: Tools exposed via standardized ToolSpec/ToolResult
-- **SDUI Contract**: ResponseType determines presenter and widget composition
+- **Markdown-First**: Strategist outputs markdown with inline `[[citations]]`
 - **Citation System**: `[[label:value:source]]` for data provenance
 
 ---
@@ -337,24 +329,42 @@ Frontend:
 
 | Layer | Files |
 |-------|-------|
-| Backend (vestry/) | 86 Python files |
-| Frontend (frontend/src/) | 247 TypeScript files |
-| Generated API types | 245 model files |
-| SDUI Widgets | 18 TSX files |
-| Presenters | 6 Python files |
+| Backend (vestry/) | 145 Python files |
+| Frontend (frontend/src/) | 71 TSX files |
+| Generated API types | 267 model files |
+| Widget Components | 2 TSX files (post-SDUI removal) |
+| MCP Tools | 32 total (23 quant, 5 scout, 4 strategist) |
 
 ---
 
 ## Recent Changes
 
-- **2026-02-02**: Added `rag_knowledge` schema, `KnowledgeStore`, and `KnowledgeEntry`
-- **2026-02-02**: Added Charlie knowledge loader for `.agents/skills/charlie`
-- **2026-02-02**: Frontend UI refactor - typography refinement & market data integration
-  - `GlobalNav`: Added live market ticker with NYT-style rotation
-  - `ThinkingBlock`: Improved source display with overflow indicators
-  - `WealthSidebar`: Fixed currency display (HK$ instead of $)
+- **2026-02-02 (evening)**: Strategist Agent Refactoring
+  - Created `vestry/prompts/strategist/system.py`: Centralized runtime prompt components
+    - `STRATEGIST_IDENTITY`, `CITATION_SYSTEM`, `OUTPUT_FORMAT`
+    - `build_system_prompt()`, `build_cfo_knowledge_section()`
+  - Created `vestry/agents/strategist/formatters.py`: Data formatting helpers
+    - `format_quant_data()`, `format_scout_data()`, `format_memory_context()`
+    - Number precision formatting (runway `:.1f`, debt score 0-1 → 0-100 conversion)
+  - Refactored `agent.py`: ~650 → ~250 lines
+    - System prompt imported externally via `build_system_prompt()`
+    - User prompt uses formatters for explicit data injection
+    - `_fallback_synthesize` simplified to ~35 lines
+  - `synthesis.py` now imports `CITATION_SYSTEM` from `system.py` (single source of truth)
+- **2026-02-02 (afternoon)**: Frontend Citation System Fix
+  - Fixed duplicate citation rendering in `CitationText.tsx`
+  - Improved bare citation regex with negative lookbehind `(?<!\[)`
+  - Consistent list font styling in `Markdown.tsx`
+- **2026-02-02**: Architecture v5.0 - SDUI → Markdown-first
+  - Removed SDUI widget system (presenters, builders, widget schemas)
+  - `StrategistOutput` simplified to single `markdown` field
+  - `ResultChunk` now carries `markdown` + `source_urls` only
+  - Frontend widgets reduced to `Markdown.tsx` + `CitationText.tsx`
+- **2026-02-02**: Added Charlie CFO RAG infrastructure
+  - `KnowledgeStore` for `rag_knowledge` table
+  - `charlie_loader.py` for skill document ingestion
+  - SQL schema: `002_create_knowledge_table.sql`
+- **2026-02-02**: GlobalNav UI refinement (height 100px, smaller logo)
 - **2026-02-02**: Fixed category-filtered expense queries
-  - Added `get_expense_category_names()` to `firefly_db.py`
-  - LLM Planner now receives actual account names (74 categories)
-- **2026-02-02**: Enhanced `quant_get_expenses` with 11 parameters
-- **config.py**: Changed `rag_retrieval_k` default from 20 → 12
+  - `get_expense_category_names()` in `firefly_db.py`
+  - LLM Planner receives actual account names (74 categories)

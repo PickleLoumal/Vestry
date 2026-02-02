@@ -21,6 +21,8 @@
 - Minimal targeted fixes over large rewrites
 - `useMemo` for derived data, `useRef` for interval callback values
 - `tabular-nums` for dynamic numbers (NOT `font-mono`)
+- **Number precision**: `:.1f` or `:.2f` for financial floats (runway, scores)
+- **Agent refactoring**: Extract formatters when agent.py > 300 lines
 
 ### UI/Design Style
 - NYT editorial style as reference (blackletter logo, static ticker rotation)
@@ -102,3 +104,17 @@
 - **explanation_preference**: explain_design_choices _(Reason: User asked why pipeline has two versions - expects proactive explanations)_
 - **commit_separation**: separate_by_concern _(Reason: User requested backend fix and frontend UI as separate commits)_
 - **llm_context_injection**: always_pass_real_data _(Reason: Bug was caused by LLM planner not receiving actual account names - guessing fails)_
+
+### 2026-02-02 - Strategist Refactoring Session
+- **debug_approach**: trace_layer_by_layer _(Reason: User traces frontend → backend → prompt → data to find root cause)_
+- **code_organization**: extract_formatters_over_300_lines _(Reason: Refactored agent.py ~650→250 lines by extracting formatters.py)_
+- **prompt_architecture**: runtime_vs_registry_separation _(Reason: Created system.py for runtime, synthesis.py for LangFuse; shared CITATION_SYSTEM)_
+- **number_formatting**: always_format_floats _(Reason: User caught `3.758732084779508 months` - use `:.1f` for financial numbers)_
+- **prompt_examples**: use_placeholders_not_hardcoded _(Reason: User pointed out hardcoded values should be `{months}`, `{amount}` placeholders)_
+- **data_flow_explanation**: ascii_diagrams _(Reason: User asked how data flows; provide ASCII diagrams for architecture)_
+
+### 2026-02-02 - Chain-of-Thought Enhancement Session
+- **chain_of_thought_slots**: reuse_existing_metadata_slots _(Reason: Used existing `sources`, `indicator_values` slots for new CFO/Quant data)_
+- **emit_pattern_matching**: verify_backend_frontend_patterns _(Reason: Backend emit format must match frontend regex exactly)_
+- **typography_enforcement**: no_italic_in_cot _(Reason: User corrected italic usage in reasoning - grayscale hierarchy only)_
+- **implementation_preference**: complete_no_simplification _(Reason: User said "不要任何简化，完整实施" - full implementation when requested)_

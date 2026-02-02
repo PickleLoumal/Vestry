@@ -248,7 +248,7 @@ export const ThinkingBlock = ({
         onClick={() => setIsExpanded(!isExpanded)}
         aria-expanded={isExpanded}
         aria-controls={panelId}
-        className="group flex items-center gap-2 text-left transition-colors focus-visible:outline-none"
+        className="group flex items-center gap-2 text-left transition-colors focus-visible:outline-none cursor-pointer"
       >
         <div className="flex items-center gap-2">
           {isComplete ? (
@@ -266,7 +266,7 @@ export const ThinkingBlock = ({
           aria-hidden="true"
           animate={{ rotate: isExpanded ? 90 : 0 }}
           transition={shouldReduceMotion ? { duration: 0 } : { duration: 0.15 }}
-          className="text-zinc-400 group-hover:text-zinc-600"
+          className="text-zinc-400 opacity-0 group-hover:opacity-100 transition-opacity"
         >
           <ChevronRightIcon className="h-3.5 w-3.5" strokeWidth={1.5} />
         </motion.span>
@@ -320,6 +320,7 @@ export const ThinkingBlock = ({
                           const tickerValues = toTickerValues(metadata.ticker_values);
                           const indicatorValues = toIndicatorValues(metadata.indicator_values);
                           const durationMs = toNumberValue(metadata.duration_ms);
+                          const reasoning = toStringValue(metadata.reasoning);
                           
                           const headerMeta = [
                             provider,
@@ -344,6 +345,7 @@ export const ThinkingBlock = ({
                             || showIndicators
                             || tickerValues.length
                             || indicatorValues.length
+                            || reasoning
                           );
 
                           /**
@@ -390,15 +392,19 @@ export const ThinkingBlock = ({
                               );
                             }
 
-                            // Pattern: "Planned N data tools: tool1, tool2, ..."
-                            const plannedMatch = action.match(/^Planned\s+(\d+)\s+data tools?:\s*(.*)$/);
+                            // Pattern: "Planned N tools: tool1, tool2, ..." or "Planned N data tools: ..."
+                            const plannedMatch = action.match(/^Planned\s+(\d+)\s+(?:data\s+)?tools?:\s*(.*)$/);
                             if (plannedMatch) {
                               const count = plannedMatch[1];
-                              const tools = plannedMatch[2].split(',').map(t => t.trim()).filter(Boolean);
+                              const toolsRaw = plannedMatch[2];
+                              const tools = toolsRaw && toolsRaw !== 'none' 
+                                ? toolsRaw.split(',').map(t => t.trim()).filter(Boolean) 
+                                : [];
                               return (
                                 <span className="inline-flex items-baseline gap-2 flex-wrap">
                                   <span className="text-zinc-400 font-normal">Planned</span>
-                                  <span className="text-zinc-700">{count} tools</span>
+                                  <span className="text-zinc-700">{count}</span>
+                                  <span className="text-zinc-500">tools</span>
                                   {tools.length > 0 && (
                                     <span className="font-mono text-[11px] text-zinc-500 tracking-tight">
                                       {tools.join(' · ')}
@@ -877,6 +883,12 @@ export const ThinkingBlock = ({
                                   ))}
                                   
                                   {showIndicators && renderMetaRow('Data', indicators.map(formatIndicatorLabel).join(', '))}
+                                  
+                                  {reasoning && renderMetaRow('Reason', (
+                                    <span className="text-zinc-500 text-[12px]">
+                                      {reasoning}
+                                    </span>
+                                  ))}
                                 </div>
                               )}
                             </div>

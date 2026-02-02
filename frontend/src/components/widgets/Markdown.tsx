@@ -70,11 +70,10 @@ export const Markdown: React.FC<MarkdownProps> = ({ content }) => {
                 </span>
               );
             },
-            ul: ({ children }) => <ul className="list-none pl-0 mb-4 space-y-3">{children}</ul>,
+            ul: ({ children }) => <ul className="list-disc pl-5 mb-4 space-y-2">{children}</ul>,
             li: ({ children }) => (
-              <li className="flex gap-3 text-[15px] font-normal text-black/80">
-                <span className="text-black font-medium text-[10px] pt-1.5">•</span>
-                <span><CitationText>{children}</CitationText></span>
+              <li className="text-[16px] font-normal text-black leading-7">
+                <CitationText>{children}</CitationText>
               </li>
             ),
             h1: ({ children }) => <h3 className="text-xl font-medium text-black mt-10 mb-6 tracking-tight border-b border-[#F5F5F5] pb-2">{children}</h3>,
@@ -86,7 +85,7 @@ export const Markdown: React.FC<MarkdownProps> = ({ content }) => {
               if (text.toLowerCase().includes('cfo decision memo')) {
                 return null;
               }
-              return <h5 className="text-[11px] font-medium text-zinc-500 mt-4 mb-3 first:mt-0">{children}</h5>;
+              return <h3 className="text-[15px] font-semibold text-black mt-6 mb-3 first:mt-0">{children}</h3>;
             },
             blockquote: ({ children }) => (
               <blockquote className="border-l-2 border-black pl-6 py-1 my-8 italic text-[#444] text-lg leading-relaxed">

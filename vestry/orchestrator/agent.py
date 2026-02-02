@@ -21,6 +21,7 @@ from vestry.logging import get_logger
 from vestry.mcp_servers import QuantMcpServer, ScoutMcpServer, StrategistMcpServer
 from vestry.orchestrator.models import OrchestrationResult, ToolCallRecord, ToolCallSpec
 from vestry.orchestrator.prompts.system import (
+    CFO_KNOWLEDGE_SECTION,
     MEMORY_CONTEXT_SECTION,
     OUTPUT_PLANNER_SCHEMA,
     OUTPUT_PLANNER_SYSTEM,
@@ -117,6 +118,38 @@ class Orchestrator:
         )
 
         # ═══════════════════════════════════════════════════════════════════════
+        # PRE-PHASE: Retrieve CFO Knowledge for Tool Planning
+        # ═══════════════════════════════════════════════════════════════════════
+        cfo_knowledge: list[KnowledgeEntry] = []
+        try:
+            emit("orchestrator", "Retrieving CFO knowledge for planning", "init")
+            logger.info("cfo_knowledge_retrieval_start", phase="pre")
+            cfo_knowledge = await self._knowledge_store.search(
+                query=user_query,
+                category="cfo",
+                source="charlie",
+                k=4,
+            )
+            logger.info(
+                "cfo_knowledge_retrieval_complete",
+                phase="pre",
+                result_count=len(cfo_knowledge),
+            )
+            # Emit CFO knowledge titles for chain-of-thought display
+            if cfo_knowledge:
+                emit(
+                    "orchestrator",
+                    f"Found {len(cfo_knowledge)} CFO knowledge entries",
+                    "init",
+                    {
+                        "sources": [k.title for k in cfo_knowledge[:6]],
+                        "sources_total": len(cfo_knowledge),
+                    },
+                )
+        except Exception as exc:
+            logger.warning("cfo_knowledge_retrieval_failed", phase="pre", error=str(exc))
+
+        # ═══════════════════════════════════════════════════════════════════════
         # PHASE 1: Data Tool Selection (RAG → LLM → Execute)
         # ═══════════════════════════════════════════════════════════════════════
         emit("orchestrator", "Retrieving relevant tools from knowledge base", "tools")
@@ -145,7 +178,7 @@ class Orchestrator:
         emit("orchestrator", "Planning data collection strategy", "tools")
         logger.info("phase1_llm_planning_start", phase="data_tools")
         data_plan = await self._plan_data_tools(
-            user_query, data_tools_text, account_schema, memory_context
+            user_query, data_tools_text, account_schema, memory_context, cfo_knowledge
         )
         planned_data_tools = [call.name for call in data_plan.tool_calls]
         logger.info(
@@ -155,11 +188,19 @@ class Orchestrator:
             tools=planned_data_tools,
             reasoning=data_plan.reasoning[:200] if data_plan.reasoning else None,
         )
+        # Build metadata with tools and optional reasoning preview
+        plan_metadata: dict[str, Any] = {"tools": planned_data_tools}
+        if data_plan.reasoning:
+            # Truncate reasoning for display (first sentence or 100 chars)
+            reasoning_preview = data_plan.reasoning.split(".")[0][:100]
+            if len(data_plan.reasoning) > len(reasoning_preview):
+                reasoning_preview += "..."
+            plan_metadata["reasoning"] = reasoning_preview
         emit(
             "orchestrator",
-            f"Planned {len(data_plan.tool_calls)} data tools: {', '.join(planned_data_tools) or 'none'}",
+            f"Planned {len(data_plan.tool_calls)} tools: {', '.join(planned_data_tools) or 'none'}",
             "tools",
-            {"tools": planned_data_tools},
+            plan_metadata,
         )
 
         # Execute tools using scheduler (parallel + dependency resolution)
@@ -258,21 +299,11 @@ class Orchestrator:
             reasoning=output_plan.reasoning[:200] if output_plan.reasoning else None,
         )
 
-        cfo_knowledge: list[KnowledgeEntry] = []
-        try:
-            emit("orchestrator", "Retrieving CFO knowledge context", "tools")
-            cfo_knowledge = await self._knowledge_store.search(
-                query=user_query,
-                category="cfo",
-                source="charlie",
-                k=4,
-            )
-            logger.info(
-                "phase2_knowledge_retrieval_complete",
-                result_count=len(cfo_knowledge),
-            )
-        except Exception as exc:
-            logger.warning("phase2_knowledge_retrieval_failed", error=str(exc))
+        # CFO knowledge already retrieved in pre-phase, reuse for strategist
+        logger.info(
+            "phase2_cfo_knowledge_reuse",
+            knowledge_count=len(cfo_knowledge),
+        )
 
         strategist_output: dict[str, Any] | None = None
         output_schema = self._infer_output_schema(quant_report)
@@ -388,6 +419,7 @@ class Orchestrator:
         tools_text: str,
         account_schema: list[str] | None,
         memory_context: MemoryContext | None = None,
+        cfo_knowledge: list[KnowledgeEntry] | None = None,
     ) -> DataToolPlan:
         account_context = ""
         if account_schema:
@@ -400,8 +432,20 @@ class Orchestrator:
                 memory_context=memory_context.to_prompt_context()
             )
 
-        # Build system prompt with optional memory context
+        # Format CFO knowledge for prompt injection
+        cfo_text = ""
+        if cfo_knowledge:
+            knowledge_items = []
+            for entry in cfo_knowledge:
+                knowledge_items.append(f"**{entry.title}**: {entry.content[:300]}")
+            cfo_text = CFO_KNOWLEDGE_SECTION.format(
+                cfo_knowledge="\n\n".join(knowledge_items)
+            )
+
+        # Build system prompt with optional memory and CFO knowledge context
         system_prompt = TOOL_PLANNER_SYSTEM
+        if cfo_text:
+            system_prompt = f"{system_prompt}\n\n{cfo_text}"
         if memory_text:
             system_prompt = f"{system_prompt}\n\n{memory_text}"
         system_prompt = f"{system_prompt}\n\n{TOOL_PLANNER_SCHEMA}"
@@ -437,6 +481,8 @@ class Orchestrator:
             logger.debug(
                 "data_tool_plan_generated",
                 has_memory_context=memory_context is not None and not memory_context.is_empty,
+                has_cfo_knowledge=bool(cfo_knowledge),
+                cfo_knowledge_count=len(cfo_knowledge) if cfo_knowledge else 0,
                 tool_count=len(result.tool_calls),
             )
             return result

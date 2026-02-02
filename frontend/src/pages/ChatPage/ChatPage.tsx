@@ -536,7 +536,7 @@ export default function ChatPage() {
       <div className="flex flex-1 min-h-0">
         
         {/* LEFT COLUMN: Sessions - Independent scroll */}
-        <aside className="w-[240px] flex-shrink-0 border-r border-zinc-100 overflow-y-auto scrollbar-hide bg-zinc-50/50">
+        <aside className="w-[380px] flex-shrink-0 border-r border-zinc-100 overflow-y-auto scrollbar-hide bg-zinc-50/50">
           <ChatSessionSidebar 
             currentSessionId={sessionId}
             onSessionSelect={handleSessionSelect}
