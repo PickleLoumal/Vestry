@@ -563,14 +563,14 @@ export default function ChatPage() {
       <GlobalNav />
       
       {/* FIXED HEADER - below the fixed GlobalNav */}
-      <div className="flex-shrink-0 z-30">
+      {/* <div className="flex-shrink-0 z-30">
         <MarketIntelligenceStrip 
           isProcessing={isProcessing}
           activeAgent={activeAgent}
           marketLoading={marketLoading}
           marketData={marketData}
         />
-      </div>
+      </div> */}
 
 
       {/* TRIPTYCH LAYOUT - Three independent scrolling columns */}

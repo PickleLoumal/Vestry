@@ -1,5 +1,4 @@
 import { useEffect, useState } from 'react';
-import { PlusIcon, ClockIcon, SearchIcon } from '@/components/ui/Icons';
 import { cn } from '@/lib/utils';
 import { motion } from 'framer-motion';
 
@@ -119,79 +118,81 @@ export function ChatSessionSidebar({
   return (
     <div className="h-full flex flex-col bg-white">
       {/* Header */}
-      <div className="p-8 space-y-6">
+      <div className="pt-8 pb-4 px-6 space-y-6">
+        {/* New Chat Action */}
         <button
           onClick={onNewSession}
           aria-label="Start new chat session"
-          className="w-full flex items-center justify-center gap-2.5 px-4 py-3 bg-zinc-900 text-white text-[12px] font-medium hover:bg-black transition-all rounded-sm active:scale-[0.98]"
+          className="w-full flex items-center justify-center px-4 py-2 bg-white border border-zinc-200 text-zinc-900 text-[13px] font-normal hover:bg-zinc-50 transition-all rounded-sm tracking-[-0.01em]"
         >
-          <PlusIcon className="w-3 h-3" aria-hidden="true" />
           New Chat
         </button>
 
+        {/* Search Action / Input */}
         <div className="relative group">
-          <SearchIcon className="absolute left-0 top-1/2 -translate-y-1/2 w-3 h-3 text-zinc-400 group-focus-within:text-zinc-900 transition-colors" />
           <input 
             type="text"
-            placeholder="Search…"
+            placeholder="Search"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            className="w-full bg-transparent border-b border-zinc-100 rounded-none pl-6 pr-0 py-2 text-[12px] outline-none focus:border-zinc-400 transition-all placeholder:text-zinc-400 font-normal tracking-normal"
+            className="w-full bg-transparent px-0 py-2 text-[13px] outline-none text-zinc-900 placeholder:text-zinc-400 transition-all font-normal tracking-[-0.01em] border-b border-zinc-100 focus:border-zinc-300"
           />
         </div>
       </div>
 
       {/* Session List */}
-      <div className="flex-1 overflow-y-auto scrollbar-hide px-4">
-        <div className="px-4 py-2 text-[11px] font-medium text-zinc-500 flex items-center justify-between">
+      <div className="flex-1 overflow-y-auto scrollbar-hide">
+        <div className="px-6 py-2 text-[10px] font-medium text-zinc-400 flex items-center justify-between">
           <span>History</span>
-          <span className="tabular-nums opacity-50">{filteredSessions.length}</span>
+          <span className="tabular-nums">{filteredSessions.length}</span>
         </div>
         
-        <div className="mt-2">
+        <div className="mt-2 flex flex-col gap-0.5">
           {isLoading ? (
             Array.from({ length: 5 }).map((_, i) => (
-              <div key={i} className="h-10 border-b border-zinc-50 animate-pulse mx-4" />
+              <div key={i} className="h-12 bg-zinc-50/50 animate-pulse mx-6 my-1 rounded-sm" />
             ))
           ) : filteredSessions.length === 0 ? (
             <div className="px-6 py-12 text-center">
-              <p className="text-[11px] text-zinc-300">No sessions found</p>
+              <p className="text-[12px] text-zinc-300 font-light">No sessions found</p>
             </div>
           ) : (
-            <div className="divide-y divide-zinc-50">
+            <div className="flex flex-col">
               {filteredSessions.map((session) => (
                 <button
                   key={session.id}
                   onClick={() => onSessionSelect(session.id)}
                   className={cn(
-                    "w-full text-left px-4 py-4 transition-all duration-300 group relative",
+                    "w-full text-left px-6 py-3 transition-all duration-200 group relative",
                     session.id === currentSessionId 
-                      ? "bg-white" 
-                      : "hover:bg-zinc-50/30"
+                      ? "bg-zinc-50" 
+                      : "hover:bg-zinc-50/50"
                   )}
                 >
-                  <div className="flex items-start gap-3">
-                    <div className="flex-1 min-w-0">
-                      <p className={cn(
-                        "text-[13px] leading-snug truncate tracking-normal transition-colors font-normal",
-                        session.id === currentSessionId 
-                          ? "text-zinc-900" 
-                          : "text-zinc-500 group-hover:text-zinc-700"
-                      )}>
-                        {session.preview}
-                      </p>
-                      <div className="flex items-center gap-2 mt-1.5 opacity-60 group-hover:opacity-90 transition-opacity">
-                        <span className="text-[11px] text-zinc-400">
-                          {formatRelativeTime(session.createdAt)}
-                        </span>
-                      </div>
-                    </div>
+                  <div className="w-full flex items-baseline justify-between gap-3">
+                    <p className={cn(
+                      "text-[13px] leading-snug truncate tracking-[-0.01em] font-normal transition-colors flex-1",
+                      session.id === currentSessionId 
+                        ? "text-zinc-900" 
+                        : "text-zinc-500 group-hover:text-zinc-700"
+                    )}>
+                      {session.preview}
+                    </p>
+                    
+                    <span className={cn(
+                      "text-[10px] tracking-tight transition-colors shrink-0",
+                      session.id === currentSessionId 
+                        ? "text-zinc-400" 
+                        : "text-zinc-300 group-hover:text-zinc-400"
+                    )}>
+                      {formatRelativeTime(session.createdAt)}
+                    </span>
                   </div>
                   
                   {session.id === currentSessionId && (
                     <motion.div 
                       layoutId="active-indicator"
-                      className="absolute left-0 top-4 bottom-4 w-[1.5px] bg-zinc-900"
+                      className="absolute left-0 top-0 bottom-0 w-[2px] bg-zinc-900"
                     />
                   )}
                 </button>
@@ -202,13 +203,13 @@ export function ChatSessionSidebar({
       </div>
       
       {/* Footer */}
-      <div className="p-8 border-t border-zinc-50">
-        <div className="flex items-center justify-between text-[11px] text-zinc-400 font-medium">
+      <div className="px-6 py-6 border-t border-zinc-50/50 mt-auto">
+        <div className="flex items-center justify-between text-[10px] text-zinc-300 font-mono uppercase tracking-wider">
           <div className="flex items-center gap-2">
-            <ClockIcon className="w-3 h-3" aria-hidden="true" />
-            <span>Secure</span>
+            <div className="w-1.5 h-1.5 rounded-full bg-emerald-500/20 ring-1 ring-emerald-500/40" />
+            <span>System Online</span>
           </div>
-          <span className="opacity-60">v4.2</span>
+          <span className="opacity-50">v4.2</span>
         </div>
       </div>
     </div>

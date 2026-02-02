@@ -147,12 +147,27 @@ function MobileMenu({ isOpen, onClose }: { isOpen: boolean; onClose: () => void 
   )
 }
 
+function getFormattedDate() {
+  const date = new Date()
+  return date.toLocaleDateString('en-US', {
+    weekday: 'long',
+    year: 'numeric',
+    month: 'long',
+    day: 'numeric'
+  })
+}
+
 export function GlobalNav() {
   const [activeMenu, setActiveMenu] = useState<string | null>(null)
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const hideTimeoutRef = useRef<number | null>(null)
   const lastActiveMenuRef = useRef<string>('analysis')
   const location = useLocation()
+  const [currentDate, setCurrentDate] = useState('')
+
+  useEffect(() => {
+    setCurrentDate(getFormattedDate())
+  }, [])
 
   // Track last active menu for fade-out animation
   useEffect(() => {
@@ -240,66 +255,88 @@ export function GlobalNav() {
   return (
     <nav className={cn("globalnav", activeMenu && "is-dropdown-open", mobileMenuOpen && "is-mobile-open")}>
       <div className="globalnav-content">
-        <Link to="/" className="globalnav-brand">
-          Vestry.
-          <span className="globalnav-beta-tag">Alpha</span>
-        </Link>
+        
+        {/* ROW 1: Header (Date, Logo, Market) */}
+        <div className="globalnav-header-row">
+          {/* Mobile Menu Trigger (Left on Mobile) */}
+          <div className="globalnav-menutrigger">
+            <button
+              className="globalnav-menutrigger-button"
+              aria-label="Menu"
+              onClick={toggleMobileMenu}
+            >
+              <svg width="18" height="18" viewBox="0 0 18 18">
+                <polyline
+                  className={cn(
+                    "globalnav-menutrigger-bread globalnav-menutrigger-bread-top transition-all duration-300",
+                    mobileMenuOpen && "rotate-45 translate-y-[5px]"
+                  )}
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  points="2 5, 16 5"
+                />
+                <polyline
+                  className={cn(
+                    "globalnav-menutrigger-bread globalnav-menutrigger-bread-bottom transition-all duration-300",
+                    mobileMenuOpen && "-rotate-45 -translate-y-[5px]"
+                  )}
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  points="2 12, 16 12"
+                />
+              </svg>
+            </button>
+          </div>
 
-        <ul className="globalnav-list">
-          <li
-            className={cn("globalnav-item", activeMenu === 'analysis' && "is-active")}
-            onMouseEnter={() => handleMouseEnter('analysis')}
-            onMouseLeave={handleMouseLeave}
-          >
-            <Link to="/quant" className="globalnav-link">
-              <span className="globalnav-link-text">Intelligence</span>
-            </Link>
-          </li>
-          <li
-            className={cn("globalnav-item", activeMenu === 'ledger' && "is-active")}
-            onMouseEnter={() => handleMouseEnter('ledger')}
-            onMouseLeave={handleMouseLeave}
-          >
-            <Link to="/transactions" className="globalnav-link">
-              <span className="globalnav-link-text">Ledger</span>
-            </Link>
-          </li>
-        </ul>
+          <div className="globalnav-date-section">
+            <span className="globalnav-date-today">{currentDate}</span>
+            <span className="globalnav-paper-link">Today's Paper</span>
+          </div>
 
-        <div className="globalnav-menutrigger">
-          <button
-            className="globalnav-menutrigger-button"
-            aria-label="Menu"
-            onClick={toggleMobileMenu}
-          >
-            <svg width="18" height="18" viewBox="0 0 18 18">
-              <polyline
-                className={cn(
-                  "globalnav-menutrigger-bread globalnav-menutrigger-bread-top transition-all duration-300",
-                  mobileMenuOpen && "rotate-45 translate-y-[5px]"
-                )}
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                points="2 5, 16 5"
-              />
-              <polyline
-                className={cn(
-                  "globalnav-menutrigger-bread globalnav-menutrigger-bread-bottom transition-all duration-300",
-                  mobileMenuOpen && "-rotate-45 -translate-y-[5px]"
-                )}
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                points="2 12, 16 12"
-              />
-            </svg>
-          </button>
+          <div className="globalnav-brand-container">
+            <Link to="/" className="globalnav-brand">
+              Vestry.
+            </Link>
+          </div>
+
+          <div className="globalnav-market-section">
+            <div className="globalnav-market-item">
+              <span>S&P 500</span>
+              <span className="globalnav-market-change">-0.43% ↓</span>
+            </div>
+          </div>
         </div>
+
+        {/* ROW 2: Navigation Links */}
+        <div className="globalnav-nav-row">
+          <ul className="globalnav-list">
+            <li
+              className={cn("globalnav-item", activeMenu === 'analysis' && "is-active")}
+              onMouseEnter={() => handleMouseEnter('analysis')}
+              onMouseLeave={handleMouseLeave}
+            >
+              <Link to="/quant" className="globalnav-link">
+                <span className="globalnav-link-text">Intelligence</span>
+              </Link>
+            </li>
+            <li
+              className={cn("globalnav-item", activeMenu === 'ledger' && "is-active")}
+              onMouseEnter={() => handleMouseEnter('ledger')}
+              onMouseLeave={handleMouseLeave}
+            >
+              <Link to="/transactions" className="globalnav-link">
+                <span className="globalnav-link-text">Ledger</span>
+              </Link>
+            </li>
+          </ul>
+        </div>
+
       </div>
 
       {/* Desktop dropdown host - uses CSS max-height for animation */}
