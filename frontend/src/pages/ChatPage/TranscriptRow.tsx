@@ -1,11 +1,9 @@
 import { CheckIcon, ShieldCheckIcon } from '@/components/ui/Icons';
 import type { ChatMessage } from './types';
 import type { LogChunk } from '@/shared/api/streaming';
-import { formatRunway } from './utils';
 import { LayoutRenderer } from '@/components/widgets';
 import { SimulationMatrixCard } from '@/components/contracts/SimulationMatrixCard';
 import { ThinkingBlock } from './ThinkingBlock';
-import { motion } from 'framer-motion';
 
 interface TranscriptRowProps {
   msg: ChatMessage;
@@ -87,35 +85,6 @@ export const TranscriptRow = ({ msg }: TranscriptRowProps) => {
 
   // SDUI Widget Response - render using LayoutRenderer
   if (msg.sduiResponse?.layout) {
-    const metadata = msg.sduiResponse.metadata || {};
-    const quantData = (metadata as any)?.quant_data;
-    const simulation = quantData?.simulation;
-    const riskAssessment = quantData?.risk_assessment;
-    const metrics = quantData?.metrics;
-    const netWorthData = metrics?.net_worth;
-    const survivalRunway = metrics?.survival_runway;
-    const financialStructure = netWorthData?.financial_structure;
-    
-    const hasSimulation = !!simulation;
-    const hasMetrics = !!metrics && (!!netWorthData || !!survivalRunway);
-    const showImpactCard = hasSimulation || hasMetrics;
-    
-    const liquidAssetsPre = simulation?.liquid_assets_pre ?? 
-                           financialStructure?.liquid_assets ?? 
-                           netWorthData?.total_assets ?? 0;
-    const liquidAssetsPost = simulation?.liquid_assets_post;
-    
-    const runwayPre = simulation?.runway_pre_months ?? survivalRunway?.months;
-    const runwayPost = simulation?.runway_post_months;
-    
-    const concentrationRatio = riskAssessment?.concentration_ratio;
-    const liquidityCoverage = riskAssessment?.liquidity_coverage_post ?? 
-                              financialStructure?.liquidity_coverage_months;
-    const recommendation = riskAssessment?.recommendation ?? 
-                           simulation?.status ?? 
-                           survivalRunway?.status;
-    const netWorth = riskAssessment?.net_worth ?? netWorthData?.net_worth;
-    
     return (
       <div className="py-1">
         {/* Thinking Block - OpenAI style, above content */}
@@ -129,112 +98,6 @@ export const TranscriptRow = ({ msg }: TranscriptRowProps) => {
           </div>
         )}
 
-        {/* Impact Card - Inline above content */}
-        {showImpactCard && (
-          <motion.div 
-            initial={{ opacity: 0, y: 10 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.5, delay: 0.2 }}
-            className="mb-8 max-w-md"
-          >
-            <div className="py-6 border-t border-zinc-100">
-              {/* Audit Report Header */}
-              {(() => {
-                const rec = recommendation || simulation?.status || 'Unknown';
-                const colorMap: Record<string, { dot: string; text: string; bg: string }> = {
-                  Approve: { dot: 'bg-emerald-500', text: 'text-emerald-700', bg: 'bg-emerald-50' },
-                  Safe: { dot: 'bg-emerald-500', text: 'text-emerald-700', bg: 'bg-emerald-50' },
-                  Caution: { dot: 'bg-amber-500', text: 'text-amber-700', bg: 'bg-amber-50' },
-                  Warning: { dot: 'bg-amber-500', text: 'text-amber-700', bg: 'bg-amber-50' },
-                  Reject: { dot: 'bg-red-500', text: 'text-red-700', bg: 'bg-red-50' },
-                  Critical: { dot: 'bg-red-500', text: 'text-red-700', bg: 'bg-red-50' },
-                  Bankrupt: { dot: 'bg-red-900', text: 'text-red-900', bg: 'bg-red-100' },
-                };
-                const colors = colorMap[rec] || { dot: 'bg-zinc-400', text: 'text-zinc-600', bg: 'bg-zinc-50' };
-                
-                return (
-                  <div className="mb-6 flex items-center justify-between">
-                    <span className="text-[11px] font-medium text-zinc-500">Audit Report</span>
-                    <div className="flex items-center gap-2">
-                      <div className={`w-1.5 h-1.5 rounded-full ${colors.dot}`}></div>
-                      <span className={`text-[11px] font-medium ${colors.text}`}>{rec}</span>
-                    </div>
-                  </div>
-                );
-              })()}
-              
-              {/* Primary Metrics */}
-              <div className="space-y-8">
-                <div className="grid grid-cols-2 gap-6">
-                  <div>
-                    <div className="text-[11px] font-medium text-zinc-500 mb-2">Assets</div>
-                    {liquidAssetsPost !== undefined && liquidAssetsPost !== liquidAssetsPre ? (
-                      <div className="flex flex-col">
-                        <span className="text-xs text-zinc-400 line-through tabular-nums">{(liquidAssetsPre / 1000000).toFixed(2)}M</span>
-                        <div className={`text-xl font-medium tabular-nums flex items-center gap-1.5 ${liquidAssetsPost < liquidAssetsPre ? 'text-red-600' : 'text-emerald-600'}`}>
-                          {(liquidAssetsPost / 1000000).toFixed(2)}M
-                        </div>
-                      </div>
-                    ) : (
-                      <div className="text-xl font-medium text-zinc-900 tabular-nums">
-                        {liquidAssetsPre !== 0 ? `${(liquidAssetsPre / 1000000).toFixed(2)}M` : '—'}
-                      </div>
-                    )}
-                  </div>
-                  
-                  <div>
-                    <div className="text-[11px] font-medium text-zinc-500 mb-2">Runway</div>
-                    {runwayPost !== undefined && runwayPost !== runwayPre ? (
-                      <div className="flex flex-col">
-                        <span className="text-xs text-zinc-400 line-through tabular-nums">{formatRunway(runwayPre)}</span>
-                        <div className={`text-xl font-medium tabular-nums flex items-center gap-1.5 ${Number(runwayPost) < Number(runwayPre) ? 'text-red-600' : 'text-emerald-600'}`}>
-                          {formatRunway(runwayPost)} <span className="text-[11px] opacity-40">MO</span>
-                        </div>
-                      </div>
-                    ) : (
-                      <div className="text-xl font-medium text-zinc-900 tabular-nums">
-                        {runwayPre !== undefined ? (
-                          <>
-                            {formatRunway(runwayPre)} <span className="text-[11px] text-zinc-500">MO</span>
-                          </>
-                        ) : '—'}
-                      </div>
-                    )}
-                  </div>
-                </div>
-
-                {/* Risk Profile Section */}
-                {riskAssessment && (
-                  <div className="pt-6 border-t border-zinc-100 space-y-3.5">
-                    <div className="flex justify-between items-center">
-                      <span className="text-[11px] font-medium text-zinc-500">Concentration</span>
-                      <span className={`text-[11px] font-medium tabular-nums ${
-                        concentrationRatio && concentrationRatio > 0.5 ? 'text-red-600' : 
-                        concentrationRatio && concentrationRatio > 0.2 ? 'text-amber-600' : 'text-zinc-900'
-                      }`}>
-                        {concentrationRatio ? `${(concentrationRatio * 100).toFixed(1)}%` : '0.0%'}
-                      </span>
-                    </div>
-
-                    <div className="flex justify-between items-center">
-                      <span className="text-[11px] font-medium text-zinc-500">Emergency</span>
-                      <span className="text-[11px] font-medium text-zinc-900 tabular-nums">
-                        {liquidityCoverage ? `${liquidityCoverage.toFixed(1)} MO` : '—'}
-                      </span>
-                    </div>
-
-                    <div className="flex justify-between items-center pt-4 border-t border-zinc-100">
-                      <span className="text-[11px] font-medium text-zinc-500">Equity</span>
-                      <span className="text-[11px] font-medium text-zinc-900 tabular-nums">
-                        {netWorth ? `${(netWorth / 1000000).toFixed(2)}M` : '—'}
-                      </span>
-                    </div>
-                  </div>
-                )}
-              </div>
-            </div>
-          </motion.div>
-        )}
         
         {/* SDUI Content */}
         {msg.sduiResponse.health_warning && (
