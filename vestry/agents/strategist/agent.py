@@ -284,9 +284,58 @@ Output ONLY valid JSON, no markdown wrapper.
         # Quant data summary
         if quant:
             metrics = quant.get("metrics", {})
-            
-            # Check for simulation data first (affordability queries)
-            if "simulation" in quant:
+            meta = quant.get("meta", {})
+            query_type = meta.get("query_type", "")
+
+            # Handle light report query types (expense_breakdown, income_breakdown, balance, cashflow)
+            if query_type == "expense_breakdown":
+                period = meta.get("period", "last_month")
+                total_expense = meta.get("total_expense", 0)
+                top_expenses = metrics.get("top_expenses", [])
+                parts.append("## Expense Data")
+                parts.append(f"**Period: {period}**")
+                parts.append(f"**Total Expense: {base_currency} {total_expense:,.0f}**")
+                if top_expenses:
+                    parts.append("\n### Top Categories:")
+                    for name, amount in top_expenses[:10]:
+                        parts.append(f"- {name}: {amount}")
+            elif query_type == "income_breakdown":
+                period = meta.get("period", "last_month")
+                total_income = meta.get("total_income", 0)
+                income_summary = metrics.get("income_summary", [])
+                parts.append("## Income Data")
+                parts.append(f"**Period: {period}**")
+                parts.append(f"**Total Income: {base_currency} {total_income:,.0f}**")
+                if income_summary:
+                    parts.append("\n### Income Sources:")
+                    for name, amount in income_summary[:10]:
+                        parts.append(f"- {name}: {amount}")
+            elif query_type == "balance":
+                net_worth = metrics.get("net_worth")
+                if net_worth and isinstance(net_worth, dict):
+                    base_currency = net_worth.get("base_currency", base_currency)
+                    parts.append("## Balance Summary")
+                    parts.append(f"- Net Worth: {base_currency} {net_worth.get('net_worth', 0):,.0f}")
+                    parts.append(f"- Total Assets: {base_currency} {net_worth.get('total_assets', 0):,.0f}")
+                    parts.append(f"- Total Liabilities: {base_currency} {net_worth.get('total_liabilities', 0):,.0f}")
+                    if fs := net_worth.get("financial_structure"):
+                        parts.append(f"- Liquid Assets: {base_currency} {fs.get('liquid_assets', 0):,.0f}")
+            elif query_type == "cashflow":
+                months = meta.get("months", 6)
+                cash_flow = metrics.get("cash_flow", [])
+                parts.append(f"## Cash Flow Data (Last {months} months)")
+                if cash_flow:
+                    total_income = sum(cf.get("income", 0) if isinstance(cf, dict) else cf.income for cf in cash_flow)
+                    total_expense = sum(cf.get("expense", 0) if isinstance(cf, dict) else cf.expense for cf in cash_flow)
+                    total_net = sum(cf.get("net", 0) if isinstance(cf, dict) else cf.net for cf in cash_flow)
+                    parts.append(f"- Total Income: {base_currency} {total_income:,.0f}")
+                    parts.append(f"- Total Expense: {base_currency} {total_expense:,.0f}")
+                    parts.append(f"- Net Flow: {base_currency} {total_net:,.0f}")
+                    avg_burn = abs(total_net / len(cash_flow)) if total_net < 0 else 0
+                    if avg_burn > 0:
+                        parts.append(f"- Avg Monthly Burn: {base_currency} {avg_burn:,.0f}")
+            # Check for simulation data (affordability queries)
+            elif "simulation" in quant:
                 sim = quant["simulation"]
                 base_currency = sim.get("expense_currency", "HKD")
                 parts.append("## Financial Simulation Results")
@@ -391,6 +440,9 @@ Output ONLY valid JSON, no markdown wrapper.
         data_highlights: dict[str, Any] = {}
 
         base_currency = "HKD"
+        meta = quant.get("meta", {})
+        query_type = meta.get("query_type", "")
+
         if "simulation" in quant:
             sim = quant.get("simulation", {})
             base_currency = sim.get("expense_currency", "HKD")
@@ -400,8 +452,72 @@ Output ONLY valid JSON, no markdown wrapper.
             if isinstance(net_worth, dict):
                 base_currency = net_worth.get("base_currency", "HKD")
 
+        # Handle light report query types first
+        if query_type == "expense_breakdown":
+            period = meta.get("period", "last_month")
+            total_expense = meta.get("total_expense", 0)
+            metrics = quant.get("metrics", {})
+            top_expenses = metrics.get("top_expenses", [])
+            
+            data_highlights = {
+                "total_expense": total_expense,
+                "period": period,
+                "top_categories": top_expenses[:5] if top_expenses else [],
+            }
+            
+            expense_cite = f"[[Total Expense:{base_currency} {total_expense:,.0f}:quant]]"
+            if top_expenses:
+                top_cat = top_expenses[0][0] if top_expenses else "Unknown"
+                analysis_summary = f"Your total expense for {period} was {expense_cite}. Top category: {top_cat}."
+            else:
+                analysis_summary = f"Your total expense for {period} was {expense_cite}."
+
+        elif query_type == "income_breakdown":
+            period = meta.get("period", "last_month")
+            total_income = meta.get("total_income", 0)
+            metrics = quant.get("metrics", {})
+            income_summary = metrics.get("income_summary", [])
+            
+            data_highlights = {
+                "total_income": total_income,
+                "period": period,
+                "income_sources": income_summary[:5] if income_summary else [],
+            }
+            
+            income_cite = f"[[Total Income:{base_currency} {total_income:,.0f}:quant]]"
+            analysis_summary = f"Your total income for {period} was {income_cite}."
+
+        elif query_type == "balance":
+            metrics = quant.get("metrics", {})
+            net_worth = metrics.get("net_worth", {})
+            if isinstance(net_worth, dict):
+                nw_val = net_worth.get("net_worth", 0)
+                assets = net_worth.get("total_assets", 0)
+                liab = net_worth.get("total_liabilities", 0)
+                data_highlights = {
+                    "net_worth": nw_val,
+                    "total_assets": assets,
+                    "total_liabilities": liab,
+                }
+                analysis_summary = f"Your net worth is [[Net Worth:{base_currency} {nw_val:,.0f}:quant]] (Assets: {base_currency} {assets:,.0f}, Liabilities: {base_currency} {liab:,.0f})."
+
+        elif query_type == "cashflow":
+            months = meta.get("months", 6)
+            metrics = quant.get("metrics", {})
+            cash_flow = metrics.get("cash_flow", [])
+            if cash_flow:
+                total_net = sum(cf.get("net", 0) if isinstance(cf, dict) else cf.net for cf in cash_flow)
+                avg_net = total_net / len(cash_flow)
+                data_highlights = {
+                    "months": months,
+                    "total_net_flow": total_net,
+                    "avg_monthly_net": avg_net,
+                }
+                net_cite = f"[[Net Flow:{base_currency} {total_net:,.0f}:quant]]"
+                analysis_summary = f"Your cash flow over the last {months} months shows a net of {net_cite}."
+
         # Handle simulation results
-        if "simulation" in quant:
+        elif "simulation" in quant:
             sim = quant["simulation"]
             status = sim.get("status", "Unknown")
             expense = sim.get("expense_buffered_hkd", sim.get("expense_original", 0))

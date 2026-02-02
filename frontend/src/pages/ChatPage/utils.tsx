@@ -29,10 +29,14 @@ export const getTimeCode = () => new Date().toLocaleTimeString('en-US', { hour12
 
 export const FinancialValue = ({ 
   value, 
-  className = ""
+  className = "",
+  currency = "HK$ ",
+  showCurrency = true
 }: { 
   value: number | null | undefined, 
-  className?: string
+  className?: string,
+  currency?: string,
+  showCurrency?: boolean
 }) => {
   if (value === null || value === undefined) return <span className={className}>— —</span>;
   
@@ -43,10 +47,12 @@ export const FinancialValue = ({
     maximumFractionDigits: 0 
   });
   
-  // Simple unified display - no opacity effects
+  // Swiss typography: currency symbol muted, number emphasized
   return (
     <span className={`${className} tabular-nums`}>
-      {isNegative ? '-' : ''}{formatted}
+      {isNegative && '-'}
+      {showCurrency && <span className="text-zinc-400 font-normal">{currency}</span>}
+      {formatted}
     </span>
   );
 };

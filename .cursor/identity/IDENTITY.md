@@ -18,18 +18,40 @@
 - Async/await for all I/O operations
 - Pydantic V2 for validation
 - TanStack Query for data fetching
+- Minimal targeted fixes over large rewrites
+- `useMemo` for derived data, `useRef` for interval callback values
+- `tabular-nums` for dynamic numbers (NOT `font-mono`)
+
+### UI/Design Style
+- NYT editorial style as reference (blackletter logo, static ticker rotation)
+- Inter Variable as primary UI font
+- Minimalist typography with zinc grayscale palette
+- Red/green semantic colors ONLY for financial trend indicators
+- No animations for simple state changes (prefer appear/disappear)
+- Unified font stack across all components
 
 ### Communication
 - Prefers Chinese explanations for complex concepts
-- Wants immediate action over lengthy planning
+- **Analysis before action** - wants problem analysis and solution plan FIRST
 - Values "why" explanations for architectural decisions
 - Expects proactive code review
+- Present multiple options with trade-offs before choosing
+- Iterative visual feedback with small targeted CSS changes
 
 ### Workflow Patterns
 - Uses `just` for task automation
 - Prefers git commit with detailed messages
+- **Separate commits by concern** (backend/frontend, fix/feature)
 - Often works on multi-file refactors
 - Frequently context-switches between backend/frontend
+- Updates skills/rules immediately when patterns emerge
+- Tests with live preview, requests incremental fixes
+
+### Debugging Preferences
+- Hypothesis-driven approach with targeted logging
+- Before/after log comparisons for verification
+- Trace full data flow before proposing solutions
+- Check LLM prompt context when output is unexpected
 
 ## Capability Matrix
 
@@ -66,3 +88,17 @@
 - **trigger_preference**: manual_skill_triggers _(Reason: User removed auto hooks and requested /reflection and /vestry manual triggers)_
 - **identity_structure**: toc_and_reference_library _(Reason: Identity is complex and requires a reference folder with TOC)_
 - **architecture_reference**: on_demand_reference_docs _(Reason: User wants architecture rules stored in identity reference, not always-applied rules)_
+
+### 2026-02-02 - GlobalNav Session Reflection
+- **ui_design_reference**: nyt_editorial_style _(Reason: User provided NYT screenshots as reference for nav bar redesign)_
+- **market_data_colors**: semantic_red_green _(Reason: User explicitly requested red/green for trends despite minimalist rules)_
+- **dynamic_numbers_font**: tabular_nums_not_mono _(Reason: User corrected monospace usage on changing numbers - prefer tabular-nums)_
+- **skill_maintenance**: immediate_updates _(Reason: User triggers skill updates during session when patterns emerge)_
+- **react_intervals_pattern**: useRef_for_callback_values _(Reason: Fixed ticker bug by using useRef for values accessed in setInterval)_
+
+### 2026-02-02 - Category Matching Debug Session
+- **debug_workflow**: hypothesis_driven_logging _(Reason: Successfully traced bug using 6 hypotheses with targeted logs at each data flow point)_
+- **implementation_preference**: analysis_before_action _(Reason: User explicitly asked for analysis first, then complete solution plan before implementing)_
+- **explanation_preference**: explain_design_choices _(Reason: User asked why pipeline has two versions - expects proactive explanations)_
+- **commit_separation**: separate_by_concern _(Reason: User requested backend fix and frontend UI as separate commits)_
+- **llm_context_injection**: always_pass_real_data _(Reason: Bug was caused by LLM planner not receiving actual account names - guessing fails)_

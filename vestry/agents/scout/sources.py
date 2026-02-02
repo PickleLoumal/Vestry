@@ -26,6 +26,10 @@ from .models import MarketDataSnapshot, SearchResult
 
 logger = get_logger(__name__)
 
+# Maximum number of citations to process from x.ai responses
+# x.ai can return many citations; we limit to keep SearchResult list manageable
+MAX_CITATIONS_TO_PROCESS = 50
+
 try:
     import yfinance as yf  # type: ignore
 except Exception:
@@ -118,13 +122,13 @@ class XAISearchClient:
             search_results = []
 
             # Create results from citations (URLs with relevance ordering)
-            for i, url in enumerate(result.citations[:10]):
+            for i, url in enumerate(result.citations[:MAX_CITATIONS_TO_PROCESS]):
                 search_results.append(
                     SearchResult(
                         title=f"Source {i + 1}",  # x.ai doesn't return titles
                         url=url,
                         content=result.content,  # Shared summary content
-                        score=1.0 - (i * 0.1),  # Decreasing score by order
+                        score=1.0 - (i * 0.01),  # Decreasing score by order
                         source="xai_web_search",
                     )
                 )
@@ -204,7 +208,7 @@ class XAISearchClient:
             search_results = []
 
             # Parse inline citations for source type
-            for i, ic in enumerate(result.inline_citations[:10]):
+            for i, ic in enumerate(result.inline_citations[:MAX_CITATIONS_TO_PROCESS]):
                 source_type = ic.get("source_type", "web")
                 url = ic.get("url", "")
 
@@ -213,20 +217,20 @@ class XAISearchClient:
                         title=f"{'X' if source_type == 'x' else 'Web'} Source {i + 1}",
                         url=url,
                         content=result.content,
-                        score=1.0 - (i * 0.1),
+                        score=1.0 - (i * 0.01),  # Finer granularity for more citations
                         source=f"xai_{source_type}_search",
                     )
                 )
 
             # Fallback to plain citations
             if not search_results:
-                for i, url in enumerate(result.citations[:10]):
+                for i, url in enumerate(result.citations[:MAX_CITATIONS_TO_PROCESS]):
                     search_results.append(
                         SearchResult(
                             title=f"Source {i + 1}",
                             url=url,
                             content=result.content,
-                            score=1.0 - (i * 0.1),
+                            score=1.0 - (i * 0.01),  # Finer granularity for more citations
                             source="xai_web_search",
                         )
                     )

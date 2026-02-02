@@ -557,20 +557,13 @@ export default function ChatPage() {
   };
 
   return (
-    <div className="h-screen bg-[#FDFDFD] text-zinc-900 font-sans text-[16px] font-normal tracking-[-0.01em] selection:bg-zinc-900 selection:text-white overflow-hidden flex flex-col pt-[48px]">
+    <div className="h-screen bg-[#FDFDFD] text-zinc-900 font-sans text-[16px] font-normal tracking-[-0.01em] selection:bg-zinc-900 selection:text-white overflow-hidden flex flex-col pt-[140px]">
       
       {/* GlobalNav is position:fixed, so it's outside the flow */}
-      <GlobalNav />
-      
-      {/* FIXED HEADER - below the fixed GlobalNav */}
-      {/* <div className="flex-shrink-0 z-30">
-        <MarketIntelligenceStrip 
-          isProcessing={isProcessing}
-          activeAgent={activeAgent}
-          marketLoading={marketLoading}
-          marketData={marketData}
-        />
-      </div> */}
+      <GlobalNav 
+        marketData={marketData}
+        marketLoading={marketLoading}
+      />
 
 
       {/* TRIPTYCH LAYOUT - Three independent scrolling columns */}

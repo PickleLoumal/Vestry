@@ -1,6 +1,6 @@
 # Vestry Project Structure
 
-*Last scanned: 2026-02-02T17:30:00Z*
+*Last scanned: 2026-02-02T18:20:00Z*
 
 ## Backend (vestry/)
 
@@ -13,10 +13,10 @@
 ### Application Layer
 - `services/analysis.py`: analysis service entry
 - `services/beancount.py`: Beancount ledger operations
-- `services/pipeline.py`: pipeline orchestration, success case storage
+- `services/pipeline.py`: pipeline orchestration, success case storage, **account_schema injection**
 
 ### Infrastructure Layer
-- `repositories/`: beancount, firefly_db (enhanced expense queries), firefly, piggy_bank
+- `repositories/`: beancount, firefly_db (enhanced expense queries + `get_expense_category_names()`), firefly, piggy_bank
 - `clients/`: langchain_llm, llm (AsyncLLMClient), market, xai_agent
 - `rag/`: 
   - `store.py`: RagStore (pgvector)
@@ -193,7 +193,16 @@ User Query → Orchestrator
 
 ## Recent Changes
 
-- **2026-02-02 (latest)**: Removed "Audit Report" UI from `TranscriptRow.tsx`
+- **2026-02-02 (latest)**: Fixed category-filtered expense queries
+  - Added `get_expense_category_names()` to `firefly_db.py` - returns all expense account names
+  - Modified `pipeline.py` to pass `account_schema` to `orchestrator.run()`
+  - LLM Planner now receives actual account names (74 categories) for precise matching
+  - Root cause: LLM was guessing category names (e.g., "Subscriptions") instead of using actual DB names (e.g., "App 订阅")
+- **2026-02-02**: Updated GlobalNav layout and styling
+  - Increased nav height to 140px for 2-row layout
+  - Added date section and market data display
+  - Updated font stack to system fonts
+- **2026-02-02**: Removed "Audit Report" UI from `TranscriptRow.tsx`
   - Removed Impact Card with Assets/Runway comparison
   - Removed Risk Profile section (Concentration, Emergency, Equity)
   - Cleaned up unused imports (formatRunway, motion)

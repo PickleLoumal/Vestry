@@ -2,7 +2,6 @@ import { useState, useEffect, useMemo, useId } from 'react';
 import type { ReactNode } from 'react';
 import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
 import { ChevronRightIcon } from '@/components/ui/Icons';
-import { TextShimmer } from '@/components/core/text-shimmer';
 import type { LogChunk } from '@/shared/api/streaming';
 
 type MetadataValue = Record<string, unknown>;
@@ -196,7 +195,6 @@ export const ThinkingBlock = ({
   const [elapsed, setElapsed] = useState(0);
   const panelId = useId();
   const shouldReduceMotion = useReducedMotion();
-  
   useEffect(() => {
     if (isComplete) {
       const lastStep = steps[steps.length - 1];
@@ -235,9 +233,9 @@ export const ThinkingBlock = ({
     return (
       <div className="flex items-center gap-2 py-2">
         <div className="h-1.5 w-1.5 rounded-full bg-zinc-400 animate-pulse" />
-        <TextShimmer className="text-sm text-zinc-500">
+        <span className="text-sm text-zinc-500">
           {placeholderText}
-        </TextShimmer>
+        </span>
       </div>
     );
   }
@@ -289,7 +287,6 @@ export const ThinkingBlock = ({
               <div className="">
                 {groupedSteps.map((group, groupIndex) => {
                   const agentName = group.agent.charAt(0).toUpperCase() + group.agent.slice(1);
-                  const isLastGroup = groupIndex === groupedSteps.length - 1;
 
                   return (
                     <div key={`${group.agent}-${groupIndex}`} className="flex gap-0 group">
@@ -312,12 +309,12 @@ export const ThinkingBlock = ({
 
                       <div className="space-y-4">
                         {group.steps.map((step, stepIndex) => {
-                          const isLastStepInGroup = stepIndex === group.steps.length - 1;
-                          const isActiveStep = !isComplete && isLastGroup && isLastStepInGroup;
                           const metadata = (step.metadata ?? {}) as MetadataValue;
                           const provider = toStringValue(metadata.provider);
                           const sources = uniqueStrings(toStringArray(metadata.sources));
                           const sourceUrls = uniqueStrings(toStringArray(metadata.source_urls));
+                          const sourcesTotal = toNumberValue(metadata.sources_total) || 0;
+                          const sourceUrlsTotal = toNumberValue(metadata.source_urls_total) || 0;
                           const tickers = uniqueStrings(toStringArray(metadata.tickers));
                           const indicators = uniqueStrings(toStringArray(metadata.indicators));
                           const tickerValues = toTickerValues(metadata.ticker_values);
@@ -329,10 +326,14 @@ export const ThinkingBlock = ({
                             durationMs ? formatDuration(durationMs) : null
                           ].filter(Boolean).join(' • ');
                           
-                          const sourceItems = [
-                            ...sourceUrls.map(url => ({ label: toSourceLabel(url), href: toSourceHref(url) })),
-                            ...sources.map(s => ({ label: s, href: undefined }))
-                          ];
+                          // Use sourceUrls (with links) as primary, sources (domains only) as fallback
+                          // Don't merge both - they overlap (same domains appear in both)
+                          const sourceItems = sourceUrls.length > 0
+                            ? sourceUrls.map(url => ({ label: toSourceLabel(url), href: toSourceHref(url) }))
+                            : sources.map(s => ({ label: s, href: undefined }));
+                          // Total is the max of either total field (they represent same underlying sources)
+                          const totalSourceCount = Math.max(sourceUrlsTotal, sourcesTotal);
+                          const sourceOverflowCount = totalSourceCount > 0 ? totalSourceCount - sourceItems.length : 0;
 
                           const showTickers = tickers.length > 0 && tickerValues.length === 0;
                           const showIndicators = indicators.length > 0 && indicatorValues.length === 0;
@@ -809,13 +810,7 @@ export const ThinkingBlock = ({
                               className="group/step"
                             >
                               <div className="flex items-baseline justify-between gap-4 text-[13px] text-zinc-700 leading-relaxed">
-                                {isActiveStep ? (
-                                  <TextShimmer className="text-[13px] text-zinc-900">
-                                    {renderStepAction(step.action)}
-                                  </TextShimmer>
-                                ) : (
-                                  renderStepAction(step.action)
-                                )}
+                                {renderStepAction(step.action)}
                                 {headerMeta && (
                                   <span className="text-[11px] text-zinc-400 select-none whitespace-nowrap">
                                     {headerMeta}
@@ -826,7 +821,7 @@ export const ThinkingBlock = ({
                               {hasMetadata && (
                                 <div className="mt-3 space-y-3">
                                   {sourceItems.length > 0 && renderMetaRow('Sources', (
-                                    <div className="flex flex-wrap gap-2">
+                                    <div className="flex flex-wrap gap-2 items-center">
                                       {sourceItems.map((item, i) => (
                                         item.href ? (
                                           <a 
@@ -844,6 +839,11 @@ export const ThinkingBlock = ({
                                           </span>
                                         )
                                       ))}
+                                      {sourceOverflowCount > 0 && (
+                                        <span className="text-zinc-400 text-[11px]">
+                                          +{sourceOverflowCount}
+                                        </span>
+                                      )}
                                     </div>
                                   ))}
                                   

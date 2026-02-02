@@ -40,9 +40,9 @@ This document records patterns, learnings, and evolution over time.
 
 | Metric | Value |
 |--------|-------|
-| Total Entries | 3 |
-| Success Rate | N/A |
-| Last Evolution | 2026-02-01 |
+| Total Entries | 26+ |
+| Success Rate | ~75% |
+| Last Evolution | 2026-02-02 |
 
 ---
 *Auto-updated by hooks/reflect.sh and hooks/learn-from-response.sh*
@@ -167,3 +167,24 @@ This document records patterns, learnings, and evolution over time.
 - [2026-02-02T08:06:15Z] **SUCCESS** -> Established identity TOC and reference library for complex persona documents -> Action: Maintain TOC and reference folder whenever identity files change
 - [2026-02-02T08:06:15Z] **PATTERN** -> User prefers session-start identity injection via Always Apply rules, not hooks -> Action: Use rules for context injection; reserve hooks for side effects only
 - [2026-02-02T08:06:15Z] **INSIGHT** -> Architecture knowledge should live in reference docs and be refreshed via /vestry scans -> Action: Keep architecture in reference and update PROJECT_STRUCTURE on demand
+
+### 2026-02-02T19:50:00Z - GlobalNav Redesign Session
+
+- [2026-02-02T19:50:00Z] **SUCCESS** -> Fixed unstable React ticker rotation using `useMemo` for derived data + `useRef` for interval callback values -> Action: Always use useRef for values accessed inside setInterval/setTimeout callbacks; useMemo for derived arrays
+- [2026-02-02T19:50:00Z] **FAILURE** -> Initial ticker implementation recreated `allTickerItems` array every render, causing useEffect to restart interval repeatedly -> Action: Memoize arrays used in effect dependencies with useMemo
+- [2026-02-02T19:50:00Z] **PATTERN** -> User prefers NYT-style UI design (static rotating ticker, blackletter logo, editorial layout) -> Action: Reference NYT design patterns for navigation/header components
+- [2026-02-02T19:50:00Z] **PATTERN** -> User wants semantic red/green colors for financial trend indicators despite minimalist rules -> Action: Market data is an exception to grayscale-only; use emerald-600/red-600 for trends
+- [2026-02-02T19:50:00Z] **INSIGHT** -> Dynamic numbers (market prices, counters) should use `tabular-nums` for alignment, NOT `font-mono` -> Action: Reserve monospace for static identifiers (tool names, ticker symbols); use tabular-nums for changing numbers
+- [2026-02-02T19:50:00Z] **SUCCESS** -> Updated minimalist-typography skill to include market data patterns and color exceptions -> Action: Update skills immediately when new patterns emerge from user feedback
+- [2026-02-02T19:50:00Z] **PATTERN** -> User iterates with live visual feedback, requesting incremental changes -> Action: Make small, targeted CSS/style changes rather than large rewrites
+
+### 2026-02-02T18:20:00Z - Category Matching Debug Session
+
+- [2026-02-02T18:20:00Z] **SUCCESS** -> Used Debug Mode with 6 hypotheses (A-F) and targeted logging to trace data flow from pipeline → orchestrator → planner → SQL -> Action: For data flow bugs, use hypothesis-driven logging with before/after log comparisons
+- [2026-02-02T18:20:00Z] **SUCCESS** -> Root cause identified via logs: LLM planner received no `account_schema`, guessed "Subscriptions" instead of actual "App 订阅" -> Action: When LLM output is unexpected, check what context data was passed to the prompt
+- [2026-02-02T18:20:00Z] **SUCCESS** -> Minimal fix: 2 files, ~24 lines - added `get_expense_category_names()` + passed `account_schema` to orchestrator -> Action: Trace data flow before proposing solutions; minimal targeted fixes are preferred
+- [2026-02-02T18:20:00Z] **PATTERN** -> User explicitly requests analysis before implementation ("先分析问题所在", "先给我完整的修复方案") -> Action: Always provide analysis/plan FIRST, wait for user confirmation before implementing
+- [2026-02-02T18:20:00Z] **PATTERN** -> User asks "why" before accepting solutions ("为什么有两个版本？") -> Action: Proactively explain design choices and alternatives
+- [2026-02-02T18:20:00Z] **PATTERN** -> User expects commits separated by concern (backend fix vs frontend UI) -> Action: Propose separate commits for unrelated changes in same session
+- [2026-02-02T18:20:00Z] **INSIGHT** -> LLM planners need real data references (account names, schema) to generate accurate tool parameters - guessing fails -> Action: Always pass context data to LLM prompts; verify `account_context` is populated
+- [2026-02-02T18:20:00Z] **FAILURE** -> Initially mentioned "simpler method" (SQL fuzzy match) but didn't explain upfront -> Action: When multiple solutions exist, present all options with trade-offs before user chooses

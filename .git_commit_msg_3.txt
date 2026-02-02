@@ -1,0 +1,72 @@
+feat(agent): implement identity management system with manual skills
+
+Introduce a comprehensive agent identity system that enables persistent
+persona, preferences, and project knowledge. Replaces automatic hooks
+with manual skill-based triggers for controlled identity evolution.
+
+Core Identity Files:
+- SOUL.md: Core behavioral directives and operational modes
+- IDENTITY.md: User preferences and learned patterns
+- CHRONICLE.md: Session memory log with SUCCESS/FAILURE/PATTERN entries
+- PROJECT_STRUCTURE.md: Current project architecture map
+- TOC.md: Identity file index and navigation
+
+Reference Library:
+- reference/vestry-architecture.md: Clean Architecture + FSD rules
+- reference/MCP_manul.md: MCP tool architecture documentation
+- Migrated from .cursor/rules/vestry-architecture.mdc (deprecated)
+
+Manual Skills:
+- /reflection: Trigger self-reflection and update CHRONICLE/IDENTITY/SOUL
+- /vestry: Scan project structure and update PROJECT_STRUCTURE.md
+
+Always Apply Rule:
+- agent-soul.mdc: Auto-injects identity context at session start
+- References TOC.md for identity file navigation
+- Loads core identity files (SOUL, IDENTITY, CHRONICLE, PROJECT_STRUCTURE)
+- Reference docs loaded on-demand
+
+Hook System Changes:
+- Removed automatic hooks: sessionStart, stop, afterFileEdit
+- Empty hooks.json configuration
+- Hook scripts preserved as utility tools (not auto-triggered)
+
+Architecture Migration:
+- Moved vestry-architecture.mdc → identity/reference/vestry-architecture.md
+- Removed always-applied architecture rule
+- Architecture knowledge now on-demand reference, not forced context
+
+Benefits:
+- Controlled identity evolution (manual triggers vs automatic)
+- Session-start context injection via rules (not hooks)
+- Complex identity structure with TOC and reference library
+- Project structure kept fresh via /vestry scans
+- Better separation: rules for context, hooks for side effects
+
+Breaking Changes:
+- Automatic hooks no longer trigger
+- Architecture rules no longer always-applied
+- Identity updates require manual /reflection trigger
+
+Migration:
+- Use /reflection to update identity files
+- Use /vestry to refresh project structure
+- Identity auto-loaded at session start (no action needed)
+
+Files Added:
+- .cursor/identity/SOUL.md
+- .cursor/identity/IDENTITY.md
+- .cursor/identity/CHRONICLE.md
+- .cursor/identity/PROJECT_STRUCTURE.md
+- .cursor/identity/TOC.md
+- .cursor/identity/reference/vestry-architecture.md
+- .cursor/identity/reference/MCP_manul.md
+- .cursor/skills/reflection/SKILL.md
+- .cursor/skills/vestry-structure/SKILL.md
+- .cursor/rules/agent-soul.mdc
+
+Files Modified:
+- .cursor/hooks.json: Removed all automatic triggers
+
+Files Deleted:
+- .cursor/rules/vestry-architecture.mdc: Migrated to identity/reference/

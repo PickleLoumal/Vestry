@@ -317,7 +317,9 @@ export const WealthSidebar = ({ quantMetrics }: WealthSidebarProps) => {
                     {assetsByCategory.cash.map((item, idx) => (
                       <div key={idx} className="flex items-center justify-between text-[11px] group">
                         <span className="text-zinc-500 truncate max-w-[140px] group-hover:text-zinc-700 transition-colors font-normal">{item.name}</span>
-                        <span className="text-zinc-900 tabular-nums font-normal">${item.value.toLocaleString()}</span>
+                        <span className="text-zinc-900 tabular-nums font-normal">
+                          <span className="text-zinc-400">HK$</span>{item.value.toLocaleString()}
+                        </span>
                       </div>
                     ))}
                   </div>
@@ -334,7 +336,9 @@ export const WealthSidebar = ({ quantMetrics }: WealthSidebarProps) => {
                     {assetsByCategory.invest.map((item, idx) => (
                       <div key={idx} className="flex items-center justify-between text-[11px] group">
                         <span className="text-zinc-500 truncate max-w-[140px] group-hover:text-zinc-700 transition-colors font-normal">{item.name}</span>
-                        <span className="text-zinc-900 tabular-nums font-normal">${item.value.toLocaleString()}</span>
+                        <span className="text-zinc-900 tabular-nums font-normal">
+                          <span className="text-zinc-400">HK$</span>{item.value.toLocaleString()}
+                        </span>
                       </div>
                     ))}
                   </div>

@@ -1,0 +1,50 @@
+feat(quant): enhance get_expenses with advanced filtering and analysis
+
+Significantly expand quant_get_expenses tool capabilities to support
+sophisticated financial analysis queries with 8 new parameters.
+
+New Parameters:
+- Custom date range: start_date, end_date (overrides period preset)
+- Comparison modes: compare_to (prev_period, yoy) with change percentage
+- Multi-category filtering: categories[], exclude_categories[]
+- Amount range filters: min_amount, max_amount
+- Aggregation granularity: group_by (day, week, month, category)
+- Sorting options: sort_by (amount, percentage, name)
+- Transaction details: include_transactions boolean
+
+Enhanced Response Schema:
+- comparison: {compare_to, prev_total, change_pct, change_amount}
+- trend: [{period, amount, percentage}] when group_by is time-based
+- transactions: [{date, description, category, amount}] when requested
+- filters: metadata about applied filters
+
+Technical Changes:
+- Extended firefly_db.get_expenses_by_period() with 9 new parameters
+- Added _build_comparison_period() helper for MoM/YoY calculations
+- Enhanced SQL queries with dynamic WHERE/HAVING clauses
+- Support for time-based grouping (DATE_FORMAT) and category aggregation
+- Currency conversion and rate handling preserved
+
+RAG Optimization:
+- Reduced rag_retrieval_k default from 20 → 12
+- Improves semantic filtering (43% coverage vs 71%)
+- Better balance between relevance and complex query support
+
+Breaking Changes:
+- None (all new parameters are optional, backward compatible)
+
+Migration:
+- Existing calls without new parameters continue to work
+- New parameters can be added incrementally
+
+Examples:
+- "Compare my Food expenses to last month" → compare_to="prev_period"
+- "Show daily expense trend for January" → group_by="day"
+- "Expenses from 2024-01-01 to 2024-03-31" → start_date/end_date
+- "Large expenses over 1000 HKD" → min_amount=1000
+
+Files Changed:
+- vestry/mcp_servers/quant/tools.py: Extended ToolSpec schema
+- vestry/mcp_servers/quant/server.py: Parameter pass-through
+- vestry/infrastructure/repositories/firefly_db.py: SQL query enhancements
+- vestry/config.py: RAG retrieval k optimization

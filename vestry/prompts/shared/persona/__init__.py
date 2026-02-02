@@ -14,4 +14,3 @@ __all__ = [
     "VESTRY_CORE_V1",
     "SKEPTIC_AUDITOR_V1",
 ]
-

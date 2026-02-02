@@ -35,7 +35,7 @@ export const SectionRenderer: React.FC<{ section: Section; delay?: number }> = (
   if (!isVisible) return null
 
   return (
-    <div className="w-full mb-8 last:mb-0 animate-in fade-in slide-in-from-bottom-2 duration-300">
+    <div className="w-full mb-8 last:mb-0">
       {/* Section Header - Subtle label instead of heavy line */}
       {section.title && (
         <div 
@@ -65,12 +65,7 @@ export const SectionRenderer: React.FC<{ section: Section; delay?: number }> = (
           {(section.widgets || []).map((item, index) => (
             <div 
               key={item.id || index} 
-              className={cn(
-                // For row layout, allow items to grow but keep them lean
-                section.layout === 'row' ? "shrink-0" : "w-full",
-                "animate-in fade-in duration-300"
-              )}
-              style={{ animationDelay: `${index * 50}ms` }}
+              className={section.layout === 'row' ? "shrink-0" : "w-full"}
             >
               {isSection(item) ? (
                 <SectionRenderer section={item} delay={index * 100} />

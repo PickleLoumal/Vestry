@@ -172,10 +172,26 @@ def configure_logging() -> None:
     root_logger.setLevel(settings.log_level)
 
     # Silence noisy libraries
-    logging.getLogger(
-        "uvicorn.access"
-    ).propagate = False  # Handle access logs separately if needed
     logging.getLogger("httpx").setLevel(logging.WARNING)
+    
+    # Filter noisy uvicorn access logs (session history fetches, etc.)
+    class UvicornAccessFilter(logging.Filter):
+        """Filter out verbose access logs for specific endpoints."""
+        
+        SUPPRESSED_PATTERNS = (
+            "/agents/sessions/",  # Session history fetch requests
+            "/health",            # Health check requests
+        )
+        
+        def filter(self, record: logging.LogRecord) -> bool:
+            message = record.getMessage()
+            for pattern in self.SUPPRESSED_PATTERNS:
+                if pattern in message:
+                    return False  # Suppress this log
+            return True  # Allow this log
+    
+    uvicorn_access = logging.getLogger("uvicorn.access")
+    uvicorn_access.addFilter(UvicornAccessFilter())
 
 
 def get_logger(name: str | None = None) -> structlog.stdlib.BoundLogger:

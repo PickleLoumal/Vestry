@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { cn } from '@/lib/utils'
+import type { MarketDataResponse } from '@/shared/api/generated/model'
 import './GlobalNav.css'
 
 type MenuItem = {
@@ -16,6 +17,11 @@ type MenuGroup = {
 
 type SubmenuData = {
   groups: MenuGroup[]
+}
+
+interface GlobalNavProps {
+  marketData?: MarketDataResponse | null
+  marketLoading?: boolean
 }
 
 const SUBMENU_DATA: Record<string, SubmenuData> = {
@@ -157,13 +163,55 @@ function getFormattedDate() {
   })
 }
 
-export function GlobalNav() {
+// Market display helper
+const formatChange = (change: number | null) => {
+  if (change === null) return '—'
+  const sign = change >= 0 ? '+' : ''
+  return `${sign}${change.toFixed(2)}%`
+}
+
+// Ticker rotation interval (milliseconds)
+const TICKER_ROTATE_INTERVAL = 5000 // 5 seconds
+
+export function GlobalNav({ marketData, marketLoading = false }: GlobalNavProps) {
   const [activeMenu, setActiveMenu] = useState<string | null>(null)
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
+  const [tickerIndex, setTickerIndex] = useState(0)
   const hideTimeoutRef = useRef<number | null>(null)
   const lastActiveMenuRef = useRef<string>('analysis')
   const location = useLocation()
   const [currentDate, setCurrentDate] = useState('')
+
+  // Memoize ticker items to prevent recreation on every render
+  const allTickerItems = useMemo(() => {
+    if (!marketData) return []
+    return [
+      ...marketData.indices.map(m => ({ label: m.label, change: m.change_percent, trend: m.trend })),
+      ...marketData.crypto.map(m => ({ label: m.label, change: m.change_percent, trend: m.trend })),
+      ...marketData.fx_rates.map(m => ({ label: m.label, change: m.change_percent, trend: m.trend })),
+    ]
+  }, [marketData])
+
+  // Stable ticker rotation using ref for count
+  const tickerCountRef = useRef(allTickerItems.length)
+  tickerCountRef.current = allTickerItems.length
+
+  // Reset index if out of bounds
+  const safeIndex = allTickerItems.length > 0 
+    ? tickerIndex % allTickerItems.length 
+    : 0
+
+  useEffect(() => {
+    const interval = setInterval(() => {
+      setTickerIndex(prev => {
+        const count = tickerCountRef.current
+        if (count <= 1) return 0
+        return (prev + 1) % count
+      })
+    }, TICKER_ROTATE_INTERVAL)
+    
+    return () => clearInterval(interval)
+  }, [])
 
   useEffect(() => {
     setCurrentDate(getFormattedDate())
@@ -305,11 +353,26 @@ export function GlobalNav() {
             </Link>
           </div>
 
+          {/* Market Section - Rotating ticker like NYT */}
           <div className="globalnav-market-section">
-            <div className="globalnav-market-item">
-              <span>S&P 500</span>
-              <span className="globalnav-market-change">-0.43% ↓</span>
-            </div>
+            {marketLoading ? (
+              <span className="globalnav-market-loading">Loading...</span>
+            ) : allTickerItems.length > 0 ? (
+              <div className="globalnav-market-item">
+                <span className="globalnav-market-label">
+                  {allTickerItems[safeIndex].label}
+                </span>
+                <span 
+                  className={cn(
+                    "globalnav-market-change",
+                    allTickerItems[safeIndex].trend === 'up' ? 'is-up' : 'is-down'
+                  )}
+                >
+                  {formatChange(allTickerItems[safeIndex].change ?? null)}
+                  {allTickerItems[safeIndex].trend === 'up' ? ' ↑' : ' ↓'}
+                </span>
+              </div>
+            ) : null}
           </div>
         </div>
 

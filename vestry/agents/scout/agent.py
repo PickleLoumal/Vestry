@@ -1056,20 +1056,75 @@ class ScoutAgent:
             if on_progress:
                 on_progress(progress)
 
-        try:
-            # Execute agentic task
-            result = await agent.execute_agentic(
-                query=query,
-                tools=tools,
-                max_turns=max_turns,
-                enable_citations=settings.xai_inline_citations_enabled,
-                on_progress=progress_wrapper,
+        # Build parallel tasks for market/macro data (runs alongside agentic search)
+        parallel_tasks = []
+        task_names = []
+
+        # Market data task
+        if directives.target_tickers:
+            logger.debug(
+                "scout_agentic_market_fetch",
+                tickers=directives.target_tickers,
+                tickers_count=len(directives.target_tickers),
             )
+            if on_event:
+                tickers_preview, tickers_total = self._limit_metadata_list(
+                    directives.target_tickers
+                )
+                on_event(
+                    "scout",
+                    "Fetching ticker prices",
+                    "tools",
+                    {"tickers": tickers_preview, "tickers_total": tickers_total},
+                )
+            parallel_tasks.append(self._timed_market_snapshot(directives.target_tickers, on_event))
+            task_names.append("market")
+        else:
+            parallel_tasks.append(self._empty_dict())
+            task_names.append("market_skip")
+
+        # Macro data task
+        if directives.fetch_macro:
+            logger.debug("scout_agentic_macro_fetch")
+            if on_event:
+                on_event("scout", "Fetching macro indicators", "tools", None)
+            parallel_tasks.append(self._timed_macro_fetch(on_event))
+            task_names.append("macro")
+        else:
+            parallel_tasks.append(self._empty_dict())
+            task_names.append("macro_skip")
+
+        try:
+            # Execute agentic task AND market/macro fetches in parallel
+            async def run_agentic():
+                return await agent.execute_agentic(
+                    query=query,
+                    tools=tools,
+                    max_turns=max_turns,
+                    enable_citations=settings.xai_inline_citations_enabled,
+                    on_progress=progress_wrapper,
+                )
+
+            logger.debug("scout_agentic_parallel_start", tasks=["agentic"] + task_names)
+            all_results = await asyncio.gather(
+                run_agentic(),
+                *parallel_tasks,
+                return_exceptions=True,
+            )
+
+            # Unpack results
+            result = all_results[0]
+            if isinstance(result, Exception):
+                raise result
+            market_data = self._safe_unpack(all_results[1], {})
+            macro_data = self._safe_unpack(all_results[2], {})
 
             logger.info(
                 "scout_execute_agentic_complete",
                 turns_used=result.turns_used,
                 tool_calls_count=len(result.tool_calls),
+                market_tickers_count=len(market_data),
+                macro_keys_count=len(macro_data),
             )
 
             # Parse citations
@@ -1127,7 +1182,7 @@ class ScoutAgent:
                         has_breakdown=bool(price_breakdown),
                     )
 
-            # Create payload
+            # Create payload with market/macro data
             payload = IntelligencePayload(
                 source="scout:xai_agentic",
                 timestamp=datetime.now(timezone.utc).isoformat(),
@@ -1135,8 +1190,8 @@ class ScoutAgent:
                 intent=intent,
                 summary=result.content,
                 signals=signals,
-                market_data={},  # TODO: Could add market data fetch in parallel
-                macro_data={},
+                market_data=market_data,
+                macro_data=macro_data,
                 source_urls=result.citations,
                 structured_citations=citations_to_dict(parsed_citations),
                 extracted_price=extracted_price,

@@ -79,4 +79,3 @@ __all__ = [
     # Skills
     "CHAIN_OF_THOUGHT_V1",
 ]
-

@@ -11,4 +11,3 @@ from vestry.prompts.guardian.auditor import GUARDIAN_AUDITOR
 __all__ = [
     "GUARDIAN_AUDITOR",
 ]
-
