@@ -384,6 +384,29 @@ class FireflySQLRepository:
         sorted_items = sorted(aggregated.items(), key=lambda x: x[1], reverse=True)
         return [(name, f"{amount:,.2f} {settings.default_base_currency}") for name, amount in sorted_items]
 
+    async def get_expense_category_names(self) -> list[str]:
+        """
+        Get all expense account names for LLM Planner context.
+        
+        Returns list of account names (e.g., ['App 订阅', 'App 订阅/效率', '餐饮', ...])
+        that can be used as categories parameter in get_expenses_by_period.
+        """
+        if not self.pool:
+            await self.connect()
+        
+        sql = """
+        SELECT DISTINCT a.name 
+        FROM accounts a 
+        JOIN account_types at ON a.account_type_id = at.id 
+        WHERE at.id = 7
+        ORDER BY a.name
+        """
+        
+        async with self.pool.acquire() as conn:
+            async with conn.cursor() as cur:
+                await cur.execute(sql)
+                return [row[0] for row in await cur.fetchall()]
+
     def _build_period_filter(
         self,
         period: str,

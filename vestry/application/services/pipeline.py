@@ -29,6 +29,7 @@ from vestry.presentation.presenters.router import PresenterRouter
 from vestry.presentation.schemas.contracts import ResponseType
 from vestry.presentation.schemas.streaming import LogChunk, ResultChunk
 from vestry.presentation.schemas.widgets import WidgetResponse
+from vestry.infrastructure.repositories.firefly_db import FireflySQLRepository
 
 if TYPE_CHECKING:
     from vestry.infrastructure.rag import Interaction, MemoryContext, MemoryService, RagStore
@@ -53,12 +54,15 @@ class PipelineService:
         memory_service: MemoryService | None = None,
         rag_store: RagStore | None = None,
     ) -> None:
+        
+        
         self._orchestrator = orchestrator
         self._guardian = guardian_agent
         self._strategist = strategist_agent
         self._presenter_router = presenter_router or PresenterRouter()
         self._memory = memory_service
         self._rag_store = rag_store
+        self._sql_repo = FireflySQLRepository()
 
     def _parse_output_schema(self, value: str) -> ResponseType:
         try:
@@ -100,7 +104,10 @@ class PipelineService:
                 except Exception as mem_err:
                     logger.warning("memory_retrieval_failed", error=str(mem_err))
 
-            # 2. Run orchestration with memory context
+            # 2. Get account schema for LLM planner context
+            account_schema = await self._sql_repo.get_expense_category_names()
+
+            # 3. Run orchestration with memory context and account schema
             def ignore_event(
                 agent: Literal[
                     "orchestrator",
@@ -118,6 +125,7 @@ class PipelineService:
             result = await self._orchestrator.run(
                 query,
                 ignore_event,
+                account_schema=account_schema,
                 memory_context=memory_context,
             )
             output_schema = self._parse_output_schema(result.output_schema)
@@ -305,6 +313,9 @@ class PipelineService:
                 except Exception as mem_err:
                     logger.warning("memory_retrieval_failed", error=str(mem_err))
 
+            # Get account schema for LLM planner context
+            account_schema = await self._sql_repo.get_expense_category_names()
+
             event_queue: asyncio.Queue[str] = asyncio.Queue()
 
             def emit_orchestrator_event(
@@ -331,6 +342,7 @@ class PipelineService:
                 self._orchestrator.run(
                     query,
                     emit_orchestrator_event,
+                    account_schema=account_schema,
                     memory_context=memory_context,
                 )
             )
