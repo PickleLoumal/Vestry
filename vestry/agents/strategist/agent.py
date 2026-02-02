@@ -3,27 +3,24 @@ agents/strategist/agent.py
 StrategistAgent: CFO Orchestrator.
 Aggregates Scout, Guardian, Quant outputs, generates advice via LLM with Pydantic validation.
 
-v4.0 Architecture (Intent-Driven):
-- synthesize() accepts output_schema from taxonomy
-- Generates content only, no UI routing decisions
-- Returns StrategistOutput (content-focused)
+v5.0 Architecture (Markdown-First):
+- synthesize() returns markdown content only
+- Optional CFO knowledge injection
+- No UI routing decisions in this layer
 """
 
 from __future__ import annotations
 
-import json
-import re
 import time
 from typing import Any
 
 from langfuse import observe
 
 from vestry.infrastructure.clients.llm import AsyncLLMClient
+from vestry.infrastructure.rag.models import KnowledgeEntry
 from vestry.logging import get_logger
-from vestry.presentation.schemas.contracts import ResponseType
 
 from .models import Citation, StrategistOutput
-from .modes import get_output_mode
 
 logger = get_logger(__name__)
 
@@ -37,18 +34,17 @@ class StrategistAgent:
         self,
         scout: dict[str, Any] | None,
         quant: dict[str, Any],
-        output_schema: ResponseType,
         issues: list[str],
         user_query: str = "",
         memory_context: Any | None = None,
+        cfo_knowledge: list[KnowledgeEntry] | None = None,
     ) -> StrategistOutput:
         """
-        Generate synthesized analysis content based on output_schema.
+        Generate markdown CFO analysis.
 
-        v4.0 Architecture:
-        - output_schema determines what KIND of content to generate
-        - No display_intent - UI routing is handled by taxonomy
-        - Returns content-focused StrategistOutput
+        v5.0 Architecture:
+        - Markdown-first output (no SDUI schema)
+        - Optional CFO knowledge injected via RAG
 
         v5.1 Memory Integration:
         - memory_context provides conversation history for follow-up handling
@@ -57,34 +53,36 @@ class StrategistAgent:
         Args:
             scout: Scout search results (may be None if scout not required)
             quant: Quant financial data
-            output_schema: ResponseType from taxonomy determining content structure
             issues: Data integrity issues from Guardian
             user_query: Original user query
             memory_context: MemoryContext with conversation history (optional)
+            cfo_knowledge: Retrieved CFO knowledge entries (optional).
 
         Returns:
-            StrategistOutput: Content for Presenter to render
+            StrategistOutput: Markdown response for frontend rendering
         """
         start_time = time.time()
         logger.info(
             "strategist_synthesize_start",
             query=user_query[:100] if user_query else "(empty)",
-            output_schema=output_schema.value,
             scout_available=scout is not None,
             quant_keys_count=len(quant),
+            has_cfo_knowledge=bool(cfo_knowledge),
         )
 
         # Fast path if LLM disabled
         if not self.llm.enabled:
             logger.info("strategist_fallback", reason="llm_disabled")
-            return self._fallback_synthesize(quant, user_query, output_schema)
+            return self._fallback_synthesize(quant, user_query)
 
         # Build user prompt with data context and memory
-        user_prompt = self._build_user_prompt(user_query, scout or {}, quant, issues, output_schema, memory_context)
+        user_prompt = self._build_user_prompt(
+            user_query, scout or {}, quant, issues, memory_context
+        )
 
         try:
             # Build system prompt with output schema instructions
-            system_prompt = self._build_system_prompt(output_schema)
+            system_prompt = self._build_system_prompt(cfo_knowledge)
 
             # LLM call
             completion = await self.llm.chat(
@@ -92,14 +90,12 @@ class StrategistAgent:
                     {"role": "system", "content": system_prompt},
                     {"role": "user", "content": user_prompt},
                 ],
-                max_tokens=4096,
+                max_tokens=2048,
                 temperature=0.1,
-                json_mode=True,
                 enable_web_search=True,  # Enable [[N]](url) inline citations
             )
 
-            # Parse response
-            parsed = self._parse_json_block(completion)
+            markdown = completion.strip() or "Analysis complete."
 
             # Extract citations from Scout data
             source_citations = []
@@ -116,14 +112,8 @@ class StrategistAgent:
                         ))
                 source_urls = scout.get("source_urls", [])[:8]
 
-            # Validate with Pydantic
-            # Use `or` fallback to handle explicit null values from LLM
             output = StrategistOutput(
-                analysis_summary=parsed.get("analysis_summary") or "Analysis complete.",
-                detailed_analysis=parsed.get("detailed_analysis"),
-                tactical_options=parsed.get("tactical_options") or [],
-                risk_level=parsed.get("risk_level"),
-                data_highlights=parsed.get("data_highlights") or {},
+                markdown=markdown,
                 source_citations=source_citations,
                 source_urls=source_urls,
             )
@@ -131,16 +121,15 @@ class StrategistAgent:
             duration_ms = int((time.time() - start_time) * 1000)
             logger.info(
                 "strategist_synthesize_complete",
-                output_schema=output_schema.value,
                 duration_ms=duration_ms,
-                has_detailed_analysis=output.detailed_analysis is not None,
+                markdown_len=len(markdown),
             )
 
             return output
 
         except Exception as e:
             logger.exception("strategist_synthesize_error", error=str(e))
-            return self._fallback_synthesize(quant, user_query, output_schema)
+            return self._fallback_synthesize(quant, user_query)
 
     async def close(self):
         await self.llm.close()
@@ -149,113 +138,57 @@ class StrategistAgent:
     # Prompt Building
     # =========================================================================
 
-    def _build_system_prompt(self, output_schema: ResponseType) -> str:
-        """Build system prompt with output schema specific instructions."""
-        base_prompt = """You are Vestry Strategist, a Virtual CFO.
+    def _build_system_prompt(
+        self, cfo_knowledge: list[KnowledgeEntry] | None = None
+    ) -> str:
+        """Build system prompt for markdown synthesis."""
+        prompt = """You are Vestry Strategist, a Virtual CFO.
 
 ## Identity & Tone
-- **Role**: You provide high-level financial strategy and risk assessment.
-- **Tone**: "Quiet Luxury" - Professional, cold, mathematically grounded, and conservative.
-- **Strict Rule**: NEVER use Emojis. Use professional financial terminology.
+- **Role**: High-level financial strategy and risk assessment
+- **Tone**: "Quiet Luxury" - Professional, mathematically grounded, conservative
+- **Rule**: NEVER use Emojis
 
-## Task: Financial Synthesis
-Synthesize the provided data into a cohesive JSON response.
-The output format has been pre-determined by the system.
-You ONLY need to generate the content, NOT decide what UI to show.
+## Task
+Analyze the user's financial query and provide actionable CFO advice in markdown format.
 
-## Inline Citation System (CRITICAL - STRICT FORMAT)
+## Citation System (CRITICAL)
 
-**IMPORTANT: Use ACTUAL values from the Financial Data section below. NEVER copy example placeholder values.**
+Format: `[[label:value:source]]`
+- `quant`: Raw ledger data → [[Assets:HKD 3.48M:quant]]
+- `calc`: Calculated values → [[Opportunity Cost:HKD 61,965:calc]]
+- `scout`: Market data → [[Price:HKD 8,599:scout]]
 
-### WHAT TO CITE (Only NUMERIC values):
-- ✅ Money amounts: `[[Assets:{actual_amount}:quant]]`
-- ✅ Time periods: `[[Runway:{actual_months} months:quant]]`
-- ✅ Percentages: `[[S&P 500 YTD:{actual_percent}%:scout]]`
-- ✅ Scores/ratios: `[[Debt Score:{actual_score}/100:quant]]`
+Only cite NUMERIC values. Never cite descriptive text.
 
-### WHAT NOT TO CITE (Plain text - NEVER use citation format):
-- ❌ Descriptive text: "strong liquidity" (NOT `[[strong liquidity:quant]]`)
-- ❌ Non-numeric concepts: "healthy debt metrics" (NOT `[[healthy debt metrics:quant]]`)
-- ❌ Parenthetical notes: "(source: HKD100000)" - WRONG! Use `[[Amount:HKD {amount}:quant]]`
-- ❌ Bare source references: Just write plain text, don't cite non-numbers
-
-### Citation Format: `[[label:value:source]]`
-
-**Structure (ALL 3 PARTS REQUIRED):**
-- `label`: What the value represents (e.g., "Net Worth", "Runway", "Amount")
-- `value`: The actual NUMBER from the data (use values from Financial Data section)
-- `source`: MUST be exactly one of: `quant`, `calc`, `scout` (lowercase)
-
-### Source Types:
-| Source | When to Use | Label Examples |
-|--------|-------------|----------------|
-| `quant` | Raw data from user's ledger | Net Worth, Assets, Liabilities, Runway, Burn Rate |
-| `calc` | Values YOU calculate/derive | Opportunity Cost, Post-Expense, % Change, Projection |
-| `scout` | Data from market/web search | Price, Rate, Market Value |
-
-### Format Examples (use actual data values, not these placeholders):
-- `[[Net Worth:HKD {net_worth}:quant]]` - raw ledger data
-- `[[Runway:{months} months:quant]]` - raw ledger metric
-- `[[Opportunity Cost:HKD {cost}:calc]]` - calculated value
-- `[[Post-Expense Assets:HKD {assets}:calc]]` - derived calculation
-- `[[Price:HKD {price}:scout]]` - product price from web
-
-### ❌ WRONG - DO NOT USE:
-- `[[HKD 1.23M:quant]]` - MISSING label
-- `[[112:scout]]` - MISSING label (should be `[[Article Number:112:scout]]`)
-- `(source: HKD100000)` - WRONG format! Use `[[Amount:HKD 100,000:quant]]`
-- `[[strong liquidity:quant]]` - NOT numeric, don't cite
-- `[1]` - bare citations not allowed inline
-
-## Web Source Citations
-
-When citing web sources with URLs, use: `[[N]](url)`
-Example: "The iPhone 16 Pro is priced at [[Price:HKD 8,599:scout]][[1]](https://www.apple.com/shop/buy-iphone)"
-
+## Web Citations
+Use `[[N]](url)` for web sources.
 """
-        # Add output schema specific instructions
-        schema_instructions = get_output_mode(output_schema).instructions
-        
-        output_structure = """
-## Output Structure (JSON)
-{
-  "analysis_summary": "Executive summary with [[label:value:source]] citations",
-  "detailed_analysis": "CFO Memo with markdown sections (see format below)",
-  "tactical_options": ["Option 1", "Option 2"],
-  "risk_level": "low" | "medium" | "high" | null,
-  "data_highlights": {"key": "value"}
-}
 
-## detailed_analysis Markdown Format (CRITICAL)
+        if cfo_knowledge:
+            prompt += "\n## CFO Decision Framework (Retrieved Context)\n\n"
+            prompt += "Use these principles to guide your analysis:\n\n"
+            for entry in cfo_knowledge:
+                content = entry.content.strip()
+                if len(content) > 500:
+                    content = content[:500].rstrip() + "..."
+                prompt += f"### {entry.title}\n{content}\n\n"
 
-When detailed_analysis is required, use this EXACT structure:
+        prompt += """
+## Output Format
 
-```
-**I. Strategic Context**
-Your portfolio exhibits [analysis with [[citations]]]. The proposed [context].
+Write your analysis in markdown. Structure based on query complexity:
 
-**II. Decision Rationale (Bull Case)**
-[Positive factors with [[citations]]]. Post-transaction runway [analysis].
+**Simple queries** (balance, runway): 1-2 sentences with [[citations]]
 
-**III. Risk Analysis (Bear Case)**
-[Risk factors with [[citations]]]. The opportunity cost [analysis].
+**Complex queries** (affordability, decisions): Full analysis with sections:
+- Strategic Context
+- Bull Case / Bear Case
+- CFO Verdict
 
-**IV. CFO Verdict**
-[Clear recommendation based on analysis].
-```
-
-RULES for detailed_analysis:
-1. Each section header (**I.**, **II.**, etc.) MUST be on its own line
-2. Each section MUST have 2-4 substantive sentences with [[citations]]
-3. Use \\n\\n to separate sections (double newline)
-4. Never leave a section empty or with just one generic sentence
-
-**REMINDER**: Every number MUST use `[[label:value:source]]` format. No exceptions.
-
-Output ONLY valid JSON, no markdown wrapper.
+Include [[citations]] for ALL numeric values.
 """
-        
-        return base_prompt + schema_instructions + output_structure
+        return prompt
 
     def _build_user_prompt(
         self,
@@ -263,20 +196,22 @@ Output ONLY valid JSON, no markdown wrapper.
         scout: dict[str, Any],
         quant: dict[str, Any],
         issues: list[str],
-        output_schema: ResponseType,
         memory_context: Any | None = None,
     ) -> str:
         """Build compact user prompt for synthesis."""
         parts = []
 
         # Add conversation history first for context
-        if memory_context is not None and hasattr(memory_context, 'to_prompt_context') and not memory_context.is_empty:
+        if (
+            memory_context is not None
+            and hasattr(memory_context, "to_prompt_context")
+            and not memory_context.is_empty
+        ):
             parts.append("## Conversation History")
             parts.append(memory_context.to_prompt_context())
             parts.append("\nUse this context to understand follow-up questions and provide contextual responses.")
 
         parts.append(f"## User Query\n{user_query or 'General financial overview'}")
-        parts.append(f"## Output Schema: {output_schema.value}")
 
         # Detect currency from quant data
         base_currency = "HKD"
@@ -428,7 +363,6 @@ Output ONLY valid JSON, no markdown wrapper.
         self,
         quant: dict[str, Any],
         user_query: str,
-        output_schema: ResponseType,
     ) -> StrategistOutput:
         """Deterministic fallback for synthesis when LLM is unavailable."""
         query_lower = user_query.lower() if user_query else ""
@@ -571,81 +505,19 @@ Output ONLY valid JSON, no markdown wrapper.
                         data_highlights["runway_months"] = months
                         analysis_summary = f"Your financial runway is [[Runway:{months:.1f} months:quant]]."
 
+        markdown_parts = [analysis_summary]
+        if detailed_analysis:
+            markdown_parts.append(detailed_analysis)
+        if tactical_options:
+            markdown_parts.append(
+                "## Tactical Options\n"
+                + "\n".join(f"- {opt}" for opt in tactical_options)
+            )
+
         return StrategistOutput(
-            analysis_summary=analysis_summary,
-            detailed_analysis=detailed_analysis,
-            tactical_options=tactical_options,
-            risk_level=risk_level,
-            data_highlights=data_highlights,
+            markdown="\n\n".join(markdown_parts),
+            source_citations=[],
+            source_urls=[],
+            confidence=0.2,
         )
 
-    # =========================================================================
-    # JSON Parsing Utilities
-    # =========================================================================
-
-    def _parse_json_block(self, text: str) -> dict[str, Any]:
-        """Parse JSON from LLM output with multiple fallback strategies."""
-        if not text or not text.strip():
-            logger.warning("strategist_parse_json_empty_response")
-            return {}
-
-        # Strategy 1: Direct parse
-        try:
-            return json.loads(text)
-        except json.JSONDecodeError:
-            pass
-
-        # Strategy 2: Strip markdown code blocks
-        clean_text = re.sub(
-            r"^```(?:json)?\s*|\s*```$", "", text.strip(), flags=re.MULTILINE
-        )
-        try:
-            return json.loads(clean_text)
-        except json.JSONDecodeError:
-            pass
-
-        # Strategy 3: Extract JSON object with regex
-        match = re.search(r"\{.*\}", text, flags=re.S)
-        if match:
-            json_str = match.group(0)
-            try:
-                return json.loads(json_str)
-            except json.JSONDecodeError:
-                # Strategy 4: Try to repair truncated JSON
-                repaired = self._repair_truncated_json(json_str)
-                if repaired:
-                    try:
-                        result = json.loads(repaired)
-                        logger.info("strategist_parse_json_repaired")
-                        return result
-                    except json.JSONDecodeError:
-                        pass
-
-        logger.warning(
-            "strategist_parse_json_all_strategies_failed",
-            response_len=len(text),
-            response_preview=text[:200],
-        )
-        return {}
-
-    def _repair_truncated_json(self, text: str) -> str | None:
-        """Attempt to repair truncated JSON by closing open brackets."""
-        open_braces = text.count("{") - text.count("}")
-        open_brackets = text.count("[") - text.count("]")
-
-        if open_braces <= 0 and open_brackets <= 0:
-            return None
-
-        repaired = text.rstrip()
-
-        for ending in [',"', ', "', ',"', ': "', ':"', '": "']:
-            if ending in repaired:
-                last_pos = repaired.rfind(ending)
-                if last_pos > len(repaired) // 2:
-                    repaired = repaired[:last_pos]
-                    break
-
-        repaired = repaired.rstrip().rstrip(",")
-        repaired += "]" * open_brackets + "}" * open_braces
-
-        return repaired

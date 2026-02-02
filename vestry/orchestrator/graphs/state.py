@@ -15,10 +15,7 @@ from __future__ import annotations
 from datetime import datetime
 from enum import Enum
 from typing import Any, TypedDict
-from vestry.presentation.schemas.contracts import (
-    ComplianceAudit,
-    ResponseType,
-)
+from vestry.presentation.schemas.contracts import ResponseType
 
 
 class StateStatus(str, Enum):
@@ -83,7 +80,7 @@ class QuantData(TypedDict, total=False):
 class GuardianData(TypedDict, total=False):
     """Data from Guardian agent compliance check."""
 
-    audit: ComplianceAudit | None
+    audit: dict[str, Any] | None
     warnings: list[str]
     blocked: bool
     block_reason: str | None

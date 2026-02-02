@@ -24,11 +24,7 @@ from langfuse import observe
 from vestry.domain.health import DataHealthReport
 from vestry.domain.interfaces import IGuardianAgent, IOrchestrator, IStrategistAgent
 from vestry.logging import get_logger
-from vestry.presentation.builders import SimulationContractBuilder
-from vestry.presentation.presenters.router import PresenterRouter
-from vestry.presentation.schemas.contracts import ResponseType
 from vestry.presentation.schemas.streaming import LogChunk, ResultChunk
-from vestry.presentation.schemas.widgets import WidgetResponse
 from vestry.infrastructure.repositories.firefly_db import FireflySQLRepository
 
 if TYPE_CHECKING:
@@ -50,7 +46,6 @@ class PipelineService:
         orchestrator: IOrchestrator,
         guardian_agent: IGuardianAgent,
         strategist_agent: IStrategistAgent,
-        presenter_router: PresenterRouter | None = None,
         memory_service: MemoryService | None = None,
         rag_store: RagStore | None = None,
     ) -> None:
@@ -59,16 +54,29 @@ class PipelineService:
         self._orchestrator = orchestrator
         self._guardian = guardian_agent
         self._strategist = strategist_agent
-        self._presenter_router = presenter_router or PresenterRouter()
         self._memory = memory_service
         self._rag_store = rag_store
         self._sql_repo = FireflySQLRepository()
 
-    def _parse_output_schema(self, value: str) -> ResponseType:
-        try:
-            return ResponseType(value)
-        except Exception:
-            return ResponseType.GENERAL_ADVICE
+    def _render_health_error(self, health: DataHealthReport) -> str:
+        parts = [
+            "## Data unavailable",
+            "We could not access required data sources for this analysis.",
+        ]
+        if health.failed_sources:
+            parts.append(f"Failed sources: {', '.join(health.failed_sources)}.")
+        if health.user_action_required:
+            parts.append(f"Action: {health.user_action_required}.")
+        return "\n\n".join(parts)
+
+    def _render_onboarding(self, health: DataHealthReport) -> str:
+        parts = [
+            "## No financial data yet",
+            "Connect your accounts or import transactions to get started.",
+        ]
+        if health.user_action_required:
+            parts.append(f"Action: {health.user_action_required}.")
+        return "\n\n".join(parts)
 
     @observe(name="pipeline_deep_scan")
     async def deep_scan(
@@ -128,55 +136,37 @@ class PipelineService:
                 account_schema=account_schema,
                 memory_context=memory_context,
             )
-            output_schema = self._parse_output_schema(result.output_schema)
+            output_schema = result.output_schema or "general_advice"
             health = result.health or DataHealthReport.healthy()
-            quant_report = result.quant_report
             strategist_output = result.strategist_output
 
             if health.is_critical():
                 logger.info("pipeline_route_error")
-                rendered = self._presenter_router.render_system_error(health)
+                markdown = self._render_health_error(health)
                 return ResultChunk(
-                    response_type=ResponseType.GENERAL_ADVICE.value,
-                    data=rendered.model_dump(),
-                    contract_response=None,
+                    markdown=markdown,
+                    source_urls=[],
                 )
 
             if health.needs_onboarding():
                 logger.info("pipeline_route_onboarding")
-                rendered = self._presenter_router.render_onboarding(health)
+                markdown = self._render_onboarding(health)
                 return ResultChunk(
-                    response_type=ResponseType.GENERAL_ADVICE.value,
-                    data=rendered.model_dump(),
-                    contract_response=None,
+                    markdown=markdown,
+                    source_urls=[],
                 )
 
             if not strategist_output:
                 raise RuntimeError("Strategist output missing from orchestrator result")
 
-            widget_response: WidgetResponse | None = None
-            contract_response: dict[str, Any] | None = None
+            markdown = strategist_output.get("markdown") or "Analysis complete."
+            source_urls = strategist_output.get("source_urls") or []
+            if not isinstance(source_urls, list):
+                source_urls = []
 
-            if output_schema == ResponseType.SIMULATION_MATRIX:
-                from vestry.agents.quant.models import SpendingSimulationReport
-
-                if not isinstance(quant_report, SpendingSimulationReport):
-                    raise RuntimeError(
-                        "Simulation output requires SpendingSimulationReport"
-                    )
-
-                contract = SimulationContractBuilder(
-                    report=quant_report,
-                    item_name="the item",
-                ).build()
-                contract_response = contract.model_dump(mode="json")
-            else:
-                widget_response = self._presenter_router.route_by_schema(
-                    output_schema=output_schema,
-                    quant_data=quant_report,
-                    strategist_output=strategist_output,
-                    health=health,
-                )
+            warning = health.get_warning_message()
+            if warning:
+                markdown = f"> {warning}\n\n{markdown}"
 
             total_duration = time.perf_counter() - start_time
 
@@ -185,11 +175,10 @@ class PipelineService:
                 await self._store_interaction(
                     session_id=session_id,
                     query=query,
-                    output_schema=output_schema.value,
+                    output_schema=output_schema,
                     tool_calls=result.tool_calls,
-                    strategist_output=strategist_output,
-                    widget_response=widget_response,
-                    contract_response=contract_response,
+                    markdown=markdown,
+                    source_urls=source_urls,
                     success=True,
                 )
 
@@ -199,26 +188,24 @@ class PipelineService:
                 await self._store_success_case(
                     session_id=session_id,
                     query=query,
-                    output_schema=output_schema.value,
+                    output_schema=output_schema,
                     tool_calls=result.tool_calls,
-                    strategist_output=strategist_output,
                     confidence=float(confidence),
                 )
 
             logger.info(
                 "pipeline_complete",
                 duration_s=round(total_duration, 2),
-                output_schema=output_schema.value,
-                widget_count=len(widget_response.layout.sections) if widget_response else 0,
-                has_contract_response=contract_response is not None,
+                output_schema=output_schema,
+                markdown_len=len(markdown),
+                source_url_count=len(source_urls),
                 session_id=session_id,
                 confidence=confidence,
             )
 
             return ResultChunk(
-                response_type=output_schema.value,
-                data=widget_response.model_dump() if widget_response else {},
-                contract_response=contract_response,
+                markdown=markdown,
+                source_urls=source_urls,
             )
 
         except Exception as e:
@@ -227,11 +214,9 @@ class PipelineService:
                 failed_sources=["pipeline"],
                 error=str(e),
             )
-            rendered = self._presenter_router.render_system_error(health)
             return ResultChunk(
-                response_type=ResponseType.GENERAL_ADVICE.value,
-                data=rendered.model_dump(),
-                contract_response=None,
+                markdown=self._render_health_error(health),
+                source_urls=[],
             )
 
     async def deep_scan_stream(
@@ -360,7 +345,7 @@ class PipelineService:
 
             result = await orchestrator_task
             plan_duration = int((time.perf_counter() - emit_start) * 1000)
-            output_schema = self._parse_output_schema(result.output_schema)
+            output_schema = result.output_schema or "general_advice"
 
             yield emit_log(
                 agent="orchestrator",
@@ -370,7 +355,6 @@ class PipelineService:
             )
 
             health = result.health or DataHealthReport.healthy()
-            quant_report = result.quant_report
             strategist_output = result.strategist_output
 
             if health.is_critical():
@@ -379,11 +363,9 @@ class PipelineService:
                     action="Data unavailable - rendering error state",
                     phase="complete",
                 )
-                rendered = self._presenter_router.render_system_error(health)
                 yield ResultChunk(
-                    response_type=ResponseType.GENERAL_ADVICE.value,
-                    data=rendered.model_dump(),
-                    contract_response=None,
+                    markdown=self._render_health_error(health),
+                    source_urls=[],
                 ).model_dump_json(exclude_none=True) + "\n"
                 return
 
@@ -393,11 +375,9 @@ class PipelineService:
                     action="New user detected - rendering onboarding",
                     phase="complete",
                 )
-                rendered = self._presenter_router.render_onboarding(health)
                 yield ResultChunk(
-                    response_type=ResponseType.GENERAL_ADVICE.value,
-                    data=rendered.model_dump(),
-                    contract_response=None,
+                    markdown=self._render_onboarding(health),
+                    source_urls=[],
                 ).model_dump_json(exclude_none=True) + "\n"
                 return
 
@@ -411,36 +391,21 @@ class PipelineService:
                 phase="synthesis",
             )
 
-            widget_response: WidgetResponse | None = None
-            contract_response: dict[str, Any] | None = None
+            markdown = strategist_output.get("markdown") or "Analysis complete."
+            source_urls = strategist_output.get("source_urls") or []
+            if not isinstance(source_urls, list):
+                source_urls = []
 
-            if output_schema == ResponseType.SIMULATION_MATRIX:
-                from vestry.agents.quant.models import SpendingSimulationReport
-
-                if not isinstance(quant_report, SpendingSimulationReport):
-                    raise RuntimeError(
-                        "Simulation output requires SpendingSimulationReport"
-                    )
-
-                contract = SimulationContractBuilder(
-                    report=quant_report,
-                    item_name="the item",
-                ).build()
-                contract_response = contract.model_dump(mode="json")
-            else:
-                widget_response = self._presenter_router.route_by_schema(
-                    output_schema=output_schema,
-                    quant_data=quant_report,
-                    strategist_output=strategist_output,
-                    health=health,
-                )
+            warning = health.get_warning_message()
+            if warning:
+                markdown = f"> {warning}\n\n{markdown}"
 
             assemble_duration = int((time.perf_counter() - assemble_start) * 1000)
             yield emit_log(
                 agent="strategist",
                 action="Response ready",
                 phase="synthesis",
-                metadata={"output_schema": output_schema.value, "duration_ms": assemble_duration},
+                metadata={"output_schema": output_schema, "duration_ms": assemble_duration},
             )
 
             total_duration = time.perf_counter() - start_time
@@ -452,11 +417,11 @@ class PipelineService:
                 phase="complete",
                 metadata={
                     "total_duration_ms": int(total_duration * 1000),
-                    "widget_count": len(widget_response.layout.sections) if widget_response else 0,
-                    "output_schema": output_schema.value,
+                    "markdown_len": len(markdown),
+                    "source_url_count": len(source_urls),
+                    "output_schema": output_schema,
                     "session_id": session_id,
                     "confidence": strategist_output.get("confidence"),
-                    "has_contract_response": contract_response is not None,
                 },
             )
 
@@ -465,11 +430,10 @@ class PipelineService:
                 await self._store_interaction(
                     session_id=session_id,
                     query=query,
-                    output_schema=output_schema.value,
+                    output_schema=output_schema,
                     tool_calls=result.tool_calls,
-                    strategist_output=strategist_output,
-                    widget_response=widget_response,
-                    contract_response=contract_response,
+                    markdown=markdown,
+                    source_urls=source_urls,
                     thinking_steps=thinking_steps if thinking_steps else None,
                     thinking_start_ms=thinking_start_ms,
                     success=True,
@@ -481,18 +445,16 @@ class PipelineService:
                 await self._store_success_case(
                     session_id=session_id,
                     query=query,
-                    output_schema=output_schema.value,
+                    output_schema=output_schema,
                     tool_calls=result.tool_calls,
-                    strategist_output=strategist_output,
                     confidence=float(confidence),
                 )
 
             yield complete_line
 
             yield ResultChunk(
-                response_type=output_schema.value,
-                data=widget_response.model_dump() if widget_response else {},
-                contract_response=contract_response,
+                markdown=markdown,
+                source_urls=source_urls,
             ).model_dump_json(exclude_none=True) + "\n"
 
         except Exception as e:
@@ -507,11 +469,9 @@ class PipelineService:
                 failed_sources=["pipeline"],
                 error=str(e),
             )
-            rendered = self._presenter_router.render_system_error(health)
             yield ResultChunk(
-                response_type=ResponseType.GENERAL_ADVICE.value,
-                data=rendered.model_dump(),
-                contract_response=None,
+                markdown=self._render_health_error(health),
+                source_urls=[],
             ).model_dump_json(exclude_none=True) + "\n"
 
     async def get_sessions(self, limit: int = 100) -> list[str]:
@@ -546,7 +506,7 @@ class PipelineService:
             limit: Maximum number of interactions to return.
 
         Returns:
-            List of interaction dicts with query, response_summary, and widget_response.
+            List of interaction dicts with query, response_summary, and markdown.
         """
         if not self._memory:
             return []
@@ -564,8 +524,8 @@ class PipelineService:
                     "response_summary": i.response_summary,
                     "tools_used": i.tools_used,
                     "output_schema": i.output_schema,
-                    "widget_response": i.widget_response,
-                    "contract_response": i.contract_response,
+                    "markdown": i.markdown,
+                    "source_urls": i.source_urls,
                     "thinking_steps": i.thinking_steps,
                     "thinking_start_ms": i.thinking_start_ms,
                     "created_at": i.created_at.isoformat(),
@@ -582,9 +542,8 @@ class PipelineService:
         query: str,
         output_schema: str,
         tool_calls: list[Any],
-        strategist_output: dict[str, Any],
-        widget_response: WidgetResponse | None = None,
-        contract_response: dict[str, Any] | None = None,
+        markdown: str,
+        source_urls: list[str] | None = None,
         thinking_steps: list[dict[str, Any]] | None = None,
         thinking_start_ms: int | None = None,
         success: bool = True,
@@ -597,9 +556,8 @@ class PipelineService:
             query: Original user query
             output_schema: The output schema used
             tool_calls: List of tools that were called
-            strategist_output: The strategist's synthesized output
-            widget_response: The full WidgetResponse for UI restoration
-            contract_response: The full Contract JSON for UI restoration
+            markdown: The markdown response content
+            source_urls: Reference URLs for the response
             thinking_steps: Serialized LogChunk list for session history
             thinking_start_ms: Unix timestamp in milliseconds for thinking start
             success: Whether the pipeline completed successfully
@@ -615,21 +573,19 @@ class PipelineService:
             tools_used = [tc.name for tc in tool_calls if hasattr(tc, "name")]
 
             # Create a summary for context injection (not the full response)
-            tools_str = ", ".join(tools_used) if tools_used else "no tools"
-            summary = f"Query: {query[:100]}\nTools used: {tools_str}\nOutput type: {output_schema}"
-
-            # Convert WidgetResponse to dict for storage
-            widget_response_dict = widget_response.model_dump() if widget_response else None
+            summary_text = markdown.strip() or "Analysis complete."
+            if len(summary_text) > 300:
+                summary_text = summary_text[:297] + "..."
 
             interaction = Interaction(
                 interaction_id=str(uuid.uuid4()),
                 session_id=session_id,
                 query=query,
-                response_summary=summary,
+                response_summary=summary_text,
                 tools_used=tools_used,
                 output_schema=output_schema,
-                widget_response=widget_response_dict,
-                contract_response=contract_response,
+                markdown=markdown,
+                source_urls=source_urls or [],
                 thinking_steps=thinking_steps,
                 thinking_start_ms=thinking_start_ms,
                 success=success,
@@ -642,7 +598,7 @@ class PipelineService:
                 session_id=session_id,
                 tools_used=tools_used,
                 query_preview=query[:50],
-                has_widget_response=widget_response is not None,
+                markdown_len=len(markdown),
             )
         except Exception as e:
             # Don't let memory storage failures break the pipeline
@@ -654,7 +610,6 @@ class PipelineService:
         query: str,
         output_schema: str,
         tool_calls: list[Any],
-        strategist_output: dict[str, Any],
         confidence: float,
     ) -> None:
         """
@@ -668,7 +623,6 @@ class PipelineService:
             query: Original user query
             output_schema: The output schema used
             tool_calls: List of tools that were called
-            strategist_output: The strategist's synthesized output
             confidence: The confidence score (must be >= SUCCESS_CASE_CONFIDENCE_THRESHOLD)
         """
         if not self._rag_store:

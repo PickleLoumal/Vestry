@@ -15,6 +15,8 @@ from vestry.agents.quant.models import QuantReport, SpendingSimulationReport
 from vestry.domain.health import DataHealthReport
 from vestry.infrastructure.clients.langchain_llm import get_langchain_llm
 from vestry.infrastructure.rag import MemoryContext, RagStore
+from vestry.infrastructure.rag.knowledge_store import KnowledgeStore
+from vestry.infrastructure.rag.models import KnowledgeEntry
 from vestry.logging import get_logger
 from vestry.mcp_servers import QuantMcpServer, ScoutMcpServer, StrategistMcpServer
 from vestry.orchestrator.models import OrchestrationResult, ToolCallRecord, ToolCallSpec
@@ -53,8 +55,10 @@ class Orchestrator:
         rag_store: RagStore | None = None,
         tool_router: McpToolRouter | None = None,
         llm: ChatOpenAI | None = None,
+        knowledge_store: KnowledgeStore | None = None,
     ) -> None:
         self._rag_store = rag_store or RagStore()
+        self._knowledge_store = knowledge_store or KnowledgeStore()
         self._quant_server = QuantMcpServer()
         self._scout_server = ScoutMcpServer()
         self._strategist_server = StrategistMcpServer()
@@ -254,6 +258,22 @@ class Orchestrator:
             reasoning=output_plan.reasoning[:200] if output_plan.reasoning else None,
         )
 
+        cfo_knowledge: list[KnowledgeEntry] = []
+        try:
+            emit("orchestrator", "Retrieving CFO knowledge context", "tools")
+            cfo_knowledge = await self._knowledge_store.search(
+                query=user_query,
+                category="cfo",
+                source="charlie",
+                k=4,
+            )
+            logger.info(
+                "phase2_knowledge_retrieval_complete",
+                result_count=len(cfo_knowledge),
+            )
+        except Exception as exc:
+            logger.warning("phase2_knowledge_retrieval_failed", error=str(exc))
+
         strategist_output: dict[str, Any] | None = None
         output_schema = self._infer_output_schema(quant_report)
         logger.debug(
@@ -293,6 +313,7 @@ class Orchestrator:
             arguments["issues"] = quant_payload.get("issues", [])
             arguments["user_query"] = user_query
             arguments["memory_context"] = memory_context
+            arguments["cfo_knowledge"] = cfo_knowledge
 
             logger.info(
                 "phase2_execution_start",
@@ -359,6 +380,7 @@ class Orchestrator:
         """Clean up resources."""
         # Close RAG store connection pool
         await self._rag_store.close()
+        await self._knowledge_store.close()
 
     async def _plan_data_tools(
         self,

@@ -34,36 +34,16 @@ router = APIRouter()
     response_model=ResultChunk,
     responses={
         200: {
-            "description": "ResultChunk with SDUI or contract payload",
+            "description": "ResultChunk with markdown response",
             "content": {
                 "application/json": {
                     "examples": {
                         "expense_breakdown": {
-                            "summary": "Example SDUI response for expense breakdown",
+                            "summary": "Example markdown response for expense breakdown",
                             "value": {
                                 "type": "result",
-                                "response_type": "general_advice",
-                                "data": {
-                                    "protocol_version": "1.0",
-                                    "layout": {
-                                        "sections": [
-                                            {
-                                                "id": "summary",
-                                                "layout": "row",
-                                                "widgets": [
-                                                    {
-                                                        "widget": "stat_card",
-                                                        "title": "Total Expense",
-                                                        "value": 45320,
-                                                        "unit": "HKD",
-                                                    }
-                                                ],
-                                            }
-                                        ]
-                                    },
-                                    "health_warning": None,
-                                },
-                                "contract_response": None,
+                                "markdown": "Your total expense for last_month was [[Total Expense:HKD 45,320:quant]].",
+                                "source_urls": [],
                             },
                         }
                     }
@@ -77,20 +57,17 @@ async def analyze(
     body: ChatStreamRequest,
 ) -> ResultChunk:
     """
-    v6.0: Analyze query and return dual-path response payload.
+    v6.1: Analyze query and return markdown response payload.
 
     This endpoint implements the intent-driven architecture:
     1. Query -> Orchestrator (intent classification with taxonomy)
     2. Agents execute based on intent.required_agents
     3. Health-based routing (error/onboarding/normal)
-    4. Output tool generates content based on output_schema
-    5. Pipeline assembles SDUI or contract payload
-
-    The response contains a recursive layout structure with typed widgets
-    that the frontend renders directly without additional logic.
+    4. Output tool generates markdown content
+    5. Pipeline assembles markdown payload
 
     Returns:
-        ResultChunk with response_type and render payload.
+        ResultChunk with markdown and source URLs.
     """
     try:
         result = await service.deep_scan(query=body.query, session_id=body.session_id)
@@ -112,7 +89,7 @@ async def analyze_stream(
 
     Returns NDJSON stream with:
     - type: "event" for progress updates (with event, agent, timestamp, duration_ms, progress, message)
-    - type: "result" for final ResultChunk (SDUI or contract payload)
+    - type: "result" for final ResultChunk (markdown payload)
 
     Example event:
     {

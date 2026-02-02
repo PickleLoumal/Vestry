@@ -26,9 +26,6 @@ Submodules:
         FastAPI dependency injection functions.
         Provides service/agent instances to route handlers.
 
-    presenters/:
-        SDUI (Server-Driven UI) presenters. Transforms semantic intents
-        from Strategist into concrete widget JSON for the frontend.
 
 Dependency Rules:
     - ✅ Can import: Application (services), Domain (entities)

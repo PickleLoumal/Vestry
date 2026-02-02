@@ -1,12 +1,7 @@
 // Type definitions for ChatPage
 
 // Import OpenAPI-generated types
-import type {
-  ChatResponse,
-  ResponseType,
-  StrategicSimulationMatrix,
-  WidgetResponse,
-} from '@/shared/api';
+import type { ChatResponse } from '@/shared/api';
 
 // Import streaming types for thinking chain
 import type { LogChunk } from '@/shared/api/streaming';
@@ -53,8 +48,9 @@ export interface ChatMessage {
   thinkingSteps?: LogChunk[];
   /** Timestamp when thinking started (for "Thought for Xs" display) */
   thinkingStartTime?: number;
-  sduiResponse?: WidgetResponse; // SDUI widget layout (from OpenAPI)
-  contractResponse?: StrategicSimulationMatrix; // Contract-based response (simulation_matrix)
-  responseType?: ResponseType; // ResponseType for routing
+  /** Markdown response for strategist outputs */
+  markdown?: string;
+  /** Source URLs for citations */
+  sourceUrls?: string[];
 }
 

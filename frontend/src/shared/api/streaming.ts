@@ -70,14 +70,8 @@ export const ErrorChunkSchema = z.object({
  */
 export const ResultChunkSchema = z.object({
   type: z.literal('result'),
-  response_type: z.enum([
-    'tactical_action',
-    'simulation_matrix',
-    'deep_context',
-    'general_advice',
-  ]),
-  data: z.record(z.unknown()),
-  contract_response: z.record(z.unknown()).nullable().optional(),
+  markdown: z.string(),
+  source_urls: z.array(z.string()).default([]),
 })
 
 /**
@@ -154,7 +148,7 @@ export interface StreamParserOptions {
  * await parseStreamingResponse(response, {
  *   onLog: (chunk) => addToActivityFeed(chunk),
  *   onProgress: (chunk) => updateProgressBar(chunk),
- *   onResult: (chunk) => renderContract(chunk.data),
+ *   onResult: (chunk) => renderMarkdown(chunk.markdown),
  *   onError: (chunk) => showErrorToast(chunk.detail),
  * })
  * ```
@@ -344,7 +338,7 @@ export interface UseAgentStreamOptions extends StreamParserOptions {
  *   body: { query: 'What should I invest in?', firefly_token: 'xxx' },
  *   token: 'Bearer yyy',
  *   onLog: (log) => setLogs((prev) => [...prev, log]),
- *   onResult: (result) => setResult(result.data),
+ *   onResult: (result) => setResult(result.markdown),
  * })
  * ```
  */

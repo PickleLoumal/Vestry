@@ -161,8 +161,8 @@ class RagStore:
                     response_summary TEXT NOT NULL,
                     tools_used TEXT[] DEFAULT '{{}}',
                     output_schema TEXT,
-                    widget_response JSONB,
-                    contract_response JSONB,
+                    markdown TEXT,
+                    source_urls TEXT[],
                     thinking_steps JSONB,
                     thinking_start_ms BIGINT,
                     embedding vector({self._embedding_dim}),
@@ -174,12 +174,12 @@ class RagStore:
             # Ensure new columns exist for backward-compatible migrations
             await conn.execute("""
                 ALTER TABLE rag_conversations 
-                ADD COLUMN IF NOT EXISTS widget_response JSONB
+                ADD COLUMN IF NOT EXISTS markdown TEXT
             """)
 
             await conn.execute("""
                 ALTER TABLE rag_conversations 
-                ADD COLUMN IF NOT EXISTS contract_response JSONB
+                ADD COLUMN IF NOT EXISTS source_urls TEXT[]
             """)
 
             await conn.execute("""

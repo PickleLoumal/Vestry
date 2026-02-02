@@ -16,6 +16,7 @@ from pydantic import BaseModel
 
 from vestry.logging import get_logger
 from vestry.mcp_servers.base import ToolResult
+from vestry.infrastructure.rag.models import KnowledgeEntry
 from vestry.mcp_servers.strategist.tools import STRATEGIST_TOOL_SPECS
 from vestry.presentation.schemas.contracts import ResponseType
 
@@ -123,13 +124,23 @@ class StrategistMcpServer:
                     "response_type": response_type.value,
                 })
 
+            cfo_knowledge_raw = arguments.get("cfo_knowledge")
+            cfo_knowledge: list[KnowledgeEntry] | None = None
+            if isinstance(cfo_knowledge_raw, list):
+                cfo_knowledge = []
+                for entry in cfo_knowledge_raw:
+                    if isinstance(entry, KnowledgeEntry):
+                        cfo_knowledge.append(entry)
+                    elif isinstance(entry, dict):
+                        cfo_knowledge.append(KnowledgeEntry.model_validate(entry))
+
             result = await self._strategist.synthesize(
                 scout=arguments.get("scout_payload"),
                 quant=arguments.get("quant_data", {}),
-                output_schema=response_type,
                 issues=arguments.get("issues", []),
                 user_query=arguments.get("user_query", ""),
                 memory_context=arguments.get("memory_context"),
+                cfo_knowledge=cfo_knowledge,
             )
 
             if on_event:

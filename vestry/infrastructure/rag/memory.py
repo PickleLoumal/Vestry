@@ -94,8 +94,8 @@ class MemoryService:
                 response_summary TEXT NOT NULL,
                 tools_used TEXT[] DEFAULT '{{}}',
                 output_schema TEXT,
-                widget_response JSONB,
-                contract_response JSONB,
+                markdown TEXT,
+                source_urls TEXT[],
                 thinking_steps JSONB,
                 thinking_start_ms BIGINT,
                 embedding vector({self._embedding_dim}),
@@ -104,16 +104,16 @@ class MemoryService:
             )
         """)
 
-        # Migration: Add widget_response column if table already exists without it
+        # Migration: Add markdown column
         await conn.execute("""
             ALTER TABLE rag_conversations 
-            ADD COLUMN IF NOT EXISTS widget_response JSONB
+            ADD COLUMN IF NOT EXISTS markdown TEXT
         """)
 
-        # Migration: Add contract_response column
+        # Migration: Add source_urls column
         await conn.execute("""
             ALTER TABLE rag_conversations 
-            ADD COLUMN IF NOT EXISTS contract_response JSONB
+            ADD COLUMN IF NOT EXISTS source_urls TEXT[]
         """)
 
         # Migration: Add thinking_steps column
@@ -198,8 +198,8 @@ class MemoryService:
         Args:
             interaction: The Interaction to store
         """
-        import json as json_lib
         import asyncio
+        import json as json_lib
 
         emb_str: str | None = None
         if self._embedder:
@@ -207,20 +207,6 @@ class MemoryService:
             embedding = (await asyncio.to_thread(self._embedder, [interaction.query]))[0]
             emb_str = f"[{','.join(str(x) for x in embedding)}]"
 
-        # Convert widget_response dict to JSON string for JSONB storage
-        widget_response_json = (
-            json_lib.dumps(interaction.widget_response)
-            if interaction.widget_response
-            else None
-        )
-
-        # Convert contract_response dict to JSON string for JSONB storage
-        contract_response_json = (
-            json_lib.dumps(interaction.contract_response)
-            if interaction.contract_response
-            else None
-        )
-        
         # Convert thinking_steps list to JSON string for JSONB storage
         thinking_steps_json = (
             json_lib.dumps(interaction.thinking_steps)
@@ -232,14 +218,14 @@ class MemoryService:
             await conn.execute(
                 """
                 INSERT INTO rag_conversations
-                (id, session_id, query, response_summary, tools_used, output_schema, widget_response, contract_response, thinking_steps, thinking_start_ms, embedding, success, created_at)
-                VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8::jsonb, $9::jsonb, $10, $11::vector, $12, $13)
+                (id, session_id, query, response_summary, tools_used, output_schema, markdown, source_urls, thinking_steps, thinking_start_ms, embedding, success, created_at)
+                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10, $11::vector, $12, $13)
                 ON CONFLICT (id) DO UPDATE SET
                     response_summary = EXCLUDED.response_summary,
                     tools_used = EXCLUDED.tools_used,
                     output_schema = EXCLUDED.output_schema,
-                    widget_response = EXCLUDED.widget_response,
-                    contract_response = EXCLUDED.contract_response,
+                    markdown = EXCLUDED.markdown,
+                    source_urls = EXCLUDED.source_urls,
                     thinking_steps = EXCLUDED.thinking_steps,
                     thinking_start_ms = EXCLUDED.thinking_start_ms,
                     success = EXCLUDED.success
@@ -250,8 +236,8 @@ class MemoryService:
                 interaction.response_summary,
                 interaction.tools_used,
                 interaction.output_schema,
-                widget_response_json,
-                contract_response_json,
+                interaction.markdown,
+                interaction.source_urls,
                 thinking_steps_json,
                 interaction.thinking_start_ms,
                 emb_str,
@@ -264,7 +250,7 @@ class MemoryService:
             interaction_id=interaction.interaction_id,
             session_id=interaction.session_id,
             tools_used=interaction.tools_used,
-            has_widget_response=interaction.widget_response is not None,
+            markdown_len=len(interaction.markdown or ""),
         )
 
     async def retrieve_session_history(
@@ -286,7 +272,7 @@ class MemoryService:
             rows = await conn.fetch(
                 """
                 SELECT id, session_id, query, response_summary, tools_used,
-                       output_schema, widget_response, contract_response, thinking_steps,
+                       output_schema, markdown, source_urls, thinking_steps,
                        thinking_start_ms, success, created_at
                 FROM rag_conversations
                 WHERE session_id = $1
@@ -299,9 +285,6 @@ class MemoryService:
 
         interactions = []
         for row in rows:
-            # Parse JSONB columns
-            widget_response = self._parse_jsonb(row["widget_response"])
-            contract_response = self._parse_jsonb(row["contract_response"])
             thinking_steps = self._parse_jsonb(row["thinking_steps"])
 
             interactions.append(
@@ -312,8 +295,8 @@ class MemoryService:
                     response_summary=row["response_summary"],
                     tools_used=row["tools_used"] or [],
                     output_schema=row["output_schema"],
-                    widget_response=widget_response,
-                    contract_response=contract_response,
+                    markdown=row.get("markdown"),
+                    source_urls=row.get("source_urls") or [],
                     thinking_steps=thinking_steps,
                     thinking_start_ms=row.get("thinking_start_ms"),
                     success=row["success"],
@@ -363,7 +346,7 @@ class MemoryService:
                 rows = await conn.fetch(
                     """
                     SELECT id, session_id, query, response_summary, tools_used,
-                           output_schema, widget_response, contract_response, success, created_at,
+                           output_schema, markdown, source_urls, success, created_at,
                            1 - (embedding <=> $1::vector) AS similarity
                     FROM rag_conversations
                     WHERE session_id != $3
@@ -378,7 +361,7 @@ class MemoryService:
                 rows = await conn.fetch(
                     """
                     SELECT id, session_id, query, response_summary, tools_used,
-                           output_schema, widget_response, contract_response, success, created_at,
+                           output_schema, markdown, source_urls, success, created_at,
                            1 - (embedding <=> $1::vector) AS similarity
                     FROM rag_conversations
                     ORDER BY embedding <=> $1::vector
@@ -390,10 +373,6 @@ class MemoryService:
 
         interactions = []
         for row in rows:
-            # Parse JSONB columns
-            widget_response = self._parse_jsonb(row.get("widget_response"))
-            contract_response = self._parse_jsonb(row.get("contract_response"))
-
             interactions.append(
                 Interaction(
                     interaction_id=row["id"],
@@ -402,8 +381,8 @@ class MemoryService:
                     response_summary=row["response_summary"],
                     tools_used=row["tools_used"] or [],
                     output_schema=row["output_schema"],
-                    widget_response=widget_response,
-                    contract_response=contract_response,
+                    markdown=row.get("markdown"),
+                    source_urls=row.get("source_urls") or [],
                     success=row["success"],
                     created_at=row["created_at"],
                     similarity=float(row["similarity"]),

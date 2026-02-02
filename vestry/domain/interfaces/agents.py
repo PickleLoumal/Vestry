@@ -8,9 +8,9 @@ Define abstract contracts for all agents to enable:
 
 Following Clean Architecture: Domain layer knows nothing about Infrastructure.
 
-v4.0 Update:
-- IStrategistAgent.synthesize() now accepts output_schema parameter
-- IPipelineService uses deep_scan() instead of run_sdui()
+v5.0 Update:
+- IStrategistAgent.synthesize() returns markdown output
+- IPipelineService returns ResultChunk with markdown payload
 """
 
 from __future__ import annotations
@@ -26,9 +26,8 @@ if TYPE_CHECKING:
     )
     from vestry.agents.scout.models import IntelligencePayload, ScoutTask
     from vestry.agents.strategist.models import StrategistOutput
-    from vestry.infrastructure.rag.models import MemoryContext
+    from vestry.infrastructure.rag.models import KnowledgeEntry, MemoryContext
     from vestry.orchestrator.models import OrchestrationResult, QuantDirectives, ScoutDirectives
-    from vestry.presentation.schemas.contracts import ResponseType
     from vestry.presentation.schemas.streaming import ResultChunk
 
 
@@ -236,7 +235,7 @@ class IStrategistAgent(Protocol):
     Interface for the Strategist Agent.
 
     v5.0 Architecture:
-    - synthesize() accepts output_schema from the orchestrator
+    - synthesize() returns markdown-first content
     - Generates content only, no UI routing decisions
 
     v5.1 Memory Integration:
@@ -248,32 +247,32 @@ class IStrategistAgent(Protocol):
         self,
         scout: dict[str, Any] | None,
         quant: dict[str, Any],
-        output_schema: ResponseType,
         issues: list[str],
         user_query: str = "",
         memory_context: Any | None = None,
+        cfo_knowledge: list[KnowledgeEntry] | None = None,
     ) -> StrategistOutput:
         """
-        Generate synthesized analysis content based on output_schema.
+        Generate markdown CFO analysis.
 
         v5.0 Architecture:
-        - output_schema determines what KIND of content to generate
-        - No display_intent - UI routing is handled by PresenterRouter
-        - Returns content-focused StrategistOutput
+        - Markdown-first output
+        - No display_intent - UI routing handled by frontend
 
         v5.1 Memory Integration:
         - memory_context enables follow-up question handling
+        - cfo_knowledge provides retrieved CFO framework context
 
         Args:
             scout: Scout agent output (may be None if scout not required).
             quant: Quant agent output.
-            output_schema: ResponseType determining content structure.
             issues: Data integrity issues detected.
             user_query: Original user query.
             memory_context: MemoryContext with conversation history (optional).
+            cfo_knowledge: Retrieved CFO knowledge entries (optional).
 
         Returns:
-            StrategistOutput: Content for Presenter to render.
+            StrategistOutput: Markdown response for frontend rendering.
         """
         ...
 
@@ -288,8 +287,7 @@ class IPipelineService(Protocol):
     Interface for the Analysis Pipeline.
 
     v5.0 Architecture:
-    - deep_scan() returns WidgetResponse with tool-driven routing
-    - Uses output_schema to route to correct Presenter
+    - deep_scan() returns ResultChunk with markdown payload
     - Session-based conversation memory for context continuity
     """
 
@@ -304,7 +302,7 @@ class IPipelineService(Protocol):
 
         v6.0 Architecture:
         - Orchestrator selects tools dynamically
-        - Returns ResultChunk with SDUI or contract response
+        - Returns ResultChunk with markdown response
         - Maintains conversation memory per session
 
         Args:
@@ -313,7 +311,7 @@ class IPipelineService(Protocol):
                        If None, a new session ID will be generated.
 
         Returns:
-            ResultChunk: Final response payload with response_type routing
+            ResultChunk: Final response payload with markdown content
         """
         ...
 

@@ -1,7 +1,7 @@
 @import url('https://fonts.googleapis.com/css2?family=UnifrakturMaguntia&display=swap');
 
 .globalnav {
-  --globalnav-height: 140px;
+  --globalnav-height: 100px;
   --globalnav-background: #ffffff;
   --globalnav-text: #18181b; /* zinc-900 */
   --globalnav-text-dim: #71717a; /* zinc-500 */
@@ -42,7 +42,7 @@
   align-items: center;
   justify-content: space-between;
   padding-top: 10px;
-  padding-bottom: 10px;
+  padding-bottom: 0px;
 }
 
 .globalnav-date-section {
@@ -75,7 +75,7 @@
 
 .globalnav-brand {
   font-family: var(--globalnav-logo-font);
-  font-size: 52px;
+  font-size: 38px;
   color: #000;
   text-decoration: none;
   letter-spacing: -0.5px;
@@ -187,7 +187,6 @@
               opacity 0.2s ease;
   z-index: 1;
   pointer-events: none;
-  border-top: 1px solid #f0f0f0;
 }
 
 /* Hide beta tag for this style or restyle it */

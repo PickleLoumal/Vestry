@@ -196,7 +196,7 @@ class OrchestrationResult(BaseModel):
 
     output_schema: str = Field(
         default="general_advice",
-        description="ResponseType value for Presenter routing.",
+        description="ResponseType value for output tool selection.",
     )
     quant_report: QuantReport | SpendingSimulationReport | None = None
     scout_payload: dict[str, Any] | None = None

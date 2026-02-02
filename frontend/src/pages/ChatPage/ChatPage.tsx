@@ -310,44 +310,23 @@ export default function ChatPage() {
             timestamp,
           });
           
-          const responseType = item.output_schema;
-          if (!responseType) {
-            continue;
-          }
+          const markdown = typeof item.markdown === 'string' && item.markdown.trim().length > 0
+            ? item.markdown
+            : (item.response_summary ?? 'Analysis complete.');
+          const sourceUrls = Array.isArray(item.source_urls) ? item.source_urls : [];
 
-          if (responseType === 'simulation_matrix') {
-            if (!item.contract_response) {
-              continue;
-            }
-            messages.push({
-              id: msgId++,
-              role: 'strategist',
-              content: '',
-              timestamp,
-              verified: true,
-              ref: `HIST-${item.id.slice(0, 4).toUpperCase()}`,
-              contractResponse: item.contract_response,
-              responseType: responseType,
-              thinkingSteps: hasThinkingSteps ? thinkingSteps : undefined,
-              thinkingStartTime: hasThinkingSteps ? thinkingStartTime : undefined,
-            });
-          } else {
-            if (!item.widget_response) {
-              continue;
-            }
-            messages.push({
-              id: msgId++,
-              role: 'strategist',
-              content: '',
-              timestamp,
-              verified: true,
-              ref: `HIST-${item.id.slice(0, 4).toUpperCase()}`,
-              sduiResponse: item.widget_response,
-              responseType: responseType,
-              thinkingSteps: hasThinkingSteps ? thinkingSteps : undefined,
-              thinkingStartTime: hasThinkingSteps ? thinkingStartTime : undefined,
-            });
-          }
+          messages.push({
+            id: msgId++,
+            role: 'strategist',
+            content: markdown,
+            markdown,
+            sourceUrls,
+            timestamp,
+            verified: true,
+            ref: `HIST-${item.id.slice(0, 4).toUpperCase()}`,
+            thinkingSteps: hasThinkingSteps ? thinkingSteps : undefined,
+            thinkingStartTime: hasThinkingSteps ? thinkingStartTime : undefined,
+          });
         }
         
         setChatHistory(messages);
@@ -444,17 +423,7 @@ export default function ChatPage() {
       // NOTE: Sidebar (WealthSidebar) is completely independent of chat content.
       // It shows static financial overview from initial /quant/deepscan call only.
       // SDUI response data is for IMPACT box in TranscriptRow, NOT for sidebar.
-      if (!chunk.response_type) {
-        throw new Error('Missing response_type in result payload');
-      }
-
-      const isSimulation = chunk.response_type === 'simulation_matrix';
-      if (isSimulation && !chunk.contract_response) {
-        throw new Error('Missing contract_response for simulation_matrix');
-      }
-      if (!isSimulation && !(chunk.data as { layout?: unknown })?.layout) {
-        throw new Error('Missing SDUI payload for non-simulation response');
-      }
+      const markdown = typeof chunk.markdown === 'string' ? chunk.markdown : '';
 
       setChatHistory(prev => {
         // Extract thinking steps from loading message before removing it
@@ -465,15 +434,12 @@ export default function ChatPage() {
         const responseMsg: ChatMessage = {
           id: Date.now() + 2,
           role: 'strategist',
-          content: '',
+          content: markdown,
+          markdown,
+          sourceUrls: chunk.source_urls ?? [],
           timestamp: getTimeCode(),
           verified: true,
           ref: `REC-${Math.floor(Math.random() * 900) + 100}`,
-          sduiResponse: isSimulation ? undefined : (chunk.data as unknown as ChatMessage['sduiResponse']),
-          contractResponse: isSimulation
-            ? (chunk.contract_response as unknown as ChatMessage['contractResponse'])
-            : undefined,
-          responseType: chunk.response_type,
           // Preserve thinking chain for display after completion
           thinkingSteps: preservedThinkingSteps,
           thinkingStartTime: preservedThinkingStartTime,
@@ -557,7 +523,7 @@ export default function ChatPage() {
   };
 
   return (
-    <div className="h-screen bg-[#FDFDFD] text-zinc-900 font-sans text-[16px] font-normal tracking-[-0.01em] selection:bg-zinc-900 selection:text-white overflow-hidden flex flex-col pt-[140px]">
+    <div className="h-screen bg-white text-zinc-900 font-sans text-[16px] font-normal tracking-[-0.01em] selection:bg-zinc-900 selection:text-white overflow-hidden flex flex-col pt-[100px]">
       
       {/* GlobalNav is position:fixed, so it's outside the flow */}
       <GlobalNav 

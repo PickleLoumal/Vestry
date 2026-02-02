@@ -1,10 +1,13 @@
 import React from 'react'
 import ReactMarkdown from 'react-markdown'
-import type { MarkdownWidget } from './types'
 import { cn } from '../../lib/utils'
 import { CitationText } from './CitationText'
 
-export const Markdown: React.FC<MarkdownWidget> = ({ content }) => {
+interface MarkdownProps {
+  content: string
+}
+
+export const Markdown: React.FC<MarkdownProps> = ({ content }) => {
   // Pre-process content to fix common formatting issues from LLM output
   const processedContent = content
     // CRITICAL: Convert literal \n (backslash-n) to actual newlines

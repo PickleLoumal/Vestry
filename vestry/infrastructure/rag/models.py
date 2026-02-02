@@ -1,8 +1,5 @@
 """
-Memory models for conversation history.
-
-These models represent interactions stored in the rag_conversations table
-and the context retrieved for LLM prompt injection.
+RAG models for conversation history and knowledge entries.
 """
 
 from __future__ import annotations
@@ -14,6 +11,28 @@ from pydantic import BaseModel, Field
 
 if TYPE_CHECKING:
     pass
+
+
+class KnowledgeEntry(BaseModel):
+    """
+    Structured knowledge chunk stored in rag_knowledge.
+    """
+
+    id: str = Field(description="Unique identifier for this knowledge entry")
+    category: str = Field(description="Knowledge domain (e.g., 'cfo', 'tax')")
+    source: str = Field(description="Origin of knowledge (e.g., 'charlie', 'user')")
+    title: str = Field(description="Display title for the knowledge entry")
+    content: str = Field(description="Full markdown content for retrieval")
+    tags: list[str] = Field(default_factory=list, description="Searchable tags")
+    metadata: dict[str, Any] = Field(default_factory=dict, description="Additional metadata")
+    created_at: datetime | None = Field(default=None, description="Creation timestamp")
+    updated_at: datetime | None = Field(default=None, description="Last update timestamp")
+    similarity: float | None = Field(
+        default=None,
+        description="Similarity score when retrieved via semantic search (0-1)",
+    )
+
+    model_config = {"frozen": False}
 
 
 class Interaction(BaseModel):
@@ -34,15 +53,15 @@ class Interaction(BaseModel):
     )
     output_schema: str | None = Field(
         default=None,
-        description="Output schema type if applicable (e.g., 'WidgetResponse')",
+        description="Output schema type if applicable (legacy routing)",
     )
-    widget_response: dict | None = Field(
+    markdown: str | None = Field(
         default=None,
-        description="Full WidgetResponse JSON for complete UI restoration",
+        description="Full markdown response for UI restoration",
     )
-    contract_response: dict | None = Field(
-        default=None,
-        description="Full Contract JSON for complete UI restoration (e.g., StrategicSimulationMatrix)",
+    source_urls: list[str] = Field(
+        default_factory=list,
+        description="Source URLs associated with the response",
     )
     thinking_steps: list[dict[str, Any]] | None = Field(
         default=None,

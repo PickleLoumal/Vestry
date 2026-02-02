@@ -21,17 +21,13 @@ Schema Categories:
         - `QueryRequest`, `QueryResponse`
 
     contracts:
-        SDUI response contracts for frontend rendering.
-        - `ChatContractResponse`, `TacticalActionProtocol`
-        - `SummaryCard`, `DeepContextFramework`
+        Response type enums for output tool selection.
 
     streaming:
         Agent event chunks for NDJSON streaming.
         - `LogChunk`: Agent activity updates (Anti-Dopamine UX)
         - `ProgressChunk`: Multi-step operation progress
-        - `ResultChunk`: Final payload with dual-path support:
-          * `data`: SDUI widgets for LayoutRenderer
-          * `contract_response`: Typed contracts for ContractRenderer
+        - `ResultChunk`: Final markdown payload with source URLs
         - `ErrorChunk`: Graceful error with recovery hints
 
     registry:
@@ -59,24 +55,7 @@ from vestry.presentation.schemas.agents import (
     IntentInfo,
 )
 from vestry.presentation.schemas.beancount import QueryRequest, QueryResponse
-from vestry.presentation.schemas.contracts import (
-    RESPONSE_TYPE_WIDGETS,
-    ChatContractResponse,
-    ComplianceAudit,
-    DeepContextFramework,
-    EligibilityItem,
-    ExecutionStep,
-    GeneralAdviceResponse,
-    IntentType,
-    MonetaryAmount,
-    QuantitativeImpact,
-    ResponseType,
-    Scenario,
-    StrategicSimulationMatrix,
-    SummaryCard,
-    TacticalActionProtocol,
-    get_widget_spec,
-)
+from vestry.presentation.schemas.contracts import ResponseType
 from vestry.presentation.schemas.quant import (
     Anomalies,
     AssetClass,
@@ -154,22 +133,8 @@ __all__ = [
     "QueryRequest",
     "QueryResponse",
     # Contracts
-    "ChatContractResponse",
-    "ComplianceAudit",
-    "DeepContextFramework",
     "EligibilityItem",
-    "ExecutionStep",
-    "GeneralAdviceResponse",
-    "get_widget_spec",
-    "IntentType",
-    "MonetaryAmount",
-    "QuantitativeImpact",
-    "RESPONSE_TYPE_WIDGETS",
     "ResponseType",
-    "Scenario",
-    "StrategicSimulationMatrix",
-    "SummaryCard",
-    "TacticalActionProtocol",
     # Quant
     "Anomalies",
     "AssetClass",

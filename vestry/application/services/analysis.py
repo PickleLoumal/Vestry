@@ -4,7 +4,7 @@ Analysis Service.
 Orchestrates multi-agent analysis pipelines with Dependency Injection.
 
     v6.0 Architecture:
-    - deep_scan(): Returns ResultChunk with dual-path rendering
+    - deep_scan(): Returns ResultChunk with markdown payload
     - deep_scan_stream(): Streaming analysis with progress events
 """
 
@@ -50,7 +50,7 @@ class AnalysisService:
 
         v6.0 Architecture:
         - Orchestrator selects tools dynamically
-        - Returns ResultChunk with SDUI or contract payload
+        - Returns ResultChunk with markdown payload
         - Session-based conversation memory for context continuity
 
         Args:
@@ -58,7 +58,7 @@ class AnalysisService:
             session_id: Optional session identifier for conversation memory.
 
         Returns:
-            ResultChunk with response_type and render payload.
+            ResultChunk with markdown content and source URLs.
         """
         return await self._pipeline.deep_scan(
             query=query or "Financial overview",

@@ -46,6 +46,11 @@ _COMMON_PROPERTIES = {
         "type": "object",
         "description": "Conversation history context (optional)",
     },
+    "cfo_knowledge": {
+        "type": "array",
+        "items": {"type": "object"},
+        "description": "Retrieved CFO knowledge entries (optional)",
+    },
 }
 
 
@@ -61,7 +66,7 @@ Applicable scenarios:
 - Portfolio rebalancing ("Do I need to rebalance?", "需要 rebalance 吗？")
 - ISO exercise decisions ("Should I exercise my ISO?")
 
-Output format: CFO Decision Memo (I-IV chapter structure)
+Output format: Markdown CFO Decision Memo (I-IV chapter structure)
 - I. Strategic Context
 - II. Decision Rationale (Bull Case)
 - III. Risk Analysis (Bear Case)
@@ -95,7 +100,7 @@ Applicable scenarios:
 - FIRE planning path comparison ("How many years to FIRE?")
 - Major financial decision multi-scenario analysis
 
-Output format: StrategicSimulationMatrix contract
+Output format: Markdown scenario comparison
 - 2-3 comparison scenarios (e.g., "Buy Now" vs "Defer Purchase")
 - Decision metrics (recommended scenario, confidence, opportunity cost)
 - Sensitivity analysis
@@ -129,7 +134,7 @@ Applicable scenarios:
 - Eligibility checks ("Am I eligible for QSBS?", "我符合 QSBS 条件吗？")
 - Rule explanations ("How is RSU taxed?", "RSU 税务怎么算？")
 
-Output format: Educational content
+Output format: Educational markdown content
 - ELI5 simple explanation
 - Detailed technical explanation (optional)
 - Eligibility checklist (if applicable)
@@ -162,7 +167,7 @@ Applicable scenarios:
 - Simple questions ("How long is my runway?", "runway 还有多久？")
 - Basic queries (questions that don't require complex analysis)
 
-Output format: Concise analysis summary
+Output format: Concise markdown summary
 - 1-3 sentence core answer
 - Key data references (with [[citation]] format)
 

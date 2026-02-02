@@ -2,15 +2,15 @@
 agents/strategist/models.py
 Strategist Agent Input/Output Data Contracts.
 
-v4.0 Architecture:
-- Removed display_intent (UI decisions now driven by taxonomy.output_schema)
+v5.0 Architecture:
+- Markdown-first output (no SDUI schemas)
 - Strategist only generates content, not UI routing decisions
 - Single output model: StrategistOutput
 """
 
 from __future__ import annotations
 
-from typing import Any, Literal
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -32,45 +32,17 @@ class Citation(BaseModel):
 
 class StrategistOutput(BaseModel):
     """
-    Strategist output - content only, no UI decisions.
+    Strategist output - markdown-first content.
 
-    v4.0 Architecture:
-    - UI routing is determined by taxonomy.output_schema, NOT by Strategist
-    - Strategist generates content based on the output_schema it receives
-    - No display_intent field - Presenter uses output_schema directly
-
-    Fields:
-    1. analysis_summary: Executive summary (length varies by output_schema)
-    2. detailed_analysis: CFO Decision Memo (for TACTICAL_ACTION/SIMULATION_MATRIX)
-    3. tactical_options: Actionable recommendations (2-4 items)
-    4. risk_level: Risk assessment for decision queries
-    5. data_highlights: Key metrics for Presenter to render
-    6. source_citations: Citations from Scout search results
+    v5.0 Architecture:
+    - Single markdown response with inline [[citations]]
+    - No SDUI/contract fields
+    - Source citations preserved for UI sources list
     """
 
-    analysis_summary: str = Field(
+    markdown: str = Field(
         ...,
-        description="Executive summary (one sentence for simple, 2-3 for complex)",
-    )
-
-    detailed_analysis: str | None = Field(
-        default=None,
-        description="CFO Decision Memo for complex queries (TACTICAL_ACTION/SIMULATION_MATRIX)",
-    )
-
-    tactical_options: list[str] = Field(
-        default_factory=list,
-        description="Actionable recommendations (2-4 items)",
-    )
-
-    risk_level: Literal["low", "medium", "high"] | None = Field(
-        default=None,
-        description="Risk assessment for decision queries",
-    )
-
-    data_highlights: dict[str, Any] = Field(
-        default_factory=dict,
-        description="Key metrics for Presenter. E.g., {'runway_months': 12, 'top_expense': 'Rent'}",
+        description="Full markdown response with inline [[citations]]",
     )
 
     # Citation support (from Scout search)
