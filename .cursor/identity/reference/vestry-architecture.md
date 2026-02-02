@@ -1,12 +1,8 @@
----
-description: Comprehensive guide for Vestry's Clean Architecture (Backend) and Feature-Sliced Design (Frontend). Use this for all code generation and modification tasks.
-globs: vestry/**/*.py, frontend/src/**/*.{ts,tsx}
-alwaysApply: true
----
+# Vestry Architecture Reference
 
-# Vestry Architecture Guidelines
+*Source: legacy `.cursor/rules/vestry-architecture.mdc` (deprecated)*
 
-This project follows strict architectural patterns designed for maintainability, scalability, and LLM readability.
+This document is the canonical architecture reference for Vestry. Use it for any structural decisions, refactors, or new features.
 
 ## 1. Core Philosophy: LLM-Friendly Architecture
 
@@ -20,7 +16,7 @@ This project follows strict architectural patterns designed for maintainability,
 
 The backend uses a 4-layer Clean Architecture. Dependencies point **INWARDS**.
 
-### 📂 Layer Structure & Rules
+### Layer Structure & Rules
 
 #### 1. Domain Layer (`vestry/domain/`)
 - **Purpose**: Core business logic and enterprise rules.
@@ -52,9 +48,10 @@ The backend uses a 4-layer Clean Architecture. Dependencies point **INWARDS**.
   - `routers/`: FastAPI route handlers.
   - `schemas/`: Pydantic V2 models (DTOs) for Request/Response (`ConfigDict(strict=True)`).
   - `dependencies/`: DI setup (injecting Infra repositories into App services).
-- **Rule**: Only layer that knows about FastAPI. logic should be delegated to Application services.
+- **Rule**: Only layer that knows about FastAPI. Logic should be delegated to Application services.
 
-### 🐍 Python Coding Standards
+### Python Coding Standards
+
 - **Async**: Use `async/await` for all I/O bound operations.
 - **Typing**: Strict type hints everywhere. Use `str | None` instead of `Optional[str]`.
 - **Validation**: Use Pydantic V2 for all data validation at the Presentation layer.
@@ -65,35 +62,36 @@ The backend uses a 4-layer Clean Architecture. Dependencies point **INWARDS**.
 
 The frontend uses Feature-Sliced Design (FSD). Dependencies point **DOWNWARDS**.
 
-### 📂 Slice Structure & Rules (Top to Bottom)
+### Slice Structure & Rules (Top to Bottom)
 
 1. **`app/`** (Top Layer)
    - Global configuration, Providers, Routing, Styles.
-   - *Can import from all layers below.*
+   - Can import from all layers below.
 
 2. **`pages/`**
    - Composition roots for routes (e.g., `LandingPage`, `QuantPage`).
    - Assembles Widgets and Features.
-   - *Can import from widgets, features, entities, shared.*
+   - Can import from widgets, features, entities, shared.
 
 3. **`widgets/`**
    - Complex, self-contained UI blocks (e.g., `Header`, `DashboardLayout`).
    - Combines Features and Entities.
-   - *Can import from features, entities, shared.*
+   - Can import from features, entities, shared.
 
 4. **`features/`**
    - User interactions with business value (e.g., `DeepScanButton`, `ChatInput`).
-   - *Can import from entities, shared.*
+   - Can import from entities, shared.
 
 5. **`entities/`**
    - Business domain models and UI logic (e.g., `TransactionRow`, `PortfolioCard`).
-   - *Can import from shared.*
+   - Can import from shared.
 
 6. **`shared/`** (Bottom Layer)
    - Reusable infrastructure code (e.g., `api/`, `ui/`, `lib/`, `hooks/`).
    - **Rule**: Must NOT import from upper layers.
 
-### ⚛️ React & TypeScript Standards
+### React & TypeScript Standards
+
 - **Public API**: Only import from the `index.ts` of a slice/segment. Avoid deep imports like `features/auth/ui/Login.tsx`.
 - **Path Aliases**: Use `@/` for absolute imports (e.g., `import { Button } from '@/shared/ui'`).
 - **Data Fetching**: Use **TanStack Query** for server state. Avoid `useEffect` for data fetching.
@@ -105,14 +103,14 @@ The frontend uses Feature-Sliced Design (FSD). Dependencies point **DOWNWARDS**.
 
 When adding a new feature (e.g., "Add Stock Price Check"), follow this flow:
 
-1.  **Domain**: Define `Stock` entity and `IMarketDataClient` interface in `vestry/domain`.
-2.  **Infrastructure**: Implement `AlphaVantageClient` in `vestry/infrastructure` implementing `IMarketDataClient`.
-3.  **Application**: Create `MarketService` in `vestry/application` that uses the interface to fetch data.
-4.  **Presentation**: Create `StockResponse` schema and `/market/price` endpoint in `vestry/presentation`.
-5.  **Shared (FE)**: Add API call in `frontend/src/shared/api` with Zod validation.
-6.  **Entity (FE)**: Create `StockCard` in `frontend/src/entities`.
-7.  **Feature (FE)**: Create `StockSearch` in `frontend/src/features`.
-8.  **Page (FE)**: Assemble into `MarketPage`.
+1. **Domain**: Define `Stock` entity and `IMarketDataClient` interface in `vestry/domain`.
+2. **Infrastructure**: Implement `AlphaVantageClient` in `vestry/infrastructure` implementing `IMarketDataClient`.
+3. **Application**: Create `MarketService` in `vestry/application` that uses the interface to fetch data.
+4. **Presentation**: Create `StockResponse` schema and `/market/price` endpoint in `vestry/presentation`.
+5. **Shared (FE)**: Add API call in `frontend/src/shared/api` with Zod validation.
+6. **Entity (FE)**: Create `StockCard` in `frontend/src/entities`.
+7. **Feature (FE)**: Create `StockSearch` in `frontend/src/features`.
+8. **Page (FE)**: Assemble into `MarketPage`.
 
 ---
 
@@ -121,34 +119,38 @@ When adding a new feature (e.g., "Add Stock Price Check"), follow this flow:
 - **Environment**: `config/.env.local`
 - **Backend Entry**: `vestry/presentation/app.py`
 - **Backend Dep Injection**: `vestry/presentation/dependencies/`
-- **Frontend Entry**: `frontend/src/app/index.tsx`
+- **Frontend App Root**: `frontend/src/app/index.tsx`
+- **Frontend Entry**: `frontend/src/main.tsx`
 - **Frontend API**: `frontend/src/hooks/useApi.ts` (Migrating to TanStack Query)
+
+---
 
 ## 6. Common Pitfalls to Avoid
 
-- ❌ **Circular Dependencies**: Check imports carefully. Domain never imports Infra.
-- ❌ **Logic in Routers**: Keep routers thin. Move logic to Services.
-- ❌ **Direct API Calls in Components**: Always use the API hook/layer.
-- ❌ **Blocking I/O**: Never use synchronous `requests` or `time.sleep` in Backend; use `httpx` and `asyncio.sleep`.
+- **Circular Dependencies**: Check imports carefully. Domain never imports Infra.
+- **Logic in Routers**: Keep routers thin. Move logic to Services.
+- **Direct API Calls in Components**: Always use the API hook/layer.
+- **Blocking I/O**: Never use synchronous `requests` or `time.sleep` in Backend; use `httpx` and `asyncio.sleep`.
+
+---
 
 ## 7. Logging & Observability
 
 Vestry uses **Structured Logging** (via `structlog`) to ensure logs are machine-readable and queryable.
 
-### 📝 Logging Rules
+### Logging Rules
 
-1.  **ALWAYS** use `vestry.logging.get_logger` instead of Python's standard `logging`.
-2.  **ALWAYS** use key-value pairs for context, **NEVER** format strings in the message.
-3.  **NEVER** log sensitive data (PII, API keys, passwords).
+1. **ALWAYS** use `vestry.logging.get_logger` instead of Python's standard `logging`.
+2. **ALWAYS** use key-value pairs for context, **NEVER** format strings in the message.
+3. **NEVER** log sensitive data (PII, API keys, passwords).
 
-### ✅ DO: Structured Logging
+### DO: Structured Logging
 
 ```python
 from vestry.logging import get_logger
 
 logger = get_logger(__name__)
 
-# ✅ Correct: Key-value pairs
 logger.info(
     "payment_processed",
     user_id=user.id,
@@ -157,28 +159,22 @@ logger.info(
     duration_ms=150
 )
 
-# ✅ Correct: Exception with context
 try:
     process_payment()
 except Exception as e:
     logger.exception("payment_failed", error=str(e), user_id=user.id)
 ```
 
-### ❌ DON'T: String Interpolation
+### DON'T: String Interpolation
 
 ```python
-# ❌ Wrong: Hard to grep, hard to analyze
 logger.info(f"User {user.id} processed payment of {amount} {currency}")
-
-# ❌ Wrong: Missing context
 logger.error("Something went wrong")
 ```
 
-### 🔑 Required Context Keys
+### Required Context Keys
 
-When logging specific events, try to include these standard keys:
-
--   `event`: The machine-readable event name (snake_case), e.g., `agent_start`, `db_query`.
--   `user_id`: If applicable.
--   `duration_ms`: For performance-critical operations.
--   `error`: String representation of exceptions.
+- `event`: The machine-readable event name (snake_case), e.g., `agent_start`, `db_query`.
+- `user_id`: If applicable.
+- `duration_ms`: For performance-critical operations.
+- `error`: String representation of exceptions.
