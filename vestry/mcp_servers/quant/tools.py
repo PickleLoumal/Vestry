@@ -48,6 +48,168 @@ QUANT_TOOL_SPECS: list[ToolSpec] = [
         ],
     ),
     ToolSpec(
+        name="quant_get_balance",
+        server="quant",
+        description=(
+            "Get current balance/net worth quickly from SQL. "
+            "USE for simple balance questions: 'What is my balance?', "
+            "'How much do I have?', 'What is my net worth?'. "
+            "Do NOT use deep_scan for these."
+        ),
+        input_schema=_schema(
+            {
+                "include_breakdown": {
+                    "type": "boolean",
+                    "description": "Include asset breakdown and financial structure",
+                },
+            }
+        ),
+        output_schema={"type": "object", "description": "Balance summary with assets/liabilities"},
+        tags=["quant", "balance", "net_worth", "assets", "liabilities", "money"],
+        examples=[
+            "What is my balance?",
+            "How much money do I have?",
+            "Show my net worth",
+            "我有多少钱？",
+        ],
+    ),
+    ToolSpec(
+        name="quant_get_expenses",
+        server="quant",
+        description=(
+            "Get expense breakdown with advanced filtering and analysis. "
+            "USE for questions like: 'What is my expense last month?', "
+            "'Show my spending this quarter', 'Top expenses last 3 months', "
+            "'Compare my Food expenses to last month', 'Daily expense trend'."
+        ),
+        input_schema=_schema(
+            {
+                "period": {
+                    "type": "string",
+                    "enum": ["last_month", "last_3_months", "ytd", "last_year", "all_time"],
+                    "description": "Time period for expense query (ignored if start_date/end_date provided)",
+                },
+                "start_date": {
+                    "type": "string",
+                    "description": "Custom start date (YYYY-MM-DD). Overrides period if provided.",
+                },
+                "end_date": {
+                    "type": "string",
+                    "description": "Custom end date (YYYY-MM-DD). Overrides period if provided.",
+                },
+                "compare_to": {
+                    "type": "string",
+                    "enum": ["prev_period", "yoy"],
+                    "description": "Compare to previous period (MoM) or year-over-year (YoY). Returns change percentage.",
+                },
+                "categories": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "Filter by multiple categories (e.g., ['Food', 'Transport'])",
+                },
+                "exclude_categories": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "Exclude specific categories (e.g., ['Rent', 'Mortgage'])",
+                },
+                "min_amount": {
+                    "type": "number",
+                    "description": "Minimum transaction amount filter",
+                },
+                "max_amount": {
+                    "type": "number",
+                    "description": "Maximum transaction amount filter",
+                },
+                "group_by": {
+                    "type": "string",
+                    "enum": ["day", "week", "month", "category"],
+                    "description": "Aggregation granularity for trend analysis (default: category)",
+                },
+                "sort_by": {
+                    "type": "string",
+                    "enum": ["amount", "percentage", "name"],
+                    "description": "Sort results by field (default: amount)",
+                },
+                "include_transactions": {
+                    "type": "boolean",
+                    "description": "Include individual transaction details in response",
+                },
+                "top_n": {
+                    "type": "integer",
+                    "description": "Number of top categories to return (default: 10)",
+                },
+            }
+        ),
+        output_schema={"type": "object", "description": "Expense breakdown with totals, comparison, and optional transactions"},
+        tags=["quant", "expense", "spending", "cost", "month", "category", "breakdown", "trend", "compare"],
+        examples=[
+            "What is my expense last month?",
+            "Show my spending this quarter",
+            "Top 5 expenses in the last 3 months",
+            "How much did I spend on Food last month?",
+            "Compare my expenses to last month",
+            "Show daily expense trend for January",
+            "Expenses from 2024-01-01 to 2024-03-31",
+            "上个月花了多少？",
+            "最近一个月开支",
+            "和上个月比较",
+        ],
+    ),
+    ToolSpec(
+        name="quant_get_income",
+        server="quant",
+        description=(
+            "Get income breakdown with time filtering. "
+            "USE for questions like: 'How much did I earn last month?', "
+            "'Show income sources this year'."
+        ),
+        input_schema=_schema(
+            {
+                "period": {
+                    "type": "string",
+                    "enum": ["last_month", "last_3_months", "ytd", "last_year", "all_time"],
+                    "description": "Time period for income query",
+                },
+                "top_n": {
+                    "type": "integer",
+                    "description": "Number of top income sources to return",
+                },
+            }
+        ),
+        output_schema={"type": "object", "description": "Income breakdown with totals"},
+        tags=["quant", "income", "salary", "revenue", "earnings", "month", "breakdown"],
+        examples=[
+            "How much did I earn last month?",
+            "Show my income this year",
+            "Top income sources last 3 months",
+            "上个月收入多少？",
+        ],
+    ),
+    ToolSpec(
+        name="quant_get_cashflow",
+        server="quant",
+        description=(
+            "Get monthly cash flow series (income vs expense). "
+            "USE for trend/burn questions: 'Show cash flow', 'Monthly burn rate'."
+        ),
+        input_schema=_schema(
+            {
+                "months": {
+                    "type": "integer",
+                    "description": "Number of months to retrieve (1-24)",
+                },
+            }
+        ),
+        output_schema={"type": "object", "description": "Monthly cash flow series"},
+        tags=["quant", "cashflow", "trend", "burn", "income", "expense"],
+        examples=[
+            "Show my cash flow last 6 months",
+            "Monthly income vs expense",
+            "What is my burn rate trend?",
+            "现金流趋势",
+        ],
+    ),
+    ToolSpec(
         name="quant_simulate_spending",
         server="quant",
         description=(

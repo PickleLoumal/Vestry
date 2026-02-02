@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any, Callable, Literal
 
 from pydantic import BaseModel
 
+from vestry.agents.quant.reports import build_report
 from vestry.domain.health import DataHealthReport
 from vestry.logging import get_logger
 from vestry.mcp_servers.base import ToolResult
@@ -55,6 +56,50 @@ class QuantMcpServer:
 
     def list_tools(self):
         return QUANT_TOOL_SPECS
+
+    def _build_light_report(
+        self,
+        expenses: list[tuple[str, str]] | None = None,
+        incomes: list[tuple[str, str]] | None = None,
+        cash_flow: list[dict[str, float]] | None = None,
+        net_worth: dict[str, Any] | None = None,
+        tx_count: int = 0,
+        meta: dict[str, Any] | None = None,
+    ):
+        burn_series = [max(-cf.get("net", 0.0), 0.0) for cf in (cash_flow or [])]
+        burn_stats = self._quant.scoring_engine.calculate_burn_stats(burn_series)
+
+        report = build_report(
+            expenses=expenses or [],
+            incomes=incomes or [],
+            cash_flow=cash_flow or [],
+            burn_stats=burn_stats,
+            runway={
+                "months": 0,
+                "status": "N/A - Limited Query",
+                "recommendation": "",
+            },
+            shock_case={
+                "baseline_income": 0.0,
+                "baseline_expense": 0.0,
+                "baseline_net": 0.0,
+                "shock_income": 0.0,
+                "shock_expense": 0.0,
+                "shock_net": 0.0,
+                "shock_burn": 0.0,
+                "income_drop_pct": 0.0,
+                "expense_increase_pct": 0.0,
+                "recovery_months": 0,
+            },
+            anomalies={"monthly_expense_spikes": [], "duplicate_transactions": []},
+            tx_count=tx_count,
+            net_worth=net_worth,
+        )
+
+        if meta:
+            report.meta.update(meta)
+
+        return report
 
     async def call_tool(
         self,
@@ -119,6 +164,171 @@ class QuantMcpServer:
                             "report": result.report.model_dump(),
                             "health": _health_to_dict(result.health),
                         }
+                    return ToolResult(name=tool_name, ok=True, output=output)
+
+                case "quant_get_balance":
+                    include_breakdown = arguments.get("include_breakdown", False)
+                    if on_event:
+                        on_event("quant", "Fetching balance summary", "tools", None)
+                    net_worth = await self._quant.sql_repo.get_net_worth(
+                        avg_monthly_expense=0.0
+                    )
+                    financial_structure = net_worth.get("financial_structure", {})
+                    balance_summary = {
+                        "total_assets": net_worth.get("total_assets", 0.0),
+                        "total_liabilities": net_worth.get("total_liabilities", 0.0),
+                        "net_worth": net_worth.get("net_worth", 0.0),
+                        "liquid_assets": financial_structure.get("liquid_assets", 0.0),
+                        "currency": net_worth.get("base_currency", "HKD"),
+                    }
+                    if include_breakdown:
+                        balance_summary["assets_breakdown"] = net_worth.get(
+                            "assets_breakdown", []
+                        )
+                        balance_summary["financial_structure"] = financial_structure
+
+                    report = self._build_light_report(
+                        net_worth=net_worth,
+                        tx_count=-1,
+                        meta={"query_type": "balance"},
+                    )
+                    output = {
+                        "report": report.model_dump(),
+                        "health": _health_to_dict(DataHealthReport.healthy()),
+                        "balance": balance_summary,
+                    }
+                    return ToolResult(name=tool_name, ok=True, output=output)
+
+                case "quant_get_expenses":
+                    period = arguments.get("period", "last_month")
+                    start_date = arguments.get("start_date")
+                    end_date = arguments.get("end_date")
+                    compare_to = arguments.get("compare_to")
+                    categories = arguments.get("categories")
+                    exclude_categories = arguments.get("exclude_categories")
+                    min_amount = arguments.get("min_amount")
+                    max_amount = arguments.get("max_amount")
+                    group_by = arguments.get("group_by", "category")
+                    sort_by = arguments.get("sort_by", "amount")
+                    include_transactions = arguments.get("include_transactions", False)
+                    top_n = arguments.get("top_n", 10)
+
+                    # Build event description
+                    period_desc = f"{start_date} to {end_date}" if start_date else period
+                    if on_event:
+                        on_event(
+                            "quant",
+                            f"Fetching expenses ({period_desc})",
+                            "tools",
+                            {
+                                "period": period_desc,
+                                "group_by": group_by,
+                                "compare_to": compare_to,
+                            },
+                        )
+
+                    result = await self._quant.sql_repo.get_expenses_by_period(
+                        period=period,
+                        start_date=start_date,
+                        end_date=end_date,
+                        compare_to=compare_to,
+                        categories=categories,
+                        exclude_categories=exclude_categories,
+                        min_amount=min_amount,
+                        max_amount=max_amount,
+                        group_by=group_by,
+                        sort_by=sort_by,
+                        include_transactions=include_transactions,
+                        top_n=top_n,
+                    )
+
+                    currency = result.get("currency", "HKD")
+                    expenses = [
+                        (item["name"], f"{item['amount']:,.2f} {currency}")
+                        for item in result.get("categories", [])
+                    ]
+
+                    # Build meta with all relevant info
+                    meta: dict[str, Any] = {
+                        "query_type": "expense_breakdown",
+                        "period": result.get("period", period),
+                        "total_expense": result.get("total_expense", 0.0),
+                        "group_by": group_by,
+                    }
+                    if result.get("comparison"):
+                        meta["comparison"] = result["comparison"]
+                    if result.get("trend"):
+                        meta["has_trend"] = True
+
+                    report = self._build_light_report(
+                        expenses=expenses,
+                        tx_count=-1,
+                        meta=meta,
+                    )
+                    output = {
+                        "report": report.model_dump(),
+                        "health": _health_to_dict(DataHealthReport.healthy()),
+                        "expense_breakdown": result,
+                    }
+                    return ToolResult(name=tool_name, ok=True, output=output)
+
+                case "quant_get_income":
+                    period = arguments.get("period", "last_month")
+                    top_n = arguments.get("top_n", 10)
+                    if on_event:
+                        on_event(
+                            "quant",
+                            f"Fetching income ({period})",
+                            "tools",
+                            {"period": period},
+                        )
+                    result = await self._quant.sql_repo.get_income_by_period(
+                        period=period,
+                        top_n=top_n,
+                    )
+                    currency = result.get("currency", "HKD")
+                    incomes = [
+                        (item["name"], f"{item['amount']:,.2f} {currency}")
+                        for item in result.get("sources", [])
+                    ]
+                    report = self._build_light_report(
+                        incomes=incomes,
+                        tx_count=-1,
+                        meta={
+                            "query_type": "income_breakdown",
+                            "period": result.get("period", period),
+                            "total_income": result.get("total_income", 0.0),
+                        },
+                    )
+                    output = {
+                        "report": report.model_dump(),
+                        "health": _health_to_dict(DataHealthReport.healthy()),
+                        "income_breakdown": result,
+                    }
+                    return ToolResult(name=tool_name, ok=True, output=output)
+
+                case "quant_get_cashflow":
+                    months = arguments.get("months", 6)
+                    if on_event:
+                        on_event(
+                            "quant",
+                            f"Fetching cash flow ({months} months)",
+                            "tools",
+                            {"months": months},
+                        )
+                    cash_flow = await self._quant.sql_repo.get_monthly_cashflow(
+                        months=months
+                    )
+                    report = self._build_light_report(
+                        cash_flow=cash_flow,
+                        tx_count=-1,
+                        meta={"query_type": "cashflow", "months": months},
+                    )
+                    output = {
+                        "report": report.model_dump(),
+                        "health": _health_to_dict(DataHealthReport.healthy()),
+                        "cash_flow": cash_flow,
+                    }
                     return ToolResult(name=tool_name, ok=True, output=output)
 
                 case "quant_simulate_spending":

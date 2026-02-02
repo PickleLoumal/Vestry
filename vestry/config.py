@@ -188,10 +188,10 @@ class Settings(BaseSettings):
         description="PostgreSQL database name for RAG",
     )
     rag_retrieval_k: int = Field(
-        default=20,
+        default=12,
         ge=1,
-        le=20,
-        description="Top-K tool documents to retrieve for RAG",
+        le=30,
+        description="Top-K tool documents to retrieve for RAG. Balance between coverage and relevance.",
     )
     rag_embedding_dim: int = Field(
         default=1024,
