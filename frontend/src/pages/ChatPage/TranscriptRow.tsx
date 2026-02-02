@@ -129,11 +129,6 @@ export const TranscriptRow = ({ msg }: TranscriptRowProps) => {
                     </a>
                   );
                 })}
-                {msg.sourceUrls!.length > 5 && (
-                  <span className="relative w-4 h-4 rounded-full bg-zinc-100 border border-zinc-200 flex items-center justify-center text-[8px] font-medium text-zinc-500">
-                    +{msg.sourceUrls!.length - 5}
-                  </span>
-                )}
               </div>
               <span className="text-[11px] text-zinc-400">
                 {msg.sourceUrls!.length} source{msg.sourceUrls!.length > 1 ? 's' : ''}

@@ -118,3 +118,9 @@
 - **emit_pattern_matching**: verify_backend_frontend_patterns _(Reason: Backend emit format must match frontend regex exactly)_
 - **typography_enforcement**: no_italic_in_cot _(Reason: User corrected italic usage in reasoning - grayscale hierarchy only)_
 - **implementation_preference**: complete_no_simplification _(Reason: User said "不要任何简化，完整实施" - full implementation when requested)_
+
+### 2026-02-03 - ThinkingBlock Sources Overflow Debug Session
+- **emit_semantic_alignment**: action_text_matches_metadata _(Reason: Bug caused by "Found N results" action but `sources_total: M` metadata - different concepts)_
+- **search_emit_format**: results_and_sources_both_visible _(Reason: Changed to "Found N results from M sources" for UI clarity)_
+- **debug_file_state**: verify_before_instrumentation _(Reason: Lost fix due to file state inconsistency; instrumentation referenced undefined vars)_
+- **root_cause_preference**: fix_backend_not_frontend_hack _(Reason: User preferred fixing emit at source rather than frontend regex extraction)_

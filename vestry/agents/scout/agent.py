@@ -485,7 +485,7 @@ class ScoutAgent:
                     metadata["source_urls_total"] = source_urls_total
                 on_event(
                     "scout",
-                    f"Found {len(result)} results",
+                    f"Found {len(result)} results from {sources_total} sources",
                     "tools",
                     metadata,
                 )
@@ -626,7 +626,7 @@ class ScoutAgent:
                     metadata["source_urls_total"] = source_urls_total
                 on_event(
                     "scout",
-                    f"Found {len(result)} results from web + X",
+                    f"Found {len(result)} results from {sources_total} sources",
                     "tools",
                     metadata,
                 )

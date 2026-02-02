@@ -40,9 +40,9 @@ This document records patterns, learnings, and evolution over time.
 
 | Metric | Value |
 |--------|-------|
-| Total Entries | 43+ |
-| Success Rate | ~71% |
-| Last Evolution | 2026-02-02T23:30:00Z |
+| Total Entries | 51+ |
+| Success Rate | ~72% |
+| Last Evolution | 2026-02-03T00:15:00Z |
 
 ---
 *Auto-updated by hooks/reflect.sh and hooks/learn-from-response.sh*
@@ -211,3 +211,14 @@ This document records patterns, learnings, and evolution over time.
 - [2026-02-02T23:30:00Z] **PATTERN** -> User attaches `/minimalist-typography` skill to enforce UI consistency -> Action: Always apply minimalist-typography rules when modifying chain-of-thought rendering
 - [2026-02-02T23:30:00Z] **PATTERN** -> User says "不要任何简化，完整实施" (no simplification, complete implementation) -> Action: Implement full solution without shortcuts when user explicitly requests it
 - [2026-02-02T23:30:00Z] **INSIGHT** -> Chain-of-thought typography: Verb = `text-zinc-400`, Number = `text-zinc-700`, Description = `text-zinc-500`, Tool names = `font-mono text-[11px]` -> Action: Follow this hierarchy strictly for all action string rendering
+
+### 2026-02-03T00:15:00Z - ThinkingBlock Sources Overflow Debug Session
+
+- [2026-02-03T00:15:00Z] **SUCCESS** -> Debug Mode runtime logs identified metadata vs action string mismatch: `sources_total: 12` but action said "Found 23 results" -> Action: For data inconsistency bugs, use runtime logging to compare actual values at each layer
+- [2026-02-03T00:15:00Z] **SUCCESS** -> Fixed at backend (semantic clarity) by changing emit to "Found N results from M sources" - both concepts now visible -> Action: Prefer fixing root cause at correct layer rather than frontend workarounds
+- [2026-02-03T00:15:00Z] **SUCCESS** -> New action format surfaces both results count (total items) and sources count (unique domains) -> Action: When UI derives numbers from hidden metadata, consider making all source values visible in action text
+- [2026-02-03T00:15:00Z] **FAILURE** -> Initial frontend fix lost due to file state inconsistency (my edit was partially reverted mid-session) -> Action: After significant edits, re-read file state before building on previous changes
+- [2026-02-03T00:15:00Z] **FAILURE** -> First instrumentation log referenced undefined variables (`actionCount`) because the fix code was reverted -> Action: Verify variables exist in current file state before adding debug instrumentation
+- [2026-02-03T00:15:00Z] **PATTERN** -> User asks "为什么会不一样" to understand underlying semantic mismatch before accepting fix -> Action: When numbers don't match, explain the conceptual difference (results vs sources) not just the calculation
+- [2026-02-03T00:15:00Z] **INSIGHT** -> Action strings and metadata should express consistent concepts: if action says "N results", metadata should have `results_total: N`, not `sources_total: M` -> Action: Audit emit() calls to ensure action text and metadata fields are semantically aligned
+- [2026-02-03T00:15:00Z] **INSIGHT** -> "Found N results from M sources" pattern is clearer than "Found N results" + hidden sources_total metadata -> Action: For Scout/search emits, always include both counts for UI clarity

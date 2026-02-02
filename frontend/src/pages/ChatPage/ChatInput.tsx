@@ -32,12 +32,12 @@ export const ChatInput = ({ input, setInput, isProcessing, handleSend }: ChatInp
         <div className={`
           relative flex items-end gap-3 p-4
           bg-white
-          border transition-all duration-300 ease-[cubic-bezier(0.23,1,0.32,1)]
+          transition-all duration-300 ease-[cubic-bezier(0.23,1,0.32,1)]
           rounded-[12px]
-          shadow-[0_2px_8px_rgba(0,0,0,0.04)]
+          shadow-[0_1px_4px_rgba(0,0,0,0.02)]
           ${isProcessing 
-            ? 'border-zinc-100 bg-zinc-50/50' 
-            : 'border-black/5 hover:border-black/10 focus-within:border-black/10 focus-within:shadow-[0_4px_12px_rgba(0,0,0,0.06)]'
+            ? 'bg-zinc-50/50' 
+            : 'focus-within:shadow-[0_2px_6px_rgba(0,0,0,0.03)]'
           }
         `}>
           <textarea

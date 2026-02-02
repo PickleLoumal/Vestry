@@ -332,9 +332,22 @@ export const ThinkingBlock = ({
                           const sourceItems = sourceUrls.length > 0
                             ? sourceUrls.map(url => ({ label: toSourceLabel(url), href: toSourceHref(url) }))
                             : sources.map(s => ({ label: s, href: undefined }));
-                          // Total is the max of either total field (they represent same underlying sources)
-                          const totalSourceCount = Math.max(sourceUrlsTotal, sourcesTotal);
-                          const sourceOverflowCount = totalSourceCount > 0 ? totalSourceCount - sourceItems.length : 0;
+                          // Extract SOURCE count from action string for overflow calculation
+                          // "Found N results from M sources" → extract M (sources count)
+                          // "Synthesizing N sources" → extract N (sources count)
+                          const foundSourcesMatch = step.action.match(/Found\s+\d+\s+results\s+from\s+(\d+)\s+sources/);
+                          const synthesizingMatch = step.action.match(/Synthesizing\s+(\d+)\s+sources/);
+                          const actionCount = foundSourcesMatch 
+                            ? parseInt(foundSourcesMatch[1], 10) 
+                            : synthesizingMatch 
+                              ? parseInt(synthesizingMatch[1], 10) 
+                              : 0;
+                          
+                          // Prefer action count (accurate), fallback to metadata totals
+                          const metadataTotal = Math.max(sourceUrlsTotal, sourcesTotal);
+                          const totalSourceCount = actionCount > 0 ? actionCount : metadataTotal;
+                          const sourceOverflowCount = totalSourceCount > sourceItems.length ? totalSourceCount - sourceItems.length : 0;
+
 
                           const showTickers = tickers.length > 0 && tickerValues.length === 0;
                           const showIndicators = indicators.length > 0 && indicatorValues.length === 0;
@@ -490,7 +503,21 @@ export const ThinkingBlock = ({
                               );
                             }
 
-                            // Pattern: "Found N results from web + X" or "Found N results"
+                            // Pattern: "Found N results from M sources"
+                            const foundSourcesMatch = action.match(/^Found\s+(\d+)\s+results\s+from\s+(\d+)\s+sources$/);
+                            if (foundSourcesMatch) {
+                              return (
+                                <span className="inline-flex items-baseline gap-2">
+                                  <span className="text-zinc-400 font-normal">Found</span>
+                                  <span className="text-zinc-700">{foundSourcesMatch[1]}</span>
+                                  <span className="text-zinc-500">results from</span>
+                                  <span className="text-zinc-700">{foundSourcesMatch[2]}</span>
+                                  <span className="text-zinc-500">sources</span>
+                                </span>
+                              );
+                            }
+
+                            // Pattern: "Found N results" (fallback for other found patterns)
                             const foundMatch = action.match(/^Found\s+(\d+)\s+(.+)$/);
                             if (foundMatch) {
                               return (
