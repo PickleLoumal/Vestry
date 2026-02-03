@@ -818,7 +818,7 @@ class FireflySQLRepository:
         if not self.pool:
             await self.connect()
 
-        period_clause, period_params, period_label = self._build_period_filter(period)
+        period_clause, period_params, period_label, _, _ = self._build_period_filter(period)
         params: list[Any] = [14]
         params.extend(period_params)
 

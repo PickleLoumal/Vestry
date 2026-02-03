@@ -222,3 +222,9 @@ This document records patterns, learnings, and evolution over time.
 - [2026-02-03T00:15:00Z] **PATTERN** -> User asks "为什么会不一样" to understand underlying semantic mismatch before accepting fix -> Action: When numbers don't match, explain the conceptual difference (results vs sources) not just the calculation
 - [2026-02-03T00:15:00Z] **INSIGHT** -> Action strings and metadata should express consistent concepts: if action says "N results", metadata should have `results_total: N`, not `sources_total: M` -> Action: Audit emit() calls to ensure action text and metadata fields are semantically aligned
 - [2026-02-03T00:15:00Z] **INSIGHT** -> "Found N results from M sources" pattern is clearer than "Found N results" + hidden sources_total metadata -> Action: For Scout/search emits, always include both counts for UI clarity
+
+- [2026-02-03T01:26:22Z] **SUCCESS** -> Added rich `indicator_values` emissions for quant tools (simulate_spending/expenses/income/cashflow) to surface results in thinking stream -> Action: When adding or updating tools, emit key metrics in completion events
+- [2026-02-03T01:26:22Z] **SUCCESS** -> Made deep_scan shock parameters configurable via orchestrator + metadata surfaced in thinking flow -> Action: Avoid hardcoded analysis parameters; route via directives and show in logs
+- [2026-02-03T01:26:22Z] **FAILURE** -> Initial tool completions only returned status, masking useful metrics -> Action: Audit on_event emissions to ensure completion events carry summary data
+- [2026-02-03T01:26:22Z] **PATTERN** -> User repeatedly requests transparency into tool calculations and results -> Action: Provide data-flow explanations and expose key metrics in logs/metadata
+- [2026-02-03T01:26:22Z] **PATTERN** -> User explicitly checks minimalist typography compliance after UI changes -> Action: Verify typography rules post-change and fix deviations immediately

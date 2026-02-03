@@ -321,6 +321,18 @@ export const ThinkingBlock = ({
                           const indicatorValues = toIndicatorValues(metadata.indicator_values);
                           const durationMs = toNumberValue(metadata.duration_ms);
                           const reasoning = toStringValue(metadata.reasoning);
+                          const shockProfile = toStringValue(metadata.shock_profile);
+                          const shockIncomeDropPct = toNumberValue(metadata.shock_income_drop_pct);
+                          const shockExpenseIncreasePct = toNumberValue(metadata.shock_expense_increase_pct);
+                          const shockIncomeDisplay = shockIncomeDropPct != null
+                            ? formatPercentValue(-shockIncomeDropPct * 100)
+                            : null;
+                          const shockExpenseDisplay = shockExpenseIncreasePct != null
+                            ? formatPercentValue(shockExpenseIncreasePct * 100)
+                            : null;
+                          const hasShockParams = Boolean(
+                            shockProfile || shockIncomeDisplay || shockExpenseDisplay
+                          );
                           
                           const headerMeta = [
                             provider,
@@ -359,6 +371,7 @@ export const ThinkingBlock = ({
                             || tickerValues.length
                             || indicatorValues.length
                             || reasoning
+                            || hasShockParams
                           );
 
                           /**
@@ -910,6 +923,35 @@ export const ThinkingBlock = ({
                                   ))}
                                   
                                   {showIndicators && renderMetaRow('Data', indicators.map(formatIndicatorLabel).join(', '))}
+
+                                  {hasShockParams && renderMetaRow('Shock', (
+                                    <div className="flex flex-wrap gap-x-4 gap-y-1">
+                                      {shockProfile && (
+                                        <span>
+                                          <span className="text-zinc-500">Profile</span>
+                                          <span className="ml-2 font-mono text-[12px] text-zinc-700 tracking-tight">
+                                            {shockProfile}
+                                          </span>
+                                        </span>
+                                      )}
+                                      {shockIncomeDisplay && (
+                                        <span>
+                                          <span className="text-zinc-500">Income</span>
+                                          <span className="ml-2 text-zinc-700 tabular-nums">
+                                            {shockIncomeDisplay}
+                                          </span>
+                                        </span>
+                                      )}
+                                      {shockExpenseDisplay && (
+                                        <span>
+                                          <span className="text-zinc-500">Expense</span>
+                                          <span className="ml-2 text-zinc-700 tabular-nums">
+                                            {shockExpenseDisplay}
+                                          </span>
+                                        </span>
+                                      )}
+                                    </div>
+                                  ))}
                                   
                                   {reasoning && renderMetaRow('Reason', (
                                     <span className="text-zinc-500 text-[12px]">

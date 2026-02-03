@@ -1,6 +1,6 @@
 # Vestry Project Structure
 
-*Last scanned: 2026-02-02T22:55:00Z*
+*Last scanned: 2026-02-03T01:25:35Z*
 
 ## Backend (vestry/)
 
@@ -339,6 +339,10 @@ Frontend:
 
 ## Recent Changes
 
+- **2026-02-03**: Quant transparency + shock configuration
+  - Added shock profile parameters (mild/standard/severe) for `quant_deep_scan`
+  - Emitted `indicator_values` for spending simulation, expenses, income, and cashflow logs
+  - Fixed `get_income_by_period` date filter unpacking
 - **2026-02-02 (evening)**: Strategist Agent Refactoring
   - Created `vestry/prompts/strategist/system.py`: Centralized runtime prompt components
     - `STRATEGIST_IDENTITY`, `CITATION_SYSTEM`, `OUTPUT_FORMAT`

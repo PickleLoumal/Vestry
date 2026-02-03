@@ -63,6 +63,29 @@ class QuantDirectives(BaseModel):
         ),
     )
 
+    shock_profile: Literal["mild", "standard", "severe"] | None = Field(
+        default=None,
+        description=(
+            "Stress test preset for deep_scan. "
+            "'mild' = small income/expense shock, 'standard' = baseline, "
+            "'severe' = larger shock. If set, used when explicit shock values are omitted."
+        ),
+    )
+
+    shock_income_drop_pct: float | None = Field(
+        default=None,
+        ge=0,
+        le=1,
+        description="Income drop percentage for shock simulation (e.g., 0.2 = 20%).",
+    )
+
+    shock_expense_increase_pct: float | None = Field(
+        default=None,
+        ge=0,
+        le=1,
+        description="Expense increase percentage for shock simulation (e.g., 0.15 = 15%).",
+    )
+
 
 class ScoutDirectives(BaseModel):
     """

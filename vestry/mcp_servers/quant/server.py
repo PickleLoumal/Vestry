@@ -20,6 +20,14 @@ if TYPE_CHECKING:
 
 logger = get_logger(__name__)
 
+DEFAULT_SHOCK_INCOME_DROP_PCT = 0.2
+DEFAULT_SHOCK_EXPENSE_INCREASE_PCT = 0.15
+SHOCK_PROFILE_PRESETS: dict[str, tuple[float, float]] = {
+    "mild": (0.1, 0.05),
+    "standard": (0.2, 0.15),
+    "severe": (0.3, 0.2),
+}
+
 
 def _health_to_dict(health: DataHealthReport) -> dict[str, Any]:
     return dataclasses.asdict(health)
@@ -127,23 +135,53 @@ class QuantMcpServer:
         try:
             match tool_name:
                 case "quant_deep_scan":
-                    if on_event:
-                        on_event("quant", "Running deep financial scan", "tools", None)
-                    
                     cash_flow_series = arguments.get("cash_flow_series")
+                    cash_flow_months = arguments.get("cash_flow_months", 12)
+                    if not isinstance(cash_flow_months, int):
+                        cash_flow_months = 12
+
+                    shock_profile = arguments.get("shock_profile")
+                    shock_profile_value = (
+                        shock_profile.strip().lower()
+                        if isinstance(shock_profile, str) and shock_profile.strip()
+                        else None
+                    )
+                    shock_income_drop_pct = arguments.get("shock_income_drop_pct")
+                    if not isinstance(shock_income_drop_pct, (int, float)):
+                        shock_income_drop_pct = None
+                    shock_expense_increase_pct = arguments.get("shock_expense_increase_pct")
+                    if not isinstance(shock_expense_increase_pct, (int, float)):
+                        shock_expense_increase_pct = None
+
+                    if shock_profile_value in SHOCK_PROFILE_PRESETS:
+                        default_income, default_expense = SHOCK_PROFILE_PRESETS[shock_profile_value]
+                        if shock_income_drop_pct is None:
+                            shock_income_drop_pct = default_income
+                        if shock_expense_increase_pct is None:
+                            shock_expense_increase_pct = default_expense
+
+                    if shock_income_drop_pct is None:
+                        shock_income_drop_pct = DEFAULT_SHOCK_INCOME_DROP_PCT
+                    if shock_expense_increase_pct is None:
+                        shock_expense_increase_pct = DEFAULT_SHOCK_EXPENSE_INCREASE_PCT
+
+                    if on_event:
+                        metadata = {
+                            "shock_profile": shock_profile_value,
+                            "shock_income_drop_pct": shock_income_drop_pct,
+                            "shock_expense_increase_pct": shock_expense_increase_pct,
+                            "cash_flow_months": cash_flow_months,
+                        }
+                        on_event("quant", "Running deep financial scan", "tools", metadata)
                     if cash_flow_series is not None:
                         if on_event:
                             on_event("quant", "Analyzing provided cash flow data", "tools", {"months": len(cash_flow_series)})
                         report = await self._quant.perform_deep_scan(
                             cash_flow_series=cash_flow_series,
                             current_cash=arguments.get("current_cash", 0.0),
-                            cash_flow_months=arguments.get("cash_flow_months", 12),
-                            shock_income_drop_pct=arguments.get(
-                                "shock_income_drop_pct", 0.2
-                            ),
-                            shock_expense_increase_pct=arguments.get(
-                                "shock_expense_increase_pct", 0.15
-                            ),
+                            cash_flow_months=cash_flow_months,
+                            shock_income_drop_pct=shock_income_drop_pct,
+                            shock_expense_increase_pct=shock_expense_increase_pct,
                             fx_rates=arguments.get("fx_rates"),
                         )
                         output = {"report": report.model_dump(), "health": _health_to_dict(DataHealthReport.healthy())}
@@ -152,7 +190,13 @@ class QuantMcpServer:
                             on_event("quant", "Fetching transaction data from Firefly", "tools", None)
                         # Lazy import to avoid circular dependency
                         from vestry.orchestrator.models import QuantDirectives
-                        directives = QuantDirectives(analysis_mode="deep_scan")
+                        directives = QuantDirectives(
+                            analysis_mode="deep_scan",
+                            time_window_months=cash_flow_months,
+                            shock_profile=shock_profile_value,
+                            shock_income_drop_pct=shock_income_drop_pct,
+                            shock_expense_increase_pct=shock_expense_increase_pct,
+                        )
                         if on_event:
                             on_event("quant", "Connecting to Firefly SQL", "tools", None)
                         result = await self._quant.execute_with_health(directives)
@@ -286,6 +330,30 @@ class QuantMcpServer:
                         tx_count=-1,
                         meta=meta,
                     )
+                    
+                    # Emit completion with key metrics
+                    if on_event:
+                        indicator_values: list[dict[str, Any]] = []
+                        total_expense = result.get("total_expense", 0.0)
+                        total_str = f"HKD {total_expense/1e3:.1f}K" if total_expense >= 1000 else f"HKD {total_expense:.0f}"
+                        indicator_values.append({"indicator": "Total", "value": total_str})
+                        
+                        categories = result.get("categories", [])
+                        if categories:
+                            indicator_values.append({"indicator": "Categories", "value": str(len(categories))})
+                            # Top category
+                            top = categories[0]
+                            indicator_values.append({"indicator": "Top", "value": f"{top['name']} ({top['percentage']:.0f}%)"})
+                        
+                        if result.get("comparison"):
+                            comp = result["comparison"]
+                            change = comp.get("change_percentage", 0)
+                            indicator_values.append({"indicator": "vs Prev", "value": f"{change:+.1f}%"})
+                        
+                        on_event("quant", f"Expense analysis complete", "tools", {
+                            "indicator_values": indicator_values,
+                        })
+                    
                     output = {
                         "report": report.model_dump(),
                         "health": _health_to_dict(DataHealthReport.healthy()),
@@ -321,6 +389,24 @@ class QuantMcpServer:
                             "total_income": result.get("total_income", 0.0),
                         },
                     )
+                    
+                    # Emit completion with key metrics
+                    if on_event:
+                        indicator_values: list[dict[str, Any]] = []
+                        total_income = result.get("total_income", 0.0)
+                        total_str = f"HKD {total_income/1e3:.1f}K" if total_income >= 1000 else f"HKD {total_income:.0f}"
+                        indicator_values.append({"indicator": "Total", "value": total_str})
+                        
+                        sources = result.get("sources", [])
+                        if sources:
+                            indicator_values.append({"indicator": "Sources", "value": str(len(sources))})
+                            top = sources[0]
+                            indicator_values.append({"indicator": "Top", "value": f"{top['name']} ({top['percentage']:.0f}%)"})
+                        
+                        on_event("quant", f"Income analysis complete", "tools", {
+                            "indicator_values": indicator_values,
+                        })
+                    
                     output = {
                         "report": report.model_dump(),
                         "health": _health_to_dict(DataHealthReport.healthy()),
@@ -345,6 +431,28 @@ class QuantMcpServer:
                         tx_count=-1,
                         meta={"query_type": "cashflow", "months": months},
                     )
+                    
+                    # Emit completion with key metrics
+                    if on_event and cash_flow:
+                        indicator_values: list[dict[str, Any]] = []
+                        
+                        # Calculate averages
+                        avg_income = sum(cf.get("income", 0) for cf in cash_flow) / len(cash_flow) if cash_flow else 0
+                        avg_expense = sum(cf.get("expense", 0) for cf in cash_flow) / len(cash_flow) if cash_flow else 0
+                        avg_net = avg_income - avg_expense
+                        
+                        income_str = f"HKD {avg_income/1e3:.1f}K/mo" if avg_income >= 1000 else f"HKD {avg_income:.0f}/mo"
+                        expense_str = f"HKD {avg_expense/1e3:.1f}K/mo" if avg_expense >= 1000 else f"HKD {avg_expense:.0f}/mo"
+                        net_str = f"HKD {avg_net/1e3:+.1f}K/mo" if abs(avg_net) >= 1000 else f"HKD {avg_net:+.0f}/mo"
+                        
+                        indicator_values.append({"indicator": "Avg Income", "value": income_str})
+                        indicator_values.append({"indicator": "Avg Expense", "value": expense_str})
+                        indicator_values.append({"indicator": "Avg Net", "value": net_str})
+                        
+                        on_event("quant", f"Cash flow analysis complete ({months} months)", "tools", {
+                            "indicator_values": indicator_values,
+                        })
+                    
                     output = {
                         "report": report.model_dump(),
                         "health": _health_to_dict(DataHealthReport.healthy()),
@@ -370,8 +478,50 @@ class QuantMcpServer:
                         source=arguments.get("source", "sql"),
                     )
                     if on_event:
-                        on_event("quant", f"Simulation complete: {report.simulation.status}", "tools", {
-                            "status": report.simulation.status,
+                        # Build rich indicator_values for simulation results
+                        sim = report.simulation
+                        risk = report.risk_assessment
+                        indicator_values: list[dict[str, Any]] = []
+                        
+                        # Runway change
+                        runway_pre = sim.runway_pre_months
+                        runway_post = sim.runway_post_months
+                        if isinstance(runway_pre, (int, float)) and isinstance(runway_post, (int, float)):
+                            indicator_values.append({
+                                "indicator": "Runway",
+                                "value": f"{runway_pre:.1f} → {runway_post:.1f} months",
+                            })
+                        
+                        if risk:
+                            # Recommendation
+                            indicator_values.append({
+                                "indicator": "Recommendation",
+                                "value": risk.recommendation,
+                            })
+                            # Concentration
+                            if risk.concentration_ratio is not None:
+                                indicator_values.append({
+                                    "indicator": "Concentration",
+                                    "value": f"{risk.concentration_ratio * 100:.1f}%",
+                                })
+                            # Emergency fund
+                            if risk.liquidity_coverage_post is not None:
+                                indicator_values.append({
+                                    "indicator": "Emergency Fund",
+                                    "value": f"{risk.liquidity_coverage_post:.1f} months",
+                                })
+                            # Opportunity cost
+                            if risk.opportunity_cost_10yr is not None and risk.opportunity_cost_10yr > 0:
+                                opp_cost = risk.opportunity_cost_10yr
+                                opp_str = f"HKD {opp_cost/1e3:.0f}K" if opp_cost < 1e6 else f"HKD {opp_cost/1e6:.1f}M"
+                                indicator_values.append({
+                                    "indicator": "Opportunity Cost (10yr)",
+                                    "value": opp_str,
+                                })
+                        
+                        on_event("quant", f"Simulation complete: {sim.status}", "tools", {
+                            "status": sim.status,
+                            "indicator_values": indicator_values if indicator_values else None,
                         })
                     output = {
                         "report": report.model_dump(),
@@ -433,21 +583,6 @@ class QuantMcpServer:
                         monthly_expense=arguments["monthly_expense"],
                         num_simulations=arguments.get("num_simulations", 10000),
                         months=arguments.get("months", 120),
-                    )
-                    return ToolResult(name=tool_name, ok=True, output=_normalize_output(result))
-
-                case "cashflow_simulate_discrete_expense":
-                    expense_amount = arguments["expense_amount"]
-                    if on_event:
-                        on_event("quant", f"Simulating discrete expense: {expense_amount:,.0f}", "tools", None)
-                    result = self._quant.cashflow_engine.simulate_discrete_expense(
-                        current_liquid_assets=arguments["current_liquid_assets"],
-                        monthly_burn=arguments["monthly_burn"],
-                        expense_amount=expense_amount,
-                        expense_currency=arguments.get("expense_currency", "HKD"),
-                        fx_rate=arguments.get("fx_rate", 1.0),
-                        safety_margin_pct=arguments.get("safety_margin_pct", 0.05),
-                        monthly_expense=arguments.get("monthly_expense", 0.0),
                     )
                     return ToolResult(name=tool_name, ok=True, output=_normalize_output(result))
 

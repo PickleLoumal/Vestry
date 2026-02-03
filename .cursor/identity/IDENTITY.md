@@ -124,3 +124,8 @@
 - **search_emit_format**: results_and_sources_both_visible _(Reason: Changed to "Found N results from M sources" for UI clarity)_
 - **debug_file_state**: verify_before_instrumentation _(Reason: Lost fix due to file state inconsistency; instrumentation referenced undefined vars)_
 - **root_cause_preference**: fix_backend_not_frontend_hack _(Reason: User preferred fixing emit at source rather than frontend regex extraction)_
+
+### 2026-02-03 - Reflection
+- **tool_transparency**: surface_tool_metrics_in_thinking_stream _(Reason: User wanted simulation and tool results visible, not just status)_
+- **analysis_param_control**: orchestrator_drives_defaults _(Reason: User requested shock params be decided by orchestrator instead of hardcoded)_
+- **typography_verification**: enforce_minimalist_typography_post_change _(Reason: User explicitly checked compliance and expected immediate fixes)_

@@ -33,8 +33,19 @@ QUANT_TOOL_SPECS: list[ToolSpec] = [
                 "cash_flow_series": {"type": "array", "items": {"type": "number"}},
                 "current_cash": {"type": "number"},
                 "cash_flow_months": {"type": "integer"},
-                "shock_income_drop_pct": {"type": "number"},
-                "shock_expense_increase_pct": {"type": "number"},
+                "shock_profile": {
+                    "type": "string",
+                    "enum": ["mild", "standard", "severe"],
+                    "description": "Stress test preset for deep_scan (optional).",
+                },
+                "shock_income_drop_pct": {
+                    "type": "number",
+                    "description": "Income drop percentage (0.2 = 20%).",
+                },
+                "shock_expense_increase_pct": {
+                    "type": "number",
+                    "description": "Expense increase percentage (0.15 = 15%).",
+                },
                 "fx_rates": {"type": "object"},
             }
         ),
@@ -311,25 +322,6 @@ QUANT_TOOL_SPECS: list[ToolSpec] = [
         ),
         output_schema={"type": "object"},
         tags=["cashflow", "risk", "monte_carlo"],
-    ),
-    ToolSpec(
-        name="cashflow_simulate_discrete_expense",
-        server="quant",
-        description="Simulate a one-off expense impact.",
-        input_schema=_schema(
-            {
-                "current_liquid_assets": {"type": "number"},
-                "monthly_burn": {"type": "number"},
-                "expense_amount": {"type": "number"},
-                "expense_currency": {"type": "string"},
-                "fx_rate": {"type": "number"},
-                "safety_margin_pct": {"type": "number"},
-                "monthly_expense": {"type": "number"},
-            },
-            required=["expense_amount", "current_liquid_assets", "monthly_burn"],
-        ),
-        output_schema={"type": "object"},
-        tags=["cashflow", "simulation"],
     ),
     ToolSpec(
         name="risk_portfolio_analysis",

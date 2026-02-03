@@ -65,6 +65,9 @@ from vestry.orchestrator.models import QuantDirectives
 
 logger = get_logger(__name__)
 
+DEFAULT_SHOCK_INCOME_DROP_PCT = 0.2
+DEFAULT_SHOCK_EXPENSE_INCREASE_PCT = 0.15
+
 
 class CategorySanitizer:
     """
@@ -319,7 +322,9 @@ class QuantAgent:
         try:
             if mode == "deep_scan":
                 report, health = await self._deep_scan_with_health(
-                    cash_flow_months=directives.time_window_months
+                    cash_flow_months=directives.time_window_months,
+                    shock_income_drop_pct=directives.shock_income_drop_pct,
+                    shock_expense_increase_pct=directives.shock_expense_increase_pct,
                 )
             elif mode == "simulation":
                 report, health = await self._simulation_with_health(directives)
@@ -328,12 +333,17 @@ class QuantAgent:
             elif mode == "specific_query":
                 # For specific_query, fall back to deep_scan with health for now
                 report, health = await self._deep_scan_with_health(
-                    cash_flow_months=directives.time_window_months
+                    cash_flow_months=directives.time_window_months,
+                    shock_income_drop_pct=directives.shock_income_drop_pct,
+                    shock_expense_increase_pct=directives.shock_expense_increase_pct,
                 )
             else:
                 # Unknown mode: fallback to deep_scan
                 logger.warning(f"QuantAgent: Unknown mode '{mode}', using deep_scan")
-                report, health = await self._deep_scan_with_health()
+                report, health = await self._deep_scan_with_health(
+                    shock_income_drop_pct=directives.shock_income_drop_pct,
+                    shock_expense_increase_pct=directives.shock_expense_increase_pct,
+                )
 
             total_time = time.time() - total_start
             logger.info(
@@ -356,6 +366,8 @@ class QuantAgent:
     async def _deep_scan_with_health(
         self,
         cash_flow_months: int = 12,
+        shock_income_drop_pct: float | None = None,
+        shock_expense_increase_pct: float | None = None,
     ) -> tuple[QuantReport, DataHealthReport]:
         """
         Deep scan with health reporting - no exceptions thrown.
@@ -370,12 +382,22 @@ class QuantAgent:
         try:
             # CRITICAL: Use perform_deep_scan() to ensure consistency with sidebar
             # This ensures both chat analysis and sidebar use identical calculation logic
+            income_drop_pct = (
+                DEFAULT_SHOCK_INCOME_DROP_PCT
+                if shock_income_drop_pct is None
+                else shock_income_drop_pct
+            )
+            expense_increase_pct = (
+                DEFAULT_SHOCK_EXPENSE_INCREASE_PCT
+                if shock_expense_increase_pct is None
+                else shock_expense_increase_pct
+            )
             report = await self.perform_deep_scan(
                 cash_flow_series=None,  # Use calculated burn series
                 current_cash=0.0,  # Will use liquid_assets from net_worth.financial_structure (extracted automatically)
                 cash_flow_months=cash_flow_months,
-                shock_income_drop_pct=0.2,  # Standard shock test
-                shock_expense_increase_pct=0.15,  # Standard shock test
+                shock_income_drop_pct=income_drop_pct,
+                shock_expense_increase_pct=expense_increase_pct,
                 fx_rates=None,  # Use DEFAULT_RATES
                 use_sql=True,  # Always use SQL (fast path)
             )
@@ -998,8 +1020,8 @@ class QuantAgent:
         cash_flow_series: list[float] | None = None,
         current_cash: float = 0.0,
         cash_flow_months: int = 12,
-        shock_income_drop_pct: float = 0.2,
-        shock_expense_increase_pct: float = 0.15,
+        shock_income_drop_pct: float = DEFAULT_SHOCK_INCOME_DROP_PCT,
+        shock_expense_increase_pct: float = DEFAULT_SHOCK_EXPENSE_INCREASE_PCT,
         fx_rates: dict[str, float] | None = None,
         use_sql: bool = True,
     ) -> QuantReport:
@@ -1355,6 +1377,14 @@ class QuantAgent:
             total_ms=int(total_time * 1000),
             status=sim_result.status,
             recommendation=risk_assessment.recommendation,
+            runway_pre_months=sim_result.runway_pre_months,
+            runway_post_months=sim_result.runway_post_months,
+            concentration_ratio=risk_assessment.concentration_ratio,
+            opportunity_cost_10yr=risk_assessment.opportunity_cost_10yr,
+            liquidity_coverage_post=risk_assessment.liquidity_coverage_post,
+            success_rate_impact=risk_assessment.success_rate_impact,
+            bull_factors_count=len(risk_assessment.bull_factors),
+            bear_factors_count=len(risk_assessment.bear_factors),
         )
 
         return SpendingSimulationReport(

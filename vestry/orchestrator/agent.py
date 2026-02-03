@@ -34,6 +34,39 @@ from vestry.orchestrator.tools import McpToolRouter
 
 logger = get_logger(__name__)
 
+SHOCK_PROFILE_PRESETS: dict[str, tuple[float, float]] = {
+    "mild": (0.1, 0.05),
+    "standard": (0.2, 0.15),
+    "severe": (0.3, 0.2),
+}
+
+CONSERVATIVE_SHOCK_HINTS = (
+    "safe",
+    "conservative",
+    "low risk",
+    "risk averse",
+    "risk-averse",
+    "cautious",
+    "保守",
+    "稳健",
+    "低风险",
+    "风险低",
+    "安全",
+    "谨慎",
+)
+
+AGGRESSIVE_SHOCK_HINTS = (
+    "aggressive",
+    "high risk",
+    "risk seeking",
+    "risk-seeking",
+    "speculative",
+    "激进",
+    "高风险",
+    "冒险",
+    "进取",
+)
+
 class DataToolPlan(BaseModel):
     tool_calls: list[ToolCallSpec] = Field(default_factory=list)
     reasoning: str = Field(default="")
@@ -202,6 +235,9 @@ class Orchestrator:
             "tools",
             plan_metadata,
         )
+
+        # Inject shock parameters for deep_scan if planner omitted them
+        self._apply_quant_shock_profile(data_plan.tool_calls, user_query)
 
         # Execute tools using scheduler (parallel + dependency resolution)
         # The scheduler now handles fine-grained events via the on_event callback
@@ -646,6 +682,50 @@ class Orchestrator:
         for doc in tool_docs:
             lines.append(doc.get("document", ""))
         return "\n---\n".join(lines)
+
+    def _resolve_shock_profile(self, user_query: str) -> tuple[str, float, float]:
+        query = user_query.lower()
+        if any(term in query for term in CONSERVATIVE_SHOCK_HINTS):
+            profile = "severe"
+        elif any(term in query for term in AGGRESSIVE_SHOCK_HINTS):
+            profile = "mild"
+        else:
+            profile = "standard"
+        income_drop_pct, expense_increase_pct = SHOCK_PROFILE_PRESETS[profile]
+        return profile, income_drop_pct, expense_increase_pct
+
+    def _apply_quant_shock_profile(
+        self, tool_calls: list[ToolCallSpec], user_query: str
+    ) -> None:
+        if not tool_calls:
+            return
+        profile, income_drop_pct, expense_increase_pct = self._resolve_shock_profile(
+            user_query
+        )
+        updated_tools: list[str] = []
+        for call in tool_calls:
+            normalized = call.name.split(".", 1)[-1]
+            if normalized != "quant_deep_scan":
+                continue
+            args = dict(call.arguments or {})
+            has_income = "shock_income_drop_pct" in args
+            has_expense = "shock_expense_increase_pct" in args
+            if not has_income:
+                args["shock_income_drop_pct"] = income_drop_pct
+            if not has_expense:
+                args["shock_expense_increase_pct"] = expense_increase_pct
+            if "shock_profile" not in args and (not has_income or not has_expense):
+                args["shock_profile"] = profile
+            call.arguments = args
+            updated_tools.append(call.name)
+        if updated_tools:
+            logger.info(
+                "quant_shock_profile_applied",
+                profile=profile,
+                income_drop_pct=income_drop_pct,
+                expense_increase_pct=expense_increase_pct,
+                tools=updated_tools,
+            )
 
     def _extract_quant_result(
         self, payload: dict[str, Any]

@@ -72,7 +72,10 @@ Document:
 - Config files: `pyproject.toml`, `package.json`, `justfile`
 - Environment: `config/.env.local`
 
-### Step 4: Update PROJECT_STRUCTURE.md
+### Step 4: Summarize current session
+
+
+### Step 5: Update PROJECT_STRUCTURE.md
 
 Write the scanned structure to `.cursor/identity/PROJECT_STRUCTURE.md` in this format:
 
