@@ -72,6 +72,8 @@ export const ResultChunkSchema = z.object({
   type: z.literal('result'),
   markdown: z.string(),
   source_urls: z.array(z.string()).default([]),
+  /** LaTeX formulas from Quant calculations (e.g., opportunity_cost, concentration_ratio) */
+  formulas: z.record(z.string()).default({}),
 })
 
 /**

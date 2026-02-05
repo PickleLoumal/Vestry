@@ -198,6 +198,11 @@ class ResultChunk(BaseStreamChunk):
         description="Reference links collected from Scout/web search",
     )
 
+    formulas: dict[str, str] = Field(
+        default_factory=dict,
+        description="LaTeX formulas from Quant calculations (e.g., opportunity_cost, concentration_ratio)",
+    )
+
 
 # =============================================================================
 # Error Chunk - Error Handling

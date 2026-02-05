@@ -350,7 +350,7 @@ class IPipelineService(Protocol):
     async def get_session_history(
         self,
         session_id: str,
-        limit: int = 20,
+        limit: int = 50,
     ) -> list[dict]:
         """
         Get conversation history for a specific session.

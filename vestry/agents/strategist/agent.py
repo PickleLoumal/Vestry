@@ -101,13 +101,16 @@ class StrategistAgent:
             # ═══════════════════════════════════════════════════════════════
             # 3. LLM CALL
             # ═══════════════════════════════════════════════════════════════
+            # v6.0: Increased token limit to allow full CFO analysis
+            # Simple queries self-regulate via prompt instructions
+            # Complex queries need 800-1500 words (~1200-2250 tokens)
             completion = await self.llm.chat(
                 messages=[
                     {"role": "system", "content": system_prompt},
                     {"role": "user", "content": user_prompt},
                 ],
-                max_tokens=2048,
-                temperature=0.1,
+                max_tokens=4096,
+                temperature=0.2,  # Slightly higher for more nuanced analysis
                 enable_web_search=True,
             )
 

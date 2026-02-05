@@ -33,20 +33,17 @@ import type {
 import { customFetch } from '../../../fetcher'
 
 /**
- * v6.0: Analyze query and return dual-path response payload.
+ * v6.1: Analyze query and return markdown response payload.
 
 This endpoint implements the intent-driven architecture:
 1. Query -> Orchestrator (intent classification with taxonomy)
 2. Agents execute based on intent.required_agents
 3. Health-based routing (error/onboarding/normal)
-4. Output tool generates content based on output_schema
-5. Pipeline assembles SDUI or contract payload
-
-The response contains a recursive layout structure with typed widgets
-that the frontend renders directly without additional logic.
+4. Output tool generates markdown content
+5. Pipeline assembles markdown payload
 
 Returns:
-    ResultChunk with response_type and render payload.
+    ResultChunk with markdown and source URLs.
  * @summary Analyze
  */
 export type analyzeAgentsAnalyzePostResponse200 = {
@@ -155,7 +152,7 @@ export const useAnalyzeAgentsAnalyzePost = <TError = HTTPValidationError, TConte
 
 Returns NDJSON stream with:
 - type: "event" for progress updates (with event, agent, timestamp, duration_ms, progress, message)
-- type: "result" for final ResultChunk (SDUI or contract payload)
+- type: "result" for final ResultChunk (markdown payload)
 
 Example event:
 {

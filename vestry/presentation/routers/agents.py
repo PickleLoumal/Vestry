@@ -154,7 +154,7 @@ async def get_sessions(
 async def get_session_history(
     session_id: str,
     service: Annotated[AnalysisService, Depends(get_analysis_service)],
-    limit: int = 20,
+    limit: int = 50,
 ) -> list[dict]:
     """
     Get conversation history for a specific session.

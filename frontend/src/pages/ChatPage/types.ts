@@ -52,5 +52,7 @@ export interface ChatMessage {
   markdown?: string;
   /** Source URLs for citations */
   sourceUrls?: string[];
+  /** LaTeX formulas from Quant engine (for transparent calculations) */
+  formulas?: Record<string, string>;
 }
 

@@ -5,35 +5,21 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
-import type { ResultChunkResponseType } from './resultChunkResponseType'
-import type { ResultChunkData } from './resultChunkData'
-import type { ResultChunkContractResponse } from './resultChunkContractResponse'
+import type { ResultChunkFormulas } from './resultChunkFormulas'
 
 /**
- * Final result chunk containing the response payload.
+ * Final result chunk containing the markdown response.
 
 This is the last chunk emitted in a streaming response.
-Supports dual-path rendering for different response types.
-
-Frontend Handling:
-    When type="result" is received, stop the loading state
-    and route to the appropriate renderer:
-    - simulation_matrix → ContractRenderer (use contract_response)
-    - Other types → LayoutRenderer (use data)
-
-Dual-Path Architecture:
-    - `data`: SDUI widget layout (WidgetResponse) - for general_advice, tactical_action, deep_context
-    - `contract_response`: Typed contract object - for simulation_matrix (and future contract types)
-
-    Only one of `data` or `contract_response` will be populated based on response_type.
+Frontend should render markdown and optional source URLs.
  */
 export interface ResultChunk {
   /** Chunk type discriminator */
   type?: 'result'
-  /** Type of the response payload for frontend routing */
-  response_type: ResultChunkResponseType
-  /** SDUI widget response payload for LayoutRenderer. Populated when response_type is NOT simulation_matrix. Structure: WidgetResponse with sections and widgets. */
-  data?: ResultChunkData
-  /** Typed contract response for ContractRenderer. Populated when response_type is simulation_matrix. Structure: StrategicSimulationMatrix contract object. Future: Will support TacticalActionProtocol, DeepContextFramework, etc. */
-  contract_response?: ResultChunkContractResponse
+  /** Full markdown response with inline [[citations]] */
+  markdown: string
+  /** Reference links collected from Scout/web search */
+  source_urls?: string[]
+  /** LaTeX formulas from Quant calculations (e.g., opportunity_cost, concentration_ratio) */
+  formulas?: ResultChunkFormulas
 }

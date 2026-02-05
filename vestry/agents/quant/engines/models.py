@@ -191,6 +191,12 @@ class SpendingRiskAssessment(BaseModel):
         ..., 
         description="Overall recommendation: Approve, Caution, Reject"
     )
+    
+    # === LaTeX Formulas for Strategist ===
+    formulas: dict[str, str] = Field(
+        default_factory=dict,
+        description="LaTeX formulas for key calculations (e.g., opportunity_cost, concentration_ratio)"
+    )
 
 
 class HistoricalDrawdownAnalysis(BaseModel):

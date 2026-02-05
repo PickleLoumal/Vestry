@@ -1518,20 +1518,17 @@ export const quantDeepscanQuantDeepscanPostResponse = zod
   )
 
 /**
- * v6.0: Analyze query and return dual-path response payload.
+ * v6.1: Analyze query and return markdown response payload.
 
 This endpoint implements the intent-driven architecture:
 1. Query -> Orchestrator (intent classification with taxonomy)
 2. Agents execute based on intent.required_agents
 3. Health-based routing (error/onboarding/normal)
-4. Output tool generates content based on output_schema
-5. Pipeline assembles SDUI or contract payload
-
-The response contains a recursive layout structure with typed widgets
-that the frontend renders directly without additional logic.
+4. Output tool generates markdown content
+5. Pipeline assembles markdown payload
 
 Returns:
-    ResultChunk with response_type and render payload.
+    ResultChunk with markdown and source URLs.
  * @summary Analyze
  */
 export const analyzeAgentsAnalyzePostHeader = zod.object({
@@ -1562,24 +1559,20 @@ export const analyzeAgentsAnalyzePostResponse = zod
       .literal('result')
       .default(analyzeAgentsAnalyzePostResponseTypeDefault)
       .describe('Chunk type discriminator'),
-    response_type: zod
-      .enum(['tactical_action', 'simulation_matrix', 'deep_context', 'general_advice'])
-      .describe('Type of the response payload for frontend routing'),
-    data: zod
-      .record(zod.string(), zod.unknown())
+    markdown: zod.string().describe('Full markdown response with inline [[citations]]'),
+    source_urls: zod
+      .array(zod.string())
+      .optional()
+      .describe('Reference links collected from Scout/web search'),
+    formulas: zod
+      .record(zod.string(), zod.string())
       .optional()
       .describe(
-        'SDUI widget response payload for LayoutRenderer. Populated when response_type is NOT simulation_matrix. Structure: WidgetResponse with sections and widgets.'
-      ),
-    contract_response: zod
-      .union([zod.record(zod.string(), zod.unknown()), zod.null()])
-      .optional()
-      .describe(
-        'Typed contract response for ContractRenderer. Populated when response_type is simulation_matrix. Structure: StrategicSimulationMatrix contract object. Future: Will support TacticalActionProtocol, DeepContextFramework, etc.'
+        'LaTeX formulas from Quant calculations (e.g., opportunity_cost, concentration_ratio)'
       ),
   })
   .describe(
-    'Final result chunk containing the response payload.\n\nThis is the last chunk emitted in a streaming response.\nSupports dual-path rendering for different response types.\n\nFrontend Handling:\n    When type="result" is received, stop the loading state\n    and route to the appropriate renderer:\n    - simulation_matrix → ContractRenderer (use contract_response)\n    - Other types → LayoutRenderer (use data)\n\nDual-Path Architecture:\n    - `data`: SDUI widget layout (WidgetResponse) - for general_advice, tactical_action, deep_context\n    - `contract_response`: Typed contract object - for simulation_matrix (and future contract types)\n\n    Only one of `data` or `contract_response` will be populated based on response_type.'
+    'Final result chunk containing the markdown response.\n\nThis is the last chunk emitted in a streaming response.\nFrontend should render markdown and optional source URLs.'
   )
 
 /**
@@ -1587,7 +1580,7 @@ export const analyzeAgentsAnalyzePostResponse = zod
 
 Returns NDJSON stream with:
 - type: "event" for progress updates (with event, agent, timestamp, duration_ms, progress, message)
-- type: "result" for final ResultChunk (SDUI or contract payload)
+- type: "result" for final ResultChunk (markdown payload)
 
 Example event:
 {
@@ -1658,7 +1651,7 @@ export const getSessionHistoryAgentsSessionsSessionIdHistoryGetParams = zod.obje
   session_id: zod.string(),
 })
 
-export const getSessionHistoryAgentsSessionsSessionIdHistoryGetQueryLimitDefault = 20
+export const getSessionHistoryAgentsSessionsSessionIdHistoryGetQueryLimitDefault = 50
 
 export const getSessionHistoryAgentsSessionsSessionIdHistoryGetQueryParams = zod.object({
   limit: zod.number().default(getSessionHistoryAgentsSessionsSessionIdHistoryGetQueryLimitDefault),

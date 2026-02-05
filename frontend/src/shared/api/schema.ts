@@ -555,20 +555,17 @@ export interface paths {
         put?: never;
         /**
          * Analyze
-         * @description v6.0: Analyze query and return dual-path response payload.
+         * @description v6.1: Analyze query and return markdown response payload.
          *
          *     This endpoint implements the intent-driven architecture:
          *     1. Query -> Orchestrator (intent classification with taxonomy)
          *     2. Agents execute based on intent.required_agents
          *     3. Health-based routing (error/onboarding/normal)
-         *     4. Output tool generates content based on output_schema
-         *     5. Pipeline assembles SDUI or contract payload
-         *
-         *     The response contains a recursive layout structure with typed widgets
-         *     that the frontend renders directly without additional logic.
+         *     4. Output tool generates markdown content
+         *     5. Pipeline assembles markdown payload
          *
          *     Returns:
-         *         ResultChunk with response_type and render payload.
+         *         ResultChunk with markdown and source URLs.
          */
         post: operations["analyze_agents_analyze_post"];
         delete?: never;
@@ -592,7 +589,7 @@ export interface paths {
          *
          *     Returns NDJSON stream with:
          *     - type: "event" for progress updates (with event, agent, timestamp, duration_ms, progress, message)
-         *     - type: "result" for final ResultChunk (SDUI or contract payload)
+         *     - type: "result" for final ResultChunk (markdown payload)
          *
          *     Example event:
          *     {
@@ -1650,22 +1647,10 @@ export interface components {
         };
         /**
          * ResultChunk
-         * @description Final result chunk containing the response payload.
+         * @description Final result chunk containing the markdown response.
          *
          *     This is the last chunk emitted in a streaming response.
-         *     Supports dual-path rendering for different response types.
-         *
-         *     Frontend Handling:
-         *         When type="result" is received, stop the loading state
-         *         and route to the appropriate renderer:
-         *         - simulation_matrix → ContractRenderer (use contract_response)
-         *         - Other types → LayoutRenderer (use data)
-         *
-         *     Dual-Path Architecture:
-         *         - `data`: SDUI widget layout (WidgetResponse) - for general_advice, tactical_action, deep_context
-         *         - `contract_response`: Typed contract object - for simulation_matrix (and future contract types)
-         *
-         *         Only one of `data` or `contract_response` will be populated based on response_type.
+         *     Frontend should render markdown and optional source URLs.
          */
         ResultChunk: {
             /**
@@ -1674,25 +1659,22 @@ export interface components {
              */
             type: "result";
             /**
-             * Response Type
-             * @description Type of the response payload for frontend routing
-             * @enum {string}
+             * Markdown
+             * @description Full markdown response with inline [[citations]]
              */
-            response_type: "tactical_action" | "simulation_matrix" | "deep_context" | "general_advice";
+            markdown: string;
             /**
-             * Data
-             * @description SDUI widget response payload for LayoutRenderer. Populated when response_type is NOT simulation_matrix. Structure: WidgetResponse with sections and widgets.
+             * Source Urls
+             * @description Reference links collected from Scout/web search
              */
-            data?: {
-                [key: string]: unknown;
+            source_urls?: string[];
+            /**
+             * Formulas
+             * @description LaTeX formulas from Quant calculations (e.g., opportunity_cost, concentration_ratio)
+             */
+            formulas?: {
+                [key: string]: string;
             };
-            /**
-             * Contract Response
-             * @description Typed contract response for ContractRenderer. Populated when response_type is simulation_matrix. Structure: StrategicSimulationMatrix contract object. Future: Will support TacticalActionProtocol, DeepContextFramework, etc.
-             */
-            contract_response?: {
-                [key: string]: unknown;
-            } | null;
         };
         /**
          * ShockCase
@@ -2208,22 +2190,10 @@ export interface components {
                 };
                 /**
                  * ResultChunk
-                 * @description Final result chunk containing the response payload.
+                 * @description Final result chunk containing the markdown response.
                  *
                  *     This is the last chunk emitted in a streaming response.
-                 *     Supports dual-path rendering for different response types.
-                 *
-                 *     Frontend Handling:
-                 *         When type="result" is received, stop the loading state
-                 *         and route to the appropriate renderer:
-                 *         - simulation_matrix → ContractRenderer (use contract_response)
-                 *         - Other types → LayoutRenderer (use data)
-                 *
-                 *     Dual-Path Architecture:
-                 *         - `data`: SDUI widget layout (WidgetResponse) - for general_advice, tactical_action, deep_context
-                 *         - `contract_response`: Typed contract object - for simulation_matrix (and future contract types)
-                 *
-                 *         Only one of `data` or `contract_response` will be populated based on response_type.
+                 *     Frontend should render markdown and optional source URLs.
                  */
                 ResultChunk: {
                     /**
@@ -2234,26 +2204,22 @@ export interface components {
                      */
                     type: "result";
                     /**
-                     * Response Type
-                     * @description Type of the response payload for frontend routing
-                     * @enum {string}
+                     * Markdown
+                     * @description Full markdown response with inline [[citations]]
                      */
-                    response_type: "tactical_action" | "simulation_matrix" | "deep_context" | "general_advice";
+                    markdown: string;
                     /**
-                     * Data
-                     * @description SDUI widget response payload for LayoutRenderer. Populated when response_type is NOT simulation_matrix. Structure: WidgetResponse with sections and widgets.
+                     * Source Urls
+                     * @description Reference links collected from Scout/web search
                      */
-                    data?: {
-                        [key: string]: unknown;
+                    source_urls?: string[];
+                    /**
+                     * Formulas
+                     * @description LaTeX formulas from Quant calculations (e.g., opportunity_cost, concentration_ratio)
+                     */
+                    formulas?: {
+                        [key: string]: string;
                     };
-                    /**
-                     * Contract Response
-                     * @description Typed contract response for ContractRenderer. Populated when response_type is simulation_matrix. Structure: StrategicSimulationMatrix contract object. Future: Will support TacticalActionProtocol, DeepContextFramework, etc.
-                     * @default null
-                     */
-                    contract_response: {
-                        [key: string]: unknown;
-                    } | null;
                 };
             };
         };
@@ -3108,7 +3074,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description ResultChunk with SDUI or contract payload */
+            /** @description ResultChunk with markdown response */
             200: {
                 headers: {
                     [name: string]: unknown;

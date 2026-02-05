@@ -852,6 +852,25 @@ class CashFlowEngine:
         else:
             recommendation = "Approve"
         
+        # === Generate LaTeX Formulas ===
+        formulas = {
+            "opportunity_cost": (
+                f"\\text{{Opportunity Cost}} = P \\times (1 + r)^n = "
+                f"{expense_currency}\\,{expense_base:,.0f} \\times (1 + 0.07)^{{10}} = "
+                f"{expense_currency}\\,{opportunity_cost_10yr:,.0f}"
+            ),
+            "concentration_ratio": (
+                f"\\text{{Concentration}} = \\frac{{\\text{{Expense}}}}{{\\text{{Net Worth}}}} = "
+                f"\\frac{{{expense_currency}\\,{expense_base:,.0f}}}{{{expense_currency}\\,{net_worth:,.0f}}} = "
+                f"{concentration_ratio*100:.1f}\\%"
+            ),
+            "runway_post": (
+                f"\\text{{Runway}}_{{\text{{post}}}} = \\frac{{\\text{{Liquid Assets}}_{{\text{{post}}}}}}{{\\text{{Monthly Burn}}}} = "
+                f"\\frac{{{expense_currency}\\,{liquid_post:,.0f}}}{{{expense_currency}\\,{avg_expense:,.0f}}} = "
+                f"{runway_post:.1f}\\text{{ months}}"
+            ),
+        }
+        
         return SpendingRiskAssessment(
             expense_amount=expense_base,
             expense_currency=expense_currency,
@@ -872,6 +891,7 @@ class CashFlowEngine:
             debt_quality_score=debt_quality_score,
             success_rate_pre=success_rate_pre,
             success_rate_post=success_rate_post,
+            formulas=formulas,
             success_rate_impact=success_rate_impact,
             bull_factors=bull_factors,
             bear_factors=bear_factors,

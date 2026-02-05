@@ -356,6 +356,14 @@ class PipelineService:
 
             health = result.health or DataHealthReport.healthy()
             strategist_output = result.strategist_output
+            
+            # Extract LaTeX formulas from Quant risk assessment
+            formulas: dict[str, str] = {}
+            if result.quant_report:
+                from vestry.agents.quant.models import SpendingSimulationReport
+                if isinstance(result.quant_report, SpendingSimulationReport):
+                    if result.quant_report.risk_assessment:
+                        formulas = result.quant_report.risk_assessment.formulas or {}
 
             if health.is_critical():
                 yield emit_log(
@@ -455,6 +463,7 @@ class PipelineService:
             yield ResultChunk(
                 markdown=markdown,
                 source_urls=source_urls,
+                formulas=formulas,
             ).model_dump_json(exclude_none=True) + "\n"
 
         except Exception as e:
@@ -496,7 +505,7 @@ class PipelineService:
     async def get_session_history(
         self,
         session_id: str,
-        limit: int = 20,
+        limit: int = 50,
     ) -> list[dict]:
         """
         Get conversation history for a specific session.
