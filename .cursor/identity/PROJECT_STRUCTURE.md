@@ -1,6 +1,6 @@
 # Vestry Project Structure
 
-*Last scanned: 2026-02-03T01:25:35Z*
+*Last scanned: 2026-02-03T12:45:00Z*
 
 ## Backend (vestry/)
 
@@ -171,11 +171,14 @@ Current layout is **components-first**; target architecture is FSD.
 ### Pages
 | Page | Route | Purpose |
 |------|-------|---------|
-| `ChatPage/` | / | Main CFO chat interface |
-| `SavingsPage/` | /savings | Piggy bank management |
-| `TransactionsPage/` | /transactions | Transaction list |
-| `landing/` | /landing | Marketing page |
+| `landing/` | / | Marketing landing page |
+| `ChatPage/` | /chat | Main CFO chat interface |
 | `quant/` | /quant | Quant dashboard |
+| `TransactionsPage/` | /transactions | Transaction list |
+| `SavingsPage/` | /savings | Piggy bank management |
+| `ChangelogPage/` | /changelog | Release notes / changelog |
+
+**CRITICAL**: Pages must NOT render `<GlobalNav />`. It is rendered ONCE at `App.tsx` level with shared `marketData`.
 
 ### ChatPage Components
 | File | Purpose |
@@ -231,8 +234,11 @@ Current layout is **components-first**; target architecture is FSD.
 - `ui/`: Button, Card, Input, Select, DatePicker, GlassSurface, GradualBlur, GlobalNav, Dither, Icons
 
 ### Hooks
-- `useApi.ts`: streaming API client with SSE
-- `useConsole.ts`: console logger
+| Hook | Purpose |
+|------|---------|
+| `useApi.ts` | Streaming API client with SSE |
+| `useConsole.ts` | Console logger |
+| `useMarketData.ts` | Centralized market data fetching (used by App.tsx for GlobalNav) |
 
 ### Shared
 - `api/`: client, fetcher, hooks, schemas (267 generated types), streaming, types
@@ -240,8 +246,30 @@ Current layout is **components-first**; target architecture is FSD.
 - `index.ts`: exports
 
 ### Root
-- `App.tsx`, `main.tsx`: entry points
-- `index.css`: global styles
+| File | Purpose |
+|------|---------|
+| `main.tsx` | React DOM entry point |
+| `App.tsx` | App shell with routes + GlobalNav (single render point) |
+| `index.css` | Global styles |
+
+#### App.tsx Architecture
+```tsx
+function AppContent() {
+  const { marketData, marketLoading } = useMarketData()  // Centralized fetch
+
+  return (
+    <>
+      <GlobalNav marketData={marketData} marketLoading={marketLoading} />
+      <Routes>
+        {/* Pages render content only, NO GlobalNav */}
+        <Route path="/" element={<LandingPage />} />
+        <Route path="/chat" element={<ChatPage />} />
+        ...
+      </Routes>
+    </>
+  )
+}
+```
 
 ---
 
@@ -322,6 +350,7 @@ Frontend:
 - **MCP Protocol**: Tools exposed via standardized ToolSpec/ToolResult
 - **Markdown-First**: Strategist outputs markdown with inline `[[citations]]`
 - **Citation System**: `[[label:value:source]]` for data provenance
+- **Single GlobalNav**: Rendered ONCE in App.tsx; pages must NOT import/render GlobalNav
 
 ---
 
@@ -339,6 +368,11 @@ Frontend:
 
 ## Recent Changes
 
+- **2026-02-03**: GlobalNav centralization
+  - Moved GlobalNav from page-level to App.tsx (single render point)
+  - Created `useMarketData` hook for shared market data fetching
+  - Removed duplicate GlobalNav from ChatPage, ChangelogPage, SavingsPage
+  - Pages now render content only; GlobalNav is App-level concern
 - **2026-02-03**: Quant transparency + shock configuration
   - Added shock profile parameters (mild/standard/severe) for `quant_deep_scan`
   - Emitted `indicator_values` for spending simulation, expenses, income, and cashflow logs

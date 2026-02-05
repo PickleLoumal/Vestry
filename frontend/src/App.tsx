@@ -1,7 +1,8 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { BrowserRouter, Routes, Route } from 'react-router-dom'
-import { LandingPage, QuantPage, ChatPage, TransactionsPage, SavingsPage } from './pages'
+import { LandingPage, QuantPage, ChatPage, TransactionsPage, SavingsPage, ChangelogPage } from './pages'
 import { GlobalNav } from './components/ui/GlobalNav'
+import { useMarketData } from './hooks'
 
 // Create a client
 const queryClient = new QueryClient({
@@ -14,19 +15,30 @@ const queryClient = new QueryClient({
   },
 })
 
+function AppContent() {
+  const { marketData, marketLoading } = useMarketData()
+
+  return (
+    <>
+      <GlobalNav marketData={marketData} marketLoading={marketLoading} />
+      {/* Each page handles its own top padding to avoid background color mismatch */}
+      <Routes>
+        <Route path="/" element={<LandingPage />} />
+        <Route path="/quant" element={<QuantPage />} />
+        <Route path="/transactions" element={<TransactionsPage />} />
+        <Route path="/savings" element={<SavingsPage />} />
+        <Route path="/chat" element={<ChatPage />} />
+        <Route path="/changelog" element={<ChangelogPage />} />
+      </Routes>
+    </>
+  )
+}
+
 function App() {
   return (
     <QueryClientProvider client={queryClient}>
       <BrowserRouter>
-        <GlobalNav />
-        {/* Each page handles its own top padding to avoid background color mismatch */}
-        <Routes>
-          <Route path="/" element={<LandingPage />} />
-          <Route path="/quant" element={<QuantPage />} />
-          <Route path="/transactions" element={<TransactionsPage />} />
-          <Route path="/savings" element={<SavingsPage />} />
-          <Route path="/chat" element={<ChatPage />} />
-        </Routes>
+        <AppContent />
       </BrowserRouter>
     </QueryClientProvider>
   )

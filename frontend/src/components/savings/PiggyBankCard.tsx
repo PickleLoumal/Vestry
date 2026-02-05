@@ -145,7 +145,7 @@ export function PiggyBankCard({ piggyBank, onClick }: PiggyBankCardProps) {
                 className="w-full"
               >
                 <div className="flex items-baseline gap-1 h-[72px]">
-                  <span className="text-[10px] font-mono text-zinc-400 uppercase tracking-wider translate-y-[-8px]">
+                  <span className="text-[10px] font-mono text-zinc-400 tracking-tight translate-y-[-8px]">
                     {piggyBank.currency_code === 'HKD' ? 'HK$' : piggyBank.currency_code}
                   </span>
                   <span className="text-4xl font-light tracking-tighter text-zinc-900">

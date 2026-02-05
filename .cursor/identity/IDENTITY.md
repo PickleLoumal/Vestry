@@ -129,3 +129,17 @@
 - **tool_transparency**: surface_tool_metrics_in_thinking_stream _(Reason: User wanted simulation and tool results visible, not just status)_
 - **analysis_param_control**: orchestrator_drives_defaults _(Reason: User requested shock params be decided by orchestrator instead of hardcoded)_
 - **typography_verification**: enforce_minimalist_typography_post_change _(Reason: User explicitly checked compliance and expected immediate fixes)_
+
+### 2026-02-03 - GlobalNav Centralization Reflection
+- **root_component_architecture**: single_render_at_app_level _(Reason: GlobalNav was duplicated in 3 pages; root nav/layout should ONLY render in App.tsx)_
+- **fix_verification**: grep_all_imports_after_fix _(Reason: Missed ChangelogPage/SavingsPage after fixing ChatPage; must search all usages)_
+- **shared_data_pattern**: extract_to_hooks_share_via_app _(Reason: Created useMarketData hook for centralized fetching; pages shouldn't fetch their own)_
+
+### 2026-02-05 - Schema Sync Workflow Reflection
+- **schema_change_workflow**: prompt_codegen_after_backend_change _(Reason: User expects `just codegen` to be prompted when backend Pydantic schemas change)_
+- **llm_data_bypass**: static_data_bypasses_llm _(Reason: LaTeX formulas should go directly to frontend, not through LLM prompts)_
+
+### 2026-02-05 - Citation Enforcement and Typography Compliance
+- **citation_enforcement**: all_numbers_must_be_cited _(Reason: User found naked numbers like "2.5 months (34% reduction)" - both values must use [[citation]])_
+- **typography_forbidden_classes**: never_uppercase_or_tracking_wider _(Reason: Multiple components violated minimalist-typography; must grep for violations after changes)_
+- **prompt_consistency**: update_all_prompt_files_together _(Reason: Citation rules in system.py and synthesis.py must stay in sync)_

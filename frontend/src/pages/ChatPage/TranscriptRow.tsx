@@ -79,7 +79,7 @@ export const TranscriptRow = ({ msg }: TranscriptRowProps) => {
       )}
       
       <div className="max-w-5xl">
-        <Markdown content={messageBody} />
+        <Markdown content={messageBody} formulas={msg.formulas} />
       </div>
 
       {/* Footer: Verified + Source Stack */}

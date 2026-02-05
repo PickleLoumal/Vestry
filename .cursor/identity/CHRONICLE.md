@@ -40,9 +40,9 @@ This document records patterns, learnings, and evolution over time.
 
 | Metric | Value |
 |--------|-------|
-| Total Entries | 51+ |
-| Success Rate | ~72% |
-| Last Evolution | 2026-02-03T00:15:00Z |
+| Total Entries | 56+ |
+| Success Rate | ~73% |
+| Last Evolution | 2026-02-05T22:45:00Z |
 
 ---
 *Auto-updated by hooks/reflect.sh and hooks/learn-from-response.sh*
@@ -228,3 +228,27 @@ This document records patterns, learnings, and evolution over time.
 - [2026-02-03T01:26:22Z] **FAILURE** -> Initial tool completions only returned status, masking useful metrics -> Action: Audit on_event emissions to ensure completion events carry summary data
 - [2026-02-03T01:26:22Z] **PATTERN** -> User repeatedly requests transparency into tool calculations and results -> Action: Provide data-flow explanations and expose key metrics in logs/metadata
 - [2026-02-03T01:26:22Z] **PATTERN** -> User explicitly checks minimalist typography compliance after UI changes -> Action: Verify typography rules post-change and fix deviations immediately
+
+### 2026-02-03T12:30:00Z - GlobalNav Component Centralization Session
+
+- [2026-02-03T12:30:00Z] **FAILURE** -> Fixed GlobalNav market data in ChatPage but didn't grep for other pages with same issue; user had to report ChangelogPage still broken -> Action: When fixing component hierarchy bugs, ALWAYS grep for all imports of that component across codebase
+- [2026-02-03T12:30:00Z] **FAILURE** -> Multiple pages (ChatPage, ChangelogPage, SavingsPage) each rendered their own `<GlobalNav />` instead of relying on App-level render -> Action: Root-level nav/layout components should ONLY be rendered in App.tsx; pages should NOT import GlobalNav
+- [2026-02-03T12:30:00Z] **SUCCESS** -> Created `useMarketData` hook to centralize market data fetching logic, shared across all pages via App.tsx -> Action: Extract shared data fetching to custom hooks when multiple components need same data
+- [2026-02-03T12:30:00Z] **SUCCESS** -> Moved GlobalNav from page-level to App.tsx with props `marketData` and `marketLoading` -> Action: Shared UI chrome (nav, footer) belongs in App.tsx; pages handle only content
+- [2026-02-03T12:30:00Z] **PATTERN** -> User catches edge cases that agent misses ("ChangelogPage还是看不到") -> Action: After fixing one instance, proactively search for all similar instances before declaring done
+- [2026-02-03T12:30:00Z] **INSIGHT** -> Architectural rule: Root navigation components (GlobalNav) must be rendered ONCE at App level, never inside individual pages -> Action: Add to code review checklist: verify no page-level GlobalNav imports
+
+### 2026-02-05T14:30:00Z - LaTeX Formulas Full-Stack Implementation
+
+- [2026-02-05T14:30:00Z] **SUCCESS** -> Implemented full-stack LaTeX formula transparency: Quant generates formulas → pipeline extracts → ResultChunk carries → frontend FormulaAccordion renders -> Action: For new data fields, trace full data flow before implementing
+- [2026-02-05T14:30:00Z] **SUCCESS** -> Removed LLM prompt injection of LaTeX formulas - formulas now bypass LLM entirely and render directly in frontend -> Action: Static data should NOT go through LLM prompts; use separate channels
+- [2026-02-05T14:30:00Z] **FAILURE** -> Modified backend ResultChunk schema (added formulas field) but only manually updated streaming.ts Zod schema; didn't prompt user to run `just codegen` -> Action: ALWAYS prompt user to run `just codegen` when backend Pydantic schemas change
+- [2026-02-05T14:30:00Z] **PATTERN** -> User expects codegen to be run after backend schema changes to keep frontend types in sync -> Action: After ANY change to vestry/presentation/schemas/, prompt: "Run `just codegen` to sync frontend types"
+
+### 2026-02-05T22:45:00Z - Citation Enforcement and Typography Compliance
+
+- [2026-02-05T22:45:00Z] **SUCCESS** -> Strengthened citation enforcement in strategist prompts: "ALL NUMBERS MUST USE CITATIONS" with explicit "value + percentage change" pattern examples -> Action: When LLM outputs naked numbers, check prompt for citation enforcement rules
+- [2026-02-05T22:45:00Z] **SUCCESS** -> Fixed citation pattern for `2.5 months (34% reduction)` → `[[Runway:2.5 months:calc]] ([[Reduction:34%:calc]])` with dual citation requirement -> Action: When showing value with percentage change, BOTH must be cited
+- [2026-02-05T22:45:00Z] **FAILURE** -> Multiple UI components (PiggyBankCard, ChatSessionSidebar, PiggyBankDetailModal, AnomaliesList, FormulaAccordion) violated minimalist-typography rules with `uppercase tracking-wider` -> Action: After ANY typography change, grep codebase for `uppercase` and `tracking-wider` to catch violations
+- [2026-02-05T22:45:00Z] **PATTERN** -> User strictly enforces minimalist-typography rules across all components; expects immediate fixes when violations found -> Action: Never use `uppercase` or `tracking-wider` in any component; prefer `tracking-tight` or default
+- [2026-02-05T22:45:00Z] **INSIGHT** -> Citation prompt constraints need to be reinforced in BOTH system.py (runtime) AND synthesis.py (LangFuse templates) for consistency -> Action: When updating prompt rules, update all prompt files that reference the same concept

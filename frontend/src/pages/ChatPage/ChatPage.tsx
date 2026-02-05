@@ -1,10 +1,7 @@
 import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import type { ChatMessage } from './types';
-import type { MarketDataResponse } from '@/shared/api';
 import { parseStreamingResponse, type LogChunk, type ResultChunk } from '@/shared/api/streaming';
 import { getTimeCode } from './utils';
-import { GlobalNav } from '@/components/ui/GlobalNav';
-import { MarketIntelligenceStrip } from './MarketIntelligenceStrip';
 import { TranscriptRow } from './TranscriptRow';
 import { WealthSidebar } from './WealthSidebar';
 import { ChatInput } from './ChatInput';
@@ -111,10 +108,6 @@ export default function ChatPage() {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const [quantMetrics, setQuantMetrics] = useState<any | null>(null);
   
-  // Real market data from yfinance
-  const [marketData, setMarketData] = useState<MarketDataResponse | null>(null);
-  const [marketLoading, setMarketLoading] = useState(true);
-  
   // Trigger to refresh session sidebar after message sent
   const [sessionRefreshTrigger, setSessionRefreshTrigger] = useState(0);
   
@@ -131,120 +124,35 @@ export default function ChatPage() {
   
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
-  const isInitialMarketFetch = useRef(true);
 
-  // Fetch initial data on mount - parallelized to eliminate waterfall
+  // Fetch quant metrics on mount
   useEffect(() => {
-    const fetchInitialData = async () => {
-      // Only show loading on initial fetch, not on refresh
-      if (isInitialMarketFetch.current) {
-        setMarketLoading(true);
-      }
+    const fetchQuantMetrics = async () => {
+      try {
+        const response = await fetch('http://127.0.0.1:8000/quant/deepscan', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': 'Bearer dev-token'
+          },
+          body: JSON.stringify({})
+        });
 
-      // Start both fetches in parallel
-      const metricsPromise = fetch('http://127.0.0.1:8000/quant/deepscan', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': 'Bearer dev-token'
-        },
-        body: JSON.stringify({})
-      });
-
-      const marketPromise = fetch('http://127.0.0.1:8000/market/dashboard', {
-        method: 'GET',
-        headers: {
-          'Authorization': 'Bearer dev-token'
-        }
-      });
-
-      // Await both in parallel
-      const [metricsResult, marketResult] = await Promise.allSettled([
-        metricsPromise,
-        marketPromise
-      ]);
-
-      // Handle metrics response
-      if (metricsResult.status === 'fulfilled' && metricsResult.value.ok) {
-        try {
-          const data = await metricsResult.value.json();
+        if (response.ok) {
+          const data = await response.json();
           if (data.metrics) {
             setQuantMetrics(data.metrics);
           }
-        } catch {
-          console.log('Initial metrics parse failed');
+        } else {
+          console.log('Initial metrics fetch failed, will populate on first query');
         }
-      } else {
-        console.log('Initial metrics fetch failed, will populate on first query');
-      }
-
-      // Handle market data response
-      if (marketResult.status === 'fulfilled') {
-        try {
-          if (!marketResult.value.ok) {
-            throw new Error(`HTTP ${marketResult.value.status}: ${marketResult.value.statusText}`);
-          }
-          
-          const data: MarketDataResponse = await marketResult.value.json();
-          
-          // Validate data structure
-          if (data && Array.isArray(data.fx_rates) && Array.isArray(data.indices) && Array.isArray(data.crypto)) {
-            setMarketData(data);
-            setMarketLoading(false);
-            isInitialMarketFetch.current = false;
-          } else {
-            console.error('Invalid market data structure:', data);
-            if (isInitialMarketFetch.current) {
-              setMarketLoading(false);
-              isInitialMarketFetch.current = false;
-            }
-          }
-        } catch (error) {
-          console.error('Market data parse failed:', error);
-          if (isInitialMarketFetch.current) {
-            setMarketLoading(false);
-            isInitialMarketFetch.current = false;
-          }
-        }
-      } else {
-        console.error('Market data fetch failed:', marketResult.reason);
-        if (isInitialMarketFetch.current) {
-          setMarketLoading(false);
-          isInitialMarketFetch.current = false;
-        }
+      } catch {
+        console.log('Initial metrics parse failed');
       }
     };
 
-    // Fetch market data for interval refresh (only market, not metrics)
-    const refreshMarketData = async () => {
-      try {
-        const response = await fetch('http://127.0.0.1:8000/market/dashboard', {
-          method: 'GET',
-          headers: {
-            'Authorization': 'Bearer dev-token'
-          }
-        });
-        
-        if (!response.ok) {
-          throw new Error(`HTTP ${response.status}: ${response.statusText}`);
-        }
-        
-        const data: MarketDataResponse = await response.json();
-        
-        if (data && Array.isArray(data.fx_rates) && Array.isArray(data.indices) && Array.isArray(data.crypto)) {
-          setMarketData(data);
-        }
-      } catch (error) {
-        console.error('Market data refresh failed:', error);
-      }
-    };
-    
-    fetchInitialData();
-    
-    // Refresh market data every 60 seconds
-    const interval = setInterval(refreshMarketData, 60000);
-    return () => clearInterval(interval);
-  }, []); // Only run on mount
+    fetchQuantMetrics();
+  }, []);
 
   // Scroll to user's new message only (not to AI response)
   const scrollToUserMessage = useRef(false);
@@ -437,6 +345,7 @@ export default function ChatPage() {
           content: markdown,
           markdown,
           sourceUrls: chunk.source_urls ?? [],
+          formulas: chunk.formulas ?? {},
           timestamp: getTimeCode(),
           verified: true,
           ref: `REC-${Math.floor(Math.random() * 900) + 100}`,
@@ -524,14 +433,6 @@ export default function ChatPage() {
 
   return (
     <div className="h-screen bg-white text-zinc-900 font-sans text-[16px] font-normal tracking-[-0.01em] selection:bg-zinc-900 selection:text-white overflow-hidden flex flex-col pt-[100px]">
-      
-      {/* GlobalNav is position:fixed, so it's outside the flow */}
-      <GlobalNav 
-        marketData={marketData}
-        marketLoading={marketLoading}
-      />
-
-
       {/* TRIPTYCH LAYOUT - Three independent scrolling columns */}
       <div className="flex flex-1 min-h-0">
         

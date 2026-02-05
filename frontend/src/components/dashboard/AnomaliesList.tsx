@@ -27,7 +27,7 @@ export function AnomaliesList({ anomalies }: AnomaliesListProps) {
           <>
             {spikes.map((s, i) => (
               <li key={`spike-${i}`} className="text-red-800 bg-red-50 p-2 rounded border border-red-100">
-                <div className="font-bold text-[10px] uppercase tracking-wider opacity-70">
+                <div className="text-[10px] font-medium tracking-tight opacity-70">
                   Expense Spike
                 </div>
                 {s.period}: {formatCurrency(s.expense)} (Z-Score: {s.zscore.toFixed(1)})
@@ -35,7 +35,7 @@ export function AnomaliesList({ anomalies }: AnomaliesListProps) {
             ))}
             {dupes.map((d, i) => (
               <li key={`dupe-${i}`} className="text-brown-600 bg-brown-50 p-2 rounded border border-brown-100">
-                <div className="font-bold text-[10px] uppercase tracking-wider opacity-70">
+                <div className="text-[10px] font-medium tracking-tight opacity-70">
                   Possible Duplicate
                 </div>
                 {d.date}: {d.description} ({formatCurrency(d.amount)})

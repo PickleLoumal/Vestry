@@ -1,7 +1,6 @@
 import { useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { Plus, PiggyBank as PiggyIcon } from 'lucide-react'
-import { GlobalNav } from '@/components/ui/GlobalNav'
 import { PiggyBankCard, CreatePiggyBankForm, PiggyBankDetailModal, usePiggyBanks } from '@/components/savings'
 import type { PiggyBank } from '@/components/savings'
 
@@ -16,8 +15,6 @@ export function SavingsPage() {
 
   return (
     <div className="min-h-screen bg-white text-zinc-900 font-sans selection:bg-zinc-900 selection:text-white">
-      <GlobalNav />
-      
       <main className="pt-[120px] pb-24 px-8 lg:px-16 min-h-screen relative">
         {/* Background Texture */}
         <div className="fixed inset-0 bg-noise opacity-50 pointer-events-none z-0" />

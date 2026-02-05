@@ -124,7 +124,7 @@ export function PiggyBankDetailModal({ piggyBank, onClose }: PiggyBankDetailModa
           {/* Progress Section */}
           <div className="mb-8">
             <div className="flex items-baseline gap-2 mb-4">
-              <span className="text-[10px] font-mono text-zinc-400 uppercase tracking-wider">{piggyBank.currency_code === 'HKD' ? 'HK$' : piggyBank.currency_code}</span>
+              <span className="text-[10px] font-mono text-zinc-400 tracking-tight">{piggyBank.currency_code === 'HKD' ? 'HK$' : piggyBank.currency_code}</span>
               <span className="text-5xl font-light tracking-tighter text-zinc-900">
                 {piggyBank.current_amount.toLocaleString()}
               </span>

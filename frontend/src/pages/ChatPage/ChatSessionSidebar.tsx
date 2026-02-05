@@ -204,7 +204,7 @@ export function ChatSessionSidebar({
       
       {/* Footer */}
       <div className="px-6 py-6 border-t border-zinc-50/50 mt-auto">
-        <div className="flex items-center justify-between text-[10px] text-zinc-300 font-mono uppercase tracking-wider">
+        <div className="flex items-center justify-between text-[10px] text-zinc-300 font-mono tracking-tight">
           <div className="flex items-center gap-2">
             <div className="w-1.5 h-1.5 rounded-full bg-emerald-500/20 ring-1 ring-emerald-500/40" />
             <span>System Online</span>

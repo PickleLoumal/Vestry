@@ -42,6 +42,7 @@ const SUBMENU_DATA: Record<string, SubmenuData> = {
           { text: 'AI Research', href: '/chat' },
           { text: 'Deep Scan', href: '/chat/scan', comingSoon: true },
           { text: 'Agent Reports', href: '/chat/reports', comingSoon: true },
+          { text: 'Changelog', href: '/changelog' },
         ]
       }
     ]
