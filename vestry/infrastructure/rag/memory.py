@@ -129,9 +129,10 @@ class MemoryService:
         """)
 
         # Migration: Add references column for citation provenance
+        # Note: "references" must be quoted as it's a PostgreSQL reserved keyword
         await conn.execute("""
             ALTER TABLE rag_conversations 
-            ADD COLUMN IF NOT EXISTS references JSONB
+            ADD COLUMN IF NOT EXISTS "references" JSONB
         """)
 
         # Migration: Add formulas column for Quant calculations
@@ -244,7 +245,7 @@ class MemoryService:
             await conn.execute(
                 """
                 INSERT INTO rag_conversations
-                (id, session_id, query, response_summary, tools_used, output_schema, markdown, source_urls, thinking_steps, thinking_start_ms, references, formulas, embedding, success, created_at)
+                (id, session_id, query, response_summary, tools_used, output_schema, markdown, source_urls, thinking_steps, thinking_start_ms, "references", formulas, embedding, success, created_at)
                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10, $11::jsonb, $12::jsonb, $13::vector, $14, $15)
                 ON CONFLICT (id) DO UPDATE SET
                     response_summary = EXCLUDED.response_summary,
@@ -254,7 +255,7 @@ class MemoryService:
                     source_urls = EXCLUDED.source_urls,
                     thinking_steps = EXCLUDED.thinking_steps,
                     thinking_start_ms = EXCLUDED.thinking_start_ms,
-                    references = EXCLUDED.references,
+                    "references" = EXCLUDED."references",
                     formulas = EXCLUDED.formulas,
                     success = EXCLUDED.success
                 """,
@@ -303,7 +304,7 @@ class MemoryService:
                 """
                 SELECT id, session_id, query, response_summary, tools_used,
                        output_schema, markdown, source_urls, thinking_steps,
-                       thinking_start_ms, references, formulas, success, created_at
+                       thinking_start_ms, "references", formulas, success, created_at
                 FROM rag_conversations
                 WHERE session_id = $1
                 ORDER BY created_at DESC

@@ -12,12 +12,16 @@ interface ChatInputProps {
 export const ChatInput = ({ input, setInput, isProcessing, handleSend }: ChatInputProps) => {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const [isSent, setIsSent] = useState(false);
+  const [isMultiLine, setIsMultiLine] = useState(false);
 
-  // Auto-resize textarea
+  // Auto-resize textarea and detect multi-line
   useEffect(() => {
     if (textareaRef.current) {
       textareaRef.current.style.height = 'auto';
-      textareaRef.current.style.height = `${Math.min(textareaRef.current.scrollHeight, 200)}px`;
+      const scrollHeight = textareaRef.current.scrollHeight;
+      textareaRef.current.style.height = `${Math.min(scrollHeight, 200)}px`;
+      // Single line is ~40px, multi-line is >50px
+      setIsMultiLine(scrollHeight > 50);
     }
   }, [input]);
 
@@ -47,7 +51,7 @@ export const ChatInput = ({ input, setInput, isProcessing, handleSend }: ChatInp
     <div className="w-full pointer-events-none flex flex-col items-center">
       <div className="w-full max-w-3xl pointer-events-auto relative">
         <div className={`
-          relative flex items-end gap-2 p-2 pl-4
+          relative flex ${isMultiLine ? 'flex-col' : 'items-end'} gap-2 p-2 pl-6
           bg-white
           transition-all duration-300 ease-[cubic-bezier(0.23,1,0.32,1)]
           rounded-[26px]
@@ -68,7 +72,7 @@ export const ChatInput = ({ input, setInput, isProcessing, handleSend }: ChatInp
               max-h-[200px] py-2.5
               disabled:opacity-50 disabled:cursor-not-allowed
             "
-            placeholder="Ask anything..."
+            placeholder="Ask your money anything..."
             value={input}
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={onKeyDown}
@@ -77,8 +81,11 @@ export const ChatInput = ({ input, setInput, isProcessing, handleSend }: ChatInp
             spellCheck={false}
           />
           
-          {/* Right Actions */}
-          <div className="flex items-center gap-1 pb-1.5 pr-1.5">
+          {/* Actions - inline when single line, full row when multi-line */}
+          <div className={`
+            flex items-center gap-1
+            ${isMultiLine ? 'w-full justify-end pr-2 pb-1' : 'pb-1.5 pr-1.5'}
+          `}>
              {/* Mic Button */}
              <button 
                className="p-2 text-zinc-400 hover:text-zinc-600 transition-colors rounded-full hover:bg-zinc-100"

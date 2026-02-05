@@ -192,9 +192,10 @@ class RagStore:
                 ADD COLUMN IF NOT EXISTS thinking_start_ms BIGINT
             """)
 
+            # Note: "references" must be quoted as it's a PostgreSQL reserved keyword
             await conn.execute("""
                 ALTER TABLE rag_conversations 
-                ADD COLUMN IF NOT EXISTS references JSONB
+                ADD COLUMN IF NOT EXISTS "references" JSONB
             """)
 
             await conn.execute("""

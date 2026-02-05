@@ -461,7 +461,13 @@ class QuantMcpServer:
                     return ToolResult(name=tool_name, ok=True, output=output)
 
                 case "quant_simulate_spending":
-                    expense_amount = arguments["expense_amount"]
+                    expense_amount = arguments.get("expense_amount")
+                    if expense_amount is None:
+                        return ToolResult(
+                            name=tool_name,
+                            ok=False,
+                            error="Missing required argument 'expense_amount'. Get price from scout_web_search first if unknown.",
+                        )
                     expense_currency = arguments.get("expense_currency", "HKD")
                     if on_event:
                         on_event("quant", f"Simulating {expense_currency} {expense_amount:,.0f} expense", "tools", {

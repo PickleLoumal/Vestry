@@ -111,16 +111,8 @@ export default function ChatPage() {
   // Trigger to refresh session sidebar after message sent
   const [sessionRefreshTrigger, setSessionRefreshTrigger] = useState(0);
   
-  const [chatHistory, setChatHistory] = useState<ChatMessage[]>([
-    {
-      id: 1,
-      role: 'strategist',
-      content: "Morning briefing. Your ledger is synced and markets are open. Ready for analysis.",
-      timestamp: '08:01:23',
-      verified: true,
-      ref: 'SYS-001'
-    }
-  ]);
+  // Start with empty history - shows centered greeting for new sessions
+  const [chatHistory, setChatHistory] = useState<ChatMessage[]>([]);
   
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
@@ -176,14 +168,8 @@ export default function ChatPage() {
         const history = await response.json();
         
         if (history.length === 0) {
-          setChatHistory([{
-            id: Date.now(),
-            role: 'strategist',
-            content: "Session restored. No previous messages found.",
-            timestamp: getTimeCode(),
-            verified: true,
-            ref: 'SYS-RESTORE'
-          }]);
+          // Empty history - show centered greeting
+          setChatHistory([]);
           return;
         }
         
@@ -246,21 +232,13 @@ export default function ChatPage() {
           scrollContainerRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
         }, 100);
       } else {
-        setChatHistory([{
-          id: Date.now(),
-          role: 'strategist',
-          content: "Failed to load session history.",
-          timestamp: getTimeCode(),
-        }]);
+        // API error - show empty greeting instead of error message
+        setChatHistory([]);
       }
     } catch (error) {
       console.error('Failed to fetch session history:', error);
-      setChatHistory([{
-        id: Date.now(),
-        role: 'strategist',
-        content: "Error loading session history.",
-        timestamp: getTimeCode(),
-      }]);
+      // Network error - show empty greeting instead of error message
+      setChatHistory([]);
     }
   }, []);
 
@@ -424,15 +402,13 @@ export default function ChatPage() {
     const newId = crypto.randomUUID();
     setSessionId(newId);
     setStorageItem(SESSION_STORAGE_KEY, newId);
-    setChatHistory([{
-      id: Date.now(),
-      role: 'strategist',
-      content: "New session started. Ready for analysis.",
-      timestamp: getTimeCode(),
-      verified: true,
-      ref: 'SYS-NEW'
-    }]);
+    // Empty chat history for new session - shows centered greeting
+    setChatHistory([]);
   };
+
+  // Detect if this is a fresh/empty session (no real conversation yet)
+  const isEmptySession = chatHistory.length === 0 || 
+    (chatHistory.length === 1 && chatHistory[0].role === 'strategist' && chatHistory[0].ref?.startsWith('SYS-'));
 
   return (
     <div className="h-screen bg-white text-zinc-900 font-sans text-[16px] font-normal tracking-[-0.01em] selection:bg-zinc-900 selection:text-white overflow-hidden flex flex-col pt-[54px]">
@@ -452,60 +428,117 @@ export default function ChatPage() {
         {/* CENTER COLUMN: Chat - Independent scroll + floating input */}
         <main className="flex-1 flex flex-col min-w-0 min-h-0 relative overflow-hidden bg-white">
           
-          {/* Top GradualBlur overlay */}
-          <GradualBlur 
-            position="top" 
-            height="4rem"
-            exponential={true}
-            strength={0}
-            divCount={4}
-            opacity={0.8}
-            zIndex={10}
-            className="pointer-events-none"
-          />
-          
-          {/* Scrollable transcript area */}
-          <div ref={scrollContainerRef} className="absolute inset-0 overflow-y-auto scrollbar-hide">
-            <div className="max-w-6xl mx-auto px-8 md:px-16 pt-12 pb-48 min-h-full flex flex-col">
-              
-              {/* Spacer - pushes content to bottom when few messages */}
-              <div className="flex-1" />
-              
-              {/* Messages */}
-              <div className="space-y-16 md:space-y-24">
-                <AnimatePresence initial={false}>
-                  {chatHistory.map((msg, index) => (
-                    <motion.div
-                      key={msg.id}
-                      initial={{ opacity: 0, y: 20 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      transition={{ 
-                        duration: 0.5, 
-                        ease: [0.23, 1, 0.32, 1],
-                        delay: index === chatHistory.length - 1 ? 0 : 0.1
-                      }}
-                    >
-                      <TranscriptRow msg={msg} />
-                    </motion.div>
-                  ))}
-                </AnimatePresence>
+          {isEmptySession ? (
+            /* EMPTY SESSION: Centered greeting + input (input-centered, not title-centered) */
+            <div className="flex-1 flex flex-col items-center justify-center px-8 md:px-16 pb-24">
+              <div className="w-full max-w-3xl flex flex-col items-center">
+                {/* Greeting */}
+                <motion.div
+                  initial={{ opacity: 0, y: 10 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ duration: 0.6, ease: [0.23, 1, 0.32, 1] }}
+                  className="mb-10 text-center"
+                >
+                  <h1 className="text-[32px] md:text-[40px] font-normal text-zinc-900 tracking-tight leading-[1.1] mb-3">
+                    What would you like to know?
+                  </h1>
+                  <p className="text-[15px] text-zinc-400 font-normal">
+                    Ask about your finances, market trends, or spending decisions
+                  </p>
+                </motion.div>
+                
+                {/* Centered Input */}
+                <motion.div 
+                  layoutId="chat-input-container"
+                  layout="position"
+                  initial={{ opacity: 0, y: 10 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ 
+                    layout: {
+                      type: "spring", 
+                      stiffness: 120, 
+                      damping: 20,
+                      mass: 1
+                    }
+                  }}
+                  className="w-full max-w-3xl"
+                >
+                  <ChatInput 
+                    input={input}
+                    setInput={setInput}
+                    isProcessing={isProcessing}
+                    handleSend={handleSend}
+                  />
+                </motion.div>
               </div>
-              
-              <div ref={messagesEndRef} />
             </div>
-          </div>
-
-          {/* FLOATING INPUT - Absolute positioned with gradient fade */}
-          <div className="absolute bottom-0 left-0 right-0 z-20 pointer-events-none px-8 md:px-16 pb-10 pt-32 bg-gradient-to-t from-white via-white/95 to-transparent">
-            <div className="max-w-5xl mx-auto w-full">
-              <ChatInput 
-                input={input}
-                setInput={setInput}
-                isProcessing={isProcessing}
-                handleSend={handleSend}
+          ) : (
+            /* ACTIVE SESSION: Normal chat layout */
+            <>
+              {/* Top GradualBlur overlay */}
+              <GradualBlur 
+                position="top" 
+                height="4rem"
+                exponential={true}
+                strength={0}
+                divCount={4}
+                opacity={0.8}
+                zIndex={10}
+                className="pointer-events-none"
               />
-            </div>
-          </div>
+              
+              {/* Scrollable transcript area */}
+              <div ref={scrollContainerRef} className="absolute inset-0 overflow-y-auto scrollbar-hide">
+                <div className="max-w-6xl mx-auto px-8 md:px-16 pt-12 pb-48">
+                  {/* Messages - top to bottom */}
+                  <div className="space-y-16 md:space-y-24">
+                    <AnimatePresence initial={false}>
+                      {chatHistory.map((msg, index) => (
+                        <motion.div
+                          key={msg.id}
+                          initial={{ opacity: 0, y: 20 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          transition={{ 
+                            duration: 0.5, 
+                            ease: [0.23, 1, 0.32, 1],
+                            delay: index === chatHistory.length - 1 ? 0 : 0.1
+                          }}
+                        >
+                          <TranscriptRow msg={msg} />
+                        </motion.div>
+                      ))}
+                    </AnimatePresence>
+                  </div>
+                  
+                  <div ref={messagesEndRef} />
+                </div>
+              </div>
+
+              {/* FLOATING INPUT - Absolute positioned with gradient fade */}
+              <div className="absolute bottom-0 left-0 right-0 z-20 pointer-events-none px-8 md:px-16 pb-10 pt-32 bg-gradient-to-t from-white via-white/95 to-transparent flex justify-center">
+                <motion.div 
+                  layoutId="chat-input-container"
+                  layout="position"
+                  className="w-full max-w-3xl"
+                  transition={{ 
+                    layout: {
+                      type: "spring", 
+                      stiffness: 120, 
+                      damping: 20,
+                      mass: 1
+                    }
+                  }}
+                >
+                  <ChatInput 
+                    input={input}
+                    setInput={setInput}
+                    isProcessing={isProcessing}
+                    handleSend={handleSend}
+                  />
+                </motion.div>
+              </div>
+            </>
+          )}
 
         </main>
 
