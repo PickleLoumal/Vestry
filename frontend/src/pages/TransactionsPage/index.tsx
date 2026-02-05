@@ -14,8 +14,12 @@ export function TransactionsPage() {
 
   const handleEdit = (transaction: TransactionResponse) => {
     setEditingTransaction(transaction)
-    // Future: Scroll to form and populate
-    console.log('Edit transaction:', transaction)
+    // Scroll to form
+    window.scrollTo({ top: 0, behavior: 'smooth' })
+  }
+
+  const handleCancelEdit = () => {
+    setEditingTransaction(null)
   }
 
   return (
@@ -26,9 +30,13 @@ export function TransactionsPage() {
         
         {/* Left: The Entry (Focus) - Fixed height, no scroll */}
         <aside className="w-full lg:w-5/12 xl:w-1/3 bg-white z-10 shadow-[20px_0_40px_-10px_rgba(0,0,0,0.02)] lg:h-[calc(100vh-48px)] lg:sticky lg:top-[48px] overflow-hidden">
-          <QuickAddForm onSuccess={() => {
-            // Optional: Trigger list refresh or show toast
-          }} />
+          <QuickAddForm 
+            editingTransaction={editingTransaction}
+            onCancelEdit={handleCancelEdit}
+            onSuccess={() => {
+              setEditingTransaction(null)
+            }} 
+          />
         </aside>
 
         {/* Right: The Ledger (Context) */}

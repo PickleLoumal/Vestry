@@ -90,7 +90,7 @@ export function TransactionCard({ transaction, onEdit, className }: TransactionC
 
       {/* Floating Actions - Absolute positioned */}
       <div className={cn(
-        'absolute right-4 top-1/2 -translate-y-1/2 flex items-center gap-4 pl-4 transition-all duration-300',
+        'absolute right-4 top-1/2 -translate-y-1/2 flex items-center gap-4 pl-4 transition-all duration-300 z-10',
         isHovered ? 'opacity-100 translate-x-0' : 'opacity-0 translate-x-4 pointer-events-none'
       )}>
         <button

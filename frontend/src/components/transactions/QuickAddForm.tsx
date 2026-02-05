@@ -1,11 +1,14 @@
 import { useState, useEffect } from 'react'
 import { Button } from '../ui/Button'
 import { TransactionTypeSelector, type TransactionType } from './TransactionTypeSelector'
-import { useAccountsForType, useCategories, useCreateTransaction } from './api'
+import { useAccountsForType, useCategories, useCreateTransaction, useUpdateTransaction } from './api'
 import { cn } from '../../lib/utils'
+import type { TransactionResponse } from './types'
 
 interface QuickAddFormProps {
+  editingTransaction?: TransactionResponse | null
   onSuccess?: () => void
+  onCancelEdit?: () => void
   className?: string
 }
 
@@ -18,7 +21,9 @@ function getTodayISO(): string {
   return `${year}-${month}-${day}`
 }
 
-export function QuickAddForm({ onSuccess, className }: QuickAddFormProps) {
+export function QuickAddForm({ editingTransaction, onSuccess, onCancelEdit, className }: QuickAddFormProps) {
+  const isEditing = !!editingTransaction
+
   // Form state
   const [type, setType] = useState<TransactionType>('expense')
   const [amount, setAmount] = useState('')
@@ -33,6 +38,39 @@ export function QuickAddForm({ onSuccess, className }: QuickAddFormProps) {
   const { data: accountsData, isLoading: accountsLoading } = useAccountsForType(type)
   const { data: categoriesData } = useCategories()
   const createTransaction = useCreateTransaction()
+  const updateTransaction = useUpdateTransaction()
+
+  // Populate form when editing
+  useEffect(() => {
+    if (editingTransaction) {
+      setType(editingTransaction.type as TransactionType)
+      setAmount(String(editingTransaction.amount))
+      setDescription(editingTransaction.description)
+      setDate(editingTransaction.date)
+      setCategoryName(editingTransaction.category || '')
+      setTag(editingTransaction.tags?.[0] || '日常开支')
+    }
+  }, [editingTransaction])
+
+  // Match accounts by name when editing and accounts are loaded
+  useEffect(() => {
+    if (editingTransaction && accountsData) {
+      // Find source account by name
+      const sourceMatch = accountsData.source_accounts?.find(
+        acc => acc.name === editingTransaction.source_account
+      )
+      if (sourceMatch) {
+        setSourceAccountId(sourceMatch.id)
+      }
+      // Find destination account by name
+      const destMatch = accountsData.destination_accounts?.find(
+        acc => acc.name === editingTransaction.destination_account
+      )
+      if (destMatch) {
+        setDestinationAccountId(destMatch.id)
+      }
+    }
+  }, [editingTransaction, accountsData])
 
   // Reset account selections when type changes
   useEffect(() => {
@@ -50,6 +88,22 @@ export function QuickAddForm({ onSuccess, className }: QuickAddFormProps) {
     }
   }, [accountsData, sourceAccountId, destinationAccountId])
 
+  const resetForm = () => {
+    setAmount('')
+    setDescription('')
+    setDate(getTodayISO())
+    setCategoryName('')
+    setTag('日常开支')
+    setSourceAccountId('')
+    setDestinationAccountId('')
+    setType('expense')
+  }
+
+  const handleCancel = () => {
+    resetForm()
+    onCancelEdit?.()
+  }
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
 
@@ -58,30 +112,49 @@ export function QuickAddForm({ onSuccess, className }: QuickAddFormProps) {
     }
 
     try {
-      const result = await createTransaction.mutateAsync({
-        type,
-        amount: parseFloat(amount),
-        description,
-        date,
-        source_account_id: parseInt(sourceAccountId, 10),
-        destination_account_id: parseInt(destinationAccountId, 10),
-        category_name: categoryName || null,
-        tags: [tag],
-      })
+      if (isEditing && editingTransaction) {
+        // Update existing transaction
+        const result = await updateTransaction.mutateAsync({
+          id: editingTransaction.id,
+          type,
+          amount: parseFloat(amount),
+          description,
+          date,
+          source_account_id: parseInt(sourceAccountId, 10),
+          destination_account_id: parseInt(destinationAccountId, 10),
+          category_name: categoryName || null,
+          tags: [tag],
+        })
 
-      if (result.success) {
-        // Reset form
-        setAmount('')
-        setDescription('')
-        setDate(getTodayISO())
-        setCategoryName('')
-        setTag('日常开支')
-        onSuccess?.()
+        if (result.success) {
+          resetForm()
+          onCancelEdit?.()
+          onSuccess?.()
+        }
+      } else {
+        // Create new transaction
+        const result = await createTransaction.mutateAsync({
+          type,
+          amount: parseFloat(amount),
+          description,
+          date,
+          source_account_id: parseInt(sourceAccountId, 10),
+          destination_account_id: parseInt(destinationAccountId, 10),
+          category_name: categoryName || null,
+          tags: [tag],
+        })
+
+        if (result.success) {
+          resetForm()
+          onSuccess?.()
+        }
       }
     } catch (error) {
-      console.error('Failed to create transaction:', error)
+      console.error('Failed to save transaction:', error)
     }
   }
+
+  const isPending = createTransaction.isPending || updateTransaction.isPending
 
   const sourceAccounts = accountsData?.source_accounts || []
   const destAccounts = accountsData?.destination_accounts || []
@@ -106,7 +179,7 @@ export function QuickAddForm({ onSuccess, className }: QuickAddFormProps) {
           <TransactionTypeSelector
             value={type}
             onChange={setType}
-            disabled={createTransaction.isPending}
+            disabled={isPending}
           />
         </div>
 
@@ -126,7 +199,7 @@ export function QuickAddForm({ onSuccess, className }: QuickAddFormProps) {
             placeholder="0.00"
             required
             autoFocus
-            disabled={createTransaction.isPending}
+            disabled={isPending}
             className={cn(
               'w-full py-4 text-8xl lg:text-9xl font-light tracking-tighter bg-transparent',
               'border-none focus:outline-none focus:ring-0',
@@ -150,7 +223,7 @@ export function QuickAddForm({ onSuccess, className }: QuickAddFormProps) {
               onChange={(e) => setDescription(e.target.value)}
               placeholder="What is this for?"
               required
-              disabled={createTransaction.isPending}
+              disabled={isPending}
               className="w-full text-3xl font-light border-b border-zinc-100 pb-4 focus:border-zinc-900 focus:outline-none transition-all placeholder:text-zinc-200 bg-transparent"
             />
             <span className="absolute bottom-0 left-0 w-full h-px bg-zinc-900 scale-x-0 group-focus-within:scale-x-100 transition-transform duration-500 origin-left" />
@@ -166,7 +239,7 @@ export function QuickAddForm({ onSuccess, className }: QuickAddFormProps) {
                 type="date"
                 value={date}
                 onChange={(e) => setDate(e.target.value)}
-                disabled={createTransaction.isPending}
+                disabled={isPending}
                 className="w-full text-lg font-light border-b border-zinc-100 pb-2 focus:border-zinc-900 focus:outline-none transition-colors bg-transparent font-mono"
               />
             </div>
@@ -177,7 +250,7 @@ export function QuickAddForm({ onSuccess, className }: QuickAddFormProps) {
               <select
                 value={tag}
                 onChange={(e) => setTag(e.target.value)}
-                disabled={createTransaction.isPending}
+                disabled={isPending}
                 className="w-full text-lg font-light border-b border-zinc-100 pb-2 focus:border-zinc-900 focus:outline-none transition-colors bg-transparent appearance-none cursor-pointer"
               >
                 <option value="日常开支">日常开支</option>
@@ -192,7 +265,7 @@ export function QuickAddForm({ onSuccess, className }: QuickAddFormProps) {
               <select
                 value={sourceAccountId}
                 onChange={(e) => setSourceAccountId(e.target.value)}
-                disabled={createTransaction.isPending || accountsLoading}
+                disabled={isPending || accountsLoading}
                 className="w-full text-lg font-light border-b border-zinc-100 pb-2 focus:border-zinc-900 focus:outline-none transition-colors bg-transparent appearance-none cursor-pointer"
               >
                 <option value="" disabled>{accountsLoading ? 'Loading...' : 'Select'}</option>
@@ -210,7 +283,7 @@ export function QuickAddForm({ onSuccess, className }: QuickAddFormProps) {
               <select
                 value={destinationAccountId}
                 onChange={(e) => setDestinationAccountId(e.target.value)}
-                disabled={createTransaction.isPending || accountsLoading}
+                disabled={isPending || accountsLoading}
                 className="w-full text-lg font-light border-b border-zinc-100 pb-2 focus:border-zinc-900 focus:outline-none transition-colors bg-transparent appearance-none cursor-pointer"
               >
                 <option value="" disabled>{accountsLoading ? 'Loading...' : 'Select'}</option>
@@ -232,7 +305,7 @@ export function QuickAddForm({ onSuccess, className }: QuickAddFormProps) {
             <select
               value={categoryName}
               onChange={(e) => setCategoryName(e.target.value)}
-              disabled={createTransaction.isPending || !showCategory}
+              disabled={isPending || !showCategory}
               tabIndex={showCategory ? 0 : -1}
               className="w-full text-lg font-light border-b border-zinc-100 pb-2 focus:border-zinc-900 focus:outline-none transition-colors bg-transparent appearance-none cursor-pointer"
             >
@@ -247,24 +320,34 @@ export function QuickAddForm({ onSuccess, className }: QuickAddFormProps) {
         </div>
 
         {/* Action Bar */}
-        <div className="pt-12 flex items-center justify-end animate-slide-up" style={{ animationDelay: '0.4s' }}>
+        <div className="pt-12 flex items-center justify-end gap-4 animate-slide-up" style={{ animationDelay: '0.4s' }}>
+          {isEditing && (
+            <button
+              type="button"
+              onClick={handleCancel}
+              disabled={isPending}
+              className="px-8 py-6 text-xs uppercase tracking-[0.2em] font-medium text-zinc-400 hover:text-zinc-900 transition-colors disabled:opacity-50"
+            >
+              Cancel
+            </button>
+          )}
           <Button
             type="submit"
-            loading={createTransaction.isPending}
+            loading={isPending}
             disabled={!amount || !description || !sourceAccountId || !destinationAccountId}
             className={cn(
               "bg-zinc-900 hover:bg-black text-white px-10 py-6 rounded-full text-xs uppercase tracking-[0.2em] font-medium transition-all duration-500",
               "hover:scale-105 active:scale-95 disabled:opacity-0 disabled:scale-90 disabled:translate-y-4"
             )}
           >
-            Save Transaction
+            {isEditing ? 'Update' : 'Save'}
           </Button>
         </div>
 
         {/* Error Message */}
-        {createTransaction.isError && (
+        {(createTransaction.isError || updateTransaction.isError) && (
           <p className="text-red-500 text-xs font-mono text-center animate-fade-in">
-            {createTransaction.error?.message || 'Something went wrong'}
+            {createTransaction.error?.message || updateTransaction.error?.message || 'Something went wrong'}
           </p>
         )}
       </form>

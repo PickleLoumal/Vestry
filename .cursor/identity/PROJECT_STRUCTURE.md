@@ -1,6 +1,6 @@
 # Vestry Project Structure
 
-*Last scanned: 2026-02-03T12:45:00Z*
+*Last scanned: 2026-02-05T23:00:00Z*
 
 ## Backend (vestry/)
 
@@ -62,13 +62,21 @@
 | `registry.py` | `@agent_event` decorator for OpenAPI exposure |
 | `base.py`, `accounts.py`, `agents.py`, `beancount.py`, `piggy_banks.py`, `quant.py`, `transactions.py` | Domain DTOs |
 
-#### Streaming (v3.0 Markdown-First)
+#### Streaming (v3.1 Markdown-First + Formula Transparency)
 | Schema | Purpose |
 |--------|---------|
 | `LogChunk` | Agent activity logs (Anti-Dopamine UX) |
 | `ProgressChunk` | Long-running operation progress |
-| `ResultChunk` | Final response with `markdown` + `source_urls` |
+| `ResultChunk` | Final response with `markdown` + `source_urls` + `formulas` |
 | `ErrorChunk` | Graceful error handling |
+
+**ResultChunk (v3.1)**:
+```python
+class ResultChunk:
+    markdown: str                        # CFO response with [[citations]]
+    source_urls: list[str] | None        # Scout reference links
+    formulas: dict[str, str] | None      # LaTeX formulas (name → latex)
+```
 
 ### Agents
 
@@ -116,13 +124,46 @@ class StrategistOutput:
     confidence: float       # 0-1
 ```
 
+#### Strategist Prompt Architecture (v6.0)
+```
+system.py (Runtime Prompts):
+├── STRATEGIST_IDENTITY     # CFO persona, tone, analytical frameworks
+├── CITATION_SYSTEM         # STRICT: "ALL NUMBERS MUST USE CITATIONS"
+│   ├── Absolute Rule: Every number needs [[label:value:source]]
+│   ├── Dual Pattern: [[Runway:2.5 months:calc]] ([[Reduction:34%:calc]])
+│   └── Anti-patterns: Naked numbers are FORBIDDEN
+├── OUTPUT_FORMAT           # Response depth by query complexity
+│   ├── Simple: 1-3 sentences
+│   ├── Moderate: 2-4 paragraphs
+│   └── Complex: CFO Decision Memo (Bull/Bear/Verdict)
+└── build_system_prompt()   # Assembles components + RAG knowledge
+
+synthesis.py (LangFuse Templates):
+├── CFO_MEMO_FORMAT         # I. Context → II. Bull → III. Bear → IV. Verdict
+├── TACTICAL_OPTIONS_REQUIREMENTS  # 2-4 actionable options
+└── Citation Integration Rules     # MANDATORY section
+```
+
 ### Quant Engines
-- `engines/cashflow.py`: CashFlowEngine (runway, burn, Monte Carlo)
+- `engines/cashflow.py`: CashFlowEngine (runway, burn, Monte Carlo, **LaTeX formula generation**)
 - `engines/risk_model.py`: drawdown, sensitivity, stress tests
 - `engines/valuation.py`: debt score, prepay vs invest
 - `engines/scoring.py`: anomaly detection, burn stats
 - `engines/market_data.py`: FX, macro data
-- `engines/models.py`: shared engine models
+- `engines/models.py`: shared engine models + **Formula dataclass (name, latex)**
+
+#### LaTeX Formula Transparency
+```
+Quant Engine generates formulas → Pipeline extracts → ResultChunk carries → Frontend renders
+
+cashflow.py:
+├── opportunity_cost_formula()  # LaTeX for compound growth
+├── runway_impact_formula()     # LaTeX for runway calculation
+└── _generate_formulas()        # Collects formulas per analysis
+
+models.py:
+└── Formula(name: str, latex: str)  # Dataclass for formula metadata
+```
 
 ### Orchestrator
 | File | Purpose |
@@ -200,8 +241,20 @@ Current layout is **components-first**; target architecture is FSD.
 ### Widget Components (components/widgets/)
 | Component | Purpose |
 |-----------|---------|
-| `Markdown.tsx` | Markdown rendering with citation support |
+| `Markdown.tsx` | Markdown rendering with citation support + **FormulaAccordion** |
 | `CitationText.tsx` | Inline citation parser (`[[label:value:source]]`) |
+
+#### Markdown.tsx Features
+```tsx
+<Markdown formulas={resultChunk.formulas}>
+  {content}
+</Markdown>
+
+// FormulaAccordion: Collapsible "Calculation Transparency" section
+// - Uses KaTeX for LaTeX rendering
+// - humanizeFormulaName(): opportunity_cost_10yr → Opportunity Cost (10yr)
+// - Dependencies: remark-math, rehype-katex, katex
+```
 
 #### Citation System (CitationText.tsx)
 | Format | Pattern | Example | Rendering |
@@ -349,8 +402,10 @@ Frontend:
 - **Dependency Injection**: `inject_from` in ToolCallSpec allows chaining tool outputs
 - **MCP Protocol**: Tools exposed via standardized ToolSpec/ToolResult
 - **Markdown-First**: Strategist outputs markdown with inline `[[citations]]`
-- **Citation System**: `[[label:value:source]]` for data provenance
+- **Citation System**: `[[label:value:source]]` for data provenance; ALL NUMBERS MUST BE CITED
+- **Formula Transparency**: Quant generates LaTeX → ResultChunk carries → Frontend KaTeX renders
 - **Single GlobalNav**: Rendered ONCE in App.tsx; pages must NOT import/render GlobalNav
+- **Minimalist Typography**: No uppercase, no tracking-wider, grayscale primary (emerald/red for trends only)
 
 ---
 
@@ -358,16 +413,35 @@ Frontend:
 
 | Layer | Files |
 |-------|-------|
-| Backend (vestry/) | 145 Python files |
-| Frontend (frontend/src/) | 71 TSX files |
-| Generated API types | 267 model files |
-| Widget Components | 2 TSX files (post-SDUI removal) |
+| Backend (vestry/) | 148 Python files |
+| Frontend (frontend/src/) | 102 TSX/TS files |
+| Generated API types | 267+ model files |
+| Widget Components | 2 TSX files (Markdown + CitationText) |
 | MCP Tools | 32 total (23 quant, 5 scout, 4 strategist) |
+| Pages | 6 (Landing, Chat, Quant, Transactions, Savings, Changelog) |
 
 ---
 
 ## Recent Changes
 
+- **2026-02-05**: LaTeX Formula Transparency (Full-Stack)
+  - `cashflow.py`: Added LaTeX formula generation for opportunity cost, runway impact
+  - `models.py`: Added `Formula` dataclass with name/latex fields
+  - `pipeline.py`: Extract formulas from Quant results into ResultChunk
+  - `streaming.py`: Added `formulas: dict[str, str] | None` to ResultChunk
+  - `Markdown.tsx`: Added FormulaAccordion with collapsible "Calculation Transparency" section
+  - Dependencies: remark-math, rehype-katex, katex for KaTeX rendering
+  - Formulas bypass LLM entirely and render directly in frontend
+- **2026-02-05**: Strategist Prompt v6.0 - Citation Enforcement
+  - `system.py`: Complete rewrite with "ALL NUMBERS MUST USE CITATIONS" absolute rule
+  - Dual citation pattern: `[[Runway:2.5 months:calc]] ([[Reduction:34%:calc]])`
+  - Response depth calibration by query complexity
+  - `synthesis.py`: Enhanced CFO Memo format, Tactical Options Requirements
+  - `orchestrator/prompts/system.py`: Escaped JSON examples (LangChain fix)
+- **2026-02-05**: Typography Compliance Fixes
+  - Removed `uppercase tracking-wider` from 6 components
+  - PiggyBankCard, PiggyBankDetailModal, ChatSessionSidebar, AnomaliesList, FormulaAccordion
+  - All labels now use `tracking-tight` per minimalist-typography rules
 - **2026-02-03**: GlobalNav centralization
   - Moved GlobalNav from page-level to App.tsx (single render point)
   - Created `useMarketData` hook for shared market data fetching

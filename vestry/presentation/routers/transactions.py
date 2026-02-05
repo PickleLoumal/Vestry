@@ -115,7 +115,8 @@ async def list_transactions(
             transactions=[
                 TransactionResponse(
                     id=tx.id,
-                    transaction_type=_map_firefly_to_type(tx.transaction_type.value),
+                    # Domain TransactionType enum already has correct values (expense/income/transfer)
+                    transaction_type=tx.transaction_type.value,
                     amount=float(tx.amount),
                     currency=tx.currency,
                     description=tx.description,
@@ -174,7 +175,8 @@ async def create_transaction(
                 success=True,
                 transaction=TransactionResponse(
                     id=tx.id,
-                    transaction_type=_map_firefly_to_type(tx.transaction_type.value),
+                    # Domain TransactionType enum already has correct values
+                    transaction_type=tx.transaction_type.value,
                     amount=float(tx.amount),
                     currency=tx.currency,
                     description=tx.description,
@@ -235,7 +237,8 @@ async def update_transaction(
                 success=True,
                 transaction=TransactionResponse(
                     id=tx.id,
-                    transaction_type=_map_firefly_to_type(tx.transaction_type.value),
+                    # Domain TransactionType enum already has correct values
+                    transaction_type=tx.transaction_type.value,
                     amount=float(tx.amount),
                     currency=tx.currency,
                     description=tx.description,
