@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Pencil, Trash2 } from 'lucide-react'
 import { cn, formatCurrency } from '../../lib/utils'
 import { useDeleteTransaction } from './api'
 import type { TransactionResponse } from './types'
@@ -38,7 +39,7 @@ export function TransactionCard({ transaction, onEdit, className }: TransactionC
   return (
     <div
       className={cn(
-        'group relative py-5 px-4 -mx-4 rounded-xl transition-all duration-300 cursor-default',
+        'group relative py-5 px-4 -mx-4 rounded-xl transition-all duration-300 cursor-default overflow-hidden',
         'hover:bg-white hover:shadow-[0_2px_20px_-4px_rgba(0,0,0,0.05)]',
         className
       )}
@@ -88,10 +89,10 @@ export function TransactionCard({ transaction, onEdit, className }: TransactionC
         </div>
       </div>
 
-      {/* Floating Actions - Absolute positioned with blur backdrop */}
+      {/* Floating Actions - Gradient fade from right */}
       <div className={cn(
-        'absolute right-0 top-1/2 -translate-y-1/2 flex items-center gap-4 px-4 py-2 transition-all duration-300 z-10',
-        'bg-white/80 backdrop-blur-sm rounded-lg',
+        'absolute right-0 top-0 bottom-0 flex items-center gap-3 pr-6 pl-12 transition-all duration-500 z-10',
+        'bg-gradient-to-l from-white via-white/95 to-transparent backdrop-blur-sm',
         isHovered ? 'opacity-100 translate-x-0' : 'opacity-0 translate-x-4 pointer-events-none'
       )}>
         <button
@@ -99,9 +100,10 @@ export function TransactionCard({ transaction, onEdit, className }: TransactionC
             e.stopPropagation()
             onEdit?.(transaction)
           }}
-          className="text-[10px] font-medium uppercase tracking-widest text-zinc-400 hover:text-zinc-900 transition-colors"
+          className="p-2 text-zinc-400 hover:text-zinc-900 transition-colors rounded-full hover:bg-zinc-100/50"
+          title="Edit transaction"
         >
-          Edit
+          <Pencil className="w-4 h-4" />
         </button>
         <button
           onClick={(e) => {
@@ -109,9 +111,10 @@ export function TransactionCard({ transaction, onEdit, className }: TransactionC
             handleDelete()
           }}
           disabled={deleteTransaction.isPending}
-          className="text-[10px] font-medium uppercase tracking-widest text-zinc-400 hover:text-red-600 transition-colors"
+          className="p-2 text-zinc-400 hover:text-red-600 transition-colors rounded-full hover:bg-red-50/50"
+          title="Delete transaction"
         >
-          Delete
+          <Trash2 className="w-4 h-4" />
         </button>
       </div>
     </div>

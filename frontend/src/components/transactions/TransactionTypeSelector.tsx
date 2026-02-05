@@ -6,15 +6,20 @@ interface TransactionTypeSelectorProps {
   value: TransactionType
   onChange: (type: TransactionType) => void
   disabled?: boolean
+  darkMode?: boolean
 }
 
 export function TransactionTypeSelector({ 
   value, 
   onChange, 
-  disabled = false 
+  disabled = false,
+  darkMode = false
 }: TransactionTypeSelectorProps) {
   return (
-    <div className="flex gap-12 border-b border-zinc-100 pb-px">
+    <div className={cn(
+      "flex gap-12 border-b pb-px transition-colors duration-300",
+      darkMode ? "border-zinc-800" : "border-zinc-100"
+    )}>
       {(['expense', 'income', 'transfer'] as const).map((type) => {
         const isActive = value === type
         
@@ -27,13 +32,16 @@ export function TransactionTypeSelector({
             className={cn(
               'pb-4 text-xs font-medium uppercase tracking-[0.2em] transition-all duration-500 relative',
               'disabled:opacity-50 disabled:cursor-not-allowed',
-              isActive ? 'text-zinc-900' : 'text-zinc-300 hover:text-zinc-500'
+              isActive 
+                ? (darkMode ? 'text-white' : 'text-zinc-900')
+                : (darkMode ? 'text-zinc-600 hover:text-zinc-400' : 'text-zinc-300 hover:text-zinc-500')
             )}
           >
             {type}
             <span className={cn(
-              "absolute bottom-0 left-0 w-full h-px bg-zinc-900 transition-transform duration-500 cubic-bezier(0.16, 1, 0.3, 1) origin-left",
-              isActive ? "scale-x-100" : "scale-x-0"
+              "absolute bottom-0 left-0 w-full h-px transition-transform duration-500 cubic-bezier(0.16, 1, 0.3, 1) origin-left",
+              isActive ? "scale-x-100" : "scale-x-0",
+              darkMode ? "bg-white" : "bg-zinc-900"
             )} />
           </button>
         )

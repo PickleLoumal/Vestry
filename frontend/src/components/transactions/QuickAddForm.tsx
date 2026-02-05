@@ -168,7 +168,11 @@ export function QuickAddForm({ editingTransaction, onSuccess, onCancelEdit, clas
   const destLabel = type === 'income' ? 'To' : type === 'transfer' ? 'To' : 'Account'
 
   return (
-    <div className={cn('bg-white p-12 lg:p-20 min-h-screen flex flex-col justify-center relative overflow-hidden', className)}>
+    <div className={cn(
+      'p-12 lg:p-20 min-h-screen flex flex-col justify-center relative overflow-hidden transition-colors duration-500',
+      isEditing ? 'bg-zinc-900' : 'bg-white',
+      className
+    )}>
       {/* Background Noise Texture */}
       <div className="absolute inset-0 bg-noise opacity-50 pointer-events-none" />
 
@@ -180,6 +184,7 @@ export function QuickAddForm({ editingTransaction, onSuccess, onCancelEdit, clas
             value={type}
             onChange={setType}
             disabled={isPending}
+            darkMode={isEditing}
           />
         </div>
 
@@ -203,12 +208,15 @@ export function QuickAddForm({ editingTransaction, onSuccess, onCancelEdit, clas
             className={cn(
               'w-full py-4 text-8xl lg:text-9xl font-light tracking-tighter bg-transparent',
               'border-none focus:outline-none focus:ring-0',
-              'placeholder:text-zinc-100 text-zinc-900',
+              isEditing ? 'placeholder:text-zinc-800 text-white' : 'placeholder:text-zinc-100 text-zinc-900',
               'transition-colors duration-300',
               'disabled:opacity-50'
             )}
           />
-          <span className="absolute top-4 -left-16 text-3xl text-zinc-200 font-light mt-6 select-none transition-colors group-hover:text-zinc-300">
+          <span className={cn(
+            "absolute top-4 -left-16 text-3xl font-light mt-6 select-none transition-colors",
+            isEditing ? "text-zinc-700 group-hover:text-zinc-600" : "text-zinc-200 group-hover:text-zinc-300"
+          )}>
             HK$
           </span>
         </div>
@@ -224,9 +232,17 @@ export function QuickAddForm({ editingTransaction, onSuccess, onCancelEdit, clas
               placeholder="What is this for?"
               required
               disabled={isPending}
-              className="w-full text-3xl font-light border-b border-zinc-100 pb-4 focus:border-zinc-900 focus:outline-none transition-all placeholder:text-zinc-200 bg-transparent"
+              className={cn(
+                "w-full text-3xl font-light border-b pb-4 focus:outline-none transition-all bg-transparent",
+                isEditing 
+                  ? "border-zinc-800 focus:border-white text-white placeholder:text-zinc-700" 
+                  : "border-zinc-100 focus:border-zinc-900 text-zinc-900 placeholder:text-zinc-200"
+              )}
             />
-            <span className="absolute bottom-0 left-0 w-full h-px bg-zinc-900 scale-x-0 group-focus-within:scale-x-100 transition-transform duration-500 origin-left" />
+            <span className={cn(
+              "absolute bottom-0 left-0 w-full h-px scale-x-0 group-focus-within:scale-x-100 transition-transform duration-500 origin-left",
+              isEditing ? "bg-white" : "bg-zinc-900"
+            )} />
           </div>
 
           {/* Date & Accounts Row */}
@@ -234,43 +250,52 @@ export function QuickAddForm({ editingTransaction, onSuccess, onCancelEdit, clas
             
             {/* Date */}
             <div className="group relative">
-              <label className="block text-[10px] uppercase tracking-[0.2em] text-zinc-400 mb-4 transition-colors group-focus-within:text-zinc-900">Date</label>
+              <label className={cn("block text-[10px] uppercase tracking-[0.2em] mb-4 transition-colors", isEditing ? "text-zinc-600 group-focus-within:text-white" : "text-zinc-400 group-focus-within:text-zinc-900")}>Date</label>
               <input
                 type="date"
                 value={date}
                 onChange={(e) => setDate(e.target.value)}
                 disabled={isPending}
-                className="w-full text-lg font-light border-b border-zinc-100 pb-2 focus:border-zinc-900 focus:outline-none transition-colors bg-transparent font-mono"
+                className={cn(
+                  "w-full text-lg font-light border-b pb-2 focus:outline-none transition-colors bg-transparent font-mono",
+                  isEditing ? "border-zinc-800 focus:border-white text-white" : "border-zinc-100 focus:border-zinc-900 text-zinc-900"
+                )}
               />
             </div>
 
             {/* Tag Selector */}
             <div className="group relative">
-              <label className="block text-[10px] uppercase tracking-[0.2em] text-zinc-400 mb-4 transition-colors group-focus-within:text-zinc-900">Tag</label>
+              <label className={cn("block text-[10px] uppercase tracking-[0.2em] mb-4 transition-colors", isEditing ? "text-zinc-600 group-focus-within:text-white" : "text-zinc-400 group-focus-within:text-zinc-900")}>Tag</label>
               <select
                 value={tag}
                 onChange={(e) => setTag(e.target.value)}
                 disabled={isPending}
-                className="w-full text-lg font-light border-b border-zinc-100 pb-2 focus:border-zinc-900 focus:outline-none transition-colors bg-transparent appearance-none cursor-pointer"
+                className={cn(
+                  "w-full text-lg font-light border-b pb-2 focus:outline-none transition-colors bg-transparent appearance-none cursor-pointer",
+                  isEditing ? "border-zinc-800 focus:border-white text-white" : "border-zinc-100 focus:border-zinc-900 text-zinc-900"
+                )}
               >
-                <option value="日常开支">日常开支</option>
-                <option value="意外支出">意外支出</option>
-                <option value="固定支出">固定支出</option>
+                <option value="日常开支" className="text-zinc-900">日常开支</option>
+                <option value="意外支出" className="text-zinc-900">意外支出</option>
+                <option value="固定支出" className="text-zinc-900">固定支出</option>
               </select>
             </div>
 
             {/* Source Account */}
             <div className="group relative">
-              <label className="block text-[10px] uppercase tracking-[0.2em] text-zinc-400 mb-4 transition-colors group-focus-within:text-zinc-900">{sourceLabel}</label>
+              <label className={cn("block text-[10px] uppercase tracking-[0.2em] mb-4 transition-colors", isEditing ? "text-zinc-600 group-focus-within:text-white" : "text-zinc-400 group-focus-within:text-zinc-900")}>{sourceLabel}</label>
               <select
                 value={sourceAccountId}
                 onChange={(e) => setSourceAccountId(e.target.value)}
                 disabled={isPending || accountsLoading}
-                className="w-full text-lg font-light border-b border-zinc-100 pb-2 focus:border-zinc-900 focus:outline-none transition-colors bg-transparent appearance-none cursor-pointer"
+                className={cn(
+                  "w-full text-lg font-light border-b pb-2 focus:outline-none transition-colors bg-transparent appearance-none cursor-pointer",
+                  isEditing ? "border-zinc-800 focus:border-white text-white" : "border-zinc-100 focus:border-zinc-900 text-zinc-900"
+                )}
               >
-                <option value="" disabled>{accountsLoading ? 'Loading...' : 'Select'}</option>
+                <option value="" disabled className="text-zinc-900">{accountsLoading ? 'Loading...' : 'Select'}</option>
                 {sourceAccounts.map((acc) => (
-                  <option key={acc.id} value={acc.id}>
+                  <option key={acc.id} value={acc.id} className="text-zinc-900">
                     {acc.name}
                   </option>
                 ))}
@@ -279,16 +304,19 @@ export function QuickAddForm({ editingTransaction, onSuccess, onCancelEdit, clas
 
             {/* Destination Account */}
             <div className="group relative">
-              <label className="block text-[10px] uppercase tracking-[0.2em] text-zinc-400 mb-4 transition-colors group-focus-within:text-zinc-900">{destLabel}</label>
+              <label className={cn("block text-[10px] uppercase tracking-[0.2em] mb-4 transition-colors", isEditing ? "text-zinc-600 group-focus-within:text-white" : "text-zinc-400 group-focus-within:text-zinc-900")}>{destLabel}</label>
               <select
                 value={destinationAccountId}
                 onChange={(e) => setDestinationAccountId(e.target.value)}
                 disabled={isPending || accountsLoading}
-                className="w-full text-lg font-light border-b border-zinc-100 pb-2 focus:border-zinc-900 focus:outline-none transition-colors bg-transparent appearance-none cursor-pointer"
+                className={cn(
+                  "w-full text-lg font-light border-b pb-2 focus:outline-none transition-colors bg-transparent appearance-none cursor-pointer",
+                  isEditing ? "border-zinc-800 focus:border-white text-white" : "border-zinc-100 focus:border-zinc-900 text-zinc-900"
+                )}
               >
-                <option value="" disabled>{accountsLoading ? 'Loading...' : 'Select'}</option>
+                <option value="" disabled className="text-zinc-900">{accountsLoading ? 'Loading...' : 'Select'}</option>
                 {destAccounts.map((acc) => (
-                  <option key={acc.id} value={acc.id}>
+                  <option key={acc.id} value={acc.id} className="text-zinc-900">
                     {acc.name}
                   </option>
                 ))}
@@ -301,17 +329,20 @@ export function QuickAddForm({ editingTransaction, onSuccess, onCancelEdit, clas
             "group relative transition-opacity duration-300",
             showCategory ? "opacity-100" : "opacity-0 pointer-events-none"
           )}>
-            <label className="block text-[10px] uppercase tracking-[0.2em] text-zinc-400 mb-4 transition-colors group-focus-within:text-zinc-900">Category</label>
+            <label className={cn("block text-[10px] uppercase tracking-[0.2em] mb-4 transition-colors", isEditing ? "text-zinc-600 group-focus-within:text-white" : "text-zinc-400 group-focus-within:text-zinc-900")}>Category</label>
             <select
               value={categoryName}
               onChange={(e) => setCategoryName(e.target.value)}
               disabled={isPending || !showCategory}
               tabIndex={showCategory ? 0 : -1}
-              className="w-full text-lg font-light border-b border-zinc-100 pb-2 focus:border-zinc-900 focus:outline-none transition-colors bg-transparent appearance-none cursor-pointer"
+              className={cn(
+                "w-full text-lg font-light border-b pb-2 focus:outline-none transition-colors bg-transparent appearance-none cursor-pointer",
+                isEditing ? "border-zinc-800 focus:border-white text-white" : "border-zinc-100 focus:border-zinc-900 text-zinc-900"
+              )}
             >
               <option value="" className="text-zinc-300">Uncategorized</option>
               {categories.map((cat) => (
-                <option key={cat.id} value={cat.name}>
+                <option key={cat.id} value={cat.name} className="text-zinc-900">
                   {cat.name}
                 </option>
               ))}
@@ -326,7 +357,7 @@ export function QuickAddForm({ editingTransaction, onSuccess, onCancelEdit, clas
               type="button"
               onClick={handleCancel}
               disabled={isPending}
-              className="px-8 py-6 text-xs uppercase tracking-[0.2em] font-medium text-zinc-400 hover:text-zinc-900 transition-colors disabled:opacity-50"
+              className="px-8 py-6 text-xs uppercase tracking-[0.2em] font-medium text-zinc-500 hover:text-white transition-colors disabled:opacity-50"
             >
               Cancel
             </button>
@@ -336,8 +367,11 @@ export function QuickAddForm({ editingTransaction, onSuccess, onCancelEdit, clas
             loading={isPending}
             disabled={!amount || !description || !sourceAccountId || !destinationAccountId}
             className={cn(
-              "bg-zinc-900 hover:bg-black text-white px-10 py-6 rounded-full text-xs uppercase tracking-[0.2em] font-medium transition-all duration-500",
-              "hover:scale-105 active:scale-95 disabled:opacity-0 disabled:scale-90 disabled:translate-y-4"
+              "px-10 py-6 rounded-full text-xs uppercase tracking-[0.2em] font-medium transition-all duration-500",
+              "hover:scale-105 active:scale-95 disabled:opacity-0 disabled:scale-90 disabled:translate-y-4",
+              isEditing 
+                ? "bg-white text-zinc-900 hover:bg-zinc-200" 
+                : "bg-zinc-900 text-white hover:bg-black"
             )}
           >
             {isEditing ? 'Update' : 'Save'}
