@@ -458,18 +458,55 @@ class FireflySQLRepository:
         if normalized == "all_time":
             return ("", [], "all_time", None, None)
 
-        if normalized == "last_3_months":
-            months = 3
-        elif normalized == "last_year":
-            months = 12
-        else:
-            months = 1
-            normalized = "last_month"
+        # "this_month" - from first day of current month to today
+        if normalized == "this_month":
+            return (
+                "AND tj.date >= DATE_FORMAT(CURDATE(), '%%Y-%%m-01')",
+                [],
+                "this_month",
+                None,
+                None,
+            )
 
+        # "last_month" - from first day of previous month to first day of current month
+        if normalized == "last_month":
+            return (
+                "AND tj.date >= DATE_FORMAT(DATE_SUB(CURDATE(), INTERVAL 1 MONTH), '%%Y-%%m-01') "
+                "AND tj.date < DATE_FORMAT(CURDATE(), '%%Y-%%m-01')",
+                [],
+                "last_month",
+                None,
+                None,
+            )
+
+        # "last_3_months" - from first day of 3 months ago to first day of current month
+        if normalized == "last_3_months":
+            return (
+                "AND tj.date >= DATE_FORMAT(DATE_SUB(CURDATE(), INTERVAL 3 MONTH), '%%Y-%%m-01') "
+                "AND tj.date < DATE_FORMAT(CURDATE(), '%%Y-%%m-01')",
+                [],
+                "last_3_months",
+                None,
+                None,
+            )
+
+        # "last_year" - from first day of 12 months ago to first day of current month
+        if normalized == "last_year":
+            return (
+                "AND tj.date >= DATE_FORMAT(DATE_SUB(CURDATE(), INTERVAL 12 MONTH), '%%Y-%%m-01') "
+                "AND tj.date < DATE_FORMAT(CURDATE(), '%%Y-%%m-01')",
+                [],
+                "last_year",
+                None,
+                None,
+            )
+
+        # Default fallback to last_month
         return (
-            "AND tj.date >= DATE_SUB(CURDATE(), INTERVAL %s MONTH)",
-            [months],
-            normalized,
+            "AND tj.date >= DATE_FORMAT(DATE_SUB(CURDATE(), INTERVAL 1 MONTH), '%%Y-%%m-01') "
+            "AND tj.date < DATE_FORMAT(CURDATE(), '%%Y-%%m-01')",
+            [],
+            "last_month",
             None,
             None,
         )

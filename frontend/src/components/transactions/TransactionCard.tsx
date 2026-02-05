@@ -88,9 +88,10 @@ export function TransactionCard({ transaction, onEdit, className }: TransactionC
         </div>
       </div>
 
-      {/* Floating Actions - Absolute positioned */}
+      {/* Floating Actions - Absolute positioned with blur backdrop */}
       <div className={cn(
-        'absolute right-4 top-1/2 -translate-y-1/2 flex items-center gap-4 pl-4 transition-all duration-300 z-10',
+        'absolute right-0 top-1/2 -translate-y-1/2 flex items-center gap-4 px-4 py-2 transition-all duration-300 z-10',
+        'bg-white/80 backdrop-blur-sm rounded-lg',
         isHovered ? 'opacity-100 translate-x-0' : 'opacity-0 translate-x-4 pointer-events-none'
       )}>
         <button

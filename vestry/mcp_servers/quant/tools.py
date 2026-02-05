@@ -97,8 +97,8 @@ QUANT_TOOL_SPECS: list[ToolSpec] = [
             {
                 "period": {
                     "type": "string",
-                    "enum": ["last_month", "last_3_months", "ytd", "last_year", "all_time"],
-                    "description": "Time period for expense query (ignored if start_date/end_date provided)",
+                    "enum": ["this_month", "last_month", "last_3_months", "ytd", "last_year", "all_time"],
+                    "description": "Time period for expense query. 'this_month' = current month, 'last_month' = previous calendar month. Ignored if start_date/end_date provided.",
                 },
                 "start_date": {
                     "type": "string",
@@ -178,8 +178,8 @@ QUANT_TOOL_SPECS: list[ToolSpec] = [
             {
                 "period": {
                     "type": "string",
-                    "enum": ["last_month", "last_3_months", "ytd", "last_year", "all_time"],
-                    "description": "Time period for income query",
+                    "enum": ["this_month", "last_month", "last_3_months", "ytd", "last_year", "all_time"],
+                    "description": "Time period for income query. 'this_month' = current month, 'last_month' = previous calendar month.",
                 },
                 "top_n": {
                     "type": "integer",
