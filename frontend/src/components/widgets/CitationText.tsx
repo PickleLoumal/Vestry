@@ -1,5 +1,6 @@
-import React from 'react'
+import React, { useMemo } from 'react'
 import { cn } from '../../lib/utils'
+import type { DataReference } from '@/shared/api/streaming'
 
 /**
  * Citation System - Supports STRICT formats only:
@@ -34,6 +35,49 @@ import { cn } from '../../lib/utils'
  *    Renders as superscript reference indicators (same as bare citations)
  */
 
+// =============================================================================
+// Reference Matching Utilities
+// =============================================================================
+
+/** Normalize value for fuzzy matching (remove commas, normalize whitespace) */
+const normalizeValue = (value: string): string => 
+  value.toLowerCase().replace(/,/g, '').replace(/\s+/g, ' ').trim()
+
+/** Create lookup key from citation parts */
+const citationKey = (label: string, value: string, source: string): string => 
+  `${label.toLowerCase()}|${normalizeValue(value)}|${source.toLowerCase()}`
+
+/** Build lookup map from references array */
+const buildReferenceLookup = (
+  references: DataReference[]
+): Map<string, DataReference> => {
+  const lookup = new Map<string, DataReference>()
+  for (const ref of references) {
+    const key = citationKey(ref.label, ref.value, ref.source)
+    lookup.set(key, ref)
+  }
+  return lookup
+}
+
+/** Find matching reference for a citation */
+const findReference = (
+  lookup: Map<string, DataReference>,
+  label: string,
+  value: string,
+  source: string,
+): DataReference | undefined => {
+  return lookup.get(citationKey(label, value, source))
+}
+
+// =============================================================================
+// Citation Parser
+// =============================================================================
+
+interface ParseCitationsOptions {
+  references?: DataReference[]
+  onCitationClick?: (refId: number) => void
+}
+
 /**
  * Parse all citation formats from text
  * Patterns:
@@ -44,7 +88,12 @@ import { cn } from '../../lib/utils'
  * 
  * Note: Grok XML citations are pre-processed to [N] format in Markdown.tsx
  */
-export const parseCitations = (text: string): React.ReactNode => {
+export const parseCitations = (
+  text: string, 
+  options: ParseCitationsOptions = {}
+): React.ReactNode => {
+  const { references = [], onCitationClick } = options
+  const lookup = buildReferenceLookup(references)
   // Combined pattern to match valid formats only
   // 1. Three-part with valid source: [[label:value:quant|calc|scout]]
   // 2. x.ai with URL: [[N]](url)
@@ -71,19 +120,42 @@ export const parseCitations = (text: string): React.ReactNode => {
       // Vestry 3-part format: [[label:value:source]]
       const [, label, value, source] = match
       const style = sourceStyles[source.toLowerCase()] || 'bg-gray-100 text-gray-900'
+      
+      // Try to find matching reference for provenance tracking
+      const ref = findReference(lookup, label, value, source)
 
-      parts.push(
-        <mark
-          key={`vestry3-${match.index}`}
-          className={cn(
-            'px-1 py-0.5 mx-0.5 rounded-sm font-semibold cursor-default select-none',
-            style
-          )}
-          title={`${label}: ${value} (Source: ${source})`}
-        >
-          {value}
-        </mark>
-      )
+      if (ref) {
+        // Matched - show with ref number and click handler
+        parts.push(
+          <mark
+            key={`vestry3-${match.index}`}
+            className={cn(
+              'px-1 py-0.5 mx-0.5 rounded-sm font-semibold select-none',
+              style,
+              onCitationClick && 'cursor-pointer hover:ring-2 ring-zinc-200'
+            )}
+            onClick={onCitationClick ? () => onCitationClick(ref.id) : undefined}
+            title={`${label} [${ref.id}]`}
+          >
+            {value}
+            <sup className="text-[9px] ml-0.5 text-zinc-400">[{ref.id}]</sup>
+          </mark>
+        )
+      } else {
+        // No match - render normally (backward compatible)
+        parts.push(
+          <mark
+            key={`vestry3-${match.index}`}
+            className={cn(
+              'px-1 py-0.5 mx-0.5 rounded-sm font-semibold cursor-default select-none',
+              style
+            )}
+            title={`${label}: ${value} (Source: ${source})`}
+          >
+            {value}
+          </mark>
+        )
+      }
     } else if (match[4] !== undefined && match[5] !== undefined) {
       // x.ai format with URL: [[N]](url)
       const citationId = match[4]
@@ -154,12 +226,34 @@ export const parseCitations = (text: string): React.ReactNode => {
   return parts.length > 0 ? parts : text
 }
 
+// =============================================================================
+// CitationText Component
+// =============================================================================
+
+interface CitationTextProps {
+  children: React.ReactNode
+  /** Data references for citation provenance matching */
+  references?: DataReference[]
+  /** Callback when user clicks a matched citation (scroll to reference list) */
+  onCitationClick?: (refId: number) => void
+}
+
 /**
- * Custom text renderer that handles inline citations
+ * Custom text renderer that handles inline citations with reference matching.
+ * 
+ * When references are provided, citations matching by (label, value, source) tuple
+ * will display a superscript reference number [N] that can be clicked to scroll
+ * to the reference list.
  */
-export const CitationText: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+export const CitationText: React.FC<CitationTextProps> = ({ 
+  children,
+  references = [],
+  onCitationClick,
+}) => {
+  const options = useMemo(() => ({ references, onCitationClick }), [references, onCitationClick])
+  
   if (typeof children === 'string') {
-    return <>{parseCitations(children)}</>
+    return <>{parseCitations(children, options)}</>
   }
   
   // Handle array of children (React.Children)
@@ -168,7 +262,7 @@ export const CitationText: React.FC<{ children: React.ReactNode }> = ({ children
       <>
         {children.map((child, i) => 
           typeof child === 'string' ? (
-            <React.Fragment key={i}>{parseCitations(child)}</React.Fragment>
+            <React.Fragment key={i}>{parseCitations(child, options)}</React.Fragment>
           ) : (
             <React.Fragment key={i}>{child}</React.Fragment>
           )
@@ -179,4 +273,7 @@ export const CitationText: React.FC<{ children: React.ReactNode }> = ({ children
 
   return <>{children}</>
 }
+
+// Re-export DataReference type for consumers
+export type { DataReference }
 

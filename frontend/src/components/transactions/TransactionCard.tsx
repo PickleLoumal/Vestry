@@ -39,7 +39,7 @@ export function TransactionCard({ transaction, onEdit, className }: TransactionC
   return (
     <div
       className={cn(
-        'group relative py-5 px-4 -mx-4 rounded-xl transition-all duration-300 cursor-default overflow-hidden',
+        'group relative py-5 px-4 -mx-4 rounded-xl transition-all duration-300 cursor-default overflow-hidden font-sans',
         'hover:bg-white hover:shadow-[0_2px_20px_-4px_rgba(0,0,0,0.05)]',
         className
       )}
@@ -56,13 +56,13 @@ export function TransactionCard({ transaction, onEdit, className }: TransactionC
               {transaction.description}
             </span>
             {transaction.category && (
-              <span className="text-[10px] font-medium text-zinc-400 uppercase tracking-widest opacity-60 group-hover:opacity-100 transition-opacity">
+              <span className="text-[11px] font-medium text-zinc-500 opacity-60 group-hover:opacity-100 transition-opacity">
                 {transaction.category}
               </span>
             )}
           </div>
           
-          <div className="mt-1.5 flex items-center gap-3 text-[10px] text-zinc-400 font-mono tracking-wide opacity-60 group-hover:opacity-100 transition-opacity">
+          <div className="mt-1.5 flex items-center gap-3 text-[11px] text-zinc-400 font-mono tracking-tight opacity-60 group-hover:opacity-100 transition-opacity">
             <span>{transaction.source_account}</span>
             <span className="text-zinc-300">→</span>
             <span>{transaction.destination_account}</span>

@@ -1000,6 +1000,74 @@ export interface components {
             session_id?: string;
         };
         /**
+         * DataReference
+         * @description Individual data source reference with provenance metadata.
+         *
+         *     Used by the citation reference system to track the origin of
+         *     data points displayed in [[label:value:source]] citations.
+         *     Backend injects these; frontend matches by (label, value, source) tuple.
+         */
+        DataReference: {
+            /**
+             * Id
+             * @description Reference number (1, 2, 3...) - assigned by collector
+             */
+            id: number;
+            /**
+             * Source
+             * @description Data source type: quant (ledger), calc (computed), scout (market)
+             * @enum {string}
+             */
+            source: "quant" | "calc" | "scout";
+            /**
+             * Label
+             * @description Human-readable label (e.g., 'Net Worth', 'Runway')
+             * @example Net Worth
+             * @example Runway
+             * @example Burn Rate
+             * @example AAPL Price
+             */
+            label: string;
+            /**
+             * Value
+             * @description Formatted value string (e.g., 'HKD 3.48M', '6.2 months')
+             * @example HKD 3.48M
+             * @example 6.2 months
+             * @example USD 182.52
+             */
+            value: string;
+            /**
+             * Api Endpoint
+             * @description API endpoint or query that produced this data (e.g., 'firefly_sql/get_net_worth')
+             */
+            api_endpoint?: string | null;
+            /**
+             * Query Timestamp
+             * @description ISO timestamp when the data was queried
+             */
+            query_timestamp?: string | null;
+            /**
+             * Calculation Method
+             * @description For calc sources: description of calculation (e.g., 'Cashflow DAG projection')
+             */
+            calculation_method?: string | null;
+            /**
+             * Raw Fields
+             * @description Raw database fields used in this data point
+             */
+            raw_fields?: string[] | null;
+            /**
+             * Url
+             * @description For scout sources: external URL where data was fetched
+             */
+            url?: string | null;
+            /**
+             * Confidence
+             * @description Confidence score (0-1) for calculated values
+             */
+            confidence?: number | null;
+        };
+        /**
          * FinancialProfile
          * @description Dynamic financial profile determined from multi-dimensional analysis.
          */
@@ -1651,6 +1719,11 @@ export interface components {
          *
          *     This is the last chunk emitted in a streaming response.
          *     Frontend should render markdown and optional source URLs.
+         *
+         *     Citation Reference System:
+         *         The `references` field contains DataReference objects that provide
+         *         provenance metadata for [[label:value:source]] citations in markdown.
+         *         Frontend matches citations to references by (label, value, source) tuple.
          */
         ResultChunk: {
             /**
@@ -1675,6 +1748,11 @@ export interface components {
             formulas?: {
                 [key: string]: string;
             };
+            /**
+             * References
+             * @description Data source references for citation provenance tracking
+             */
+            references?: components["schemas"]["DataReference"][];
         };
         /**
          * ShockCase
@@ -2040,6 +2118,80 @@ export interface components {
             chunk: components["schemas"]["LogChunk"] | components["schemas"]["ProgressChunk"] | components["schemas"]["ResultChunk"] | components["schemas"]["ErrorChunk"];
             $defs: {
                 /**
+                 * DataReference
+                 * @description Individual data source reference with provenance metadata.
+                 *
+                 *     Used by the citation reference system to track the origin of
+                 *     data points displayed in [[label:value:source]] citations.
+                 *     Backend injects these; frontend matches by (label, value, source) tuple.
+                 */
+                DataReference: {
+                    /**
+                     * Id
+                     * @description Reference number (1, 2, 3...) - assigned by collector
+                     */
+                    id: number;
+                    /**
+                     * Source
+                     * @description Data source type: quant (ledger), calc (computed), scout (market)
+                     * @enum {string}
+                     */
+                    source: "quant" | "calc" | "scout";
+                    /**
+                     * Label
+                     * @description Human-readable label (e.g., 'Net Worth', 'Runway')
+                     * @example Net Worth
+                     * @example Runway
+                     * @example Burn Rate
+                     * @example AAPL Price
+                     */
+                    label: string;
+                    /**
+                     * Value
+                     * @description Formatted value string (e.g., 'HKD 3.48M', '6.2 months')
+                     * @example HKD 3.48M
+                     * @example 6.2 months
+                     * @example USD 182.52
+                     */
+                    value: string;
+                    /**
+                     * Api Endpoint
+                     * @description API endpoint or query that produced this data (e.g., 'firefly_sql/get_net_worth')
+                     * @default null
+                     */
+                    api_endpoint: string | null;
+                    /**
+                     * Query Timestamp
+                     * @description ISO timestamp when the data was queried
+                     * @default null
+                     */
+                    query_timestamp: string | null;
+                    /**
+                     * Calculation Method
+                     * @description For calc sources: description of calculation (e.g., 'Cashflow DAG projection')
+                     * @default null
+                     */
+                    calculation_method: string | null;
+                    /**
+                     * Raw Fields
+                     * @description Raw database fields used in this data point
+                     * @default null
+                     */
+                    raw_fields: string[] | null;
+                    /**
+                     * Url
+                     * @description For scout sources: external URL where data was fetched
+                     * @default null
+                     */
+                    url: string | null;
+                    /**
+                     * Confidence
+                     * @description Confidence score (0-1) for calculated values
+                     * @default null
+                     */
+                    confidence: number | null;
+                };
+                /**
                  * ErrorChunk
                  * @description Error chunk for graceful error handling in streams.
                  *
@@ -2194,6 +2346,11 @@ export interface components {
                  *
                  *     This is the last chunk emitted in a streaming response.
                  *     Frontend should render markdown and optional source URLs.
+                 *
+                 *     Citation Reference System:
+                 *         The `references` field contains DataReference objects that provide
+                 *         provenance metadata for [[label:value:source]] citations in markdown.
+                 *         Frontend matches citations to references by (label, value, source) tuple.
                  */
                 ResultChunk: {
                     /**
@@ -2220,6 +2377,11 @@ export interface components {
                     formulas?: {
                         [key: string]: string;
                     };
+                    /**
+                     * References
+                     * @description Data source references for citation provenance tracking
+                     */
+                    references?: components["schemas"]["DataReference"][];
                 };
             };
         };

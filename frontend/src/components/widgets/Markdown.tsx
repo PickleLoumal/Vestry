@@ -1,15 +1,19 @@
-import React, { useState } from 'react'
+import React, { useState, useCallback } from 'react'
 import ReactMarkdown from 'react-markdown'
 import remarkMath from 'remark-math'
 import rehypeKatex from 'rehype-katex'
 import 'katex/dist/katex.min.css'
 import { cn } from '../../lib/utils'
 import { CitationText } from './CitationText'
+import { ReferenceList } from './ReferenceList'
+import type { DataReference } from '@/shared/api/streaming'
 
 interface MarkdownProps {
   content: string
   /** LaTeX formulas for calculation transparency (from Quant engine) */
   formulas?: Record<string, string>
+  /** Data source references for citation provenance tracking */
+  references?: DataReference[]
 }
 
 /** Humanize formula names: opportunity_cost_10yr → Opportunity Cost (10yr) */
@@ -20,7 +24,15 @@ const humanizeFormulaName = (name: string): string => {
     .replace(/\b\w/g, c => c.toUpperCase())
 }
 
-export const Markdown: React.FC<MarkdownProps> = ({ content, formulas }) => {
+export const Markdown: React.FC<MarkdownProps> = ({ content, formulas, references = [] }) => {
+  /** Scroll to reference when citation is clicked */
+  const scrollToRef = useCallback((refId: number) => {
+    document.getElementById(`ref-${refId}`)?.scrollIntoView({
+      behavior: 'smooth',
+      block: 'center',
+    })
+  }, [])
+
   // Pre-process content to fix common formatting issues from LLM output
   const processedContent = content
     // CRITICAL: Convert literal \n (backslash-n) to actual newlines
@@ -44,7 +56,7 @@ export const Markdown: React.FC<MarkdownProps> = ({ content, formulas }) => {
           components={{
             p: ({ children }) => (
               <p className="mb-4 last:mb-0 text-[16px] font-normal text-black leading-7">
-                <CitationText>{children}</CitationText>
+                <CitationText references={references} onCitationClick={scrollToRef}>{children}</CitationText>
               </p>
             ),
             strong: ({ children }) => {
@@ -79,7 +91,7 @@ export const Markdown: React.FC<MarkdownProps> = ({ content, formulas }) => {
               if (isSectionHeader || isSectionTitle) {
                 return (
                   <span className="block font-semibold text-black text-[15px] mt-6 first:mt-0 mb-2 tracking-tight">
-                    <CitationText>{children}</CitationText>
+                    <CitationText references={references} onCitationClick={scrollToRef}>{children}</CitationText>
                   </span>
                 );
               }
@@ -87,7 +99,7 @@ export const Markdown: React.FC<MarkdownProps> = ({ content, formulas }) => {
               if (isTacticalOptions) {
                 return (
                   <span className="block font-semibold text-black text-[15px] mt-8 mb-3 tracking-tight border-t border-zinc-200 pt-6">
-                    <CitationText>{children}</CitationText>
+                    <CitationText references={references} onCitationClick={scrollToRef}>{children}</CitationText>
                   </span>
                 );
               }
@@ -95,7 +107,7 @@ export const Markdown: React.FC<MarkdownProps> = ({ content, formulas }) => {
               // Non-section bold text: render without bold (minimalist style)
               return (
                 <span className="text-black">
-                  <CitationText>{children}</CitationText>
+                  <CitationText references={references} onCitationClick={scrollToRef}>{children}</CitationText>
                 </span>
               );
             },
@@ -103,7 +115,7 @@ export const Markdown: React.FC<MarkdownProps> = ({ content, formulas }) => {
             ol: ({ children }) => <ol className="list-decimal pl-5 mb-4 space-y-3">{children}</ol>,
             li: ({ children }) => (
               <li className="text-[16px] font-normal text-black leading-7 pl-1">
-                <CitationText>{children}</CitationText>
+                <CitationText references={references} onCitationClick={scrollToRef}>{children}</CitationText>
               </li>
             ),
             h1: ({ children }) => <h3 className="text-xl font-medium text-black mt-10 mb-6 tracking-tight border-b border-[#F5F5F5] pb-2">{children}</h3>,
@@ -189,6 +201,9 @@ export const Markdown: React.FC<MarkdownProps> = ({ content, formulas }) => {
       {formulas && Object.keys(formulas).length > 0 && (
         <FormulaAccordion formulas={formulas} />
       )}
+
+      {/* Reference List - Citation provenance tracking */}
+      <ReferenceList references={references} />
     </div>
   )
 }

@@ -214,14 +214,14 @@ export function TransactionList({ onEdit, className }: TransactionListProps) {
   const hasMore = page < totalPages
 
   return (
-    <div className={cn('h-full flex flex-col relative', className)}>
+    <div className={cn('h-full flex flex-col relative font-sans', className)}>
       {/* Background Noise Texture */}
       <div className="absolute inset-0 bg-noise opacity-30 pointer-events-none mix-blend-multiply" />
       
       {/* Header & Period Selector */}
       <div className="mb-16 relative z-10 space-y-12">
         <div className="flex items-center justify-between">
-          <h2 className="text-[10px] font-mono uppercase tracking-[0.2em] text-zinc-400">
+          <h2 className="text-[11px] font-medium text-zinc-500">
             Journal
           </h2>
           <PeriodSelector value={period} onChange={setPeriod} />
@@ -258,7 +258,7 @@ export function TransactionList({ onEdit, className }: TransactionListProps) {
         {/* Summary Block - Data from Quant (SSOT) */}
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-8 py-8 border-y border-zinc-100/50 animate-slide-up" style={{ animationDelay: '0.1s' }}>
           <div className="space-y-1">
-            <div className="text-[10px] uppercase tracking-[0.2em] text-zinc-400">Expense</div>
+            <div className="text-[11px] font-medium text-zinc-500">Expense</div>
             <div className={cn(
               "text-2xl font-light text-zinc-900",
               quantLoading && "animate-pulse text-zinc-300"
@@ -267,7 +267,7 @@ export function TransactionList({ onEdit, className }: TransactionListProps) {
             </div>
           </div>
           <div className="space-y-1">
-            <div className="text-[10px] uppercase tracking-[0.2em] text-zinc-400">Income</div>
+            <div className="text-[11px] font-medium text-zinc-500">Income</div>
             <div className={cn(
               "text-2xl font-light text-emerald-600",
               quantLoading && "animate-pulse text-zinc-300"
@@ -276,7 +276,7 @@ export function TransactionList({ onEdit, className }: TransactionListProps) {
             </div>
           </div>
           <div className="space-y-1">
-            <div className="text-[10px] uppercase tracking-[0.2em] text-zinc-400">Balance</div>
+            <div className="text-[11px] font-medium text-zinc-500">Balance</div>
             <div className={cn(
               "text-2xl font-light",
               quantLoading && "animate-pulse text-zinc-300",
@@ -286,7 +286,7 @@ export function TransactionList({ onEdit, className }: TransactionListProps) {
             </div>
           </div>
           <div className="space-y-1">
-            <div className="text-[10px] uppercase tracking-[0.2em] text-zinc-400">Entries</div>
+            <div className="text-[11px] font-medium text-zinc-500">Entries</div>
             <div className={cn(
               "text-2xl font-light text-zinc-900 font-mono",
               isLoading && "animate-pulse text-zinc-300"
@@ -303,8 +303,8 @@ export function TransactionList({ onEdit, className }: TransactionListProps) {
         {/* Loading */}
         {isLoading && (
           <div className="py-32 text-center">
-            <div className="text-[10px] font-mono uppercase tracking-[0.3em] text-zinc-300 animate-pulse">
-              Loading Journal...
+            <div className="text-[11px] font-medium text-zinc-400 animate-pulse">
+              Loading journal...
             </div>
           </div>
         )}
@@ -315,7 +315,7 @@ export function TransactionList({ onEdit, className }: TransactionListProps) {
             <p className="text-red-500 text-sm font-light mb-4">
               {error?.message || 'Unable to load transactions'}
             </p>
-            <button onClick={() => refetch()} className="text-[10px] uppercase tracking-widest border-b border-zinc-900 pb-px hover:opacity-50 transition-opacity">
+            <button onClick={() => refetch()} className="text-[11px] font-medium text-zinc-700 border-b border-zinc-900 pb-px hover:opacity-50 transition-opacity">
               Retry
             </button>
           </div>
@@ -337,13 +337,13 @@ export function TransactionList({ onEdit, className }: TransactionListProps) {
                 className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-16 animate-slide-up group/date"
                 style={{ animationDelay: `${0.2 + groupIndex * 0.1}s` }}
               >
-                {/* Date Column - Sticky */}
+                {/* Date Column - Sticky (top-[72px] = nav height 54px + padding 18px) */}
                 <div className="lg:col-span-3 relative">
-                  <div className="sticky top-8 flex flex-col items-start pt-2">
+                  <div className="sticky top-[72px] flex flex-col items-start pt-2">
                     <div className="text-5xl font-light tracking-tighter text-zinc-900 mb-1">
                       {group.day}
                     </div>
-                    <div className="flex items-center gap-3 text-[10px] font-mono uppercase tracking-[0.2em] text-zinc-400">
+                    <div className="flex items-center gap-3 text-[11px] font-mono tracking-tight text-zinc-400">
                       <span>{group.month}</span>
                       <span className="w-1 h-1 rounded-full bg-zinc-200" />
                       <span>{group.weekday}</span>
@@ -387,10 +387,10 @@ export function TransactionList({ onEdit, className }: TransactionListProps) {
             {/* Pagination - Only for longer periods (not monthly views) */}
             {data && data.total > limit && (period === 'this_year' || period === 'all' || period === 'custom') && (
               <div className="pt-32 pb-12 flex items-center justify-between border-t border-zinc-100 mt-32 animate-fade-in">
-                <span className="text-[10px] font-mono text-zinc-300 uppercase tracking-widest">
+                <span className="text-[11px] font-mono tracking-tight text-zinc-400">
                   Page {page} of {totalPages}
                 </span>
-                <div className="flex gap-12 text-[10px] font-mono uppercase tracking-[0.2em]">
+                <div className="flex gap-12 text-[11px] font-medium text-zinc-500">
                   <button
                     onClick={() => setPage((p) => Math.max(1, p - 1))}
                     disabled={page === 1}

@@ -1,7 +1,7 @@
 @import url('https://fonts.googleapis.com/css2?family=UnifrakturMaguntia&display=swap');
 
 .globalnav {
-  --globalnav-height: 100px;
+  --globalnav-height: 54px;
   --globalnav-background: #ffffff;
   --globalnav-text: #18181b; /* zinc-900 */
   --globalnav-text-dim: #71717a; /* zinc-500 */
@@ -41,12 +41,12 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding-top: 10px;
-  padding-bottom: 0px;
+  padding-top: 0;
+  padding-bottom: 0;
+  height: 100%;
 }
 
 .globalnav-date-section {
-  flex: 1;
   display: flex;
   flex-direction: column;
   font-size: 11px;
@@ -75,7 +75,7 @@
 
 .globalnav-brand {
   font-family: var(--globalnav-logo-font);
-  font-size: 38px;
+  font-size: 28px;
   color: #000;
   text-decoration: none;
   letter-spacing: -0.5px;
@@ -196,30 +196,21 @@
 
 /* Mobile adjustments */
 @media (max-width: 833px) {
-  .globalnav {
+  /* .globalnav {
     --globalnav-height: 60px;
-  }
+  } */
   
   .globalnav-header-row {
-    justify-content: center;
+    justify-content: space-between;
   }
   
   .globalnav-date-section, 
-  .globalnav-market-section,
-  .globalnav-nav-row {
+  .globalnav-market-section {
     display: none;
   }
   
   .globalnav-brand {
-    font-size: 32px;
-  }
-  
-  .globalnav-menutrigger {
-    position: absolute;
-    left: 20px;
-    top: 50%;
-    transform: translateY(-50%);
-    display: block;
+    font-size: 24px;
   }
 }
 
@@ -312,17 +303,12 @@
 }
 
 /* ========================================
-   MOBILE MENU
+   SIDEBAR MENU
    ======================================== */
 
 .globalnav-menutrigger {
-  display: none;
-}
-
-@media (max-width: 833px) {
-  .globalnav-menutrigger {
-    display: block;
-  }
+  display: block;
+  margin-right: 16px;
 }
 
 .globalnav-menutrigger-button {
@@ -341,30 +327,33 @@
   opacity: 0.6;
 }
 
-.globalnav-mobile-menu {
+.globalnav-sidebar {
   position: fixed;
   top: 0;
   left: 0;
-  right: 0;
   bottom: 0;
+  width: 320px;
   background: #ffffff;
   z-index: 1001;
-  padding: 80px 40px;
+  padding: 80px 32px 40px;
   overflow-y: auto;
-  transform: translateY(-100%);
-  transition: transform 0.5s cubic-bezier(0.4, 0, 0.2, 1);
+  transform: translateX(-100%);
+  transition: transform 0.4s cubic-bezier(0.16, 1, 0.3, 1);
   visibility: hidden;
+  border-right: 1px solid #e2e2e2;
+  box-shadow: 10px 0 30px rgba(0,0,0,0.02);
 }
 
-.globalnav-mobile-menu.show {
-  transform: translateY(0);
+.globalnav-sidebar.show {
+  transform: translateX(0);
   visibility: visible;
 }
 
 .globalnav-mobile-overlay {
   position: fixed;
   inset: 0;
-  background: rgba(0, 0, 0, 0.4);
+  background: rgba(0, 0, 0, 0.2);
+  backdrop-filter: blur(2px);
   z-index: 998;
   opacity: 0;
   visibility: hidden;
@@ -376,23 +365,34 @@
   visibility: visible;
 }
 
-.globalnav-mobile-section {
-  margin-bottom: 40px;
+.globalnav-sidebar-section {
+  margin-bottom: 48px;
 }
 
-.globalnav-mobile-section-title {
-  font-size: 12px;
-  font-weight: 400;
-  color: #86868b;
-  margin-bottom: 16px;
+.globalnav-sidebar-section-title {
+  font-size: 11px;
+  font-weight: 500;
+  color: #a1a1aa; /* zinc-400 */
+  margin-bottom: 20px;
   font-family: var(--globalnav-font-family);
-  text-transform: none;
-  letter-spacing: 0;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
 }
 
-.globalnav-mobile-menu .globalnav-submenu-link {
-  font-size: 28px;
-  font-weight: 600;
-  padding: 8px 0;
+.globalnav-sidebar .globalnav-submenu-link {
+  font-size: 18px;
+  font-weight: 500;
+  padding: 6px 0;
   display: block;
+  color: #18181b; /* zinc-900 */
+  transition: color 0.2s ease;
+}
+
+.globalnav-sidebar .globalnav-submenu-link:hover {
+  color: #71717a; /* zinc-500 */
+}
+
+/* Hide old mobile menu styles */
+.globalnav-mobile-menu {
+  display: none;
 }

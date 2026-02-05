@@ -17,6 +17,10 @@ Services:
         Agent pipeline executor. Runs Scout, Quant, Guardian, and Strategist
         agents in sequence with proper error handling and caching.
 
+    ReferenceCollector:
+        Citation provenance tracking. Collects data references during pipeline
+        execution for the citation reference system.
+
 Usage:
     Services should be obtained via dependency injection in FastAPI::
 
@@ -33,9 +37,11 @@ Usage:
 from vestry.application.services.analysis import AnalysisService
 from vestry.application.services.beancount import BeancountService
 from vestry.application.services.pipeline import PipelineService
+from vestry.application.services.references import ReferenceCollector
 
 __all__ = [
     "AnalysisService",
     "BeancountService",
     "PipelineService",
+    "ReferenceCollector",
 ]

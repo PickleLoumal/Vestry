@@ -30,7 +30,7 @@ export function TransactionTypeSelector({
             onClick={() => onChange(type)}
             disabled={disabled}
             className={cn(
-              'pb-4 text-xs font-medium uppercase tracking-[0.2em] transition-all duration-500 relative',
+              'pb-4 text-sm font-medium transition-all duration-500 relative capitalize',
               'disabled:opacity-50 disabled:cursor-not-allowed',
               isActive 
                 ? (darkMode ? 'text-white' : 'text-zinc-900')

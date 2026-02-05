@@ -1552,6 +1552,8 @@ export const analyzeAgentsAnalyzePostBody = zod
   .describe('Request schema for SDUI chat streaming.')
 
 export const analyzeAgentsAnalyzePostResponseTypeDefault = 'result'
+export const analyzeAgentsAnalyzePostResponseReferencesItemConfidenceMinOne = 0
+export const analyzeAgentsAnalyzePostResponseReferencesItemConfidenceMaxOne = 1
 
 export const analyzeAgentsAnalyzePostResponse = zod
   .object({
@@ -1570,9 +1572,62 @@ export const analyzeAgentsAnalyzePostResponse = zod
       .describe(
         'LaTeX formulas from Quant calculations (e.g., opportunity_cost, concentration_ratio)'
       ),
+    references: zod
+      .array(
+        zod
+          .object({
+            id: zod.number().describe('Reference number (1, 2, 3...) - assigned by collector'),
+            source: zod
+              .enum(['quant', 'calc', 'scout'])
+              .describe('Data source type: quant (ledger), calc (computed), scout (market)'),
+            label: zod.string().describe("Human-readable label (e.g., 'Net Worth', 'Runway')"),
+            value: zod
+              .string()
+              .describe("Formatted value string (e.g., 'HKD 3.48M', '6.2 months')"),
+            api_endpoint: zod
+              .union([zod.string(), zod.null()])
+              .optional()
+              .describe(
+                "API endpoint or query that produced this data (e.g., 'firefly_sql/get_net_worth')"
+              ),
+            query_timestamp: zod
+              .union([zod.string(), zod.null()])
+              .optional()
+              .describe('ISO timestamp when the data was queried'),
+            calculation_method: zod
+              .union([zod.string(), zod.null()])
+              .optional()
+              .describe(
+                "For calc sources: description of calculation (e.g., 'Cashflow DAG projection')"
+              ),
+            raw_fields: zod
+              .union([zod.array(zod.string()), zod.null()])
+              .optional()
+              .describe('Raw database fields used in this data point'),
+            url: zod
+              .union([zod.string(), zod.null()])
+              .optional()
+              .describe('For scout sources: external URL where data was fetched'),
+            confidence: zod
+              .union([
+                zod
+                  .number()
+                  .min(analyzeAgentsAnalyzePostResponseReferencesItemConfidenceMinOne)
+                  .max(analyzeAgentsAnalyzePostResponseReferencesItemConfidenceMaxOne),
+                zod.null(),
+              ])
+              .optional()
+              .describe('Confidence score (0-1) for calculated values'),
+          })
+          .describe(
+            'Individual data source reference with provenance metadata.\n\nUsed by the citation reference system to track the origin of \ndata points displayed in [[label:value:source]] citations.\nBackend injects these; frontend matches by (label, value, source) tuple.'
+          )
+      )
+      .optional()
+      .describe('Data source references for citation provenance tracking'),
   })
   .describe(
-    'Final result chunk containing the markdown response.\n\nThis is the last chunk emitted in a streaming response.\nFrontend should render markdown and optional source URLs.'
+    'Final result chunk containing the markdown response.\n\nThis is the last chunk emitted in a streaming response.\nFrontend should render markdown and optional source URLs.\n\nCitation Reference System:\n    The `references` field contains DataReference objects that provide\n    provenance metadata for [[label:value:source]] citations in markdown.\n    Frontend matches citations to references by (label, value, source) tuple.'
   )
 
 /**

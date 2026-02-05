@@ -11,7 +11,7 @@ type MenuItem = {
 }
 
 type MenuGroup = {
-  title: string
+  title?: string
   items: MenuItem[]
 }
 
@@ -56,9 +56,12 @@ const SUBMENU_DATA: Record<string, SubmenuData> = {
           { text: 'Quick Add', href: '/transactions/new', comingSoon: true },
           { text: 'Recurring', href: '/transactions/recurring', comingSoon: true },
         ]
-      },
+      }
+    ]
+  },
+  'financial health': {
+    groups: [
       {
-        title: 'Financial Health',
         items: [
           { text: 'Cash Flow', href: '/analytics/cashflow', comingSoon: true },
           { text: 'Net Worth', href: '/analytics/networth', comingSoon: true },
@@ -70,70 +73,34 @@ const SUBMENU_DATA: Record<string, SubmenuData> = {
   }
 }
 
-function SubmenuContent({ menuType, onClose }: { menuType: string; onClose: () => void }) {
-  const data = SUBMENU_DATA[menuType]
-  if (!data) return null
-
-  return (
-    <div className="globalnav-submenu-content">
-      {data.groups.map((group, groupIndex) => (
-        <div
-          key={groupIndex}
-          className={cn(
-            "globalnav-submenu-group",
-            groupIndex === 0 && "globalnav-submenu-group-elevated"
-          )}
-        >
-          <h2 className="globalnav-submenu-header">{group.title}</h2>
-          <ul className="globalnav-submenu-list">
-            {group.items.map((item, itemIndex) => (
-              <li key={itemIndex} className="globalnav-submenu-list-item">
-                <Link
-                  to={item.href}
-                  className={cn(
-                    "globalnav-submenu-link",
-                    item.comingSoon && "globalnav-submenu-link--coming-soon"
-                  )}
-                  onClick={(e) => {
-                    if (item.comingSoon) e.preventDefault()
-                    else onClose()
-                  }}
-                >
-                  {item.text}
-                </Link>
-              </li>
-            ))}
-          </ul>
-        </div>
-      ))}
-    </div>
-  )
-}
-
-function MobileMenu({ isOpen, onClose }: { isOpen: boolean; onClose: () => void }) {
+function SidebarMenu({ isOpen, onClose }: { isOpen: boolean; onClose: () => void }) {
   return (
     <>
       <div
         className={cn("globalnav-mobile-overlay", isOpen && "show")}
         onClick={onClose}
       />
-      <div className={cn("globalnav-mobile-menu", isOpen && "show")}>
+      <div className={cn("globalnav-sidebar", isOpen && "show")}>
         {Object.entries(SUBMENU_DATA).map(([key, data]) => (
-          <div key={key} className="globalnav-mobile-section">
-            <h3 className="globalnav-mobile-section-title text-[11px] font-medium text-brown-900/60 mb-4 px-6">
+          <div key={key} className="globalnav-sidebar-section">
+            <h3 className="globalnav-sidebar-section-title">
               {key}
             </h3>
             {data.groups.map((group, gIdx) => (
-              <div key={gIdx} className="globalnav-submenu-group">
-                <h3 className="globalnav-submenu-header">{group.title}</h3>
-                <ul className="globalnav-submenu-list">
+              <div key={gIdx} className="mb-6 last:mb-0">
+                {group.title && (
+                  <h4 className="text-[10px] font-medium text-zinc-400 uppercase tracking-wider mb-3">
+                    {group.title}
+                  </h4>
+                )}
+                <ul className="space-y-1">
                   {group.items.map((item, iIdx) => (
-                    <li key={iIdx} className="globalnav-submenu-list-item">
+                    <li key={iIdx}>
                       <Link 
                         to={item.href} 
                         className={cn(
                           "globalnav-submenu-link",
-                          item.comingSoon && "globalnav-submenu-link--coming-soon"
+                          item.comingSoon && "opacity-40 cursor-not-allowed"
                         )}
                         onClick={(e) => {
                           if (item.comingSoon) e.preventDefault()
@@ -141,6 +108,9 @@ function MobileMenu({ isOpen, onClose }: { isOpen: boolean; onClose: () => void 
                         }}
                       >
                         {item.text}
+                        {item.comingSoon && (
+                          <span className="ml-2 text-[9px] font-mono text-zinc-400 border border-zinc-200 rounded px-1 py-0.5 align-middle">SOON</span>
+                        )}
                       </Link>
                     </li>
                   ))}
@@ -175,11 +145,8 @@ const formatChange = (change: number | null) => {
 const TICKER_ROTATE_INTERVAL = 5000 // 5 seconds
 
 export function GlobalNav({ marketData, marketLoading = false }: GlobalNavProps) {
-  const [activeMenu, setActiveMenu] = useState<string | null>(null)
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const [tickerIndex, setTickerIndex] = useState(0)
-  const hideTimeoutRef = useRef<number | null>(null)
-  const lastActiveMenuRef = useRef<string>('analysis')
   const location = useLocation()
   const [currentDate, setCurrentDate] = useState('')
 
@@ -218,44 +185,6 @@ export function GlobalNav({ marketData, marketLoading = false }: GlobalNavProps)
     setCurrentDate(getFormattedDate())
   }, [])
 
-  // Track last active menu for fade-out animation
-  useEffect(() => {
-    if (activeMenu) {
-      lastActiveMenuRef.current = activeMenu
-    }
-  }, [activeMenu])
-
-  const clearHideTimeout = useCallback(() => {
-    if (hideTimeoutRef.current !== null) {
-      window.clearTimeout(hideTimeoutRef.current)
-      hideTimeoutRef.current = null
-    }
-  }, [])
-
-  const showSubmenu = useCallback((menuType: string) => {
-    clearHideTimeout()
-    setActiveMenu(menuType)
-  }, [clearHideTimeout])
-
-  const hideSubmenu = useCallback(() => {
-    clearHideTimeout()
-    hideTimeoutRef.current = window.setTimeout(() => {
-      setActiveMenu(null)
-    }, 120) // Small delay to prevent flicker on menu switch
-  }, [clearHideTimeout])
-
-  const handleMouseEnter = useCallback((menuType: string) => {
-    if (window.innerWidth > 833) {
-      showSubmenu(menuType)
-    }
-  }, [showSubmenu])
-
-  const handleMouseLeave = useCallback(() => {
-    if (window.innerWidth > 833) {
-      hideSubmenu()
-    }
-  }, [hideSubmenu])
-
   const toggleMobileMenu = useCallback(() => {
     setMobileMenuOpen((prev) => !prev)
   }, [])
@@ -266,24 +195,13 @@ export function GlobalNav({ marketData, marketLoading = false }: GlobalNavProps)
 
   useEffect(() => {
     const handleResize = () => {
-      if (window.innerWidth > 833) {
-        setMobileMenuOpen(false)
-      }
-      setActiveMenu(null)
+      // We no longer close on resize > 833 since this is the primary nav now
+      // But we might want to keep it if we had a desktop mode. 
+      // Since we switched to sidebar only, we don't need to close it on resize unless we want to.
+      // Keeping it open is fine, or closing it is fine. Let's leave it.
     }
     window.addEventListener('resize', handleResize)
     return () => window.removeEventListener('resize', handleResize)
-  }, [])
-
-  useEffect(() => {
-    const handleClickOutside = (e: MouseEvent) => {
-      const target = e.target as HTMLElement
-      if (!target.closest('.globalnav')) {
-        setActiveMenu(null)
-      }
-    }
-    document.addEventListener('click', handleClickOutside)
-    return () => document.removeEventListener('click', handleClickOutside)
   }, [])
 
   useEffect(() => {
@@ -298,54 +216,70 @@ export function GlobalNav({ marketData, marketLoading = false }: GlobalNavProps)
   // Close mobile menu on route change
   useEffect(() => {
     setMobileMenuOpen(false)
-    setActiveMenu(null)
   }, [location])
 
   return (
-    <nav className={cn("globalnav", activeMenu && "is-dropdown-open", mobileMenuOpen && "is-mobile-open")}>
+    <nav className={cn("globalnav", mobileMenuOpen && "is-mobile-open")}>
       <div className="globalnav-content">
         
         {/* ROW 1: Header (Date, Logo, Market) */}
         <div className="globalnav-header-row">
-          {/* Mobile Menu Trigger (Left on Mobile) */}
-          <div className="globalnav-menutrigger">
-            <button
-              className="globalnav-menutrigger-button"
-              aria-label="Menu"
-              onClick={toggleMobileMenu}
-            >
-              <svg width="18" height="18" viewBox="0 0 18 18">
-                <polyline
-                  className={cn(
-                    "globalnav-menutrigger-bread globalnav-menutrigger-bread-top transition-all duration-300",
-                    mobileMenuOpen && "rotate-45 translate-y-[5px]"
-                  )}
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  points="2 5, 16 5"
-                />
-                <polyline
-                  className={cn(
-                    "globalnav-menutrigger-bread globalnav-menutrigger-bread-bottom transition-all duration-300",
-                    mobileMenuOpen && "-rotate-45 -translate-y-[5px]"
-                  )}
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  points="2 12, 16 12"
-                />
-              </svg>
-            </button>
-          </div>
+          {/* Menu Trigger (Always visible) */}
+          <div className="flex items-center flex-1">
+            <div className="globalnav-menutrigger">
+              <button
+                className="globalnav-menutrigger-button"
+                aria-label="Menu"
+                onClick={toggleMobileMenu}
+              >
+                <svg width="18" height="18" viewBox="0 0 18 18">
+                  {/* Top line */}
+                  <polyline
+                    className={cn(
+                      "transition-all duration-300 origin-center",
+                      mobileMenuOpen ? "rotate-45 translate-y-[0px]" : "translate-y-[-4px]"
+                    )}
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    points="2 9, 16 9"
+                  />
+                  {/* Middle line - fades out when open */}
+                  <polyline
+                    className={cn(
+                      "transition-all duration-300",
+                      mobileMenuOpen ? "opacity-0" : "opacity-100"
+                    )}
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    points="2 9, 16 9"
+                  />
+                  {/* Bottom line */}
+                  <polyline
+                    className={cn(
+                      "transition-all duration-300 origin-center",
+                      mobileMenuOpen ? "-rotate-45 translate-y-[0px]" : "translate-y-[4px]"
+                    )}
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    points="2 9, 16 9"
+                  />
+                </svg>
+              </button>
+            </div>
 
-          <div className="globalnav-date-section">
-            <span className="globalnav-date-today">{currentDate}</span>
-            <span className="globalnav-paper-link">Today's Paper</span>
+            <div className="globalnav-date-section hidden md:flex">
+              <span className="globalnav-date-today">{currentDate}</span>
+              <span className="globalnav-paper-link">Today's Paper</span>
+            </div>
           </div>
 
           <div className="globalnav-brand-container">
@@ -377,45 +311,9 @@ export function GlobalNav({ marketData, marketLoading = false }: GlobalNavProps)
           </div>
         </div>
 
-        {/* ROW 2: Navigation Links */}
-        <div className="globalnav-nav-row">
-          <ul className="globalnav-list">
-            <li
-              className={cn("globalnav-item", activeMenu === 'analysis' && "is-active")}
-              onMouseEnter={() => handleMouseEnter('analysis')}
-              onMouseLeave={handleMouseLeave}
-            >
-              <Link to="/quant" className="globalnav-link">
-                <span className="globalnav-link-text">Intelligence</span>
-              </Link>
-            </li>
-            <li
-              className={cn("globalnav-item", activeMenu === 'ledger' && "is-active")}
-              onMouseEnter={() => handleMouseEnter('ledger')}
-              onMouseLeave={handleMouseLeave}
-            >
-              <Link to="/transactions" className="globalnav-link">
-                <span className="globalnav-link-text">Ledger</span>
-              </Link>
-            </li>
-          </ul>
-        </div>
-
       </div>
 
-      {/* Desktop dropdown host - uses CSS max-height for animation */}
-      <div
-        className={cn("globalnav-dropdown-host", activeMenu && "show")}
-        onMouseEnter={clearHideTimeout}
-        onMouseLeave={handleMouseLeave}
-      >
-        <SubmenuContent
-          menuType={activeMenu || lastActiveMenuRef.current}
-          onClose={() => setActiveMenu(null)}
-        />
-      </div>
-
-      <MobileMenu isOpen={mobileMenuOpen} onClose={closeMobileMenu} />
+      <SidebarMenu isOpen={mobileMenuOpen} onClose={closeMobileMenu} />
     </nav>
   )
 }

@@ -11,6 +11,10 @@ SDUI v2 Changes:
 - New execute_with_health() returns (QuantReport, DataHealthReport) tuple
 - SQL failures return PARTIAL/UNAVAILABLE status instead of throwing
 - Empty data returns EMPTY status for onboarding flow
+
+v3.1 Citation Reference System:
+- Optional ReferenceCollector for provenance tracking
+- Registers data sources at fetch points (no prompt changes)
 """
 
 from __future__ import annotations
@@ -26,6 +30,7 @@ from vestry.logging import get_logger
 
 if TYPE_CHECKING:
     from beancount.core.data import Directive
+    from vestry.application.services.references import ReferenceCollector
 
 # Data query layer (NO calculations - all delegated to engines)
 from vestry.agents.quant.analytics import (
@@ -169,15 +174,27 @@ class QuantAgent:
     - specific_query: Targeted category query (cheap)
     - simulation: Future scenario projection
     - balance_check: Simple balance lookup (cheapest)
+    
+    Citation Reference System (v3.1):
+    - Optional ref_collector for provenance tracking
+    - Registers data sources during data fetch (backend injection)
     """
 
-    def __init__(self, limit: int = 1000, max_pages: int = 50):
+    def __init__(
+        self,
+        limit: int = 1000,
+        max_pages: int = 50,
+        ref_collector: "ReferenceCollector | None" = None,
+    ):
         self.limit = limit
         self.max_pages = max_pages
         self._entries_cache = None
         self._options_cache = None
         self._account_set: set[str] | None = None
         self.sql_repo = FireflySQLRepository()
+        
+        # Citation reference collector (optional, for provenance tracking)
+        self.ref_collector = ref_collector
 
         # Initialize professional financial engines
         # Note: MarketDataEngine requires Scout's AsyncMarketDataClient
@@ -586,6 +603,65 @@ class QuantAgent:
             },
             historical_drawdown=None,
         )
+
+    @staticmethod
+    def _format_currency(value: float, currency: str = "HKD") -> str:
+        """
+        Format currency value for citation display.
+        
+        Uses compact notation for large values:
+        - >= 1M: "HKD 3.48M"
+        - >= 1K: "HKD 348K"  
+        - < 1K: "HKD 348.00"
+        
+        Args:
+            value: Numeric value to format
+            currency: Currency code (default "HKD")
+        
+        Returns:
+            Formatted string like "HKD 3.48M" or "USD 1.2K"
+        """
+        abs_value = abs(value)
+        sign = "-" if value < 0 else ""
+        
+        if abs_value >= 1_000_000:
+            return f"{sign}{currency} {abs_value / 1_000_000:.2f}M"
+        elif abs_value >= 1_000:
+            return f"{sign}{currency} {abs_value / 1_000:.1f}K"
+        else:
+            return f"{sign}{currency} {abs_value:.2f}"
+
+    def _register_ref_quant(
+        self,
+        label: str,
+        value: str,
+        api_endpoint: str,
+        raw_fields: list[str] | None = None,
+    ) -> None:
+        """Register a quant reference if collector is available."""
+        if self.ref_collector:
+            self.ref_collector.add_quant(
+                label=label,
+                value=value,
+                api_endpoint=api_endpoint,
+                raw_fields=raw_fields,
+            )
+
+    def _register_ref_calc(
+        self,
+        label: str,
+        value: str,
+        calculation_method: str,
+        confidence: float = 1.0,
+    ) -> None:
+        """Register a calc reference if collector is available."""
+        if self.ref_collector:
+            self.ref_collector.add_calc(
+                label=label,
+                value=value,
+                calculation_method=calculation_method,
+                confidence=confidence,
+            )
 
     async def _execute_specific_query(self, directives: QuantDirectives) -> QuantReport:
         """
@@ -1074,6 +1150,15 @@ class QuantAgent:
                     expense_categories=len(expenses),
                     income_sources=len(incomes),
                 )
+                
+                # Register Net Worth reference (citation provenance tracking)
+                net_worth_value = net_worth.get("net_worth", 0)
+                self._register_ref_quant(
+                    label="Net Worth",
+                    value=self._format_currency(net_worth_value),
+                    api_endpoint="firefly_sql/get_net_worth",
+                    raw_fields=["total_assets", "total_liabilities"],
+                )
 
                 # Calculations
                 if count > 0:
@@ -1094,6 +1179,23 @@ class QuantAgent:
                 liquid_assets = self._extract_liquid_assets_from_net_worth(net_worth, fallback_value=0.0)
                 cash_for_runway = current_cash if current_cash > 0 else liquid_assets
                 current_burn = abs(avg_net) if avg_net < 0 else 0.0
+                
+                # Register Liquid Assets reference
+                self._register_ref_quant(
+                    label="Liquid Assets",
+                    value=self._format_currency(liquid_assets),
+                    api_endpoint="firefly_sql/get_net_worth",
+                    raw_fields=["financial_structure.liquid_assets"],
+                )
+                
+                # Register Burn Rate reference (monthly average)
+                if current_burn > 0:
+                    self._register_ref_quant(
+                        label="Burn Rate",
+                        value=f"{self._format_currency(current_burn)}/mo",
+                        api_endpoint="firefly_sql/get_monthly_cashflow",
+                        raw_fields=["income", "expense", "net"],
+                    )
 
                 # Delegate to CashFlowEngine for runway projection
                 runway_result = self.cashflow_engine.project_runway(
@@ -1108,6 +1210,14 @@ class QuantAgent:
                     "recommendation": runway_result.recommendation,
                     "monthly_burn": current_burn,  # Actual burn rate used for runway calc
                 }
+                
+                # Register Runway reference (calculated from liquid assets / burn)
+                if runway_result.months_until_zero > 0:
+                    self._register_ref_calc(
+                        label="Runway",
+                        value=f"{runway_result.months_until_zero:.1f} months",
+                        calculation_method="CashFlowEngine: liquid_assets / monthly_burn with inflation adjustment",
+                    )
 
                 # Delegate to CashFlowEngine for shock simulation
                 shock_result = self.cashflow_engine.simulate_life_event(
@@ -1148,6 +1258,7 @@ class QuantAgent:
                     months=60,
                 )
                 # Convert to MonteCarloResult format
+                mc_success_rate = round((1 - mc_result.get("bankruptcy_probability", 0)) * 100, 1)
                 monte_carlo = {
                     "iterations": mc_result.get("num_simulations", 1000),
                     "confidence_interval_95": (
@@ -1155,9 +1266,17 @@ class QuantAgent:
                         mc_result.get("percentile_95", 0.0),
                     ),
                     "median_outcome": mc_result.get("median_final_assets", 0.0),
-                    "success_rate": round((1 - mc_result.get("bankruptcy_probability", 0)) * 100, 1),
+                    "success_rate": mc_success_rate,
                     "simulated_paths": mc_result.get("yearly_paths", []),  # Yearly percentile paths for chart
                 }
+                
+                # Register Monte Carlo Success Rate reference
+                self._register_ref_calc(
+                    label="5-Year Success Rate",
+                    value=f"{mc_success_rate}%",
+                    calculation_method="Monte Carlo simulation (1000 iterations, 60 months)",
+                    confidence=0.95,  # 95% confidence interval
+                )
 
                 anomalies = {
                     "monthly_expense_spikes": detect_monthly_anomalies(cash_flow),
@@ -1341,6 +1460,40 @@ class QuantAgent:
             bull_factors_count=len(risk_assessment.bull_factors),
             bear_factors_count=len(risk_assessment.bear_factors),
         )
+        
+        # Register simulation references (citation provenance tracking)
+        self._register_ref_quant(
+            label="Liquid Assets",
+            value=self._format_currency(risk_assessment.liquid_assets_pre),
+            api_endpoint="firefly_sql/get_net_worth",
+            raw_fields=["financial_structure.liquid_assets"],
+        )
+        
+        self._register_ref_calc(
+            label="Runway (Pre)",
+            value=f"{risk_assessment.runway_pre_months:.1f} months",
+            calculation_method="CashFlowEngine: liquid_assets / monthly_burn",
+        )
+        
+        self._register_ref_calc(
+            label="Runway (Post)",
+            value=f"{risk_assessment.runway_post_months:.1f} months",
+            calculation_method="CashFlowEngine: (liquid_assets - expense) / monthly_burn",
+        )
+        
+        if risk_assessment.concentration_ratio is not None:
+            self._register_ref_calc(
+                label="Concentration Ratio",
+                value=f"{risk_assessment.concentration_ratio:.1%}",
+                calculation_method="expense_amount / liquid_assets",
+            )
+        
+        if risk_assessment.opportunity_cost_10yr is not None and risk_assessment.opportunity_cost_10yr > 0:
+            self._register_ref_calc(
+                label="Opportunity Cost (10yr)",
+                value=self._format_currency(risk_assessment.opportunity_cost_10yr),
+                calculation_method="FV = PV × (1 + r)^n with r=7% annual return",
+            )
 
         # =====================================================
         # Phase 3: Build Report (backward compatible)

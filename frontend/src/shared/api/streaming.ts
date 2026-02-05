@@ -66,6 +66,25 @@ export const ErrorChunkSchema = z.object({
 })
 
 /**
+ * Data reference schema for citation provenance tracking.
+ * Backend injects these; frontend matches by (label, value, source) tuple.
+ */
+export const DataReferenceSchema = z.object({
+  id: z.number(),
+  source: z.enum(['quant', 'calc', 'scout']),
+  label: z.string(),
+  value: z.string(),
+  api_endpoint: z.string().nullable().optional(),
+  query_timestamp: z.string().nullable().optional(),
+  calculation_method: z.string().nullable().optional(),
+  raw_fields: z.array(z.string()).nullable().optional(),
+  url: z.string().nullable().optional(),
+  confidence: z.number().nullable().optional(),
+})
+
+export type DataReference = z.infer<typeof DataReferenceSchema>
+
+/**
  * Result chunk schema for final response payload.
  */
 export const ResultChunkSchema = z.object({
@@ -74,6 +93,8 @@ export const ResultChunkSchema = z.object({
   source_urls: z.array(z.string()).default([]),
   /** LaTeX formulas from Quant calculations (e.g., opportunity_cost, concentration_ratio) */
   formulas: z.record(z.string()).default({}),
+  /** Data source references for citation provenance tracking */
+  references: z.array(DataReferenceSchema).default([]),
 })
 
 /**

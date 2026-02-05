@@ -6,12 +6,18 @@
  * OpenAPI spec version: 0.2.0
  */
 import type { ResultChunkFormulas } from './resultChunkFormulas'
+import type { DataReference } from './dataReference'
 
 /**
  * Final result chunk containing the markdown response.
 
 This is the last chunk emitted in a streaming response.
 Frontend should render markdown and optional source URLs.
+
+Citation Reference System:
+    The `references` field contains DataReference objects that provide
+    provenance metadata for [[label:value:source]] citations in markdown.
+    Frontend matches citations to references by (label, value, source) tuple.
  */
 export interface ResultChunk {
   /** Chunk type discriminator */
@@ -22,4 +28,6 @@ export interface ResultChunk {
   source_urls?: string[]
   /** LaTeX formulas from Quant calculations (e.g., opportunity_cost, concentration_ratio) */
   formulas?: ResultChunkFormulas
+  /** Data source references for citation provenance tracking */
+  references?: DataReference[]
 }

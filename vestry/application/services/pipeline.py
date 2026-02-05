@@ -24,10 +24,12 @@ from langfuse import observe
 from vestry.domain.health import DataHealthReport
 from vestry.domain.interfaces import IGuardianAgent, IOrchestrator, IStrategistAgent
 from vestry.logging import get_logger
-from vestry.presentation.schemas.streaming import LogChunk, ResultChunk
+from vestry.presentation.schemas.streaming import DataReference, LogChunk, ResultChunk
 from vestry.infrastructure.repositories.firefly_db import FireflySQLRepository
+from vestry.application.services.references import ReferenceCollector
 
 if TYPE_CHECKING:
+    from vestry.agents.quant.models import QuantReport, SpendingSimulationReport
     from vestry.infrastructure.rag import Interaction, MemoryContext, MemoryService, RagStore
 
 logger = get_logger(__name__)
@@ -170,6 +172,23 @@ class PipelineService:
 
             total_duration = time.perf_counter() - start_time
 
+            # Extract LaTeX formulas from Quant risk assessment
+            formulas: dict[str, str] = {}
+            if result.quant_report:
+                from vestry.agents.quant.models import SpendingSimulationReport
+                if isinstance(result.quant_report, SpendingSimulationReport):
+                    if result.quant_report.risk_assessment:
+                        formulas = result.quant_report.risk_assessment.formulas or {}
+
+            # Build references for citation provenance tracking
+            references = self._build_references(
+                quant_report=result.quant_report,
+                scout_payload=result.scout_payload,
+            )
+            
+            # Serialize references to dicts for storage
+            references_dicts = [ref.model_dump() for ref in references]
+
             # 3. Store interaction to memory (if memory service available)
             if self._memory:
                 await self._store_interaction(
@@ -179,6 +198,8 @@ class PipelineService:
                     tool_calls=result.tool_calls,
                     markdown=markdown,
                     source_urls=source_urls,
+                    references=references_dicts,
+                    formulas=formulas if formulas else None,
                     success=True,
                 )
 
@@ -206,6 +227,8 @@ class PipelineService:
             return ResultChunk(
                 markdown=markdown,
                 source_urls=source_urls,
+                formulas=formulas,
+                references=references,
             )
 
         except Exception as e:
@@ -418,6 +441,15 @@ class PipelineService:
 
             total_duration = time.perf_counter() - start_time
 
+            # Build references for citation provenance tracking
+            references = self._build_references(
+                quant_report=result.quant_report,
+                scout_payload=result.scout_payload,
+            )
+            
+            # Serialize references to dicts for storage
+            references_dicts = [ref.model_dump() for ref in references]
+
             # Include "Analysis complete" in persisted thinking steps
             complete_line = emit_log(
                 agent="orchestrator",
@@ -444,6 +476,8 @@ class PipelineService:
                     source_urls=source_urls,
                     thinking_steps=thinking_steps if thinking_steps else None,
                     thinking_start_ms=thinking_start_ms,
+                    references=references_dicts,
+                    formulas=formulas if formulas else None,
                     success=True,
                 )
 
@@ -464,6 +498,7 @@ class PipelineService:
                 markdown=markdown,
                 source_urls=source_urls,
                 formulas=formulas,
+                references=references,
             ).model_dump_json(exclude_none=True) + "\n"
 
         except Exception as e:
@@ -537,6 +572,8 @@ class PipelineService:
                     "source_urls": i.source_urls,
                     "thinking_steps": i.thinking_steps,
                     "thinking_start_ms": i.thinking_start_ms,
+                    "references": i.references,
+                    "formulas": i.formulas,
                     "created_at": i.created_at.isoformat(),
                 }
                 for i in reversed(interactions)
@@ -555,6 +592,8 @@ class PipelineService:
         source_urls: list[str] | None = None,
         thinking_steps: list[dict[str, Any]] | None = None,
         thinking_start_ms: int | None = None,
+        references: list[dict[str, Any]] | None = None,
+        formulas: dict[str, str] | None = None,
         success: bool = True,
     ) -> None:
         """
@@ -569,6 +608,8 @@ class PipelineService:
             source_urls: Reference URLs for the response
             thinking_steps: Serialized LogChunk list for session history
             thinking_start_ms: Unix timestamp in milliseconds for thinking start
+            references: DataReference list for citation provenance tracking
+            formulas: LaTeX formulas from Quant calculations
             success: Whether the pipeline completed successfully
         """
         if not self._memory:
@@ -597,6 +638,8 @@ class PipelineService:
                 source_urls=source_urls or [],
                 thinking_steps=thinking_steps,
                 thinking_start_ms=thinking_start_ms,
+                references=references,
+                formulas=formulas,
                 success=success,
             )
 
@@ -674,6 +717,126 @@ class PipelineService:
         except Exception as e:
             # Don't let success case storage failures break the pipeline
             logger.warning("success_case_storage_failed", error=str(e))
+
+    def _build_references(
+        self,
+        quant_report: QuantReport | SpendingSimulationReport | None,
+        scout_payload: dict[str, Any] | None,
+    ) -> list[DataReference]:
+        """
+        Build data references from orchestration result for citation provenance.
+        
+        Extracts key financial metrics from Quant reports and market data from Scout
+        to enable frontend citation matching by (label, value, source) tuple.
+        """
+        collector = ReferenceCollector()
+        
+        # Import here to avoid circular imports at module level
+        from vestry.agents.quant.models import QuantReport, SpendingSimulationReport
+        
+        if isinstance(quant_report, SpendingSimulationReport):
+            sim = quant_report.simulation
+            
+            # Simulation results
+            if sim.liquid_assets_pre:
+                collector.add_quant(
+                    label="Liquid Assets",
+                    value=f"HKD {sim.liquid_assets_pre:,.0f}",
+                    api_endpoint="quant_simulate_spending",
+                    raw_fields=["liquid_assets_pre"],
+                )
+            
+            if sim.runway_pre_months != "Inf" and isinstance(sim.runway_pre_months, (int, float)):
+                collector.add_calc(
+                    label="Runway",
+                    value=f"{sim.runway_pre_months:.1f} months",
+                    calculation_method="Cashflow projection",
+                )
+            
+            # Risk assessment metrics
+            risk = quant_report.risk_assessment
+            if risk:
+                if risk.opportunity_cost_10yr:
+                    collector.add_calc(
+                        label="Opportunity Cost",
+                        value=f"HKD {risk.opportunity_cost_10yr:,.0f}",
+                        calculation_method="10-year compound growth at 7% annual return",
+                    )
+                if risk.concentration_ratio:
+                    collector.add_calc(
+                        label="Concentration Ratio",
+                        value=f"{risk.concentration_ratio:.1%}",
+                        calculation_method="Single expense / liquid assets",
+                    )
+                    
+        elif isinstance(quant_report, QuantReport):
+            metrics = quant_report.metrics
+            
+            # Net worth data
+            if metrics.net_worth:
+                nw = metrics.net_worth
+                collector.add_quant(
+                    label="Net Worth",
+                    value=f"HKD {nw.net_worth:,.0f}",
+                    api_endpoint="firefly_sql/get_net_worth",
+                    raw_fields=["total_assets", "total_liabilities"],
+                )
+                collector.add_quant(
+                    label="Total Assets",
+                    value=f"HKD {nw.total_assets:,.0f}",
+                    api_endpoint="firefly_sql/get_net_worth",
+                    raw_fields=["total_assets"],
+                )
+                collector.add_quant(
+                    label="Total Liabilities",
+                    value=f"HKD {nw.total_liabilities:,.0f}",
+                    api_endpoint="firefly_sql/get_net_worth",
+                    raw_fields=["total_liabilities"],
+                )
+            
+            # Runway
+            if metrics.survival_runway:
+                runway = metrics.survival_runway
+                collector.add_calc(
+                    label="Runway",
+                    value=f"{runway.months:.1f} months",
+                    calculation_method="Liquid assets / average monthly burn rate",
+                )
+            
+            # Burn rate
+            if metrics.burn_rate:
+                burn = metrics.burn_rate
+                collector.add_quant(
+                    label="Burn Rate",
+                    value=f"HKD {burn.mean:,.0f}/mo",
+                    api_endpoint="firefly_sql/get_monthly_cashflow",
+                    raw_fields=["avg_monthly_expense"],
+                )
+        
+        # Scout market data
+        if scout_payload:
+            market_data = scout_payload.get("market_data") or {}
+            for ticker, data in market_data.items():
+                if isinstance(data, dict):
+                    price = data.get("price") or data.get("current_price")
+                    if price:
+                        currency = data.get("currency", "USD")
+                        collector.add_scout(
+                            label=f"{ticker} Price",
+                            value=f"{currency} {price:,.2f}" if isinstance(price, (int, float)) else str(price),
+                            url=data.get("source_url") or f"https://finance.yahoo.com/quote/{ticker}",
+                        )
+            
+            # Extracted price from web search
+            extracted_price = scout_payload.get("extracted_price")
+            if extracted_price:
+                collector.add_scout(
+                    label="Extracted Price",
+                    value=str(extracted_price),
+                    url=scout_payload.get("source_urls", [""])[0] if scout_payload.get("source_urls") else "",
+                )
+        
+        return collector.get_references()
 
     async def _cleanup(self) -> None:
         """Clean up agent resources with error handling."""

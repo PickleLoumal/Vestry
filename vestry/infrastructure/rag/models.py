@@ -71,6 +71,14 @@ class Interaction(BaseModel):
         default=None,
         description="Unix timestamp in milliseconds when thinking started",
     )
+    references: list[dict[str, Any]] | None = Field(
+        default=None,
+        description="DataReference list for citation provenance tracking",
+    )
+    formulas: dict[str, str] | None = Field(
+        default=None,
+        description="LaTeX formulas from Quant calculations",
+    )
     created_at: datetime = Field(
         default_factory=lambda: datetime.now(timezone.utc),
         description="Timestamp when the interaction was created (timezone-aware UTC)",

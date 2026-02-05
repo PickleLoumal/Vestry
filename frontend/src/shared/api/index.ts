@@ -98,6 +98,7 @@ export {
   ErrorChunkSchema,
   ResultChunkSchema,
   StreamChunkSchema,
+  DataReferenceSchema,
   // Parser
   parseStreamingResponse,
   createStreamRequest,
@@ -113,6 +114,7 @@ export type {
   StreamChunk,
   StreamParserOptions,
   UseAgentStreamOptions,
+  DataReference,
 } from './streaming'
 
 // ============================================================================

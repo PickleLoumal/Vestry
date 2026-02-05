@@ -169,7 +169,7 @@ export function QuickAddForm({ editingTransaction, onSuccess, onCancelEdit, clas
 
   return (
     <div className={cn(
-      'p-12 lg:p-20 min-h-screen flex flex-col justify-center relative overflow-hidden transition-colors duration-500',
+      'p-12 lg:p-20 min-h-screen flex flex-col justify-center relative overflow-hidden transition-colors duration-500 font-sans',
       isEditing ? 'bg-zinc-900' : 'bg-white',
       className
     )}>
@@ -250,7 +250,7 @@ export function QuickAddForm({ editingTransaction, onSuccess, onCancelEdit, clas
             
             {/* Date */}
             <div className="group relative">
-              <label className={cn("block text-[10px] uppercase tracking-[0.2em] mb-4 transition-colors", isEditing ? "text-zinc-600 group-focus-within:text-white" : "text-zinc-400 group-focus-within:text-zinc-900")}>Date</label>
+              <label className={cn("block text-[11px] font-medium mb-4 transition-colors", isEditing ? "text-zinc-600 group-focus-within:text-white" : "text-zinc-500 group-focus-within:text-zinc-900")}>Date</label>
               <input
                 type="date"
                 value={date}
@@ -265,7 +265,7 @@ export function QuickAddForm({ editingTransaction, onSuccess, onCancelEdit, clas
 
             {/* Tag Selector */}
             <div className="group relative">
-              <label className={cn("block text-[10px] uppercase tracking-[0.2em] mb-4 transition-colors", isEditing ? "text-zinc-600 group-focus-within:text-white" : "text-zinc-400 group-focus-within:text-zinc-900")}>Tag</label>
+              <label className={cn("block text-[11px] font-medium mb-4 transition-colors", isEditing ? "text-zinc-600 group-focus-within:text-white" : "text-zinc-500 group-focus-within:text-zinc-900")}>Tag</label>
               <select
                 value={tag}
                 onChange={(e) => setTag(e.target.value)}
@@ -283,7 +283,7 @@ export function QuickAddForm({ editingTransaction, onSuccess, onCancelEdit, clas
 
             {/* Source Account */}
             <div className="group relative">
-              <label className={cn("block text-[10px] uppercase tracking-[0.2em] mb-4 transition-colors", isEditing ? "text-zinc-600 group-focus-within:text-white" : "text-zinc-400 group-focus-within:text-zinc-900")}>{sourceLabel}</label>
+              <label className={cn("block text-[11px] font-medium mb-4 transition-colors", isEditing ? "text-zinc-600 group-focus-within:text-white" : "text-zinc-500 group-focus-within:text-zinc-900")}>{sourceLabel}</label>
               <select
                 value={sourceAccountId}
                 onChange={(e) => setSourceAccountId(e.target.value)}
@@ -304,7 +304,7 @@ export function QuickAddForm({ editingTransaction, onSuccess, onCancelEdit, clas
 
             {/* Destination Account */}
             <div className="group relative">
-              <label className={cn("block text-[10px] uppercase tracking-[0.2em] mb-4 transition-colors", isEditing ? "text-zinc-600 group-focus-within:text-white" : "text-zinc-400 group-focus-within:text-zinc-900")}>{destLabel}</label>
+              <label className={cn("block text-[11px] font-medium mb-4 transition-colors", isEditing ? "text-zinc-600 group-focus-within:text-white" : "text-zinc-500 group-focus-within:text-zinc-900")}>{destLabel}</label>
               <select
                 value={destinationAccountId}
                 onChange={(e) => setDestinationAccountId(e.target.value)}
@@ -329,7 +329,7 @@ export function QuickAddForm({ editingTransaction, onSuccess, onCancelEdit, clas
             "group relative transition-opacity duration-300",
             showCategory ? "opacity-100" : "opacity-0 pointer-events-none"
           )}>
-            <label className={cn("block text-[10px] uppercase tracking-[0.2em] mb-4 transition-colors", isEditing ? "text-zinc-600 group-focus-within:text-white" : "text-zinc-400 group-focus-within:text-zinc-900")}>Category</label>
+            <label className={cn("block text-[11px] font-medium mb-4 transition-colors", isEditing ? "text-zinc-600 group-focus-within:text-white" : "text-zinc-500 group-focus-within:text-zinc-900")}>Category</label>
             <select
               value={categoryName}
               onChange={(e) => setCategoryName(e.target.value)}
@@ -357,7 +357,7 @@ export function QuickAddForm({ editingTransaction, onSuccess, onCancelEdit, clas
               type="button"
               onClick={handleCancel}
               disabled={isPending}
-              className="px-8 py-6 text-xs uppercase tracking-[0.2em] font-medium text-zinc-500 hover:text-white transition-colors disabled:opacity-50"
+              className="px-8 py-6 text-[11px] font-medium text-zinc-500 hover:text-white transition-colors disabled:opacity-50"
             >
               Cancel
             </button>
@@ -367,7 +367,7 @@ export function QuickAddForm({ editingTransaction, onSuccess, onCancelEdit, clas
             loading={isPending}
             disabled={!amount || !description || !sourceAccountId || !destinationAccountId}
             className={cn(
-              "px-10 py-6 rounded-full text-xs uppercase tracking-[0.2em] font-medium transition-all duration-500",
+              "px-10 py-6 rounded-full text-[11px] font-medium transition-all duration-500",
               "hover:scale-105 active:scale-95 disabled:opacity-0 disabled:scale-90 disabled:translate-y-4",
               isEditing 
                 ? "bg-white text-zinc-900 hover:bg-zinc-200" 

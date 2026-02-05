@@ -24,7 +24,7 @@ export function PeriodSelector({ value, onChange, className }: PeriodSelectorPro
           key={period.value}
           onClick={() => onChange(period.value)}
           className={cn(
-            "text-[10px] uppercase tracking-[0.2em] transition-all duration-300 relative pb-2",
+            "text-[11px] font-medium text-zinc-500 transition-all duration-300 relative pb-2",
             value === period.value 
               ? "text-zinc-900 font-medium" 
               : "text-zinc-400 hover:text-zinc-600"

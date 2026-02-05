@@ -128,6 +128,18 @@ class MemoryService:
             ADD COLUMN IF NOT EXISTS thinking_start_ms BIGINT
         """)
 
+        # Migration: Add references column for citation provenance
+        await conn.execute("""
+            ALTER TABLE rag_conversations 
+            ADD COLUMN IF NOT EXISTS references JSONB
+        """)
+
+        # Migration: Add formulas column for Quant calculations
+        await conn.execute("""
+            ALTER TABLE rag_conversations 
+            ADD COLUMN IF NOT EXISTS formulas JSONB
+        """)
+
         # Create indexes
         await conn.execute("""
             CREATE INDEX IF NOT EXISTS idx_conversations_session
@@ -214,12 +226,26 @@ class MemoryService:
             else None
         )
 
+        # Convert references list to JSON string for JSONB storage
+        references_json = (
+            json_lib.dumps(interaction.references)
+            if interaction.references
+            else None
+        )
+
+        # Convert formulas dict to JSON string for JSONB storage
+        formulas_json = (
+            json_lib.dumps(interaction.formulas)
+            if interaction.formulas
+            else None
+        )
+
         async with self._connection() as conn:
             await conn.execute(
                 """
                 INSERT INTO rag_conversations
-                (id, session_id, query, response_summary, tools_used, output_schema, markdown, source_urls, thinking_steps, thinking_start_ms, embedding, success, created_at)
-                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10, $11::vector, $12, $13)
+                (id, session_id, query, response_summary, tools_used, output_schema, markdown, source_urls, thinking_steps, thinking_start_ms, references, formulas, embedding, success, created_at)
+                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10, $11::jsonb, $12::jsonb, $13::vector, $14, $15)
                 ON CONFLICT (id) DO UPDATE SET
                     response_summary = EXCLUDED.response_summary,
                     tools_used = EXCLUDED.tools_used,
@@ -228,6 +254,8 @@ class MemoryService:
                     source_urls = EXCLUDED.source_urls,
                     thinking_steps = EXCLUDED.thinking_steps,
                     thinking_start_ms = EXCLUDED.thinking_start_ms,
+                    references = EXCLUDED.references,
+                    formulas = EXCLUDED.formulas,
                     success = EXCLUDED.success
                 """,
                 interaction.interaction_id,
@@ -240,6 +268,8 @@ class MemoryService:
                 interaction.source_urls,
                 thinking_steps_json,
                 interaction.thinking_start_ms,
+                references_json,
+                formulas_json,
                 emb_str,
                 interaction.success,
                 interaction.created_at,
@@ -273,7 +303,7 @@ class MemoryService:
                 """
                 SELECT id, session_id, query, response_summary, tools_used,
                        output_schema, markdown, source_urls, thinking_steps,
-                       thinking_start_ms, success, created_at
+                       thinking_start_ms, references, formulas, success, created_at
                 FROM rag_conversations
                 WHERE session_id = $1
                 ORDER BY created_at DESC
@@ -286,6 +316,8 @@ class MemoryService:
         interactions = []
         for row in rows:
             thinking_steps = self._parse_jsonb(row["thinking_steps"])
+            references = self._parse_jsonb(row["references"])
+            formulas = self._parse_jsonb(row["formulas"])
 
             interactions.append(
                 Interaction(
@@ -299,6 +331,8 @@ class MemoryService:
                     source_urls=row.get("source_urls") or [],
                     thinking_steps=thinking_steps,
                     thinking_start_ms=row.get("thinking_start_ms"),
+                    references=references,
+                    formulas=formulas,
                     success=row["success"],
                     created_at=row["created_at"],
                 )

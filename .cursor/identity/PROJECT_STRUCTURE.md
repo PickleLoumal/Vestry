@@ -1,6 +1,6 @@
 # Vestry Project Structure
 
-*Last scanned: 2026-02-05T23:00:00Z*
+*Last scanned: 2026-02-05T16:15:19Z*
 
 ## Backend (vestry/)
 
@@ -8,11 +8,13 @@
 - `entities/`: asset, cash_flow, piggy_bank, portfolio, transaction
 - `interfaces/`: agents, clients, repositories (abstract protocols)
 - `health.py`: DataHealthReport, DataHealthStatus
+- `identity/`: CHRONICLE, IDENTITY, SOUL (domain identity docs)
 
 ### Application Layer
 - `services/analysis.py`: AnalysisService entry point
 - `services/beancount.py`: Beancount ledger operations
 - `services/pipeline.py`: PipelineService - orchestration, markdown response assembly
+- `services/references.py`: ReferenceCollector for citation provenance tracking
 
 ### Infrastructure Layer
 
@@ -57,25 +59,27 @@
 #### Schemas
 | File | Purpose |
 |------|---------|
-| `streaming.py` | `LogChunk`, `ProgressChunk`, `ResultChunk`, `ErrorChunk` |
+| `streaming.py` | `LogChunk`, `ProgressChunk`, `ResultChunk`, `ErrorChunk`, `DataReference` |
 | `contracts.py` | `ResponseType` enum (routing/logging only) |
 | `registry.py` | `@agent_event` decorator for OpenAPI exposure |
 | `base.py`, `accounts.py`, `agents.py`, `beancount.py`, `piggy_banks.py`, `quant.py`, `transactions.py` | Domain DTOs |
 
-#### Streaming (v3.1 Markdown-First + Formula Transparency)
+#### Streaming (v3.2 Markdown-First + Formula Transparency + References)
 | Schema | Purpose |
 |--------|---------|
 | `LogChunk` | Agent activity logs (Anti-Dopamine UX) |
 | `ProgressChunk` | Long-running operation progress |
-| `ResultChunk` | Final response with `markdown` + `source_urls` + `formulas` |
+| `ResultChunk` | Final response with `markdown` + `source_urls` + `formulas` + `references` |
 | `ErrorChunk` | Graceful error handling |
+| `DataReference` | Citation provenance metadata (label/value/source matching) |
 
-**ResultChunk (v3.1)**:
+**ResultChunk (v3.2)**:
 ```python
 class ResultChunk:
     markdown: str                        # CFO response with [[citations]]
     source_urls: list[str] | None        # Scout reference links
     formulas: dict[str, str] | None      # LaTeX formulas (name → latex)
+    references: list[DataReference]      # Provenance metadata for citations
 ```
 
 ### Agents
@@ -243,6 +247,7 @@ Current layout is **components-first**; target architecture is FSD.
 |-----------|---------|
 | `Markdown.tsx` | Markdown rendering with citation support + **FormulaAccordion** |
 | `CitationText.tsx` | Inline citation parser (`[[label:value:source]]`) |
+| `ReferenceList.tsx` | Reference list rendering (numbered provenance metadata) |
 
 #### Markdown.tsx Features
 ```tsx
@@ -343,11 +348,13 @@ function AppContent() {
 | `vestry/infrastructure/rag/loaders/charlie_loader.py` | Charlie knowledge ingestion |
 | `vestry/infrastructure/repositories/firefly_db.py` | Enhanced SQL queries |
 | `vestry/application/services/pipeline.py` | PipelineService (markdown assembly) |
-| `vestry/presentation/schemas/streaming.py` | ResultChunk (markdown + source_urls) |
+| `vestry/application/services/references.py` | ReferenceCollector (citation provenance) |
+| `vestry/presentation/schemas/streaming.py` | ResultChunk (markdown + source_urls + formulas + references) |
 | `frontend/src/main.tsx` | React entry |
 | `frontend/src/pages/ChatPage/ChatPage.tsx` | Main chat UI |
 | `frontend/src/pages/ChatPage/TranscriptRow.tsx` | Message rendering |
 | `frontend/src/components/widgets/CitationText.tsx` | Citation parser |
+| `frontend/src/components/widgets/ReferenceList.tsx` | Reference list renderer |
 | `frontend/src/components/ui/GlobalNav.tsx` | Global navigation |
 | `justfile` | Task automation |
 | `pyproject.toml` | Python dependencies |
@@ -392,9 +399,11 @@ User Query → Orchestrator
 ResultChunk:
   markdown: str        # Full CFO response with [[citations]]
   source_urls: list    # Reference links from Scout
+  formulas: dict       # Quant formula transparency
+  references: list     # DataReference provenance metadata
 
 Frontend:
-  TranscriptRow → Markdown → CitationText → colored badges
+  TranscriptRow → Markdown → CitationText → ReferenceList
 ```
 
 ### Key Patterns
@@ -403,6 +412,7 @@ Frontend:
 - **MCP Protocol**: Tools exposed via standardized ToolSpec/ToolResult
 - **Markdown-First**: Strategist outputs markdown with inline `[[citations]]`
 - **Citation System**: `[[label:value:source]]` for data provenance; ALL NUMBERS MUST BE CITED
+- **Reference Collector**: Backend injects `DataReference[]` for citation matching
 - **Formula Transparency**: Quant generates LaTeX → ResultChunk carries → Frontend KaTeX renders
 - **Single GlobalNav**: Rendered ONCE in App.tsx; pages must NOT import/render GlobalNav
 - **Minimalist Typography**: No uppercase, no tracking-wider, grayscale primary (emerald/red for trends only)
@@ -413,10 +423,10 @@ Frontend:
 
 | Layer | Files |
 |-------|-------|
-| Backend (vestry/) | 148 Python files |
-| Frontend (frontend/src/) | 102 TSX/TS files |
+| Backend (vestry/) | 132 Python files |
+| Frontend (frontend/src/) | ~199 TS/TSX files |
 | Generated API types | 267+ model files |
-| Widget Components | 2 TSX files (Markdown + CitationText) |
+| Widget Components | 3 TSX files (Markdown + CitationText + ReferenceList) |
 | MCP Tools | 32 total (23 quant, 5 scout, 4 strategist) |
 | Pages | 6 (Landing, Chat, Quant, Transactions, Savings, Changelog) |
 
@@ -424,6 +434,10 @@ Frontend:
 
 ## Recent Changes
 
+- **2026-02-05**: Citation Reference System (Backend Injection)
+  - `streaming.py`: Added `DataReference` + `references` on `ResultChunk`
+  - `application/services/references.py`: New `ReferenceCollector`
+  - `agents/quant/agent.py`: Quant reference tracking for net worth, liquid assets, runway, simulations
 - **2026-02-05**: LaTeX Formula Transparency (Full-Stack)
   - `cashflow.py`: Added LaTeX formula generation for opportunity cost, runway impact
   - `models.py`: Added `Formula` dataclass with name/latex fields

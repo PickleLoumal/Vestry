@@ -192,6 +192,16 @@ class RagStore:
                 ADD COLUMN IF NOT EXISTS thinking_start_ms BIGINT
             """)
 
+            await conn.execute("""
+                ALTER TABLE rag_conversations 
+                ADD COLUMN IF NOT EXISTS references JSONB
+            """)
+
+            await conn.execute("""
+                ALTER TABLE rag_conversations 
+                ADD COLUMN IF NOT EXISTS formulas JSONB
+            """)
+
             # Index for session-based retrieval (most common query pattern)
             await conn.execute("""
                 CREATE INDEX IF NOT EXISTS idx_conversations_session

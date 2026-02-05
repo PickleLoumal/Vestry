@@ -36,6 +36,75 @@ from vestry.presentation.schemas.registry import agent_event
 
 
 # =============================================================================
+# Data Reference (Citation Provenance Tracking)
+# =============================================================================
+
+
+@agent_event
+class DataReference(BaseModel):
+    """
+    Individual data source reference with provenance metadata.
+    
+    Used by the citation reference system to track the origin of 
+    data points displayed in [[label:value:source]] citations.
+    Backend injects these; frontend matches by (label, value, source) tuple.
+    """
+
+    model_config = STRICT_CONFIG
+
+    id: int = Field(
+        description="Reference number (1, 2, 3...) - assigned by collector",
+    )
+
+    source: Literal["quant", "calc", "scout"] = Field(
+        description="Data source type: quant (ledger), calc (computed), scout (market)",
+    )
+
+    label: str = Field(
+        description="Human-readable label (e.g., 'Net Worth', 'Runway')",
+        examples=["Net Worth", "Runway", "Burn Rate", "AAPL Price"],
+    )
+
+    value: str = Field(
+        description="Formatted value string (e.g., 'HKD 3.48M', '6.2 months')",
+        examples=["HKD 3.48M", "6.2 months", "USD 182.52"],
+    )
+
+    # Provenance metadata (source-dependent, optional)
+    api_endpoint: str | None = Field(
+        default=None,
+        description="API endpoint or query that produced this data (e.g., 'firefly_sql/get_net_worth')",
+    )
+
+    query_timestamp: str | None = Field(
+        default=None,
+        description="ISO timestamp when the data was queried",
+    )
+
+    calculation_method: str | None = Field(
+        default=None,
+        description="For calc sources: description of calculation (e.g., 'Cashflow DAG projection')",
+    )
+
+    raw_fields: list[str] | None = Field(
+        default=None,
+        description="Raw database fields used in this data point",
+    )
+
+    url: str | None = Field(
+        default=None,
+        description="For scout sources: external URL where data was fetched",
+    )
+
+    confidence: float | None = Field(
+        default=None,
+        ge=0.0,
+        le=1.0,
+        description="Confidence score (0-1) for calculated values",
+    )
+
+
+# =============================================================================
 # Base Chunk (Abstract)
 # =============================================================================
 
@@ -182,6 +251,11 @@ class ResultChunk(BaseStreamChunk):
 
     This is the last chunk emitted in a streaming response.
     Frontend should render markdown and optional source URLs.
+    
+    Citation Reference System:
+        The `references` field contains DataReference objects that provide
+        provenance metadata for [[label:value:source]] citations in markdown.
+        Frontend matches citations to references by (label, value, source) tuple.
     """
 
     type: Literal["result"] = Field(
@@ -201,6 +275,11 @@ class ResultChunk(BaseStreamChunk):
     formulas: dict[str, str] = Field(
         default_factory=dict,
         description="LaTeX formulas from Quant calculations (e.g., opportunity_cost, concentration_ratio)",
+    )
+
+    references: list[DataReference] = Field(
+        default_factory=list,
+        description="Data source references for citation provenance tracking",
     )
 
 

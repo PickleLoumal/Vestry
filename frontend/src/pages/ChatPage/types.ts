@@ -4,7 +4,7 @@
 import type { ChatResponse } from '@/shared/api';
 
 // Import streaming types for thinking chain
-import type { LogChunk } from '@/shared/api/streaming';
+import type { LogChunk, DataReference } from '@/shared/api/streaming';
 
 // Re-export for convenience (used in MarketIntelligenceStrip)
 export type { MarketQuote, MarketDataResponse } from '@/shared/api/generated/model';
@@ -54,5 +54,7 @@ export interface ChatMessage {
   sourceUrls?: string[];
   /** LaTeX formulas from Quant engine (for transparent calculations) */
   formulas?: Record<string, string>;
+  /** Data source references for citation provenance tracking */
+  references?: DataReference[];
 }
 

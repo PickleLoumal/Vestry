@@ -222,6 +222,7 @@ export default function ChatPage() {
             ? item.markdown
             : (item.response_summary ?? 'Analysis complete.');
           const sourceUrls = Array.isArray(item.source_urls) ? item.source_urls : [];
+          const references = Array.isArray(item.references) ? item.references : [];
 
           messages.push({
             id: msgId++,
@@ -229,6 +230,7 @@ export default function ChatPage() {
             content: markdown,
             markdown,
             sourceUrls,
+            references,
             timestamp,
             verified: true,
             ref: `HIST-${item.id.slice(0, 4).toUpperCase()}`,
@@ -346,6 +348,7 @@ export default function ChatPage() {
           markdown,
           sourceUrls: chunk.source_urls ?? [],
           formulas: chunk.formulas ?? {},
+          references: chunk.references ?? [],
           timestamp: getTimeCode(),
           verified: true,
           ref: `REC-${Math.floor(Math.random() * 900) + 100}`,
@@ -432,7 +435,7 @@ export default function ChatPage() {
   };
 
   return (
-    <div className="h-screen bg-white text-zinc-900 font-sans text-[16px] font-normal tracking-[-0.01em] selection:bg-zinc-900 selection:text-white overflow-hidden flex flex-col pt-[100px]">
+    <div className="h-screen bg-white text-zinc-900 font-sans text-[16px] font-normal tracking-[-0.01em] selection:bg-zinc-900 selection:text-white overflow-hidden flex flex-col pt-[54px]">
       {/* TRIPTYCH LAYOUT - Three independent scrolling columns */}
       <div className="flex flex-1 min-h-0">
         
