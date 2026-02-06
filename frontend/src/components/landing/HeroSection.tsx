@@ -1,87 +1,109 @@
-import { useState, useEffect } from 'react'
-import { Badge } from '../common'
-import { AgentChatDemo } from './AgentChatDemo'
+import { motion } from 'framer-motion'
+import { ScrollReveal, Counter } from './motion'
+import heroGlass from '@/assets/Gemini_Generated_Image_c2qcq1c2qcq1c2qc.png'
 
-function FeatureTicker() {
-  const features = [
-    { title: "Natural Language Query", desc: "No SQL, no filters. Just ask." },
-    { title: "Scenario Simulation", desc: "\"What if I buy a Porsche?\" See the impact instantly." },
-    { title: "Proactive Warnings", desc: "Vestry finds the risks you didn't know existed." },
-  ]
-
-  const [index, setIndex] = useState(0)
-
-  useEffect(() => {
-    const timer = setInterval(() => {
-      setIndex((prev) => (prev + 1) % features.length)
-    }, 4000)
-    return () => clearInterval(timer)
-  }, [features.length])
-
-  return (
-    <div className="h-8 relative w-full max-w-3xl mx-auto mb-16 flex justify-center overflow-hidden [mask-image:linear-gradient(transparent,white_20%,white_80%,transparent)]">
-      {features.map((item, i) => (
-        <div 
-          key={i}
-          className={`absolute inset-0 flex items-center justify-center transition-all duration-1000 ease-in-out will-change-[opacity,transform,filter] ${
-            i === index 
-              ? 'opacity-100 translate-y-0 blur-0 scale-100' 
-              : 'opacity-0 translate-y-8 blur-md scale-95'
-          }`}
-        >
-          <div className="text-sm md:text-base font-light tracking-wide text-brown-900/80 font-sans antialiased">
-            <span className="font-medium text-brown-900 mr-3">{item.title}</span>
-            <span className="opacity-70 italic border-l border-brown-900/20 pl-3">{item.desc}</span>
-          </div>
-        </div>
-      ))}
-    </div>
-  )
-}
+const metrics = [
+  { value: 5, decimals: 0, unit: 'agents', label: 'coordinated pipeline' },
+  { value: 100, decimals: 0, unit: '+', label: 'financial domains' },
+  { value: 0, decimals: 0, unit: '', label: 'hallucination tolerance' },
+]
 
 export function HeroSection() {
   return (
-    <section className="relative min-h-screen flex flex-col pt-32 pb-20 px-6 border-b border-brown-900/5 bg-paper">
-      <div className="absolute inset-0 bg-grid-pattern opacity-60 pointer-events-none"></div>
-      
-      <div className="max-w-[1600px] mx-auto w-full relative z-10 flex flex-col gap-24">
-        
-        {/* Text Content - Centered */}
-        <div className="max-w-5xl mx-auto text-center animate-fade-in-up">
-          <div className="mb-10 flex justify-center">
-            <Badge>Sovereign Wealth Intelligence</Badge>
-          </div>
-          <h1 className="text-[3.5rem] leading-[0.95] md:text-[5.5rem] lg:text-[7rem] font-sans text-brown-900 tracking-tighter mb-6">
-            Ask Your Money<br/>
-            <span className="text-brown-600 italic font-light opacity-90">Anything.</span>
-          </h1>
-          
-          <h2 className="text-xl md:text-3xl text-brown-900 font-sans font-normal mb-8 tracking-tight">
-            Context-Aware Financial Reasoning.
-          </h2>
+    <section className="relative min-h-screen flex flex-col justify-between bg-[#f5f4f0] overflow-hidden">
 
-          <p className="text-lg md:text-xl text-brown-900/70 font-sans font-light leading-relaxed mb-12 text-balance mx-auto max-w-3xl">
-            Forget dashboards with static pie charts. Talk to <span className="text-brown-900 font-medium font-sans italic">Vestry.</span> like you would talk to a CFO. 
-            
-          </p>
+      {/* ── Reference image as hero backdrop ── */}
+      <motion.img
+        src={heroGlass}
+        alt=""
+        aria-hidden
+        draggable={false}
+        initial={{ opacity: 0, scale: 1.02 }}
+        animate={{ opacity: 1, scale: 1 }}
+        transition={{ duration: 1.6, ease: [0.25, 0.1, 0.25, 1] }}
+        className="absolute inset-0 w-full h-full object-cover object-center pointer-events-none select-none"
+      />
 
-          {/* Immersive Subtitle Ticker */}
-          <FeatureTicker />
+      {/* Subtle vignette overlay so foreground text stays readable */}
+      <div
+        className="absolute inset-0 pointer-events-none"
+        style={{
+          background: 'linear-gradient(180deg, rgba(245,244,240,0.15) 0%, rgba(245,244,240,0.6) 50%, rgba(245,244,240,1) 85%)',
+        }}
+      />
 
-          <div className="flex flex-col sm:flex-row gap-6 items-center justify-center">
-            <button className="px-10 py-4 bg-brown-900 text-paper-light rounded-sm font-mono text-xs tracking-widest uppercase hover:bg-brown-800 transition-all shadow-2xl shadow-brown-900/20 hover:scale-105 duration-500">
-              Request Access
-            </button>
-            <div className="flex items-center gap-3 py-4 text-xs font-mono text-brown-900/50 uppercase tracking-wide bg-white/50 px-6 rounded-sm border border-brown-900/5">
-              <span className="w-2 h-2 bg-green-600 rounded-full animate-pulse shadow-[0_0_8px_rgba(22,163,74,0.4)]"></span>
-              System Operational
+      {/* ── Foreground content ── */}
+      <div className="relative z-10 flex-1 flex flex-col justify-between px-6 md:px-12 pt-32 pb-12">
+
+        {/* Top-left: metadata */}
+        <div className="max-w-[1400px] mx-auto w-full">
+          <ScrollReveal delay={0.5}>
+            <div className="space-y-1 text-[11px] md:text-[13px] tracking-tight text-zinc-500 leading-relaxed">
+              <p>AI-Native Wealth Intelligence</p>
+              <p>Multi-Agent Financial Reasoning</p>
             </div>
-          </div>
+          </ScrollReveal>
         </div>
-        
-        {/* Hero Visual - Full Width */}
-        <div className="w-full animate-fade-in-up delay-200 transform hover:scale-[1.01] transition-transform duration-1000">
-          <AgentChatDemo />
+
+        {/* Center: slogan */}
+        <div className="max-w-[1400px] mx-auto w-full flex flex-col items-start justify-center flex-1 py-16">
+          <ScrollReveal delay={0.7}>
+            <p className="text-xl md:text-2xl lg:text-[28px] text-zinc-700 font-light leading-[1.35] max-w-xl tracking-[-0.01em]">
+              Ask your money anything.<br />
+              <span className="text-zinc-400">
+                Real answers. Real numbers.
+              </span>
+            </p>
+          </ScrollReveal>
+
+          <ScrollReveal delay={1.1} className="mt-10">
+            <motion.button
+              whileHover={{ scale: 1.03 }}
+              whileTap={{ scale: 0.97 }}
+              className="px-10 py-4 bg-zinc-950 text-white text-[14px] tracking-tight hover:bg-zinc-800 transition-colors duration-300"
+            >
+              Request Access
+            </motion.button>
+          </ScrollReveal>
+        </div>
+
+        {/* Bottom: metrics + scroll indicator */}
+        <div className="max-w-[1400px] mx-auto w-full flex flex-col lg:flex-row items-end justify-between gap-8">
+
+          {/* Metrics */}
+          <ScrollReveal delay={1.2}>
+            <div className="flex gap-12 md:gap-16">
+              {metrics.map((m) => (
+                <div key={m.label} className="min-w-[80px]">
+                  <div className="flex items-baseline gap-1.5 mb-1">
+                    <span className="text-xl md:text-2xl text-zinc-700 tabular-nums tracking-tight font-light">
+                      <Counter value={m.value} decimals={m.decimals} />
+                    </span>
+                    {m.unit && (
+                      <span className="text-xs text-zinc-400">{m.unit}</span>
+                    )}
+                  </div>
+                  <div className="text-[10px] text-zinc-400 tracking-tight">
+                    {m.label}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </ScrollReveal>
+
+          {/* Scroll indicator */}
+          <motion.div
+            animate={{ y: [0, 8, 0] }}
+            transition={{
+              repeat: Number.POSITIVE_INFINITY,
+              duration: 2,
+              ease: 'easeInOut',
+            }}
+            className="hidden md:flex flex-col items-center gap-2 text-zinc-400"
+          >
+            <span className="text-[10px] tracking-tight text-zinc-400">scroll</span>
+            <div className="w-px h-8 bg-zinc-300" />
+          </motion.div>
         </div>
       </div>
     </section>

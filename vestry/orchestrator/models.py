@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 # These imports are needed at runtime for Pydantic model validation
 from vestry.agents.quant.models import QuantReport, SpendingSimulationReport
@@ -197,6 +197,37 @@ class ToolCallSpec(BaseModel):
             "will extract extracted_price from scout's output and inject as expense_amount."
         ),
     )
+
+    @model_validator(mode="before")
+    @classmethod
+    def _coerce_inject_from(cls, data: Any) -> Any:
+        """Move non-injection literals from inject_from → arguments.
+
+        LLMs sometimes put raw values (e.g. ``{"z_threshold": 2.5}``) in
+        ``inject_from`` instead of ``arguments``.  A valid injection value
+        must be a string matching ``"tool_name.field"`` (contains a dot).
+        Anything else is a misplaced literal and gets relocated.
+        """
+        if not isinstance(data, dict):
+            return data
+        inject = data.get("inject_from")
+        if not inject or not isinstance(inject, dict):
+            return data
+
+        misplaced: list[str] = []
+        for key, val in inject.items():
+            if not isinstance(val, str) or "." not in val:
+                misplaced.append(key)
+
+        if misplaced:
+            args = data.get("arguments") or {}
+            if not isinstance(args, dict):
+                args = {}
+            for key in misplaced:
+                args[key] = inject.pop(key)
+            data["arguments"] = args
+
+        return data
 
 
 class ToolCallRecord(BaseModel):

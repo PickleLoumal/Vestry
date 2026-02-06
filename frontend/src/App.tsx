@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { BrowserRouter, Routes, Route } from 'react-router-dom'
+import { BrowserRouter, Routes, Route, useLocation } from 'react-router-dom'
 import { LandingPage, QuantPage, ChatPage, TransactionsPage, SavingsPage, ChangelogPage } from './pages'
 import { GlobalNav } from './components/ui/GlobalNav'
 import { useMarketData } from './hooks'
@@ -17,10 +17,12 @@ const queryClient = new QueryClient({
 
 function AppContent() {
   const { marketData, marketLoading } = useMarketData()
+  const { pathname } = useLocation()
+  const isLanding = pathname === '/'
 
   return (
     <>
-      <GlobalNav marketData={marketData} marketLoading={marketLoading} />
+      {!isLanding && <GlobalNav marketData={marketData} marketLoading={marketLoading} />}
       {/* Each page handles its own top padding to avoid background color mismatch */}
       <Routes>
         <Route path="/" element={<LandingPage />} />
