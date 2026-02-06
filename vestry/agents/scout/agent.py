@@ -376,6 +376,41 @@ class ScoutAgent:
                     "scout_execute_synthesis_complete",
                     duration_ms=int(synth_time * 1000),
                 )
+
+                # Fallback: regex price extraction when LLM didn't extract a price
+                if (
+                    payload.extracted_price is None
+                    and self._is_affordability_query(task.query)
+                    and search_results
+                ):
+                    combined_content = "\n".join(
+                        r.content or "" for r in search_results
+                    )
+                    if payload.summary:
+                        combined_content = payload.summary + "\n" + combined_content
+                    fallback_price, fallback_breakdown = (
+                        self._extract_price_from_content(combined_content, task.query)
+                    )
+                    if fallback_price is not None:
+                        payload.extracted_price = fallback_price
+                        payload.price_breakdown = (
+                            fallback_breakdown or payload.price_breakdown
+                        )
+                        logger.info(
+                            "scout_price_fallback_applied",
+                            extracted_price=fallback_price,
+                            breakdown_keys=list(fallback_breakdown)
+                            if fallback_breakdown
+                            else [],
+                            source="regex",
+                        )
+                    else:
+                        logger.warning(
+                            "scout_price_fallback_failed",
+                            query_preview=task.query[:80],
+                            content_len=len(combined_content),
+                        )
+
                 if on_event:
                     on_event("scout", "Intelligence synthesis complete", "synthesis", {"duration_ms": int(synth_time * 1000)})
             else:
