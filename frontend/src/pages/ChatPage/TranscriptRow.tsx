@@ -22,7 +22,7 @@ export const TranscriptRow = ({ msg }: TranscriptRowProps) => {
     );
   }
 
-  // System/Loading message - Only thinking block, no content yet
+  // System/Loading message - Thinking block + streaming markdown
   if (msg.isLoading) {
     // Convert legacy streamingEvents to LogChunk format for backward compatibility
     const thinkingSteps: LogChunk[] = msg.thinkingSteps ?? (
@@ -34,6 +34,8 @@ export const TranscriptRow = ({ msg }: TranscriptRowProps) => {
         elapsed_ms: event.elapsed_ms,
       })) ?? []
     );
+
+    const hasStreamingContent = !!msg.streamingMarkdown;
     
     return (
       <div className="py-1">
@@ -41,8 +43,14 @@ export const TranscriptRow = ({ msg }: TranscriptRowProps) => {
           steps={thinkingSteps}
           startTime={msg.thinkingStartTime ?? Date.now()}
           isComplete={false}
-          placeholderText={msg.content || 'Initiating analysis…'}
+          placeholderText={hasStreamingContent ? undefined : (msg.content || 'Initiating analysis…')}
         />
+        {/* Token-by-token streaming content — renders as markdown arrives */}
+        {hasStreamingContent && (
+          <div className="mt-4 max-w-5xl">
+            <Markdown content={msg.streamingMarkdown!} />
+          </div>
+        )}
       </div>
     );
   }

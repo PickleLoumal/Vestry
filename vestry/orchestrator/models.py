@@ -17,6 +17,7 @@ from pydantic import BaseModel, Field, model_validator
 # These imports are needed at runtime for Pydantic model validation
 from vestry.agents.quant.models import QuantReport, SpendingSimulationReport
 from vestry.domain.health import DataHealthReport
+from vestry.infrastructure.rag.models import KnowledgeEntry
 
 
 class QuantDirectives(BaseModel):
@@ -258,3 +259,7 @@ class OrchestrationResult(BaseModel):
     strategist_output: dict[str, Any] | None = None
     tool_calls: list[ToolCallRecord] = Field(default_factory=list)
     reasoning: str | None = None
+    cfo_knowledge: list[KnowledgeEntry] = Field(
+        default_factory=list,
+        description="CFO knowledge entries retrieved during orchestration (for streaming reuse).",
+    )

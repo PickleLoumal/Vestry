@@ -50,6 +50,8 @@ export interface ChatMessage {
   thinkingStartTime?: number;
   /** Markdown response for strategist outputs */
   markdown?: string;
+  /** Accumulated streaming markdown (token-by-token, replaced by final ResultChunk) */
+  streamingMarkdown?: string;
   /** Source URLs for citations */
   sourceUrls?: string[];
   /** LaTeX formulas from Quant engine (for transparent calculations) */

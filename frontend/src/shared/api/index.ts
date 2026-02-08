@@ -97,6 +97,7 @@ export {
   ProgressChunkSchema,
   ErrorChunkSchema,
   ResultChunkSchema,
+  TextStreamChunkSchema,
   StreamChunkSchema,
   DataReferenceSchema,
   // Parser
@@ -111,6 +112,7 @@ export type {
   ProgressChunk as StreamProgressChunk,
   ErrorChunk as StreamErrorChunk,
   ResultChunk as StreamResultChunk,
+  TextStreamChunk as StreamTextStreamChunk,
   StreamChunk,
   StreamParserOptions,
   UseAgentStreamOptions,

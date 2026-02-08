@@ -8,6 +8,7 @@
 import type { LogChunk } from './logChunk'
 import type { ProgressChunk } from './progressChunk'
 import type { ResultChunk } from './resultChunk'
+import type { TextStreamChunk } from './textStreamChunk'
 import type { ErrorChunk } from './errorChunk'
 
-export type StreamChunkChunk = LogChunk | ProgressChunk | ResultChunk | ErrorChunk
+export type StreamChunkChunk = LogChunk | ProgressChunk | ResultChunk | TextStreamChunk | ErrorChunk

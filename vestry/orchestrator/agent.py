@@ -120,6 +120,7 @@ class Orchestrator:
         ],
         account_schema: list[str] | None = None,
         memory_context: MemoryContext | None = None,
+        skip_strategist: bool = False,
     ) -> OrchestrationResult:
         """
         Run orchestration with streaming event callback.
@@ -130,9 +131,14 @@ class Orchestrator:
                       Signature: (agent, action, phase, metadata) -> None
             account_schema: Optional list of account types for context
             memory_context: Optional memory context from previous interactions
+            skip_strategist: If True, skip Phase 2 strategist execution.
+                            Data tools + output planning still run, but the
+                            strategist LLM call is deferred to the caller
+                            (for streaming synthesis).
 
         Returns:
-            OrchestrationResult with all data from the orchestration
+            OrchestrationResult with all data from the orchestration.
+            When skip_strategist=True, strategist_output will be None.
         """
 
         def emit(
@@ -362,7 +368,15 @@ class Orchestrator:
                 fallback_tool=fallback_tool,
             )
 
-        if output_plan.tool_calls:
+        if skip_strategist:
+            logger.info(
+                "phase2_strategist_skipped",
+                reason="streaming_mode",
+                output_schema=output_schema,
+                planned_tool=output_plan.tool_calls[0].name if output_plan.tool_calls else None,
+            )
+            emit("strategist", "Strategist deferred to streaming mode", "synthesis", None)
+        elif output_plan.tool_calls:
             if len(output_plan.tool_calls) > 1:
                 logger.warning(
                     "phase2_multiple_tools_planned",
@@ -441,6 +455,7 @@ class Orchestrator:
             strategist_output=strategist_output,
             tool_calls=tool_results,
             reasoning=" | ".join(reasoning_parts) if reasoning_parts else None,
+            cfo_knowledge=cfo_knowledge,
         )
 
     async def close(self) -> None:

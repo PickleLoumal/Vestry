@@ -29,7 +29,7 @@ from __future__ import annotations
 
 from typing import Annotated, Any, Literal, Union
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from vestry.presentation.schemas.base import STRICT_CONFIG
 from vestry.presentation.schemas.registry import agent_event
@@ -284,6 +284,53 @@ class ResultChunk(BaseStreamChunk):
 
 
 # =============================================================================
+# Text Stream Chunk - Token-by-token LLM Output
+# =============================================================================
+
+
+@agent_event
+class TextStreamChunk(BaseStreamChunk):
+    """
+    Streaming text token from Strategist LLM synthesis.
+
+    Emitted during Strategist markdown generation to enable
+    token-by-token display (typewriter effect).
+
+    Each chunk contains a small piece of the final markdown response.
+    Frontend should append chunk.content to the current message buffer.
+
+    Frontend Rendering:
+        Append content to growing markdown string, re-render on each chunk.
+        When ResultChunk arrives, replace accumulated text with final version
+        (ensures citations/formulas are correct).
+
+    Example stream:
+        TextStreamChunk(content="## Financial")
+        TextStreamChunk(content=" Overview\\n\\nYour")
+        TextStreamChunk(content=" net worth...")
+        ...
+        ResultChunk(markdown=<final markdown with citations>)
+    """
+
+    # Override: LLM tokens have meaningful leading spaces (e.g., ' Strategic')
+    # that MUST be preserved for correct markdown reconstruction.
+    # STRICT_CONFIG sets str_strip_whitespace=True which strips them.
+    model_config = ConfigDict(
+        **{k: v for k, v in STRICT_CONFIG.items() if k != "str_strip_whitespace"},
+        str_strip_whitespace=False,
+    )
+
+    type: Literal["text_stream"] = Field(
+        default="text_stream",
+        description="Chunk type discriminator for frontend routing",
+    )
+
+    content: str = Field(
+        description="Markdown text fragment (one or more tokens)",
+    )
+
+
+# =============================================================================
 # Error Chunk - Error Handling
 # =============================================================================
 
@@ -345,12 +392,13 @@ class StreamChunk(BaseModel):
             LogChunkSchema,
             ProgressChunkSchema,
             ResultChunkSchema,
+            TextStreamChunkSchema,
             ErrorChunkSchema,
         ])
     """
 
     chunk: Annotated[
-        Union[LogChunk, ProgressChunk, ResultChunk, ErrorChunk],
+        Union[LogChunk, ProgressChunk, ResultChunk, TextStreamChunk, ErrorChunk],
         Field(discriminator="type"),
     ]
 

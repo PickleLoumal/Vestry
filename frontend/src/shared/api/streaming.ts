@@ -98,6 +98,18 @@ export const ResultChunkSchema = z.object({
 })
 
 /**
+ * Text stream chunk schema for token-by-token LLM output.
+ * Enables typewriter effect during Strategist synthesis.
+ *
+ * Frontend: append content to growing markdown buffer, re-render progressively.
+ * When ResultChunk arrives, replace accumulated text with final authoritative version.
+ */
+export const TextStreamChunkSchema = z.object({
+  type: z.literal('text_stream'),
+  content: z.string(),
+})
+
+/**
  * Discriminated union of all streaming chunk types.
  * Uses Zod's discriminatedUnion for efficient parsing.
  */
@@ -106,6 +118,7 @@ export const StreamChunkSchema = z.discriminatedUnion('type', [
   ProgressChunkSchema,
   ErrorChunkSchema,
   ResultChunkSchema,
+  TextStreamChunkSchema,
 ])
 
 // =============================================================================
@@ -116,6 +129,7 @@ export type LogChunk = z.infer<typeof LogChunkSchema>
 export type ProgressChunk = z.infer<typeof ProgressChunkSchema>
 export type ErrorChunk = z.infer<typeof ErrorChunkSchema>
 export type ResultChunk = z.infer<typeof ResultChunkSchema>
+export type TextStreamChunk = z.infer<typeof TextStreamChunkSchema>
 export type StreamChunk = z.infer<typeof StreamChunkSchema>
 
 // =============================================================================
@@ -137,6 +151,12 @@ export interface StreamParserOptions {
    * Called when the final result is received.
    */
   onResult?: (chunk: ResultChunk) => void
+
+  /**
+   * Called for each text stream token during Strategist synthesis.
+   * Append chunk.content to growing markdown buffer for typewriter effect.
+   */
+  onTextStream?: (chunk: TextStreamChunk) => void
 
   /**
    * Called when an error chunk is received.
@@ -233,7 +253,7 @@ function processLine(
   throwOnError: boolean,
   onValidationError?: (error: z.ZodError, rawLine: string) => void
 ): void {
-  const { onLog, onProgress, onResult, onError, onChunk } = options
+  const { onLog, onProgress, onResult, onTextStream, onError, onChunk } = options
 
   try {
     const parsed = JSON.parse(line)
@@ -268,6 +288,9 @@ function processLine(
         break
       case 'result':
         onResult?.(chunk)
+        break
+      case 'text_stream':
+        onTextStream?.(chunk)
         break
       case 'error':
         onError?.(chunk)

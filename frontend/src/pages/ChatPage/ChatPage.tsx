@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import type { ChatMessage } from './types';
-import { parseStreamingResponse, type LogChunk, type ResultChunk } from '@/shared/api/streaming';
+import { parseStreamingResponse, type LogChunk, type ResultChunk, type TextStreamChunk } from '@/shared/api/streaming';
 import { getTimeCode } from './utils';
 import { TranscriptRow } from './TranscriptRow';
 import { WealthSidebar } from './WealthSidebar';
@@ -146,15 +146,41 @@ export default function ChatPage() {
     fetchQuantMetrics();
   }, []);
 
-  // Scroll to user's new message only (not to AI response)
+  // Auto-scroll: on send + during streaming if user is near bottom
+  // Uses instant scroll during streaming to avoid smooth-animation race condition
+  // (smooth scroll can't keep up with growing content → isNearBottom goes false)
   const scrollToUserMessage = useRef(false);
+  const isNearBottom = useRef(true);
+  const lastProgrammaticScroll = useRef(0);
+
+  const handleScroll = useCallback(() => {
+    // Ignore scroll events caused by our own programmatic scrolling
+    if (Date.now() - lastProgrammaticScroll.current < 150) return;
+    const container = scrollContainerRef.current;
+    if (!container) return;
+    const threshold = 150; // px from bottom
+    isNearBottom.current =
+      container.scrollHeight - container.scrollTop - container.clientHeight < threshold;
+  }, []);
   
   useEffect(() => {
-    if (scrollToUserMessage.current) {
-      messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
-      scrollToUserMessage.current = false;
+    const shouldScroll = scrollToUserMessage.current || (isProcessing && isNearBottom.current);
+    if (shouldScroll) {
+      if (scrollToUserMessage.current) {
+        // User just sent message — smooth scroll to bottom
+        messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+        scrollToUserMessage.current = false;
+      } else {
+        // Streaming update — instant scroll (no animation conflict)
+        const container = scrollContainerRef.current;
+        if (container) {
+          container.scrollTop = container.scrollHeight;
+          lastProgrammaticScroll.current = Date.now();
+          isNearBottom.current = true; // We know we're at bottom
+        }
+      }
     }
-  }, [chatHistory]);
+  }, [chatHistory, isProcessing]);
 
   const loadSessionHistory = useCallback(async (id: string) => {
     try {
@@ -304,42 +330,71 @@ export default function ChatPage() {
 
     let hasResult = false;
 
+    // ── Throttled token streaming (ChatGPT/Claude pattern) ──
+    // Accumulate tokens in a local buffer, flush to React state at ~20fps.
+    // This prevents 100s of setChatHistory calls per second.
+    let streamBuffer = '';
+    let streamFlushTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const flushStreamBuffer = () => {
+      if (streamFlushTimer) {
+        clearTimeout(streamFlushTimer);
+        streamFlushTimer = null;
+      }
+      if (!streamBuffer) return;
+      const current = streamBuffer;
+      setChatHistory(prev => prev.map(m => {
+        if (!m.isLoading) return m;
+        return {
+          ...m,
+          streamingMarkdown: current,
+          content: current,
+        };
+      }));
+    };
+
+    const handleTextStream = (chunk: TextStreamChunk) => {
+      streamBuffer += chunk.content;
+      // Throttle: flush at most every 50ms (20fps) for smooth rendering
+      if (!streamFlushTimer) {
+        streamFlushTimer = setTimeout(flushStreamBuffer, 50);
+      }
+    };
+
+    // ── In-place result transition (no DOM replacement) ──
+    // Same message element transitions: loading → complete.
+    // ThinkingBlock goes from isComplete=false to true, streaming
+    // markdown is replaced by authoritative final version with citations.
     const handleResult = (chunk: ResultChunk) => {
       if (hasResult) return;
       hasResult = true;
 
-      // NOTE: Sidebar (WealthSidebar) is completely independent of chat content.
-      // It shows static financial overview from initial /quant/deepscan call only.
-      // SDUI response data is for IMPACT box in TranscriptRow, NOT for sidebar.
+      // Flush any remaining buffered tokens before final transition
+      if (streamFlushTimer) {
+        clearTimeout(streamFlushTimer);
+        streamFlushTimer = null;
+      }
+
       const markdown = typeof chunk.markdown === 'string' ? chunk.markdown : '';
 
-      setChatHistory(prev => {
-        // Extract thinking steps from loading message before removing it
-        const loadingMsg = prev.find(m => m.isLoading);
-        const preservedThinkingSteps = loadingMsg?.thinkingSteps;
-        const preservedThinkingStartTime = loadingMsg?.thinkingStartTime;
-
-        const responseMsg: ChatMessage = {
-          id: Date.now() + 2,
-          role: 'strategist',
+      // In-place update: same message ID, same DOM position, no flash
+      setChatHistory(prev => prev.map(m => {
+        if (!m.isLoading) return m;
+        return {
+          ...m,
+          isLoading: false,
           content: markdown,
           markdown,
+          streamingMarkdown: undefined, // Clear streaming buffer
           sourceUrls: chunk.source_urls ?? [],
           formulas: chunk.formulas ?? {},
           references: chunk.references ?? [],
           timestamp: getTimeCode(),
           verified: true,
           ref: `REC-${Math.floor(Math.random() * 900) + 100}`,
-          // Preserve thinking chain for display after completion
-          thinkingSteps: preservedThinkingSteps,
-          thinkingStartTime: preservedThinkingStartTime,
+          // thinkingSteps & thinkingStartTime preserved from loading state
         };
-
-        return [
-          ...prev.filter(m => !m.isLoading),
-          responseMsg
-        ];
-      });
+      }));
     };
 
     try {
@@ -358,6 +413,9 @@ export default function ChatPage() {
           setActiveAgent(chunk.agent);
           addThinkingStep(chunk);
         },
+        onTextStream: (chunk) => {
+          handleTextStream(chunk);
+        },
         onResult: (chunk) => {
           flushThinkingSteps();
           handleResult(chunk);
@@ -374,17 +432,28 @@ export default function ChatPage() {
     } catch (error) {
       console.error("Analysis failed", error);
       const errorMessage = error instanceof Error ? error.message : String(error);
-      setChatHistory(prev => [
-        ...prev.filter(m => !m.isLoading),
-        {
-          id: Date.now() + 2,
-          role: 'system',
+      // Clean up stream timer on error
+      if (streamFlushTimer) {
+        clearTimeout(streamFlushTimer);
+        streamFlushTimer = null;
+      }
+      // In-place transition to error state (same message, no flash)
+      setChatHistory(prev => prev.map(m => {
+        if (!m.isLoading) return m;
+        return {
+          ...m,
+          isLoading: false,
+          role: 'system' as const,
           content: `Error: ${errorMessage}`,
-          timestamp: getTimeCode()
-        }
-      ]);
+          streamingMarkdown: undefined,
+        };
+      }));
     } finally {
       flushThinkingSteps();
+      // Final cleanup of stream timer (safety net)
+      if (streamFlushTimer) {
+        clearTimeout(streamFlushTimer);
+      }
       setActiveAgent(null);
       setIsProcessing(false);
       // Refresh session list to show updated preview/time
@@ -488,7 +557,7 @@ export default function ChatPage() {
               />
               
               {/* Scrollable transcript area */}
-              <div ref={scrollContainerRef} className="absolute inset-0 overflow-y-auto scrollbar-hide">
+              <div ref={scrollContainerRef} onScroll={handleScroll} className="absolute inset-0 overflow-y-auto scrollbar-hide">
                 <div className="max-w-6xl mx-auto px-8 md:px-16 pt-12 pb-48">
                   {/* Messages - top to bottom */}
                   <div className="space-y-16 md:space-y-24">

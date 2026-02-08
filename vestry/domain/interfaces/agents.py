@@ -55,6 +55,7 @@ class IOrchestrator(Protocol):
         ],
         account_schema: list[str] | None = None,
         memory_context: MemoryContext | None = None,
+        skip_strategist: bool = False,
     ) -> OrchestrationResult:
         """
         Execute tool-driven orchestration from user query.
@@ -64,9 +65,12 @@ class IOrchestrator(Protocol):
             on_event: Callback for streaming events to the presentation layer.
             account_schema: Top-2 level account names from the ledger.
             memory_context: Optional conversation history context for follow-up handling.
+            skip_strategist: If True, skip strategist execution (for streaming mode).
+                            Data tools + output planning still run.
 
         Returns:
             OrchestrationResult with tool outputs and routing metadata.
+            When skip_strategist=True, strategist_output will be None.
         """
         ...
 
@@ -240,6 +244,9 @@ class IStrategistAgent(Protocol):
 
     v5.1 Memory Integration:
     - memory_context provides conversation history for contextual responses
+
+    v6.1 Streaming:
+    - synthesize_stream() yields tokens for real-time display
     """
 
     @abstractmethod
@@ -253,15 +260,7 @@ class IStrategistAgent(Protocol):
         cfo_knowledge: list[KnowledgeEntry] | None = None,
     ) -> StrategistOutput:
         """
-        Generate markdown CFO analysis.
-
-        v5.0 Architecture:
-        - Markdown-first output
-        - No display_intent - UI routing handled by frontend
-
-        v5.1 Memory Integration:
-        - memory_context enables follow-up question handling
-        - cfo_knowledge provides retrieved CFO framework context
+        Generate markdown CFO analysis (blocking, returns complete output).
 
         Args:
             scout: Scout agent output (may be None if scout not required).
@@ -273,6 +272,35 @@ class IStrategistAgent(Protocol):
 
         Returns:
             StrategistOutput: Markdown response for frontend rendering.
+        """
+        ...
+
+    @abstractmethod
+    def synthesize_stream(
+        self,
+        scout: dict[str, Any] | None,
+        quant: dict[str, Any],
+        issues: list[str],
+        user_query: str = "",
+        memory_context: Any | None = None,
+        cfo_knowledge: list[KnowledgeEntry] | None = None,
+    ) -> AsyncGenerator[str, None]:
+        """
+        Stream markdown CFO analysis token-by-token.
+
+        Same inputs as synthesize(), but yields individual text tokens
+        for real-time display (typewriter effect).
+
+        Args:
+            scout: Scout agent output (may be None if scout not required).
+            quant: Quant agent output.
+            issues: Data integrity issues detected.
+            user_query: Original user query.
+            memory_context: MemoryContext with conversation history (optional).
+            cfo_knowledge: Retrieved CFO knowledge entries (optional).
+
+        Yields:
+            str: Individual markdown text tokens.
         """
         ...
 

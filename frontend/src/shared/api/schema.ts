@@ -2058,6 +2058,40 @@ export interface components {
             message: string;
         };
         /**
+         * TextStreamChunk
+         * @description Streaming text token from Strategist LLM synthesis.
+         *
+         *     Emitted during Strategist markdown generation to enable
+         *     token-by-token display (typewriter effect).
+         *
+         *     Each chunk contains a small piece of the final markdown response.
+         *     Frontend should append chunk.content to the current message buffer.
+         *
+         *     Frontend Rendering:
+         *         Append content to growing markdown string, re-render on each chunk.
+         *         When ResultChunk arrives, replace accumulated text with final version
+         *         (ensures citations/formulas are correct).
+         *
+         *     Example stream:
+         *         TextStreamChunk(content="## Financial")
+         *         TextStreamChunk(content=" Overview\n\nYour")
+         *         TextStreamChunk(content=" net worth...")
+         *         ...
+         *         ResultChunk(markdown=<final markdown with citations>)
+         */
+        TextStreamChunk: {
+            /**
+             * @description Chunk type discriminator for frontend routing (enum property replaced by openapi-typescript)
+             * @enum {string}
+             */
+            type: "text_stream";
+            /**
+             * Content
+             * @description Markdown text fragment (one or more tokens)
+             */
+            content: string;
+        };
+        /**
          * ErrorChunk
          * @description Error chunk for graceful error handling in streams.
          *
@@ -2110,12 +2144,13 @@ export interface components {
          *             LogChunkSchema,
          *             ProgressChunkSchema,
          *             ResultChunkSchema,
+         *             TextStreamChunkSchema,
          *             ErrorChunkSchema,
          *         ])
          */
         StreamChunk: {
             /** Chunk */
-            chunk: components["schemas"]["LogChunk"] | components["schemas"]["ProgressChunk"] | components["schemas"]["ResultChunk"] | components["schemas"]["ErrorChunk"];
+            chunk: components["schemas"]["LogChunk"] | components["schemas"]["ProgressChunk"] | components["schemas"]["ResultChunk"] | components["schemas"]["TextStreamChunk"] | components["schemas"]["ErrorChunk"];
             $defs: {
                 /**
                  * DataReference
@@ -2382,6 +2417,42 @@ export interface components {
                      * @description Data source references for citation provenance tracking
                      */
                     references?: components["schemas"]["DataReference"][];
+                };
+                /**
+                 * TextStreamChunk
+                 * @description Streaming text token from Strategist LLM synthesis.
+                 *
+                 *     Emitted during Strategist markdown generation to enable
+                 *     token-by-token display (typewriter effect).
+                 *
+                 *     Each chunk contains a small piece of the final markdown response.
+                 *     Frontend should append chunk.content to the current message buffer.
+                 *
+                 *     Frontend Rendering:
+                 *         Append content to growing markdown string, re-render on each chunk.
+                 *         When ResultChunk arrives, replace accumulated text with final version
+                 *         (ensures citations/formulas are correct).
+                 *
+                 *     Example stream:
+                 *         TextStreamChunk(content="## Financial")
+                 *         TextStreamChunk(content=" Overview\n\nYour")
+                 *         TextStreamChunk(content=" net worth...")
+                 *         ...
+                 *         ResultChunk(markdown=<final markdown with citations>)
+                 */
+                TextStreamChunk: {
+                    /**
+                     * Type
+                     * @description Chunk type discriminator for frontend routing
+                     * @default text_stream
+                     * @constant
+                     */
+                    type: "text_stream";
+                    /**
+                     * Content
+                     * @description Markdown text fragment (one or more tokens)
+                     */
+                    content: string;
                 };
             };
         };

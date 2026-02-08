@@ -1,15 +1,20 @@
 """
 Infrastructure: Async LLM Client.
-Unified x.ai client using official xai-sdk.
+Unified x.ai client using official xai-sdk + OpenAI-compatible streaming.
 
 All LLM interactions use xai_sdk for:
 - Standard chat completions
 - Agentic mode with tool calling (web_search, x_search, code_execution)
 - Automatic inline citations [[N]](url)
+
+Streaming uses openai.AsyncOpenAI (xAI is OpenAI-compatible) for:
+- True async token-by-token streaming (chat_stream)
+- Non-blocking event loop compatible
 """
 
 from __future__ import annotations
 
+from collections.abc import AsyncGenerator
 from functools import lru_cache
 from typing import Any
 
@@ -88,6 +93,76 @@ class AsyncLLMClient:
     def enabled(self) -> bool:
         """Check if LLM is configured."""
         return bool(settings.xai_api_key)
+
+    async def chat_stream(
+        self,
+        messages: list[dict[str, str]],
+        max_tokens: int = 4096,
+        temperature: float = 0.2,
+        model: str | None = None,
+    ) -> AsyncGenerator[str, None]:
+        """
+        Stream chat completion token-by-token using OpenAI-compatible API.
+
+        Uses openai.AsyncOpenAI with xAI's endpoint for true async streaming.
+        This does NOT support web_search/x_search tools (use chat() for that).
+
+        Args:
+            messages: List of message dicts with 'role' and 'content'.
+            max_tokens: Maximum tokens in response.
+            temperature: Sampling temperature (0.0-1.0).
+            model: Optional model override.
+
+        Yields:
+            str: Individual text tokens as they are generated.
+
+        Raises:
+            RuntimeError: If no LLM is configured.
+        """
+        if not self.enabled:
+            raise RuntimeError(
+                "LLM endpoint not configured. Set XAI_API_KEY in config/.env.local"
+            )
+
+        effective_model = model or self._model
+
+        try:
+            import openai
+
+            client = openai.AsyncOpenAI(
+                api_key=settings.xai_api_key,
+                base_url="https://api.x.ai/v1",
+            )
+
+            stream = await client.chat.completions.create(
+                model=effective_model,
+                messages=messages,  # type: ignore[arg-type]
+                max_tokens=max_tokens,
+                temperature=temperature,
+                stream=True,
+            )
+
+            token_count = 0
+            async for chunk in stream:
+                delta = chunk.choices[0].delta.content
+                if delta:
+                    token_count += 1
+                    yield delta
+
+            logger.debug(
+                "llm_chat_stream_complete",
+                mode="streaming",
+                token_count=token_count,
+            )
+
+        except ImportError:
+            raise RuntimeError(
+                "openai library not available. "
+                "It should be installed via langchain-openai dependency."
+            )
+        except Exception as e:
+            logger.exception("llm_chat_stream_error", error=str(e))
+            raise
 
     async def chat(
         self,

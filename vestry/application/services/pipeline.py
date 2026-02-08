@@ -24,7 +24,7 @@ from langfuse import observe
 from vestry.domain.health import DataHealthReport
 from vestry.domain.interfaces import IGuardianAgent, IOrchestrator, IStrategistAgent
 from vestry.logging import get_logger
-from vestry.presentation.schemas.streaming import DataReference, LogChunk, ResultChunk
+from vestry.presentation.schemas.streaming import DataReference, LogChunk, ResultChunk, TextStreamChunk
 from vestry.infrastructure.repositories.firefly_db import FireflySQLRepository
 from vestry.application.services.references import ReferenceCollector
 
@@ -346,12 +346,17 @@ class PipelineService:
                 )
                 event_queue.put_nowait(line)
 
+            # ═══════════════════════════════════════════════════════════
+            # Phase 1: Orchestrator - data tools + output planning
+            # skip_strategist=True → Strategist LLM deferred to streaming
+            # ═══════════════════════════════════════════════════════════
             orchestrator_task = asyncio.create_task(
                 self._orchestrator.run(
                     query,
                     emit_orchestrator_event,
                     account_schema=account_schema,
                     memory_context=memory_context,
+                    skip_strategist=True,
                 )
             )
 
@@ -361,7 +366,6 @@ class PipelineService:
                 try:
                     line = await asyncio.wait_for(event_queue.get(), timeout=0.05)
                     yield line
-                    # Yield to event loop after each event
                     await asyncio.sleep(0)
                 except asyncio.TimeoutError:
                     continue
@@ -378,7 +382,6 @@ class PipelineService:
             )
 
             health = result.health or DataHealthReport.healthy()
-            strategist_output = result.strategist_output
             
             # Extract LaTeX formulas from Quant risk assessment
             formulas: dict[str, str] = {}
@@ -412,31 +415,58 @@ class PipelineService:
                 ).model_dump_json(exclude_none=True) + "\n"
                 return
 
-            if not strategist_output:
-                raise RuntimeError("Strategist output missing from orchestrator result")
-
-            assemble_start = time.perf_counter()
+            # ═══════════════════════════════════════════════════════════
+            # Phase 2: Strategist STREAMING synthesis
+            # Token-by-token output via OpenAI-compatible async API
+            # ═══════════════════════════════════════════════════════════
             yield emit_log(
                 agent="strategist",
-                action="Synthesizing response",
+                action="Streaming CFO synthesis",
                 phase="synthesis",
             )
 
-            markdown = strategist_output.get("markdown") or "Analysis complete."
-            source_urls = strategist_output.get("source_urls") or []
-            if not isinstance(source_urls, list):
-                source_urls = []
+            # Prepare strategist inputs from orchestration result
+            quant_payload = (
+                result.quant_report.model_dump() if result.quant_report else {}
+            )
+            scout_payload = result.scout_payload
+
+            # Extract scout citations (independent of streaming)
+            source_urls: list[str] = []
+            if scout_payload:
+                raw_urls = scout_payload.get("source_urls", [])
+                source_urls = raw_urls if isinstance(raw_urls, list) else []
+
+            # Stream Strategist output token-by-token
+            full_markdown = ""
+            token_count = 0
+
+            async for token in self._strategist.synthesize_stream(
+                scout=scout_payload,
+                quant=quant_payload,
+                issues=quant_payload.get("issues", []),
+                user_query=query,
+                memory_context=memory_context,
+                cfo_knowledge=result.cfo_knowledge or None,
+            ):
+                full_markdown += token
+                token_count += 1
+                yield TextStreamChunk(content=token).model_dump_json() + "\n"
+
+            markdown = full_markdown.strip() or "Analysis complete."
 
             warning = health.get_warning_message()
             if warning:
                 markdown = f"> {warning}\n\n{markdown}"
 
-            assemble_duration = int((time.perf_counter() - assemble_start) * 1000)
             yield emit_log(
                 agent="strategist",
-                action="Response ready",
+                action="Streaming synthesis complete",
                 phase="synthesis",
-                metadata={"output_schema": output_schema, "duration_ms": assemble_duration},
+                metadata={
+                    "output_schema": output_schema,
+                    "token_count": token_count,
+                },
             )
 
             total_duration = time.perf_counter() - start_time
@@ -461,7 +491,8 @@ class PipelineService:
                     "source_url_count": len(source_urls),
                     "output_schema": output_schema,
                     "session_id": session_id,
-                    "confidence": strategist_output.get("confidence"),
+                    "streaming": True,
+                    "token_count": token_count,
                 },
             )
 
@@ -481,19 +512,10 @@ class PipelineService:
                     success=True,
                 )
 
-            # Success case learning: store high-confidence responses
-            confidence = strategist_output.get("confidence")
-            if isinstance(confidence, (int, float)) and confidence >= self.SUCCESS_CASE_CONFIDENCE_THRESHOLD:
-                await self._store_success_case(
-                    session_id=session_id,
-                    query=query,
-                    output_schema=output_schema,
-                    tool_calls=result.tool_calls,
-                    confidence=float(confidence),
-                )
-
             yield complete_line
 
+            # Final ResultChunk with complete markdown + citations + formulas
+            # Frontend replaces streamed text with this authoritative version
             yield ResultChunk(
                 markdown=markdown,
                 source_urls=source_urls,

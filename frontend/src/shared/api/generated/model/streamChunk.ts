@@ -19,6 +19,7 @@ Frontend Usage (Zod):
         LogChunkSchema,
         ProgressChunkSchema,
         ResultChunkSchema,
+        TextStreamChunkSchema,
         ErrorChunkSchema,
     ])
  */
