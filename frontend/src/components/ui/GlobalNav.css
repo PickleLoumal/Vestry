@@ -61,9 +61,8 @@
 
 .globalnav-paper-link {
   font-weight: 400;
-  text-decoration: underline;
+  text-decoration: none;
   color: #a1a1aa; /* zinc-400 */
-  cursor: pointer;
 }
 
 .globalnav-brand-container {

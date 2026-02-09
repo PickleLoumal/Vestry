@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { cn } from '@/lib/utils'
 import type { MarketDataResponse } from '@/shared/api/generated/model'
+import { useEnvironmentContext } from '@/pages/ChatPage/useEnvironmentContext'
+import { WeatherIcon } from '@/pages/ChatPage/ContextBar'
 import './GlobalNav.css'
 
 type MenuItem = {
@@ -149,6 +151,7 @@ export function GlobalNav({ marketData, marketLoading = false }: GlobalNavProps)
   const [tickerIndex, setTickerIndex] = useState(0)
   const location = useLocation()
   const [currentDate, setCurrentDate] = useState('')
+  const env = useEnvironmentContext()
 
   // Memoize ticker items to prevent recreation on every render
   const allTickerItems = useMemo(() => {
@@ -278,7 +281,20 @@ export function GlobalNav({ marketData, marketLoading = false }: GlobalNavProps)
 
             <div className="globalnav-date-section hidden md:flex">
               <span className="globalnav-date-today">{currentDate}</span>
-              <span className="globalnav-paper-link">Today's Paper</span>
+              {(env.city || env.temperature != null) && (
+                <span className="globalnav-paper-link flex items-center gap-1.5">
+                  {env.city}
+                  {env.temperature != null && env.weatherCode && (
+                    <>
+                      {env.city && <span className="opacity-40">·</span>}
+                      <span className="inline-flex items-center gap-1">
+                        <WeatherIcon code={env.weatherCode} />
+                        <span className="tabular-nums">{env.temperature}°</span>
+                      </span>
+                    </>
+                  )}
+                </span>
+              )}
             </div>
           </div>
 

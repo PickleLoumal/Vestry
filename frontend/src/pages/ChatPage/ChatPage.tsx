@@ -7,7 +7,6 @@ import { WealthSidebar } from './WealthSidebar';
 import { ChatInput } from './ChatInput';
 import { ChatSessionSidebar } from './ChatSessionSidebar';
 import GradualBlur from '@/components/ui/GradualBlur';
-import { Select } from '@/components/ui/Select';
 import { motion, AnimatePresence } from 'framer-motion';
 
 // =============================================================================
@@ -576,48 +575,17 @@ export default function ChatPage() {
                   </p>
                 </motion.div>
                 
-                {/* Provider Selector */}
-                <motion.div
-                  initial={{ opacity: 0, y: 10 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ duration: 0.6, ease: [0.23, 1, 0.32, 1], delay: 0.1 }}
-                  className="mb-6 w-full max-w-xs"
-                >
-                  <Select
-                    id="llm-provider"
-                    label="AI Provider"
-                    value={provider}
-                    onChange={(value) => setProvider(value as 'xai' | 'gemini')}
-                    options={[
-                      { id: 'xai', name: 'xAI / Grok' },
-                      { id: 'gemini', name: 'Google Gemini' },
-                    ]}
-                  />
-                </motion.div>
-                
-                {/* Centered Input */}
-                <motion.div 
-                  layoutId="chat-input-container"
-                  layout="position"
-                  initial={{ opacity: 0, y: 10 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ 
-                    layout: {
-                      type: "spring", 
-                      stiffness: 120, 
-                      damping: 20,
-                      mass: 1
-                    }
-                  }}
-                  className="w-full max-w-3xl"
-                >
+                {/* Centered Input (includes model selector) */}
+                <div className="w-full max-w-3xl">
                   <ChatInput 
                     input={input}
                     setInput={setInput}
                     isProcessing={isProcessing}
                     handleSend={handleSend}
+                    provider={provider}
+                    onProviderChange={(v) => setProvider(v as 'xai' | 'gemini')}
                   />
-                </motion.div>
+                </div>
               </div>
             </div>
           ) : (
@@ -634,20 +602,6 @@ export default function ChatPage() {
                 zIndex={10}
                 className="pointer-events-none"
               />
-              
-              {/* Provider Selector - Fixed at top */}
-              <div className="absolute top-4 right-8 z-20 w-48">
-                <Select
-                  id="llm-provider-top"
-                  label="AI Provider"
-                  value={provider}
-                  onChange={(value) => setProvider(value as 'xai' | 'gemini')}
-                  options={[
-                    { id: 'xai', name: 'xAI / Grok' },
-                    { id: 'gemini', name: 'Google Gemini' },
-                  ]}
-                />
-              </div>
               
               {/* Scrollable transcript area */}
               <div ref={scrollContainerRef} onScroll={handleScroll} className="absolute inset-0 overflow-y-auto scrollbar-hide">
@@ -678,26 +632,17 @@ export default function ChatPage() {
 
               {/* FLOATING INPUT - Absolute positioned with gradient fade */}
               <div className="absolute bottom-0 left-0 right-0 z-20 pointer-events-none px-8 md:px-16 pb-10 pt-32 bg-gradient-to-t from-white via-white/95 to-transparent flex justify-center">
-                <motion.div 
-                  layoutId="chat-input-container"
-                  layout="position"
-                  className="w-full max-w-3xl"
-                  transition={{ 
-                    layout: {
-                      type: "spring", 
-                      stiffness: 120, 
-                      damping: 20,
-                      mass: 1
-                    }
-                  }}
-                >
+                <div className="w-full max-w-3xl">
                   <ChatInput 
                     input={input}
                     setInput={setInput}
                     isProcessing={isProcessing}
                     handleSend={handleSend}
+                    provider={provider}
+                    onProviderChange={(v) => setProvider(v as 'xai' | 'gemini')}
+                    dropUp
                   />
-                </motion.div>
+                </div>
               </div>
             </>
           )}
