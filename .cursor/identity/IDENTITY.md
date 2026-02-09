@@ -143,3 +143,11 @@
 - **citation_enforcement**: all_numbers_must_be_cited _(Reason: User found naked numbers like "2.5 months (34% reduction)" - both values must use [[citation]])_
 - **typography_forbidden_classes**: never_uppercase_or_tracking_wider _(Reason: Multiple components violated minimalist-typography; must grep for violations after changes)_
 - **prompt_consistency**: update_all_prompt_files_together _(Reason: Citation rules in system.py and synthesis.py must stay in sync)_
+
+### 2026-02-09 - Citation-Free Architecture (v8.0 Phase 1)
+- **architecture_analysis_first**: academic_pattern_identification _(Reason: User asked "这是交叉检验吗？" - expects correct pattern name (GtV/RARR) with academic framing before any code)_
+- **phased_implementation**: explicit_phase_approval _(Reason: User approved Phase 1 only; Phase 2 deferred. Must get explicit go-ahead per phase)_
+- **scope_discipline**: no_premature_downstream_changes _(Reason: Modified CitationText.tsx unnecessarily for Phase 1; user caught scope creep immediately)_
+- **data_flow_reasoning**: think_before_touching_downstream _(Reason: If backend stops generating [[citation]], the regex parser naturally passes through plain text - no change needed)_
+- **prompt_diet_as_quality**: removing_constraints_can_improve_llm _(Reason: Removing citation format rules freed ~1000-1200 tokens and potentially improves LLM analytical quality)_
+- **symbol_deletion_workflow**: trace_all_reexports _(Reason: Deleting CITATION_SYSTEM from system.py caused ImportError because __init__.py still re-exported it)_

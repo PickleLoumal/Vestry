@@ -22,7 +22,14 @@ def format_quant_data(quant: dict[str, Any], base_currency: str = "HKD") -> tupl
         Tuple of (formatted_section, detected_currency)
     """
     if not quant:
-        return "", base_currency
+        return (
+            "## Financial Data\n"
+            "**NO QUANT DATA AVAILABLE.** "
+            "No financial tools were executed for this query. "
+            "Do NOT fabricate any user financial metrics. "
+            "If the analysis requires financial data (runway, liquid assets, "
+            "opportunity cost), state that this data is unavailable."
+        ), base_currency
     
     parts: list[str] = []
     metrics = quant.get("metrics", {})
@@ -80,6 +87,19 @@ def format_scout_data(scout: dict[str, Any]) -> str:
                 elif isinstance(sig, str):
                     parts.append(f"- {sig[:100]}")
     
+    # FX Rates (injected from market_fx_rates tool)
+    if fx_data := scout.get("fx_rates"):
+        if isinstance(fx_data, dict):
+            rates = fx_data.get("rates", fx_data)
+            base = fx_data.get("base_currency", fx_data.get("base", ""))
+            if rates and isinstance(rates, dict):
+                parts.append(f"\n### Real-Time Exchange Rates (base: {base})")
+                for pair, rate in sorted(rates.items()):
+                    if isinstance(rate, (int, float)):
+                        # Cross-pair keys: "USD_HKD" → "USD/HKD"
+                        display_pair = pair.replace("_", "/") if "_" in pair else f"{base}/{pair}"
+                        parts.append(f"- {display_pair}: {rate:.4f}")
+
     if source_urls := scout.get("source_urls"):
         if isinstance(source_urls, list) and source_urls:
             parts.append("\n### Available Sources")

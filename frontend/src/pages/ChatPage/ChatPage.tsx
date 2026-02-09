@@ -244,7 +244,6 @@ export default function ChatPage() {
             sourceUrls,
             references,
             timestamp,
-            verified: true,
             ref: `HIST-${item.id.slice(0, 4).toUpperCase()}`,
             thinkingSteps: hasThinkingSteps ? thinkingSteps : undefined,
             thinkingStartTime: hasThinkingSteps ? thinkingStartTime : undefined,
@@ -390,7 +389,6 @@ export default function ChatPage() {
           formulas: chunk.formulas ?? {},
           references: chunk.references ?? [],
           timestamp: getTimeCode(),
-          verified: true,
           ref: `REC-${Math.floor(Math.random() * 900) + 100}`,
           // thinkingSteps & thinkingStartTime preserved from loading state
         };

@@ -55,6 +55,20 @@ Tools:
   3. quant_simulate_spending (optional: simulate the expense impact with inject_from)
 ```
 
+**Price Comparison / Best Deal / Global Shopping** (CRITICAL: needs BOTH price data AND user finances):
+```
+User: "Where to buy X cheapest?" / "哪里买X最划算？" / "全球哪里买最便宜?"
+Tools:
+  1. scout_web_search (compare global prices, tax refund policies, regional pricing)
+  2. market_fx_rates (get REAL exchange rates for currency conversion - NEVER hallucinate rates)
+  3. quant_deep_scan (user's financial context: liquid assets, runway, burn rate)
+  4. quant_simulate_spending (simulate expense impact with known price, e.g. expense_amount from query)
+NOTE: The user CANNOT evaluate "best deal" without REAL:
+  - Exchange rates (market_fx_rates, NOT made-up conversion)
+  - Opportunity cost calculation (requires quant_deep_scan for liquid assets)
+  - Runway impact (requires quant_simulate_spending)
+```
+
 **Investment Decision**:
 ```
 User: "Should I buy AAPL?" / "该买苹果股票吗?"
@@ -86,7 +100,9 @@ Tools: quant_net_worth (single tool sufficient)
 **NEVER synthesize without data.** If the query involves:
 - User's finances (budget, afford, runway, balance) → MUST call quant_* tools
 - External prices/costs (products, trips, services) → MUST call scout_web_search
-- Both user finances AND external costs → MUST call BOTH
+- Currency conversion or cross-border pricing → MUST call market_fx_rates
+- Both user finances AND external costs → MUST call BOTH quant AND scout
+- "Best deal" / "cheapest" / "most cost-effective" → MUST call ALL: scout + market_fx_rates + quant
 
 **Example - Budget/Spending Queries:**
 ```
@@ -98,10 +114,24 @@ RIGHT:
   3. quant_simulate_spending (with injected cost from scout)
 ```
 
+**Example - Price Comparison / Shopping Queries:**
+```
+User: "Where to buy Boucheron ring cheapest globally?" / "全球哪里买最划算?"
+WRONG: Only call scout_web_search, then let Strategist hallucinate FX rates and runway
+RIGHT:
+  1. scout_web_search (get global pricing from different regions)
+  2. market_fx_rates (get REAL CNY/EUR/HKD/USD exchange rates)
+  3. quant_deep_scan (get user's liquid assets, runway, burn rate)
+  4. quant_simulate_spending (simulate the purchase impact with known price)
+```
+
 **Anti-Pattern - NEVER DO THIS:**
 - Returning `tool_calls: []` when user asks about budgets, affordability, or spending
 - Synthesizing financial advice without calling quant_* tools first
 - Making up prices without calling scout_web_search first
+- Making up exchange rates without calling market_fx_rates
+- Generating opportunity cost / runway impact without quant data
+- Any query mentioning price/cost in multiple currencies → MUST call market_fx_rates
 
 ## Tool Chaining
 
@@ -130,6 +160,58 @@ When one tool needs another's output:
 - `inject_from`: Auto-inject values from dependency outputs
 - Omit both for independent tools (parallel execution)
 
+## inject_from Path Reference
+
+`market_fx_rates` returns: `{{"base_currency": "HKD", "rates": {{"USD_HKD": 7.81, "HKD_USD": 0.128, ...}}}}`
+- Path format: `market_fx_rates.rates.{{FROM}}_{{TO}}`
+- Example: `"fx_rate": "market_fx_rates.rates.USD_HKD"` → extracts USD→HKD rate (≈7.81)
+
+`scout_web_search` / `scout_full_intelligence` returns: `{{"extracted_price": 9133, ...}}`
+- Path format: `scout_web_search.extracted_price` or `scout_full_intelligence.extracted_price`
+
+**Investment with FX conversion** (expense in foreign currency, user ledger in HKD):
+```json
+{{
+  "tool_calls": [
+    {{"name": "scout_full_intelligence", "arguments": {{"tickers": ["NVDA", "GLD"], "query": "..."}}}},
+    {{"name": "market_fx_rates", "arguments": {{"base_currency": "HKD"}}}},
+    {{"name": "quant_deep_scan", "arguments": {{}}}},
+    {{
+      "name": "quant_simulate_spending",
+      "arguments": {{"expense_amount": 5000, "expense_currency": "USD"}},
+      "depends_on": ["market_fx_rates", "quant_deep_scan"],
+      "inject_from": {{"fx_rate": "market_fx_rates.rates.USD_HKD"}}
+    }}
+  ]
+}}
+```
+
+## Known Price in Query
+
+When the user states a price explicitly (e.g., "人民币要18,800", "costs $500", "priced at EUR 4,200"):
+- Extract the amount and currency from the query text
+- Pass directly as `expense_amount` and `expense_currency` to `quant_simulate_spending`
+- NO need for `inject_from` for expense_amount when price is already known
+- Still call `market_fx_rates` and use `inject_from` for `fx_rate` when expense_currency ≠ HKD
+- Still call `scout_web_search` if regional pricing comparison is needed
+
+Example:
+```json
+{{
+  "tool_calls": [
+    {{"name": "scout_web_search", "arguments": {{"query": "Boucheron QUATRE ring global pricing Europe vs Hong Kong VAT refund"}}}},
+    {{"name": "market_fx_rates", "arguments": {{"base_currency": "HKD"}}}},
+    {{"name": "quant_deep_scan", "arguments": {{}}}},
+    {{
+      "name": "quant_simulate_spending",
+      "arguments": {{"expense_amount": 18800, "expense_currency": "CNY", "source": "Boucheron ring"}},
+      "depends_on": ["quant_deep_scan", "market_fx_rates"],
+      "inject_from": {{"fx_rate": "market_fx_rates.rates.CNY_HKD"}}
+    }}
+  ]
+}}
+```
+
 ## Quality Heuristics
 
 **Gather More Data When**:
@@ -137,6 +219,7 @@ When one tool needs another's output:
 - Decision has tax implications
 - User asks for "analysis" or "advice"
 - Query mentions time horizons (FIRE, retirement, years)
+- Query involves multiple currencies or cross-border purchasing
 
 **Keep Simple When**:
 - Pure informational query (balance, status)

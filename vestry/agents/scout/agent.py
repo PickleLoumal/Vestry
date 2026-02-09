@@ -1303,9 +1303,13 @@ class ScoutAgent:
         """Check if query is about affordability/pricing."""
         query_lower = query.lower()
         affordability_keywords = [
+            # English
             "afford", "buy", "purchase", "cost", "price", "budget",
             "trip", "travel", "vacation", "holiday", "flight", "hotel",
-            "how much", "expensive", "cheap",
+            "how much", "expensive", "cheap", "cheapest", "worth",
+            # Chinese
+            "购买", "买", "价格", "多少钱", "划算", "便宜", "贵",
+            "预算", "花费", "消费", "费用", "开销", "负担",
         ]
         return any(kw in query_lower for kw in affordability_keywords)
 
@@ -1329,8 +1333,10 @@ class ScoutAgent:
             "HKD": 1.0, "HK$": 1.0, "HK $": 1.0,
             "EUR": 8.5, "€": 8.5,
             "GBP": 10.0, "£": 10.0,
-            "CNY": 1.1, "RMB": 1.1,
+            "CNY": 1.1, "RMB": 1.1, "¥": 1.1,
             "JPY": 0.052,
+            "CHF": 8.8,
+            "SGD": 5.8,
         }
         
         prices_found = []
@@ -1339,12 +1345,14 @@ class ScoutAgent:
         
         # Multiple patterns for better coverage
         patterns = [
-            # Pattern 1: Currency symbol before number: $1,234 or $ 1,234
-            r'(?:US\s*\$|HK\s*\$|\$|€|£)\s*([\d,]+(?:\.\d{1,2})?)',
-            # Pattern 2: Number followed by currency word: 1234 USD, 1,234 dollars
-            r'([\d,]+(?:\.\d{1,2})?)\s*(?:USD|HKD|EUR|GBP|dollars?)',
-            # Pattern 3: Ranges like $3,000-$5,000 or $3,000 to $5,000 (capture both ends)
-            r'\$\s*([\d,]+(?:\.\d{1,2})?)\s*(?:-|to)\s*\$?\s*([\d,]+(?:\.\d{1,2})?)',
+            # Pattern 1: Currency symbol before number: $1,234 or ¥18,800 or € 1,234
+            r'(?:US\s*\$|HK\s*\$|\$|€|£|¥)\s*([\d,]+(?:\.\d{1,2})?)',
+            # Pattern 2: Number followed by currency word: 1234 USD, 18800 CNY
+            r'([\d,]+(?:\.\d{1,2})?)\s*(?:USD|HKD|EUR|GBP|CNY|RMB|JPY|CHF|SGD|dollars?|euros?)',
+            # Pattern 3: Number followed by Chinese currency unit: 18800元
+            r'([\d,]+(?:\.\d{1,2})?)\s*(?:元|人民币)',
+            # Pattern 4: Ranges like $3,000-$5,000 or ¥18,000-¥22,000
+            r'(?:\$|¥|€|£)\s*([\d,]+(?:\.\d{1,2})?)\s*(?:-|–|~|to)\s*(?:\$|¥|€|£)?\s*([\d,]+(?:\.\d{1,2})?)',
         ]
         
         def get_fx_rate(context: str) -> float:
@@ -1356,17 +1364,26 @@ class ScoutAgent:
                 return 8.5
             if "£" in context or "GBP" in context_upper:
                 return 10.0
+            if "CHF" in context_upper or "franc" in context.lower():
+                return 8.8
+            if "SGD" in context_upper or "singapore" in context.lower():
+                return 5.8
+            if "元" in context or "人民币" in context or "RMB" in context_upper or "CNY" in context_upper:
+                return 1.1
             if "¥" in context:
-                # Distinguish JPY vs CNY by context
-                if "yen" in context.lower() or "japan" in context.lower():
+                # Distinguish JPY vs CNY: JPY prices are typically much larger
+                if "yen" in context.lower() or "japan" in context.lower() or "JPY" in context_upper:
                     return 0.052
-                return 1.1  # Default to CNY
+                return 1.1  # Default ¥ to CNY
             # Default to USD
             return 7.8
         
         def categorize_price(context_lower: str, hkd_amount: float):
             """Categorize price by context and add to breakdown."""
-            if any(k in context_lower for k in ["total", "budget", "overall", "grand total", "all-in"]):
+            if any(k in context_lower for k in [
+                "total", "budget", "overall", "grand total", "all-in",
+                "总价", "总计", "合计",
+            ]):
                 total_prices.append(hkd_amount)
             elif any(k in context_lower for k in ["flight", "airfare", "airline", "air ticket"]):
                 breakdown["flights"] = breakdown.get("flights", 0) + hkd_amount
@@ -1389,7 +1406,7 @@ class ScoutAgent:
                 context_lower = context.lower()
                 rate = get_fx_rate(context)
                 
-                # Handle range patterns (pattern 3)
+                # Handle range patterns (pattern 4)
                 if len(groups) == 2 and groups[1]:
                     try:
                         low = float(groups[0].replace(',', ''))
@@ -1427,8 +1444,9 @@ class ScoutAgent:
         else:
             return None, None
         
-        # Sanity check: reasonable travel budget range (HKD 1,000 - 5,000,000)
-        if 1000 <= total <= 5000000:
+        # Sanity check: reasonable budget range (HKD 100 - 10,000,000)
+        # Covers everything from small purchases to luxury goods / property deposits
+        if 100 <= total <= 10_000_000:
             logger.info(
                 "scout_price_extraction_success",
                 total_hkd=total,

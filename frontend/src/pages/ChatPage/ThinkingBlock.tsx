@@ -901,7 +901,7 @@ export const ThinkingBlock = ({
                                           <span className="ml-2 text-zinc-900">{formatCurrencyValue(item.price ?? 0, item.currency)}</span>
                                           {item.change_percent != null && (
                                             <span className={`ml-1.5 text-[11px] ${item.change_percent >= 0 ? 'text-emerald-500/60' : 'text-rose-500/60'}`}>
-                                              {item.change_percent > 0 ? '+' : ''}{formatPercentValue(item.change_percent)}
+                                              {formatPercentValue(item.change_percent)}
                                             </span>
                                           )}
                                         </span>

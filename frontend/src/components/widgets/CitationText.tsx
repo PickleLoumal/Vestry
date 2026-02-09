@@ -16,6 +16,11 @@ import type { DataReference } from '@/shared/api/streaming'
  *    - calc: Calculated/derived values (amber) - opportunity cost, projections
  *    - scout: Market data from web search (blue) - prices, rates
  *    
+ *    Note: As of v8.0, Strategist no longer generates these inline.
+ *    Guardian injects them post-hoc after verification (Phase 2).
+ *    This parser remains for backward compat with historical messages
+ *    and for rendering Guardian-verified citations in the future.
+ *    
  *    Examples:
  *    - [[Assets:HKD 3.48M:quant]] ✓
  *    - [[Opportunity Cost:HKD 61,965:calc]] ✓

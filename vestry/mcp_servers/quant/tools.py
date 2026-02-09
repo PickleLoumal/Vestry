@@ -424,14 +424,33 @@ QUANT_TOOL_SPECS: list[ToolSpec] = [
     ToolSpec(
         name="market_fx_rates",
         server="quant",
-        description="Fetch FX rates for a base currency.",
+        description=(
+            "Fetch REAL-TIME exchange rates for currency conversion. "
+            "MUST be called whenever the query involves multiple currencies, "
+            "cross-border purchases, or price comparison across regions. "
+            "Returns current FX rates for CNY, HKD, USD, EUR, JPY, GBP, etc. "
+            "USE for: 'How much is X in HKD?', 'Convert EUR to CNY', "
+            "'Compare prices across countries', 'Best deal globally'. "
+            "NEVER let the Strategist hallucinate exchange rates."
+        ),
         input_schema=_schema(
             {
-                "base_currency": {"type": "string"},
+                "base_currency": {
+                    "type": "string",
+                    "description": "Base currency code (e.g., 'CNY', 'HKD', 'USD', 'EUR')",
+                },
             }
         ),
         output_schema={"type": "object"},
-        tags=["market", "fx"],
+        tags=["market", "fx", "currency", "exchange", "conversion", "global", "price_comparison"],
+        examples=[
+            "Convert EUR to HKD",
+            "What's the exchange rate for CNY?",
+            "Where to buy cheapest globally?",
+            "Compare prices in different countries",
+            "全球哪里最划算？",
+            "汇率多少？",
+        ],
     ),
     ToolSpec(
         name="market_macro_indicators",

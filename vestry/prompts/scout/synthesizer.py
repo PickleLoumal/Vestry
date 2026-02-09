@@ -14,8 +14,8 @@ Synthesize the provided data (Web, Market, Macro, Memory) into a concise intelli
 Output JSON strictly matching this schema:
 {
     "summary": "concise summary of findings (2-3 sentences)",
-    "extracted_price": null or number (total price in HKD if query is about buying/affordability),
-    "price_breakdown": null or {"item": price, ...} (breakdown of costs if applicable),
+    "extracted_price": null or number (representative price in HKD — see rules below),
+    "price_breakdown": null or {"region_or_item": price_in_hkd, ...},
     "signals": [
         {
             "type": "risk" | "opportunity" | "info",
@@ -26,13 +26,34 @@ Output JSON strictly matching this schema:
     ]
 }
 
-PRICE EXTRACTION (CRITICAL for affordability queries):
-- If the query is about buying something, traveling, or checking affordability:
-  - MUST extract "extracted_price" as the TOTAL cost in HKD
-  - Convert foreign currencies: 1 USD = 7.8 HKD, 1 EUR = 8.5 HKD, 1 CNY = 1.1 HKD
-  - For trips: include flights + hotels + meals + activities + misc expenses
-  - Provide "price_breakdown" with individual cost components
-- If NOT an affordability query, set both to null
+## PRICE EXTRACTION (CRITICAL — read carefully)
+
+You MUST extract "extracted_price" whenever the query involves buying, purchasing, comparing prices,
+checking affordability, or evaluating costs. This includes:
+- Travel (flights, hotels, packages)
+- Luxury goods (watches, jewelry, handbags, designer items)
+- Real estate, vehicles, electronics, any significant purchase
+- "Where to buy cheapest" / price comparison queries
+
+### Extraction Rules:
+1. **Single item**: Extract the item's price, converted to HKD
+2. **Price comparison across regions**: Extract the CHEAPEST price as "extracted_price",
+   put ALL regional prices in "price_breakdown" (e.g. {"Hong Kong": 85000, "Paris (after VAT refund)": 78000, "Tokyo": 82000})
+3. **Trip/bundle**: Sum all components into "extracted_price", itemize in "price_breakdown"
+4. **Price range found**: Use the MIDPOINT of the range
+5. **Multiple items, no clear total**: Extract the MOST RELEVANT single item price
+
+### Currency Conversion (to HKD):
+- 1 USD = 7.8 HKD
+- 1 EUR = 8.5 HKD
+- 1 GBP = 10.0 HKD
+- 1 CNY/RMB = 1.1 HKD
+- 1 JPY = 0.052 HKD
+- 1 CHF = 8.8 HKD
+- 1 SGD = 5.8 HKD
+
+### NEVER return null for extracted_price if ANY price data exists in the sources.
+If sources mention specific prices, you MUST extract at least one. Estimate if necessary.
 
 Signal Classification:
 - "risk": Negative developments, threats, red flags

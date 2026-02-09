@@ -261,6 +261,7 @@ class Orchestrator:
         quant_report: QuantReport | SpendingSimulationReport | None = None
         scout_payload: dict[str, Any] | None = None
         health: DataHealthReport | None = None
+        fx_rates: dict[str, Any] | None = None
 
         for record in tool_results:
             if not record.ok or not record.output:
@@ -268,6 +269,14 @@ class Orchestrator:
 
             if self._is_scout_tool(record.name):
                 scout_payload = self._merge_scout_payload(scout_payload, record.output)
+            elif self._is_market_fx_tool(record.name):
+                # Capture FX rates separately — not a QuantReport
+                fx_rates = record.output
+                logger.debug(
+                    "phase1_fx_rates_captured",
+                    source=record.name,
+                    rate_count=len(record.output) if isinstance(record.output, dict) else 0,
+                )
             else:
                 report, health_report = self._extract_quant_result(record.output)
                 if report is not None:
@@ -279,6 +288,13 @@ class Orchestrator:
                     )
                 if health_report is not None:
                     health = health_report
+
+        # Inject FX rates into scout_payload so Strategist can use real rates
+        if fx_rates:
+            if scout_payload is None:
+                scout_payload = {}
+            scout_payload["fx_rates"] = fx_rates
+            logger.info("phase1_fx_rates_injected_into_scout", has_scout=bool(scout_payload))
 
         if health is None:
             health = DataHealthReport.healthy()
@@ -772,6 +788,11 @@ class Orchestrator:
     def _is_scout_tool(tool_name: str) -> bool:
         normalized = tool_name.split(".", 1)[-1]
         return normalized.startswith("scout_")
+
+    @staticmethod
+    def _is_market_fx_tool(tool_name: str) -> bool:
+        normalized = tool_name.split(".", 1)[-1]
+        return normalized == "market_fx_rates"
 
     def _merge_scout_payload(
         self,

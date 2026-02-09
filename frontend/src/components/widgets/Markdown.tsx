@@ -40,6 +40,15 @@ export const Markdown: React.FC<MarkdownProps> = ({ content, formulas, reference
     .replace(/\\n/g, '\n')
     // Clean Grok XML citations: convert to simple [N] format before Markdown parsing
     .replace(/<grok:render\s+type="render_inline_citation">\s*<argument\s+name="citation_id">(\d+)<\/argument>\s*<\/grok:render>/gi, '[$1]')
+    // CRITICAL: Escape $ signs used for currency BEFORE remarkMath processes them.
+    // Without this, "$1 trillion" opens an unclosed LaTeX scope that corrupts all subsequent
+    // content including [[citations]]. remarkMath treats $...$ as inline math.
+    // Strategy: Convert currency-$ to "USD" prefix. Only targets $ followed by digits.
+    // Order matters: handle compound patterns first, then simple $NUMBER.
+    .replace(/US\$\s*(\d)/g, 'USD $1')                                                      // US$500 → USD 500
+    .replace(/\$(\d[\d,]*\.?\d*)\s*(trillion|billion|million|thousand|T|B|M|K|bn|mn)\b/gi,   // $1 trillion → USD 1 trillion
+      'USD $1 $2')
+    .replace(/\$(\d[\d,]*\.?\d*)/g, 'USD $1')                                               // $500 → USD 500
     // Ensure **I. Section** headers have proper line breaks after them
     .replace(/(\*\*[IVX]+\.\s[^*]+\*\*)\s*(?=\S)/g, '$1\n\n')
     // Ensure **Tactical Options:** has proper line breaks

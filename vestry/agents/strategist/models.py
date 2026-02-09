@@ -34,15 +34,15 @@ class StrategistOutput(BaseModel):
     """
     Strategist output - markdown-first content.
 
-    v5.0 Architecture:
-    - Single markdown response with inline [[citations]]
-    - No SDUI/contract fields
+    v6.0 Architecture (Citation-Free):
+    - Single markdown response (plain text, no inline citations)
+    - Guardian handles post-hoc verification and citation injection
     - Source citations preserved for UI sources list
     """
 
     markdown: str = Field(
         ...,
-        description="Full markdown response with inline [[citations]]",
+        description="Full markdown response (citation-free, Guardian verifies post-hoc)",
     )
 
     # Citation support (from Scout search)

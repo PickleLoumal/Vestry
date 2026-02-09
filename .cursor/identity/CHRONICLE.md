@@ -40,9 +40,9 @@ This document records patterns, learnings, and evolution over time.
 
 | Metric | Value |
 |--------|-------|
-| Total Entries | 56+ |
-| Success Rate | ~73% |
-| Last Evolution | 2026-02-05T22:45:00Z |
+| Total Entries | 68+ |
+| Success Rate | ~72% |
+| Last Evolution | 2026-02-09T00:00:00Z |
 
 ---
 *Auto-updated by hooks/reflect.sh and hooks/learn-from-response.sh*
@@ -252,3 +252,18 @@ This document records patterns, learnings, and evolution over time.
 - [2026-02-05T22:45:00Z] **FAILURE** -> Multiple UI components (PiggyBankCard, ChatSessionSidebar, PiggyBankDetailModal, AnomaliesList, FormulaAccordion) violated minimalist-typography rules with `uppercase tracking-wider` -> Action: After ANY typography change, grep codebase for `uppercase` and `tracking-wider` to catch violations
 - [2026-02-05T22:45:00Z] **PATTERN** -> User strictly enforces minimalist-typography rules across all components; expects immediate fixes when violations found -> Action: Never use `uppercase` or `tracking-wider` in any component; prefer `tracking-tight` or default
 - [2026-02-05T22:45:00Z] **INSIGHT** -> Citation prompt constraints need to be reinforced in BOTH system.py (runtime) AND synthesis.py (LangFuse templates) for consistency -> Action: When updating prompt rules, update all prompt files that reference the same concept
+
+### 2026-02-09T00:00:00Z - Citation-Free Architecture (v8.0 Phase 1)
+
+- [2026-02-09T00:00:00Z] **SUCCESS** -> Identified user's proposed architecture as Post-hoc Fact Verification (Generate-then-Verify / RARR pattern), NOT cross-validation. Provided academic framing before implementation -> Action: When user proposes an architecture and asks "what pattern is this?", research and identify the exact academic term rather than guessing
+- [2026-02-09T00:00:00Z] **SUCCESS** -> Quantified token savings (~1000-1200 input tokens/request) from removing CITATION_SYSTEM prompt, giving user concrete ROI metrics -> Action: When removing prompt sections, estimate token impact as justification
+- [2026-02-09T00:00:00Z] **SUCCESS** -> Systematic prompt cleanup: removed all [[citation]] patterns from system.py, synthesis.py, __init__.py, agent.py fallback, verified with grep across entire prompts/ directory -> Action: After removing a pattern, ALWAYS grep entire directory tree to verify zero remaining references
+- [2026-02-09T00:00:00Z] **SUCCESS** -> Traced and fixed ImportError by finding CITATION_SYSTEM still exported in __init__.py after removing it from system.py -> Action: When deleting an exported symbol, trace all re-exports (__init__.py barrel files) and downstream imports
+- [2026-02-09T00:00:00Z] **FAILURE** -> Prematurely modified CitationText.tsx to add "pending verification" state for Phase 1, when Strategist's citation-free output would naturally render as plain text through the existing parser -> Action: Think through data flow BEFORE modifying downstream components. If input data changes (no citations), check if existing component already handles it correctly
+- [2026-02-09T00:00:00Z] **FAILURE** -> Over-engineered Phase 1 frontend changes before user corrected scope. Added `verified` prop to CitationText when it wasn't needed yet -> Action: For phased implementations, ONLY modify components that are directly affected in the current phase. Defer Phase 2 UI changes to Phase 2
+- [2026-02-09T00:00:00Z] **PATTERN** -> User demands thorough academic analysis before implementation: "先不需要实施，先仔细分析" + "使用高级算法优化过程，不要自己造轮子" -> Action: For architectural changes, provide academic pattern analysis with references (RARR, GtV, etc.) BEFORE any code
+- [2026-02-09T00:00:00Z] **PATTERN** -> User catches scope creep immediately: questioned why CitationText was being modified when backend would stop producing citations -> Action: Before touching a file, ask "does the current phase actually require changes here?"
+- [2026-02-09T00:00:00Z] **PATTERN** -> User prefers phased implementation with clear phase boundaries: approved Phase 1 (Strategist de-citation) before Phase 2 (Guardian verification) -> Action: Present implementation as phases, get explicit approval for each phase before starting
+- [2026-02-09T00:00:00Z] **INSIGHT** -> Removing LLM prompt constraints can IMPROVE output quality: fewer citation format rules = more thinking capacity for analysis accuracy -> Action: Consider "prompt diet" as a quality improvement strategy, not just token savings
+- [2026-02-09T00:00:00Z] **INSIGHT** -> Frontend parsers with regex are naturally resilient: CitationText parses [[citations]] when present, passes through plain text when absent. No modification needed when backend stops generating patterns -> Action: Regex-based parsers that match optional patterns don't need changes when those patterns disappear
+- [2026-02-09T00:00:00Z] **INSIGHT** -> v8.0 architecture shift: Strategist (plain text) → Guardian (Phase 2: verify + inject) → Frontend (CitationText renders whatever arrives). Separation of concerns between generation and verification -> Action: Document architecture shifts in PROJECT_STRUCTURE.md "Recent Changes" section

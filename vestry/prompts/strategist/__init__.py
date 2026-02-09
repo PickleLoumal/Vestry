@@ -7,13 +7,13 @@ Modules:
 
 Key Exports:
 - build_system_prompt: Main function for agent system prompt
-- CITATION_SYSTEM: Citation format rules
 - STRATEGIST_SYNTHESIS_V1: LangFuse template
+
+Note: Citation system removed in v8.0. Guardian handles post-hoc verification.
 """
 
 # Runtime prompt building (used by StrategistAgent)
 from vestry.prompts.strategist.system import (
-    CITATION_SYSTEM,
     OUTPUT_FORMAT,
     STRATEGIST_IDENTITY,
     build_cfo_knowledge_section,
@@ -33,7 +33,6 @@ __all__ = [
     "build_system_prompt",
     "build_cfo_knowledge_section",
     "STRATEGIST_IDENTITY",
-    "CITATION_SYSTEM",
     "OUTPUT_FORMAT",
     # LangFuse
     "CFO_MEMO_FORMAT",

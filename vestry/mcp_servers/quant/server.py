@@ -665,10 +665,24 @@ class QuantMcpServer:
                     base_currency = arguments.get("base_currency", "HKD")
                     if on_event:
                         on_event("quant", f"Fetching FX rates (base: {base_currency})", "tools", None)
-                    result = await self._quant.market_data_engine.get_fx_rates(
+                    raw_rates = await self._quant.market_data_engine.get_fx_rates(
                         base_currency=base_currency
                     )
-                    return ToolResult(name=tool_name, ok=True, output=_normalize_output(result))
+                    # Wrap in structured format with cross-pair keys for inject_from compatibility
+                    # Raw: {"USD": 0.128} (1 HKD = 0.128 USD)
+                    # Structured: {"rates": {"USD_HKD": 7.81, "HKD_USD": 0.128}, "base_currency": "HKD"}
+                    structured_rates: dict[str, float] = {}
+                    for currency, rate in (raw_rates or {}).items():
+                        # Forward: base→currency (e.g., HKD_USD = 0.128)
+                        structured_rates[f"{base_currency}_{currency}"] = round(rate, 6)
+                        # Reverse: currency→base (e.g., USD_HKD = 7.8125)
+                        if rate > 0:
+                            structured_rates[f"{currency}_{base_currency}"] = round(1 / rate, 6)
+                    output = {
+                        "base_currency": base_currency,
+                        "rates": structured_rates,
+                    }
+                    return ToolResult(name=tool_name, ok=True, output=output)
 
                 case "market_macro_indicators":
                     if on_event:
