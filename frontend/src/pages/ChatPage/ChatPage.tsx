@@ -1,12 +1,13 @@
 import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import type { ChatMessage } from './types';
-import { parseStreamingResponse, type LogChunk, type ResultChunk, type TextStreamChunk } from '@/shared/api/streaming';
+import { parseStreamingResponse, VerificationMapSchema, type LogChunk, type ResultChunk, type TextStreamChunk } from '@/shared/api/streaming';
 import { getTimeCode } from './utils';
 import { TranscriptRow } from './TranscriptRow';
 import { WealthSidebar } from './WealthSidebar';
 import { ChatInput } from './ChatInput';
 import { ChatSessionSidebar } from './ChatSessionSidebar';
 import GradualBlur from '@/components/ui/GradualBlur';
+import { Select } from '@/components/ui/Select';
 import { motion, AnimatePresence } from 'framer-motion';
 
 // =============================================================================
@@ -97,12 +98,34 @@ export default function ChatPage() {
   const [isProcessing, setIsProcessing] = useState(false);
   const [activeAgent, setActiveAgent] = useState<string | null>(null);
   
+  // LLM Provider selection (persisted in localStorage)
+  const [provider, setProvider] = useState<'xai' | 'gemini'>(() => {
+    const stored = getStorageItem('vestry_llm_provider');
+    return (stored === 'gemini' ? 'gemini' : 'xai') as 'xai' | 'gemini';
+  });
+  
   // Session ID for conversation memory continuity
   const initialSessionId = useMemo(() => getStorageItem(SESSION_STORAGE_KEY), []);
   const [sessionId, setSessionId] = useState<string>(
     () => initialSessionId ?? crypto.randomUUID()
   );
   const hasRestoredSession = useRef(false);
+  
+  // Persist provider selection + notify backend
+  useEffect(() => {
+    setStorageItem('vestry_llm_provider', provider);
+    // Ping backend so it logs the switch immediately
+    fetch('http://127.0.0.1:8000/agents/provider', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer dev-token',
+      },
+      body: JSON.stringify({ provider }),
+    }).then(res => res.json())
+      .then(data => console.log(`[provider] switched → ${data.provider} (${data.model})`))
+      .catch(() => { /* backend offline, ignore */ });
+  }, [provider]);
   
   // Real metrics from API response (SSOT: QuantReport.metrics)
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -403,7 +426,7 @@ export default function ChatPage() {
           'Content-Type': 'application/json',
           'Authorization': 'Bearer dev-token'
         },
-        body: JSON.stringify({ query: input, session_id: sessionId })
+        body: JSON.stringify({ query: input, session_id: sessionId, provider })
       });
 
       await parseStreamingResponse(response, {
@@ -473,6 +496,45 @@ export default function ChatPage() {
     setChatHistory([]);
   };
 
+  // ── Guardian Verification (Phase 2) ──
+  const handleVerify = useCallback(async (msg: ChatMessage) => {
+    // Set loading state on the message
+    setChatHistory(prev => prev.map(m =>
+      m.id === msg.id ? { ...m, isVerifying: true } : m
+    ));
+
+    try {
+      const response = await fetch('http://127.0.0.1:8000/agents/verify', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer dev-token',
+        },
+        body: JSON.stringify({
+          session_id: sessionId,
+          markdown: msg.markdown ?? msg.content,
+        }),
+      });
+
+      if (!response.ok) {
+        throw new Error(`Verification failed: ${response.status}`);
+      }
+
+      const raw = await response.json();
+      const parsed = VerificationMapSchema.safeParse(raw);
+      const map = parsed.success ? parsed.data : raw;
+
+      setChatHistory(prev => prev.map(m =>
+        m.id === msg.id ? { ...m, verificationMap: map, isVerifying: false } : m
+      ));
+    } catch (error) {
+      console.error('Verification failed:', error);
+      setChatHistory(prev => prev.map(m =>
+        m.id === msg.id ? { ...m, isVerifying: false } : m
+      ));
+    }
+  }, [sessionId]);
+
   // Detect if this is a fresh/empty session (no real conversation yet)
   const isEmptySession = chatHistory.length === 0 || 
     (chatHistory.length === 1 && chatHistory[0].role === 'strategist' && chatHistory[0].ref?.startsWith('SYS-'));
@@ -512,6 +574,25 @@ export default function ChatPage() {
                   <p className="text-[15px] text-zinc-400 font-normal">
                     Ask about your finances, market trends, or spending decisions
                   </p>
+                </motion.div>
+                
+                {/* Provider Selector */}
+                <motion.div
+                  initial={{ opacity: 0, y: 10 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ duration: 0.6, ease: [0.23, 1, 0.32, 1], delay: 0.1 }}
+                  className="mb-6 w-full max-w-xs"
+                >
+                  <Select
+                    id="llm-provider"
+                    label="AI Provider"
+                    value={provider}
+                    onChange={(value) => setProvider(value as 'xai' | 'gemini')}
+                    options={[
+                      { id: 'xai', name: 'xAI / Grok' },
+                      { id: 'gemini', name: 'Google Gemini' },
+                    ]}
+                  />
                 </motion.div>
                 
                 {/* Centered Input */}
@@ -554,6 +635,20 @@ export default function ChatPage() {
                 className="pointer-events-none"
               />
               
+              {/* Provider Selector - Fixed at top */}
+              <div className="absolute top-4 right-8 z-20 w-48">
+                <Select
+                  id="llm-provider-top"
+                  label="AI Provider"
+                  value={provider}
+                  onChange={(value) => setProvider(value as 'xai' | 'gemini')}
+                  options={[
+                    { id: 'xai', name: 'xAI / Grok' },
+                    { id: 'gemini', name: 'Google Gemini' },
+                  ]}
+                />
+              </div>
+              
               {/* Scrollable transcript area */}
               <div ref={scrollContainerRef} onScroll={handleScroll} className="absolute inset-0 overflow-y-auto scrollbar-hide">
                 <div className="max-w-6xl mx-auto px-8 md:px-16 pt-12 pb-48">
@@ -571,7 +666,7 @@ export default function ChatPage() {
                             delay: index === chatHistory.length - 1 ? 0 : 0.1
                           }}
                         >
-                          <TranscriptRow msg={msg} />
+                          <TranscriptRow msg={msg} onVerify={handleVerify} />
                         </motion.div>
                       ))}
                     </AnimatePresence>

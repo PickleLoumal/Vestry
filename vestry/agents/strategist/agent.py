@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import time
 from collections.abc import AsyncGenerator
-from typing import Any
+from typing import Any, Literal
 
 from langfuse import observe
 
@@ -42,8 +42,14 @@ class StrategistAgent:
     - Build prompts inline (uses external modules)
     """
 
-    def __init__(self):
-        self.llm = AsyncLLMClient()
+    def __init__(self, provider: Literal["xai", "gemini"] | None = None):
+        """
+        Initialize Strategist Agent.
+
+        Args:
+            provider: LLM provider to use. Defaults to settings.llm_provider.
+        """
+        self.llm = AsyncLLMClient(provider=provider)
 
     @observe(name="strategist_synthesize")
     async def synthesize(
@@ -112,7 +118,7 @@ class StrategistAgent:
                     {"role": "user", "content": user_prompt},
                 ],
                 max_tokens=4096,
-                temperature=0.4,
+                temperature=1.0,
                 enable_web_search=True,
             )
 
@@ -205,7 +211,7 @@ class StrategistAgent:
                     {"role": "user", "content": user_prompt},
                 ],
                 max_tokens=4096,
-                temperature=0.4,
+                temperature=1.0,
             ):
                 token_count += 1
                 yield token
@@ -303,7 +309,7 @@ class StrategistAgent:
 
         if not has_quant:
             lines.append(
-                "- **Quant (User Finances): ❌ UNAVAILABLE** — "
+                "- Quant (User Finances): UNAVAILABLE -- "
                 "Do NOT generate any user financial metrics "
                 "(no net worth, no liquid assets, no runway, no burn rate, "
                 "no opportunity cost, no concentration ratio)"
@@ -318,16 +324,29 @@ class StrategistAgent:
                 available.append("simulation")
             if has_risk:
                 available.append("risk_assessment")
+            # Detect and display user's base currency prominently
+            # CRITICAL: expense_currency (from simulation) is the EXPENSE's currency,
+            # NOT the user's base currency. User assets are always in base_currency.
+            base_currency = "HKD"
+            if nw_data := quant.get("metrics", {}).get("net_worth"):
+                if isinstance(nw_data, dict):
+                    base_currency = nw_data.get("base_currency", "HKD")
             lines.append(
-                f"- **Quant (User Finances): ✅ AVAILABLE** — "
+                f"- Quant (User Finances): AVAILABLE -- "
+                f"Base currency: {base_currency} | "
                 f"Fields: {', '.join(available) if available else 'basic'}"
+            )
+            lines.append(
+                f"  IMPORTANT: User's financial data is in {base_currency}. "
+                f"All user metrics (net worth, assets, runway, burn rate) "
+                f"MUST be reported in {base_currency}. Do NOT relabel as another currency."
             )
 
         # Check scout data availability
         has_scout = bool(scout)
         if not has_scout:
             lines.append(
-                "- **Scout (Market Data): ❌ UNAVAILABLE** — "
+                "- Scout (Market Data): UNAVAILABLE -- "
                 "Do NOT generate market prices, web search results, or external data"
             )
         else:
@@ -339,7 +358,7 @@ class StrategistAgent:
             if scout.get("extracted_price"):
                 scout_sources.append(f"extracted_price={scout['extracted_price']}")
             lines.append(
-                f"- **Scout (Market Data): ✅ AVAILABLE** — "
+                f"- Scout (Market Data): AVAILABLE -- "
                 f"Sources: {', '.join(scout_sources) if scout_sources else 'basic'}"
             )
 
@@ -351,12 +370,12 @@ class StrategistAgent:
         )
         if not has_fx:
             lines.append(
-                "- **FX Rates: ❌ UNAVAILABLE** — "
+                "- FX Rates: UNAVAILABLE -- "
                 "Do NOT convert between currencies. "
                 "State prices in their original currency only."
             )
         else:
-            lines.append("- **FX Rates: ✅ AVAILABLE**")
+            lines.append("- FX Rates: AVAILABLE")
 
         lines.append(
             "\n**RULE: You may ONLY use numbers from the data sections below. "

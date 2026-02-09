@@ -413,5 +413,62 @@ input[type="number"] {
     opacity: 1 !important;
     transform: none !important;
   }
+
+  /* Disable verification reveal animation — show immediately */
+  .verified-claim {
+    transition: none !important;
+  }
+  .verified-claim.revealed {
+    background-size: 100% 100% !important;
+    text-decoration-color: var(--vc-underline) !important;
+  }
+}
+
+/* =============================================================================
+   Guardian Verification: Highlighter-Pen Sweep Animation
+   ============================================================================= */
+
+.verified-claim {
+  /* Highlighter-pen effect: gradient sweeps left→right via background-size */
+  --vc-bg: rgb(253 224 71 / 0.35);            /* default: muted yellow */
+  --vc-underline: rgb(202 138 4 / 0.5);       /* default: muted gold */
+  background: linear-gradient(90deg, var(--vc-bg) 100%, transparent 0);
+  background-size: 0% 100%;
+  background-repeat: no-repeat;
+  background-position: left center;
+  text-decoration-line: underline;
+  text-decoration-color: transparent;
+  text-underline-offset: 3px;
+  text-decoration-thickness: 1.5px;
+  text-decoration-style: wavy;
+  border-radius: 2px;
+  padding: 0 2px;
+  margin: 0 -2px;
+  cursor: help;
+  transition:
+    background-size 0.6s cubic-bezier(0.22, 1, 0.36, 1),
+    text-decoration-color 0.4s cubic-bezier(0.22, 1, 0.36, 1) 0.3s;
+  /* Stagger: each claim animates 80ms after the previous */
+  transition-delay: calc(var(--claim-index, 0) * 80ms);
+}
+
+/* Source-specific highlighter colors (low saturation, gentle tones) */
+.verified-claim[data-source="quant"] {
+  --vc-bg: rgb(253 224 71 / 0.30);            /* highlighter yellow */
+  --vc-underline: rgb(161 98 7 / 0.45);       /* warm gold underline */
+}
+.verified-claim[data-source="scout"] {
+  --vc-bg: rgb(147 197 253 / 0.30);           /* soft sky blue */
+  --vc-underline: rgb(37 99 235 / 0.40);      /* muted blue underline */
+}
+.verified-claim[data-source="calc"] {
+  --vc-bg: rgb(134 239 172 / 0.28);           /* soft mint green */
+  --vc-underline: rgb(21 128 61 / 0.40);      /* muted green underline */
+}
+
+/* Reveal: sweep the highlight in like a highlighter pen */
+.verified-claim.revealed {
+  background-size: 100% 100%;
+  text-decoration-color: var(--vc-underline);
 }
  

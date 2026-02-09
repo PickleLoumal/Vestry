@@ -1,3 +1,4 @@
+import { useState, useEffect } from 'react';
 import type { ChatMessage } from './types';
 import type { LogChunk } from '@/shared/api/streaming';
 import { Markdown } from '@/components/widgets/Markdown';
@@ -5,9 +6,24 @@ import { ThinkingBlock } from './ThinkingBlock';
 
 interface TranscriptRowProps {
   msg: ChatMessage;
+  /** Called when user clicks the Verify button */
+  onVerify?: (msg: ChatMessage) => void;
 }
 
-export const TranscriptRow = ({ msg }: TranscriptRowProps) => {
+export const TranscriptRow = ({ msg, onVerify }: TranscriptRowProps) => {
+  // Staggered reveal: after verificationMap arrives, delay one frame then reveal
+  const [revealed, setRevealed] = useState(false);
+
+  useEffect(() => {
+    if (msg.verificationMap) {
+      // Double rAF: allow DOM to mount <mark> elements, then trigger CSS transition
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => setRevealed(true));
+      });
+    } else {
+      setRevealed(false);
+    }
+  }, [msg.verificationMap]);
   const isUser = msg.role === 'user';
   
   // User message - Right aligned, minimal style
@@ -77,8 +93,41 @@ export const TranscriptRow = ({ msg }: TranscriptRowProps) => {
       )}
       
       <div className="max-w-5xl">
-        <Markdown content={messageBody} formulas={msg.formulas} references={msg.references} />
+        <Markdown
+          content={messageBody}
+          formulas={msg.formulas}
+          references={msg.references}
+          verifiedClaims={msg.verificationMap?.claims}
+          claimsRevealed={revealed}
+        />
       </div>
+
+      {/* Footer: Verify Button + Source Stack */}
+      {!msg.isLoading && msg.markdown && onVerify && (
+        <div className="mt-4">
+          <button
+            onClick={() => onVerify(msg)}
+            disabled={msg.isVerifying}
+            className="group flex items-center gap-1.5 text-[11px] text-zinc-400 hover:text-zinc-600 transition-colors duration-200 disabled:opacity-50"
+          >
+            {msg.isVerifying ? (
+              <>
+                <span className="inline-block w-1.5 h-1.5 rounded-full bg-zinc-400 animate-pulse" />
+                <span>Verifying…</span>
+              </>
+            ) : msg.verificationMap ? (
+              <>
+                <svg className="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
+                </svg>
+                <span>{msg.verificationMap.total_verified}/{msg.verificationMap.total_numbers_found} verified</span>
+              </>
+            ) : (
+              <span className="group-hover:underline underline-offset-2">Verify numbers</span>
+            )}
+          </button>
+        </div>
+      )}
 
       {/* Footer: Source Stack */}
       {hasSourceUrls && (

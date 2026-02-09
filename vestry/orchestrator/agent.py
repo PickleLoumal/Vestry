@@ -528,9 +528,12 @@ class Orchestrator:
         )
         parser = JsonOutputParser(pydantic_object=DataToolPlan)
         # Use LangChain's native binding for JSON mode
+        # max_tokens=2048: planning JSON needs more output space than default 800
+        # (Gemini tokenizer is less efficient, 800 causes flaky truncation)
         llm_with_json = self._llm.bind(
             response_format={"type": "json_object"},
             temperature=0.0,
+            max_tokens=2048,
         )
         chain = prompt | llm_with_json | parser
 
@@ -589,6 +592,7 @@ class Orchestrator:
         llm_with_json = self._llm.bind(
             response_format={"type": "json_object"},
             temperature=0.0,
+            max_tokens=2048,
         )
         chain = prompt | llm_with_json | parser
 

@@ -11,7 +11,7 @@ SDUI v3.0:
 from __future__ import annotations
 
 import uuid
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -26,6 +26,7 @@ class ChatStreamRequest(BaseModel):
             "example": {
                 "query": "How is my portfolio doing compared to inflation?",
                 "session_id": "550e8400-e29b-41d4-a716-446655440000",
+                "provider": "xai",
             }
         },
     )
@@ -40,6 +41,11 @@ class ChatStreamRequest(BaseModel):
     session_id: str = Field(
         default_factory=lambda: str(uuid.uuid4()),
         description="Session identifier for conversation memory. Auto-generated if not provided.",
+    )
+
+    provider: Literal["xai", "gemini"] | None = Field(
+        default=None,
+        description="LLM provider to use: 'xai' for xAI/Grok, 'gemini' for Google Gemini. Defaults to config.llm_provider.",
     )
 
 
@@ -73,6 +79,64 @@ class ExecutionMetadata(BaseModel):
     errors: list[str] = Field(
         default_factory=list,
         description="Any errors encountered during execution",
+    )
+
+
+class VerifyRequest(BaseModel):
+    """Request schema for POST /agents/verify."""
+
+    model_config = ConfigDict(
+        strict=True,
+        extra="forbid",
+        json_schema_extra={
+            "example": {
+                "session_id": "550e8400-e29b-41d4-a716-446655440000",
+                "markdown": "Your net worth is HKD 2,450,000 with a runway of 18.3 months.",
+            }
+        },
+    )
+
+    session_id: str = Field(
+        ...,
+        description="Session identifier to look up cached verification context.",
+        min_length=1,
+    )
+
+    markdown: str = Field(
+        ...,
+        description="The markdown response to verify numbers in.",
+        min_length=1,
+    )
+
+
+class VerifiedClaimSchema(BaseModel):
+    """A single verified number claim for the frontend annotation engine."""
+
+    model_config = ConfigDict(strict=True)
+
+    text: str = Field(description="Exact substring in rendered text")
+    label: str = Field(description="Ground truth label")
+    ground_truth: float | str = Field(description="Canonical value from ground truth")
+    source: str = Field(description="Data origin: quant, calc, or scout")
+    match_type: str = Field(description="exact, fuzzy, or semantic")
+    confidence: float = Field(ge=0.0, le=1.0, description="Match confidence")
+    reference_id: int | None = Field(default=None, description="DataReference.id cross-ref")
+    tooltip: str = Field(description="Hover tooltip text")
+
+
+class VerifyResponse(BaseModel):
+    """Response schema for POST /agents/verify."""
+
+    model_config = ConfigDict(strict=True)
+
+    claims: list[VerifiedClaimSchema] = Field(default_factory=list)
+    total_numbers_found: int = Field(description="Total numeric substrings extracted")
+    total_verified: int = Field(description="Numbers matched against ground truth")
+    total_unverified: int = Field(description="Numbers with no ground truth match")
+    verification_time_ms: int = Field(description="Wall-clock time in milliseconds")
+    layer_used: str = Field(
+        default="deterministic",
+        description="Which verification layers were invoked",
     )
 
 
@@ -138,3 +202,7 @@ class ChatStreamResponseV3(BaseModel):
         default_factory=list,
         description="Execution logs for debugging",
     )
+
+
+# Rebuild models to ensure all forward references are resolved
+ChatStreamRequest.model_rebuild()

@@ -1,12 +1,13 @@
 import React, { useState, useCallback } from 'react'
 import ReactMarkdown from 'react-markdown'
 import remarkMath from 'remark-math'
+import remarkGfm from 'remark-gfm'
 import rehypeKatex from 'rehype-katex'
 import 'katex/dist/katex.min.css'
 import { cn } from '../../lib/utils'
 import { CitationText } from './CitationText'
 import { ReferenceList } from './ReferenceList'
-import type { DataReference } from '@/shared/api/streaming'
+import type { DataReference, VerifiedClaim } from '@/shared/api/streaming'
 
 interface MarkdownProps {
   content: string
@@ -14,6 +15,10 @@ interface MarkdownProps {
   formulas?: Record<string, string>
   /** Data source references for citation provenance tracking */
   references?: DataReference[]
+  /** Verified claims from Guardian for number annotation */
+  verifiedClaims?: VerifiedClaim[]
+  /** Whether the verified claim annotations have been revealed (for staggered animation) */
+  claimsRevealed?: boolean
 }
 
 /** Humanize formula names: opportunity_cost_10yr → Opportunity Cost (10yr) */
@@ -24,7 +29,7 @@ const humanizeFormulaName = (name: string): string => {
     .replace(/\b\w/g, c => c.toUpperCase())
 }
 
-export const Markdown: React.FC<MarkdownProps> = ({ content, formulas, references = [] }) => {
+export const Markdown: React.FC<MarkdownProps> = ({ content, formulas, references = [], verifiedClaims, claimsRevealed }) => {
   /** Scroll to reference when citation is clicked */
   const scrollToRef = useCallback((refId: number) => {
     document.getElementById(`ref-${refId}`)?.scrollIntoView({
@@ -58,14 +63,14 @@ export const Markdown: React.FC<MarkdownProps> = ({ content, formulas, reference
     
   return (
     <div className="w-full">
-      <div className="prose prose-sm prose-neutral max-w-none text-black leading-relaxed">
+      <div className="max-w-none leading-relaxed">
         <ReactMarkdown
-          remarkPlugins={[remarkMath]}
+          remarkPlugins={[remarkMath, remarkGfm]}
           rehypePlugins={[rehypeKatex]}
           components={{
             p: ({ children }) => (
-              <p className="mb-4 last:mb-0 text-[16px] font-normal text-black leading-7">
-                <CitationText references={references} onCitationClick={scrollToRef}>{children}</CitationText>
+              <p className="mb-4 last:mb-0 text-[16px] font-normal text-brown-900 leading-7">
+                <CitationText references={references} onCitationClick={scrollToRef} verifiedClaims={verifiedClaims} claimsRevealed={claimsRevealed}>{children}</CitationText>
               </p>
             ),
             strong: ({ children }) => {
@@ -83,52 +88,48 @@ export const Markdown: React.FC<MarkdownProps> = ({ content, formulas, reference
               
               const text = extractText(children);
               
-              // Check if this is a section header like:
-              // - "I. Strategic Context"
-              // - "II. Decision Rationale (The Bull Case)"
-              // - "III. Risk Analysis (The Bear Case)"
-              // - "IV. CFO Verdict"
-              // - "V. Sensitivity Analysis"
-              const isSectionHeader = /^[IVX]+\.\s/.test(text);
+              // Section headers: Roman numeral prefix, numbered prefix (1. 2. 3.), or standalone title-like bold lines
+              const isSectionHeader = /^([IVX]+\.\s|\d+\.\s)/.test(text);
               
-              // Also check for common section patterns without Roman numerals
-              const isSectionTitle = /^(Strategic Context|Decision Rationale|Risk Analysis|CFO Verdict|Bull Case|Bear Case|Sensitivity Analysis)/i.test(text);
+              // Subsection / label-like bold: ends with colon, or known section titles
+              const isSubsectionLabel = /:\s*$/.test(text) || /^(VERDICT|RECOMMENDATION|WARNING|NOTE|RULE|Bull Case|Bear Case|CFO Verdict|Summary|Conclusion)/i.test(text);
               
-              // Check if this is Tactical Options header
-              const isTacticalOptions = /^Tactical Options:?$/i.test(text);
-              
-              if (isSectionHeader || isSectionTitle) {
+              if (isSectionHeader) {
                 return (
-                  <span className="block font-semibold text-black text-[15px] mt-6 first:mt-0 mb-2 tracking-tight">
-                    <CitationText references={references} onCitationClick={scrollToRef}>{children}</CitationText>
+                  <span className="block font-semibold text-brown-900 text-[15px] mt-7 first:mt-0 mb-2 tracking-tight">
+                    <CitationText references={references} onCitationClick={scrollToRef} verifiedClaims={verifiedClaims} claimsRevealed={claimsRevealed}>{children}</CitationText>
                   </span>
                 );
               }
               
-              if (isTacticalOptions) {
+              if (isSubsectionLabel) {
                 return (
-                  <span className="block font-semibold text-black text-[15px] mt-8 mb-3 tracking-tight border-t border-zinc-200 pt-6">
-                    <CitationText references={references} onCitationClick={scrollToRef}>{children}</CitationText>
+                  <span className="font-semibold text-brown-900">
+                    <CitationText references={references} onCitationClick={scrollToRef} verifiedClaims={verifiedClaims} claimsRevealed={claimsRevealed}>{children}</CitationText>
                   </span>
                 );
               }
               
-              // Non-section bold text: render without bold (minimalist style)
+              // All other bold: render with actual font-weight emphasis
               return (
-                <span className="text-black">
-                  <CitationText references={references} onCitationClick={scrollToRef}>{children}</CitationText>
+                <span className="font-semibold text-brown-900">
+                  <CitationText references={references} onCitationClick={scrollToRef} verifiedClaims={verifiedClaims} claimsRevealed={claimsRevealed}>{children}</CitationText>
                 </span>
               );
             },
-            ul: ({ children }) => <ul className="list-disc pl-5 mb-4 space-y-2">{children}</ul>,
-            ol: ({ children }) => <ol className="list-decimal pl-5 mb-4 space-y-3">{children}</ol>,
+            ul: ({ children }) => <ul className="list-outside list-disc pl-6 mb-4 space-y-2">{children}</ul>,
+            ol: ({ children }) => <ol className="list-outside list-decimal pl-6 mb-4 space-y-3">{children}</ol>,
             li: ({ children }) => (
-              <li className="text-[16px] font-normal text-black leading-7 pl-1">
-                <CitationText references={references} onCitationClick={scrollToRef}>{children}</CitationText>
+              <li className="text-[16px] font-normal text-brown-900 leading-7">
+                <CitationText references={references} onCitationClick={scrollToRef} verifiedClaims={verifiedClaims} claimsRevealed={claimsRevealed}>{children}</CitationText>
               </li>
             ),
-            h1: ({ children }) => <h3 className="text-xl font-medium text-black mt-10 mb-6 tracking-tight border-b border-[#F5F5F5] pb-2">{children}</h3>,
-            h2: ({ children }) => <h4 className="text-lg font-medium text-black mt-8 mb-4 tracking-tight">{children}</h4>,
+            h1: ({ children }) => (
+              <h3 className="text-xl font-medium text-brown-900 mt-10 mb-6 tracking-tight">
+                <span className="block pb-3 border-b border-brown-900/[0.06]">{children}</span>
+              </h3>
+            ),
+            h2: ({ children }) => <h4 className="text-lg font-medium text-brown-900 mt-8 mb-4 tracking-tight">{children}</h4>,
             h3: ({ children }) => {
               // Hide "CFO Decision Memo" title
               const text = typeof children === 'string' ? children : 
@@ -136,15 +137,21 @@ export const Markdown: React.FC<MarkdownProps> = ({ content, formulas, reference
               if (text.toLowerCase().includes('cfo decision memo')) {
                 return null;
               }
-              return <h3 className="text-[15px] font-semibold text-black mt-6 mb-3 first:mt-0">{children}</h3>;
+              return <h3 className="text-[15px] font-semibold text-brown-900 mt-6 mb-3 first:mt-0">{children}</h3>;
             },
+            // Soft divider: 1px line at 6% opacity, matching line-technical
+            hr: () => (
+              <div className="my-8">
+                <div className="line-technical" />
+              </div>
+            ),
             blockquote: ({ children }) => (
-              <blockquote className="border-l-2 border-black pl-6 py-1 my-8 italic text-[#444] text-lg leading-relaxed">
+              <blockquote className="border-l border-brown-400/40 pl-6 py-1 my-8 italic text-brown-800 text-lg leading-relaxed">
                 {children}
               </blockquote>
             ),
             code: ({ children }) => (
-              <code className="bg-[#F5F5F5] px-1.5 py-0.5 text-[12px] font-mono text-black border border-[#E6E6E6]">
+              <code className="bg-brown-20 px-1.5 py-0.5 text-[12px] font-mono text-brown-900 border border-brown-100">
                 {children}
               </code>
             ),
@@ -159,7 +166,7 @@ export const Markdown: React.FC<MarkdownProps> = ({ content, formulas, reference
               if (isCitation && href) {
                 // Determine source type from URL for styling
                 const isXTwitter = href.includes('twitter.com') || href.includes('x.com');
-                const textColor = isXTwitter ? 'text-[#7c3aed]' : 'text-[#1e3a8a]';
+                const textColor = isXTwitter ? 'text-[#7c3aed]' : 'text-brown-600';
                 
                 // Extract citation number
                 const citationNum = text.replace(/[\[\]]/g, '');
@@ -194,12 +201,45 @@ export const Markdown: React.FC<MarkdownProps> = ({ content, formulas, reference
                   href={href} 
                   target="_blank" 
                   rel="noopener noreferrer"
-                  className="text-[#1e3a8a] underline hover:text-[#1e40af]"
+                  className="text-brown-600 underline underline-offset-2 decoration-brown-400/40 hover:decoration-brown-600/60"
                 >
                   {children}
                 </a>
               );
             },
+            // Table: borderless Swiss style — whitespace over borders
+            table: ({ children }) => (
+              <div className="my-6 overflow-x-auto">
+                <table className="min-w-full">
+                  {children}
+                </table>
+              </div>
+            ),
+            thead: ({ children }) => (
+              <thead className="border-b border-brown-900/[0.08]">
+                {children}
+              </thead>
+            ),
+            tbody: ({ children }) => (
+              <tbody>
+                {children}
+              </tbody>
+            ),
+            tr: ({ children }) => (
+              <tr className="border-b border-brown-900/[0.04] last:border-b-0">
+                {children}
+              </tr>
+            ),
+            th: ({ children }) => (
+              <th className="px-4 py-2.5 text-left text-[12px] font-medium text-brown-900 tracking-tight">
+                <CitationText references={references} onCitationClick={scrollToRef} verifiedClaims={verifiedClaims} claimsRevealed={claimsRevealed}>{children}</CitationText>
+              </th>
+            ),
+            td: ({ children }) => (
+              <td className="px-4 py-2.5 text-[14px] font-normal text-brown-900">
+                <CitationText references={references} onCitationClick={scrollToRef} verifiedClaims={verifiedClaims} claimsRevealed={claimsRevealed}>{children}</CitationText>
+              </td>
+            ),
           }}
         >
           {processedContent}

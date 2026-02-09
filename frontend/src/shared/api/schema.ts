@@ -611,6 +611,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/agents/verify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Verify Response
+         * @description Verify numbers in a markdown response against ground truth data.
+         *
+         *     Requires that the session's analysis has already completed (context is cached).
+         *     The frontend calls this after receiving a ResultChunk to annotate verified numbers.
+         *
+         *     Flow:
+         *     1. Look up cached verification context by session_id
+         *     2. Run Guardian deterministic matcher against quant/scout ground truth
+         *     3. Return VerificationMap for frontend annotation engine
+         */
+        post: operations["verify_response_agents_verify_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/agents/provider": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Switch Provider
+         * @description Lightweight endpoint: frontend notifies backend of provider switch.
+         *
+         *     Logs the switch and returns the resolved model name so the frontend
+         *     gets instant confirmation that the backend acknowledged the change.
+         */
+        post: operations["switch_provider_agents_provider_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/agents/sessions": {
         parameters: {
             query?: never;
@@ -983,6 +1034,7 @@ export interface components {
          * ChatStreamRequest
          * @description Request schema for SDUI chat streaming.
          * @example {
+         *       "provider": "xai",
          *       "query": "How is my portfolio doing compared to inflation?",
          *       "session_id": "550e8400-e29b-41d4-a716-446655440000"
          *     }
@@ -998,6 +1050,11 @@ export interface components {
              * @description Session identifier for conversation memory. Auto-generated if not provided.
              */
             session_id?: string;
+            /**
+             * Provider
+             * @description LLM provider to use: 'xai' for xAI/Grok, 'gemini' for Google Gemini. Defaults to config.llm_provider.
+             */
+            provider?: ("xai" | "gemini") | null;
         };
         /**
          * DataReference
@@ -1953,6 +2010,106 @@ export interface components {
             msg: string;
             /** Error Type */
             type: string;
+        };
+        /**
+         * VerifiedClaimSchema
+         * @description A single verified number claim for the frontend annotation engine.
+         */
+        VerifiedClaimSchema: {
+            /**
+             * Text
+             * @description Exact substring in rendered text
+             */
+            text: string;
+            /**
+             * Label
+             * @description Ground truth label
+             */
+            label: string;
+            /**
+             * Ground Truth
+             * @description Canonical value from ground truth
+             */
+            ground_truth: number | string;
+            /**
+             * Source
+             * @description Data origin: quant, calc, or scout
+             */
+            source: string;
+            /**
+             * Match Type
+             * @description exact, fuzzy, or semantic
+             */
+            match_type: string;
+            /**
+             * Confidence
+             * @description Match confidence
+             */
+            confidence: number;
+            /**
+             * Reference Id
+             * @description DataReference.id cross-ref
+             */
+            reference_id?: number | null;
+            /**
+             * Tooltip
+             * @description Hover tooltip text
+             */
+            tooltip: string;
+        };
+        /**
+         * VerifyRequest
+         * @description Request schema for POST /agents/verify.
+         * @example {
+         *       "markdown": "Your net worth is HKD 2,450,000 with a runway of 18.3 months.",
+         *       "session_id": "550e8400-e29b-41d4-a716-446655440000"
+         *     }
+         */
+        VerifyRequest: {
+            /**
+             * Session Id
+             * @description Session identifier to look up cached verification context.
+             */
+            session_id: string;
+            /**
+             * Markdown
+             * @description The markdown response to verify numbers in.
+             */
+            markdown: string;
+        };
+        /**
+         * VerifyResponse
+         * @description Response schema for POST /agents/verify.
+         */
+        VerifyResponse: {
+            /** Claims */
+            claims?: components["schemas"]["VerifiedClaimSchema"][];
+            /**
+             * Total Numbers Found
+             * @description Total numeric substrings extracted
+             */
+            total_numbers_found: number;
+            /**
+             * Total Verified
+             * @description Numbers matched against ground truth
+             */
+            total_verified: number;
+            /**
+             * Total Unverified
+             * @description Numbers with no ground truth match
+             */
+            total_unverified: number;
+            /**
+             * Verification Time Ms
+             * @description Wall-clock time in milliseconds
+             */
+            verification_time_ms: number;
+            /**
+             * Layer Used
+             * @description Which verification layers were invoked
+             * @default deterministic
+             */
+            layer_used: string;
         };
         /**
          * LogChunk
@@ -3350,6 +3507,89 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    verify_response_agents_verify_post: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Bearer token for authentication */
+                authorization: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VerifyRequest"];
+            };
+        };
+        responses: {
+            /** @description Verification map with matched claims */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VerifyResponse"];
+                };
+            };
+            /** @description Verification context not found for session */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    switch_provider_agents_provider_post: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Bearer token for authentication */
+                authorization: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    [key: string]: unknown;
+                };
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
                 };
             };
             /** @description Validation Error */

@@ -221,6 +221,29 @@ class QuantMcpServer:
                                     burn = metrics.burn_rate.mean
                                     burn_str = f"HKD {burn/1e3:.1f}K/mo"
                                     indicator_values.append({"indicator": "Burn Rate", "value": burn_str})
+                                # Savings rate
+                                if metrics.savings_rate is not None:
+                                    indicator_values.append({"indicator": "Savings Rate", "value": f"{metrics.savings_rate:.1f}%"})
+                                # Debt quality score (from financial_structure)
+                                if (
+                                    metrics.net_worth
+                                    and metrics.net_worth.financial_structure
+                                    and metrics.net_worth.financial_structure.debt_quality_score is not None
+                                ):
+                                    dqs = metrics.net_worth.financial_structure.debt_quality_score
+                                    indicator_values.append({"indicator": "Debt Quality", "value": f"{dqs:.0f}/100"})
+                                # Liquidity coverage
+                                if (
+                                    metrics.net_worth
+                                    and metrics.net_worth.financial_structure
+                                    and metrics.net_worth.financial_structure.liquidity_coverage_months is not None
+                                ):
+                                    lc = metrics.net_worth.financial_structure.liquidity_coverage_months
+                                    indicator_values.append({"indicator": "Liquidity Coverage", "value": f"{lc:.1f} months"})
+                                # Monte Carlo survival rate
+                                if metrics.monte_carlo and metrics.monte_carlo.success_rate is not None:
+                                    mc = metrics.monte_carlo.success_rate
+                                    indicator_values.append({"indicator": "5Y Survival", "value": f"{mc:.0f}%"})
                             on_event("quant", f"Analysis complete: {result.health.status.value}", "tools", {
                                 "status": result.health.status.value,
                                 "indicator_values": indicator_values if indicator_values else None,
@@ -718,6 +741,99 @@ class QuantMcpServer:
                         arguments["burn_series"]
                     )
                     return ToolResult(name=tool_name, ok=True, output=_normalize_output(result))
+
+                case "quant_eval_formula":
+                    from vestry.mcp_servers.quant.calc import FormulaError, safe_eval
+
+                    formulas = arguments.get("formulas", [])
+                    extra_context = arguments.get("extra_context", {})
+
+                    if on_event:
+                        on_event("quant", f"Evaluating {len(formulas)} formula(s)", "tools", None)
+
+                    # Fetch balance data once for all formulas
+                    net_worth_data = await self._quant.sql_repo.get_net_worth(
+                        avg_monthly_expense=0.0,
+                    )
+                    fs = net_worth_data.get("financial_structure", {})
+                    context: dict[str, float] = {
+                        "net_worth": float(net_worth_data.get("net_worth", 0)),
+                        "total_assets": float(net_worth_data.get("total_assets", 0)),
+                        "total_liabilities": float(net_worth_data.get("total_liabilities", 0)),
+                        "liquid_assets": float(fs.get("liquid_assets", 0)),
+                    }
+                    # Financial structure fields
+                    for key in (
+                        "mortgage_debt", "other_debt", "operational_net_worth",
+                        "liquidity_coverage_months",
+                    ):
+                        val = fs.get(key)
+                        if val is not None:
+                            try:
+                                context[key] = float(val)
+                            except (TypeError, ValueError):
+                                pass
+                    # Merge extra context (e.g. ground-truth registry values)
+                    for k, v in extra_context.items():
+                        try:
+                            context[k] = float(v)
+                        except (TypeError, ValueError):
+                            pass
+
+                    # Evaluate each formula
+                    results: list[dict[str, Any]] = []
+                    for item in formulas:
+                        if not isinstance(item, dict):
+                            continue
+                        formula_str = item.get("formula")
+                        expected = item.get("expected")
+                        label = item.get("label", "")
+
+                        if not formula_str or not isinstance(formula_str, str):
+                            results.append({
+                                "formula": formula_str,
+                                "ok": False,
+                                "error": "Missing or invalid formula",
+                            })
+                            continue
+
+                        try:
+                            computed = safe_eval(formula_str, context)
+                        except FormulaError as e:
+                            results.append({
+                                "formula": formula_str,
+                                "label": label,
+                                "ok": False,
+                                "error": str(e),
+                            })
+                            continue
+
+                        entry: dict[str, Any] = {
+                            "formula": formula_str,
+                            "label": label,
+                            "ok": True,
+                            "computed": round(computed, 6),
+                        }
+                        # If expected provided, compute match info
+                        if expected is not None:
+                            try:
+                                exp = float(expected)
+                                if exp != 0:
+                                    rel_err = abs(computed - exp) / abs(exp)
+                                else:
+                                    rel_err = abs(computed)
+                                entry["expected"] = exp
+                                entry["rel_error"] = round(rel_err, 6)
+                                entry["match"] = rel_err <= 0.02  # 2% tolerance
+                            except (TypeError, ValueError):
+                                pass
+                        results.append(entry)
+
+                    output = {
+                        "results": results,
+                        "context_snapshot": {k: round(v, 2) for k, v in list(context.items())[:20]},
+                    }
+                    return ToolResult(name=tool_name, ok=True, output=output)
 
                 case _:
                     return ToolResult(

@@ -28,6 +28,10 @@ import type {
   GetSessionsAgentsSessionsGetParams,
   HTTPValidationError,
   ResultChunk,
+  SwitchProviderAgentsProviderPost200,
+  SwitchProviderAgentsProviderPostBody,
+  VerifyRequest,
+  VerifyResponse,
 } from '../../model'
 
 import { customFetch } from '../../../fetcher'
@@ -274,6 +278,250 @@ export const useAnalyzeStreamAgentsAnalyzeStreamPost = <
   TContext
 > => {
   const mutationOptions = getAnalyzeStreamAgentsAnalyzeStreamPostMutationOptions(options)
+
+  return useMutation(mutationOptions, queryClient)
+}
+/**
+ * Verify numbers in a markdown response against ground truth data.
+
+Requires that the session's analysis has already completed (context is cached).
+The frontend calls this after receiving a ResultChunk to annotate verified numbers.
+
+Flow:
+1. Look up cached verification context by session_id
+2. Run Guardian deterministic matcher against quant/scout ground truth
+3. Return VerificationMap for frontend annotation engine
+ * @summary Verify Response
+ */
+export type verifyResponseAgentsVerifyPostResponse200 = {
+  data: VerifyResponse
+  status: 200
+}
+
+export type verifyResponseAgentsVerifyPostResponse404 = {
+  data: void
+  status: 404
+}
+
+export type verifyResponseAgentsVerifyPostResponse422 = {
+  data: HTTPValidationError
+  status: 422
+}
+
+export type verifyResponseAgentsVerifyPostResponseSuccess =
+  verifyResponseAgentsVerifyPostResponse200 & {
+    headers: Headers
+  }
+export type verifyResponseAgentsVerifyPostResponseError = (
+  | verifyResponseAgentsVerifyPostResponse404
+  | verifyResponseAgentsVerifyPostResponse422
+) & {
+  headers: Headers
+}
+
+export type verifyResponseAgentsVerifyPostResponse =
+  | verifyResponseAgentsVerifyPostResponseSuccess
+  | verifyResponseAgentsVerifyPostResponseError
+
+export const getVerifyResponseAgentsVerifyPostUrl = () => {
+  return `/agents/verify`
+}
+
+export const verifyResponseAgentsVerifyPost = async (
+  verifyRequest: VerifyRequest,
+  options?: RequestInit
+): Promise<verifyResponseAgentsVerifyPostResponse> => {
+  return customFetch<verifyResponseAgentsVerifyPostResponse>(
+    getVerifyResponseAgentsVerifyPostUrl(),
+    {
+      ...options,
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...options?.headers },
+      body: JSON.stringify(verifyRequest),
+    }
+  )
+}
+
+export const getVerifyResponseAgentsVerifyPostMutationOptions = <
+  TError = void | HTTPValidationError,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof verifyResponseAgentsVerifyPost>>,
+    TError,
+    { data: VerifyRequest },
+    TContext
+  >
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof verifyResponseAgentsVerifyPost>>,
+  TError,
+  { data: VerifyRequest },
+  TContext
+> => {
+  const mutationKey = ['verifyResponseAgentsVerifyPost']
+  const { mutation: mutationOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey } }
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof verifyResponseAgentsVerifyPost>>,
+    { data: VerifyRequest }
+  > = (props) => {
+    const { data } = props ?? {}
+
+    return verifyResponseAgentsVerifyPost(data)
+  }
+
+  return { mutationFn, ...mutationOptions }
+}
+
+export type VerifyResponseAgentsVerifyPostMutationResult = NonNullable<
+  Awaited<ReturnType<typeof verifyResponseAgentsVerifyPost>>
+>
+export type VerifyResponseAgentsVerifyPostMutationBody = VerifyRequest
+export type VerifyResponseAgentsVerifyPostMutationError = void | HTTPValidationError
+
+/**
+ * @summary Verify Response
+ */
+export const useVerifyResponseAgentsVerifyPost = <
+  TError = void | HTTPValidationError,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof verifyResponseAgentsVerifyPost>>,
+      TError,
+      { data: VerifyRequest },
+      TContext
+    >
+  },
+  queryClient?: QueryClient
+): UseMutationResult<
+  Awaited<ReturnType<typeof verifyResponseAgentsVerifyPost>>,
+  TError,
+  { data: VerifyRequest },
+  TContext
+> => {
+  const mutationOptions = getVerifyResponseAgentsVerifyPostMutationOptions(options)
+
+  return useMutation(mutationOptions, queryClient)
+}
+/**
+ * Lightweight endpoint: frontend notifies backend of provider switch.
+
+Logs the switch and returns the resolved model name so the frontend
+gets instant confirmation that the backend acknowledged the change.
+ * @summary Switch Provider
+ */
+export type switchProviderAgentsProviderPostResponse200 = {
+  data: SwitchProviderAgentsProviderPost200
+  status: 200
+}
+
+export type switchProviderAgentsProviderPostResponse422 = {
+  data: HTTPValidationError
+  status: 422
+}
+
+export type switchProviderAgentsProviderPostResponseSuccess =
+  switchProviderAgentsProviderPostResponse200 & {
+    headers: Headers
+  }
+export type switchProviderAgentsProviderPostResponseError =
+  switchProviderAgentsProviderPostResponse422 & {
+    headers: Headers
+  }
+
+export type switchProviderAgentsProviderPostResponse =
+  | switchProviderAgentsProviderPostResponseSuccess
+  | switchProviderAgentsProviderPostResponseError
+
+export const getSwitchProviderAgentsProviderPostUrl = () => {
+  return `/agents/provider`
+}
+
+export const switchProviderAgentsProviderPost = async (
+  switchProviderAgentsProviderPostBody: SwitchProviderAgentsProviderPostBody,
+  options?: RequestInit
+): Promise<switchProviderAgentsProviderPostResponse> => {
+  return customFetch<switchProviderAgentsProviderPostResponse>(
+    getSwitchProviderAgentsProviderPostUrl(),
+    {
+      ...options,
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...options?.headers },
+      body: JSON.stringify(switchProviderAgentsProviderPostBody),
+    }
+  )
+}
+
+export const getSwitchProviderAgentsProviderPostMutationOptions = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof switchProviderAgentsProviderPost>>,
+    TError,
+    { data: SwitchProviderAgentsProviderPostBody },
+    TContext
+  >
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof switchProviderAgentsProviderPost>>,
+  TError,
+  { data: SwitchProviderAgentsProviderPostBody },
+  TContext
+> => {
+  const mutationKey = ['switchProviderAgentsProviderPost']
+  const { mutation: mutationOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey } }
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof switchProviderAgentsProviderPost>>,
+    { data: SwitchProviderAgentsProviderPostBody }
+  > = (props) => {
+    const { data } = props ?? {}
+
+    return switchProviderAgentsProviderPost(data)
+  }
+
+  return { mutationFn, ...mutationOptions }
+}
+
+export type SwitchProviderAgentsProviderPostMutationResult = NonNullable<
+  Awaited<ReturnType<typeof switchProviderAgentsProviderPost>>
+>
+export type SwitchProviderAgentsProviderPostMutationBody = SwitchProviderAgentsProviderPostBody
+export type SwitchProviderAgentsProviderPostMutationError = HTTPValidationError
+
+/**
+ * @summary Switch Provider
+ */
+export const useSwitchProviderAgentsProviderPost = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof switchProviderAgentsProviderPost>>,
+      TError,
+      { data: SwitchProviderAgentsProviderPostBody },
+      TContext
+    >
+  },
+  queryClient?: QueryClient
+): UseMutationResult<
+  Awaited<ReturnType<typeof switchProviderAgentsProviderPost>>,
+  TError,
+  { data: SwitchProviderAgentsProviderPostBody },
+  TContext
+> => {
+  const mutationOptions = getSwitchProviderAgentsProviderPostMutationOptions(options)
 
   return useMutation(mutationOptions, queryClient)
 }

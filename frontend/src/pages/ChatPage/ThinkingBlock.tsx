@@ -846,6 +846,20 @@ export const ThinkingBlock = ({
                               );
                             }
 
+                            // Pattern: "Streaming CFO synthesis" or "Streaming synthesis complete"
+                            const streamingMatch = action.match(/^Streaming\s+(.+?)(?:\s+complete)?$/);
+                            if (streamingMatch) {
+                              const isComplete = action.endsWith('complete');
+                              return (
+                                <span className="inline-flex items-baseline gap-2">
+                                  <span className="text-zinc-400 font-normal">
+                                    {isComplete ? 'Completed' : 'Streaming'}
+                                  </span>
+                                  <span className="text-zinc-500">{streamingMatch[1]}</span>
+                                </span>
+                              );
+                            }
+
                             // Default: return as-is
                             return <span>{action}</span>;
                           };

@@ -5,6 +5,7 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
+import type { ChatStreamRequestProvider } from './chatStreamRequestProvider'
 
 /**
  * Request schema for SDUI chat streaming.
@@ -18,4 +19,6 @@ export interface ChatStreamRequest {
   query: string
   /** Session identifier for conversation memory. Auto-generated if not provided. */
   session_id?: string
+  /** LLM provider to use: 'xai' for xAI/Grok, 'gemini' for Google Gemini. Defaults to config.llm_provider. */
+  provider?: ChatStreamRequestProvider
 }

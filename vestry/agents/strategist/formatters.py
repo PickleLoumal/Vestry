@@ -36,12 +36,12 @@ def format_quant_data(quant: dict[str, Any], base_currency: str = "HKD") -> tupl
     meta = quant.get("meta", {})
     query_type = meta.get("query_type", "")
     
-    # Detect currency from data
+    # Detect user's base currency from financial data
+    # CRITICAL: expense_currency (e.g. USD) is NOT the user's base currency.
+    # The user's assets/liabilities are always in their base currency (HKD).
     if nw := metrics.get("net_worth"):
         if isinstance(nw, dict):
             base_currency = nw.get("base_currency", base_currency)
-    elif sim := quant.get("simulation"):
-        base_currency = sim.get("expense_currency", base_currency)
     
     # Route by query type
     if query_type == "expense_breakdown":
@@ -215,17 +215,45 @@ def _format_cashflow(meta: dict, metrics: dict, currency: str) -> str:
 
 def _format_simulation(quant: dict, currency: str) -> str:
     sim = quant.get("simulation", {})
+    metrics = quant.get("metrics", {})
+    
+    # CRITICAL: Asset values (liquid_assets_pre/post) are ALWAYS in user's base currency
+    # (HKD), regardless of expense_currency. The expense may be in a foreign currency.
+    expense_currency = sim.get("expense_currency", currency)
     
     lines = [
-        "## Financial Simulation Results",
+        f"## Financial Simulation Results (assets in {currency})",
         f"**VERDICT: {sim.get('status', 'Unknown')}**",
-        f"- Current Assets: {currency} {sim.get('liquid_assets_pre', 0):,.0f}",
-        f"- Post-Expense Assets: {currency} {sim.get('liquid_assets_post', 0):,.0f}",
+        f"- Current Liquid Assets: {currency} {sim.get('liquid_assets_pre', 0):,.0f}",
+        f"- Post-Expense Liquid Assets: {currency} {sim.get('liquid_assets_post', 0):,.0f}",
         f"- Current Runway: {sim.get('runway_pre_months', 0):.1f} months",
         f"- Post-Expense Runway: {sim.get('runway_post_months', 0):.1f} months",
     ]
-    if expense := sim.get("expense_buffered_hkd"):
-        lines.append(f"- Expense Amount: {currency} {expense:,.0f}")
+    
+    # Show expense in its original currency AND converted amount
+    if expense_orig := sim.get("expense_original"):
+        lines.append(f"- Expense (original): {expense_currency} {expense_orig:,.0f}")
+    if expense_hkd := sim.get("expense_buffered_hkd"):
+        if expense_currency != currency:
+            fx = sim.get("fx_rate_used", 0)
+            fx_note = f" (FX: {fx:.2f})" if fx else ""
+            lines.append(f"- Expense (converted): {currency} {expense_hkd:,.0f}{fx_note}")
+        else:
+            lines.append(f"- Expense Amount: {currency} {expense_hkd:,.0f}")
+    
+    # Include income/expense context from metrics if available
+    avg_income = metrics.get("avg_monthly_income")
+    avg_expense = metrics.get("avg_monthly_expense")
+    avg_net = metrics.get("avg_monthly_net_flow")
+    if any(v is not None and v != 0 for v in [avg_income, avg_expense]):
+        lines.append(f"\n### Monthly Cash Flow Context")
+        if avg_income is not None:
+            lines.append(f"- Monthly Income: {currency} {avg_income:,.0f}")
+        if avg_expense is not None:
+            lines.append(f"- Monthly Expense: {currency} {avg_expense:,.0f}")
+        if avg_net is not None:
+            flow_label = "Net Savings" if avg_net >= 0 else "Net Burn"
+            lines.append(f"- {flow_label}: {currency} {avg_net:,.0f}/mo")
     
     # Risk Assessment
     if risk := quant.get("risk_assessment"):
@@ -253,7 +281,7 @@ def _format_general_metrics(metrics: dict, currency: str) -> str:
     if not metrics:
         return ""
     
-    lines = ["## Financial Data"]
+    lines = [f"## Financial Data (all amounts in {currency})"]
     
     if nw := metrics.get("net_worth"):
         if isinstance(nw, dict):
@@ -264,7 +292,6 @@ def _format_general_metrics(metrics: dict, currency: str) -> str:
             ])
             if fs := nw.get("financial_structure"):
                 if isinstance(fs, dict):
-                    # Debt quality is 0-1 scale, convert to percentage
                     debt_score = fs.get('debt_quality_score', 0)
                     debt_display = f"{debt_score * 100:.0f}/100" if debt_score <= 1 else f"{debt_score:.0f}/100"
                     lines.extend([
@@ -274,14 +301,44 @@ def _format_general_metrics(metrics: dict, currency: str) -> str:
                         f"- Debt Quality Score: {debt_display}",
                     ])
     
+    # Cash Flow — critical for understanding if user is saving or burning
+    avg_income = metrics.get("avg_monthly_income")
+    avg_expense = metrics.get("avg_monthly_expense")
+    avg_net = metrics.get("avg_monthly_net_flow")
+    savings_rate = metrics.get("savings_rate")
+    
+    has_cashflow = any(v is not None and v != 0 for v in [avg_income, avg_expense])
+    if has_cashflow:
+        lines.append("\n### Monthly Cash Flow (averages)")
+        if avg_income is not None:
+            lines.append(f"- Monthly Income: {currency} {avg_income:,.0f}")
+        if avg_expense is not None:
+            lines.append(f"- Monthly Expense: {currency} {avg_expense:,.0f}")
+        if avg_net is not None:
+            flow_label = "Net Savings" if avg_net >= 0 else "Net Burn"
+            lines.append(f"- {flow_label}: {currency} {avg_net:,.0f}/mo")
+        if savings_rate is not None:
+            lines.append(f"- Savings Rate: {savings_rate:.1f}%")
+    
+    # Runway — clarify semantics: this is EMERGENCY runway (income stops)
     if runway := metrics.get("survival_runway"):
         if isinstance(runway, dict):
             runway_months = runway.get('months', 0)
-            # Format with 1 decimal place for readability
-            lines.append(f"- Runway: {runway_months:.1f} months ({runway.get('status', 'N/A')})")
-    
-    if burn := metrics.get("burn_rate"):
-        if isinstance(burn, dict):
-            lines.append(f"- Monthly Burn: {currency} {burn.get('mean', 0):,.0f}")
+            # If user has positive cash flow, clarify this is emergency-only metric
+            is_saving = avg_net is not None and avg_net >= 0
+            if is_saving:
+                lines.append(
+                    f"\n- Emergency Runway (if ALL income stops): "
+                    f"{runway_months:.1f} months"
+                )
+                lines.append(
+                    "  Note: User has POSITIVE cash flow. "
+                    "This runway is a stress-test metric, not current trajectory."
+                )
+            else:
+                lines.append(
+                    f"- Runway (at current burn rate): "
+                    f"{runway_months:.1f} months ({runway.get('status', 'N/A')})"
+                )
     
     return "\n".join(lines) if len(lines) > 1 else ""

@@ -1,27 +1,30 @@
 """
 Infrastructure: Async LLM Client.
-Unified x.ai client using official xai-sdk + OpenAI-compatible streaming.
+Multi-provider LLM client supporting xAI and Google Gemini.
 
-All LLM interactions use xai_sdk for:
-- Standard chat completions
-- Agentic mode with tool calling (web_search, x_search, code_execution)
-- Automatic inline citations [[N]](url)
+Both providers use OpenAI-compatible endpoints:
+- xAI: https://api.x.ai/v1
+- Gemini: https://generativelanguage.googleapis.com/v1beta/openai/
 
-Streaming uses openai.AsyncOpenAI (xAI is OpenAI-compatible) for:
-- True async token-by-token streaming (chat_stream)
-- Non-blocking event loop compatible
+xAI-specific features (agentic tools, web_search) still use xai-sdk directly.
 """
 
 from __future__ import annotations
 
 from collections.abc import AsyncGenerator
 from functools import lru_cache
-from typing import Any
+from typing import Any, Literal
 
 from vestry.config import settings
 from vestry.logging import get_logger
 
 logger = get_logger(__name__)
+
+# Provider → OpenAI-compatible base URL
+_PROVIDER_BASE_URLS: dict[str, str] = {
+    "xai": "https://api.x.ai/v1",
+    "gemini": "https://generativelanguage.googleapis.com/v1beta/openai/",
+}
 
 
 # =============================================================================
@@ -42,7 +45,8 @@ def _get_xai_client():
     """
     from xai_sdk import Client
 
-    client = Client(api_key=settings.xai_api_key)
+    api_key = settings.xai_api_key or settings.grok_api_key
+    client = Client(api_key=api_key)
     logger.info(
         "xai_client_initialized",
         model=settings.xai_model,
@@ -52,33 +56,51 @@ def _get_xai_client():
 
 class AsyncLLMClient:
     """
-    Async LLM Client using official xai-sdk.
+    Async LLM Client supporting multiple providers (xAI, Gemini).
 
-    Features:
-    - Standard chat completion (no tools)
-    - Agentic mode with web_search for inline citations
-    - Streaming responses
-    - Automatic retry on errors
+    Both providers use the OpenAI-compatible API, so streaming/chat code
+    is unified. xAI-specific agentic tools still use xai-sdk directly.
     """
 
     def __init__(
         self,
-        timeout: int = 120,  # Used for fallback httpx client if needed
+        provider: Literal["xai", "gemini"] | None = None,
+        timeout: int = 120,
     ):
+        """
+        Initialize LLM client.
+
+        Args:
+            provider: LLM provider to use. Defaults to settings.llm_provider.
+            timeout: Request timeout in seconds.
+        """
         self.timeout = timeout
-        self._model = settings.xai_model
+        self._provider = provider or settings.llm_provider
+
+        # Set model, api_key, base_url based on provider
+        if self._provider == "xai":
+            self._model = settings.xai_model
+            self._api_key = settings.xai_api_key or settings.grok_api_key
+        elif self._provider == "gemini":
+            self._model = settings.gemini_model
+            self._api_key = settings.gemini_api_key
+        else:
+            raise ValueError(f"Unknown provider: {self._provider}")
+
+        self._base_url = _PROVIDER_BASE_URLS[self._provider]
 
         # Log initialization state
-        if settings.xai_api_key:
+        if self._api_key:
             logger.info(
                 "llm_client_initialized",
-                provider="xai_sdk",
+                provider=self._provider,
                 model=self._model,
             )
         else:
             logger.warning(
                 "llm_client_no_config",
-                reason="missing_XAI_API_KEY",
+                provider=self._provider,
+                reason=f"missing_{self._provider.upper()}_API_KEY",
             )
 
     async def close(self):
@@ -91,8 +113,17 @@ class AsyncLLMClient:
 
     @property
     def enabled(self) -> bool:
-        """Check if LLM is configured."""
-        return bool(settings.xai_api_key)
+        """Check if LLM is configured for the current provider."""
+        if self._provider == "xai":
+            return bool(settings.xai_api_key or settings.grok_api_key)
+        elif self._provider == "gemini":
+            return bool(settings.gemini_api_key)
+        return False
+
+    @property
+    def provider(self) -> str:
+        """Get current provider."""
+        return self._provider
 
     async def chat_stream(
         self,
@@ -102,10 +133,7 @@ class AsyncLLMClient:
         model: str | None = None,
     ) -> AsyncGenerator[str, None]:
         """
-        Stream chat completion token-by-token using OpenAI-compatible API.
-
-        Uses openai.AsyncOpenAI with xAI's endpoint for true async streaming.
-        This does NOT support web_search/x_search tools (use chat() for that).
+        Stream chat completion token-by-token.
 
         Args:
             messages: List of message dicts with 'role' and 'content'.
@@ -120,18 +148,20 @@ class AsyncLLMClient:
             RuntimeError: If no LLM is configured.
         """
         if not self.enabled:
+            provider_name = self._provider.upper()
             raise RuntimeError(
-                "LLM endpoint not configured. Set XAI_API_KEY in config/.env.local"
+                f"LLM endpoint not configured. Set {provider_name}_API_KEY in config/.env.local"
             )
 
         effective_model = model or self._model
 
+        # Unified OpenAI-compatible streaming for all providers
         try:
             import openai
 
             client = openai.AsyncOpenAI(
-                api_key=settings.xai_api_key,
-                base_url="https://api.x.ai/v1",
+                api_key=self._api_key,
+                base_url=self._base_url,
             )
 
             stream = await client.chat.completions.create(
@@ -151,6 +181,8 @@ class AsyncLLMClient:
 
             logger.debug(
                 "llm_chat_stream_complete",
+                provider=self._provider,
+                model=effective_model,
                 mode="streaming",
                 token_count=token_count,
             )
@@ -161,7 +193,12 @@ class AsyncLLMClient:
                 "It should be installed via langchain-openai dependency."
             )
         except Exception as e:
-            logger.exception("llm_chat_stream_error", error=str(e))
+            logger.exception(
+                "llm_chat_stream_error",
+                provider=self._provider,
+                model=effective_model,
+                error=str(e),
+            )
             raise
 
     async def chat(
@@ -174,72 +211,76 @@ class AsyncLLMClient:
         model: str | None = None,
     ) -> str:
         """
-        Chat completion using xai_sdk.
+        Chat completion.
 
         Args:
             messages: List of message dicts with 'role' and 'content'.
             max_tokens: Maximum tokens in response (used as hint).
             temperature: Sampling temperature (0.0-1.0).
-            json_mode: If True, hint that JSON output is expected.
-            enable_web_search: If True, enables web_search tool for inline citations.
-            model: Optional model override. Defaults to settings.xai_model.
-                   Use "grok-2-mini" for fast, cheap classification tasks.
+            json_mode: If True, hint that JSON output is expected (xAI only).
+            enable_web_search: If True, enables web_search tool for inline citations (xAI only).
+            model: Optional model override.
 
         Returns:
-            Response content string (may contain [[N]](url) citations if web_search enabled).
+            Response content string.
 
         Raises:
             RuntimeError: If no LLM is configured.
         """
         if not self.enabled:
+            provider_name = self._provider.upper()
             raise RuntimeError(
-                "LLM endpoint not configured. Set XAI_API_KEY in config/.env.local"
+                f"LLM endpoint not configured. Set {provider_name}_API_KEY in config/.env.local"
             )
 
-        # Use provided model or default
         effective_model = model or self._model
 
-        try:
-            if enable_web_search and settings.xai_agentic_mode:
+        # xAI agentic tools (web_search) require xai-sdk — only for xAI provider
+        if self._provider == "xai" and enable_web_search and settings.xai_agentic_mode:
+            try:
                 return await self._chat_with_tools(messages, max_tokens, effective_model)
-            else:
-                return await self._chat_standard(messages, max_tokens, temperature, effective_model)
-        except ImportError as e:
-            logger.error("xai_sdk_import_error", error=str(e))
-            raise RuntimeError("xai-sdk not installed. Run: pip install xai-sdk>=1.5.0")
+            except ImportError as e:
+                logger.error("xai_sdk_import_error", error=str(e))
+                raise RuntimeError("xai-sdk not installed. Run: pip install xai-sdk>=1.5.0")
+            except Exception as e:
+                logger.exception("llm_chat_error", provider="xai", error=str(e))
+                raise
+
+        # Unified OpenAI-compatible path for all providers
+        try:
+            return await self._chat_openai_compat(messages, effective_model, max_tokens, temperature)
         except Exception as e:
-            logger.exception("llm_chat_error", error=str(e))
+            logger.exception("llm_chat_error", provider=self._provider, error=str(e))
             raise
 
-    async def _chat_standard(
+    async def _chat_openai_compat(
         self,
         messages: list[dict[str, str]],
+        model: str,
         max_tokens: int,
         temperature: float,
-        model: str | None = None,
     ) -> str:
-        """Standard chat completion without tools."""
-        from xai_sdk.chat import system, user
+        """Unified chat completion via OpenAI-compatible API (all providers)."""
+        import openai
 
-        client = _get_xai_client()
-        effective_model = model or self._model
-        chat = client.chat.create(model=effective_model)
+        client = openai.AsyncOpenAI(
+            api_key=self._api_key,
+            base_url=self._base_url,
+        )
 
-        # Add messages
-        for msg in messages:
-            if msg["role"] == "system":
-                chat.append(system(msg["content"]))
-            else:
-                chat.append(user(msg["content"]))
+        response = await client.chat.completions.create(
+            model=model,
+            messages=messages,  # type: ignore[arg-type]
+            max_tokens=max_tokens,
+            temperature=temperature,
+        )
 
-        # Stream response
-        final_content = ""
-        for response, chunk in chat.stream():
-            if chunk.content:
-                final_content += chunk.content
+        final_content = response.choices[0].message.content or ""
 
         logger.debug(
             "llm_chat_complete",
+            provider=self._provider,
+            model=model,
             mode="standard",
             content_len=len(final_content),
         )

@@ -122,6 +122,42 @@ export const StreamChunkSchema = z.discriminatedUnion('type', [
 ])
 
 // =============================================================================
+// Verification Schemas (Guardian Phase 2)
+// =============================================================================
+
+/**
+ * A single verified number claim from Guardian verification.
+ * Frontend uses these to annotate numbers in the rendered markdown.
+ *
+ * Field names match backend snake_case JSON wire format (Pydantic).
+ */
+export const VerifiedClaimSchema = z.object({
+  text: z.string(),
+  label: z.string(),
+  ground_truth: z.union([z.number(), z.string()]),
+  source: z.enum(['quant', 'calc', 'scout']),
+  match_type: z.enum(['exact', 'fuzzy', 'semantic']),
+  confidence: z.number().min(0).max(1),
+  reference_id: z.number().nullable().optional(),
+  tooltip: z.string(),
+})
+
+/**
+ * Complete verification result for a markdown response.
+ * Returned by POST /agents/verify.
+ *
+ * Field names match backend snake_case JSON wire format (Pydantic).
+ */
+export const VerificationMapSchema = z.object({
+  claims: z.array(VerifiedClaimSchema),
+  total_numbers_found: z.number(),
+  total_verified: z.number(),
+  total_unverified: z.number(),
+  verification_time_ms: z.number(),
+  layer_used: z.string().default('deterministic'),
+})
+
+// =============================================================================
 // TypeScript Types (Inferred from Zod for DRY)
 // =============================================================================
 
@@ -131,6 +167,8 @@ export type ErrorChunk = z.infer<typeof ErrorChunkSchema>
 export type ResultChunk = z.infer<typeof ResultChunkSchema>
 export type TextStreamChunk = z.infer<typeof TextStreamChunkSchema>
 export type StreamChunk = z.infer<typeof StreamChunkSchema>
+export type VerifiedClaim = z.infer<typeof VerifiedClaimSchema>
+export type VerificationMap = z.infer<typeof VerificationMapSchema>
 
 // =============================================================================
 // Stream Parser

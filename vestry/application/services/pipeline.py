@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING, Any, AsyncGenerator, Literal
 
 from langfuse import observe
 
+from vestry.config import settings
 from vestry.domain.health import DataHealthReport
 from vestry.domain.interfaces import IGuardianAgent, IOrchestrator, IStrategistAgent
 from vestry.logging import get_logger
@@ -85,6 +86,7 @@ class PipelineService:
         self,
         query: str = "Portfolio and macro watch",
         session_id: str | None = None,
+        provider: Literal["xai", "gemini"] | None = None,
     ) -> ResultChunk:
         start_time = time.perf_counter()
 
@@ -138,9 +140,24 @@ class PipelineService:
                 account_schema=account_schema,
                 memory_context=memory_context,
             )
+            
             output_schema = result.output_schema or "general_advice"
             health = result.health or DataHealthReport.healthy()
             strategist_output = result.strategist_output
+            
+            # If provider is specified, re-synthesize with the specified provider
+            if provider and strategist_output:
+                from vestry.agents.strategist import StrategistAgent
+                temp_strategist = StrategistAgent(provider=provider)
+                strategist_output = await temp_strategist.synthesize(
+                    scout=result.scout_payload,
+                    quant=result.quant_payload,
+                    issues=result.quant_payload.get("issues", []) if isinstance(result.quant_payload, dict) else [],
+                    user_query=query,
+                    memory_context=memory_context,
+                    cfo_knowledge=result.cfo_knowledge or None,
+                )
+                strategist_output = strategist_output.model_dump()
 
             if health.is_critical():
                 logger.info("pipeline_route_error")
@@ -203,6 +220,21 @@ class PipelineService:
                     success=True,
                 )
 
+                # Store verification context for later /agents/verify calls
+                quant_report_dict = (
+                    result.quant_report.model_dump() if result.quant_report else None
+                )
+                try:
+                    await self._memory.store_verification_context(
+                        session_id=session_id,
+                        quant_data=quant_report_dict,
+                        scout_data=result.scout_payload,
+                        references=references_dicts,
+                        markdown=markdown,
+                    )
+                except Exception as vc_err:
+                    logger.warning("verification_context_store_failed", error=str(vc_err))
+
             # 4. Success case learning: store high-confidence responses
             confidence = strategist_output.get("confidence")
             if isinstance(confidence, (int, float)) and confidence >= self.SUCCESS_CASE_CONFIDENCE_THRESHOLD:
@@ -246,6 +278,7 @@ class PipelineService:
         self,
         query: str = "Portfolio and macro watch",
         session_id: str | None = None,
+        provider: Literal["xai", "gemini"] | None = None,
     ) -> AsyncGenerator[str, None]:
         """
         Stream analysis pipeline with standard LogChunk events.
@@ -350,8 +383,24 @@ class PipelineService:
             # Phase 1: Orchestrator - data tools + output planning
             # skip_strategist=True → Strategist LLM deferred to streaming
             # ═══════════════════════════════════════════════════════════
+
+            # Use provider-specific orchestrator if requested
+            orchestrator_to_use = self._orchestrator
+            if provider:
+                from vestry.infrastructure.clients.langchain_llm import get_langchain_llm
+                from vestry.orchestrator.agent import Orchestrator
+                provider_llm = get_langchain_llm(provider)
+                orchestrator_to_use = Orchestrator(llm=provider_llm)
+                logger.info(
+                    "pipeline_provider_selected",
+                    provider=provider,
+                    orchestrator_model=provider_llm.model_name,
+                    strategist_model=settings.gemini_model if provider == "gemini" else settings.xai_model,
+                    scope="orchestrator+strategist",
+                )
+
             orchestrator_task = asyncio.create_task(
-                self._orchestrator.run(
+                orchestrator_to_use.run(
                     query,
                     emit_orchestrator_event,
                     account_schema=account_schema,
@@ -438,10 +487,16 @@ class PipelineService:
                 source_urls = raw_urls if isinstance(raw_urls, list) else []
 
             # Stream Strategist output token-by-token
+            # Use provider-specific strategist if specified
+            strategist_to_use = self._strategist
+            if provider:
+                from vestry.agents.strategist import StrategistAgent
+                strategist_to_use = StrategistAgent(provider=provider)
+            
             full_markdown = ""
             token_count = 0
 
-            async for token in self._strategist.synthesize_stream(
+            async for token in strategist_to_use.synthesize_stream(
                 scout=scout_payload,
                 quant=quant_payload,
                 issues=quant_payload.get("issues", []),
@@ -511,6 +566,18 @@ class PipelineService:
                     formulas=formulas if formulas else None,
                     success=True,
                 )
+
+                # Store verification context for later /agents/verify calls
+                try:
+                    await self._memory.store_verification_context(
+                        session_id=session_id,
+                        quant_data=quant_payload,
+                        scout_data=scout_payload,
+                        references=references_dicts,
+                        markdown=markdown,
+                    )
+                except Exception as vc_err:
+                    logger.warning("verification_context_store_failed", error=str(vc_err))
 
             yield complete_line
 

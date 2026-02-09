@@ -1,13 +1,14 @@
 """
-LangChain ChatModel for xAI (OpenAI-compatible).
+LangChain ChatModel for OpenAI-compatible providers (xAI, Gemini).
 
-Uses langchain-openai's ChatOpenAI with xAI's API endpoint.
-This is the PROPER way to use LangChain - not wrapping our own client.
+Both xAI and Gemini expose OpenAI-compatible endpoints,
+so we use ChatOpenAI with custom base_url for both.
 """
 
 from __future__ import annotations
 
 from functools import lru_cache
+from typing import Literal
 
 from langchain_openai import ChatOpenAI
 
@@ -16,28 +17,48 @@ from vestry.logging import get_logger
 
 logger = get_logger(__name__)
 
+# Provider → OpenAI-compatible base URL
+_PROVIDER_BASE_URLS: dict[str, str] = {
+    "xai": "https://api.x.ai/v1",
+    "gemini": "https://generativelanguage.googleapis.com/v1beta/openai/",
+}
 
-@lru_cache(maxsize=1)
-def get_langchain_llm() -> ChatOpenAI:
+
+@lru_cache(maxsize=4)
+def get_langchain_llm(provider: str | None = None) -> ChatOpenAI:
     """
-    Get singleton LangChain ChatOpenAI configured for xAI.
+    Get LangChain ChatOpenAI configured for the specified provider.
 
-    xAI's API is OpenAI-compatible, so we use ChatOpenAI with custom base_url.
+    Cached per provider value. Both xAI and Gemini are OpenAI-compatible.
+
+    Args:
+        provider: "xai" or "gemini". Defaults to settings.llm_provider.
 
     Returns:
-        ChatOpenAI: LangChain chat model connected to xAI.
+        ChatOpenAI: LangChain chat model for the provider.
     """
+    effective = provider or settings.llm_provider
+
+    if effective == "gemini":
+        model = settings.gemini_model
+        api_key = settings.gemini_api_key
+    else:
+        model = settings.xai_model
+        api_key = settings.xai_api_key
+
+    base_url = _PROVIDER_BASE_URLS.get(effective, _PROVIDER_BASE_URLS["xai"])
+
     llm = ChatOpenAI(
-        model=settings.xai_model,
-        api_key=settings.xai_api_key,
-        base_url="https://api.x.ai/v1",
+        model=model,
+        api_key=api_key,
+        base_url=base_url,
         temperature=0.1,
         max_tokens=800,
     )
     logger.info(
         "langchain_llm_initialized",
-        model=settings.xai_model,
-        provider="xai_openai_compatible",
+        model=model,
+        provider=effective,
     )
     return llm
 

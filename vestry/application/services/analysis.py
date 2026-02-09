@@ -10,7 +10,7 @@ Orchestrates multi-agent analysis pipelines with Dependency Injection.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, AsyncGenerator
+from typing import TYPE_CHECKING, AsyncGenerator, Literal
 
 from vestry.domain.interfaces import IPipelineService
 
@@ -44,6 +44,7 @@ class AnalysisService:
         self,
         query: str | None = None,
         session_id: str | None = None,
+        provider: Literal["xai", "gemini"] | None = None,
     ) -> ResultChunk:
         """
         Run deep scan analysis with intent-driven routing.
@@ -56,6 +57,7 @@ class AnalysisService:
         Args:
             query: User query for analysis.
             session_id: Optional session identifier for conversation memory.
+            provider: Optional LLM provider override ('xai' or 'gemini').
 
         Returns:
             ResultChunk with markdown content and source URLs.
@@ -63,12 +65,14 @@ class AnalysisService:
         return await self._pipeline.deep_scan(
             query=query or "Financial overview",
             session_id=session_id,
+            provider=provider,
         )
 
     def deep_scan_stream(
         self,
         query: str | None = None,
         session_id: str | None = None,
+        provider: Literal["xai", "gemini"] | None = None,
     ) -> AsyncGenerator[str, None]:
         """
         Run deep scan with streaming events.
@@ -76,6 +80,7 @@ class AnalysisService:
         Args:
             query: User query for analysis.
             session_id: Optional session identifier for conversation memory.
+            provider: Optional LLM provider override ('xai' or 'gemini').
 
         Returns:
             AsyncGenerator[str, None]: NDJSON stream of events and final result.
@@ -83,6 +88,7 @@ class AnalysisService:
         return self._pipeline.deep_scan_stream(
             query=query or "Financial overview",
             session_id=session_id,
+            provider=provider,
         )
 
     async def get_sessions(self, limit: int = 100) -> list[str]:

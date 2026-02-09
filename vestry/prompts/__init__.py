@@ -18,7 +18,7 @@ Architecture:
         └── chain_of_thought.py     # Step-by-step reasoning
 
     strategist/                      # Strategist-specific prompts
-    └── synthesis.py                # SDUI synthesis prompt
+    └── system.py                   # Runtime system prompt (v9.0)
 
     scout/                           # Scout-specific prompts
     ├── planner.py                  # Search planning prompt

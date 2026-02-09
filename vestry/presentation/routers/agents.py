@@ -6,6 +6,9 @@ Handles AI agent pipeline endpoints with Dependency Injection.
 v4.0 Architecture:
 - /analyze: Synchronous analysis with intent-driven routing
 - /analyze/stream: Streaming analysis with progress events
+
+v7.0 Verification:
+- /verify: Post-hoc number verification against ground truth
 """
 
 from __future__ import annotations
@@ -16,10 +19,18 @@ from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import StreamingResponse
 
 from vestry.application.services.analysis import AnalysisService
-from vestry.presentation.dependencies import get_analysis_service, verify_bearer_token
-from vestry.presentation.schemas.agents import ChatStreamRequest
-from vestry.presentation.schemas.streaming import ResultChunk
+from vestry.config import settings
+from vestry.logging import get_logger
+from vestry.presentation.dependencies import (
+    get_analysis_service,
+    get_guardian_agent,
+    get_memory_service,
+    verify_bearer_token,
+)
+from vestry.presentation.schemas.agents import ChatStreamRequest, VerifyRequest, VerifyResponse
+from vestry.presentation.schemas.streaming import DataReference, ResultChunk
 
+logger = get_logger(__name__)
 router = APIRouter()
 
 
@@ -70,7 +81,11 @@ async def analyze(
         ResultChunk with markdown and source URLs.
     """
     try:
-        result = await service.deep_scan(query=body.query, session_id=body.session_id)
+        result = await service.deep_scan(
+            query=body.query,
+            session_id=body.session_id,
+            provider=body.provider,
+        )
         return result
     except Exception as exc:
         raise HTTPException(status_code=500, detail=str(exc)) from exc
@@ -104,11 +119,16 @@ async def analyze_stream(
         "metadata": {"health_status": "HEALTHY", "has_data": true}
     }
     """
+    provider = body.provider or settings.llm_provider
+    model = settings.gemini_model if provider == "gemini" else settings.xai_model
+    logger.info("request_received", provider=provider, model=model, query_preview=body.query[:50])
+
     async def generate():
         try:
             async for chunk in service.deep_scan_stream(
                 query=body.query,
                 session_id=body.session_id,
+                provider=body.provider,
             ):
                 yield chunk
         except Exception as e:
@@ -127,6 +147,99 @@ async def analyze_stream(
             "Connection": "keep-alive",
         },
     )
+
+
+# =============================================================================
+# v7.0 Verification Endpoint
+# =============================================================================
+
+
+@router.post(
+    "/verify",
+    dependencies=[Depends(verify_bearer_token)],
+    response_model=VerifyResponse,
+    responses={
+        200: {
+            "description": "Verification map with matched claims",
+        },
+        404: {
+            "description": "Verification context not found for session",
+        },
+    },
+)
+async def verify_response(
+    body: VerifyRequest,
+    guardian: Annotated[object, Depends(get_guardian_agent)],
+    memory: Annotated[object, Depends(get_memory_service)],
+) -> VerifyResponse:
+    """
+    Verify numbers in a markdown response against ground truth data.
+
+    Requires that the session's analysis has already completed (context is cached).
+    The frontend calls this after receiving a ResultChunk to annotate verified numbers.
+
+    Flow:
+    1. Look up cached verification context by session_id
+    2. Run Guardian deterministic matcher against quant/scout ground truth
+    3. Return VerificationMap for frontend annotation engine
+    """
+    if memory is None:
+        raise HTTPException(
+            status_code=503,
+            detail="Memory service unavailable — verification requires cached context.",
+        )
+
+    ctx = await memory.get_verification_context(body.session_id)
+    if ctx is None:
+        raise HTTPException(
+            status_code=404,
+            detail=f"No verification context for session {body.session_id}. "
+            "Context expires after 1 hour or was never stored.",
+        )
+
+    # Reconstruct DataReference objects if available
+    references: list[DataReference] | None = None
+    if ctx.references:
+        try:
+            references = [DataReference(**r) for r in ctx.references]
+        except Exception:
+            references = None
+
+    try:
+        result = await guardian.verify(
+            markdown=body.markdown,
+            quant_data=ctx.quant_data,
+            scout_data=ctx.scout_data,
+            references=references,
+        )
+        return VerifyResponse(**result.model_dump())
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+
+
+@router.post(
+    "/provider",
+    dependencies=[Depends(verify_bearer_token)],
+)
+async def switch_provider(
+    body: dict,
+) -> dict:
+    """
+    Lightweight endpoint: frontend notifies backend of provider switch.
+
+    Logs the switch and returns the resolved model name so the frontend
+    gets instant confirmation that the backend acknowledged the change.
+    """
+    provider = body.get("provider", "xai")
+    effective = provider if provider in ("xai", "gemini") else "xai"
+    model = settings.gemini_model if effective == "gemini" else settings.xai_model
+    logger.info(
+        "provider_switched",
+        provider=effective,
+        model=model,
+        source="frontend_config_panel",
+    )
+    return {"provider": effective, "model": model, "status": "ok"}
 
 
 @router.get(

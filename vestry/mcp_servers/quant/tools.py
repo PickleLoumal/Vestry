@@ -502,4 +502,48 @@ QUANT_TOOL_SPECS: list[ToolSpec] = [
         output_schema={"type": "object"},
         tags=["scoring", "stats"],
     ),
+    # ── Verification computation tools ──
+    ToolSpec(
+        name="quant_eval_formula",
+        server="quant",
+        description=(
+            "Evaluate arithmetic formula(s) against current financial data. "
+            "Fetches balance/net worth internally, then evaluates expressions "
+            "like 'other_debt / net_worth * 100'. Use to verify derived claims "
+            "without performing computation outside of quant. "
+            "Accepts a batch of formulas for efficiency."
+        ),
+        input_schema=_schema(
+            {
+                "formulas": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "formula": {"type": "string", "description": "Arithmetic expression using variable names"},
+                            "expected": {"type": "number", "description": "Expected result for comparison"},
+                            "label": {"type": "string", "description": "Human label for this computation"},
+                        },
+                        "required": ["formula"],
+                    },
+                    "description": "Batch of formulas to evaluate",
+                },
+                "extra_context": {
+                    "type": "object",
+                    "description": "Additional variable name → value pairs beyond balance data",
+                },
+            },
+            required=["formulas"],
+        ),
+        output_schema={
+            "type": "object",
+            "description": "Results with computed values and match status for each formula",
+        },
+        tags=["quant", "compute", "formula", "verify", "derived"],
+        examples=[
+            "other_debt / net_worth * 100",
+            "total_liabilities / total_assets * 100",
+            "liquid_assets / monthly_expense",
+        ],
+    ),
 ]

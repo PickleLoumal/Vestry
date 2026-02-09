@@ -191,6 +191,7 @@ class IGuardianAgent(Protocol):
     - Data integrity validation
     - Anomaly detection
     - Rule-based sanity checks
+    - Number verification against ground truth (Phase 2)
     """
 
     @abstractmethod
@@ -230,6 +231,31 @@ class IGuardianAgent(Protocol):
 
         Returns:
             List of audit findings.
+        """
+        ...
+
+    @abstractmethod
+    async def verify(
+        self,
+        markdown: str,
+        quant_data: dict[str, Any] | None = None,
+        scout_data: dict[str, Any] | None = None,
+        references: list[Any] | None = None,
+    ) -> Any:
+        """
+        Verify numbers in rendered markdown against ground truth data.
+
+        Layer 1 (deterministic): extract numbers, match against Quant/Scout data.
+        Returns VerificationMap for frontend annotation engine.
+
+        Args:
+            markdown: The markdown response to verify.
+            quant_data: Serialized QuantReport dict.
+            scout_data: Serialized IntelligencePayload dict.
+            references: DataReference list for cross-referencing.
+
+        Returns:
+            VerificationMap with verified claims and statistics.
         """
         ...
 

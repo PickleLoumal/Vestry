@@ -82,10 +82,21 @@ def get_guardian_agent() -> IGuardianAgent:
     Get the Guardian Agent singleton.
 
     Guardian is stateless (rule-based validation).
+    Injects QuantMcpServer for Phase 3 secondary verification of derived claims.
     """
     from vestry.agents.guardian import GuardianAgent
 
-    return GuardianAgent()
+    # Inject QuantMcpServer for secondary verification (optional)
+    quant_server = None
+    try:
+        from vestry.mcp_servers.quant.server import QuantMcpServer
+
+        quant_server = QuantMcpServer()
+        logger.info("guardian_quant_server_injected")
+    except Exception as e:
+        logger.warning("guardian_quant_server_unavailable", error=str(e))
+
+    return GuardianAgent(quant_server=quant_server)
 
 
 @lru_cache(maxsize=1)

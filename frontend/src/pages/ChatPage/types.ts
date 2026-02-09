@@ -3,8 +3,8 @@
 // Import OpenAPI-generated types
 import type { ChatResponse } from '@/shared/api';
 
-// Import streaming types for thinking chain
-import type { LogChunk, DataReference } from '@/shared/api/streaming';
+// Import streaming types for thinking chain + verification
+import type { LogChunk, DataReference, VerificationMap } from '@/shared/api/streaming';
 
 // Re-export for convenience (used in MarketIntelligenceStrip)
 export type { MarketQuote, MarketDataResponse } from '@/shared/api/generated/model';
@@ -40,5 +40,9 @@ export interface ChatMessage {
   formulas?: Record<string, string>;
   /** Data source references for citation provenance tracking */
   references?: DataReference[];
+  /** Verification result from Guardian (null = not verified, undefined = not requested) */
+  verificationMap?: VerificationMap | null;
+  /** Whether verification is currently in progress */
+  isVerifying?: boolean;
 }
 

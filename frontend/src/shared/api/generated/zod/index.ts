@@ -1548,6 +1548,12 @@ export const analyzeAgentsAnalyzePostBody = zod
       .string()
       .optional()
       .describe('Session identifier for conversation memory. Auto-generated if not provided.'),
+    provider: zod
+      .union([zod.enum(['xai', 'gemini']), zod.null()])
+      .optional()
+      .describe(
+        "LLM provider to use: 'xai' for xAI/Grok, 'gemini' for Google Gemini. Defaults to config.llm_provider."
+      ),
   })
   .describe('Request schema for SDUI chat streaming.')
 
@@ -1668,10 +1674,100 @@ export const analyzeStreamAgentsAnalyzeStreamPostBody = zod
       .string()
       .optional()
       .describe('Session identifier for conversation memory. Auto-generated if not provided.'),
+    provider: zod
+      .union([zod.enum(['xai', 'gemini']), zod.null()])
+      .optional()
+      .describe(
+        "LLM provider to use: 'xai' for xAI/Grok, 'gemini' for Google Gemini. Defaults to config.llm_provider."
+      ),
   })
   .describe('Request schema for SDUI chat streaming.')
 
 export const analyzeStreamAgentsAnalyzeStreamPostResponse = zod.unknown()
+
+/**
+ * Verify numbers in a markdown response against ground truth data.
+
+Requires that the session's analysis has already completed (context is cached).
+The frontend calls this after receiving a ResultChunk to annotate verified numbers.
+
+Flow:
+1. Look up cached verification context by session_id
+2. Run Guardian deterministic matcher against quant/scout ground truth
+3. Return VerificationMap for frontend annotation engine
+ * @summary Verify Response
+ */
+export const verifyResponseAgentsVerifyPostHeader = zod.object({
+  authorization: zod.string().describe('Bearer token for authentication'),
+})
+
+export const verifyResponseAgentsVerifyPostBody = zod
+  .object({
+    session_id: zod
+      .string()
+      .min(1)
+      .describe('Session identifier to look up cached verification context.'),
+    markdown: zod.string().min(1).describe('The markdown response to verify numbers in.'),
+  })
+  .describe('Request schema for POST /agents/verify.')
+
+export const verifyResponseAgentsVerifyPostResponseClaimsItemConfidenceMin = 0
+export const verifyResponseAgentsVerifyPostResponseClaimsItemConfidenceMax = 1
+
+export const verifyResponseAgentsVerifyPostResponseLayerUsedDefault = 'deterministic'
+
+export const verifyResponseAgentsVerifyPostResponse = zod
+  .object({
+    claims: zod
+      .array(
+        zod
+          .object({
+            text: zod.string().describe('Exact substring in rendered text'),
+            label: zod.string().describe('Ground truth label'),
+            ground_truth: zod
+              .union([zod.number(), zod.string()])
+              .describe('Canonical value from ground truth'),
+            source: zod.string().describe('Data origin: quant, calc, or scout'),
+            match_type: zod.string().describe('exact, fuzzy, or semantic'),
+            confidence: zod
+              .number()
+              .min(verifyResponseAgentsVerifyPostResponseClaimsItemConfidenceMin)
+              .max(verifyResponseAgentsVerifyPostResponseClaimsItemConfidenceMax)
+              .describe('Match confidence'),
+            reference_id: zod
+              .union([zod.number(), zod.null()])
+              .optional()
+              .describe('DataReference.id cross-ref'),
+            tooltip: zod.string().describe('Hover tooltip text'),
+          })
+          .describe('A single verified number claim for the frontend annotation engine.')
+      )
+      .optional(),
+    total_numbers_found: zod.number().describe('Total numeric substrings extracted'),
+    total_verified: zod.number().describe('Numbers matched against ground truth'),
+    total_unverified: zod.number().describe('Numbers with no ground truth match'),
+    verification_time_ms: zod.number().describe('Wall-clock time in milliseconds'),
+    layer_used: zod
+      .string()
+      .default(verifyResponseAgentsVerifyPostResponseLayerUsedDefault)
+      .describe('Which verification layers were invoked'),
+  })
+  .describe('Response schema for POST /agents/verify.')
+
+/**
+ * Lightweight endpoint: frontend notifies backend of provider switch.
+
+Logs the switch and returns the resolved model name so the frontend
+gets instant confirmation that the backend acknowledged the change.
+ * @summary Switch Provider
+ */
+export const switchProviderAgentsProviderPostHeader = zod.object({
+  authorization: zod.string().describe('Bearer token for authentication'),
+})
+
+export const switchProviderAgentsProviderPostBody = zod.record(zod.string(), zod.unknown())
+
+export const switchProviderAgentsProviderPostResponse = zod.record(zod.string(), zod.unknown())
 
 /**
  * Get list of active session IDs.

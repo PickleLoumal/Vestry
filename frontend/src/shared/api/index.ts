@@ -100,6 +100,9 @@ export {
   TextStreamChunkSchema,
   StreamChunkSchema,
   DataReferenceSchema,
+  // Verification Schemas (Guardian Phase 2)
+  VerifiedClaimSchema,
+  VerificationMapSchema,
   // Parser
   parseStreamingResponse,
   createStreamRequest,
@@ -117,6 +120,9 @@ export type {
   StreamParserOptions,
   UseAgentStreamOptions,
   DataReference,
+  // Verification types (Guardian Phase 2)
+  VerifiedClaim,
+  VerificationMap,
 } from './streaming'
 
 // ============================================================================

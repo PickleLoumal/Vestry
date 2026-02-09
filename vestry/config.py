@@ -40,6 +40,16 @@ class Settings(BaseSettings):
     )
 
     # =====================================================
+    # LLM Provider Configuration
+    # =====================================================
+
+    llm_provider: Literal["xai", "gemini"] = Field(
+        default="xai",
+        validation_alias=AliasChoices("llm_provider", "LLM_PROVIDER"),
+        description="LLM provider to use: 'xai' for xAI/Grok, 'gemini' for Google Gemini",
+    )
+
+    # =====================================================
     # LLM Configuration (Grok / x.ai)
     # =====================================================
 
@@ -57,6 +67,21 @@ class Settings(BaseSettings):
         default="grok-beta",
         validation_alias=AliasChoices("grok_model", "GROK_MODEL", "grok_llm_model", "GROK_LLM_MODEL"),
         description="Grok model name",
+    )
+
+    # =====================================================
+    # Google Gemini Configuration
+    # =====================================================
+
+    gemini_api_key: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices("gemini_api_key", "GEMINI_API_KEY", "GOOGLE_AI_API_KEY"),
+        description="Google Gemini API key",
+    )
+    gemini_model: str = Field(
+        default="gemini-3-flash-preview",
+        validation_alias=AliasChoices("gemini_model", "GEMINI_MODEL"),
+        description="Gemini model name (e.g., gemini-3-flash-preview, gemini-2.0-flash)",
     )
 
     # =====================================================
@@ -269,8 +294,12 @@ class Settings(BaseSettings):
 
     @property
     def is_llm_configured(self) -> bool:
-        """Check if LLM (Grok) is configured."""
-        return bool(self.grok_api_key)
+        """Check if LLM is configured for the selected provider."""
+        if self.llm_provider == "xai":
+            return bool(self.xai_api_key or self.grok_api_key)
+        elif self.llm_provider == "gemini":
+            return bool(self.gemini_api_key)
+        return False
 
     @property
     def is_search_configured(self) -> bool:
@@ -358,6 +387,22 @@ def require_xai_api_key() -> str:
     if not key:
         raise ValueError(
             "XAI_API_KEY environment variable is required for x.ai Agent Tools. "
+            "Set it in config/.env.local or as an environment variable."
+        )
+    return key
+
+
+def require_gemini_api_key() -> str:
+    """
+    Get Gemini API key, raising if not configured.
+
+    Raises:
+        ValueError: If GEMINI_API_KEY is not set.
+    """
+    key = settings.gemini_api_key
+    if not key:
+        raise ValueError(
+            "GEMINI_API_KEY environment variable is required for Google Gemini. "
             "Set it in config/.env.local or as an environment variable."
         )
     return key
