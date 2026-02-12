@@ -49,7 +49,7 @@ def get_orchestrator() -> IOrchestrator:
     """
     from vestry.orchestrator import Orchestrator
 
-    return Orchestrator()
+    return Orchestrator(all_tools=list(get_all_tools()))
 
 
 @lru_cache(maxsize=1)
@@ -77,26 +77,52 @@ def get_quant_agent() -> IQuantAgent:
 
 
 @lru_cache(maxsize=1)
+def get_quant_tools():
+    """
+    Get singleton Quant tool list (closure-bound to the Quant agent singleton).
+    """
+    from vestry.agents.quant.tools import create_quant_tools
+
+    return tuple(create_quant_tools(get_quant_agent()))
+
+
+@lru_cache(maxsize=1)
+def get_scout_tools():
+    """
+    Get singleton Scout tool list (closure-bound to the Scout agent singleton).
+    """
+    from vestry.agents.scout.tools import create_scout_tools
+
+    return tuple(create_scout_tools(get_scout_agent()))
+
+
+@lru_cache(maxsize=1)
+def get_all_tools():
+    """
+    Get aggregated Quant + Scout tools for orchestrator tool calling.
+    """
+    return tuple(get_quant_tools()) + tuple(get_scout_tools())
+
+
+@lru_cache(maxsize=1)
 def get_guardian_agent() -> IGuardianAgent:
     """
     Get the Guardian Agent singleton.
 
     Guardian is stateless (rule-based validation).
-    Injects QuantMcpServer for Phase 3 secondary verification of derived claims.
+    Injects shared quant tool implementation for Phase 3 secondary verification.
     """
     from vestry.agents.guardian import GuardianAgent
+    from vestry.agents.quant.tools import quant_eval_formula_impl
 
-    # Inject QuantMcpServer for secondary verification (optional)
-    quant_server = None
-    try:
-        from vestry.mcp_servers.quant.server import QuantMcpServer
+    quant_agent = get_quant_agent()
+    quant_tools = list(get_quant_tools())
 
-        quant_server = QuantMcpServer()
-        logger.info("guardian_quant_server_injected")
-    except Exception as e:
-        logger.warning("guardian_quant_server_unavailable", error=str(e))
-
-    return GuardianAgent(quant_server=quant_server)
+    return GuardianAgent(
+        eval_formula_impl=quant_eval_formula_impl,
+        quant_agent=quant_agent,
+        quant_tools=quant_tools,
+    )
 
 
 @lru_cache(maxsize=1)
@@ -191,7 +217,7 @@ def get_analysis_service(
         async def scan(
             service: Annotated[AnalysisService, Depends(get_analysis_service)]
         ):
-            return await service.deep_scan(...)
+            return service.deep_scan_stream(...)
     """
     from vestry.application.services.analysis import AnalysisService
 

@@ -25,7 +25,6 @@ from __future__ import annotations
 
 import ast
 import math
-from typing import Any
 
 _ALLOWED_BINOPS = {
     ast.Add: float.__add__,
@@ -50,7 +49,7 @@ def safe_eval(formula: str, context: dict[str, float]) -> float:
 
     Args:
         formula: A string like "other_debt / net_worth * 100"
-        context: Variable name → float value mapping
+        context: Variable name -> float value mapping
 
     Returns:
         The computed float result.
@@ -64,8 +63,8 @@ def safe_eval(formula: str, context: dict[str, float]) -> float:
 
     try:
         tree = ast.parse(formula.strip(), mode="eval")
-    except SyntaxError as e:
-        raise FormulaError(f"Syntax error in formula: {e}") from e
+    except SyntaxError as exc:
+        raise FormulaError(f"Syntax error in formula: {exc}") from exc
 
     result = _eval_node(tree.body, context)
 

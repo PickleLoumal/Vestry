@@ -1,13 +1,13 @@
 """
-Pipeline Service (v6.0 - Tool-Driven Architecture).
+Pipeline Service (v6.2 - Streaming Tool-Driven Architecture).
 
-Flow: User Query -> Orchestrator (RAG + MCP tools) -> Response Assembly
+Flow: User Query -> Orchestrator (LangGraph tools) -> Strategist streaming synthesis
 
-v5.1 Memory Integration:
+v6.1 Memory Integration:
 - Session-based conversation memory for context continuity
 - Stores interactions for learning and follow-up handling
 
-v5.2 Success Case Learning:
+v6.2 Success-Case Learning:
 - High-confidence responses (>= threshold) stored to success_cases collection
 - Enables RAG to learn from successful query-tool mappings
 """
@@ -19,10 +19,8 @@ import time
 import uuid
 from typing import TYPE_CHECKING, Any, AsyncGenerator, Literal
 
-from langfuse import observe
-
 from vestry.config import settings
-from vestry.domain.health import DataHealthReport
+from vestry.domain.health import DataHealthReport, DataHealthStatus
 from vestry.domain.interfaces import IGuardianAgent, IOrchestrator, IStrategistAgent
 from vestry.logging import get_logger
 from vestry.presentation.schemas.streaming import DataReference, LogChunk, ResultChunk, TextStreamChunk
@@ -52,8 +50,6 @@ class PipelineService:
         memory_service: MemoryService | None = None,
         rag_store: RagStore | None = None,
     ) -> None:
-        
-        
         self._orchestrator = orchestrator
         self._guardian = guardian_agent
         self._strategist = strategist_agent
@@ -80,199 +76,6 @@ class PipelineService:
         if health.user_action_required:
             parts.append(f"Action: {health.user_action_required}.")
         return "\n\n".join(parts)
-
-    @observe(name="pipeline_deep_scan")
-    async def deep_scan(
-        self,
-        query: str = "Portfolio and macro watch",
-        session_id: str | None = None,
-        provider: Literal["xai", "gemini"] | None = None,
-    ) -> ResultChunk:
-        start_time = time.perf_counter()
-
-        # Generate session_id if not provided
-        if session_id is None:
-            session_id = str(uuid.uuid4())
-
-        logger.info(
-            "pipeline_deep_scan_start",
-            query=query,
-            session_id=session_id,
-            code_version="v5.1_memory",
-        )
-
-        try:
-            # 1. Retrieve memory context (if memory service available)
-            memory_context: MemoryContext | None = None
-            if self._memory:
-                try:
-                    memory_context = await self._memory.retrieve_context(session_id, query)
-                    logger.debug(
-                        "memory_context_loaded",
-                        session_id=session_id,
-                        session_count=len(memory_context.session_interactions),
-                        similar_count=len(memory_context.similar_interactions),
-                    )
-                except Exception as mem_err:
-                    logger.warning("memory_retrieval_failed", error=str(mem_err))
-
-            # 2. Get account schema for LLM planner context
-            account_schema = await self._sql_repo.get_expense_category_names()
-
-            # 3. Run orchestration with memory context and account schema
-            def ignore_event(
-                agent: Literal[
-                    "orchestrator",
-                    "scout",
-                    "quant",
-                    "guardian",
-                    "strategist",
-                ],
-                action: str,
-                phase: Literal["init", "memory", "tools", "synthesis", "complete"],
-                metadata: dict[str, Any] | None,
-            ) -> None:
-                return None
-
-            result = await self._orchestrator.run(
-                query,
-                ignore_event,
-                account_schema=account_schema,
-                memory_context=memory_context,
-            )
-            
-            output_schema = result.output_schema or "general_advice"
-            health = result.health or DataHealthReport.healthy()
-            strategist_output = result.strategist_output
-            
-            # If provider is specified, re-synthesize with the specified provider
-            if provider and strategist_output:
-                from vestry.agents.strategist import StrategistAgent
-                temp_strategist = StrategistAgent(provider=provider)
-                strategist_output = await temp_strategist.synthesize(
-                    scout=result.scout_payload,
-                    quant=result.quant_payload,
-                    issues=result.quant_payload.get("issues", []) if isinstance(result.quant_payload, dict) else [],
-                    user_query=query,
-                    memory_context=memory_context,
-                    cfo_knowledge=result.cfo_knowledge or None,
-                )
-                strategist_output = strategist_output.model_dump()
-
-            if health.is_critical():
-                logger.info("pipeline_route_error")
-                markdown = self._render_health_error(health)
-                return ResultChunk(
-                    markdown=markdown,
-                    source_urls=[],
-                )
-
-            if health.needs_onboarding():
-                logger.info("pipeline_route_onboarding")
-                markdown = self._render_onboarding(health)
-                return ResultChunk(
-                    markdown=markdown,
-                    source_urls=[],
-                )
-
-            if not strategist_output:
-                raise RuntimeError("Strategist output missing from orchestrator result")
-
-            markdown = strategist_output.get("markdown") or "Analysis complete."
-            source_urls = strategist_output.get("source_urls") or []
-            if not isinstance(source_urls, list):
-                source_urls = []
-
-            warning = health.get_warning_message()
-            if warning:
-                markdown = f"> {warning}\n\n{markdown}"
-
-            total_duration = time.perf_counter() - start_time
-
-            # Extract LaTeX formulas from Quant risk assessment
-            formulas: dict[str, str] = {}
-            if result.quant_report:
-                from vestry.agents.quant.models import SpendingSimulationReport
-                if isinstance(result.quant_report, SpendingSimulationReport):
-                    if result.quant_report.risk_assessment:
-                        formulas = result.quant_report.risk_assessment.formulas or {}
-
-            # Build references for citation provenance tracking
-            references = self._build_references(
-                quant_report=result.quant_report,
-                scout_payload=result.scout_payload,
-            )
-            
-            # Serialize references to dicts for storage
-            references_dicts = [ref.model_dump() for ref in references]
-
-            # 3. Store interaction to memory (if memory service available)
-            if self._memory:
-                await self._store_interaction(
-                    session_id=session_id,
-                    query=query,
-                    output_schema=output_schema,
-                    tool_calls=result.tool_calls,
-                    markdown=markdown,
-                    source_urls=source_urls,
-                    references=references_dicts,
-                    formulas=formulas if formulas else None,
-                    success=True,
-                )
-
-                # Store verification context for later /agents/verify calls
-                quant_report_dict = (
-                    result.quant_report.model_dump() if result.quant_report else None
-                )
-                try:
-                    await self._memory.store_verification_context(
-                        session_id=session_id,
-                        quant_data=quant_report_dict,
-                        scout_data=result.scout_payload,
-                        references=references_dicts,
-                        markdown=markdown,
-                    )
-                except Exception as vc_err:
-                    logger.warning("verification_context_store_failed", error=str(vc_err))
-
-            # 4. Success case learning: store high-confidence responses
-            confidence = strategist_output.get("confidence")
-            if isinstance(confidence, (int, float)) and confidence >= self.SUCCESS_CASE_CONFIDENCE_THRESHOLD:
-                await self._store_success_case(
-                    session_id=session_id,
-                    query=query,
-                    output_schema=output_schema,
-                    tool_calls=result.tool_calls,
-                    confidence=float(confidence),
-                )
-
-            logger.info(
-                "pipeline_complete",
-                duration_s=round(total_duration, 2),
-                output_schema=output_schema,
-                markdown_len=len(markdown),
-                source_url_count=len(source_urls),
-                session_id=session_id,
-                confidence=confidence,
-            )
-
-            return ResultChunk(
-                markdown=markdown,
-                source_urls=source_urls,
-                formulas=formulas,
-                references=references,
-            )
-
-        except Exception as e:
-            logger.exception("pipeline_critical_failure", error=str(e))
-            health = DataHealthReport.unavailable(
-                failed_sources=["pipeline"],
-                error=str(e),
-            )
-            return ResultChunk(
-                markdown=self._render_health_error(health),
-                source_urls=[],
-            )
 
     async def deep_scan_stream(
         self,
@@ -380,16 +183,15 @@ class PipelineService:
                 event_queue.put_nowait(line)
 
             # ═══════════════════════════════════════════════════════════
-            # Phase 1: Orchestrator - data tools + output planning
-            # skip_strategist=True → Strategist LLM deferred to streaming
+            # Phase 1: Orchestrator - data tool collection
             # ═══════════════════════════════════════════════════════════
 
             # Use provider-specific orchestrator if requested
             orchestrator_to_use = self._orchestrator
             if provider:
-                from vestry.infrastructure.clients.langchain_llm import get_langchain_llm
+                from vestry.infrastructure.clients.langchain_llm import get_orchestrator_llm
                 from vestry.orchestrator.agent import Orchestrator
-                provider_llm = get_langchain_llm(provider)
+                provider_llm = get_orchestrator_llm(provider)
                 orchestrator_to_use = Orchestrator(llm=provider_llm)
                 logger.info(
                     "pipeline_provider_selected",
@@ -405,7 +207,6 @@ class PipelineService:
                     emit_orchestrator_event,
                     account_schema=account_schema,
                     memory_context=memory_context,
-                    skip_strategist=True,
                 )
             )
 
@@ -578,6 +379,25 @@ class PipelineService:
                     )
                 except Exception as vc_err:
                     logger.warning("verification_context_store_failed", error=str(vc_err))
+
+            # Store high-confidence query -> tool mapping for future orchestration priors
+            if self._rag_store and result.tool_calls:
+                try:
+                    success_confidence = (
+                        1.0 if health.status == DataHealthStatus.HEALTHY else 0.85
+                    )
+                    await self._store_success_case(
+                        session_id=session_id,
+                        query=query,
+                        output_schema=output_schema,
+                        tool_calls=result.tool_calls,
+                        confidence=success_confidence,
+                    )
+                except Exception as success_case_err:
+                    logger.warning(
+                        "success_case_store_failed",
+                        error=str(success_case_err),
+                    )
 
             yield complete_line
 
@@ -768,10 +588,18 @@ class PipelineService:
         """
         if not self._rag_store:
             return
+        if confidence < self.SUCCESS_CASE_CONFIDENCE_THRESHOLD:
+            return
 
         try:
             # Extract tool names from tool call records
-            tools_used = [tc.name for tc in tool_calls if hasattr(tc, "name")]
+            tools_used = [
+                tc.name
+                for tc in tool_calls
+                if hasattr(tc, "name") and getattr(tc, "ok", True)
+            ]
+            if not tools_used:
+                return
 
             # Build document text for RAG - DO NOT include specific financial values
             # Only store query → tools mapping to guide future tool selection

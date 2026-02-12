@@ -1,0 +1,961 @@
+"""
+Quant tools factory for LangGraph/LangChain tool calling.
+
+This module mirrors QuantMcpServer behavior with:
+- Explicit *_impl functions reusable by non-LLM callers
+- @tool closures that bind a QuantAgent instance via factory injection
+"""
+
+from __future__ import annotations
+
+import dataclasses
+from typing import TYPE_CHECKING, Any
+
+from langchain_core.tools import BaseTool, tool
+from pydantic import BaseModel
+
+from vestry.agents.quant.calc import FormulaError, safe_eval
+from vestry.agents.quant.reports import build_report
+from vestry.domain.health import DataHealthReport
+
+if TYPE_CHECKING:
+    from vestry.agents.quant import QuantAgent
+
+
+DEFAULT_SHOCK_INCOME_DROP_PCT = 0.2
+DEFAULT_SHOCK_EXPENSE_INCREASE_PCT = 0.15
+SHOCK_PROFILE_PRESETS: dict[str, tuple[float, float]] = {
+    "mild": (0.1, 0.05),
+    "standard": (0.2, 0.15),
+    "severe": (0.3, 0.2),
+}
+
+
+def _health_to_dict(health: DataHealthReport) -> dict[str, Any]:
+    return dataclasses.asdict(health)
+
+
+def _normalize_output(value: Any) -> Any:
+    if isinstance(value, BaseModel):
+        return value.model_dump()
+    if dataclasses.is_dataclass(value):
+        return dataclasses.asdict(value)
+    try:
+        import pandas as pd
+
+        if isinstance(value, pd.DataFrame):
+            return value.to_dict(orient="list")
+    except Exception:
+        pass
+    if isinstance(value, (dict, list, str, int, float, bool)) or value is None:
+        return value
+    if hasattr(value, "__dict__"):
+        return value.__dict__
+    return value
+
+
+def _build_light_report(
+    agent: "QuantAgent",
+    expenses: list[tuple[str, str]] | None = None,
+    incomes: list[tuple[str, str]] | None = None,
+    cash_flow: list[dict[str, float]] | None = None,
+    net_worth: dict[str, Any] | None = None,
+    tx_count: int = 0,
+    meta: dict[str, Any] | None = None,
+) -> Any:
+    burn_series = [max(-cf.get("net", 0.0), 0.0) for cf in (cash_flow or [])]
+    burn_stats = agent.scoring_engine.calculate_burn_stats(burn_series)
+
+    report = build_report(
+        expenses=expenses or [],
+        incomes=incomes or [],
+        cash_flow=cash_flow or [],
+        burn_stats=burn_stats,
+        runway={
+            "months": 0,
+            "status": "N/A - Limited Query",
+            "recommendation": "",
+        },
+        shock_case={
+            "baseline_income": 0.0,
+            "baseline_expense": 0.0,
+            "baseline_net": 0.0,
+            "shock_income": 0.0,
+            "shock_expense": 0.0,
+            "shock_net": 0.0,
+            "shock_burn": 0.0,
+            "income_drop_pct": 0.0,
+            "expense_increase_pct": 0.0,
+            "recovery_months": 0,
+        },
+        anomalies={"monthly_expense_spikes": [], "duplicate_transactions": []},
+        tx_count=tx_count,
+        net_worth=net_worth,
+    )
+
+    if meta:
+        report.meta.update(meta)
+
+    return report
+
+
+def _to_dataframe(data: dict[str, Any]):
+    import pandas as pd
+
+    if isinstance(data, pd.DataFrame):
+        return data
+    if isinstance(data, dict):
+        return pd.DataFrame(data)
+    raise ValueError("historical_returns must be a dict or DataFrame")
+
+
+async def quant_deep_scan_impl(
+    agent: "QuantAgent",
+    cash_flow_series: list[float] | None = None,
+    current_cash: float = 0.0,
+    cash_flow_months: int = 12,
+    shock_profile: str | None = None,
+    shock_income_drop_pct: float | None = None,
+    shock_expense_increase_pct: float | None = None,
+    fx_rates: dict[str, float] | None = None,
+) -> dict[str, Any]:
+    shock_profile_value = (
+        shock_profile.strip().lower()
+        if isinstance(shock_profile, str) and shock_profile.strip()
+        else None
+    )
+
+    if shock_profile_value in SHOCK_PROFILE_PRESETS:
+        default_income, default_expense = SHOCK_PROFILE_PRESETS[shock_profile_value]
+        if shock_income_drop_pct is None:
+            shock_income_drop_pct = default_income
+        if shock_expense_increase_pct is None:
+            shock_expense_increase_pct = default_expense
+
+    if shock_income_drop_pct is None:
+        shock_income_drop_pct = DEFAULT_SHOCK_INCOME_DROP_PCT
+    if shock_expense_increase_pct is None:
+        shock_expense_increase_pct = DEFAULT_SHOCK_EXPENSE_INCREASE_PCT
+
+    if cash_flow_series is not None:
+        report = await agent.perform_deep_scan(
+            cash_flow_series=cash_flow_series,
+            current_cash=current_cash,
+            cash_flow_months=cash_flow_months,
+            shock_income_drop_pct=shock_income_drop_pct,
+            shock_expense_increase_pct=shock_expense_increase_pct,
+            fx_rates=fx_rates,
+        )
+        return {
+            "report": report.model_dump(),
+            "health": _health_to_dict(DataHealthReport.healthy()),
+        }
+
+    # Lazy import to avoid circular dependency in module import graph.
+    from vestry.orchestrator.models import QuantDirectives
+
+    directives = QuantDirectives(
+        analysis_mode="deep_scan",
+        time_window_months=cash_flow_months,
+        shock_profile=shock_profile_value,
+        shock_income_drop_pct=shock_income_drop_pct,
+        shock_expense_increase_pct=shock_expense_increase_pct,
+    )
+    result = await agent.execute_with_health(directives)
+    return {
+        "report": result.report.model_dump(),
+        "health": _health_to_dict(result.health),
+    }
+
+
+async def quant_get_balance_impl(
+    agent: "QuantAgent",
+    include_breakdown: bool = False,
+) -> dict[str, Any]:
+    net_worth = await agent.sql_repo.get_net_worth(avg_monthly_expense=0.0)
+    financial_structure = net_worth.get("financial_structure", {})
+    balance_summary: dict[str, Any] = {
+        "total_assets": net_worth.get("total_assets", 0.0),
+        "total_liabilities": net_worth.get("total_liabilities", 0.0),
+        "net_worth": net_worth.get("net_worth", 0.0),
+        "liquid_assets": financial_structure.get("liquid_assets", 0.0),
+        "currency": net_worth.get("base_currency", "HKD"),
+    }
+    if include_breakdown:
+        balance_summary["assets_breakdown"] = net_worth.get("assets_breakdown", [])
+        balance_summary["financial_structure"] = financial_structure
+
+    report = _build_light_report(
+        agent=agent,
+        net_worth=net_worth,
+        tx_count=-1,
+        meta={"query_type": "balance"},
+    )
+    return {
+        "report": report.model_dump(),
+        "health": _health_to_dict(DataHealthReport.healthy()),
+        "balance": balance_summary,
+    }
+
+
+async def quant_get_expenses_impl(
+    agent: "QuantAgent",
+    period: str = "last_month",
+    start_date: str | None = None,
+    end_date: str | None = None,
+    compare_to: str | None = None,
+    categories: list[str] | None = None,
+    exclude_categories: list[str] | None = None,
+    min_amount: float | None = None,
+    max_amount: float | None = None,
+    group_by: str = "category",
+    sort_by: str = "amount",
+    include_transactions: bool = False,
+    top_n: int = 10,
+) -> dict[str, Any]:
+    result = await agent.sql_repo.get_expenses_by_period(
+        period=period,
+        start_date=start_date,
+        end_date=end_date,
+        compare_to=compare_to,
+        categories=categories,
+        exclude_categories=exclude_categories,
+        min_amount=min_amount,
+        max_amount=max_amount,
+        group_by=group_by,
+        sort_by=sort_by,
+        include_transactions=include_transactions,
+        top_n=top_n,
+    )
+
+    currency = result.get("currency", "HKD")
+    expenses = [
+        (item["name"], f"{item['amount']:,.2f} {currency}")
+        for item in result.get("categories", [])
+    ]
+
+    meta: dict[str, Any] = {
+        "query_type": "expense_breakdown",
+        "period": result.get("period", period),
+        "total_expense": result.get("total_expense", 0.0),
+        "group_by": group_by,
+    }
+    if result.get("comparison"):
+        meta["comparison"] = result["comparison"]
+    if result.get("trend"):
+        meta["has_trend"] = True
+
+    report = _build_light_report(
+        agent=agent,
+        expenses=expenses,
+        tx_count=-1,
+        meta=meta,
+    )
+    return {
+        "report": report.model_dump(),
+        "health": _health_to_dict(DataHealthReport.healthy()),
+        "expense_breakdown": result,
+    }
+
+
+async def quant_get_income_impl(
+    agent: "QuantAgent",
+    period: str = "last_month",
+    top_n: int = 10,
+) -> dict[str, Any]:
+    result = await agent.sql_repo.get_income_by_period(period=period, top_n=top_n)
+    currency = result.get("currency", "HKD")
+    incomes = [
+        (item["name"], f"{item['amount']:,.2f} {currency}")
+        for item in result.get("sources", [])
+    ]
+    report = _build_light_report(
+        agent=agent,
+        incomes=incomes,
+        tx_count=-1,
+        meta={
+            "query_type": "income_breakdown",
+            "period": result.get("period", period),
+            "total_income": result.get("total_income", 0.0),
+        },
+    )
+    return {
+        "report": report.model_dump(),
+        "health": _health_to_dict(DataHealthReport.healthy()),
+        "income_breakdown": result,
+    }
+
+
+async def quant_get_cashflow_impl(
+    agent: "QuantAgent",
+    months: int = 6,
+) -> dict[str, Any]:
+    cash_flow = await agent.sql_repo.get_monthly_cashflow(months=months)
+    report = _build_light_report(
+        agent=agent,
+        cash_flow=cash_flow,
+        tx_count=-1,
+        meta={"query_type": "cashflow", "months": months},
+    )
+    return {
+        "report": report.model_dump(),
+        "health": _health_to_dict(DataHealthReport.healthy()),
+        "cash_flow": cash_flow,
+    }
+
+
+async def quant_simulate_spending_impl(
+    agent: "QuantAgent",
+    expense_amount: float,
+    expense_currency: str = "HKD",
+    fx_rate: float = 1.0,
+    safety_margin_pct: float = 0.05,
+    source: str = "sql",
+) -> dict[str, Any]:
+    report = await agent.simulate_spending_plan(
+        expense_amount=expense_amount,
+        expense_currency=expense_currency,
+        fx_rate=fx_rate,
+        safety_margin_pct=safety_margin_pct,
+        source=source,
+    )
+    return {
+        "report": report.model_dump(),
+        "health": _health_to_dict(DataHealthReport.healthy()),
+    }
+
+
+async def quant_analyze_drawdown_impl(
+    agent: "QuantAgent",
+    scenario: str = "2020_covid",
+    use_sql: bool = True,
+) -> Any:
+    result = await agent.analyze_historical_drawdown(scenario=scenario, use_sql=use_sql)
+    return _normalize_output(result)
+
+
+async def quant_get_accounts_impl(agent: "QuantAgent") -> list[str]:
+    return await agent.get_account_schema_summary()
+
+
+async def cashflow_project_runway_impl(
+    agent: "QuantAgent",
+    liquid_assets: float,
+    monthly_income: float,
+    monthly_expense: float,
+    monthly_burn: float | None = None,
+    scenarios: list[dict[str, Any]] | None = None,
+) -> Any:
+    result = agent.cashflow_engine.project_runway(
+        liquid_assets=liquid_assets,
+        monthly_income=monthly_income,
+        monthly_expense=monthly_expense,
+        monthly_burn=monthly_burn,
+        scenarios=scenarios,
+    )
+    return _normalize_output(result)
+
+
+async def cashflow_simulate_life_event_impl(
+    agent: "QuantAgent",
+    event_type: str,
+    liquid_assets: float,
+    monthly_income: float,
+    monthly_expense: float,
+    event_params: dict[str, Any] | None = None,
+) -> Any:
+    result = agent.cashflow_engine.simulate_life_event(
+        event_type=event_type,
+        liquid_assets=liquid_assets,
+        monthly_income=monthly_income,
+        monthly_expense=monthly_expense,
+        event_params=event_params,
+    )
+    return _normalize_output(result)
+
+
+async def cashflow_bankruptcy_prob_impl(
+    agent: "QuantAgent",
+    liquid_assets: float,
+    monthly_income: float,
+    monthly_expense: float,
+    num_simulations: int = 10000,
+    months: int = 120,
+) -> Any:
+    result = agent.cashflow_engine.calculate_bankruptcy_probability(
+        liquid_assets=liquid_assets,
+        monthly_income=monthly_income,
+        monthly_expense=monthly_expense,
+        num_simulations=num_simulations,
+        months=months,
+    )
+    return _normalize_output(result)
+
+
+async def risk_portfolio_analysis_impl(
+    agent: "QuantAgent",
+    holdings: dict[str, float],
+    historical_returns: dict[str, Any],
+) -> Any:
+    historical_returns_df = _to_dataframe(historical_returns)
+    result = agent.risk_model_engine.calculate_portfolio_risk(
+        holdings=holdings,
+        historical_returns=historical_returns_df,
+    )
+    return _normalize_output(result)
+
+
+async def risk_optimize_allocation_impl(
+    agent: "QuantAgent",
+    holdings: dict[str, float],
+    historical_returns: dict[str, Any],
+    objective: str = "risk_parity",
+) -> Any:
+    historical_returns_df = _to_dataframe(historical_returns)
+    result = agent.risk_model_engine.optimize_allocation(
+        holdings=holdings,
+        historical_returns=historical_returns_df,
+        objective=objective,
+    )
+    return _normalize_output(result)
+
+
+async def risk_stress_test_impl(
+    agent: "QuantAgent",
+    holdings: dict[str, float],
+    scenario: str,
+) -> Any:
+    result = await agent.risk_model_engine.run_stress_test(
+        holdings=holdings,
+        scenario=scenario,
+    )
+    return _normalize_output(result)
+
+
+async def risk_analyze_drawdown_impl(
+    agent: "QuantAgent",
+    portfolio_holdings: dict[str, float],
+    current_net_worth: float,
+    current_liquid_assets: float,
+    scenario: str = "2020_covid",
+) -> Any:
+    result = await agent.risk_model_engine.analyze_historical_drawdown(
+        portfolio_holdings=portfolio_holdings,
+        current_net_worth=current_net_worth,
+        current_liquid_assets=current_liquid_assets,
+        scenario=scenario,
+    )
+    return _normalize_output(result)
+
+
+async def valuation_debt_score_impl(
+    agent: "QuantAgent",
+    mortgage_principal: float,
+    mortgage_rate: float,
+    mortgage_term_years: int,
+    other_debt_monthly: float,
+    monthly_income: float,
+) -> Any:
+    result = agent.valuation_engine.calculate_comprehensive_debt_score(
+        mortgage_principal=mortgage_principal,
+        mortgage_rate=mortgage_rate,
+        mortgage_term_years=mortgage_term_years,
+        other_debt_monthly=other_debt_monthly,
+        monthly_income=monthly_income,
+    )
+    return _normalize_output(result)
+
+
+async def valuation_prepay_vs_invest_impl(
+    agent: "QuantAgent",
+    prepay_amount: float,
+    mortgage_rate: float,
+    expected_return: float,
+    years: int,
+) -> Any:
+    result = agent.valuation_engine.compare_prepay_vs_invest(
+        prepay_amount=prepay_amount,
+        mortgage_rate=mortgage_rate,
+        expected_return=expected_return,
+        years=years,
+    )
+    return _normalize_output(result)
+
+
+async def market_fx_rates_impl(
+    agent: "QuantAgent",
+    base_currency: str = "HKD",
+) -> dict[str, Any]:
+    raw_rates = await agent.market_data_engine.get_fx_rates(base_currency=base_currency)
+    structured_rates: dict[str, float] = {}
+    for currency, rate in (raw_rates or {}).items():
+        structured_rates[f"{base_currency}_{currency}"] = round(rate, 6)
+        if rate > 0:
+            structured_rates[f"{currency}_{base_currency}"] = round(1 / rate, 6)
+    return {"base_currency": base_currency, "rates": structured_rates}
+
+
+async def market_macro_indicators_impl(agent: "QuantAgent") -> Any:
+    result = await agent.market_data_engine.get_macro_indicators()
+    return _normalize_output(result)
+
+
+async def market_historical_returns_impl(
+    agent: "QuantAgent",
+    tickers: list[str],
+    period: str = "5y",
+) -> Any:
+    result = await agent.market_data_engine.get_historical_returns(
+        tickers=tickers,
+        period=period,
+    )
+    return _normalize_output(result)
+
+
+async def scoring_anomaly_detection_impl(
+    agent: "QuantAgent",
+    values: list[float],
+    z_threshold: float = 2.5,
+    labels: list[str] | None = None,
+) -> Any:
+    result = agent.scoring_engine.detect_anomalies(
+        values=values,
+        z_threshold=z_threshold,
+        labels=labels,
+    )
+    return _normalize_output(result)
+
+
+async def scoring_burn_stats_impl(
+    agent: "QuantAgent",
+    burn_series: list[float],
+) -> Any:
+    result = agent.scoring_engine.calculate_burn_stats(burn_series)
+    return _normalize_output(result)
+
+
+async def quant_eval_formula_impl(
+    agent: "QuantAgent",
+    formulas: list[dict[str, Any]],
+    extra_context: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    if extra_context is None:
+        extra_context = {}
+
+    net_worth_data = await agent.sql_repo.get_net_worth(avg_monthly_expense=0.0)
+    fs = net_worth_data.get("financial_structure", {})
+    context: dict[str, float] = {
+        "net_worth": float(net_worth_data.get("net_worth", 0)),
+        "total_assets": float(net_worth_data.get("total_assets", 0)),
+        "total_liabilities": float(net_worth_data.get("total_liabilities", 0)),
+        "liquid_assets": float(fs.get("liquid_assets", 0)),
+    }
+    for key in (
+        "mortgage_debt",
+        "other_debt",
+        "operational_net_worth",
+        "liquidity_coverage_months",
+    ):
+        val = fs.get(key)
+        if val is not None:
+            try:
+                context[key] = float(val)
+            except (TypeError, ValueError):
+                pass
+    for key, value in extra_context.items():
+        try:
+            context[key] = float(value)
+        except (TypeError, ValueError):
+            pass
+
+    results: list[dict[str, Any]] = []
+    for item in formulas:
+        if not isinstance(item, dict):
+            continue
+        formula_str = item.get("formula")
+        expected = item.get("expected")
+        label = item.get("label", "")
+
+        if not formula_str or not isinstance(formula_str, str):
+            results.append(
+                {
+                    "formula": formula_str,
+                    "ok": False,
+                    "error": "Missing or invalid formula",
+                }
+            )
+            continue
+
+        try:
+            computed = safe_eval(formula_str, context)
+        except FormulaError as exc:
+            results.append(
+                {
+                    "formula": formula_str,
+                    "label": label,
+                    "ok": False,
+                    "error": str(exc),
+                }
+            )
+            continue
+
+        entry: dict[str, Any] = {
+            "formula": formula_str,
+            "label": label,
+            "ok": True,
+            "computed": round(computed, 6),
+        }
+        if expected is not None:
+            try:
+                exp = float(expected)
+                if exp != 0:
+                    rel_err = abs(computed - exp) / abs(exp)
+                else:
+                    rel_err = abs(computed)
+                entry["expected"] = exp
+                entry["rel_error"] = round(rel_err, 6)
+                entry["match"] = rel_err <= 0.02
+            except (TypeError, ValueError):
+                pass
+        results.append(entry)
+
+    return {
+        "results": results,
+        "context_snapshot": {k: round(v, 2) for k, v in list(context.items())[:20]},
+    }
+
+
+def create_quant_tools(agent: "QuantAgent") -> list[BaseTool]:
+    """Create all Quant tools with the provided agent instance bound by closure."""
+
+    @tool
+    async def quant_deep_scan(
+        cash_flow_series: list[float] | None = None,
+        current_cash: float = 0.0,
+        cash_flow_months: int = 12,
+        shock_profile: str | None = None,
+        shock_income_drop_pct: float | None = None,
+        shock_expense_increase_pct: float | None = None,
+        fx_rates: dict[str, float] | None = None,
+    ) -> dict[str, Any]:
+        """Run a full financial health scan and return QuantReport plus health metadata."""
+        return await quant_deep_scan_impl(
+            agent=agent,
+            cash_flow_series=cash_flow_series,
+            current_cash=current_cash,
+            cash_flow_months=cash_flow_months,
+            shock_profile=shock_profile,
+            shock_income_drop_pct=shock_income_drop_pct,
+            shock_expense_increase_pct=shock_expense_increase_pct,
+            fx_rates=fx_rates,
+        )
+
+    @tool
+    async def quant_get_balance(include_breakdown: bool = False) -> dict[str, Any]:
+        """Get current balance and net worth quickly from SQL snapshot."""
+        return await quant_get_balance_impl(
+            agent=agent,
+            include_breakdown=include_breakdown,
+        )
+
+    @tool
+    async def quant_get_expenses(
+        period: str = "last_month",
+        start_date: str | None = None,
+        end_date: str | None = None,
+        compare_to: str | None = None,
+        categories: list[str] | None = None,
+        exclude_categories: list[str] | None = None,
+        min_amount: float | None = None,
+        max_amount: float | None = None,
+        group_by: str = "category",
+        sort_by: str = "amount",
+        include_transactions: bool = False,
+        top_n: int = 10,
+    ) -> dict[str, Any]:
+        """Get expense breakdown with advanced period filters and comparison options."""
+        return await quant_get_expenses_impl(
+            agent=agent,
+            period=period,
+            start_date=start_date,
+            end_date=end_date,
+            compare_to=compare_to,
+            categories=categories,
+            exclude_categories=exclude_categories,
+            min_amount=min_amount,
+            max_amount=max_amount,
+            group_by=group_by,
+            sort_by=sort_by,
+            include_transactions=include_transactions,
+            top_n=top_n,
+        )
+
+    @tool
+    async def quant_get_income(
+        period: str = "last_month",
+        top_n: int = 10,
+    ) -> dict[str, Any]:
+        """Get income breakdown by period and source."""
+        return await quant_get_income_impl(agent=agent, period=period, top_n=top_n)
+
+    @tool
+    async def quant_get_cashflow(months: int = 6) -> dict[str, Any]:
+        """Get monthly cash flow series for trend and burn analysis."""
+        return await quant_get_cashflow_impl(agent=agent, months=months)
+
+    @tool
+    async def quant_simulate_spending(
+        expense_amount: float,
+        expense_currency: str = "HKD",
+        fx_rate: float = 1.0,
+        safety_margin_pct: float = 0.05,
+        source: str = "sql",
+    ) -> dict[str, Any]:
+        """Simulate affordability impact of a purchase and return risk-oriented report."""
+        return await quant_simulate_spending_impl(
+            agent=agent,
+            expense_amount=expense_amount,
+            expense_currency=expense_currency,
+            fx_rate=fx_rate,
+            safety_margin_pct=safety_margin_pct,
+            source=source,
+        )
+
+    @tool
+    async def quant_analyze_drawdown(
+        scenario: str = "2020_covid",
+        use_sql: bool = True,
+    ) -> Any:
+        """Analyze historical drawdown impact for crisis scenarios."""
+        return await quant_analyze_drawdown_impl(
+            agent=agent,
+            scenario=scenario,
+            use_sql=use_sql,
+        )
+
+    @tool
+    async def quant_get_accounts() -> list[str]:
+        """Get account schema summary (category structure only, no monetary values)."""
+        return await quant_get_accounts_impl(agent=agent)
+
+    @tool
+    async def cashflow_project_runway(
+        liquid_assets: float,
+        monthly_income: float,
+        monthly_expense: float,
+        monthly_burn: float | None = None,
+        scenarios: list[dict[str, Any]] | None = None,
+    ) -> Any:
+        """Project runway under base and optional scenario assumptions."""
+        return await cashflow_project_runway_impl(
+            agent=agent,
+            liquid_assets=liquid_assets,
+            monthly_income=monthly_income,
+            monthly_expense=monthly_expense,
+            monthly_burn=monthly_burn,
+            scenarios=scenarios,
+        )
+
+    @tool
+    async def cashflow_simulate_life_event(
+        event_type: str,
+        liquid_assets: float,
+        monthly_income: float,
+        monthly_expense: float,
+        event_params: dict[str, Any] | None = None,
+    ) -> Any:
+        """Simulate the financial impact of a life event on runway."""
+        return await cashflow_simulate_life_event_impl(
+            agent=agent,
+            event_type=event_type,
+            liquid_assets=liquid_assets,
+            monthly_income=monthly_income,
+            monthly_expense=monthly_expense,
+            event_params=event_params,
+        )
+
+    @tool
+    async def cashflow_bankruptcy_prob(
+        liquid_assets: float,
+        monthly_income: float,
+        monthly_expense: float,
+        num_simulations: int = 10000,
+        months: int = 120,
+    ) -> Any:
+        """Estimate bankruptcy probability with Monte Carlo simulation."""
+        return await cashflow_bankruptcy_prob_impl(
+            agent=agent,
+            liquid_assets=liquid_assets,
+            monthly_income=monthly_income,
+            monthly_expense=monthly_expense,
+            num_simulations=num_simulations,
+            months=months,
+        )
+
+    @tool
+    async def risk_portfolio_analysis(
+        holdings: dict[str, float],
+        historical_returns: dict[str, Any],
+    ) -> Any:
+        """Calculate portfolio risk metrics from holdings and historical returns."""
+        return await risk_portfolio_analysis_impl(
+            agent=agent,
+            holdings=holdings,
+            historical_returns=historical_returns,
+        )
+
+    @tool
+    async def risk_optimize_allocation(
+        holdings: dict[str, float],
+        historical_returns: dict[str, Any],
+        objective: str = "risk_parity",
+    ) -> Any:
+        """Optimize allocation based on selected risk objective."""
+        return await risk_optimize_allocation_impl(
+            agent=agent,
+            holdings=holdings,
+            historical_returns=historical_returns,
+            objective=objective,
+        )
+
+    @tool
+    async def risk_stress_test(
+        holdings: dict[str, float],
+        scenario: str,
+    ) -> Any:
+        """Run portfolio stress test under a named scenario."""
+        return await risk_stress_test_impl(
+            agent=agent,
+            holdings=holdings,
+            scenario=scenario,
+        )
+
+    @tool
+    async def risk_analyze_drawdown(
+        portfolio_holdings: dict[str, float],
+        current_net_worth: float,
+        current_liquid_assets: float,
+        scenario: str = "2020_covid",
+    ) -> Any:
+        """Analyze drawdown for a concrete portfolio and liquidity position."""
+        return await risk_analyze_drawdown_impl(
+            agent=agent,
+            portfolio_holdings=portfolio_holdings,
+            current_net_worth=current_net_worth,
+            current_liquid_assets=current_liquid_assets,
+            scenario=scenario,
+        )
+
+    @tool
+    async def valuation_debt_score(
+        mortgage_principal: float,
+        mortgage_rate: float,
+        mortgage_term_years: int,
+        other_debt_monthly: float,
+        monthly_income: float,
+    ) -> Any:
+        """Calculate comprehensive debt quality and pressure score."""
+        return await valuation_debt_score_impl(
+            agent=agent,
+            mortgage_principal=mortgage_principal,
+            mortgage_rate=mortgage_rate,
+            mortgage_term_years=mortgage_term_years,
+            other_debt_monthly=other_debt_monthly,
+            monthly_income=monthly_income,
+        )
+
+    @tool
+    async def valuation_prepay_vs_invest(
+        prepay_amount: float,
+        mortgage_rate: float,
+        expected_return: float,
+        years: int,
+    ) -> Any:
+        """Compare mortgage prepayment versus investment opportunity."""
+        return await valuation_prepay_vs_invest_impl(
+            agent=agent,
+            prepay_amount=prepay_amount,
+            mortgage_rate=mortgage_rate,
+            expected_return=expected_return,
+            years=years,
+        )
+
+    @tool
+    async def market_fx_rates(base_currency: str = "HKD") -> dict[str, Any]:
+        """Fetch FX rates and return both direct and reverse currency pairs."""
+        return await market_fx_rates_impl(agent=agent, base_currency=base_currency)
+
+    @tool
+    async def market_macro_indicators() -> Any:
+        """Fetch macro indicators through market data engine."""
+        return await market_macro_indicators_impl(agent=agent)
+
+    @tool
+    async def market_historical_returns(
+        tickers: list[str],
+        period: str = "5y",
+    ) -> Any:
+        """Fetch historical returns for tickers and time period."""
+        return await market_historical_returns_impl(
+            agent=agent,
+            tickers=tickers,
+            period=period,
+        )
+
+    @tool
+    async def scoring_anomaly_detection(
+        values: list[float],
+        z_threshold: float = 2.5,
+        labels: list[str] | None = None,
+    ) -> Any:
+        """Detect anomalies in a numeric series."""
+        return await scoring_anomaly_detection_impl(
+            agent=agent,
+            values=values,
+            z_threshold=z_threshold,
+            labels=labels,
+        )
+
+    @tool
+    async def scoring_burn_stats(burn_series: list[float]) -> Any:
+        """Calculate burn-rate descriptive statistics for a time series."""
+        return await scoring_burn_stats_impl(agent=agent, burn_series=burn_series)
+
+    @tool
+    async def quant_eval_formula(
+        formulas: list[dict[str, Any]],
+        extra_context: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """Evaluate arithmetic formulas against current financial context safely."""
+        return await quant_eval_formula_impl(
+            agent=agent,
+            formulas=formulas,
+            extra_context=extra_context,
+        )
+
+    return [
+        quant_deep_scan,
+        quant_get_balance,
+        quant_get_expenses,
+        quant_get_income,
+        quant_get_cashflow,
+        quant_simulate_spending,
+        quant_analyze_drawdown,
+        quant_get_accounts,
+        cashflow_project_runway,
+        cashflow_simulate_life_event,
+        cashflow_bankruptcy_prob,
+        risk_portfolio_analysis,
+        risk_optimize_allocation,
+        risk_stress_test,
+        risk_analyze_drawdown,
+        valuation_debt_score,
+        valuation_prepay_vs_invest,
+        market_fx_rates,
+        market_macro_indicators,
+        market_historical_returns,
+        scoring_anomaly_detection,
+        scoring_burn_stats,
+        quant_eval_formula,
+    ]
+

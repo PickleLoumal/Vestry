@@ -1,18 +1,18 @@
 """
-Orchestrator Contracts (v5.0).
+Orchestrator contracts for LangGraph tool execution.
 
-Core schemas for tool routing and agent directives:
-- QuantDirectives: Configuration for Quant Agent
-- ScoutDirectives: Configuration for Scout Agent
-- ToolCallSpec: Tool invocation request
-- OrchestrationResult: Output from tool-driven orchestrator
+Core schemas:
+- QuantDirectives: Quant agent execution directives
+- ScoutDirectives: Scout agent execution directives
+- ToolCallRecord: Executed tool call result
+- OrchestrationResult: Data collection output for streaming synthesis
 """
 
 from __future__ import annotations
 
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field
 
 # These imports are needed at runtime for Pydantic model validation
 from vestry.agents.quant.models import QuantReport, SpendingSimulationReport
@@ -157,78 +157,24 @@ class ScoutDirectives(BaseModel):
 
 class ToolCallSpec(BaseModel):
     """
-    Tool call request with optional dependency and parameter injection.
+    Legacy tool call request shape.
 
-    Supports:
-    - Parallel execution: Tools without depends_on run concurrently
-    - Sequential execution: Tools with depends_on wait for dependencies
-    - Parameter injection: inject_from maps output fields to input arguments
-
-    Example:
-        {
-            "name": "quant_simulate_spending",
-            "arguments": {"expense_currency": "HKD"},
-            "depends_on": ["scout_web_search"],
-            "inject_from": {"expense_amount": "scout_web_search.extracted_price"}
-        }
-
-    This will:
-    1. Wait for scout_web_search to complete
-    2. Extract `extracted_price` from scout's output
-    3. Inject it as `expense_amount` argument
-    4. Then execute quant_simulate_spending
+    LangGraph ReAct now owns tool ordering and argument decisions at runtime.
+    We keep this lightweight model for compatibility with remaining call sites.
     """
 
     name: str
     arguments: dict[str, Any] = Field(default_factory=dict)
 
-    depends_on: list[str] = Field(
-        default_factory=list,
-        description=(
-            "List of tool names this tool depends on. "
-            "This tool will wait for all dependencies to complete before execution."
-        ),
-    )
+    @property
+    def depends_on(self) -> list[str]:
+        """Compatibility shim for legacy scheduler code."""
+        return []
 
-    inject_from: dict[str, str] = Field(
-        default_factory=dict,
-        description=(
-            "Map of argument_name -> 'tool_name.output_field' for parameter injection. "
-            "Example: {'expense_amount': 'scout_web_search.extracted_price'} "
-            "will extract extracted_price from scout's output and inject as expense_amount."
-        ),
-    )
-
-    @model_validator(mode="before")
-    @classmethod
-    def _coerce_inject_from(cls, data: Any) -> Any:
-        """Move non-injection literals from inject_from → arguments.
-
-        LLMs sometimes put raw values (e.g. ``{"z_threshold": 2.5}``) in
-        ``inject_from`` instead of ``arguments``.  A valid injection value
-        must be a string matching ``"tool_name.field"`` (contains a dot).
-        Anything else is a misplaced literal and gets relocated.
-        """
-        if not isinstance(data, dict):
-            return data
-        inject = data.get("inject_from")
-        if not inject or not isinstance(inject, dict):
-            return data
-
-        misplaced: list[str] = []
-        for key, val in inject.items():
-            if not isinstance(val, str) or "." not in val:
-                misplaced.append(key)
-
-        if misplaced:
-            args = data.get("arguments") or {}
-            if not isinstance(args, dict):
-                args = {}
-            for key in misplaced:
-                args[key] = inject.pop(key)
-            data["arguments"] = args
-
-        return data
+    @property
+    def inject_from(self) -> dict[str, str]:
+        """Compatibility shim for legacy scheduler code."""
+        return {}
 
 
 class ToolCallRecord(BaseModel):
@@ -256,7 +202,6 @@ class OrchestrationResult(BaseModel):
     quant_report: QuantReport | SpendingSimulationReport | None = None
     scout_payload: dict[str, Any] | None = None
     health: DataHealthReport | None = None
-    strategist_output: dict[str, Any] | None = None
     tool_calls: list[ToolCallRecord] = Field(default_factory=list)
     reasoning: str | None = None
     cfo_knowledge: list[KnowledgeEntry] = Field(

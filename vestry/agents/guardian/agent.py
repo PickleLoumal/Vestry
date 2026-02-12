@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 import time
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Awaitable, Callable
 
 from langfuse import observe, Langfuse
 
@@ -21,7 +21,9 @@ from vestry.logging import get_logger
 from vestry.presentation.schemas.streaming import DataReference
 
 if TYPE_CHECKING:
-    from vestry.mcp_servers.base import ToolSpec
+    from langchain_core.tools import BaseTool
+
+    from vestry.agents.quant import QuantAgent
 
 logger = get_logger(__name__)
 
@@ -39,10 +41,20 @@ class GuardianAgent:
     def __init__(
         self,
         llm_client: AsyncLLMClient | None = None,
-        quant_server: Any | None = None,
+        eval_formula_impl: (
+            Callable[
+                ["QuantAgent", list[dict[str, Any]], dict[str, Any] | None],
+                Awaitable[dict[str, Any]],
+            ]
+            | None
+        ) = None,
+        quant_agent: "QuantAgent | None" = None,
+        quant_tools: list["BaseTool"] | None = None,
     ):
         self._llm = llm_client or AsyncLLMClient()
-        self._quant_server = quant_server  # QuantMcpServer for Phase 3 secondary verification
+        self._eval_formula_impl = eval_formula_impl
+        self._quant_agent = quant_agent
+        self._quant_tools = quant_tools or []
         self.auditor = Auditor(self._llm)
         # Initialize Langfuse client for scoring (optional)
         try:
@@ -137,7 +149,7 @@ class GuardianAgent:
 
             # Phase 3: secondary computation for unconfirmed derived claims
             secondary_claims: list[VerifiedClaim] = []
-            if unconfirmed and self._quant_server:
+            if unconfirmed and self._eval_formula_impl and self._quant_agent:
                 try:
                     secondary_claims = await self._secondary_verify(
                         unconfirmed, registry, references,
@@ -283,28 +295,26 @@ Be thorough — extract ALL verifiable financial data. Be precise — "text" mus
         return valid
 
     # ------------------------------------------------------------------
-    # Phase 3: Secondary Verification via Quant MCP (RAG+MCP pattern)
+    # Phase 3: Secondary Verification via shared Quant tool implementation
     # ------------------------------------------------------------------
 
     def _get_quant_tool_docs(self) -> str:
         """
-        Build tool documentation string from quant MCP tool specs.
+        Build tool documentation string from injected quant tools.
         Mirrors the orchestrator's pattern of giving the LLM tool awareness.
         """
-        specs: list[ToolSpec] = self._quant_server.list_tools()
         # Filter to verification-relevant tools
         relevant_names = {
             "quant_eval_formula", "quant_get_balance",
             "cashflow_project_runway", "valuation_debt_score",
         }
         lines: list[str] = []
-        for spec in specs:
-            if spec.name in relevant_names:
-                params = json.dumps(spec.input_schema, ensure_ascii=False) if spec.input_schema else "{}"
-                lines.append(
-                    f"- **{spec.name}**: {spec.description}\n"
-                    f"  Input: {params}"
-                )
+        for quant_tool in self._quant_tools:
+            name = getattr(quant_tool, "name", "")
+            if name not in relevant_names:
+                continue
+            description = getattr(quant_tool, "description", "")
+            lines.append(f"- **{name}**: {description}")
         return "\n".join(lines) if lines else "(no tools available)"
 
     async def _secondary_verify(
@@ -314,20 +324,21 @@ Be thorough — extract ALL verifiable financial data. Be precise — "text" mus
         references: list[DataReference] | None,
     ) -> list[VerifiedClaim]:
         """
-        MCP-routed secondary verification (orchestrator pattern).
+        Tool-function secondary verification (orchestrator pattern).
 
-        Guardian does NOT compute — all computation is delegated to quant MCP.
+        Guardian does NOT compute — all computation is delegated to
+        quant_eval_formula_impl.
 
         Flow:
         1. Build registry context (variable name → value) for formula evaluation
         2. Give LLM: unconfirmed claims + available quant tools
         3. LLM generates formulas referencing financial variables
-        4. Batch-call quant_eval_formula via MCP (quant does the computation)
-        5. Guardian only compares MCP results to claimed values
+        4. Batch-call quant_eval_formula_impl (quant does the computation)
+        5. Guardian only compares computed results to claimed values
 
-        Only runs if self._quant_server is available. Returns empty list on failure.
+        Only runs if quant evaluation dependencies are injected.
         """
-        if not self._quant_server or not self._llm.enabled:
+        if not self._eval_formula_impl or not self._quant_agent or not self._llm.enabled:
             return []
 
         # ── Step 1: Build extra context from ground-truth registry ──
@@ -366,8 +377,8 @@ Be thorough — extract ALL verifiable financial data. Be precise — "text" mus
             ensure_ascii=False,
         )
 
-        formula_prompt = f"""You are verifying derived financial numbers using quant MCP tools.
-All computation MUST be delegated to the quant_eval_formula tool — you generate formulas, the tool computes.
+        formula_prompt = f"""You are verifying derived financial numbers using quant tool functions.
+All computation MUST be delegated to quant_eval_formula_impl — you generate formulas, the tool computes.
 
 AVAILABLE QUANT TOOLS:
 {tool_docs}
@@ -420,8 +431,8 @@ Output JSON:
             logger.warning("secondary_verify_llm_formula_failed", error=str(e))
             return []
 
-        # ── Step 3: Batch-call quant_eval_formula via MCP ──
-        # Build batch payload for quant MCP (Guardian does NOT eval anything)
+        # ── Step 3: Batch-call quant_eval_formula_impl ──
+        # Build batch payload for shared quant tool function.
         eval_batch: list[dict[str, Any]] = []
         batch_index_map: list[int] = []  # maps batch position → unconfirmed index
 
@@ -446,30 +457,25 @@ Output JSON:
             return []
 
         try:
-            mcp_result = await self._quant_server.call_tool(
-                "quant_eval_formula",
-                {
-                    "formulas": eval_batch,
-                    "extra_context": {
-                        k: v for k, v in extra_context.items()
-                        if isinstance(v, (int, float))
-                    },
+            eval_output = await self._eval_formula_impl(
+                self._quant_agent,
+                formulas=eval_batch,
+                extra_context={
+                    k: v for k, v in extra_context.items()
+                    if isinstance(v, (int, float))
                 },
             )
         except Exception as e:
-            logger.warning("secondary_verify_mcp_eval_failed", error=str(e))
+            logger.warning("secondary_verify_quant_eval_failed", error=str(e))
             return []
 
-        if not mcp_result.ok:
-            logger.warning(
-                "secondary_verify_mcp_eval_error",
-                error=mcp_result.error,
-            )
+        if not isinstance(eval_output, dict):
+            logger.warning("secondary_verify_quant_eval_invalid_output")
             return []
 
-        # ── Step 4: Compare MCP results to claimed values ──
+        # ── Step 4: Compare computed results to claimed values ──
         # Guardian's only role: comparison, not computation
-        eval_results = mcp_result.output.get("results", [])
+        eval_results = eval_output.get("results", [])
         secondary_claims: list[VerifiedClaim] = []
 
         for i, result_entry in enumerate(eval_results):
@@ -500,12 +506,12 @@ Output JSON:
                 is_match = abs_diff <= 1.0  # 1 percentage point tolerance
                 rel_err = abs_diff / abs(claimed_value) if claimed_value != 0 else abs_diff
             else:
-                # MCP already computed rel_error — use it if available
+                # quant_eval_formula_impl already computed rel_error when possible.
                 rel_err = result_entry.get("rel_error")
                 is_match = result_entry.get("match", False)
 
                 if rel_err is None:
-                    # Fallback: compute comparison only (not the formula — that was MCP's job)
+                    # Fallback: compute comparison only (not the formula generation step).
                     if claimed_value == 0:
                         continue
                     rel_err = abs(computed - claimed_value) / abs(claimed_value)
@@ -542,7 +548,7 @@ Output JSON:
                         confidence=confidence,
                         reference_id=ref_id,
                         claimed_value=claimed_value,
-                        tooltip=f"Source: Quant MCP | Corrected from {claimed_value:.4g} to {computed:.4g} | {formula_str}",
+                        tooltip=f"Source: Quant Tool | Corrected from {claimed_value:.4g} to {computed:.4g} | {formula_str}",
                     ),
                 )
             else:
@@ -563,7 +569,7 @@ Output JSON:
                         match_type="exact",
                         confidence=confidence,
                         reference_id=ref_id,
-                        tooltip=f"Source: Quant MCP | {formula_str} = {computed:.4g}",
+                        tooltip=f"Source: Quant Tool | {formula_str} = {computed:.4g}",
                     ),
                 )
 
@@ -571,7 +577,7 @@ Output JSON:
             "secondary_verify_complete",
             unconfirmed=len(unconfirmed),
             verified=len(secondary_claims),
-            mcp_tool="quant_eval_formula",
+            eval_impl="quant_eval_formula_impl",
         )
         return secondary_claims
 

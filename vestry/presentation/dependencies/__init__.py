@@ -33,12 +33,12 @@ Type Aliases:
 Usage:
     In route handlers::
 
-        @router.post("/analyze")
-        async def analyze(
+        @router.post("/analyze/stream")
+        async def analyze_stream(
             request: AnalyzeRequest,
             service: PipelineServiceDep  # Type alias with Depends
         ) -> Response:
-            return await service.run(request.query)
+            return service.deep_scan_stream(request.query)
 
 Design:
     Dependencies are singletons per request by default. For true

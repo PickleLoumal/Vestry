@@ -3,19 +3,15 @@ Analysis Service.
 
 Orchestrates multi-agent analysis pipelines with Dependency Injection.
 
-    v6.0 Architecture:
-    - deep_scan(): Returns ResultChunk with markdown payload
+    Current architecture:
     - deep_scan_stream(): Streaming analysis with progress events
 """
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, AsyncGenerator, Literal
+from typing import AsyncGenerator, Literal
 
 from vestry.domain.interfaces import IPipelineService
-
-if TYPE_CHECKING:
-    from vestry.presentation.schemas.streaming import ResultChunk
 
 
 class AnalysisService:
@@ -39,34 +35,6 @@ class AnalysisService:
             pipeline_service: The analysis pipeline to use.
         """
         self._pipeline = pipeline_service
-
-    async def deep_scan(
-        self,
-        query: str | None = None,
-        session_id: str | None = None,
-        provider: Literal["xai", "gemini"] | None = None,
-    ) -> ResultChunk:
-        """
-        Run deep scan analysis with intent-driven routing.
-
-        v6.0 Architecture:
-        - Orchestrator selects tools dynamically
-        - Returns ResultChunk with markdown payload
-        - Session-based conversation memory for context continuity
-
-        Args:
-            query: User query for analysis.
-            session_id: Optional session identifier for conversation memory.
-            provider: Optional LLM provider override ('xai' or 'gemini').
-
-        Returns:
-            ResultChunk with markdown content and source URLs.
-        """
-        return await self._pipeline.deep_scan(
-            query=query or "Financial overview",
-            session_id=session_id,
-            provider=provider,
-        )
 
     def deep_scan_stream(
         self,

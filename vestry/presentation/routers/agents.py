@@ -4,7 +4,6 @@ Agents router.
 Handles AI agent pipeline endpoints with Dependency Injection.
 
 v4.0 Architecture:
-- /analyze: Synchronous analysis with intent-driven routing
 - /analyze/stream: Streaming analysis with progress events
 
 v7.0 Verification:
@@ -28,7 +27,7 @@ from vestry.presentation.dependencies import (
     verify_bearer_token,
 )
 from vestry.presentation.schemas.agents import ChatStreamRequest, VerifyRequest, VerifyResponse
-from vestry.presentation.schemas.streaming import DataReference, ResultChunk
+from vestry.presentation.schemas.streaming import DataReference
 
 logger = get_logger(__name__)
 router = APIRouter()
@@ -37,58 +36,6 @@ router = APIRouter()
 # =============================================================================
 # v4.0 Endpoints - Intent-Driven Architecture
 # =============================================================================
-
-
-@router.post(
-    "/analyze",
-    dependencies=[Depends(verify_bearer_token)],
-    response_model=ResultChunk,
-    responses={
-        200: {
-            "description": "ResultChunk with markdown response",
-            "content": {
-                "application/json": {
-                    "examples": {
-                        "expense_breakdown": {
-                            "summary": "Example markdown response for expense breakdown",
-                            "value": {
-                                "type": "result",
-                                "markdown": "Your total expense for last_month was [[Total Expense:HKD 45,320:quant]].",
-                                "source_urls": [],
-                            },
-                        }
-                    }
-                }
-            },
-        }
-    },
-)
-async def analyze(
-    service: Annotated[AnalysisService, Depends(get_analysis_service)],
-    body: ChatStreamRequest,
-) -> ResultChunk:
-    """
-    v6.1: Analyze query and return markdown response payload.
-
-    This endpoint implements the intent-driven architecture:
-    1. Query -> Orchestrator (intent classification with taxonomy)
-    2. Agents execute based on intent.required_agents
-    3. Health-based routing (error/onboarding/normal)
-    4. Output tool generates markdown content
-    5. Pipeline assembles markdown payload
-
-    Returns:
-        ResultChunk with markdown and source URLs.
-    """
-    try:
-        result = await service.deep_scan(
-            query=body.query,
-            session_id=body.session_id,
-            provider=body.provider,
-        )
-        return result
-    except Exception as exc:
-        raise HTTPException(status_code=500, detail=str(exc)) from exc
 
 
 @router.post(

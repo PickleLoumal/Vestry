@@ -8,9 +8,10 @@ Define abstract contracts for all agents to enable:
 
 Following Clean Architecture: Domain layer knows nothing about Infrastructure.
 
-v5.0 Update:
-- IStrategistAgent.synthesize() returns markdown output
-- IPipelineService returns ResultChunk with markdown payload
+v6.2 Update:
+- Strategist supports both blocking and streaming markdown synthesis
+- Pipeline interface is streaming-first (NDJSON events + final result payload)
+- Legacy non-stream `deep_scan()` contract removed from IPipelineService
 """
 
 from __future__ import annotations
@@ -28,7 +29,6 @@ if TYPE_CHECKING:
     from vestry.agents.strategist.models import StrategistOutput
     from vestry.infrastructure.rag.models import KnowledgeEntry, MemoryContext
     from vestry.orchestrator.models import OrchestrationResult, QuantDirectives, ScoutDirectives
-    from vestry.presentation.schemas.streaming import ResultChunk
 
 
 class IOrchestrator(Protocol):
@@ -55,7 +55,6 @@ class IOrchestrator(Protocol):
         ],
         account_schema: list[str] | None = None,
         memory_context: MemoryContext | None = None,
-        skip_strategist: bool = False,
     ) -> OrchestrationResult:
         """
         Execute tool-driven orchestration from user query.
@@ -65,12 +64,9 @@ class IOrchestrator(Protocol):
             on_event: Callback for streaming events to the presentation layer.
             account_schema: Top-2 level account names from the ledger.
             memory_context: Optional conversation history context for follow-up handling.
-            skip_strategist: If True, skip strategist execution (for streaming mode).
-                            Data tools + output planning still run.
 
         Returns:
             OrchestrationResult with tool outputs and routing metadata.
-            When skip_strategist=True, strategist_output will be None.
         """
         ...
 
@@ -340,40 +336,18 @@ class IPipelineService(Protocol):
     """
     Interface for the Analysis Pipeline.
 
-    v5.0 Architecture:
-    - deep_scan() returns ResultChunk with markdown payload
+    v6.2 Architecture:
+    - deep_scan_stream() emits NDJSON progress + final result chunk
     - Session-based conversation memory for context continuity
+    - Provider override supported for orchestrator + strategist
     """
-
-    @abstractmethod
-    async def deep_scan(
-        self,
-        query: str = "Portfolio and macro watch",
-        session_id: str | None = None,
-    ) -> ResultChunk:
-        """
-        Execute the analysis pipeline with tool-driven routing.
-
-        v6.0 Architecture:
-        - Orchestrator selects tools dynamically
-        - Returns ResultChunk with markdown response
-        - Maintains conversation memory per session
-
-        Args:
-            query: User query for analysis.
-            session_id: Optional session identifier for conversation memory.
-                       If None, a new session ID will be generated.
-
-        Returns:
-            ResultChunk: Final response payload with markdown content
-        """
-        ...
 
     @abstractmethod
     def deep_scan_stream(
         self,
         query: str = "Portfolio and macro watch",
         session_id: str | None = None,
+        provider: Literal["xai", "gemini"] | None = None,
     ) -> AsyncGenerator[str, None]:
         """
         Execute the analysis pipeline with streaming events.
@@ -381,6 +355,7 @@ class IPipelineService(Protocol):
         Args:
             query: User query for analysis.
             session_id: Optional session identifier for conversation memory.
+            provider: Optional LLM provider override for orchestrator + strategist.
 
         Returns:
             AsyncGenerator yielding NDJSON events and final result.

@@ -25,8 +25,8 @@ dependencies = [
     "voyageai>=0.3.7",
     "langchain>=0.3.0",
     "langchain-openai>=0.3.0",
-    "mcp>=1.0.0",
-    "fastmcp>=0.1.0",
+    "langgraph>=0.2.0",
+    "langgraph-bigtool>=0.0.3",
     # Financial engineering libraries (P0)
     "scipy>=1.11.0",
     "numpy-financial>=1.0.0",

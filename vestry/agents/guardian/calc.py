@@ -1,7 +1,7 @@
 """
-Backward-compat re-export. Computation now lives in quant MCP.
+Backward-compat re-export. Computation now lives in quant domain.
 """
 
-from vestry.mcp_servers.quant.calc import FormulaError, safe_eval
+from vestry.agents.quant.calc import FormulaError, safe_eval
 
 __all__ = ["FormulaError", "safe_eval"]

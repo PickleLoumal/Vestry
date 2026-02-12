@@ -8,7 +8,6 @@ so we use ChatOpenAI with custom base_url for both.
 from __future__ import annotations
 
 from functools import lru_cache
-from typing import Literal
 
 from langchain_openai import ChatOpenAI
 
@@ -22,6 +21,38 @@ _PROVIDER_BASE_URLS: dict[str, str] = {
     "xai": "https://api.x.ai/v1",
     "gemini": "https://generativelanguage.googleapis.com/v1beta/openai/",
 }
+
+_DEFAULT_MAX_TOKENS = 800
+_ORCHESTRATOR_MAX_TOKENS = 4096
+
+
+def _resolve_provider(provider: str | None) -> str:
+    effective = provider or settings.llm_provider
+    return effective if effective in _PROVIDER_BASE_URLS else "xai"
+
+
+def _build_chat_openai(provider: str, *, max_tokens: int) -> ChatOpenAI:
+    if provider == "gemini":
+        model = settings.gemini_model
+        api_key = settings.gemini_api_key
+    else:
+        model = settings.xai_model
+        api_key = settings.xai_api_key
+
+    llm = ChatOpenAI(
+        model=model,
+        api_key=api_key,
+        base_url=_PROVIDER_BASE_URLS[provider],
+        temperature=0.1,
+        max_tokens=max_tokens,
+    )
+    logger.info(
+        "langchain_llm_initialized",
+        model=model,
+        provider=provider,
+        max_tokens=max_tokens,
+    )
+    return llm
 
 
 @lru_cache(maxsize=4)
@@ -37,30 +68,20 @@ def get_langchain_llm(provider: str | None = None) -> ChatOpenAI:
     Returns:
         ChatOpenAI: LangChain chat model for the provider.
     """
-    effective = provider or settings.llm_provider
+    effective = _resolve_provider(provider)
+    return _build_chat_openai(effective, max_tokens=_DEFAULT_MAX_TOKENS)
 
-    if effective == "gemini":
-        model = settings.gemini_model
-        api_key = settings.gemini_api_key
-    else:
-        model = settings.xai_model
-        api_key = settings.xai_api_key
 
-    base_url = _PROVIDER_BASE_URLS.get(effective, _PROVIDER_BASE_URLS["xai"])
+@lru_cache(maxsize=4)
+def get_orchestrator_llm(provider: str | None = None) -> ChatOpenAI:
+    """
+    Get a tool-calling optimized LLM for the orchestrator.
 
-    llm = ChatOpenAI(
-        model=model,
-        api_key=api_key,
-        base_url=base_url,
-        temperature=0.1,
-        max_tokens=800,
-    )
-    logger.info(
-        "langchain_llm_initialized",
-        model=model,
-        provider=effective,
-    )
-    return llm
+    Uses a higher output token limit to reduce truncation risk when the model
+    emits JSON tool_calls for multiple tools in one turn.
+    """
+    effective = _resolve_provider(provider)
+    return _build_chat_openai(effective, max_tokens=_ORCHESTRATOR_MAX_TOKENS)
 
 
 class VestryChatModel:

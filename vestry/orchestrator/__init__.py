@@ -1,7 +1,7 @@
 """
 Tool-driven Orchestrator (v5.0).
 
-The orchestrator selects tools dynamically using RAG and MCP-style routing.
+The orchestrator selects tools dynamically using LangGraph tool calling.
 """
 
 from vestry.orchestrator.agent import Orchestrator
@@ -10,10 +10,8 @@ from vestry.orchestrator.models import (
     QuantDirectives,
     ScoutDirectives,
     ToolCallRecord,
-    ToolCallSpec,
 )
-from vestry.orchestrator.rag_retriever import RagToolRetriever
-from vestry.orchestrator.tools import McpToolRouter
+from vestry.orchestrator.tools import create_all_tools
 
 __all__ = [
     "Orchestrator",
@@ -21,7 +19,5 @@ __all__ = [
     "QuantDirectives",
     "ScoutDirectives",
     "ToolCallRecord",
-    "ToolCallSpec",
-    "RagToolRetriever",
-    "McpToolRouter",
+    "create_all_tools",
 ]
