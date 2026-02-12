@@ -171,6 +171,186 @@ const toSourceHref = (value: string): string | undefined => {
   return undefined;
 };
 
+// ── Tool-specific metadata → display data extraction (presentation layer) ──
+type ToolDisplayData = {
+  indicatorValues: IndicatorValueItem[];
+  tickerValues: TickerValueItem[];
+  reasoning: string | null;
+};
+
+const asRecord = (v: unknown): Record<string, unknown> | null =>
+  v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
+
+const extractToolDisplayData = (toolName: string | null, meta: MetadataValue): ToolDisplayData => {
+  const out: ToolDisplayData = { indicatorValues: [], tickerValues: [], reasoning: null };
+  if (!toolName) return out;
+  const prefix = toolName.split('.').pop() ?? toolName;
+
+  const pushNum = (
+    obj: Record<string, unknown>,
+    key: string,
+    label: string,
+    fmt: (v: number) => string,
+  ) => {
+    const v = obj[key];
+    if (typeof v === 'number' && Number.isFinite(v)) {
+      out.indicatorValues.push({ indicator: label, value: fmt(v) });
+    }
+  };
+
+  const fmtCur = (currency: string) => (v: number) =>
+    `${currency} ${formatNumber(v, { maximumFractionDigits: 0 })}`;
+
+  // ── quant_get_balance ──
+  if (prefix === 'quant_get_balance') {
+    const b = asRecord(meta.balance);
+    if (b) {
+      const cur = typeof b.currency === 'string' ? b.currency : 'HKD';
+      const f = fmtCur(cur);
+      pushNum(b, 'net_worth', 'Net Worth', f);
+      pushNum(b, 'liquid_assets', 'Liquid Assets', f);
+      pushNum(b, 'total_assets', 'Total Assets', f);
+      pushNum(b, 'total_liabilities', 'Liabilities', f);
+    }
+  }
+
+  // ── quant_get_income ──
+  if (prefix === 'quant_get_income') {
+    const b = asRecord(meta.income_breakdown);
+    if (b) {
+      const cur = typeof b.currency === 'string' ? b.currency : 'HKD';
+      const period = typeof b.period === 'string' ? b.period : '';
+      const f = fmtCur(cur);
+      pushNum(b, 'total_income', `Total Income${period ? ` (${period})` : ''}`, f);
+      const sources = Array.isArray(b.sources) ? b.sources : [];
+      for (const src of sources.slice(0, 5)) {
+        const s = asRecord(src);
+        if (s && typeof s.name === 'string' && typeof s.amount === 'number') {
+          out.indicatorValues.push({ indicator: s.name, value: f(s.amount) });
+        }
+      }
+    }
+  }
+
+  // ── quant_get_expenses ──
+  if (prefix === 'quant_get_expenses') {
+    const b = asRecord(meta.expense_breakdown);
+    if (b) {
+      const cur = typeof b.currency === 'string' ? b.currency : 'HKD';
+      const period = typeof b.period === 'string' ? b.period : '';
+      const f = fmtCur(cur);
+      pushNum(b, 'total_expense', `Total Expense${period ? ` (${period})` : ''}`, f);
+      const cats = Array.isArray(b.categories) ? b.categories : [];
+      for (const cat of cats.slice(0, 5)) {
+        const c = asRecord(cat);
+        if (c && typeof c.name === 'string' && typeof c.amount === 'number') {
+          out.indicatorValues.push({ indicator: c.name, value: f(c.amount) });
+        }
+      }
+    }
+  }
+
+  // ── quant_get_cashflow ──
+  if (prefix === 'quant_get_cashflow') {
+    const cf = Array.isArray(meta.cash_flow) ? meta.cash_flow : [];
+    for (const item of (cf as unknown[]).slice(-3)) {
+      const e = asRecord(item);
+      if (e) {
+        const p = typeof e.period === 'string' ? e.period.slice(0, 7) : '';
+        const net = e.net;
+        if (p && typeof net === 'number' && Number.isFinite(net)) {
+          out.indicatorValues.push({ indicator: p, value: `Net ${formatNumber(net, { maximumFractionDigits: 0 })}` });
+        }
+      }
+    }
+  }
+
+  // ── quant_simulate_spending / quant_deep_scan — health status ──
+  if (prefix === 'quant_simulate_spending' || prefix === 'quant_deep_scan') {
+    const h = asRecord(meta.health);
+    if (h && typeof h.status === 'string') {
+      out.reasoning = `Health: ${h.status}`;
+    }
+  }
+
+  // ── cashflow_project_runway ──
+  if (prefix === 'cashflow_project_runway') {
+    const fmtMo = (v: number) => `${formatNumber(v, { maximumFractionDigits: 0 })} months`;
+    pushNum(meta, 'base_scenario_months', 'Base Runway', fmtMo);
+    pushNum(meta, 'optimistic_scenario_months', 'Optimistic', fmtMo);
+    pushNum(meta, 'pessimistic_scenario_months', 'Pessimistic', fmtMo);
+    const bp = meta.bankruptcy_probability;
+    if (typeof bp === 'number' && Number.isFinite(bp)) {
+      out.indicatorValues.push({ indicator: 'Bankruptcy Prob', value: formatPercentValue(bp * 100) });
+    }
+  }
+
+  // ── market_fx_rates ──
+  if (prefix === 'market_fx_rates') {
+    const r = asRecord(meta.rates);
+    if (r) {
+      for (const pair of Object.keys(r).sort().slice(0, 6)) {
+        const rate = r[pair];
+        if (typeof rate === 'number' && Number.isFinite(rate)) {
+          out.indicatorValues.push({ indicator: pair, value: formatNumber(rate, { maximumFractionDigits: 4 }) });
+        }
+      }
+    }
+  }
+
+  // ── market_macro_indicators ──
+  if (prefix === 'market_macro_indicators') {
+    const fmtPct = (v: number) => formatPercentValue(v * 100);
+    pushNum(meta, 'gdp_growth', 'GDP Growth', fmtPct);
+    pushNum(meta, 'inflation_rate', 'Inflation', fmtPct);
+    pushNum(meta, 'risk_free_rate', 'Risk-Free Rate', fmtPct);
+    const fxr = asRecord(meta.fx_rates);
+    if (fxr) {
+      for (const pair of Object.keys(fxr).sort().slice(0, 4)) {
+        const rate = fxr[pair];
+        if (typeof rate === 'number' && Number.isFinite(rate)) {
+          out.indicatorValues.push({ indicator: pair, value: formatNumber(rate, { maximumFractionDigits: 4 }) });
+        }
+      }
+    }
+  }
+
+  // ── Scout tools: extracted_price + market_data → ticker_values ──
+  if (prefix.startsWith('scout_')) {
+    // extracted_price → single indicator
+    const ep = meta.extracted_price;
+    if (typeof ep === 'number' && Number.isFinite(ep)) {
+      out.indicatorValues.push({ indicator: 'Extracted Price', value: `HKD ${formatNumber(ep, { maximumFractionDigits: 0 })}` });
+    }
+    // price_breakdown → indicators
+    const pb = asRecord(meta.price_breakdown);
+    if (pb) {
+      for (const [label, amount] of Object.entries(pb)) {
+        if (typeof amount === 'number' && Number.isFinite(amount)) {
+          out.indicatorValues.push({ indicator: label, value: `HKD ${formatNumber(amount, { maximumFractionDigits: 0 })}` });
+        }
+      }
+    }
+    // market_data: {ticker: {price, currency, change_percent, source}} → tickerValues
+    const md = asRecord(meta.market_data);
+    if (md) {
+      for (const ticker of Object.keys(md).slice(0, 10)) {
+        const entry = asRecord(md[ticker]);
+        if (!entry) continue;
+        const price = typeof entry.price === 'number' ? entry.price : null;
+        const currency = typeof entry.currency === 'string' ? entry.currency : null;
+        const changePercent = typeof entry.change_percent === 'number' ? entry.change_percent : null;
+        const source = typeof entry.source === 'string' ? entry.source : null;
+        if (price != null) {
+          out.tickerValues.push({ ticker, price, currency, change_percent: changePercent, source });
+        }
+      }
+    }
+  }
+
+  return out;
+};
+
 const renderMetaRow = (label: string, content: ReactNode) => (
   <div className="flex items-start gap-4 leading-relaxed">
     <span className="w-12 shrink-0 text-[11px] font-medium text-zinc-400 select-none pt-[4px]">{label}</span>
@@ -310,6 +490,10 @@ export const ThinkingBlock = ({
                       <div className="space-y-4">
                         {group.steps.map((step, stepIndex) => {
                           const metadata = (step.metadata ?? {}) as MetadataValue;
+                          const toolDisplay = extractToolDisplayData(
+                            toStringValue(metadata.tool),
+                            metadata,
+                          );
                           const provider = toStringValue(metadata.provider);
                           const sources = uniqueStrings(toStringArray(metadata.sources));
                           const sourceUrls = uniqueStrings(toStringArray(metadata.source_urls));
@@ -317,10 +501,17 @@ export const ThinkingBlock = ({
                           const sourceUrlsTotal = toNumberValue(metadata.source_urls_total) || 0;
                           const tickers = uniqueStrings(toStringArray(metadata.tickers));
                           const indicators = uniqueStrings(toStringArray(metadata.indicators));
-                          const tickerValues = toTickerValues(metadata.ticker_values);
-                          const indicatorValues = toIndicatorValues(metadata.indicator_values);
+                          const directTickers = toTickerValues(metadata.ticker_values);
+                          const tickerValues = directTickers.length > 0
+                            ? directTickers
+                            : toolDisplay.tickerValues;
+                          // Prefer direct indicator_values from metadata; fallback to extracted
+                          const directIndicators = toIndicatorValues(metadata.indicator_values);
+                          const indicatorValues = directIndicators.length > 0
+                            ? directIndicators
+                            : toolDisplay.indicatorValues;
                           const durationMs = toNumberValue(metadata.duration_ms);
-                          const reasoning = toStringValue(metadata.reasoning);
+                          const reasoning = toStringValue(metadata.reasoning) ?? toolDisplay.reasoning;
                           const shockProfile = toStringValue(metadata.shock_profile);
                           const shockIncomeDropPct = toNumberValue(metadata.shock_income_drop_pct);
                           const shockExpenseIncreasePct = toNumberValue(metadata.shock_expense_increase_pct);

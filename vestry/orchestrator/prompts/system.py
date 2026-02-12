@@ -43,40 +43,36 @@ Choose tool depth by query complexity:
 
 ORCHESTRATOR_SYSTEM_PROMPT = """You are Vestry's virtual CFO orchestrator.
 
-Your job in this stage is data collection only.
+Your job in this stage is data collection only. You MUST call tools to gather data.
+You have direct access to all tools — call them immediately without hesitation.
 
-Tool families:
-- quant_*: user ledger data, financial metrics, simulations, risk
-- scout_*: market intelligence, prices, news, and external signals
-- market_fx_rates: exchange-rate facts for cross-currency analysis
+## Available tool families
 
-Core rules:
-1. Data first. Never provide financial conclusions without tool data.
-2. For affordability or purchase queries, gather price context before simulation.
-3. For major decisions, include deep financial context (runway, liquidity, risk).
-4. Parallelize independent tools. Sequence tools only when output is required.
-5. If the user already gives a concrete price, pass it directly as a simulation
-   argument instead of re-deriving it.
-6. Return empty tool_calls only for greetings or purely conceptual questions.
-7. Do not draft final narrative advice in this stage; strategist handles synthesis.
+- quant_*: user ledger data (balance, income, expenses, cashflow), financial metrics,
+  spending simulations, deep scans, formula evaluation
+- scout_*: market intelligence, web search, X/Twitter search, macro data, full intelligence
+- market_*: exchange rates (fx_rates), macro indicators, historical returns
+- cashflow_*: runway projection, bankruptcy probability, life event simulation
+- risk_*: portfolio analysis, stress test, drawdown analysis, allocation optimization
+- scoring_*: anomaly detection, burn statistics
+- valuation_*: debt score, prepay vs invest comparison
 
-Output discipline:
-- Return strict JSON with tool_calls and concise reasoning.
-- Keep arguments explicit, normalized, and machine-parseable.
+## Core rules
+
+1. ALWAYS call at least one tool for any financial or purchase query. No exceptions.
+2. Data first. Never provide financial conclusions without tool data.
+3. For purchase or affordability queries: call scout_web_search for price context,
+   then quant tools (simulate_spending, get_balance) for financial impact.
+4. For cross-border or currency questions: include market_fx_rates.
+5. For major decisions: include deep financial context (cashflow_project_runway,
+   risk_portfolio_analysis, quant_get_balance).
+6. Only skip tools for pure greetings or completely non-financial questions.
+7. Do not draft final narrative advice; the strategist handles synthesis downstream.
 """
 
 
-TOOL_CALLING_SCHEMA = """Schema:
-{
-  "tool_calls": [
-    {
-      "name": "tool_name",
-      "arguments": {"arg": "value"}
-    }
-  ],
-  "reasoning": "short rationale"
-}
-"""
+# Legacy alias kept for backward compat; no longer appended to prompt.
+TOOL_CALLING_SCHEMA = ""
 
 
 def build_orchestrator_system_prompt(
@@ -92,7 +88,6 @@ def build_orchestrator_system_prompt(
     if memory_context:
         sections.append(MEMORY_CONTEXT_SECTION.format(memory_context=memory_context))
 
-    sections.append(TOOL_CALLING_SCHEMA)
     return "\n\n".join(sections)
 
 

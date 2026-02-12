@@ -544,36 +544,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/agents/analyze": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Analyze
-         * @description v6.1: Analyze query and return markdown response payload.
-         *
-         *     This endpoint implements the intent-driven architecture:
-         *     1. Query -> Orchestrator (intent classification with taxonomy)
-         *     2. Agents execute based on intent.required_agents
-         *     3. Health-based routing (error/onboarding/normal)
-         *     4. Output tool generates markdown content
-         *     5. Pipeline assembles markdown payload
-         *
-         *     Returns:
-         *         ResultChunk with markdown and source URLs.
-         */
-        post: operations["analyze_agents_analyze_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/agents/analyze/stream": {
         parameters: {
             query?: never;
@@ -781,6 +751,28 @@ export interface paths {
          *         List of MarketQuote objects.
          */
         post: operations["get_multiple_quotes_market_quotes_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/context/environment": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Environment
+         * @description Return environment context for Hong Kong: city, timezone, temperature, weather.
+         *
+         *     Weather fetched from Open-Meteo (free, no API key). Cached for 5 min.
+         */
+        get: operations["get_environment_context_environment_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1055,74 +1047,6 @@ export interface components {
              * @description LLM provider to use: 'xai' for xAI/Grok, 'gemini' for Google Gemini. Defaults to config.llm_provider.
              */
             provider?: ("xai" | "gemini") | null;
-        };
-        /**
-         * DataReference
-         * @description Individual data source reference with provenance metadata.
-         *
-         *     Used by the citation reference system to track the origin of
-         *     data points displayed in [[label:value:source]] citations.
-         *     Backend injects these; frontend matches by (label, value, source) tuple.
-         */
-        DataReference: {
-            /**
-             * Id
-             * @description Reference number (1, 2, 3...) - assigned by collector
-             */
-            id: number;
-            /**
-             * Source
-             * @description Data source type: quant (ledger), calc (computed), scout (market)
-             * @enum {string}
-             */
-            source: "quant" | "calc" | "scout";
-            /**
-             * Label
-             * @description Human-readable label (e.g., 'Net Worth', 'Runway')
-             * @example Net Worth
-             * @example Runway
-             * @example Burn Rate
-             * @example AAPL Price
-             */
-            label: string;
-            /**
-             * Value
-             * @description Formatted value string (e.g., 'HKD 3.48M', '6.2 months')
-             * @example HKD 3.48M
-             * @example 6.2 months
-             * @example USD 182.52
-             */
-            value: string;
-            /**
-             * Api Endpoint
-             * @description API endpoint or query that produced this data (e.g., 'firefly_sql/get_net_worth')
-             */
-            api_endpoint?: string | null;
-            /**
-             * Query Timestamp
-             * @description ISO timestamp when the data was queried
-             */
-            query_timestamp?: string | null;
-            /**
-             * Calculation Method
-             * @description For calc sources: description of calculation (e.g., 'Cashflow DAG projection')
-             */
-            calculation_method?: string | null;
-            /**
-             * Raw Fields
-             * @description Raw database fields used in this data point
-             */
-            raw_fields?: string[] | null;
-            /**
-             * Url
-             * @description For scout sources: external URL where data was fetched
-             */
-            url?: string | null;
-            /**
-             * Confidence
-             * @description Confidence score (0-1) for calculated values
-             */
-            confidence?: number | null;
         };
         /**
          * FinancialProfile
@@ -1771,47 +1695,6 @@ export interface components {
             amount: number;
         };
         /**
-         * ResultChunk
-         * @description Final result chunk containing the markdown response.
-         *
-         *     This is the last chunk emitted in a streaming response.
-         *     Frontend should render markdown and optional source URLs.
-         *
-         *     Citation Reference System:
-         *         The `references` field contains DataReference objects that provide
-         *         provenance metadata for [[label:value:source]] citations in markdown.
-         *         Frontend matches citations to references by (label, value, source) tuple.
-         */
-        ResultChunk: {
-            /**
-             * @description Chunk type discriminator (enum property replaced by openapi-typescript)
-             * @enum {string}
-             */
-            type: "result";
-            /**
-             * Markdown
-             * @description Full markdown response with inline [[citations]]
-             */
-            markdown: string;
-            /**
-             * Source Urls
-             * @description Reference links collected from Scout/web search
-             */
-            source_urls?: string[];
-            /**
-             * Formulas
-             * @description LaTeX formulas from Quant calculations (e.g., opportunity_cost, concentration_ratio)
-             */
-            formulas?: {
-                [key: string]: string;
-            };
-            /**
-             * References
-             * @description Data source references for citation provenance tracking
-             */
-            references?: components["schemas"]["DataReference"][];
-        };
-        /**
          * ShockCase
          * @description Stress test simulation results.
          */
@@ -2112,6 +1995,80 @@ export interface components {
             layer_used: string;
         };
         /**
+         * DataReference
+         * @description Individual data source reference with provenance metadata.
+         *
+         *     Used by the citation reference system to track the origin of
+         *     data points displayed in [[label:value:source]] citations.
+         *     Backend injects these; frontend matches by (label, value, source) tuple.
+         */
+        DataReference: {
+            /**
+             * Id
+             * @description Reference number (1, 2, 3...) - assigned by collector
+             */
+            id: number;
+            /**
+             * Source
+             * @description Data source type: quant (ledger), calc (computed), scout (market)
+             * @enum {string}
+             */
+            source: "quant" | "calc" | "scout";
+            /**
+             * Label
+             * @description Human-readable label (e.g., 'Net Worth', 'Runway')
+             * @example Net Worth
+             * @example Runway
+             * @example Burn Rate
+             * @example AAPL Price
+             */
+            label: string;
+            /**
+             * Value
+             * @description Formatted value string (e.g., 'HKD 3.48M', '6.2 months')
+             * @example HKD 3.48M
+             * @example 6.2 months
+             * @example USD 182.52
+             */
+            value: string;
+            /**
+             * Api Endpoint
+             * @description API endpoint or query that produced this data (e.g., 'firefly_sql/get_net_worth')
+             * @default null
+             */
+            api_endpoint: string | null;
+            /**
+             * Query Timestamp
+             * @description ISO timestamp when the data was queried
+             * @default null
+             */
+            query_timestamp: string | null;
+            /**
+             * Calculation Method
+             * @description For calc sources: description of calculation (e.g., 'Cashflow DAG projection')
+             * @default null
+             */
+            calculation_method: string | null;
+            /**
+             * Raw Fields
+             * @description Raw database fields used in this data point
+             * @default null
+             */
+            raw_fields: string[] | null;
+            /**
+             * Url
+             * @description For scout sources: external URL where data was fetched
+             * @default null
+             */
+            url: string | null;
+            /**
+             * Confidence
+             * @description Confidence score (0-1) for calculated values
+             * @default null
+             */
+            confidence: number | null;
+        };
+        /**
          * LogChunk
          * @description Agent execution log entry for real-time UI updates.
          *
@@ -2213,6 +2170,123 @@ export interface components {
              * @example Fetching historical data for AAPL (3/5)
              */
             message: string;
+        };
+        /**
+         * ResultChunk
+         * @description Final result chunk containing the markdown response.
+         *
+         *     This is the last chunk emitted in a streaming response.
+         *     Frontend should render markdown and optional source URLs.
+         *
+         *     Citation Reference System:
+         *         The `references` field contains DataReference objects that provide
+         *         provenance metadata for [[label:value:source]] citations in markdown.
+         *         Frontend matches citations to references by (label, value, source) tuple.
+         */
+        ResultChunk: {
+            /**
+             * @description Chunk type discriminator (enum property replaced by openapi-typescript)
+             * @enum {string}
+             */
+            type: "result";
+            /**
+             * Markdown
+             * @description Full markdown response with inline [[citations]]
+             */
+            markdown: string;
+            /**
+             * Source Urls
+             * @description Reference links collected from Scout/web search
+             */
+            source_urls?: string[];
+            /**
+             * Formulas
+             * @description LaTeX formulas from Quant calculations (e.g., opportunity_cost, concentration_ratio)
+             */
+            formulas?: {
+                [key: string]: string;
+            };
+            /**
+             * References
+             * @description Data source references for citation provenance tracking
+             */
+            references?: components["schemas"]["DataReference"][];
+            $defs: {
+                /**
+                 * DataReference
+                 * @description Individual data source reference with provenance metadata.
+                 *
+                 *     Used by the citation reference system to track the origin of
+                 *     data points displayed in [[label:value:source]] citations.
+                 *     Backend injects these; frontend matches by (label, value, source) tuple.
+                 */
+                DataReference: {
+                    /**
+                     * Id
+                     * @description Reference number (1, 2, 3...) - assigned by collector
+                     */
+                    id: number;
+                    /**
+                     * Source
+                     * @description Data source type: quant (ledger), calc (computed), scout (market)
+                     * @enum {string}
+                     */
+                    source: "quant" | "calc" | "scout";
+                    /**
+                     * Label
+                     * @description Human-readable label (e.g., 'Net Worth', 'Runway')
+                     * @example Net Worth
+                     * @example Runway
+                     * @example Burn Rate
+                     * @example AAPL Price
+                     */
+                    label: string;
+                    /**
+                     * Value
+                     * @description Formatted value string (e.g., 'HKD 3.48M', '6.2 months')
+                     * @example HKD 3.48M
+                     * @example 6.2 months
+                     * @example USD 182.52
+                     */
+                    value: string;
+                    /**
+                     * Api Endpoint
+                     * @description API endpoint or query that produced this data (e.g., 'firefly_sql/get_net_worth')
+                     * @default null
+                     */
+                    api_endpoint: string | null;
+                    /**
+                     * Query Timestamp
+                     * @description ISO timestamp when the data was queried
+                     * @default null
+                     */
+                    query_timestamp: string | null;
+                    /**
+                     * Calculation Method
+                     * @description For calc sources: description of calculation (e.g., 'Cashflow DAG projection')
+                     * @default null
+                     */
+                    calculation_method: string | null;
+                    /**
+                     * Raw Fields
+                     * @description Raw database fields used in this data point
+                     * @default null
+                     */
+                    raw_fields: string[] | null;
+                    /**
+                     * Url
+                     * @description For scout sources: external URL where data was fetched
+                     * @default null
+                     */
+                    url: string | null;
+                    /**
+                     * Confidence
+                     * @description Confidence score (0-1) for calculated values
+                     * @default null
+                     */
+                    confidence: number | null;
+                };
+            };
         };
         /**
          * TextStreamChunk
@@ -3448,42 +3522,6 @@ export interface operations {
             };
         };
     };
-    analyze_agents_analyze_post: {
-        parameters: {
-            query?: never;
-            header: {
-                /** @description Bearer token for authentication */
-                authorization: string;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ChatStreamRequest"];
-            };
-        };
-        responses: {
-            /** @description ResultChunk with markdown response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ResultChunk"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     analyze_stream_agents_analyze_stream_post: {
         parameters: {
             query?: never;
@@ -3757,6 +3795,28 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_environment_context_environment_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
                 };
             };
         };

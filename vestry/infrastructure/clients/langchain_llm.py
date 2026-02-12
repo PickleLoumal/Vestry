@@ -31,7 +31,12 @@ def _resolve_provider(provider: str | None) -> str:
     return effective if effective in _PROVIDER_BASE_URLS else "xai"
 
 
-def _build_chat_openai(provider: str, *, max_tokens: int) -> ChatOpenAI:
+def _build_chat_openai(
+    provider: str,
+    *,
+    max_tokens: int,
+    disable_thinking: bool = False,
+) -> ChatOpenAI:
     if provider == "gemini":
         model = settings.gemini_model
         api_key = settings.gemini_api_key
@@ -39,18 +44,33 @@ def _build_chat_openai(provider: str, *, max_tokens: int) -> ChatOpenAI:
         model = settings.xai_model
         api_key = settings.xai_api_key
 
+    # TODO(gemini-thought-signature): ChatOpenAI does not support Gemini's thought_signature.
+    # Flow: (1) Gemini returns tool_calls + thought_signature;
+    #       (2) LangGraph must echo thought_signature back in follow-up;
+    #       (3) ChatOpenAI drops it → Gemini 400 "Function call is missing a thought_signature".
+    # Solutions: (1) Use langchain-google-genai + ChatGoogleGenerativeAI [best];
+    #            (2) thinking_budget: 0 [current, no thinking];
+    #            (3) Use non-thinking model (e.g. gemini-2.0-flash).
+    extra_model_kwargs: dict[str, object] = {}
+    if provider == "gemini" and disable_thinking:
+        extra_model_kwargs["extra_body"] = {
+            "thinking_config": {"thinking_budget": 0},
+        }
+
     llm = ChatOpenAI(
         model=model,
         api_key=api_key,
         base_url=_PROVIDER_BASE_URLS[provider],
         temperature=0.1,
         max_tokens=max_tokens,
+        **({"model_kwargs": extra_model_kwargs} if extra_model_kwargs else {}),
     )
     logger.info(
         "langchain_llm_initialized",
         model=model,
         provider=provider,
         max_tokens=max_tokens,
+        disable_thinking=disable_thinking,
     )
     return llm
 
@@ -79,9 +99,14 @@ def get_orchestrator_llm(provider: str | None = None) -> ChatOpenAI:
 
     Uses a higher output token limit to reduce truncation risk when the model
     emits JSON tool_calls for multiple tools in one turn.
+    Disables thinking for Gemini to avoid thought_signature incompatibility.
     """
     effective = _resolve_provider(provider)
-    return _build_chat_openai(effective, max_tokens=_ORCHESTRATOR_MAX_TOKENS)
+    return _build_chat_openai(
+        effective,
+        max_tokens=_ORCHESTRATOR_MAX_TOKENS,
+        disable_thinking=True,
+    )
 
 
 class VestryChatModel:

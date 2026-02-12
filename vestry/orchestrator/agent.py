@@ -4,8 +4,10 @@ LangGraph-based orchestrator for data collection.
 
 from __future__ import annotations
 
+import json
 from typing import Any, Callable, Literal
 
+from langchain_core.messages import ToolMessage
 from langchain_core.tools import BaseTool
 from langchain_openai import ChatOpenAI
 
@@ -18,8 +20,8 @@ from vestry.infrastructure.rag.models import KnowledgeEntry
 from vestry.logging import get_logger
 from vestry.orchestrator.graph import (
     astream_events_with_adapter,
-    build_bigtool_agent,
     build_graph_messages,
+    build_react_agent,
 )
 from vestry.orchestrator.models import OrchestrationResult, ToolCallRecord
 from vestry.orchestrator.prompts.system import build_orchestrator_system_prompt
@@ -46,9 +48,8 @@ class Orchestrator:
         self._knowledge_store = knowledge_store or KnowledgeStore()
         self._llm = llm or get_orchestrator_llm()
         self._all_tools = all_tools or self._build_default_tools()
-        self._graph = build_bigtool_agent(
+        self._graph = build_react_agent(
             all_tools=self._all_tools,
-            system_prompt="",
             llm=self._llm,
         )
 
@@ -194,16 +195,18 @@ class Orchestrator:
                 continue
 
             if event_name == "on_tool_end":
-                output = self._extract_tool_output(event)
+                raw_output = self._extract_tool_output(event)
+                output = self._normalize_tool_output(raw_output)
+
                 tool_results.append(
                     ToolCallRecord(
                         name=tool_name,
                         ok=True,
-                        output=output if isinstance(output, dict) else None,
+                        output=output,
                     )
                 )
 
-                if not isinstance(output, dict):
+                if output is None or not isinstance(output, dict):
                     continue
 
                 if self._is_scout_tool(tool_name):
@@ -221,11 +224,17 @@ class Orchestrator:
                     health = health_candidate
 
             elif event_name == "on_tool_error":
+                error_detail = self._extract_tool_error(event) or "Tool execution failed"
+                logger.warning(
+                    "orchestrator_tool_error",
+                    tool=tool_name,
+                    error=error_detail,
+                )
                 tool_results.append(
                     ToolCallRecord(
                         name=tool_name,
                         ok=False,
-                        error=self._extract_tool_error(event) or "Tool execution failed",
+                        error=error_detail,
                     )
                 )
 
@@ -239,11 +248,15 @@ class Orchestrator:
 
         output_schema = self._infer_output_schema(quant_report)
 
+        ok_count = sum(1 for record in tool_results if record.ok)
+        fail_count = len(tool_results) - ok_count
         logger.info(
             "orchestrator_run_complete",
             output_schema=output_schema,
             tool_count=len(tool_results),
-            ok_count=sum(1 for record in tool_results if record.ok),
+            ok_count=ok_count,
+            fail_count=fail_count,
+            tools_executed=[r.name for r in tool_results],
             has_quant_report=quant_report is not None,
             has_scout_payload=scout_payload is not None,
             health_status=health.status.value if hasattr(health.status, "value") else str(health.status),
@@ -372,6 +385,24 @@ class Orchestrator:
         data = event.get("data")
         if isinstance(data, dict):
             return data.get("output")
+        return None
+
+    @staticmethod
+    def _normalize_tool_output(output: Any) -> dict[str, Any] | None:
+        """
+        Unwrap LangGraph ToolMessage and parse JSON content to dict.
+        create_react_agent wraps tool returns in ToolMessage; content is JSON string.
+        """
+        if isinstance(output, dict):
+            return output
+        if isinstance(output, ToolMessage) and isinstance(output.content, str):
+            content = output.content.strip()
+            if content and content[0] in ("{", "["):
+                try:
+                    parsed = json.loads(content)
+                    return parsed if isinstance(parsed, dict) else None
+                except json.JSONDecodeError:
+                    pass
         return None
 
     @staticmethod

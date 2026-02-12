@@ -1518,125 +1518,6 @@ export const quantDeepscanQuantDeepscanPostResponse = zod
   )
 
 /**
- * v6.1: Analyze query and return markdown response payload.
-
-This endpoint implements the intent-driven architecture:
-1. Query -> Orchestrator (intent classification with taxonomy)
-2. Agents execute based on intent.required_agents
-3. Health-based routing (error/onboarding/normal)
-4. Output tool generates markdown content
-5. Pipeline assembles markdown payload
-
-Returns:
-    ResultChunk with markdown and source URLs.
- * @summary Analyze
- */
-export const analyzeAgentsAnalyzePostHeader = zod.object({
-  authorization: zod.string().describe('Bearer token for authentication'),
-})
-
-export const analyzeAgentsAnalyzePostBodyQueryMax = 4000
-
-export const analyzeAgentsAnalyzePostBody = zod
-  .object({
-    query: zod
-      .string()
-      .min(1)
-      .max(analyzeAgentsAnalyzePostBodyQueryMax)
-      .describe("User's question or command"),
-    session_id: zod
-      .string()
-      .optional()
-      .describe('Session identifier for conversation memory. Auto-generated if not provided.'),
-    provider: zod
-      .union([zod.enum(['xai', 'gemini']), zod.null()])
-      .optional()
-      .describe(
-        "LLM provider to use: 'xai' for xAI/Grok, 'gemini' for Google Gemini. Defaults to config.llm_provider."
-      ),
-  })
-  .describe('Request schema for SDUI chat streaming.')
-
-export const analyzeAgentsAnalyzePostResponseTypeDefault = 'result'
-export const analyzeAgentsAnalyzePostResponseReferencesItemConfidenceMinOne = 0
-export const analyzeAgentsAnalyzePostResponseReferencesItemConfidenceMaxOne = 1
-
-export const analyzeAgentsAnalyzePostResponse = zod
-  .object({
-    type: zod
-      .literal('result')
-      .default(analyzeAgentsAnalyzePostResponseTypeDefault)
-      .describe('Chunk type discriminator'),
-    markdown: zod.string().describe('Full markdown response with inline [[citations]]'),
-    source_urls: zod
-      .array(zod.string())
-      .optional()
-      .describe('Reference links collected from Scout/web search'),
-    formulas: zod
-      .record(zod.string(), zod.string())
-      .optional()
-      .describe(
-        'LaTeX formulas from Quant calculations (e.g., opportunity_cost, concentration_ratio)'
-      ),
-    references: zod
-      .array(
-        zod
-          .object({
-            id: zod.number().describe('Reference number (1, 2, 3...) - assigned by collector'),
-            source: zod
-              .enum(['quant', 'calc', 'scout'])
-              .describe('Data source type: quant (ledger), calc (computed), scout (market)'),
-            label: zod.string().describe("Human-readable label (e.g., 'Net Worth', 'Runway')"),
-            value: zod
-              .string()
-              .describe("Formatted value string (e.g., 'HKD 3.48M', '6.2 months')"),
-            api_endpoint: zod
-              .union([zod.string(), zod.null()])
-              .optional()
-              .describe(
-                "API endpoint or query that produced this data (e.g., 'firefly_sql/get_net_worth')"
-              ),
-            query_timestamp: zod
-              .union([zod.string(), zod.null()])
-              .optional()
-              .describe('ISO timestamp when the data was queried'),
-            calculation_method: zod
-              .union([zod.string(), zod.null()])
-              .optional()
-              .describe(
-                "For calc sources: description of calculation (e.g., 'Cashflow DAG projection')"
-              ),
-            raw_fields: zod
-              .union([zod.array(zod.string()), zod.null()])
-              .optional()
-              .describe('Raw database fields used in this data point'),
-            url: zod
-              .union([zod.string(), zod.null()])
-              .optional()
-              .describe('For scout sources: external URL where data was fetched'),
-            confidence: zod
-              .union([
-                zod
-                  .number()
-                  .min(analyzeAgentsAnalyzePostResponseReferencesItemConfidenceMinOne)
-                  .max(analyzeAgentsAnalyzePostResponseReferencesItemConfidenceMaxOne),
-                zod.null(),
-              ])
-              .optional()
-              .describe('Confidence score (0-1) for calculated values'),
-          })
-          .describe(
-            'Individual data source reference with provenance metadata.\n\nUsed by the citation reference system to track the origin of \ndata points displayed in [[label:value:source]] citations.\nBackend injects these; frontend matches by (label, value, source) tuple.'
-          )
-      )
-      .optional()
-      .describe('Data source references for citation provenance tracking'),
-  })
-  .describe(
-    'Final result chunk containing the markdown response.\n\nThis is the last chunk emitted in a streaming response.\nFrontend should render markdown and optional source URLs.\n\nCitation Reference System:\n    The `references` field contains DataReference objects that provide\n    provenance metadata for [[label:value:source]] citations in markdown.\n    Frontend matches citations to references by (label, value, source) tuple.'
-  )
-
-/**
  * v4.0: Analyze query with streaming progress events.
 
 Returns NDJSON stream with:
@@ -1940,3 +1821,11 @@ export const getMultipleQuotesMarketQuotesPostResponseItem = zod
 export const getMultipleQuotesMarketQuotesPostResponse = zod.array(
   getMultipleQuotesMarketQuotesPostResponseItem
 )
+
+/**
+ * Return environment context for Hong Kong: city, timezone, temperature, weather.
+
+Weather fetched from Open-Meteo (free, no API key). Cached for 5 min.
+ * @summary Get Environment
+ */
+export const getEnvironmentContextEnvironmentGetResponse = zod.record(zod.string(), zod.unknown())

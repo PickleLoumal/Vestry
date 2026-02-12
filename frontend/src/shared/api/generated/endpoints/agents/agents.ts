@@ -27,7 +27,6 @@ import type {
   GetSessionHistoryAgentsSessionsSessionIdHistoryGetParams,
   GetSessionsAgentsSessionsGetParams,
   HTTPValidationError,
-  ResultChunk,
   SwitchProviderAgentsProviderPost200,
   SwitchProviderAgentsProviderPostBody,
   VerifyRequest,
@@ -36,121 +35,6 @@ import type {
 
 import { customFetch } from '../../../fetcher'
 
-/**
- * v6.1: Analyze query and return markdown response payload.
-
-This endpoint implements the intent-driven architecture:
-1. Query -> Orchestrator (intent classification with taxonomy)
-2. Agents execute based on intent.required_agents
-3. Health-based routing (error/onboarding/normal)
-4. Output tool generates markdown content
-5. Pipeline assembles markdown payload
-
-Returns:
-    ResultChunk with markdown and source URLs.
- * @summary Analyze
- */
-export type analyzeAgentsAnalyzePostResponse200 = {
-  data: ResultChunk
-  status: 200
-}
-
-export type analyzeAgentsAnalyzePostResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type analyzeAgentsAnalyzePostResponseSuccess = analyzeAgentsAnalyzePostResponse200 & {
-  headers: Headers
-}
-export type analyzeAgentsAnalyzePostResponseError = analyzeAgentsAnalyzePostResponse422 & {
-  headers: Headers
-}
-
-export type analyzeAgentsAnalyzePostResponse =
-  | analyzeAgentsAnalyzePostResponseSuccess
-  | analyzeAgentsAnalyzePostResponseError
-
-export const getAnalyzeAgentsAnalyzePostUrl = () => {
-  return `/agents/analyze`
-}
-
-export const analyzeAgentsAnalyzePost = async (
-  chatStreamRequest: ChatStreamRequest,
-  options?: RequestInit
-): Promise<analyzeAgentsAnalyzePostResponse> => {
-  return customFetch<analyzeAgentsAnalyzePostResponse>(getAnalyzeAgentsAnalyzePostUrl(), {
-    ...options,
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...options?.headers },
-    body: JSON.stringify(chatStreamRequest),
-  })
-}
-
-export const getAnalyzeAgentsAnalyzePostMutationOptions = <
-  TError = HTTPValidationError,
-  TContext = unknown,
->(options?: {
-  mutation?: UseMutationOptions<
-    Awaited<ReturnType<typeof analyzeAgentsAnalyzePost>>,
-    TError,
-    { data: ChatStreamRequest },
-    TContext
-  >
-}): UseMutationOptions<
-  Awaited<ReturnType<typeof analyzeAgentsAnalyzePost>>,
-  TError,
-  { data: ChatStreamRequest },
-  TContext
-> => {
-  const mutationKey = ['analyzeAgentsAnalyzePost']
-  const { mutation: mutationOptions } = options
-    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
-      ? options
-      : { ...options, mutation: { ...options.mutation, mutationKey } }
-    : { mutation: { mutationKey } }
-
-  const mutationFn: MutationFunction<
-    Awaited<ReturnType<typeof analyzeAgentsAnalyzePost>>,
-    { data: ChatStreamRequest }
-  > = (props) => {
-    const { data } = props ?? {}
-
-    return analyzeAgentsAnalyzePost(data)
-  }
-
-  return { mutationFn, ...mutationOptions }
-}
-
-export type AnalyzeAgentsAnalyzePostMutationResult = NonNullable<
-  Awaited<ReturnType<typeof analyzeAgentsAnalyzePost>>
->
-export type AnalyzeAgentsAnalyzePostMutationBody = ChatStreamRequest
-export type AnalyzeAgentsAnalyzePostMutationError = HTTPValidationError
-
-/**
- * @summary Analyze
- */
-export const useAnalyzeAgentsAnalyzePost = <TError = HTTPValidationError, TContext = unknown>(
-  options?: {
-    mutation?: UseMutationOptions<
-      Awaited<ReturnType<typeof analyzeAgentsAnalyzePost>>,
-      TError,
-      { data: ChatStreamRequest },
-      TContext
-    >
-  },
-  queryClient?: QueryClient
-): UseMutationResult<
-  Awaited<ReturnType<typeof analyzeAgentsAnalyzePost>>,
-  TError,
-  { data: ChatStreamRequest },
-  TContext
-> => {
-  const mutationOptions = getAnalyzeAgentsAnalyzePostMutationOptions(options)
-
-  return useMutation(mutationOptions, queryClient)
-}
 /**
  * v4.0: Analyze query with streaming progress events.
 
