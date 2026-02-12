@@ -29,21 +29,13 @@ from vestry.domain.health import DataHealthReport, DataHealthStatus
 from vestry.logging import get_logger
 
 if TYPE_CHECKING:
-    from beancount.core.data import Directive
     from vestry.application.services.references import ReferenceCollector
 
 # Data query layer (NO calculations - all delegated to engines)
 from vestry.agents.quant.analytics import (
     DEFAULT_RATES,
     calculate_rebalancing,
-    detect_duplicate_transactions,
     detect_monthly_anomalies,
-    detect_primary_currency,
-    monthly_cash_flow,
-    query_expenses,
-    query_income,
-    query_liquid_assets,
-    query_net_worth,
 )
 
 # Professional financial engines (ALL calculations go here)
@@ -54,7 +46,6 @@ from vestry.agents.quant.engines import (
     ScoringEngine,
     ValuationEngine,
 )
-from vestry.agents.quant.loader import hydrate_ledger
 from vestry.agents.quant.models import (
     QuantReport,
     QuantResultWithHealth,
@@ -65,7 +56,7 @@ from vestry.agents.quant.reports import build_report
 
 # NOTE: simulations.py is DEPRECATED - all functionality moved to engines
 # No imports from simulations.py - all calculations delegated to engines
-from vestry.infrastructure.repositories.firefly_db import FireflySQLRepository
+from vestry.ledger.repositories.analytics import LedgerAnalyticsRepository
 from vestry.orchestrator.models import QuantDirectives
 
 logger = get_logger(__name__)
@@ -78,7 +69,7 @@ class CategorySanitizer:
     """
     Security component: Validates and sanitizes category intents against real accounts.
 
-    Implements fuzzy matching to map user intent keywords to actual BQL account paths.
+    Implements fuzzy matching to map user intent keywords to actual ledger categories.
     Prevents injection attacks and reduces hallucination risk.
     """
 
@@ -191,7 +182,7 @@ class QuantAgent:
         self._entries_cache = None
         self._options_cache = None
         self._account_set: set[str] | None = None
-        self.sql_repo = FireflySQLRepository()
+        self.sql_repo = LedgerAnalyticsRepository()
         
         # Citation reference collector (optional, for provenance tracking)
         self.ref_collector = ref_collector
@@ -315,14 +306,14 @@ class QuantAgent:
         try:
             # Attempt SQL connection first
             await self.sql_repo.connect()
-            available_sources.append("firefly_sql")
+            available_sources.append("ledger_sql")
         except Exception as e:
-            failed_sources.append("firefly_sql")
+            failed_sources.append("ledger_sql")
             sql_error = str(e)
             logger.error("quant_sql_connection_failed", error=sql_error)
 
         # If SQL failed, return UNAVAILABLE immediately
-        if "firefly_sql" in failed_sources:
+        if "ledger_sql" in failed_sources:
             empty_report = self._build_empty_report()
             health = DataHealthReport.unavailable(
                 failed_sources=failed_sources,
@@ -375,7 +366,7 @@ class QuantAgent:
             logger.exception("quant_execute_with_health_unexpected_error", error=str(e))
             empty_report = self._build_empty_report()
             health = DataHealthReport.unavailable(
-                failed_sources=["firefly_sql"],
+                failed_sources=["ledger_sql"],
                 error=str(e),
             )
             return QuantResultWithHealth(report=empty_report, health=health)
@@ -446,12 +437,12 @@ class QuantAgent:
 
             if missing_types:
                 health = DataHealthReport.partial(
-                    available=["firefly_sql"],
+                    available=["ledger_sql"],
                     failed=[],
                     missing_types=missing_types,
                 )
             else:
-                health = DataHealthReport.healthy(sources=["firefly_sql"])
+                health = DataHealthReport.healthy(sources=["ledger_sql"])
 
             return report, health
 
@@ -459,7 +450,7 @@ class QuantAgent:
             logger.error("quant_deep_scan_with_health_failed", error=str(e))
             empty_report = self._build_empty_report()
             health = DataHealthReport.unavailable(
-                failed_sources=["firefly_sql"],
+                failed_sources=["ledger_sql"],
                 error=str(e),
             )
             return empty_report, health
@@ -482,7 +473,7 @@ class QuantAgent:
                 expense_currency=currency,
                 fx_rate=fx_rate,
             )
-            health = DataHealthReport.healthy(sources=["firefly_sql"])
+            health = DataHealthReport.healthy(sources=["ledger_sql"])
             return report, health
         except Exception as e:
             logger.error("quant_simulation_with_health_failed", error=str(e))
@@ -504,7 +495,7 @@ class QuantAgent:
                 metrics={},
             )
             health = DataHealthReport.unavailable(
-                failed_sources=["firefly_sql"],
+                failed_sources=["ledger_sql"],
                 error=str(e),
             )
             return empty_sim, health
@@ -554,14 +545,14 @@ class QuantAgent:
                     "simulated_paths": [],
                 },
             )
-            health = DataHealthReport.healthy(sources=["firefly_sql"])
+            health = DataHealthReport.healthy(sources=["ledger_sql"])
             return report, health
 
         except Exception as e:
             logger.error("quant_balance_check_with_health_failed", error=str(e))
             empty_report = self._build_empty_report()
             health = DataHealthReport.unavailable(
-                failed_sources=["firefly_sql"],
+                failed_sources=["ledger_sql"],
                 error=str(e),
             )
             return empty_report, health
@@ -666,59 +657,48 @@ class QuantAgent:
     async def _execute_specific_query(self, directives: QuantDirectives) -> QuantReport:
         """
         Execute specific category query with sanitization.
-
-        Security: Intent keywords are fuzzy-matched against real accounts.
         """
-        # Hydrate ledger first
-        entries, options_map, tx_count = await hydrate_ledger(
-            self.limit, self.max_pages
-        )
+        category_names = await self.sql_repo.get_expense_category_names()
+        sanitizer = CategorySanitizer(set(category_names))
+        sanitized_categories = sanitizer.sanitize(directives.target_categories_intent)
 
-        # Build account set from entries
-        account_set = self._extract_accounts_from_entries(entries)
-
-        # Sanitize intent keywords
-        sanitizer = CategorySanitizer(account_set)
-        sanitized_accounts = sanitizer.sanitize(directives.target_categories_intent)
-
-        if not sanitized_accounts:
+        if not sanitized_categories:
             logger.warning(
-                "QuantAgent: No valid accounts after sanitization, degrading to deep_scan"
+                "QuantAgent: No valid categories after sanitization, degrading to deep_scan"
             )
             return await self.perform_deep_scan(
                 cash_flow_months=directives.time_window_months
             )
 
         logger.info(
-            f"QuantAgent specific_query: Querying {len(sanitized_accounts)} accounts"
+            f"QuantAgent specific_query: Querying {len(sanitized_categories)} categories"
         )
 
-        # Detect base currency from accounts
-        base_currency = await detect_primary_currency(fallback_currency="HKD", rates=DEFAULT_RATES)
-
-        # Build targeted BQL query
-        # Filter expenses/income to matched accounts only
-        expenses = query_expenses(entries, options_map, rates=DEFAULT_RATES, base_currency=base_currency)
-        incomes = query_income(entries, options_map, rates=DEFAULT_RATES, base_currency=base_currency)
+        expenses = await self.sql_repo.get_category_breakdown("Expense")
+        incomes = await self.sql_repo.get_category_breakdown("Revenue")
 
         # Filter results to sanitized accounts
         filtered_expenses = [
             (acct, val)
             for acct, val in expenses
-            if any(s.lower() in acct.lower() for s in sanitized_accounts)
+            if any(s.lower() in acct.lower() for s in sanitized_categories)
         ]
         filtered_incomes = [
             (acct, val)
             for acct, val in incomes
-            if any(s.lower() in acct.lower() for s in sanitized_accounts)
+            if any(s.lower() in acct.lower() for s in sanitized_categories)
         ]
 
         # Build minimal report
-        cash_flow = monthly_cash_flow(
-            entries, options_map, months=directives.time_window_months, rates=DEFAULT_RATES, base_currency=base_currency
-        )
+        cash_flow = await self.sql_repo.get_monthly_cashflow(directives.time_window_months)
         # Delegate to ScoringEngine for burn statistics
         burn_stats = self.scoring_engine.calculate_burn_stats([max(-cf["net"], 0.0) for cf in cash_flow])
+        avg_expense = (
+            sum(cf.get("expense", 0.0) for cf in cash_flow) / len(cash_flow)
+            if cash_flow
+            else 0.0
+        )
+        net_worth = await self.sql_repo.get_net_worth(avg_monthly_expense=avg_expense)
 
         return build_report(
             expenses=filtered_expenses if filtered_expenses else expenses[:5],
@@ -738,13 +718,8 @@ class QuantAgent:
                 "expense_increase_pct": 0.0,
             },
             anomalies={"monthly_expense_spikes": [], "duplicate_transactions": []},
-            tx_count=tx_count,
-            net_worth={
-                "total_assets": 0,
-                "total_liabilities": 0,
-                "net_worth": 0,
-                "assets_breakdown": [],
-            },
+            tx_count=-1,
+            net_worth=net_worth,
             rebalancing={"targets": [], "total_rebalance_amount": 0},
             monte_carlo={
                 "iterations": 0,
@@ -773,17 +748,15 @@ class QuantAgent:
             expense_amount=amount, expense_currency=currency, fx_rate=fx_rate
         )
 
-    async def _execute_balance_check(self, directives: QuantDirectives) -> QuantReport:
+    async def _execute_balance_check(self, _directives: QuantDirectives) -> QuantReport:
         """Execute simple balance check (minimal computation)."""
-        entries, options_map, tx_count = await hydrate_ledger(
-            self.limit, self.max_pages
+        cash_flow = await self.sql_repo.get_monthly_cashflow(months=12)
+        avg_expense = (
+            sum(cf.get("expense", 0.0) for cf in cash_flow) / len(cash_flow)
+            if cash_flow
+            else 0.0
         )
-
-        # Detect base currency from accounts
-        base_currency = await detect_primary_currency(fallback_currency="HKD", rates=DEFAULT_RATES)
-
-        # Only compute net worth - skip expensive operations
-        net_worth = await query_net_worth(entries, options_map, rates=DEFAULT_RATES, base_currency=base_currency)
+        net_worth = await self.sql_repo.get_net_worth(avg_monthly_expense=avg_expense)
 
         # Minimal report
         return build_report(
@@ -804,7 +777,7 @@ class QuantAgent:
                 "expense_increase_pct": 0.0,
             },
             anomalies={"monthly_expense_spikes": [], "duplicate_transactions": []},
-            tx_count=tx_count,
+            tx_count=-1,
             net_worth=net_worth,
             rebalancing={"targets": [], "total_rebalance_amount": 0},
             monte_carlo={
@@ -816,22 +789,6 @@ class QuantAgent:
             },
             historical_drawdown=None,
         )
-
-    def _extract_accounts_from_entries(self, entries: list["Directive"]) -> set[str]:
-        """Extract all unique account names from Beancount entries."""
-        accounts: set[str] = set()
-
-        for entry in entries:
-            # Check if it's an Open directive
-            if hasattr(entry, "account"):
-                accounts.add(entry.account)
-            # Check if it's a Transaction with postings
-            if hasattr(entry, "postings"):
-                for posting in entry.postings:
-                    if hasattr(posting, "account"):
-                        accounts.add(posting.account)
-
-        return accounts
 
     def _extract_liquid_assets_from_net_worth(
         self, net_worth: dict[str, Any], fallback_value: float = 0.0
@@ -876,7 +833,7 @@ class QuantAgent:
         self, net_worth: dict[str, Any]
     ) -> dict[str, float]:
         """
-        Extract investment portfolio holdings from Firefly asset breakdown.
+        Extract investment portfolio holdings from ledger asset breakdown.
         
         Attempts to identify investment accounts and map to market tickers.
         Falls back to market indices if specific tickers cannot be identified.
@@ -984,7 +941,7 @@ class QuantAgent:
     async def analyze_historical_drawdown(
         self,
         scenario: str = "2020_covid",
-        use_sql: bool = True,
+        _use_sql: bool = True,
     ):
         """
         Analyze historical drawdown using Riskfolio-Lib.
@@ -1004,18 +961,14 @@ class QuantAgent:
         logger.info("quant_analyze_drawdown_start", scenario=scenario)
         
         try:
-            # Get net worth data
-            if use_sql:
-                await self.sql_repo.connect()
-                cash_flow = await self.sql_repo.get_monthly_cashflow(months=12)
-                avg_expense = sum(cf.get("expense", 0) for cf in cash_flow) / len(cash_flow) if cash_flow else 0.0
-                net_worth = await self.sql_repo.get_net_worth(avg_monthly_expense=avg_expense)
-            else:
-                entries, options_map, _ = await hydrate_ledger(self.limit, self.max_pages)
-                base_currency = await detect_primary_currency(fallback_currency="HKD", rates=DEFAULT_RATES)
-                net_worth = await query_net_worth(
-                    entries, options_map, rates=DEFAULT_RATES, base_currency=base_currency
-                )
+            await self.sql_repo.connect()
+            cash_flow = await self.sql_repo.get_monthly_cashflow(months=12)
+            avg_expense = (
+                sum(cf.get("expense", 0) for cf in cash_flow) / len(cash_flow)
+                if cash_flow
+                else 0.0
+            )
+            net_worth = await self.sql_repo.get_net_worth(avg_monthly_expense=avg_expense)
             
             # Extract portfolio holdings
             portfolio_holdings = self._extract_portfolio_holdings_from_net_worth(net_worth)
@@ -1068,24 +1021,12 @@ class QuantAgent:
 
     async def get_account_schema_summary(self) -> list[str]:
         """
-        Get Top-2 Level account names for Router context injection.
+        Get canonical expense category names for router context injection.
 
         Returns:
-            List of account prefixes like ["Assets:Bank", "Expenses:Food", "Income:Salary"]
+            List of expense category names.
         """
-        entries, options_map, _ = await hydrate_ledger(self.limit, self.max_pages)
-        all_accounts = self._extract_accounts_from_entries(entries)
-
-        # Extract top 2 levels
-        top2_accounts: set[str] = set()
-        for account in all_accounts:
-            parts = account.split(":")
-            if len(parts) >= 2:
-                top2_accounts.add(f"{parts[0]}:{parts[1]}")
-            elif len(parts) == 1:
-                top2_accounts.add(parts[0])
-
-        return sorted(list(top2_accounts))
+        return await self.sql_repo.get_expense_category_names()
 
     # =====================================================
     # Legacy Methods (preserved for backward compatibility)
@@ -1156,7 +1097,7 @@ class QuantAgent:
                 self._register_ref_quant(
                     label="Net Worth",
                     value=self._format_currency(net_worth_value),
-                    api_endpoint="firefly_sql/get_net_worth",
+                    api_endpoint="ledger_sql/get_net_worth",
                     raw_fields=["total_assets", "total_liabilities"],
                 )
 
@@ -1184,7 +1125,7 @@ class QuantAgent:
                 self._register_ref_quant(
                     label="Liquid Assets",
                     value=self._format_currency(liquid_assets),
-                    api_endpoint="firefly_sql/get_net_worth",
+                    api_endpoint="ledger_sql/get_net_worth",
                     raw_fields=["financial_structure.liquid_assets"],
                 )
                 
@@ -1193,7 +1134,7 @@ class QuantAgent:
                     self._register_ref_quant(
                         label="Burn Rate",
                         value=f"{self._format_currency(current_burn)}/mo",
-                        api_endpoint="firefly_sql/get_monthly_cashflow",
+                        api_endpoint="ledger_sql/get_monthly_cashflow",
                         raw_fields=["income", "expense", "net"],
                     )
 
@@ -1370,7 +1311,7 @@ class QuantAgent:
         raise RuntimeError(
             "SQL mode is required but failed or was disabled. "
             "API fallback is disabled for performance reasons (takes 80+ seconds). "
-            "Please ensure MySQL database is accessible."
+            "Please ensure PostgreSQL ledger database is accessible."
         )
 
     async def simulate_spending_plan(
@@ -1465,7 +1406,7 @@ class QuantAgent:
         self._register_ref_quant(
             label="Liquid Assets",
             value=self._format_currency(risk_assessment.liquid_assets_pre),
-            api_endpoint="firefly_sql/get_net_worth",
+            api_endpoint="ledger_sql/get_net_worth",
             raw_fields=["financial_structure.liquid_assets"],
         )
         

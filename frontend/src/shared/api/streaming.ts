@@ -365,7 +365,7 @@ export interface StreamRequestOptions {
  * ```typescript
  * const response = await createStreamRequest('/agents/chat/stream', {
  *   query: 'Analyze my spending',
- *   firefly_token: 'xxx',
+ *   session_id: 'xxx',
  * })
  *
  * await parseStreamingResponse(response, { ... })
@@ -419,7 +419,7 @@ export interface UseAgentStreamOptions extends StreamParserOptions {
  * ```typescript
  * await streamAgentChat({
  *   endpoint: '/agents/chat/v3/stream',
- *   body: { query: 'What should I invest in?', firefly_token: 'xxx' },
+ *   body: { query: 'What should I invest in?', session_id: 'xxx' },
  *   token: 'Bearer yyy',
  *   onLog: (log) => setLogs((prev) => [...prev, log]),
  *   onResult: (result) => setResult(result.markdown),

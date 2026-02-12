@@ -10,10 +10,11 @@ from __future__ import annotations
 
 from decimal import Decimal
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 
-from vestry.infrastructure.repositories import FireflyPiggyBankRepository
+from vestry.ledger.repositories.piggy_bank import LedgerPiggyBankRepository
 from vestry.logging import get_logger
+from vestry.presentation.dependencies import verify_bearer_token
 from vestry.presentation.schemas.piggy_banks import (
     PiggyBankCreateRequest,
     PiggyBankCreateResponse,
@@ -28,12 +29,12 @@ from vestry.presentation.schemas.piggy_banks import (
 
 logger = get_logger(__name__)
 
-router = APIRouter()
+router = APIRouter(dependencies=[Depends(verify_bearer_token)])
 
 
-def _get_repository() -> FireflyPiggyBankRepository:
+def _get_repository(ledger_id: str | None = None) -> LedgerPiggyBankRepository:
     """Get piggy bank repository instance."""
-    return FireflyPiggyBankRepository()
+    return LedgerPiggyBankRepository(ledger_id=ledger_id)
 
 
 def _map_to_response(piggy_bank) -> PiggyBankResponse:
@@ -65,13 +66,13 @@ def _map_to_response(piggy_bank) -> PiggyBankResponse:
 
 
 @router.get("/list", response_model=PiggyBankListResponse)
-async def list_piggy_banks():
+async def list_piggy_banks(ledger_id: str | None = Query(default=None, description="Optional ledger ID")):
     """
     List all piggy banks.
 
     Returns all virtual savings goals with their current progress.
     """
-    repo = _get_repository()
+    repo = _get_repository(ledger_id)
 
     try:
         piggy_banks = await repo.get_all()
@@ -85,11 +86,14 @@ async def list_piggy_banks():
 
 
 @router.get("/{piggy_bank_id}", response_model=PiggyBankResponse)
-async def get_piggy_bank(piggy_bank_id: str):
+async def get_piggy_bank(
+    piggy_bank_id: str,
+    ledger_id: str | None = Query(default=None, description="Optional ledger ID"),
+):
     """
     Get a single piggy bank by ID.
     """
-    repo = _get_repository()
+    repo = _get_repository(ledger_id)
 
     try:
         piggy_bank = await repo.get_by_id(piggy_bank_id)
@@ -104,11 +108,14 @@ async def get_piggy_bank(piggy_bank_id: str):
 
 
 @router.get("/account/{account_id}", response_model=PiggyBankListResponse)
-async def get_piggy_banks_for_account(account_id: str):
+async def get_piggy_banks_for_account(
+    account_id: str,
+    ledger_id: str | None = Query(default=None, description="Optional ledger ID"),
+):
     """
     Get all piggy banks linked to a specific account.
     """
-    repo = _get_repository()
+    repo = _get_repository(ledger_id)
 
     try:
         piggy_banks = await repo.get_by_account(account_id)
@@ -122,13 +129,16 @@ async def get_piggy_banks_for_account(account_id: str):
 
 
 @router.get("/{piggy_bank_id}/events", response_model=PiggyBankEventsResponse)
-async def get_piggy_bank_events(piggy_bank_id: str):
+async def get_piggy_bank_events(
+    piggy_bank_id: str,
+    ledger_id: str | None = Query(default=None, description="Optional ledger ID"),
+):
     """
     Get the event history for a piggy bank.
 
     Shows all deposits and withdrawals for this savings goal.
     """
-    repo = _get_repository()
+    repo = _get_repository(ledger_id)
 
     try:
         events = await repo.get_events(piggy_bank_id)
@@ -158,14 +168,17 @@ async def get_piggy_bank_events(piggy_bank_id: str):
 
 
 @router.post("", response_model=PiggyBankCreateResponse)
-async def create_piggy_bank(request: PiggyBankCreateRequest):
+async def create_piggy_bank(
+    request: PiggyBankCreateRequest,
+    ledger_id: str | None = Query(default=None, description="Optional ledger ID"),
+):
     """
     Create a new piggy bank (savings goal).
 
     The piggy bank will be linked to the specified asset account.
     Initial amount defaults to 0 if not specified.
     """
-    repo = _get_repository()
+    repo = _get_repository(ledger_id)
 
     try:
         piggy_bank = await repo.create(
@@ -202,13 +215,17 @@ async def create_piggy_bank(request: PiggyBankCreateRequest):
 
 
 @router.put("/{piggy_bank_id}", response_model=PiggyBankCreateResponse)
-async def update_piggy_bank(piggy_bank_id: str, request: PiggyBankUpdateRequest):
+async def update_piggy_bank(
+    piggy_bank_id: str,
+    request: PiggyBankUpdateRequest,
+    ledger_id: str | None = Query(default=None, description="Optional ledger ID"),
+):
     """
     Update an existing piggy bank.
 
     Only provided fields will be updated.
     """
-    repo = _get_repository()
+    repo = _get_repository(ledger_id)
 
     try:
         piggy_bank = await repo.update(
@@ -245,14 +262,17 @@ async def update_piggy_bank(piggy_bank_id: str, request: PiggyBankUpdateRequest)
 
 
 @router.delete("/{piggy_bank_id}", response_model=PiggyBankDeleteResponse)
-async def delete_piggy_bank(piggy_bank_id: str):
+async def delete_piggy_bank(
+    piggy_bank_id: str,
+    ledger_id: str | None = Query(default=None, description="Optional ledger ID"),
+):
     """
     Delete a piggy bank.
 
     This only removes the savings goal - it does not affect
     the actual account balance.
     """
-    repo = _get_repository()
+    repo = _get_repository(ledger_id)
 
     try:
         success = await repo.delete(piggy_bank_id)
@@ -281,14 +301,18 @@ async def delete_piggy_bank(piggy_bank_id: str):
 
 
 @router.post("/{piggy_bank_id}/add", response_model=PiggyBankCreateResponse)
-async def add_money_to_piggy_bank(piggy_bank_id: str, request: PiggyBankMoneyRequest):
+async def add_money_to_piggy_bank(
+    piggy_bank_id: str,
+    request: PiggyBankMoneyRequest,
+    ledger_id: str | None = Query(default=None, description="Optional ledger ID"),
+):
     """
     Add money to a piggy bank.
 
     This is a virtual operation - it doesn't create a real transaction,
     just increases the earmarked amount within the linked account.
     """
-    repo = _get_repository()
+    repo = _get_repository(ledger_id)
 
     try:
         piggy_bank = await repo.add_money(piggy_bank_id, request.amount)
@@ -320,14 +344,18 @@ async def add_money_to_piggy_bank(piggy_bank_id: str, request: PiggyBankMoneyReq
 
 
 @router.post("/{piggy_bank_id}/remove", response_model=PiggyBankCreateResponse)
-async def remove_money_from_piggy_bank(piggy_bank_id: str, request: PiggyBankMoneyRequest):
+async def remove_money_from_piggy_bank(
+    piggy_bank_id: str,
+    request: PiggyBankMoneyRequest,
+    ledger_id: str | None = Query(default=None, description="Optional ledger ID"),
+):
     """
     Remove money from a piggy bank.
 
     This is a virtual operation - it doesn't create a real transaction,
     just decreases the earmarked amount.
     """
-    repo = _get_repository()
+    repo = _get_repository(ledger_id)
 
     try:
         piggy_bank = await repo.remove_money(piggy_bank_id, request.amount)

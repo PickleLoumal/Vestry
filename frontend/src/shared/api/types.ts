@@ -48,10 +48,6 @@ export type Anomaly = components['schemas']['Anomaly']
 // Historical Data
 export type MonthlySnapshot = components['schemas']['MonthlySnapshot']
 
-// Beancount
-export type QueryRequest = components['schemas']['QueryRequest']
-export type QueryResponse = components['schemas']['QueryResponse']
-
 // Chat
 export type ChatAnalysisRequest = components['schemas']['ChatAnalysisRequest']
 
@@ -111,8 +107,7 @@ export type EligibilityStatus = 'MET' | 'NOT_MET' | 'UNKNOWN' | 'REQUIRES_VERIFI
 export interface HealthResponse {
   status: string
   timestamp: string
-  firefly_ok: boolean
-  firefly_sample?: unknown
+  ledger_db_ok: boolean
 }
 
 // ============================================================================

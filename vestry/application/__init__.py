@@ -10,10 +10,6 @@ Services:
         Core financial analysis use case. Main entry point for SDUI-based analysis.
         Routes queries through the multi-agent pipeline via PipelineService.
 
-    BeancountService:
-        Beancount ledger operations. Handles account queries, balance checks,
-        and ledger hydration.
-
     PipelineService:
         Multi-agent pipeline execution. Manages agent lifecycle, caching,
         and result aggregation.
@@ -41,9 +37,7 @@ Example:
 """
 
 from vestry.application.services.analysis import AnalysisService
-from vestry.application.services.beancount import BeancountService
 
 __all__ = [
     "AnalysisService",
-    "BeancountService",
 ]

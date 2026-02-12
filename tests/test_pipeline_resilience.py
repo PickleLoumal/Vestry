@@ -197,7 +197,7 @@ class TestPipelineAgentPartialFailure:
         """
         Test that Pipeline continues when Quant fails.
 
-        Scenario: Database connection lost, Firefly API down.
+        Scenario: Database connection lost, Ledger DB down.
         Expected: Pipeline returns Scout data only.
         """
         mock_orch = MagicMock()
@@ -208,7 +208,7 @@ class TestPipelineAgentPartialFailure:
         mock_quant = MagicMock()
         mock_quant.get_account_schema_summary = AsyncMock(return_value=[])
         mock_quant.execute = AsyncMock(
-            side_effect=RuntimeError("Firefly connection lost")
+            side_effect=RuntimeError("Ledger connection lost")
         )
 
         mock_scout = MagicMock()

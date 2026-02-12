@@ -1,5 +1,5 @@
 import { Card } from '../ui'
-import { formatCurrency, parseBeancountAmount } from '../../lib/utils'
+import { formatCurrency, parseLedgerAmount } from '../../lib/utils'
 
 export interface CategoryListProps {
   title: string
@@ -21,7 +21,7 @@ export function CategoryList({ title, data, type }: CategoryListProps) {
 
   const parsedData = data.slice(0, 20).map(([acct, amtStr]) => {
     const cleanName = acct.split(':').slice(1).join(':').replace(/-/g, ' ')
-    const parsed = parseBeancountAmount(amtStr)
+    const parsed = parseLedgerAmount(amtStr)
     return { name: cleanName, amount: Math.abs(parsed.amount), currency: parsed.currency }
   }).sort((a, b) => b.amount - a.amount)
 

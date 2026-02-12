@@ -19,7 +19,7 @@ class ITransactionRepository(Protocol):
     """
     Interface for transaction data access.
 
-    Implementations may use Firefly III API, CSV files, databases, etc.
+    Implementations may use PostgreSQL, CSV files, or other storage backends.
     """
 
     @abstractmethod
@@ -73,48 +73,6 @@ class ITransactionRepository(Protocol):
 
         Returns:
             Tuple of (transactions, total_count).
-        """
-        ...
-
-
-class IBeancountRepository(Protocol):
-    """
-    Interface for Beancount ledger operations.
-
-    Provides access to double-entry accounting queries.
-    """
-
-    @abstractmethod
-    async def get_entries_text(
-        self,
-        transactions: list[Transaction],
-    ) -> str:
-        """
-        Convert transactions to Beancount text format.
-
-        Args:
-            transactions: List of Transaction entities.
-
-        Returns:
-            Beancount-formatted ledger text.
-        """
-        ...
-
-    @abstractmethod
-    async def query(
-        self,
-        bql: str,
-        ledger_text: str,
-    ) -> tuple[list[str], list[list[str]]]:
-        """
-        Execute a BQL (Beancount Query Language) query.
-
-        Args:
-            bql: The BQL query string.
-            ledger_text: The Beancount ledger text to query.
-
-        Returns:
-            Tuple of (headers, rows) where rows are string-formatted values.
         """
         ...
 

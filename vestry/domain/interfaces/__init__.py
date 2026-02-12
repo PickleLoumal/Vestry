@@ -7,10 +7,7 @@ This follows the Dependency Inversion Principle (DIP) - high-level modules
 
 Repository Interfaces:
     ITransactionRepository:
-        Contract for transaction data access. Implemented by FireflyRepository, etc.
-
-    IBeancountRepository:
-        Contract for Beancount ledger operations. Implemented by BeancountRepository.
+        Contract for transaction data access. Implemented by ledger repositories.
 
 Client Interfaces:
     ILLMClient:
@@ -57,14 +54,10 @@ from vestry.domain.interfaces.agents import (
     IStrategistAgent,
 )
 from vestry.domain.interfaces.clients import ILLMClient, IMarketDataClient
-from vestry.domain.interfaces.repositories import (
-    IBeancountRepository,
-    ITransactionRepository,
-)
+from vestry.domain.interfaces.repositories import ITransactionRepository
 
 __all__ = [
     # Repositories
-    "IBeancountRepository",
     "ITransactionRepository",
     # Clients
     "ILLMClient",

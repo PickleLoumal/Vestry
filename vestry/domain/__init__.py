@@ -44,7 +44,6 @@ from vestry.domain.entities import (
 )
 from vestry.domain.health import DataHealthReport, DataHealthStatus
 from vestry.domain.interfaces import (
-    IBeancountRepository,
     IMarketDataClient,
     ITransactionRepository,
 )
@@ -60,7 +59,6 @@ __all__ = [
     "DataHealthReport",
     "DataHealthStatus",
     # Interfaces
-    "IBeancountRepository",
     "IMarketDataClient",
     "ITransactionRepository",
 ]

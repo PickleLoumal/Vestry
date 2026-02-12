@@ -26,9 +26,9 @@ export interface TransactionCreateRequest {
   /** Transaction date */
   date: string
   /** Source account ID */
-  source_account_id: number
+  source_account_id: string
   /** Destination account ID */
-  destination_account_id: number
+  destination_account_id: string
   /** Category name (optional) */
   category_name?: TransactionCreateRequestCategoryName
   /** Optional tags */

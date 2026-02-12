@@ -6,7 +6,6 @@ requires-python = ">=3.10"
 dependencies = [
     "python-dotenv>=1.0.1",
     "requests>=2.32.3",
-    "beancount==2.3.6",
     "fastapi>=0.115.5",
     "uvicorn>=0.30.6",
     "numpy>=1.26.4",
@@ -17,16 +16,16 @@ dependencies = [
     "pydantic>=2.0.0",
     "pydantic-settings>=2.0.0",
     "asyncpg>=0.29.0",
+    "sqlalchemy>=2.0.0",
+    "alembic>=1.13.0",
     "pgvector>=0.3.0",
     "structlog>=24.1.0",
-    "aiomysql>=0.2.0",
     "langfuse>=2.0.0",
     "xai-sdk>=1.5.0", # x.ai Agent Tools SDK
     "voyageai>=0.3.7",
     "langchain>=0.3.0",
     "langchain-openai>=0.3.0",
     "langgraph>=0.2.0",
-    "langgraph-bigtool>=0.0.3",
     # Financial engineering libraries (P0)
     "scipy>=1.11.0",
     "numpy-financial>=1.0.0",

@@ -28,7 +28,6 @@
 export * from './generated/endpoints/health/health'
 export * from './generated/endpoints/quant/quant'
 export * from './generated/endpoints/agents/agents'
-export * from './generated/endpoints/beancount/beancount'
 export * from './generated/endpoints/transactions/transactions'
 export * from './generated/endpoints/market-data/market-data'
 
@@ -53,7 +52,6 @@ export {
   useHealthCheck,
   useDeepScan,
   useChatAnalysis,
-  useBeancountQuery,
   useTransactionsRaw,
 } from './hooks'
 

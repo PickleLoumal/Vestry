@@ -17,7 +17,7 @@ Agents:
 
     quant/:
         The Gatekeeper - Ledger analysis and financial metrics.
-        Analyzes Beancount/Firefly data for net worth, burn rate,
+        Analyzes PostgreSQL ledger data for net worth, burn rate,
         expense patterns, and Monte Carlo simulations.
 
     guardian/:

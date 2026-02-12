@@ -22,9 +22,9 @@ from typing import TYPE_CHECKING, Any, AsyncGenerator, Literal
 from vestry.config import settings
 from vestry.domain.health import DataHealthReport, DataHealthStatus
 from vestry.domain.interfaces import IGuardianAgent, IOrchestrator, IStrategistAgent
+from vestry.ledger.repositories.analytics import LedgerAnalyticsRepository
 from vestry.logging import get_logger
 from vestry.presentation.schemas.streaming import DataReference, LogChunk, ResultChunk, TextStreamChunk
-from vestry.infrastructure.repositories.firefly_db import FireflySQLRepository
 from vestry.application.services.references import ReferenceCollector
 
 if TYPE_CHECKING:
@@ -55,7 +55,7 @@ class PipelineService:
         self._strategist = strategist_agent
         self._memory = memory_service
         self._rag_store = rag_store
-        self._sql_repo = FireflySQLRepository()
+        self._sql_repo = LedgerAnalyticsRepository()
 
     def _render_health_error(self, health: DataHealthReport) -> str:
         parts = [
@@ -695,19 +695,19 @@ class PipelineService:
                 collector.add_quant(
                     label="Net Worth",
                     value=f"HKD {nw.net_worth:,.0f}",
-                    api_endpoint="firefly_sql/get_net_worth",
+                    api_endpoint="ledger_sql/get_net_worth",
                     raw_fields=["total_assets", "total_liabilities"],
                 )
                 collector.add_quant(
                     label="Total Assets",
                     value=f"HKD {nw.total_assets:,.0f}",
-                    api_endpoint="firefly_sql/get_net_worth",
+                    api_endpoint="ledger_sql/get_net_worth",
                     raw_fields=["total_assets"],
                 )
                 collector.add_quant(
                     label="Total Liabilities",
                     value=f"HKD {nw.total_liabilities:,.0f}",
-                    api_endpoint="firefly_sql/get_net_worth",
+                    api_endpoint="ledger_sql/get_net_worth",
                     raw_fields=["total_liabilities"],
                 )
             
@@ -726,7 +726,7 @@ class PipelineService:
                 collector.add_quant(
                     label="Burn Rate",
                     value=f"HKD {burn.mean:,.0f}/mo",
-                    api_endpoint="firefly_sql/get_monthly_cashflow",
+                    api_endpoint="ledger_sql/get_monthly_cashflow",
                     raw_fields=["avg_monthly_expense"],
                 )
         

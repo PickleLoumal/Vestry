@@ -1,6 +1,5 @@
 python-dotenv>=1.0.1
 requests>=2.32.3
-beancount==2.3.6
 fastapi>=0.115.5
 uvicorn>=0.30.6
 numpy>=1.26.4
@@ -15,6 +14,7 @@ pydantic-settings>=2.0.0
 # PostgreSQL + pgvector (RAG)
 asyncpg>=0.29.0
 pgvector>=0.3.0
+alembic>=1.13.0
 structlog>=24.1.0
 ruff>=0.3.0
 polyfactory>=2.16.0
@@ -28,15 +28,11 @@ mkdocs-swagger-ui-tag>=0.4.0
 pydeps>=1.12.1
 networkx>=3.2.1
 pyvis>=0.3.2
-aiomysql>=0.2.0
 sqlalchemy>=2.0.0
 langfuse>=2.0.0
 langchain>=0.3.0
 langchain-openai>=0.3.0
 langgraph>=0.2.0
-langgraph-bigtool>=0.0.3
-mcp>=1.0.0
-fastmcp>=0.1.0
 opentelemetry-api>=1.20.0
 opentelemetry-sdk>=1.20.0
 opentelemetry-exporter-otlp>=1.20.0

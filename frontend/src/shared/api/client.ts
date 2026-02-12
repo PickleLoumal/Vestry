@@ -67,27 +67,13 @@ export class ApiClient {
     return this.request<TransactionsRawResponse>(`/transactions/raw?page=${page}&limit=${limit}`)
   }
 
-  // Beancount
-  async getBeancountEntries(limit = 500, maxPages = 20, useCache = true) {
-    return this.request<BeancountEntriesResponse>(
-      `/beancount/entries?limit=${limit}&max_pages=${maxPages}&use_cache=${useCache}`
-    )
-  }
-
-  async queryBeancount(query: string, limit = 500, maxPages = 20, useCache = true) {
-    return this.request<BeancountQueryResponse>('/beancount/query', {
-      method: 'POST',
-      body: JSON.stringify({ query, limit, max_pages: maxPages, use_cache: useCache }),
-    })
-  }
 }
 
 // Types
 export interface HealthResponse {
   status: string
   timestamp: string
-  firefly_ok: boolean
-  firefly_sample?: unknown
+  ledger_db_ok: boolean
 }
 
 export interface TransactionsRawResponse {
@@ -101,20 +87,6 @@ export interface TransactionsRawResponse {
       total_pages: number
     }
   }
-}
-
-export interface BeancountEntriesResponse {
-  generated_at: string
-  transactions: number
-  source: { limit: number; max_pages: number }
-  beancount: string
-}
-
-export interface BeancountQueryResponse {
-  headers: string[]
-  rows: string[][]
-  generated_at: string
-  source: { limit: number; max_pages: number }
 }
 
 // Singleton instance

@@ -14,7 +14,7 @@ export function formatCurrency(num: number, currency = 'HKD'): string {
   }).format(num)
 }
 
-export function parseBeancountAmount(str: string): { amount: number; currency: string } {
+export function parseLedgerAmount(str: string): { amount: number; currency: string } {
   if (!str) return { amount: 0, currency: 'HKD' }
   
   // Match numbers with optional commas, decimals, and negative sign

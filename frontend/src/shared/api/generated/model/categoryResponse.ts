@@ -5,13 +5,16 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
+import type { CategoryResponseParentId } from './categoryResponseParentId'
 import type { CategoryResponseNotes } from './categoryResponseNotes'
 
 /**
- * Response schema for a category.
+ * Category response payload.
  */
 export interface CategoryResponse {
   id: string
   name: string
+  type: string
+  parent_id?: CategoryResponseParentId
   notes?: CategoryResponseNotes
 }

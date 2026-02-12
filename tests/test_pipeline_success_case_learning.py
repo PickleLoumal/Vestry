@@ -127,7 +127,7 @@ async def test_deep_scan_stream_uses_partial_confidence_for_non_healthy_status()
         output_schema="general_advice",
         quant_report=None,
         scout_payload={"source_urls": []},
-        health=DataHealthReport.partial(available=["firefly_sql"], failed=["market_data"]),
+        health=DataHealthReport.partial(available=["ledger_db"], failed=["market_data"]),
         tool_calls=[ToolCallRecord(name="quant_get_balance", ok=True)],
         reasoning="test",
         cfo_knowledge=[],

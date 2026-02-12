@@ -1,0 +1,218 @@
+"""
+Subscription repository for recurring app subscriptions.
+"""
+
+from __future__ import annotations
+
+import calendar
+from datetime import date
+from decimal import Decimal
+from typing import Any
+
+from sqlalchemy import select
+
+from vestry.ledger.db import session_scope
+from vestry.ledger.models import SubscriptionModel, TransactionModel
+from vestry.ledger.repositories.base import LedgerRepositoryBase
+
+
+class LedgerSubscriptionRepository(LedgerRepositoryBase):
+    """CRUD operations for recurring subscriptions."""
+
+    async def list(self, active_only: bool = True) -> list[dict[str, Any]]:
+        async with session_scope() as session:
+            ledger_id = await self._resolve_ledger_id(session)
+            stmt = select(SubscriptionModel).where(
+                SubscriptionModel.ledger_id == ledger_id
+            )
+            if active_only:
+                stmt = stmt.where(SubscriptionModel.active.is_(True))
+            rows = (
+                (
+                    await session.execute(
+                        stmt.order_by(SubscriptionModel.next_billing_date.asc())
+                    )
+                )
+                .scalars()
+                .all()
+            )
+            return [self._to_dict(row) for row in rows]
+
+    async def get_by_id(self, subscription_id: str) -> dict[str, Any] | None:
+        async with session_scope() as session:
+            ledger_id = await self._resolve_ledger_id(session)
+            row = await session.get(
+                SubscriptionModel, self._coerce_uuid(subscription_id)
+            )
+            if row is None or row.ledger_id != ledger_id:
+                return None
+            return self._to_dict(row)
+
+    async def create(
+        self,
+        *,
+        name: str,
+        amount: Decimal,
+        currency: str,
+        frequency: str,
+        next_billing_date: date,
+        category_id: str | None,
+        account_id: str,
+        auto_post: bool = False,
+        active: bool = True,
+    ) -> dict[str, Any]:
+        async with session_scope() as session:
+            ledger_id = await self._resolve_ledger_id(session)
+            row = SubscriptionModel(
+                ledger_id=ledger_id,
+                name=name,
+                amount=amount,
+                currency=currency.upper(),
+                frequency=frequency,
+                next_billing_date=next_billing_date,
+                category_id=self._coerce_uuid(category_id),
+                account_id=self._coerce_uuid(account_id),
+                auto_post=auto_post,
+                active=active,
+            )
+            session.add(row)
+            await session.flush()
+            return self._to_dict(row)
+
+    async def update(
+        self,
+        subscription_id: str,
+        **changes: Any,
+    ) -> dict[str, Any] | None:
+        async with session_scope() as session:
+            ledger_id = await self._resolve_ledger_id(session)
+            row = await session.get(
+                SubscriptionModel, self._coerce_uuid(subscription_id)
+            )
+            if row is None or row.ledger_id != ledger_id:
+                return None
+
+            for key, value in changes.items():
+                if key in {"name", "frequency"} and value is not None:
+                    setattr(row, key, value)
+                elif key in {"amount"} and value is not None:
+                    row.amount = Decimal(str(value))
+                elif key in {"currency"} and value is not None:
+                    row.currency = str(value).upper()
+                elif key in {"next_billing_date"} and value is not None:
+                    row.next_billing_date = value
+                elif key in {"category_id"}:
+                    row.category_id = self._coerce_uuid(value)
+                elif key in {"account_id"} and value is not None:
+                    row.account_id = self._coerce_uuid(value)
+                elif key in {"auto_post", "active"} and value is not None:
+                    setattr(row, key, bool(value))
+
+            await session.flush()
+            return self._to_dict(row)
+
+    async def delete(self, subscription_id: str) -> bool:
+        async with session_scope() as session:
+            ledger_id = await self._resolve_ledger_id(session)
+            row = await session.get(
+                SubscriptionModel, self._coerce_uuid(subscription_id)
+            )
+            if row is None or row.ledger_id != ledger_id:
+                return False
+            await session.delete(row)
+            return True
+
+    async def run_auto_post(self, as_of: date | None = None) -> dict[str, Any]:
+        run_date = as_of or date.today()
+        posted: list[dict[str, Any]] = []
+
+        async with session_scope() as session:
+            ledger_id = await self._resolve_ledger_id(session)
+            due_rows = (
+                (
+                    await session.execute(
+                        select(SubscriptionModel)
+                        .where(
+                            SubscriptionModel.ledger_id == ledger_id,
+                            SubscriptionModel.active.is_(True),
+                            SubscriptionModel.auto_post.is_(True),
+                            SubscriptionModel.next_billing_date <= run_date,
+                        )
+                        .order_by(SubscriptionModel.next_billing_date.asc())
+                    )
+                )
+                .scalars()
+                .all()
+            )
+
+            for row in due_rows:
+                posted_date = row.next_billing_date
+                transaction = TransactionModel(
+                    ledger_id=ledger_id,
+                    account_id=row.account_id,
+                    counter_account_id=None,
+                    category_id=row.category_id,
+                    amount=row.amount,
+                    currency=row.currency,
+                    type="expense",
+                    date=posted_date,
+                    description=f"Subscription: {row.name}",
+                    tags=["subscription"],
+                    external_ref=f"subscription:{self._uuid_str(row.id)}:{posted_date.isoformat()}",
+                )
+                session.add(transaction)
+                await session.flush()
+
+                next_date = posted_date
+                while next_date <= run_date:
+                    next_date = self._advance_billing_date(next_date, row.frequency)
+                row.next_billing_date = next_date
+
+                posted.append(
+                    {
+                        "subscription_id": self._uuid_str(row.id),
+                        "transaction_id": self._uuid_str(transaction.id),
+                        "name": row.name,
+                        "amount": float(row.amount),
+                        "currency": row.currency,
+                        "posted_date": posted_date.isoformat(),
+                        "next_billing_date": next_date.isoformat(),
+                    }
+                )
+
+        return {
+            "as_of": run_date.isoformat(),
+            "posted_count": len(posted),
+            "posted": posted,
+        }
+
+    def _to_dict(self, row: SubscriptionModel) -> dict[str, Any]:
+        return {
+            "id": self._uuid_str(row.id),
+            "ledger_id": self._uuid_str(row.ledger_id),
+            "name": row.name,
+            "amount": float(row.amount),
+            "currency": row.currency,
+            "frequency": row.frequency,
+            "next_billing_date": row.next_billing_date.isoformat(),
+            "category_id": self._uuid_str(row.category_id),
+            "account_id": self._uuid_str(row.account_id),
+            "auto_post": row.auto_post,
+            "active": row.active,
+        }
+
+    def _advance_billing_date(self, current: date, frequency: str) -> date:
+        normalized = (frequency or "monthly").lower().strip()
+        if normalized == "weekly":
+            return date.fromordinal(current.toordinal() + 7)
+        if normalized == "yearly":
+            return self._add_months(current, 12)
+        # monthly by default
+        return self._add_months(current, 1)
+
+    def _add_months(self, current: date, months: int) -> date:
+        month_index = current.month - 1 + months
+        year = current.year + month_index // 12
+        month = month_index % 12 + 1
+        day = min(current.day, calendar.monthrange(year, month)[1])
+        return date(year, month, day)

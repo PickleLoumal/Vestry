@@ -877,7 +877,7 @@ export const ThinkingBlock = ({
                               );
                             }
 
-                            // Pattern: "Connecting to Firefly SQL" or "Connecting to ..."
+                            // Pattern: "Connecting to Ledger DB" or "Connecting to ..."
                             const connectingMatch = action.match(/^Connecting to\s+(.+)$/);
                             if (connectingMatch) {
                               return (

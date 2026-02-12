@@ -25,7 +25,8 @@ class QuantDirectives(BaseModel):
     Directives for Quant Agent to perform ledger analysis.
 
     SECURITY NOTE: `target_categories_intent` stores user intent keywords,
-    NOT final BQL paths. Quant Agent MUST fuzzy-match these against real accounts.
+    NOT canonical category names. Quant Agent fuzzy-matches these against
+    real ledger categories.
     """
 
     analysis_mode: Literal[
@@ -45,7 +46,7 @@ class QuantDirectives(BaseModel):
         default_factory=list,
         description=(
             "User intent keywords for account categories, e.g., ['Coffee', 'Travel', 'Rent']. "
-            "Do NOT generate full BQL paths. Quant Agent will fuzzy-match these."
+            "Do NOT generate canonical DB keys. Quant Agent will fuzzy-match these."
         ),
     )
 

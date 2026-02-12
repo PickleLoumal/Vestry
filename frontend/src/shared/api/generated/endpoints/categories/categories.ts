@@ -5,20 +5,33 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
-import { useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery } from '@tanstack/react-query'
 import type {
   DataTag,
   DefinedInitialDataOptions,
   DefinedUseQueryResult,
+  MutationFunction,
   QueryClient,
   QueryFunction,
   QueryKey,
   UndefinedInitialDataOptions,
+  UseMutationOptions,
+  UseMutationResult,
   UseQueryOptions,
   UseQueryResult,
 } from '@tanstack/react-query'
 
-import type { CategoriesListResponse, HTTPValidationError } from '../../model'
+import type {
+  CategoryCreateRequest,
+  CategoryDeleteResponse,
+  CategoryListResponse,
+  CategoryResponse,
+  CategoryUpdateRequest,
+  DeleteCategoryCategoriesCategoryIdDeleteParams,
+  HTTPValidationError,
+  ListCategoriesCategoriesGetParams,
+  UpdateCategoryCategoriesCategoryIdPatchParams,
+} from '../../model'
 
 import { customFetch } from '../../../fetcher'
 
@@ -30,7 +43,7 @@ Returns:
  * @summary List Categories
  */
 export type listCategoriesCategoriesGetResponse200 = {
-  data: CategoriesListResponse
+  data: CategoryListResponse
   status: 200
 }
 
@@ -50,38 +63,57 @@ export type listCategoriesCategoriesGetResponse =
   | listCategoriesCategoriesGetResponseSuccess
   | listCategoriesCategoriesGetResponseError
 
-export const getListCategoriesCategoriesGetUrl = () => {
-  return `/categories`
+export const getListCategoriesCategoriesGetUrl = (params?: ListCategoriesCategoriesGetParams) => {
+  const normalizedParams = new URLSearchParams()
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : value.toString())
+    }
+  })
+
+  const stringifiedParams = normalizedParams.toString()
+
+  return stringifiedParams.length > 0 ? `/categories?${stringifiedParams}` : `/categories`
 }
 
 export const listCategoriesCategoriesGet = async (
+  params?: ListCategoriesCategoriesGetParams,
   options?: RequestInit
 ): Promise<listCategoriesCategoriesGetResponse> => {
-  return customFetch<listCategoriesCategoriesGetResponse>(getListCategoriesCategoriesGetUrl(), {
-    ...options,
-    method: 'GET',
-  })
+  return customFetch<listCategoriesCategoriesGetResponse>(
+    getListCategoriesCategoriesGetUrl(params),
+    {
+      ...options,
+      method: 'GET',
+    }
+  )
 }
 
-export const getListCategoriesCategoriesGetQueryKey = () => {
-  return [`/categories`] as const
+export const getListCategoriesCategoriesGetQueryKey = (
+  params?: ListCategoriesCategoriesGetParams
+) => {
+  return [`/categories`, ...(params ? [params] : [])] as const
 }
 
 export const getListCategoriesCategoriesGetQueryOptions = <
   TData = Awaited<ReturnType<typeof listCategoriesCategoriesGet>>,
   TError = HTTPValidationError,
->(options?: {
-  query?: Partial<
-    UseQueryOptions<Awaited<ReturnType<typeof listCategoriesCategoriesGet>>, TError, TData>
-  >
-}) => {
+>(
+  params?: ListCategoriesCategoriesGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof listCategoriesCategoriesGet>>, TError, TData>
+    >
+  }
+) => {
   const { query: queryOptions } = options ?? {}
 
-  const queryKey = queryOptions?.queryKey ?? getListCategoriesCategoriesGetQueryKey()
+  const queryKey = queryOptions?.queryKey ?? getListCategoriesCategoriesGetQueryKey(params)
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof listCategoriesCategoriesGet>>> = ({
     signal,
-  }) => listCategoriesCategoriesGet(signal)
+  }) => listCategoriesCategoriesGet(params, signal)
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof listCategoriesCategoriesGet>>,
@@ -99,6 +131,7 @@ export function useListCategoriesCategoriesGet<
   TData = Awaited<ReturnType<typeof listCategoriesCategoriesGet>>,
   TError = HTTPValidationError,
 >(
+  params: undefined | ListCategoriesCategoriesGetParams,
   options: {
     query: Partial<
       UseQueryOptions<Awaited<ReturnType<typeof listCategoriesCategoriesGet>>, TError, TData>
@@ -118,6 +151,7 @@ export function useListCategoriesCategoriesGet<
   TData = Awaited<ReturnType<typeof listCategoriesCategoriesGet>>,
   TError = HTTPValidationError,
 >(
+  params?: ListCategoriesCategoriesGetParams,
   options?: {
     query?: Partial<
       UseQueryOptions<Awaited<ReturnType<typeof listCategoriesCategoriesGet>>, TError, TData>
@@ -137,6 +171,7 @@ export function useListCategoriesCategoriesGet<
   TData = Awaited<ReturnType<typeof listCategoriesCategoriesGet>>,
   TError = HTTPValidationError,
 >(
+  params?: ListCategoriesCategoriesGetParams,
   options?: {
     query?: Partial<
       UseQueryOptions<Awaited<ReturnType<typeof listCategoriesCategoriesGet>>, TError, TData>
@@ -152,6 +187,7 @@ export function useListCategoriesCategoriesGet<
   TData = Awaited<ReturnType<typeof listCategoriesCategoriesGet>>,
   TError = HTTPValidationError,
 >(
+  params?: ListCategoriesCategoriesGetParams,
   options?: {
     query?: Partial<
       UseQueryOptions<Awaited<ReturnType<typeof listCategoriesCategoriesGet>>, TError, TData>
@@ -159,7 +195,7 @@ export function useListCategoriesCategoriesGet<
   },
   queryClient?: QueryClient
 ): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> } {
-  const queryOptions = getListCategoriesCategoriesGetQueryOptions(options)
+  const queryOptions = getListCategoriesCategoriesGetQueryOptions(params, options)
 
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
     queryKey: DataTag<QueryKey, TData>
@@ -168,4 +204,388 @@ export function useListCategoriesCategoriesGet<
   query.queryKey = queryOptions.queryKey
 
   return query
+}
+
+/**
+ * Create a category or subcategory.
+ * @summary Create Category
+ */
+export type createCategoryCategoriesPostResponse200 = {
+  data: CategoryResponse
+  status: 200
+}
+
+export type createCategoryCategoriesPostResponse422 = {
+  data: HTTPValidationError
+  status: 422
+}
+
+export type createCategoryCategoriesPostResponseSuccess =
+  createCategoryCategoriesPostResponse200 & {
+    headers: Headers
+  }
+export type createCategoryCategoriesPostResponseError = createCategoryCategoriesPostResponse422 & {
+  headers: Headers
+}
+
+export type createCategoryCategoriesPostResponse =
+  | createCategoryCategoriesPostResponseSuccess
+  | createCategoryCategoriesPostResponseError
+
+export const getCreateCategoryCategoriesPostUrl = () => {
+  return `/categories`
+}
+
+export const createCategoryCategoriesPost = async (
+  categoryCreateRequest: CategoryCreateRequest,
+  options?: RequestInit
+): Promise<createCategoryCategoriesPostResponse> => {
+  return customFetch<createCategoryCategoriesPostResponse>(getCreateCategoryCategoriesPostUrl(), {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(categoryCreateRequest),
+  })
+}
+
+export const getCreateCategoryCategoriesPostMutationOptions = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof createCategoryCategoriesPost>>,
+    TError,
+    { data: CategoryCreateRequest },
+    TContext
+  >
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof createCategoryCategoriesPost>>,
+  TError,
+  { data: CategoryCreateRequest },
+  TContext
+> => {
+  const mutationKey = ['createCategoryCategoriesPost']
+  const { mutation: mutationOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey } }
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof createCategoryCategoriesPost>>,
+    { data: CategoryCreateRequest }
+  > = (props) => {
+    const { data } = props ?? {}
+
+    return createCategoryCategoriesPost(data)
+  }
+
+  return { mutationFn, ...mutationOptions }
+}
+
+export type CreateCategoryCategoriesPostMutationResult = NonNullable<
+  Awaited<ReturnType<typeof createCategoryCategoriesPost>>
+>
+export type CreateCategoryCategoriesPostMutationBody = CategoryCreateRequest
+export type CreateCategoryCategoriesPostMutationError = HTTPValidationError
+
+/**
+ * @summary Create Category
+ */
+export const useCreateCategoryCategoriesPost = <TError = HTTPValidationError, TContext = unknown>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof createCategoryCategoriesPost>>,
+      TError,
+      { data: CategoryCreateRequest },
+      TContext
+    >
+  },
+  queryClient?: QueryClient
+): UseMutationResult<
+  Awaited<ReturnType<typeof createCategoryCategoriesPost>>,
+  TError,
+  { data: CategoryCreateRequest },
+  TContext
+> => {
+  const mutationOptions = getCreateCategoryCategoriesPostMutationOptions(options)
+
+  return useMutation(mutationOptions, queryClient)
+}
+/**
+ * Update a category, including parent relationship.
+ * @summary Update Category
+ */
+export type updateCategoryCategoriesCategoryIdPatchResponse200 = {
+  data: CategoryResponse
+  status: 200
+}
+
+export type updateCategoryCategoriesCategoryIdPatchResponse422 = {
+  data: HTTPValidationError
+  status: 422
+}
+
+export type updateCategoryCategoriesCategoryIdPatchResponseSuccess =
+  updateCategoryCategoriesCategoryIdPatchResponse200 & {
+    headers: Headers
+  }
+export type updateCategoryCategoriesCategoryIdPatchResponseError =
+  updateCategoryCategoriesCategoryIdPatchResponse422 & {
+    headers: Headers
+  }
+
+export type updateCategoryCategoriesCategoryIdPatchResponse =
+  | updateCategoryCategoriesCategoryIdPatchResponseSuccess
+  | updateCategoryCategoriesCategoryIdPatchResponseError
+
+export const getUpdateCategoryCategoriesCategoryIdPatchUrl = (
+  categoryId: string,
+  params?: UpdateCategoryCategoriesCategoryIdPatchParams
+) => {
+  const normalizedParams = new URLSearchParams()
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : value.toString())
+    }
+  })
+
+  const stringifiedParams = normalizedParams.toString()
+
+  return stringifiedParams.length > 0
+    ? `/categories/${categoryId}?${stringifiedParams}`
+    : `/categories/${categoryId}`
+}
+
+export const updateCategoryCategoriesCategoryIdPatch = async (
+  categoryId: string,
+  categoryUpdateRequest: CategoryUpdateRequest,
+  params?: UpdateCategoryCategoriesCategoryIdPatchParams,
+  options?: RequestInit
+): Promise<updateCategoryCategoriesCategoryIdPatchResponse> => {
+  return customFetch<updateCategoryCategoriesCategoryIdPatchResponse>(
+    getUpdateCategoryCategoriesCategoryIdPatchUrl(categoryId, params),
+    {
+      ...options,
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', ...options?.headers },
+      body: JSON.stringify(categoryUpdateRequest),
+    }
+  )
+}
+
+export const getUpdateCategoryCategoriesCategoryIdPatchMutationOptions = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof updateCategoryCategoriesCategoryIdPatch>>,
+    TError,
+    {
+      categoryId: string
+      data: CategoryUpdateRequest
+      params?: UpdateCategoryCategoriesCategoryIdPatchParams
+    },
+    TContext
+  >
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof updateCategoryCategoriesCategoryIdPatch>>,
+  TError,
+  {
+    categoryId: string
+    data: CategoryUpdateRequest
+    params?: UpdateCategoryCategoriesCategoryIdPatchParams
+  },
+  TContext
+> => {
+  const mutationKey = ['updateCategoryCategoriesCategoryIdPatch']
+  const { mutation: mutationOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey } }
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof updateCategoryCategoriesCategoryIdPatch>>,
+    {
+      categoryId: string
+      data: CategoryUpdateRequest
+      params?: UpdateCategoryCategoriesCategoryIdPatchParams
+    }
+  > = (props) => {
+    const { categoryId, data, params } = props ?? {}
+
+    return updateCategoryCategoriesCategoryIdPatch(categoryId, data, params)
+  }
+
+  return { mutationFn, ...mutationOptions }
+}
+
+export type UpdateCategoryCategoriesCategoryIdPatchMutationResult = NonNullable<
+  Awaited<ReturnType<typeof updateCategoryCategoriesCategoryIdPatch>>
+>
+export type UpdateCategoryCategoriesCategoryIdPatchMutationBody = CategoryUpdateRequest
+export type UpdateCategoryCategoriesCategoryIdPatchMutationError = HTTPValidationError
+
+/**
+ * @summary Update Category
+ */
+export const useUpdateCategoryCategoriesCategoryIdPatch = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof updateCategoryCategoriesCategoryIdPatch>>,
+      TError,
+      {
+        categoryId: string
+        data: CategoryUpdateRequest
+        params?: UpdateCategoryCategoriesCategoryIdPatchParams
+      },
+      TContext
+    >
+  },
+  queryClient?: QueryClient
+): UseMutationResult<
+  Awaited<ReturnType<typeof updateCategoryCategoriesCategoryIdPatch>>,
+  TError,
+  {
+    categoryId: string
+    data: CategoryUpdateRequest
+    params?: UpdateCategoryCategoriesCategoryIdPatchParams
+  },
+  TContext
+> => {
+  const mutationOptions = getUpdateCategoryCategoriesCategoryIdPatchMutationOptions(options)
+
+  return useMutation(mutationOptions, queryClient)
+}
+/**
+ * Delete a category.
+ * @summary Delete Category
+ */
+export type deleteCategoryCategoriesCategoryIdDeleteResponse200 = {
+  data: CategoryDeleteResponse
+  status: 200
+}
+
+export type deleteCategoryCategoriesCategoryIdDeleteResponse422 = {
+  data: HTTPValidationError
+  status: 422
+}
+
+export type deleteCategoryCategoriesCategoryIdDeleteResponseSuccess =
+  deleteCategoryCategoriesCategoryIdDeleteResponse200 & {
+    headers: Headers
+  }
+export type deleteCategoryCategoriesCategoryIdDeleteResponseError =
+  deleteCategoryCategoriesCategoryIdDeleteResponse422 & {
+    headers: Headers
+  }
+
+export type deleteCategoryCategoriesCategoryIdDeleteResponse =
+  | deleteCategoryCategoriesCategoryIdDeleteResponseSuccess
+  | deleteCategoryCategoriesCategoryIdDeleteResponseError
+
+export const getDeleteCategoryCategoriesCategoryIdDeleteUrl = (
+  categoryId: string,
+  params?: DeleteCategoryCategoriesCategoryIdDeleteParams
+) => {
+  const normalizedParams = new URLSearchParams()
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : value.toString())
+    }
+  })
+
+  const stringifiedParams = normalizedParams.toString()
+
+  return stringifiedParams.length > 0
+    ? `/categories/${categoryId}?${stringifiedParams}`
+    : `/categories/${categoryId}`
+}
+
+export const deleteCategoryCategoriesCategoryIdDelete = async (
+  categoryId: string,
+  params?: DeleteCategoryCategoriesCategoryIdDeleteParams,
+  options?: RequestInit
+): Promise<deleteCategoryCategoriesCategoryIdDeleteResponse> => {
+  return customFetch<deleteCategoryCategoriesCategoryIdDeleteResponse>(
+    getDeleteCategoryCategoriesCategoryIdDeleteUrl(categoryId, params),
+    {
+      ...options,
+      method: 'DELETE',
+    }
+  )
+}
+
+export const getDeleteCategoryCategoriesCategoryIdDeleteMutationOptions = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof deleteCategoryCategoriesCategoryIdDelete>>,
+    TError,
+    { categoryId: string; params?: DeleteCategoryCategoriesCategoryIdDeleteParams },
+    TContext
+  >
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof deleteCategoryCategoriesCategoryIdDelete>>,
+  TError,
+  { categoryId: string; params?: DeleteCategoryCategoriesCategoryIdDeleteParams },
+  TContext
+> => {
+  const mutationKey = ['deleteCategoryCategoriesCategoryIdDelete']
+  const { mutation: mutationOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey } }
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof deleteCategoryCategoriesCategoryIdDelete>>,
+    { categoryId: string; params?: DeleteCategoryCategoriesCategoryIdDeleteParams }
+  > = (props) => {
+    const { categoryId, params } = props ?? {}
+
+    return deleteCategoryCategoriesCategoryIdDelete(categoryId, params)
+  }
+
+  return { mutationFn, ...mutationOptions }
+}
+
+export type DeleteCategoryCategoriesCategoryIdDeleteMutationResult = NonNullable<
+  Awaited<ReturnType<typeof deleteCategoryCategoriesCategoryIdDelete>>
+>
+
+export type DeleteCategoryCategoriesCategoryIdDeleteMutationError = HTTPValidationError
+
+/**
+ * @summary Delete Category
+ */
+export const useDeleteCategoryCategoriesCategoryIdDelete = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof deleteCategoryCategoriesCategoryIdDelete>>,
+      TError,
+      { categoryId: string; params?: DeleteCategoryCategoriesCategoryIdDeleteParams },
+      TContext
+    >
+  },
+  queryClient?: QueryClient
+): UseMutationResult<
+  Awaited<ReturnType<typeof deleteCategoryCategoriesCategoryIdDelete>>,
+  TError,
+  { categoryId: string; params?: DeleteCategoryCategoriesCategoryIdDeleteParams },
+  TContext
+> => {
+  const mutationOptions = getDeleteCategoryCategoriesCategoryIdDeleteMutationOptions(options)
+
+  return useMutation(mutationOptions, queryClient)
 }

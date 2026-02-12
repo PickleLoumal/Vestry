@@ -1,7 +1,7 @@
 """
 Transactions router.
 
-Provides CRUD operations for daily bookkeeping with Firefly III.
+Provides CRUD operations for daily bookkeeping with self-hosted ledger.
 """
 
 from __future__ import annotations
@@ -11,7 +11,7 @@ from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 
-from vestry.infrastructure.repositories.firefly import FireflyTransactionRepository
+from vestry.ledger.repositories.transaction import LedgerTransactionRepository
 from vestry.presentation.dependencies import verify_bearer_token
 from vestry.presentation.schemas.transactions import (
     AccountsForTypeResponse,
@@ -27,29 +27,24 @@ from vestry.presentation.schemas.transactions import (
 router = APIRouter()
 
 
-def _get_repo() -> FireflyTransactionRepository:
+def _get_repo() -> LedgerTransactionRepository:
     """Get repository instance."""
-    return FireflyTransactionRepository()
+    return LedgerTransactionRepository()
 
 
-def _map_type_to_firefly(tx_type: str) -> str:
-    """Map frontend type to Firefly III type."""
+def _get_ledger_repo(ledger_id: str | None = None) -> LedgerTransactionRepository:
+    """Get repository instance scoped to ledger."""
+    return LedgerTransactionRepository(ledger_id=ledger_id)
+
+
+def _map_request_type(tx_type: str) -> str:
+    """Map frontend type to internal transaction type."""
     mapping = {
         "expense": "withdrawal",
         "income": "deposit",
         "transfer": "transfer",
     }
     return mapping.get(tx_type, "withdrawal")
-
-
-def _map_firefly_to_type(firefly_type: str) -> str:
-    """Map Firefly III type to frontend type."""
-    mapping = {
-        "withdrawal": "expense",
-        "deposit": "income",
-        "transfer": "transfer",
-    }
-    return mapping.get(firefly_type.lower(), "expense")
 
 
 # =============================================================================
@@ -61,19 +56,20 @@ def _map_firefly_to_type(firefly_type: str) -> str:
 async def transactions_raw(
     page: int = Query(1, ge=1, description="Page number"),
     limit: int = Query(50, ge=1, le=500, description="Records per page"),
+    ledger_id: str | None = Query(default=None, description="Optional ledger ID"),
 ) -> dict[str, Any]:
     """
-    Fetch raw transactions from Firefly III.
+    Fetch raw transactions.
 
     Args:
         page: Page number (1-indexed).
         limit: Maximum records per page.
 
     Returns:
-        Raw Firefly API response.
+        Raw transaction payload.
     """
     try:
-        repo = _get_repo()
+        repo = _get_ledger_repo(ledger_id)
         return await repo.get_raw_page(page=page, limit=limit)
     except Exception as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
@@ -85,6 +81,7 @@ async def list_transactions(
     limit: int = Query(50, ge=1, le=500, description="Records per page"),
     start_date: date | None = Query(None, description="Filter by start date"),
     end_date: date | None = Query(None, description="Filter by end date"),
+    ledger_id: str | None = Query(default=None, description="Optional ledger ID"),
 ) -> TransactionListResponse:
     """
     List transactions with pagination and optional date filtering.
@@ -99,7 +96,7 @@ async def list_transactions(
         Paginated list of transactions.
     """
     try:
-        repo = _get_repo()
+        repo = _get_ledger_repo(ledger_id)
 
         if start_date and end_date:
             transactions = await repo.get_by_date_range(start_date, end_date)
@@ -115,7 +112,6 @@ async def list_transactions(
             transactions=[
                 TransactionResponse(
                     id=tx.id,
-                    # Domain TransactionType enum already has correct values (expense/income/transfer)
                     transaction_type=tx.transaction_type.value,
                     amount=float(tx.amount),
                     currency=tx.currency,
@@ -139,14 +135,15 @@ async def list_transactions(
 @router.post("", dependencies=[Depends(verify_bearer_token)])
 async def create_transaction(
     request: TransactionCreateRequest,
+    ledger_id: str | None = Query(default=None, description="Optional ledger ID"),
 ) -> TransactionCreateResponse:
     """
     Create a new transaction.
 
-    Uses Firefly III's double-entry bookkeeping:
-    - expense: Asset account -> Expense account
-    - income: Revenue account -> Asset account
-    - transfer: Asset account -> Asset account
+    Uses self-hosted ledger transaction semantics:
+    - expense: source account outflow
+    - income: destination account inflow
+    - transfer: source account -> destination account
 
     Args:
         request: Transaction creation request.
@@ -155,11 +152,11 @@ async def create_transaction(
         Created transaction with success status.
     """
     try:
-        repo = _get_repo()
-        firefly_type = _map_type_to_firefly(request.transaction_type)
+        repo = _get_ledger_repo(ledger_id)
+        mapped_type = _map_request_type(request.transaction_type)
 
         tx = await repo.create_transaction(
-            transaction_type=firefly_type,
+            transaction_type=mapped_type,
             amount=request.amount,
             description=request.description,
             tx_date=request.transaction_date,
@@ -202,6 +199,7 @@ async def create_transaction(
 async def update_transaction(
     transaction_id: str,
     request: TransactionUpdateRequest,
+    ledger_id: str | None = Query(default=None, description="Optional ledger ID"),
 ) -> TransactionCreateResponse:
     """
     Update an existing transaction.
@@ -214,15 +212,15 @@ async def update_transaction(
         Updated transaction with success status.
     """
     try:
-        repo = _get_repo()
+        repo = _get_ledger_repo(ledger_id)
 
-        firefly_type = None
+        mapped_type = None
         if request.transaction_type:
-            firefly_type = _map_type_to_firefly(request.transaction_type)
+            mapped_type = _map_request_type(request.transaction_type)
 
         tx = await repo.update_transaction(
             transaction_id=transaction_id,
-            transaction_type=firefly_type,
+            transaction_type=mapped_type,
             amount=request.amount,
             description=request.description,
             tx_date=request.transaction_date,
@@ -263,6 +261,7 @@ async def update_transaction(
 @router.delete("/{transaction_id}", dependencies=[Depends(verify_bearer_token)])
 async def delete_transaction(
     transaction_id: str,
+    ledger_id: str | None = Query(default=None, description="Optional ledger ID"),
 ) -> TransactionDeleteResponse:
     """
     Delete a transaction.
@@ -274,12 +273,14 @@ async def delete_transaction(
         Deletion status.
     """
     try:
-        repo = _get_repo()
+        repo = _get_ledger_repo(ledger_id)
         success = await repo.delete_transaction(transaction_id)
 
         return TransactionDeleteResponse(
             success=success,
-            message="Transaction deleted successfully" if success else "Failed to delete transaction",
+            message="Transaction deleted successfully"
+            if success
+            else "Failed to delete transaction",
         )
     except Exception as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
@@ -295,6 +296,7 @@ async def get_accounts_for_type(
     transaction_type: Literal["expense", "income", "transfer"] = Query(
         description="Transaction type to get accounts for"
     ),
+    ledger_id: str | None = Query(default=None, description="Optional ledger ID"),
 ) -> AccountsForTypeResponse:
     """
     Get accounts suitable for a transaction type.
@@ -310,9 +312,9 @@ async def get_accounts_for_type(
         Source and destination account options.
     """
     try:
-        repo = _get_repo()
-        firefly_type = _map_type_to_firefly(transaction_type)
-        result = await repo.get_accounts_for_type(firefly_type)
+        repo = _get_ledger_repo(ledger_id)
+        mapped_type = _map_request_type(transaction_type)
+        result = await repo.get_accounts_for_type(mapped_type)
 
         return AccountsForTypeResponse(
             source_accounts=[
@@ -341,7 +343,9 @@ async def get_accounts_for_type(
 
 
 @router.get("/accounts/all", dependencies=[Depends(verify_bearer_token)])
-async def get_all_accounts() -> AllAccountsResponse:
+async def get_all_accounts(
+    ledger_id: str | None = Query(default=None, description="Optional ledger ID"),
+) -> AllAccountsResponse:
     """
     Get all accounts of all types.
 
@@ -349,7 +353,7 @@ async def get_all_accounts() -> AllAccountsResponse:
         List of all accounts.
     """
     try:
-        repo = _get_repo()
+        repo = _get_ledger_repo(ledger_id)
         accounts = await repo.get_all_accounts()
 
         return AllAccountsResponse(

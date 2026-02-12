@@ -78,59 +78,24 @@ check_docker_status() {
     fi
     
     # ============================================================
-    # 确保 Firefly III 运行 (后端依赖)
+    # 确保 PostgreSQL Ledger 运行 (后端依赖)
     # ============================================================
-    
-    # 检查 Firefly 容器状态
-    local firefly_container_running=false
-    local firefly_api_ready=false
-    
-    if docker ps --format '{{.Names}}' 2>/dev/null | grep -q "vestry-ledger-core"; then
-        firefly_container_running=true
-        # 快速检查 API 是否响应
-        if curl -s --max-time 3 http://localhost:8080 >/dev/null 2>&1; then
-            firefly_api_ready=true
-        fi
-    fi
-    
-    if [ "$firefly_api_ready" = true ]; then
-        echo -e "${GREEN}[Docker]${NC} Firefly III is running and ready ✓"
-    elif [ "$firefly_container_running" = true ]; then
-        echo -e "${YELLOW}[Docker]${NC} Firefly III container running, waiting for API..."
-        # 短暂等待 API 就绪
-        for i in {1..10}; do
-            if curl -s --max-time 2 http://localhost:8080 >/dev/null 2>&1; then
-                echo -e "${GREEN}[Docker]${NC} Firefly III API is ready ✓"
-                break
-            fi
-            sleep 1
-        done
+    if docker ps --format '{{.Names}}' 2>/dev/null | grep -q "vestry-ledger-db"; then
+        echo -e "${GREEN}[Docker]${NC} PostgreSQL ledger DB is running ✓"
     else
-        echo -e "${YELLOW}[Docker]${NC} Starting Firefly III (required for data)..."
-        
-        # 静默启动，只显示最终结果
-        if docker-compose up -d ledger_db ledger_core >/dev/null 2>&1; then
-            echo -e "${YELLOW}[Docker]${NC} Waiting for Firefly III to be ready (30s)..."
-            
-            # 进度条
+        echo -e "${YELLOW}[Docker]${NC} Starting PostgreSQL ledger DB..."
+        if docker-compose up -d ledger_db >/dev/null 2>&1; then
+            echo -e "${YELLOW}[Docker]${NC} Waiting for PostgreSQL to be ready (up to 30s)..."
             for i in {1..30}; do
-                echo -ne "\r[Docker] Progress: ["
-                for j in $(seq 1 $i); do echo -n "="; done
-                for j in $(seq $i 29); do echo -n " "; done
-                echo -ne "] ${i}/30s"
+                if docker exec vestry-ledger-db pg_isready -U vestry -d vestry_ledger >/dev/null 2>&1; then
+                    echo -e "${GREEN}[Docker]${NC} PostgreSQL ledger DB is ready ✓"
+                    break
+                fi
                 sleep 1
             done
-            echo ""
-            
-            # 验证 Firefly 是否真正就绪
-            if curl -s http://localhost:8080 >/dev/null 2>&1; then
-                echo -e "${GREEN}[Docker]${NC} Firefly III is ready ✓"
-            else
-                echo -e "${YELLOW}[Docker]${NC} Firefly III may still be starting..."
-            fi
         else
-            echo -e "${RED}[Docker]${NC} Failed to start Firefly III"
-            echo -e "${YELLOW}[Docker]${NC} Backend will run but cannot fetch transaction data"
+            echo -e "${RED}[Docker]${NC} Failed to start PostgreSQL ledger DB"
+            echo -e "${YELLOW}[Docker]${NC} Backend may fail without DB connectivity"
         fi
     fi
     

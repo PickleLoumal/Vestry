@@ -19,7 +19,7 @@ export interface AccountUpdateRequest {
   name?: AccountUpdateRequestName
   /** Currency code (e.g., HKD, USD) */
   currency_code?: AccountUpdateRequestCurrencyCode
-  /** Account role (e.g., defaultAsset, savingAsset, cashWalletAsset, ccAsset) */
+  /** Account role (for example: asset, savings, wallet, card) */
   account_role?: AccountUpdateRequestAccountRole
   /** Whether to include this account in net worth calculation */
   include_net_worth?: AccountUpdateRequestIncludeNetWorth

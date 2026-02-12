@@ -40,7 +40,7 @@ class DataHealthStatus(str, Enum):
     """Data sources are working, but user has no transactions (new user)."""
 
     UNAVAILABLE = "unavailable"
-    """Critical data sources (e.g., Firefly SQL) completely failed."""
+    """Critical data sources (e.g., ledger SQL) completely failed."""
 
 
 @dataclass
@@ -57,7 +57,7 @@ class DataHealthReport:
     Example:
         >>> report = DataHealthReport(
         ...     status=DataHealthStatus.PARTIAL,
-        ...     available_sources=["firefly_sql"],
+        ...     available_sources=["ledger_sql"],
         ...     failed_sources=["plaid_api"],
         ...     missing_data_types=["investments"],
         ... )
@@ -69,7 +69,7 @@ class DataHealthReport:
     """Overall health status."""
 
     available_sources: list[str] = field(default_factory=list)
-    """Data sources that returned successfully. E.g., ["firefly_sql", "yahoo_finance"]"""
+    """Data sources that returned successfully. E.g., ["ledger_sql", "yahoo_finance"]"""
 
     failed_sources: list[str] = field(default_factory=list)
     """Data sources that failed. E.g., ["plaid_api", "investment_broker"]"""
@@ -91,7 +91,7 @@ class DataHealthReport:
         """Factory for healthy status."""
         return cls(
             status=DataHealthStatus.HEALTHY,
-            available_sources=sources or ["firefly_sql"],
+            available_sources=sources or ["ledger_sql"],
         )
 
     @classmethod
@@ -99,7 +99,7 @@ class DataHealthReport:
         """Factory for empty status (new user)."""
         return cls(
             status=DataHealthStatus.EMPTY,
-            available_sources=["firefly_sql"],
+            available_sources=["ledger_sql"],
             user_action_required=action_required,
         )
 

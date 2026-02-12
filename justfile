@@ -109,9 +109,9 @@ docker-start:
 docker-stop:
     docker-compose down
 
-# Rebuild only the ledger_core (Firefly) image
+# Ledger DB uses official Postgres image (no custom build)
 docker-build-ledger:
-    docker-compose build ledger_core
+    @echo "ledger_db uses postgres:16-alpine (no image build required)"
 
 # Rebuild only the vestry_brain image
 docker-build-brain:
@@ -125,9 +125,9 @@ docker-logs:
 docker-logs-brain:
     docker-compose logs -f vestry_brain
 
-# View logs for ledger_core only
+# View logs for ledger_db only
 docker-logs-ledger:
-    docker-compose logs -f ledger_core
+    docker-compose logs -f ledger_db
 
 # View logs for Jaeger only
 docker-logs-jaeger:
@@ -177,17 +177,12 @@ docker-restart service:
     docker-compose restart {{service}}
 
 # =====================================================
-# Database Commands
+# Database Commands (PostgreSQL)
 # =====================================================
 
-# Fix MariaDB external connection permissions
-db-fix-permissions:
-    chmod +x scripts/fix_mariadb_permissions.sh
-    ./scripts/fix_mariadb_permissions.sh
-
-# Connect to MariaDB CLI
+# Connect to PostgreSQL CLI
 db-cli:
-    docker exec -it vestry-ledger-db mysql -u firefly -p12b9c92323d1b6deb79c2c723309c70e firefly
+    docker exec -it vestry-ledger-db psql -U vestry -d vestry_ledger
 
 # Reset database (WARNING: destroys all data)
 db-reset:

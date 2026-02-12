@@ -17,13 +17,15 @@
 
 import { defineConfig } from 'orval'
 
+const OPENAPI_TARGET = process.env.OPENAPI_TARGET || 'http://localhost:8000/openapi.json'
+
 export default defineConfig({
   // =========================================================================
   // React Query Hooks + TypeScript Types
   // =========================================================================
   vestry: {
     input: {
-      target: 'http://localhost:8000/openapi.json',
+      target: OPENAPI_TARGET,
     },
     output: {
       // Output to generated folder (don't mix with hand-written code)
@@ -32,6 +34,7 @@ export default defineConfig({
       mode: 'tags-split', // Split by OpenAPI tags (Health, Agents, Quant, etc.)
       client: 'react-query',
       httpClient: 'fetch',
+      clean: true,
 
       // Use custom fetch wrapper for auth and baseUrl
       override: {
@@ -85,7 +88,7 @@ export default defineConfig({
   // =========================================================================
   vestryZod: {
     input: {
-      target: 'http://localhost:8000/openapi.json',
+      target: OPENAPI_TARGET,
     },
     output: {
       target: 'src/shared/api/generated/zod/index.ts',

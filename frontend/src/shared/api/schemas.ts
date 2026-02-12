@@ -14,39 +14,10 @@ import { z } from 'zod'
 export const HealthResponseSchema = z.object({
   status: z.string(),
   timestamp: z.string(),
-  firefly_ok: z.boolean(),
-  firefly_sample: z.unknown().optional(),
+  ledger_db_ok: z.boolean(),
 })
 
 export type HealthResponse = z.infer<typeof HealthResponseSchema>
-
-// ============================================================================
-// Beancount
-// ============================================================================
-
-export const BeancountEntriesResponseSchema = z.object({
-  generated_at: z.string(),
-  transactions: z.number(),
-  source: z.object({
-    limit: z.number(),
-    max_pages: z.number(),
-  }),
-  beancount: z.string(),
-})
-
-export type BeancountEntriesResponse = z.infer<typeof BeancountEntriesResponseSchema>
-
-export const BeancountQueryResponseSchema = z.object({
-  headers: z.array(z.string()),
-  rows: z.array(z.array(z.string())),
-  generated_at: z.string(),
-  source: z.object({
-    limit: z.number(),
-    max_pages: z.number(),
-  }),
-})
-
-export type BeancountQueryResponse = z.infer<typeof BeancountQueryResponseSchema>
 
 // ============================================================================
 // Quant Metrics (for future use)

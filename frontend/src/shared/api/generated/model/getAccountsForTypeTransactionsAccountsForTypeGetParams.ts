@@ -12,4 +12,8 @@ export type GetAccountsForTypeTransactionsAccountsForTypeGetParams = {
    * Transaction type to get accounts for
    */
   transaction_type: GetAccountsForTypeTransactionsAccountsForTypeGetTransactionType
+  /**
+   * Optional ledger ID
+   */
+  ledger_id?: string | null
 }

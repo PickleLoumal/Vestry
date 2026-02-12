@@ -6,7 +6,8 @@ Creates and configures the FastAPI application.
 
 from __future__ import annotations
 
-import os
+import asyncio
+import contextlib
 import uuid
 from collections.abc import Awaitable, Callable
 from typing import TYPE_CHECKING
@@ -15,14 +16,34 @@ from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from structlog.contextvars import bind_contextvars, clear_contextvars
 
+import vestry.presentation.schemas.streaming  # noqa: F401 - triggers registration
 from vestry.config import settings
+from vestry.ledger import (
+    close_ledger_engine,
+    health_check_ledger_db,
+    initialize_ledger_engine,
+)
+from vestry.ledger.repositories.ledger import LedgerRepository
+from vestry.ledger.repositories.subscription import LedgerSubscriptionRepository
 from vestry.logging import configure_logging, get_logger
-from vestry.presentation.routers import accounts, agents, beancount, categories, context, health, market, piggy_banks, quant, transactions
-from vestry.infrastructure.repositories.firefly_db import get_shared_pool, close_shared_pool
+from vestry.presentation.routers import (
+    accounts,
+    agents,
+    budgets,
+    categories,
+    context,
+    health,
+    installments,
+    ledgers,
+    market,
+    piggy_banks,
+    quant,
+    subscriptions,
+    transactions,
+)
 
 # Schema Registry - imports streaming schemas to trigger @agent_event registration
 from vestry.presentation.schemas import inject_schemas_to_openapi
-import vestry.presentation.schemas.streaming  # noqa: F401 - triggers registration
 
 # OpenTelemetry Imports
 try:
@@ -52,6 +73,32 @@ if TYPE_CHECKING:
 # Initialize logging system immediately
 configure_logging()
 logger = get_logger(__name__)
+AUTO_POST_INTERVAL_SECONDS = 3600
+
+
+async def _subscription_auto_post_loop() -> None:
+    """Periodically auto-post due subscriptions across all ledgers."""
+    while True:
+        try:
+            ledger_repo = LedgerRepository()
+            ledgers = await ledger_repo.list_ledgers()
+            for ledger in ledgers:
+                ledger_id = ledger.get("id")
+                if not ledger_id:
+                    continue
+                result = await LedgerSubscriptionRepository(
+                    ledger_id=ledger_id
+                ).run_auto_post()
+                if result.get("posted_count", 0) > 0:
+                    logger.info(
+                        "subscription_auto_post_applied",
+                        ledger_id=ledger_id,
+                        posted_count=result.get("posted_count", 0),
+                    )
+        except Exception as exc:
+            logger.warning("subscription_auto_post_failed", error=str(exc))
+
+        await asyncio.sleep(AUTO_POST_INTERVAL_SECONDS)
 
 
 def create_app() -> FastAPI:
@@ -86,7 +133,14 @@ def create_app() -> FastAPI:
     app.include_router(accounts.router, prefix="/accounts", tags=["Accounts"])
     app.include_router(categories.router, prefix="/categories", tags=["Categories"])
     app.include_router(piggy_banks.router, prefix="/piggy-banks", tags=["Piggy Banks"])
-    app.include_router(beancount.router, prefix="/beancount", tags=["Beancount"])
+    app.include_router(ledgers.router, prefix="/ledgers", tags=["Ledgers"])
+    app.include_router(budgets.router, prefix="/budgets", tags=["Budgets"])
+    app.include_router(
+        subscriptions.router, prefix="/subscriptions", tags=["Subscriptions"]
+    )
+    app.include_router(
+        installments.router, prefix="/installments", tags=["Installments"]
+    )
     app.include_router(quant.router, prefix="/quant", tags=["Quant"])
     app.include_router(agents.router, prefix="/agents", tags=["Agents"])
     app.include_router(market.router, tags=["Market Data"])
@@ -105,16 +159,15 @@ def create_app() -> FastAPI:
     # =====================================================
     @app.on_event("startup")
     async def startup_event():
-        """Pre-warm database connections on startup."""
+        """Pre-warm PostgreSQL ledger connection on startup."""
         logger.info("startup_prewarm_begin")
         try:
-            # Pre-warm SQL connection pool (eliminates cold start delay)
-            pool = await get_shared_pool()
-            # Test connection with a simple query
-            async with pool.acquire() as conn:
-                async with conn.cursor() as cur:
-                    await cur.execute("SELECT 1")
-            logger.info("startup_prewarm_complete", pool_size=pool.size)
+            await initialize_ledger_engine()
+            db_ok = await health_check_ledger_db()
+            app.state.subscription_auto_post_task = asyncio.create_task(
+                _subscription_auto_post_loop()
+            )
+            logger.info("startup_prewarm_complete", ledger_db_ok=db_ok)
         except Exception as e:
             logger.warning("startup_prewarm_failed", error=str(e))
 
@@ -123,7 +176,12 @@ def create_app() -> FastAPI:
         """Clean up resources on shutdown."""
         logger.info("shutdown_cleanup_begin")
         try:
-            await close_shared_pool()
+            task = getattr(app.state, "subscription_auto_post_task", None)
+            if task is not None:
+                task.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await task
+            await close_ledger_engine()
             logger.info("shutdown_cleanup_complete")
         except Exception as e:
             logger.warning("shutdown_cleanup_failed", error=str(e))
@@ -170,13 +228,6 @@ def _configure_cors(app: FastAPI) -> None:
     Uses ALLOWED_ORIGINS environment variable in production.
     Falls back to permissive settings only in development.
     """
-    # In development, allow common frontend ports
-    allowed_origins = [
-        "http://localhost:5173",
-        "http://localhost:3000",
-        "http://127.0.0.1:5173",
-    ]
-
     # Add configured origins
     # (Simplified logic for brevity, relying on defaults for now)
 
@@ -192,12 +243,14 @@ def _configure_cors(app: FastAPI) -> None:
 def _configure_telemetry(app: FastAPI) -> None:
     """
     Configure OpenTelemetry instrumentation.
-    
+
     Supports both gRPC and HTTP/protobuf protocols based on configuration.
     Only initializes if OTEL_EXPORTER_OTLP_ENDPOINT is set.
     """
     if not OTEL_AVAILABLE:
-        logger.debug("telemetry_unavailable", reason="OpenTelemetry packages not installed")
+        logger.debug(
+            "telemetry_unavailable", reason="OpenTelemetry packages not installed"
+        )
         return
 
     # Check if OpenTelemetry is configured
@@ -244,7 +297,7 @@ def _configure_telemetry(app: FastAPI) -> None:
             elif ":" not in http_endpoint.split("//")[-1]:
                 # No port specified, add default HTTP port
                 http_endpoint = f"{http_endpoint}:4318"
-            
+
             exporter = OTLPSpanExporterHTTP(
                 endpoint=http_endpoint,
                 insecure=otel_insecure,

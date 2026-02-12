@@ -21,10 +21,6 @@ Components:
         - `detect_monthly_anomalies()`: Unusual spending detection
         - `calculate_rebalancing()`: Portfolio allocation advice
 
-    loader:
-        Beancount ledger hydration. Parses .beancount files into
-        in-memory data structures for BQL queries.
-
     models:
         Output models: QuantReport, QuantMetrics, SimulationResult.
 

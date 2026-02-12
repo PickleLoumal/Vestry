@@ -50,7 +50,7 @@ class PiggyBank:
     it's just a label on existing money.
     
     Attributes:
-        id: Unique identifier from Firefly III.
+        id: Unique ledger identifier.
         name: Human-readable name (e.g., "Travel Fund", "Emergency Savings").
         account_id: ID of the linked asset account.
         account_name: Name of the linked asset account.

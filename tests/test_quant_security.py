@@ -130,7 +130,7 @@ class TestQuantAgentSecurity:
 
     @pytest.fixture
     def mock_entries(self):
-        """Mock Beancount entries with accounts."""
+        """Mock ledger entries with accounts."""
         # Create mock entries with account attribute
         mock_open = MagicMock()
         mock_open.account = "Expenses:Food:Coffee"

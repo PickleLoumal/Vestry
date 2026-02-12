@@ -11,7 +11,7 @@
 │                    Test Flow                                     │
 ├─────────────────────────────────────────────────────────────────┤
 │                                                                  │
-│  1. Mock FireflySQLRepository                                   │
+│  1. Mock LedgerAnalyticsRepository                              │
 │     └─> Returns mock net_worth data (200万资产, 100万流动性)      │
 │                                                                  │
 │  2. Mock MarketDataEngine                                       │

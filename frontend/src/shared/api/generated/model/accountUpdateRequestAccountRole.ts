@@ -7,6 +7,6 @@
  */
 
 /**
- * Account role (e.g., defaultAsset, savingAsset, cashWalletAsset, ccAsset)
+ * Account role (for example: asset, savings, wallet, card)
  */
 export type AccountUpdateRequestAccountRole = string | null

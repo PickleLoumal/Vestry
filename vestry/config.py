@@ -120,37 +120,13 @@ class Settings(BaseSettings):
     )
 
     # =====================================================
-    # Firefly III Configuration
+    # Ledger PostgreSQL Configuration
     # =====================================================
 
-    firefly_base_url: str = Field(
-        default="http://localhost:8080",
-        description="Firefly III instance URL",
-    )
-    firefly_api_token: str | None = Field(
-        default=None,
-        description="Firefly III personal access token",
-    )
-
-    firefly_db_host: str = Field(
-        default="ledger_db",
-        description="Firefly III Database Host",
-    )
-    firefly_db_port: int = Field(
-        default=3306,
-        description="Firefly III Database Port",
-    )
-    firefly_db_name: str = Field(
-        default="firefly",
-        description="Firefly III Database Name",
-    )
-    firefly_db_user: str = Field(
-        default="firefly",
-        description="Firefly III Database User",
-    )
-    firefly_db_password: str = Field(
-        default="firefly_password",
-        description="Firefly III Database Password",
+    ledger_db_dsn: str = Field(
+        default="postgresql://vestry:vestry_password@localhost:5432/vestry_ledger",
+        validation_alias=AliasChoices("ledger_db_dsn", "LEDGER_DB_DSN"),
+        description="PostgreSQL DSN for self-hosted ledger",
     )
 
     # =====================================================
@@ -312,11 +288,6 @@ class Settings(BaseSettings):
         return bool(self.xai_api_key)
 
     @property
-    def is_firefly_configured(self) -> bool:
-        """Check if Firefly III is configured."""
-        return bool(self.firefly_api_token)
-
-    @property
     def is_voyage_configured(self) -> bool:
         """Check if Voyage AI is configured for semantic routing."""
         return bool(self.voyage_api_key)
@@ -353,27 +324,6 @@ def get_settings() -> Settings:
 
 # Convenience export for direct access
 settings = get_settings()
-
-
-# =====================================================
-# Type-safe Access Helpers
-# =====================================================
-
-
-def require_firefly_token() -> str:
-    """
-    Get Firefly III token, raising if not configured.
-
-    Raises:
-        ValueError: If FIREFLY_API_TOKEN is not set.
-    """
-    token = settings.firefly_api_token
-    if not token:
-        raise ValueError(
-            "FIREFLY_API_TOKEN environment variable is required. "
-            "Set it in config/.env.local or as an environment variable."
-        )
-    return token
 
 
 def require_xai_api_key() -> str:

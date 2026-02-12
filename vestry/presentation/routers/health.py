@@ -9,6 +9,7 @@ from typing import Any
 
 from fastapi import APIRouter, Depends
 
+from vestry.ledger import health_check_ledger_db
 from vestry.presentation.dependencies import verify_bearer_token
 
 router = APIRouter()
@@ -22,22 +23,10 @@ async def health() -> dict[str, Any]:
     Returns:
         Health status with timestamp and service checks.
     """
-    from vestry.infrastructure.repositories.firefly import FireflyTransactionRepository
-
-    firefly_ok = False
-    firefly_sample = None
-
-    try:
-        repo = FireflyTransactionRepository()
-        result = await repo.get_raw_page(page=1, limit=1)
-        firefly_ok = True
-        firefly_sample = result
-    except Exception:
-        pass
+    ledger_db_ok = await health_check_ledger_db()
 
     return {
-        "status": "ok",
+        "status": "ok" if ledger_db_ok else "degraded",
         "timestamp": datetime.now(timezone.utc),
-        "firefly_ok": firefly_ok,
-        "firefly_sample": firefly_sample,
+        "ledger_db_ok": ledger_db_ok,
     }

@@ -5,7 +5,7 @@ Tests the complete flow:
 QuantAgent → RiskModelEngine → MarketDataEngine → HistoricalDrawdownAnalysis
 
 This test verifies that the entire pipeline correctly:
-1. Extracts portfolio holdings from Firefly data
+1. Extracts portfolio holdings from ledger data
 2. Fetches historical crisis data
 3. Calculates drawdown metrics using Riskfolio-Lib
 4. Returns structured numerical data (no advice text)
@@ -29,7 +29,7 @@ class TestHistoricalDrawdownFullChain:
 
     @pytest.fixture
     def mock_net_worth_data(self):
-        """Mock net worth data from Firefly."""
+        """Mock net worth data from ledger."""
         return {
             "total_assets": 2000000.0,  # 200万资产
             "total_liabilities": 500000.0,  # 50万负债

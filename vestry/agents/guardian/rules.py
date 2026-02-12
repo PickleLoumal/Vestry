@@ -53,7 +53,7 @@ class RuleResult:
 
 def verify_expense_summary(summary_rows: list[tuple[str, str]]) -> list[Issue]:
     """
-    Validate expense summary rows from BQL result.
+    Validate expense summary rows from analytics query results.
     Each row is (account, balance_str). Returns list of issues.
     """
     issues: list[Issue] = []

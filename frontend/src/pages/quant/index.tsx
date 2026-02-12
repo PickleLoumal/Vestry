@@ -41,8 +41,8 @@ export function QuantPage() {
     try {
       const data = await healthCheck()
       log(`ACK RECEIVED. System Status: ${data.status.toUpperCase()}`, "success")
-      const fireflyStatus = data.firefly_ok ? 'ESTABLISHED' : 'FAILED'
-      log(`Ledger Link: ${fireflyStatus}`, data.firefly_ok ? "success" : "error")
+      const ledgerStatus = data.ledger_db_ok ? 'ESTABLISHED' : 'FAILED'
+      log(`Ledger Link: ${ledgerStatus}`, data.ledger_db_ok ? "success" : "error")
       setIsConnected(true)
     } catch (e) {
       log(`HANDSHAKE FAILED: ${e instanceof Error ? e.message : 'Unknown error'}`, "error")
@@ -57,13 +57,13 @@ export function QuantPage() {
     log("DEEP SCAN SEQUENCE INITIATED", "info")
 
     try {
-      log("Hydrating ledger from Firefly III…", "process")
+      log("Hydrating ledger from PostgreSQL…", "process")
       await delay(800)
 
-      log("Constructing in-memory Beancount graph…", "process")
+      log("Constructing in-memory ledger model…", "process")
       await delay(800)
 
-      log("Executing BQL analytics queries…", "process")
+      log("Running analytics…", "process")
       await delay(600)
 
       log("Running Monte Carlo shock simulations…", "process")
@@ -79,7 +79,7 @@ export function QuantPage() {
       log(`CRITICAL FAILURE: ${msg}`, "error")
       
       if (msg.includes('All connection attempts failed')) {
-        log("HINT: Check if Firefly III is running and accessible.", "warning")
+        log("HINT: Check if PostgreSQL ledger service is running and accessible.", "warning")
       }
     } finally {
       setIsScanning(false)

@@ -87,7 +87,7 @@ def _shorten_logger_name(logger: Any, method_name: str, event_dict: dict) -> dic
     Shorten logger names for cleaner console output.
     
     Examples:
-        vestry.infrastructure.repositories.firefly -> firefly
+        vestry.ledger.repositories.transaction -> transaction
         vestry.orchestrator.intent_classifier -> intent_classifier
         vestry.agents.quant.agent -> quant.agent
     """

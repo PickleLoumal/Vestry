@@ -11,7 +11,7 @@ Usage:
     collector.add_quant(
         label="Net Worth",
         value="HKD 3.48M",
-        api_endpoint="firefly_sql/get_net_worth",
+        api_endpoint="ledger_sql/get_net_worth",
         raw_fields=["total_assets", "total_liabilities"],
     )
     
@@ -62,12 +62,12 @@ class ReferenceCollector:
         """
         Register a Quant data source reference.
         
-        Use for data fetched from Firefly SQL or Beancount ledger.
+        Use for data fetched from ledger SQL.
         
         Args:
             label: Human-readable label (e.g., "Net Worth", "Liquid Assets")
             value: Formatted value string (e.g., "HKD 3.48M")
-            api_endpoint: API endpoint or query (e.g., "firefly_sql/get_net_worth")
+            api_endpoint: API endpoint or query (e.g., "ledger_sql/get_net_worth")
             raw_fields: Raw database fields used (e.g., ["total_assets", "total_liabilities"])
         
         Returns:

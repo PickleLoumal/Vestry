@@ -185,7 +185,7 @@ class AgentState(TypedDict, total=False):
     """Retrieved memory entries from previous sessions."""
 
     account_schema: list[str] | None
-    """Account structure from Firefly/Ledger."""
+    """Account structure from ledger categories/accounts."""
 
     # -------------------------------------------------------------------------
     # Output

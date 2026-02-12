@@ -109,7 +109,7 @@ class IQuantAgent(Protocol):
     Interface for the Quant Agent.
 
     Responsibilities:
-    - Internal ledger analysis (Beancount)
+    - Internal ledger analysis (PostgreSQL)
     - Financial metrics computation
     - Simulation and stress testing
     """

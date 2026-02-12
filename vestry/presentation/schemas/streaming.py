@@ -73,7 +73,7 @@ class DataReference(BaseModel):
     # Provenance metadata (source-dependent, optional)
     api_endpoint: str | None = Field(
         default=None,
-        description="API endpoint or query that produced this data (e.g., 'firefly_sql/get_net_worth')",
+        description="API endpoint or query that produced this data (e.g., 'ledger_sql/get_net_worth')",
     )
 
     query_timestamp: str | None = Field(

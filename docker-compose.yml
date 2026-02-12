@@ -1,64 +1,23 @@
 services:
   ledger_db:
-    image: mariadb:10.10
+    image: postgres:16-alpine
     container_name: vestry-ledger-db
-    command:
-      - --transaction-isolation=READ-COMMITTED
-      - --binlog-format=ROW
-      - --character-set-server=utf8mb4
-      - --collation-server=utf8mb4_unicode_ci
     restart: unless-stopped
     environment:
-      MYSQL_ROOT_PASSWORD: "12b9c92323d1b6deb79c2c723309c70e"
-      MYSQL_DATABASE: firefly
-      MYSQL_USER: firefly
-      MYSQL_PASSWORD: "12b9c92323d1b6deb79c2c723309c70e"
+      POSTGRES_DB: vestry_ledger
+      POSTGRES_USER: vestry
+      POSTGRES_PASSWORD: "vestry_password"
     volumes:
-      - ledger_db_data:/var/lib/mysql
-      - ./config/mariadb/init-permissions.sql:/docker-entrypoint-initdb.d/init-permissions.sql:ro
+      - ledger_pg_data:/var/lib/postgresql/data
     networks:
       - vestry_internal_net
     ports:
-      - "127.0.0.1:3306:3306"  # Expose for local development SQL access
+      - "127.0.0.1:5432:5432"
     healthcheck:
-      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      test: ["CMD-SHELL", "pg_isready -U vestry -d vestry_ledger"]
       interval: 10s
       timeout: 5s
       retries: 3
-
-  ledger_core:
-    build:
-      context: .
-      dockerfile: Dockerfile.ledger
-    container_name: vestry-ledger-core
-    restart: unless-stopped
-    depends_on:
-      ledger_db:
-        condition: service_healthy
-    env_file:
-      - ./config/firefly-headless.env
-    environment:
-      DB_CONNECTION: mysql
-      DB_HOST: ledger_db
-      DB_PORT: 3306
-      DB_DATABASE: firefly
-      DB_USERNAME: firefly
-      DB_PASSWORD: "12b9c92323d1b6deb79c2c723309c70e"
-      TRUSTED_PROXIES: "**"
-      DISABLE_FRAME_HEADERS: "true"
-      # OpenTelemetry Configuration
-      OTEL_PHP_AUTOLOAD_ENABLED: "true"
-      OTEL_SERVICE_NAME: "vestry-ledger-core"
-      OTEL_TRACES_EXPORTER: "otlp"
-      OTEL_EXPORTER_OTLP_ENDPOINT: "http://otel-collector:4318"
-      OTEL_EXPORTER_OTLP_PROTOCOL: "http/protobuf"
-    volumes:
-      - firefly_upload:/var/www/html/storage/upload
-      - firefly_export:/var/www/html/storage/export
-    networks:
-      - vestry_internal_net
-    ports:
-      - "127.0.0.1:8080:8080" # container listens on 8080; expose only on localhost
 
   vestry_brain:
     build:
@@ -67,14 +26,13 @@ services:
     container_name: vestry-brain
     restart: unless-stopped
     depends_on:
-      - ledger_core
+      ledger_db:
+        condition: service_healthy
       - jaeger
     env_file:
       - ./config/.env.local
     environment:
-      # Override for Docker network
-      FIREFLY_API_URL: http://ledger_core:8080
-      FIREFLY_DB_HOST: ledger_db
+      LEDGER_DB_DSN: postgresql://vestry:vestry_password@ledger_db:5432/vestry_ledger
       # OpenTelemetry Configuration (for Docker network)
       OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4317
       OTEL_EXPORTER_OTLP_PROTOCOL: grpc
@@ -109,6 +67,4 @@ networks:
     driver: bridge
 
 volumes:
-  ledger_db_data:
-  firefly_upload:
-  firefly_export:
+  ledger_pg_data:

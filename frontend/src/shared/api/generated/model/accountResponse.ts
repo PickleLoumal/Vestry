@@ -12,11 +12,11 @@ import type { AccountResponseNotes } from './accountResponseNotes'
  * Response schema for account data.
  */
 export interface AccountResponse {
-  /** Firefly III account ID */
+  /** Ledger account ID */
   id: string
   /** Account name */
   name: string
-  /** Account type (asset, liabilities, etc.) */
+  /** Account type (asset, liability, income, expense, etc.) */
   type: string
   /** Currency code */
   currency_code: string

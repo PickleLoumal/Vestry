@@ -24,7 +24,10 @@ import type {
 import type {
   AccountsForTypeResponse,
   AllAccountsResponse,
+  CreateTransactionTransactionsPostParams,
+  DeleteTransactionTransactionsTransactionIdDeleteParams,
   GetAccountsForTypeTransactionsAccountsForTypeGetParams,
+  GetAllAccountsTransactionsAccountsAllGetParams,
   HTTPValidationError,
   ListTransactionsTransactionsListGetParams,
   TransactionCreateRequest,
@@ -34,19 +37,20 @@ import type {
   TransactionUpdateRequest,
   TransactionsRawTransactionsRawGet200,
   TransactionsRawTransactionsRawGetParams,
+  UpdateTransactionTransactionsTransactionIdPutParams,
 } from '../../model'
 
 import { customFetch } from '../../../fetcher'
 
 /**
- * Fetch raw transactions from Firefly III.
+ * Fetch raw transactions.
 
 Args:
     page: Page number (1-indexed).
     limit: Maximum records per page.
 
 Returns:
-    Raw Firefly API response.
+    Raw transaction payload.
  * @summary Transactions Raw
  */
 export type transactionsRawTransactionsRawGetResponse200 = {
@@ -425,10 +429,10 @@ export function useListTransactionsTransactionsListGet<
 /**
  * Create a new transaction.
 
-Uses Firefly III's double-entry bookkeeping:
-- expense: Asset account -> Expense account
-- income: Revenue account -> Asset account
-- transfer: Asset account -> Asset account
+Uses self-hosted ledger transaction semantics:
+- expense: source account outflow
+- income: destination account inflow
+- transfer: source account -> destination account
 
 Args:
     request: Transaction creation request.
@@ -460,16 +464,29 @@ export type createTransactionTransactionsPostResponse =
   | createTransactionTransactionsPostResponseSuccess
   | createTransactionTransactionsPostResponseError
 
-export const getCreateTransactionTransactionsPostUrl = () => {
-  return `/transactions`
+export const getCreateTransactionTransactionsPostUrl = (
+  params?: CreateTransactionTransactionsPostParams
+) => {
+  const normalizedParams = new URLSearchParams()
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : value.toString())
+    }
+  })
+
+  const stringifiedParams = normalizedParams.toString()
+
+  return stringifiedParams.length > 0 ? `/transactions?${stringifiedParams}` : `/transactions`
 }
 
 export const createTransactionTransactionsPost = async (
   transactionCreateRequest: TransactionCreateRequest,
+  params?: CreateTransactionTransactionsPostParams,
   options?: RequestInit
 ): Promise<createTransactionTransactionsPostResponse> => {
   return customFetch<createTransactionTransactionsPostResponse>(
-    getCreateTransactionTransactionsPostUrl(),
+    getCreateTransactionTransactionsPostUrl(params),
     {
       ...options,
       method: 'POST',
@@ -486,13 +503,13 @@ export const getCreateTransactionTransactionsPostMutationOptions = <
   mutation?: UseMutationOptions<
     Awaited<ReturnType<typeof createTransactionTransactionsPost>>,
     TError,
-    { data: TransactionCreateRequest },
+    { data: TransactionCreateRequest; params?: CreateTransactionTransactionsPostParams },
     TContext
   >
 }): UseMutationOptions<
   Awaited<ReturnType<typeof createTransactionTransactionsPost>>,
   TError,
-  { data: TransactionCreateRequest },
+  { data: TransactionCreateRequest; params?: CreateTransactionTransactionsPostParams },
   TContext
 > => {
   const mutationKey = ['createTransactionTransactionsPost']
@@ -504,11 +521,11 @@ export const getCreateTransactionTransactionsPostMutationOptions = <
 
   const mutationFn: MutationFunction<
     Awaited<ReturnType<typeof createTransactionTransactionsPost>>,
-    { data: TransactionCreateRequest }
+    { data: TransactionCreateRequest; params?: CreateTransactionTransactionsPostParams }
   > = (props) => {
-    const { data } = props ?? {}
+    const { data, params } = props ?? {}
 
-    return createTransactionTransactionsPost(data)
+    return createTransactionTransactionsPost(data, params)
   }
 
   return { mutationFn, ...mutationOptions }
@@ -531,7 +548,7 @@ export const useCreateTransactionTransactionsPost = <
     mutation?: UseMutationOptions<
       Awaited<ReturnType<typeof createTransactionTransactionsPost>>,
       TError,
-      { data: TransactionCreateRequest },
+      { data: TransactionCreateRequest; params?: CreateTransactionTransactionsPostParams },
       TContext
     >
   },
@@ -539,7 +556,7 @@ export const useCreateTransactionTransactionsPost = <
 ): UseMutationResult<
   Awaited<ReturnType<typeof createTransactionTransactionsPost>>,
   TError,
-  { data: TransactionCreateRequest },
+  { data: TransactionCreateRequest; params?: CreateTransactionTransactionsPostParams },
   TContext
 > => {
   const mutationOptions = getCreateTransactionTransactionsPostMutationOptions(options)
@@ -580,17 +597,33 @@ export type updateTransactionTransactionsTransactionIdPutResponse =
   | updateTransactionTransactionsTransactionIdPutResponseSuccess
   | updateTransactionTransactionsTransactionIdPutResponseError
 
-export const getUpdateTransactionTransactionsTransactionIdPutUrl = (transactionId: string) => {
-  return `/transactions/${transactionId}`
+export const getUpdateTransactionTransactionsTransactionIdPutUrl = (
+  transactionId: string,
+  params?: UpdateTransactionTransactionsTransactionIdPutParams
+) => {
+  const normalizedParams = new URLSearchParams()
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : value.toString())
+    }
+  })
+
+  const stringifiedParams = normalizedParams.toString()
+
+  return stringifiedParams.length > 0
+    ? `/transactions/${transactionId}?${stringifiedParams}`
+    : `/transactions/${transactionId}`
 }
 
 export const updateTransactionTransactionsTransactionIdPut = async (
   transactionId: string,
   transactionUpdateRequest: TransactionUpdateRequest,
+  params?: UpdateTransactionTransactionsTransactionIdPutParams,
   options?: RequestInit
 ): Promise<updateTransactionTransactionsTransactionIdPutResponse> => {
   return customFetch<updateTransactionTransactionsTransactionIdPutResponse>(
-    getUpdateTransactionTransactionsTransactionIdPutUrl(transactionId),
+    getUpdateTransactionTransactionsTransactionIdPutUrl(transactionId, params),
     {
       ...options,
       method: 'PUT',
@@ -607,13 +640,21 @@ export const getUpdateTransactionTransactionsTransactionIdPutMutationOptions = <
   mutation?: UseMutationOptions<
     Awaited<ReturnType<typeof updateTransactionTransactionsTransactionIdPut>>,
     TError,
-    { transactionId: string; data: TransactionUpdateRequest },
+    {
+      transactionId: string
+      data: TransactionUpdateRequest
+      params?: UpdateTransactionTransactionsTransactionIdPutParams
+    },
     TContext
   >
 }): UseMutationOptions<
   Awaited<ReturnType<typeof updateTransactionTransactionsTransactionIdPut>>,
   TError,
-  { transactionId: string; data: TransactionUpdateRequest },
+  {
+    transactionId: string
+    data: TransactionUpdateRequest
+    params?: UpdateTransactionTransactionsTransactionIdPutParams
+  },
   TContext
 > => {
   const mutationKey = ['updateTransactionTransactionsTransactionIdPut']
@@ -625,11 +666,15 @@ export const getUpdateTransactionTransactionsTransactionIdPutMutationOptions = <
 
   const mutationFn: MutationFunction<
     Awaited<ReturnType<typeof updateTransactionTransactionsTransactionIdPut>>,
-    { transactionId: string; data: TransactionUpdateRequest }
+    {
+      transactionId: string
+      data: TransactionUpdateRequest
+      params?: UpdateTransactionTransactionsTransactionIdPutParams
+    }
   > = (props) => {
-    const { transactionId, data } = props ?? {}
+    const { transactionId, data, params } = props ?? {}
 
-    return updateTransactionTransactionsTransactionIdPut(transactionId, data)
+    return updateTransactionTransactionsTransactionIdPut(transactionId, data, params)
   }
 
   return { mutationFn, ...mutationOptions }
@@ -652,7 +697,11 @@ export const useUpdateTransactionTransactionsTransactionIdPut = <
     mutation?: UseMutationOptions<
       Awaited<ReturnType<typeof updateTransactionTransactionsTransactionIdPut>>,
       TError,
-      { transactionId: string; data: TransactionUpdateRequest },
+      {
+        transactionId: string
+        data: TransactionUpdateRequest
+        params?: UpdateTransactionTransactionsTransactionIdPutParams
+      },
       TContext
     >
   },
@@ -660,7 +709,11 @@ export const useUpdateTransactionTransactionsTransactionIdPut = <
 ): UseMutationResult<
   Awaited<ReturnType<typeof updateTransactionTransactionsTransactionIdPut>>,
   TError,
-  { transactionId: string; data: TransactionUpdateRequest },
+  {
+    transactionId: string
+    data: TransactionUpdateRequest
+    params?: UpdateTransactionTransactionsTransactionIdPutParams
+  },
   TContext
 > => {
   const mutationOptions = getUpdateTransactionTransactionsTransactionIdPutMutationOptions(options)
@@ -700,16 +753,32 @@ export type deleteTransactionTransactionsTransactionIdDeleteResponse =
   | deleteTransactionTransactionsTransactionIdDeleteResponseSuccess
   | deleteTransactionTransactionsTransactionIdDeleteResponseError
 
-export const getDeleteTransactionTransactionsTransactionIdDeleteUrl = (transactionId: string) => {
-  return `/transactions/${transactionId}`
+export const getDeleteTransactionTransactionsTransactionIdDeleteUrl = (
+  transactionId: string,
+  params?: DeleteTransactionTransactionsTransactionIdDeleteParams
+) => {
+  const normalizedParams = new URLSearchParams()
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : value.toString())
+    }
+  })
+
+  const stringifiedParams = normalizedParams.toString()
+
+  return stringifiedParams.length > 0
+    ? `/transactions/${transactionId}?${stringifiedParams}`
+    : `/transactions/${transactionId}`
 }
 
 export const deleteTransactionTransactionsTransactionIdDelete = async (
   transactionId: string,
+  params?: DeleteTransactionTransactionsTransactionIdDeleteParams,
   options?: RequestInit
 ): Promise<deleteTransactionTransactionsTransactionIdDeleteResponse> => {
   return customFetch<deleteTransactionTransactionsTransactionIdDeleteResponse>(
-    getDeleteTransactionTransactionsTransactionIdDeleteUrl(transactionId),
+    getDeleteTransactionTransactionsTransactionIdDeleteUrl(transactionId, params),
     {
       ...options,
       method: 'DELETE',
@@ -724,13 +793,13 @@ export const getDeleteTransactionTransactionsTransactionIdDeleteMutationOptions 
   mutation?: UseMutationOptions<
     Awaited<ReturnType<typeof deleteTransactionTransactionsTransactionIdDelete>>,
     TError,
-    { transactionId: string },
+    { transactionId: string; params?: DeleteTransactionTransactionsTransactionIdDeleteParams },
     TContext
   >
 }): UseMutationOptions<
   Awaited<ReturnType<typeof deleteTransactionTransactionsTransactionIdDelete>>,
   TError,
-  { transactionId: string },
+  { transactionId: string; params?: DeleteTransactionTransactionsTransactionIdDeleteParams },
   TContext
 > => {
   const mutationKey = ['deleteTransactionTransactionsTransactionIdDelete']
@@ -742,11 +811,11 @@ export const getDeleteTransactionTransactionsTransactionIdDeleteMutationOptions 
 
   const mutationFn: MutationFunction<
     Awaited<ReturnType<typeof deleteTransactionTransactionsTransactionIdDelete>>,
-    { transactionId: string }
+    { transactionId: string; params?: DeleteTransactionTransactionsTransactionIdDeleteParams }
   > = (props) => {
-    const { transactionId } = props ?? {}
+    const { transactionId, params } = props ?? {}
 
-    return deleteTransactionTransactionsTransactionIdDelete(transactionId)
+    return deleteTransactionTransactionsTransactionIdDelete(transactionId, params)
   }
 
   return { mutationFn, ...mutationOptions }
@@ -769,7 +838,7 @@ export const useDeleteTransactionTransactionsTransactionIdDelete = <
     mutation?: UseMutationOptions<
       Awaited<ReturnType<typeof deleteTransactionTransactionsTransactionIdDelete>>,
       TError,
-      { transactionId: string },
+      { transactionId: string; params?: DeleteTransactionTransactionsTransactionIdDeleteParams },
       TContext
     >
   },
@@ -777,7 +846,7 @@ export const useDeleteTransactionTransactionsTransactionIdDelete = <
 ): UseMutationResult<
   Awaited<ReturnType<typeof deleteTransactionTransactionsTransactionIdDelete>>,
   TError,
-  { transactionId: string },
+  { transactionId: string; params?: DeleteTransactionTransactionsTransactionIdDeleteParams },
   TContext
 > => {
   const mutationOptions =
@@ -1023,15 +1092,30 @@ export type getAllAccountsTransactionsAccountsAllGetResponse =
   | getAllAccountsTransactionsAccountsAllGetResponseSuccess
   | getAllAccountsTransactionsAccountsAllGetResponseError
 
-export const getGetAllAccountsTransactionsAccountsAllGetUrl = () => {
-  return `/transactions/accounts/all`
+export const getGetAllAccountsTransactionsAccountsAllGetUrl = (
+  params?: GetAllAccountsTransactionsAccountsAllGetParams
+) => {
+  const normalizedParams = new URLSearchParams()
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : value.toString())
+    }
+  })
+
+  const stringifiedParams = normalizedParams.toString()
+
+  return stringifiedParams.length > 0
+    ? `/transactions/accounts/all?${stringifiedParams}`
+    : `/transactions/accounts/all`
 }
 
 export const getAllAccountsTransactionsAccountsAllGet = async (
+  params?: GetAllAccountsTransactionsAccountsAllGetParams,
   options?: RequestInit
 ): Promise<getAllAccountsTransactionsAccountsAllGetResponse> => {
   return customFetch<getAllAccountsTransactionsAccountsAllGetResponse>(
-    getGetAllAccountsTransactionsAccountsAllGetUrl(),
+    getGetAllAccountsTransactionsAccountsAllGetUrl(params),
     {
       ...options,
       method: 'GET',
@@ -1039,29 +1123,35 @@ export const getAllAccountsTransactionsAccountsAllGet = async (
   )
 }
 
-export const getGetAllAccountsTransactionsAccountsAllGetQueryKey = () => {
-  return [`/transactions/accounts/all`] as const
+export const getGetAllAccountsTransactionsAccountsAllGetQueryKey = (
+  params?: GetAllAccountsTransactionsAccountsAllGetParams
+) => {
+  return [`/transactions/accounts/all`, ...(params ? [params] : [])] as const
 }
 
 export const getGetAllAccountsTransactionsAccountsAllGetQueryOptions = <
   TData = Awaited<ReturnType<typeof getAllAccountsTransactionsAccountsAllGet>>,
   TError = HTTPValidationError,
->(options?: {
-  query?: Partial<
-    UseQueryOptions<
-      Awaited<ReturnType<typeof getAllAccountsTransactionsAccountsAllGet>>,
-      TError,
-      TData
+>(
+  params?: GetAllAccountsTransactionsAccountsAllGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getAllAccountsTransactionsAccountsAllGet>>,
+        TError,
+        TData
+      >
     >
-  >
-}) => {
+  }
+) => {
   const { query: queryOptions } = options ?? {}
 
-  const queryKey = queryOptions?.queryKey ?? getGetAllAccountsTransactionsAccountsAllGetQueryKey()
+  const queryKey =
+    queryOptions?.queryKey ?? getGetAllAccountsTransactionsAccountsAllGetQueryKey(params)
 
   const queryFn: QueryFunction<
     Awaited<ReturnType<typeof getAllAccountsTransactionsAccountsAllGet>>
-  > = ({ signal }) => getAllAccountsTransactionsAccountsAllGet(signal)
+  > = ({ signal }) => getAllAccountsTransactionsAccountsAllGet(params, signal)
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof getAllAccountsTransactionsAccountsAllGet>>,
@@ -1079,6 +1169,7 @@ export function useGetAllAccountsTransactionsAccountsAllGet<
   TData = Awaited<ReturnType<typeof getAllAccountsTransactionsAccountsAllGet>>,
   TError = HTTPValidationError,
 >(
+  params: undefined | GetAllAccountsTransactionsAccountsAllGetParams,
   options: {
     query: Partial<
       UseQueryOptions<
@@ -1102,6 +1193,7 @@ export function useGetAllAccountsTransactionsAccountsAllGet<
   TData = Awaited<ReturnType<typeof getAllAccountsTransactionsAccountsAllGet>>,
   TError = HTTPValidationError,
 >(
+  params?: GetAllAccountsTransactionsAccountsAllGetParams,
   options?: {
     query?: Partial<
       UseQueryOptions<
@@ -1125,6 +1217,7 @@ export function useGetAllAccountsTransactionsAccountsAllGet<
   TData = Awaited<ReturnType<typeof getAllAccountsTransactionsAccountsAllGet>>,
   TError = HTTPValidationError,
 >(
+  params?: GetAllAccountsTransactionsAccountsAllGetParams,
   options?: {
     query?: Partial<
       UseQueryOptions<
@@ -1144,6 +1237,7 @@ export function useGetAllAccountsTransactionsAccountsAllGet<
   TData = Awaited<ReturnType<typeof getAllAccountsTransactionsAccountsAllGet>>,
   TError = HTTPValidationError,
 >(
+  params?: GetAllAccountsTransactionsAccountsAllGetParams,
   options?: {
     query?: Partial<
       UseQueryOptions<
@@ -1155,7 +1249,7 @@ export function useGetAllAccountsTransactionsAccountsAllGet<
   },
   queryClient?: QueryClient
 ): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> } {
-  const queryOptions = getGetAllAccountsTransactionsAccountsAllGetQueryOptions(options)
+  const queryOptions = getGetAllAccountsTransactionsAccountsAllGetQueryOptions(params, options)
 
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
     queryKey: DataTag<QueryKey, TData>

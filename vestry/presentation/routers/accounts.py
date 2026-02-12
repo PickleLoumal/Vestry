@@ -1,18 +1,21 @@
 """
 Accounts router.
 
-Handles account management operations for Firefly III.
+Handles account management operations for self-hosted ledger.
 """
 
 from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Path
+from fastapi import APIRouter, Depends, HTTPException, Path, Query
 
-from vestry.infrastructure.repositories.firefly import FireflyTransactionRepository
+from vestry.ledger.repositories.account import LedgerAccountRepository
 from vestry.presentation.dependencies import verify_bearer_token
 from vestry.presentation.schemas.accounts import (
+    AccountCreateRequest,
+    AccountCreateResponse,
+    AccountDeleteResponse,
     AccountResponse,
     AccountUpdateRequest,
     AccountUpdateResponse,
@@ -21,36 +24,42 @@ from vestry.presentation.schemas.accounts import (
 router = APIRouter()
 
 
+def _get_repo(ledger_id: str | None = None) -> LedgerAccountRepository:
+    return LedgerAccountRepository(ledger_id=ledger_id)
+
+
 @router.get("/{account_id}", dependencies=[Depends(verify_bearer_token)])
 async def get_account(
-    account_id: str = Path(..., description="Firefly III account ID"),
+    account_id: str = Path(..., description="Ledger account ID"),
+    ledger_id: str | None = Query(default=None, description="Optional ledger ID"),
 ) -> AccountResponse:
     """
     Fetch a single account by ID.
 
     Args:
-        account_id: Firefly III account ID.
+        account_id: Ledger account ID.
 
     Returns:
         Account data.
     """
     try:
-        repo = FireflyTransactionRepository()
+        repo = _get_repo(ledger_id)
         account_data = await repo.get_account_by_id(account_id)
 
         if not account_data:
-            raise HTTPException(status_code=404, detail=f"Account {account_id} not found")
+            raise HTTPException(
+                status_code=404, detail=f"Account {account_id} not found"
+            )
 
-        attrs = account_data.get("attributes", {})
         return AccountResponse(
             id=account_data.get("id", ""),
-            name=attrs.get("name", ""),
-            type=attrs.get("type", ""),
-            currency_code=attrs.get("currency_code", "HKD"),
-            current_balance=float(attrs.get("current_balance", 0) or 0),
-            account_role=attrs.get("account_role"),
-            include_net_worth=attrs.get("include_net_worth", True),
-            notes=attrs.get("notes"),
+            name=account_data.get("name", ""),
+            type=account_data.get("type", ""),
+            currency_code=account_data.get("currency_code", "HKD"),
+            current_balance=float(account_data.get("current_balance", 0) or 0),
+            account_role=account_data.get("account_role"),
+            include_net_worth=account_data.get("include_net_worth", True),
+            notes=account_data.get("notes"),
         )
     except HTTPException:
         raise
@@ -61,25 +70,28 @@ async def get_account(
 @router.put("/{account_id}", dependencies=[Depends(verify_bearer_token)])
 async def update_account(
     request: AccountUpdateRequest,
-    account_id: str = Path(..., description="Firefly III account ID"),
+    account_id: str = Path(..., description="Ledger account ID"),
+    ledger_id: str | None = Query(default=None, description="Optional ledger ID"),
 ) -> AccountUpdateResponse:
     """
-    Update an account in Firefly III.
+    Update an account in ledger.
 
     Args:
         request: Account update request with fields to update.
-        account_id: Firefly III account ID.
+        account_id: Ledger account ID.
 
     Returns:
         Update result with updated account data.
     """
     try:
-        repo = FireflyTransactionRepository()
+        repo = _get_repo(ledger_id)
 
         # Check if account exists first
         existing_account = await repo.get_account_by_id(account_id)
         if not existing_account:
-            raise HTTPException(status_code=404, detail=f"Account {account_id} not found")
+            raise HTTPException(
+                status_code=404, detail=f"Account {account_id} not found"
+            )
 
         # Update account
         updated_account = await repo.update_account(
@@ -98,16 +110,15 @@ async def update_account(
                 message="Failed to update account. Check server logs for details.",
             )
 
-        attrs = updated_account.get("attributes", {})
         account_response = AccountResponse(
             id=updated_account.get("id", ""),
-            name=attrs.get("name", ""),
-            type=attrs.get("type", ""),
-            currency_code=attrs.get("currency_code", "HKD"),
-            current_balance=float(attrs.get("current_balance", 0) or 0),
-            account_role=attrs.get("account_role"),
-            include_net_worth=attrs.get("include_net_worth", True),
-            notes=attrs.get("notes"),
+            name=updated_account.get("name", ""),
+            type=updated_account.get("type", ""),
+            currency_code=updated_account.get("currency_code", "HKD"),
+            current_balance=float(updated_account.get("current_balance", 0) or 0),
+            account_role=updated_account.get("account_role"),
+            include_net_worth=updated_account.get("include_net_worth", True),
+            notes=updated_account.get("notes"),
         )
 
         return AccountUpdateResponse(
@@ -124,6 +135,7 @@ async def update_account(
 @router.get("/", dependencies=[Depends(verify_bearer_token)])
 async def list_accounts(
     account_type: str | None = None,
+    ledger_id: str | None = Query(default=None, description="Optional ledger ID"),
 ) -> dict[str, Any]:
     """
     List all accounts, optionally filtered by type.
@@ -135,14 +147,15 @@ async def list_accounts(
         List of accounts.
     """
     try:
-        repo = FireflyTransactionRepository()
+        repo = _get_repo(ledger_id)
 
         if account_type:
-            accounts = await repo._fetch_accounts_by_type(account_type)
+            normalized = "liability" if account_type == "liabilities" else account_type
+            accounts = await repo.list_accounts(normalized)
         else:
             accounts = []
-            for acct_type in ["asset", "liabilities", "expense", "revenue"]:
-                accounts.extend(await repo._fetch_accounts_by_type(acct_type))
+            for acct_type in ["asset", "liability", "expense", "income"]:
+                accounts.extend(await repo.list_accounts(acct_type))
 
         return {
             "data": accounts,
@@ -151,3 +164,64 @@ async def list_accounts(
     except Exception as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 
+
+@router.post(
+    "/",
+    response_model=AccountCreateResponse,
+    dependencies=[Depends(verify_bearer_token)],
+)
+async def create_account(request: AccountCreateRequest) -> AccountCreateResponse:
+    """Create a ledger account."""
+    try:
+        repo = _get_repo(request.ledger_id)
+        created = await repo.create_account(
+            name=request.name,
+            account_type=request.account_type,
+            currency_code=request.currency_code,
+            opening_balance=request.opening_balance,
+            include_net_worth=request.include_net_worth,
+            notes=request.notes,
+            display_order=request.display_order,
+        )
+        return AccountCreateResponse(
+            success=True,
+            account=AccountResponse(
+                id=created.get("id", ""),
+                name=created.get("name", ""),
+                type=created.get("type", ""),
+                currency_code=created.get("currency_code", "HKD"),
+                current_balance=float(created.get("current_balance", 0) or 0),
+                account_role=created.get("account_role"),
+                include_net_worth=created.get("include_net_worth", True),
+                notes=created.get("notes"),
+            ),
+            message="Account created successfully",
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+@router.delete(
+    "/{account_id}",
+    response_model=AccountDeleteResponse,
+    dependencies=[Depends(verify_bearer_token)],
+)
+async def delete_account(
+    account_id: str = Path(..., description="Ledger account ID"),
+    ledger_id: str | None = Query(default=None, description="Optional ledger ID"),
+) -> AccountDeleteResponse:
+    """Delete an account."""
+    try:
+        repo = _get_repo(ledger_id)
+        deleted = await repo.delete_account(account_id)
+        if not deleted:
+            raise HTTPException(
+                status_code=404, detail=f"Account {account_id} not found"
+            )
+        return AccountDeleteResponse(
+            success=True, message="Account deleted successfully"
+        )
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc

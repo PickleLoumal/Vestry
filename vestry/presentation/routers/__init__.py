@@ -16,11 +16,6 @@ Routers:
         - POST `/quant/simulate/runway`: Emergency fund projections
         - POST `/quant/simulate/shock`: Expense shock analysis
 
-    beancount:
-        Ledger query interface.
-        - POST `/beancount/query`: Run BQL queries
-        - GET `/beancount/accounts`: List all accounts
-
     market:
         Market data endpoints.
         - GET `/market/quote/{symbol}`: Current stock price
@@ -45,23 +40,29 @@ Design Pattern:
 from vestry.presentation.routers import (
     accounts,
     agents,
-    beancount,
+    budgets,
     categories,
     health,
+    installments,
+    ledgers,
     market,
     piggy_banks,
     quant,
+    subscriptions,
     transactions,
 )
 
 __all__ = [
     "accounts",
     "agents",
-    "beancount",
+    "budgets",
     "categories",
     "health",
+    "installments",
+    "ledgers",
     "market",
     "piggy_banks",
     "quant",
+    "subscriptions",
     "transactions",
 ]
