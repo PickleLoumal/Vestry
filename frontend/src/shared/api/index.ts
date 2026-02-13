@@ -30,6 +30,9 @@ export * from './generated/endpoints/quant/quant'
 export * from './generated/endpoints/agents/agents'
 export * from './generated/endpoints/transactions/transactions'
 export * from './generated/endpoints/market-data/market-data'
+export * from './generated/endpoints/accounts/accounts'
+export * from './generated/endpoints/ledgers/ledgers'
+export * from './generated/endpoints/categories/categories'
 
 // Types (auto-generated from Pydantic models)
 export type * from './generated/model'
@@ -48,12 +51,7 @@ export { customFetch, ApiError, ValidationError } from './fetcher'
 export { apiClient } from './client'
 
 /** @deprecated Use Orval-generated hooks instead */
-export {
-  useHealthCheck,
-  useDeepScan,
-  useChatAnalysis,
-  useTransactionsRaw,
-} from './hooks'
+export { useHealthCheck, useTransactionsRaw } from './hooks'
 
 // ============================================================================
 // Frontend-only Types (not from OpenAPI)

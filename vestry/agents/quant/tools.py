@@ -109,6 +109,49 @@ def _to_dataframe(data: dict[str, Any]):
     raise ValueError("historical_returns must be a dict or DataFrame")
 
 
+def _extract_deep_scan_summary(report_dict: dict[str, Any]) -> dict[str, Any]:
+    """Extract lightweight summary from a QuantReport dict for SSE metadata.
+
+    The full ``report`` key is stripped by _HEAVY_KEYS in the orchestrator,
+    so we surface the most useful numbers under a separate ``summary`` key
+    that passes through to the frontend ThinkingBlock.
+    """
+    summary: dict[str, Any] = {}
+    metrics = report_dict.get("metrics") or {}
+
+    nw = metrics.get("net_worth") or {}
+    if nw:
+        for k in ("net_worth", "total_assets", "total_liabilities"):
+            if k in nw:
+                summary[k] = nw[k]
+
+    br = metrics.get("burn_rate") or {}
+    if br:
+        if "mean" in br:
+            summary["avg_burn"] = br["mean"]
+        if "volatility" in br:
+            summary["volatility"] = br["volatility"]
+
+    sr = metrics.get("survival_runway") or {}
+    if sr:
+        if "months" in sr:
+            summary["runway_months"] = sr["months"]
+        if "status" in sr:
+            summary["runway_status"] = sr["status"]
+
+    if metrics.get("savings_rate") is not None:
+        summary["savings_rate"] = metrics["savings_rate"]
+
+    sc = metrics.get("shock_case") or {}
+    if sc:
+        if "shock_net" in sc:
+            summary["shock_net"] = sc["shock_net"]
+        if "recovery_months" in sc:
+            summary["recovery_months"] = sc["recovery_months"]
+
+    return summary
+
+
 async def quant_deep_scan_impl(
     agent: "QuantAgent",
     cash_flow_series: list[float] | None = None,
@@ -146,8 +189,10 @@ async def quant_deep_scan_impl(
             shock_expense_increase_pct=shock_expense_increase_pct,
             fx_rates=fx_rates,
         )
+        report_dict = report.model_dump()
         return {
-            "report": report.model_dump(),
+            "report": report_dict,
+            "summary": _extract_deep_scan_summary(report_dict),
             "health": _health_to_dict(DataHealthReport.healthy()),
         }
 
@@ -162,8 +207,10 @@ async def quant_deep_scan_impl(
         shock_expense_increase_pct=shock_expense_increase_pct,
     )
     result = await agent.execute_with_health(directives)
+    report_dict = result.report.model_dump()
     return {
-        "report": result.report.model_dump(),
+        "report": report_dict,
+        "summary": _extract_deep_scan_summary(report_dict),
         "health": _health_to_dict(result.health),
     }
 
@@ -334,8 +381,9 @@ async def quant_analyze_drawdown_impl(
     return _normalize_output(result)
 
 
-async def quant_get_accounts_impl(agent: "QuantAgent") -> list[str]:
-    return await agent.get_account_schema_summary()
+async def quant_get_accounts_impl(agent: "QuantAgent") -> dict[str, Any]:
+    categories = await agent.get_account_schema_summary()
+    return {"categories": categories, "count": len(categories)}
 
 
 async def cashflow_project_runway_impl(
@@ -734,7 +782,7 @@ def create_quant_tools(agent: "QuantAgent") -> list[BaseTool]:
         )
 
     @tool
-    async def quant_get_accounts() -> list[str]:
+    async def quant_get_accounts() -> dict[str, Any]:
         """Get account schema summary (category structure only, no monetary values)."""
         return await quant_get_accounts_impl(agent=agent)
 

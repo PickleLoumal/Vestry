@@ -30,7 +30,7 @@ class LedgerUpdateRequest(BaseModel):
 class LedgerResponse(BaseModel):
     """Ledger response model."""
 
-    model_config = ConfigDict(strict=True)
+    model_config = ConfigDict(strict=False)
 
     id: str
     name: str
@@ -41,7 +41,7 @@ class LedgerResponse(BaseModel):
 class LedgerListResponse(BaseModel):
     """List response for ledgers."""
 
-    model_config = ConfigDict(strict=True)
+    model_config = ConfigDict(strict=False)
 
     items: list[LedgerResponse]
     total: int

@@ -194,3 +194,11 @@ db-reset:
 
 start:
     ./start.sh all
+
+# Restart all services (kill existing + fresh start with Vite HMR)
+restart:
+    ./start.sh restart
+
+# Stop all dev services
+stop:
+    ./start.sh stop

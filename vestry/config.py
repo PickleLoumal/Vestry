@@ -124,7 +124,7 @@ class Settings(BaseSettings):
     # =====================================================
 
     ledger_db_dsn: str = Field(
-        default="postgresql://vestry:vestry_password@localhost:5432/vestry_ledger",
+        default="postgresql://vestry:vestry_password@localhost:5434/vestry_ledger",
         validation_alias=AliasChoices("ledger_db_dsn", "LEDGER_DB_DSN"),
         description="PostgreSQL DSN for self-hosted ledger",
     )

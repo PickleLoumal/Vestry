@@ -22,7 +22,7 @@ from langfuse import observe
 
 from vestry.infrastructure.clients.llm import AsyncLLMClient
 from vestry.logging import get_logger
-from vestry.prompts import PromptAssembler, get_prompt_assembler
+from vestry.prompts import PromptAssembler, get_date_header, get_prompt_assembler
 from vestry.prompts.scout import SCOUT_PLANNER, SCOUT_SYNTHESIZER
 
 from .models import (
@@ -88,6 +88,7 @@ class IntelligenceSynthesizer:
                 ],
                 fallback=SCOUT_PLANNER,
             )
+            system_prompt = f"{get_date_header()}\n\n{system_prompt}"
 
             user_prompt = f"Query: {task.query}\nContext: {task.context}\n"
 
@@ -203,6 +204,7 @@ class IntelligenceSynthesizer:
                 ],
                 fallback=SCOUT_SYNTHESIZER,
             )
+            system_prompt = f"{get_date_header()}\n\n{system_prompt}"
 
             user_prompt = self._build_synthesis_prompt(
                 task, search_results, market_data, macro_data, memory_context

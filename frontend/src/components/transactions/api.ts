@@ -21,8 +21,13 @@ import type { QuantReport } from '@/shared/api/types'
 // Query keys for cache invalidation
 export const transactionKeys = {
   all: ['transactions'] as const,
-  list: (params: { page?: number; limit?: number; startDate?: string; endDate?: string }) =>
-    [...transactionKeys.all, 'list', params] as const,
+  list: (params: {
+    page?: number
+    limit?: number
+    startDate?: string
+    endDate?: string
+    ledgerId?: string | null
+  }) => [...transactionKeys.all, 'list', params] as const,
   accounts: (type: TransactionType) => ['accounts', 'forType', type] as const,
   categories: ['categories'] as const,
 }
@@ -32,16 +37,17 @@ export const quantKeys = {
 }
 
 /**
- * Fetch transactions with pagination and optional date filtering.
+ * Fetch transactions with pagination and optional date/ledger filtering.
  */
 export function useTransactionsList(params: {
   page?: number
   limit?: number
   startDate?: string
   endDate?: string
+  ledgerId?: string | null
 } = {}) {
   // Backend max limit is 500 (higher for date-filtered monthly views)
-  const { page = 1, limit = 50, startDate, endDate } = params
+  const { page = 1, limit = 50, startDate, endDate, ledgerId } = params
 
   return useQuery({
     queryKey: transactionKeys.list(params),
@@ -52,6 +58,7 @@ export function useTransactionsList(params: {
       })
       if (startDate) searchParams.set('start_date', startDate)
       if (endDate) searchParams.set('end_date', endDate)
+      if (ledgerId) searchParams.set('ledger_id', ledgerId)
 
       return customFetch<TransactionListResponse>(
         `/transactions/list?${searchParams.toString()}`,

@@ -55,6 +55,7 @@ const SUBMENU_DATA: Record<string, SubmenuData> = {
         title: 'Daily Bookkeeping',
         items: [
           { text: 'Transactions', href: '/transactions' },
+          { text: 'Ledger Setup', href: '/settings/ledger' },
           { text: 'Quick Add', href: '/transactions/new', comingSoon: true },
           { text: 'Recurring', href: '/transactions/recurring', comingSoon: true },
         ]

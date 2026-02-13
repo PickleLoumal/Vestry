@@ -12,6 +12,7 @@ v10.0 Architecture (Personality-Only):
 from __future__ import annotations
 
 from vestry.infrastructure.rag.models import KnowledgeEntry
+from vestry.prompts import get_date_header
 
 # =============================================================================
 # Core Identity - Virtual CFO
@@ -80,9 +81,10 @@ def build_system_prompt(cfo_knowledge: list[KnowledgeEntry] | None = None) -> st
         Complete system prompt string
     """
     parts = [
+        get_date_header(),
         STRATEGIST_IDENTITY,
     ]
-    
+
     # Inject CFO knowledge if available
     if cfo_knowledge:
         parts.append(build_cfo_knowledge_section(cfo_knowledge))

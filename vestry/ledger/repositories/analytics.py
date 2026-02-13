@@ -20,6 +20,10 @@ from vestry.ledger.repositories.base import LedgerRepositoryBase
 class LedgerAnalyticsRepository(LedgerRepositoryBase):
     """
     SQL analytics API for Quant and pipeline services.
+
+    Aggregation behaviour:
+    - ``ledger_id=None`` (default) → aggregate across **all** ledgers.
+    - ``ledger_id="<uuid>"`` → scope to a single ledger.
     """
 
     def __init__(self, ledger_id: str | None = None) -> None:
@@ -32,18 +36,39 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
     async def close(self) -> None:
         return None
 
+    # ------------------------------------------------------------------
+    # Helpers: conditional ledger filter + FX conversion
+    # ------------------------------------------------------------------
+
+    def _explicit_ledger_id(self):
+        """Return the *explicitly* configured ledger UUID or ``None``."""
+        return self._coerce_uuid(self._ledger_id)
+
+    @staticmethod
+    def _ledger_where(column, ledger_id):
+        """Return a WHERE clause for *column* == *ledger_id*, or True (no-op) when None."""
+        if ledger_id is None:
+            return True  # no filter → all ledgers
+        return column == ledger_id
+
+    def _fx_amount(self):
+        """SQL expression: amount converted to base currency using default_rates."""
+        # Build CASE WHEN currency='CNY' THEN amount*1.08 WHEN ... ELSE amount END
+        whens = [
+            (TransactionModel.currency == cur, TransactionModel.amount * rate)
+            for cur, rate in self._rates.items()
+            if rate != 1.0
+        ]
+        return case(*whens, else_=TransactionModel.amount)
+
     async def get_net_worth(self, avg_monthly_expense: float = 0.0) -> dict[str, Any]:
         async with session_scope() as session:
-            ledger_id = await self._resolve_ledger_id(session)
-            ledger = await session.get(LedgerModel, ledger_id)
-            base_currency = ledger.base_currency if ledger is not None else settings.default_base_currency
+            base_currency = settings.default_base_currency
 
-            accounts = (
-                await session.execute(
-                    select(AccountModel).where(AccountModel.ledger_id == ledger_id)
-                )
-            ).scalars().all()
-            balances = await self._compute_balances(session=session, ledger_id=ledger_id, accounts=accounts)
+            # Accounts are GLOBAL — always fetch all, balance across all ledgers
+            stmt = select(AccountModel)
+            accounts = (await session.execute(stmt)).scalars().all()
+            balances = await self._compute_balances(session=session, ledger_id=None, accounts=accounts)
 
             total_assets = Decimal("0")
             total_liabilities = Decimal("0")
@@ -142,45 +167,47 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
     async def get_monthly_cashflow(self, months: int = 12) -> list[dict[str, Any]]:
         months_safe = max(1, months)
         start_date = self._start_of_month(self._shift_months(date.today(), months_safe - 1))
+        period_expr = func.to_char(TransactionModel.date, "YYYY-MM")
+        fx = self._fx_amount()
 
         async with session_scope() as session:
-            ledger_id = await self._resolve_ledger_id(session)
+            ledger_id = self._explicit_ledger_id()
             rows = (
                 await session.execute(
                     select(
-                        func.to_char(TransactionModel.date, "YYYY-MM").label("period"),
+                        period_expr.label("period"),
                         func.coalesce(
                             func.sum(
-                                case((TransactionModel.type == "income", TransactionModel.amount), else_=0)
+                                case((TransactionModel.type == "income", fx), else_=0)
                             ),
                             0,
                         ).label("income"),
                         func.coalesce(
                             func.sum(
-                                case((TransactionModel.type == "expense", TransactionModel.amount), else_=0)
+                                case((TransactionModel.type == "expense", fx), else_=0)
                             ),
                             0,
                         ).label("expense"),
                     )
                     .where(
-                        TransactionModel.ledger_id == ledger_id,
+                        self._ledger_where(TransactionModel.ledger_id, ledger_id),
                         TransactionModel.date >= start_date,
                     )
-                    .group_by("period")
-                    .order_by(func.to_char(TransactionModel.date, "YYYY-MM").desc())
+                    .group_by(period_expr)
+                    .order_by(period_expr.desc())
                 )
             ).all()
 
             result: list[dict[str, Any]] = []
             for period, income, expense in rows:
-                income_v = float(income or 0)
-                expense_v = float(expense or 0)
+                income_v = round(float(income or 0), 2)
+                expense_v = round(float(expense or 0), 2)
                 result.append(
                     {
                         "period": period,
                         "income": income_v,
                         "expense": expense_v,
-                        "net": income_v - expense_v,
+                        "net": round(income_v - expense_v, 2),
                     }
                 )
             return result
@@ -189,23 +216,24 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
         tx_type = "income" if account_type.lower().startswith("rev") else "expense"
         net_worth = await self.get_net_worth(avg_monthly_expense=0.0)
         currency = net_worth.get("base_currency", settings.default_base_currency)
+        fx = self._fx_amount()
 
         async with session_scope() as session:
-            ledger_id = await self._resolve_ledger_id(session)
+            ledger_id = self._explicit_ledger_id()
             rows = (
                 await session.execute(
                     select(
                         CategoryModel.name,
-                        func.coalesce(func.sum(TransactionModel.amount), 0).label("total"),
+                        func.coalesce(func.sum(fx), 0).label("total"),
                     )
                     .select_from(TransactionModel)
                     .join(CategoryModel, TransactionModel.category_id == CategoryModel.id, isouter=True)
                     .where(
-                        TransactionModel.ledger_id == ledger_id,
+                        self._ledger_where(TransactionModel.ledger_id, ledger_id),
                         TransactionModel.type == tx_type,
                     )
                     .group_by(CategoryModel.name)
-                    .order_by(func.coalesce(func.sum(TransactionModel.amount), 0).desc())
+                    .order_by(func.coalesce(func.sum(fx), 0).desc())
                 )
             ).all()
 
@@ -217,12 +245,12 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
 
     async def get_expense_category_names(self) -> list[str]:
         async with session_scope() as session:
-            ledger_id = await self._resolve_ledger_id(session)
+            ledger_id = self._explicit_ledger_id()
             categories = (
                 await session.execute(
                     select(CategoryModel.name)
                     .where(
-                        CategoryModel.ledger_id == ledger_id,
+                        self._ledger_where(CategoryModel.ledger_id, ledger_id),
                         CategoryModel.type == "expense",
                     )
                     .order_by(CategoryModel.name.asc())
@@ -238,7 +266,7 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                     .select_from(TransactionModel)
                     .join(CategoryModel, TransactionModel.category_id == CategoryModel.id, isouter=True)
                     .where(
-                        TransactionModel.ledger_id == ledger_id,
+                        self._ledger_where(TransactionModel.ledger_id, ledger_id),
                         TransactionModel.type == "expense",
                         CategoryModel.name.is_not(None),
                     )
@@ -347,7 +375,7 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
             end_date=end_date,
         )
         async with session_scope() as session:
-            ledger_id = await self._resolve_ledger_id(session)
+            ledger_id = self._explicit_ledger_id()
             rows = (
                 await session.execute(
                     select(
@@ -361,7 +389,7 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                     .select_from(TransactionModel)
                     .join(CategoryModel, TransactionModel.category_id == CategoryModel.id, isouter=True)
                     .where(
-                        TransactionModel.ledger_id == ledger_id,
+                        self._ledger_where(TransactionModel.ledger_id, ledger_id),
                         TransactionModel.type == tx_type,
                         self._date_filter_clause(
                             TransactionModel.date,
@@ -377,7 +405,9 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
             include_set = {c.lower() for c in categories} if categories else None
             exclude_set = {c.lower() for c in exclude_categories} if exclude_categories else None
             for row in rows:
-                amount_value = abs(float(row.amount or 0))
+                raw = abs(float(row.amount or 0))
+                fx_rate = self._rates.get(row.currency, 1.0)
+                amount_value = raw * fx_rate
                 category_name = row.category_name or "Uncategorized"
                 category_lower = category_name.lower()
 
@@ -497,12 +527,13 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
             await session.execute(
                 select(
                     TransactionModel.amount,
+                    TransactionModel.currency,
                     CategoryModel.name.label("category_name"),
                 )
                 .select_from(TransactionModel)
                 .join(CategoryModel, TransactionModel.category_id == CategoryModel.id, isouter=True)
                 .where(
-                    TransactionModel.ledger_id == ledger_id,
+                    self._ledger_where(TransactionModel.ledger_id, ledger_id),
                     TransactionModel.type == tx_type,
                     self._date_filter_clause(
                         TransactionModel.date,
@@ -513,13 +544,14 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
             )
         ).all()
         total = 0.0
-        for amount, category_name in rows:
+        for amount, currency, category_name in rows:
             cat = (category_name or "Uncategorized").lower()
             if categories is not None and cat not in categories:
                 continue
             if exclude_categories is not None and cat in exclude_categories:
                 continue
-            total += abs(float(amount or 0))
+            fx_rate = self._rates.get(currency, 1.0)
+            total += abs(float(amount or 0)) * fx_rate
         return total
 
     async def _compute_balances(
@@ -529,7 +561,14 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
         ledger_id,
         accounts: list[AccountModel],
     ) -> dict[Any, Decimal]:
+        """Compute per-account balances using RAW amounts (no FX).
+
+        opening_balance was back-calculated from raw tx amounts,
+        so deltas here must also use raw amounts to stay consistent.
+        FX conversion belongs at the reporting/aggregation layer only.
+        """
         balances: dict[Any, Decimal] = {account.id: account.opening_balance for account in accounts}
+        account_ids = set(balances.keys())
 
         outgoing_rows = (
             await session.execute(
@@ -547,7 +586,10 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                         0,
                     ).label("delta"),
                 )
-                .where(TransactionModel.ledger_id == ledger_id)
+                .where(
+                    self._ledger_where(TransactionModel.ledger_id, ledger_id),
+                    TransactionModel.account_id.in_(account_ids) if account_ids else True,
+                )
                 .group_by(TransactionModel.account_id)
             )
         ).all()
@@ -561,9 +603,10 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                     func.coalesce(func.sum(TransactionModel.amount), 0).label("delta"),
                 )
                 .where(
-                    TransactionModel.ledger_id == ledger_id,
+                    self._ledger_where(TransactionModel.ledger_id, ledger_id),
                     TransactionModel.type == "transfer",
                     TransactionModel.counter_account_id.is_not(None),
+                    TransactionModel.counter_account_id.in_(account_ids) if account_ids else True,
                 )
                 .group_by(TransactionModel.counter_account_id)
             )

@@ -1,12 +1,15 @@
 """
 Account repository for self-hosted ledger.
+
+Accounts are GLOBAL — they exist independently of ledgers.
+Ledgers only classify transactions, not accounts.
 """
 
 from __future__ import annotations
 
 from typing import Any
 
-from sqlalchemy import and_, case, func, select
+from sqlalchemy import and_, case, func, or_, select
 
 from vestry.ledger.db import session_scope
 from vestry.ledger.models import AccountModel, TransactionModel
@@ -14,7 +17,7 @@ from vestry.ledger.repositories.base import LedgerRepositoryBase
 
 
 class LedgerAccountRepository(LedgerRepositoryBase):
-    """CRUD and listing operations for accounts."""
+    """CRUD and listing operations for accounts (global, not per-ledger)."""
 
     async def create_account(
         self,
@@ -27,6 +30,7 @@ class LedgerAccountRepository(LedgerRepositoryBase):
         display_order: int = 0,
     ) -> dict[str, Any]:
         async with session_scope() as session:
+            # Use resolved ledger_id only for the FK constraint
             ledger_id = await self._resolve_ledger_id(session)
             account = AccountModel(
                 ledger_id=ledger_id,
@@ -40,16 +44,15 @@ class LedgerAccountRepository(LedgerRepositoryBase):
             )
             session.add(account)
             await session.flush()
-            balance = await self._compute_balance(session, ledger_id=ledger_id, account=account)
+            balance = await self._compute_balance(session, account=account)
             return self._to_account_dict(account, balance)
 
     async def get_account_by_id(self, account_id: str) -> dict[str, Any] | None:
         async with session_scope() as session:
-            ledger_id = await self._resolve_ledger_id(session)
             account = await session.get(AccountModel, self._coerce_uuid(account_id))
-            if account is None or account.ledger_id != ledger_id:
+            if account is None:
                 return None
-            balance = await self._compute_balance(session, ledger_id=ledger_id, account=account)
+            balance = await self._compute_balance(session, account=account)
             return self._to_account_dict(account, balance)
 
     async def update_account(
@@ -57,14 +60,14 @@ class LedgerAccountRepository(LedgerRepositoryBase):
         account_id: str,
         name: str | None = None,
         currency_code: str | None = None,
-        account_role: str | None = None,
         include_net_worth: bool | None = None,
         notes: str | None = None,
+        opening_balance: float | None = None,
+        account_role: str | None = None,
     ) -> dict[str, Any] | None:
         async with session_scope() as session:
-            ledger_id = await self._resolve_ledger_id(session)
             account = await session.get(AccountModel, self._coerce_uuid(account_id))
-            if account is None or account.ledger_id != ledger_id:
+            if account is None:
                 return None
 
             if name is not None:
@@ -77,15 +80,17 @@ class LedgerAccountRepository(LedgerRepositoryBase):
                 account.include_in_net_worth = include_net_worth
             if notes is not None:
                 account.notes = notes
+            if opening_balance is not None:
+                account.opening_balance = self._to_decimal(opening_balance)
 
             await session.flush()
-            balance = await self._compute_balance(session, ledger_id=ledger_id, account=account)
+            balance = await self._compute_balance(session, account=account)
             return self._to_account_dict(account, balance)
 
     async def list_accounts(self, account_type: str | None = None) -> list[dict[str, Any]]:
+        """List ALL accounts globally (not scoped to any ledger)."""
         async with session_scope() as session:
-            ledger_id = await self._resolve_ledger_id(session)
-            stmt = select(AccountModel).where(AccountModel.ledger_id == ledger_id)
+            stmt = select(AccountModel)
             if account_type:
                 stmt = stmt.where(AccountModel.type == account_type)
             stmt = stmt.order_by(AccountModel.display_order.asc(), AccountModel.created_at.asc())
@@ -93,27 +98,30 @@ class LedgerAccountRepository(LedgerRepositoryBase):
 
             out: list[dict[str, Any]] = []
             for account in rows:
-                balance = await self._compute_balance(session, ledger_id=ledger_id, account=account)
+                balance = await self._compute_balance(session, account=account)
                 out.append(self._to_account_dict(account, balance))
             return out
 
     async def delete_account(self, account_id: str) -> bool:
         async with session_scope() as session:
-            ledger_id = await self._resolve_ledger_id(session)
             account = await session.get(AccountModel, self._coerce_uuid(account_id))
-            if account is None or account.ledger_id != ledger_id:
+            if account is None:
                 return False
+            # Check for linked transactions across ALL ledgers
+            linked_tx_count = await session.scalar(
+                select(func.count(TransactionModel.id)).where(
+                    or_(
+                        TransactionModel.account_id == account.id,
+                        TransactionModel.counter_account_id == account.id,
+                    )
+                )
+            )
+            if int(linked_tx_count or 0) > 0:
+                raise ValueError("Account has linked transactions and cannot be deleted")
             await session.delete(account)
             return True
 
     async def get_accounts_for_type(self, transaction_type: str) -> dict[str, list[dict[str, Any]]]:
-        """
-        Return source/destination account options for transaction forms.
-
-        Single-entry ledger keeps this intentionally permissive:
-        all account types can be selected, while transaction semantics are
-        enforced at transaction creation/update time.
-        """
         accounts = await self.list_accounts()
         return {
             "source_accounts": accounts,
@@ -127,13 +135,12 @@ class LedgerAccountRepository(LedgerRepositoryBase):
         self,
         session,
         *,
-        ledger_id,
         account: AccountModel,
     ) -> float:
+        """Compute account balance across ALL ledgers (accounts are global)."""
         income_sum = await session.scalar(
             select(func.coalesce(func.sum(TransactionModel.amount), 0)).where(
                 and_(
-                    TransactionModel.ledger_id == ledger_id,
                     TransactionModel.account_id == account.id,
                     TransactionModel.type == "income",
                 )
@@ -142,7 +149,6 @@ class LedgerAccountRepository(LedgerRepositoryBase):
         expense_sum = await session.scalar(
             select(func.coalesce(func.sum(TransactionModel.amount), 0)).where(
                 and_(
-                    TransactionModel.ledger_id == ledger_id,
                     TransactionModel.account_id == account.id,
                     TransactionModel.type == "expense",
                 )
@@ -151,7 +157,6 @@ class LedgerAccountRepository(LedgerRepositoryBase):
         transfer_out_sum = await session.scalar(
             select(func.coalesce(func.sum(TransactionModel.amount), 0)).where(
                 and_(
-                    TransactionModel.ledger_id == ledger_id,
                     TransactionModel.account_id == account.id,
                     TransactionModel.type == "transfer",
                 )
@@ -160,7 +165,6 @@ class LedgerAccountRepository(LedgerRepositoryBase):
         transfer_in_sum = await session.scalar(
             select(func.coalesce(func.sum(TransactionModel.amount), 0)).where(
                 and_(
-                    TransactionModel.ledger_id == ledger_id,
                     TransactionModel.counter_account_id == account.id,
                     TransactionModel.type == "transfer",
                 )

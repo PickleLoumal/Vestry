@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { BrowserRouter, Routes, Route, useLocation } from 'react-router-dom'
-import { LandingPage, QuantPage, ChatPage, TransactionsPage, SavingsPage, ChangelogPage } from './pages'
+import { LandingPage, QuantPage, ChatPage, TransactionsPage, SavingsPage, ChangelogPage, LedgerSettingsPage } from './pages'
 import { GlobalNav } from './components/ui/GlobalNav'
 import { useMarketData } from './hooks'
 
@@ -31,6 +31,7 @@ function AppContent() {
         <Route path="/savings" element={<SavingsPage />} />
         <Route path="/chat" element={<ChatPage />} />
         <Route path="/changelog" element={<ChangelogPage />} />
+        <Route path="/settings/ledger" element={<LedgerSettingsPage />} />
       </Routes>
     </>
   )

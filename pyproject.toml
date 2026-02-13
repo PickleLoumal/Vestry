@@ -36,6 +36,9 @@ dependencies = [
     "cashflower>=0.4.0",
 ]
 
+[project.scripts]
+vestry = "vestry.cli.main:app"
+
 [tool.setuptools.packages.find]
 where = ["."]
 include = ["vestry*"]

@@ -1069,7 +1069,16 @@ class QuantAgent:
                 cash_flow, expenses, incomes = await asyncio.gather(
                     cash_flow_task, expenses_task, incomes_task
                 )
-                
+                # #region agent log
+                import json as _json
+                import time as _time
+                try:
+                    with open("/Volumes/Pickle Samsung SSD/on-going Projects/006_Vestry/.cursor/debug.log", "a") as _f:
+                        _f.write(_json.dumps({"id": f"log_{int(_time.time()*1000)}_ds","timestamp": int(_time.time()*1000),"location": "quant.perform_deep_scan","message": "Deep scan raw data","data": {"cash_flow_len": len(cash_flow),"expenses_len": len(expenses),"incomes_len": len(incomes),"cash_flow_sample": [{"p": c.get("period"),"i": c.get("income"),"e": c.get("expense")} for c in cash_flow[:5]]},"hypothesisId": "FIX"}) + "\n")
+                except Exception:
+                    pass
+                # #endregion
+
                 # Calculate avg_expense for net_worth calculation
                 count = len(cash_flow)
                 if count > 0:
@@ -1265,6 +1274,32 @@ class QuantAgent:
 
             except Exception as e:
                 # OPTIMIZATION: Don't fall back to slow API mode - fail fast instead
+                # #region agent log
+                import json as _json
+                import time as _time
+                try:
+                    with open("/Volumes/Pickle Samsung SSD/on-going Projects/006_Vestry/.cursor/debug.log", "a") as _f:
+                        _f.write(
+                            _json.dumps(
+                                {
+                                    "id": f"log_{int(_time.time()*1000)}_ds_error",
+                                    "timestamp": int(_time.time()*1000),
+                                    "runId": "run-ledger-account-scope-v1",
+                                    "hypothesisId": "H4",
+                                    "location": "quant.perform_deep_scan",
+                                    "message": "Deep scan SQL path failed",
+                                    "data": {
+                                        "error_type": type(e).__name__,
+                                        "error": str(e),
+                                        "cash_flow_months": cash_flow_months,
+                                    },
+                                }
+                            )
+                            + "\n"
+                        )
+                except Exception:
+                    pass
+                # #endregion
                 logger.error(
                     "quant_sql_failed_no_fallback",
                     error=str(e),

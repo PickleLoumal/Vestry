@@ -128,12 +128,24 @@ export async function customFetch<TResponse>(
     ...customHeaders,
   }
 
+  // Build request body
+  // Orval-generated endpoints may pass an already-stringified JSON body.
+  const requestBody =
+    body === undefined
+      ? undefined
+      : typeof body === 'string' ||
+          body instanceof FormData ||
+          body instanceof URLSearchParams ||
+          body instanceof Blob
+        ? body
+        : JSON.stringify(body)
+
   // Build request
   const requestInit: RequestInit = {
     ...restOptions,
     headers,
     signal,
-    ...(body !== undefined && { body: JSON.stringify(body) }),
+    ...(requestBody !== undefined && { body: requestBody }),
   }
 
   // Log in development

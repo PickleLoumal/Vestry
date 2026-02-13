@@ -108,10 +108,16 @@ start_backend() {
     # 检查后端是否已经在运行
     if lsof -nP -iTCP:${BACKEND_PORT} -sTCP:LISTEN >/dev/null 2>&1; then
         local existing_pid=$(lsof -tiTCP:${BACKEND_PORT} -sTCP:LISTEN 2>/dev/null | head -1)
-        echo -e "${GREEN}[Backend]${NC} Already running on port ${BACKEND_PORT} (PID: $existing_pid) ✓"
-        echo -e "${GREEN}[Backend]${NC} API Docs: http://localhost:${BACKEND_PORT}/docs"
-        BACKEND_PID=$existing_pid
-        return 0
+        if [ "${FORCE_RESTART:-}" = "1" ]; then
+            echo -e "${YELLOW}[Backend]${NC} Killing existing process on port ${BACKEND_PORT} (PID: $existing_pid)..."
+            kill $existing_pid 2>/dev/null || true
+            sleep 2
+        else
+            echo -e "${GREEN}[Backend]${NC} Already running on port ${BACKEND_PORT} (PID: $existing_pid) ✓"
+            echo -e "${GREEN}[Backend]${NC} API Docs: http://localhost:${BACKEND_PORT}/docs"
+            BACKEND_PID=$existing_pid
+            return 0
+        fi
     fi
     
     echo -e "${GREEN}[Backend]${NC} Starting FastAPI server on port ${BACKEND_PORT}..."
@@ -145,11 +151,17 @@ start_frontend() {
     
     if [ -n "$running_port" ]; then
         local existing_pid=$(lsof -tiTCP:${running_port} -sTCP:LISTEN 2>/dev/null | head -1)
-        echo -e "${YELLOW}[Frontend]${NC} Already running on port ${running_port} (PID: $existing_pid) ✓"
-        echo -e "${YELLOW}[Frontend]${NC} URL: http://localhost:${running_port}"
-        FRONTEND_PID=$existing_pid
-        FRONTEND_PORT=$running_port
-        return 0
+        if [ "${FORCE_RESTART:-}" = "1" ]; then
+            echo -e "${YELLOW}[Frontend]${NC} Killing existing process on port ${running_port} (PID: $existing_pid)..."
+            kill $existing_pid 2>/dev/null || true
+            sleep 2
+        else
+            echo -e "${YELLOW}[Frontend]${NC} Already running on port ${running_port} (PID: $existing_pid) ✓"
+            echo -e "${YELLOW}[Frontend]${NC} URL: http://localhost:${running_port}"
+            FRONTEND_PID=$existing_pid
+            FRONTEND_PORT=$running_port
+            return 0
+        fi
     fi
     
     echo -e "${YELLOW}[Frontend]${NC} Starting Vite dev server on port ${FRONTEND_PORT}..."
@@ -220,6 +232,20 @@ trap stop_services SIGINT SIGTERM
 print_banner
 
 case "${1:-all}" in
+    restart)
+        FORCE_RESTART=1
+        start_backend
+        sleep 2
+        start_frontend
+        echo -e "\n${BLUE}═══════════════════════════════════════${NC}"
+        echo -e "${BLUE}All services restarted!${NC}"
+        echo -e "${GREEN}Backend:${NC}  http://localhost:${BACKEND_PORT}"
+        echo -e "${GREEN}API Docs:${NC} http://localhost:${BACKEND_PORT}/docs"
+        echo -e "${YELLOW}Frontend:${NC} http://localhost:${FRONTEND_PORT}"
+        echo -e "${BLUE}═══════════════════════════════════════${NC}"
+        echo -e "\n${BLUE}Press Ctrl+C to stop all services${NC}"
+        wait
+        ;;
     backend)
         start_backend
         echo -e "\n${BLUE}Press Ctrl+C to stop${NC}"
@@ -270,12 +296,13 @@ case "${1:-all}" in
         fi
         ;;
     *)
-        echo "Usage: $0 [backend|frontend|all|stop|codegen]"
+        echo "Usage: $0 [backend|frontend|all|restart|stop|codegen]"
         echo ""
         echo "Commands:"
         echo "  backend   - Start only the FastAPI backend"
         echo "  frontend  - Start only the Vite frontend"
-        echo "  all       - Start both services (default)"
+        echo "  all       - Start both services (default, skips if already running)"
+        echo "  restart   - Kill existing + restart both (ensures fresh HMR)"
         echo "  stop      - Stop all running services"
         echo "  codegen   - Regenerate TypeScript types from backend OpenAPI"
         exit 1

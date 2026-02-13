@@ -265,8 +265,63 @@ const extractToolDisplayData = (toolName: string | null, meta: MetadataValue): T
     }
   }
 
-  // ── quant_simulate_spending / quant_deep_scan — health status ──
-  if (prefix === 'quant_simulate_spending' || prefix === 'quant_deep_scan') {
+  // ── quant_deep_scan — summary metrics + health status ──
+  if (prefix === 'quant_deep_scan') {
+    // `summary` is a lightweight extract that survives _HEAVY_KEYS stripping
+    const s = asRecord(meta.summary);
+    if (s) {
+      const f = fmtCur('HKD');
+      pushNum(s, 'net_worth', 'Net Worth', f);
+      pushNum(s, 'total_assets', 'Total Assets', f);
+      pushNum(s, 'total_liabilities', 'Liabilities', f);
+      pushNum(s, 'avg_burn', 'Avg Burn', f);
+      if (typeof s.volatility === 'string') {
+        out.indicatorValues.push({ indicator: 'Volatility', value: s.volatility });
+      }
+      const mo = typeof s.runway_months === 'number' ? s.runway_months : null;
+      if (mo != null && Number.isFinite(mo)) {
+        out.indicatorValues.push({
+          indicator: 'Runway',
+          value: `${formatNumber(mo, { maximumFractionDigits: 0 })} months`,
+        });
+      }
+      if (typeof s.runway_status === 'string') {
+        out.indicatorValues.push({ indicator: 'Status', value: s.runway_status });
+      }
+      if (typeof s.savings_rate === 'number' && Number.isFinite(s.savings_rate as number)) {
+        out.indicatorValues.push({
+          indicator: 'Savings Rate',
+          value: `${formatNumber(s.savings_rate as number, { maximumFractionDigits: 1 })}%`,
+        });
+      }
+      pushNum(s, 'shock_net', 'Shock Net', f);
+      if (typeof s.recovery_months === 'number' && (s.recovery_months as number) > 0) {
+        out.indicatorValues.push({
+          indicator: 'Recovery',
+          value: `${s.recovery_months} months`,
+        });
+      }
+    }
+    const h = asRecord(meta.health);
+    if (h && typeof h.status === 'string') {
+      out.reasoning = `Health: ${h.status}`;
+    }
+  }
+
+  // ── quant_get_accounts — category list ──
+  if (prefix === 'quant_get_accounts') {
+    const categories = Array.isArray(meta.categories) ? meta.categories as string[] : [];
+    const count = typeof meta.count === 'number' ? meta.count : categories.length;
+    if (count > 0) {
+      out.indicatorValues.push({ indicator: 'Categories', value: String(count) });
+    }
+    if (categories.length > 0) {
+      out.reasoning = categories.slice(0, 8).join(' · ') + (categories.length > 8 ? ` +${categories.length - 8}` : '');
+    }
+  }
+
+  // ── quant_simulate_spending — health status ──
+  if (prefix === 'quant_simulate_spending') {
     const h = asRecord(meta.health);
     if (h && typeof h.status === 'string') {
       out.reasoning = `Health: ${h.status}`;
@@ -353,7 +408,7 @@ const extractToolDisplayData = (toolName: string | null, meta: MetadataValue): T
 
 const renderMetaRow = (label: string, content: ReactNode) => (
   <div className="flex items-start gap-4 leading-relaxed">
-    <span className="w-12 shrink-0 text-[11px] font-medium text-zinc-400 select-none pt-[4px]">{label}</span>
+    <span className="w-12 shrink-0 text-[11px] font-medium text-zinc-500 select-none pt-[4px]">{label}</span>
     <div className="min-w-0 flex-1 text-[13px] text-zinc-700 font-sans">{content}</div>
   </div>
 );
@@ -393,7 +448,8 @@ export const ThinkingBlock = ({
     return () => clearInterval(interval);
   }, [isComplete, startTime, steps]);
   
-  // Group steps by agent for hierarchical display
+  // Group steps by agent, then deduplicate: drop "Calling X" when "Completed X" exists;
+  // collapse consecutive identical (action, tool) to avoid redundant display
   const groupedSteps = useMemo(() => {
     const groups: { agent: string; steps: LogChunk[] }[] = [];
     steps.forEach((step) => {
@@ -404,7 +460,33 @@ export const ThinkingBlock = ({
         groups.push({ agent: step.agent, steps: [step] });
       }
     });
-    return groups;
+
+    const getTool = (s: LogChunk) =>
+      typeof (s.metadata as Record<string, unknown>)?.tool === 'string'
+        ? (s.metadata as Record<string, string>).tool
+        : null;
+
+    return groups.map((g) => {
+      const steps = g.steps;
+      const completedTools = new Set(
+        steps
+          .filter((s) => s.action.startsWith('Completed ') && getTool(s))
+          .map((s) => getTool(s) as string)
+      );
+      // Drop "Calling X" when "Completed X" exists for same tool
+      let filtered = steps.filter((s) => {
+        if (!s.action.startsWith('Calling ')) return true;
+        const tool = getTool(s);
+        return !tool || !completedTools.has(tool);
+      });
+      // Dedupe consecutive identical (action, tool)
+      filtered = filtered.filter((s, i) => {
+        if (i === 0) return true;
+        const prev = filtered[i - 1];
+        return s.action !== prev?.action || getTool(s) !== getTool(prev);
+      });
+      return { ...g, steps: filtered };
+    });
   }, [steps]);
 
   const elapsedSeconds = formatNumber(elapsed / 1000, { maximumFractionDigits: 1 });
@@ -473,7 +555,7 @@ export const ThinkingBlock = ({
                       {/* Timeline column: dot + line */}
                       <div className="w-4 shrink-0 flex flex-col items-center relative">
                         {/* Dot - aligned with text baseline */}
-                        <div className="h-1 w-1 rounded-full bg-zinc-300 z-10 mt-1.5 ring-20 ring-white" />
+                        <div className="h-1 w-1 rounded-full bg-zinc-300 z-10 mt-1.5 ring-8 ring-white" />
                         
                         {/* Line - connects dots */}
                         <div className={`w-px bg-zinc-200 absolute left-1/2 -translate-x-1/2 bottom-0 ${
@@ -579,6 +661,19 @@ export const ThinkingBlock = ({
                                   <span className="text-zinc-400 font-normal">Completed</span>
                                   <span className="font-mono text-[12px] text-zinc-700 tracking-tight">
                                     {completedMatch[1]}
+                                  </span>
+                                </span>
+                              );
+                            }
+
+                            // Pattern: "Calling tool_name" — lifecycle verb muted, tool monospace
+                            const callingMatch = action.match(/^Calling\s+(.+)$/);
+                            if (callingMatch) {
+                              return (
+                                <span className="inline-flex items-baseline gap-2">
+                                  <span className="text-zinc-400 font-normal">Calling</span>
+                                  <span className="font-mono text-[12px] text-zinc-700 tracking-tight">
+                                    {callingMatch[1]}
                                   </span>
                                 </span>
                               );
@@ -938,7 +1033,15 @@ export const ThinkingBlock = ({
                               );
                             }
 
-                            // Pattern: "Tool execution complete"
+                            // Pattern: "Tool collection complete" / "Tool execution complete"
+                            if (action === 'Tool collection complete') {
+                              return (
+                                <span className="inline-flex items-baseline gap-2">
+                                  <span className="text-zinc-500">Tool collection</span>
+                                  <span className="text-zinc-400 font-normal">complete</span>
+                                </span>
+                              );
+                            }
                             if (action === 'Tool execution complete') {
                               return (
                                 <span className="inline-flex items-baseline gap-2">
@@ -1038,14 +1141,19 @@ export const ThinkingBlock = ({
                             }
 
                             // Pattern: "Streaming CFO synthesis" or "Streaming synthesis complete"
-                            const streamingMatch = action.match(/^Streaming\s+(.+?)(?:\s+complete)?$/);
-                            if (streamingMatch) {
-                              const isComplete = action.endsWith('complete');
+                            if (action === 'Streaming synthesis complete') {
                               return (
                                 <span className="inline-flex items-baseline gap-2">
-                                  <span className="text-zinc-400 font-normal">
-                                    {isComplete ? 'Completed' : 'Streaming'}
-                                  </span>
+                                  <span className="text-zinc-500">Streaming synthesis</span>
+                                  <span className="text-zinc-400 font-normal">complete</span>
+                                </span>
+                              );
+                            }
+                            const streamingMatch = action.match(/^Streaming\s+(.+)$/);
+                            if (streamingMatch) {
+                              return (
+                                <span className="inline-flex items-baseline gap-2">
+                                  <span className="text-zinc-400 font-normal">Streaming</span>
                                   <span className="text-zinc-500">{streamingMatch[1]}</span>
                                 </span>
                               );

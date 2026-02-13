@@ -86,14 +86,12 @@ async def update_account(
     try:
         repo = _get_repo(ledger_id)
 
-        # Check if account exists first
         existing_account = await repo.get_account_by_id(account_id)
         if not existing_account:
             raise HTTPException(
                 status_code=404, detail=f"Account {account_id} not found"
             )
 
-        # Update account
         updated_account = await repo.update_account(
             account_id=account_id,
             name=request.name,
@@ -223,5 +221,7 @@ async def delete_account(
         )
     except HTTPException:
         raise
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc

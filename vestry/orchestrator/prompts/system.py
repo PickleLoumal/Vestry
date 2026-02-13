@@ -8,6 +8,8 @@ Phase 2 migration:
 
 from __future__ import annotations
 
+from vestry.prompts import get_date_header
+
 MEMORY_CONTEXT_SECTION = """## Conversation History
 
 {memory_context}
@@ -81,7 +83,7 @@ def build_orchestrator_system_prompt(
     cfo_knowledge: str | None = None,
 ) -> str:
     """Build orchestrator system prompt with optional dynamic context sections."""
-    sections = [ORCHESTRATOR_SYSTEM_PROMPT, ANALYSIS_DEPTH_GUIDANCE]
+    sections = [get_date_header(), ORCHESTRATOR_SYSTEM_PROMPT, ANALYSIS_DEPTH_GUIDANCE]
 
     if cfo_knowledge:
         sections.append(CFO_KNOWLEDGE_SECTION.format(cfo_knowledge=cfo_knowledge))

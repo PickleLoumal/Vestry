@@ -3,6 +3,7 @@ import { DatePicker } from '../ui/DatePicker'
 import { TransactionCard } from './TransactionCard'
 import { PeriodSelector, type Period } from './PeriodSelector'
 import { useTransactionsList, useQuantDeepscan } from './api'
+import { useListLedgersLedgersGet } from '@/shared/api'
 import { cn } from '../../lib/utils'
 import type { TransactionResponse } from './types'
 
@@ -100,7 +101,15 @@ export function TransactionList({ onEdit, className }: TransactionListProps) {
   const [page, setPage] = useState(1)
   const [customStartDate, setCustomStartDate] = useState('')
   const [customEndDate, setCustomEndDate] = useState('')
-  
+  const [ledgerId, setLedgerId] = useState<string>('all')
+
+  const { data: ledgersRes } = useListLedgersLedgersGet()
+  const ledgers =
+    ledgersRes && 'items' in ledgersRes && Array.isArray(ledgersRes.items)
+      ? ledgersRes.items
+      : []
+  const activeLedgerId = ledgerId
+
   // Calculate dates based on period
   const periodDates = useMemo(() => getPeriodDates(period), [period])
   
@@ -118,43 +127,36 @@ export function TransactionList({ onEdit, className }: TransactionListProps) {
     limit,
     startDate: startDate || undefined,
     endDate: endDate || undefined,
+    ledgerId: activeLedgerId,
   })
 
   // Fetch Quant data for SSOT summary stats
-  // Use 12 months for most periods, or more for 'all'
-  const cashFlowMonths = period === 'all' ? 36 : period === 'this_year' ? 12 : 6
-  const { data: quantData, isLoading: quantLoading } = useQuantDeepscan(cashFlowMonths)
+  // Always fetch 36 months: one stable cache key, client-side period filtering handles the rest
+  const { data: quantData, isLoading: quantLoading } = useQuantDeepscan(36)
 
   // Reset page when period changes
+  // Reset page when period or ledger changes
   useEffect(() => {
     setPage(1)
-  }, [period])
+  }, [period, ledgerId])
 
-  // Calculate Summary Stats from Quant data (SSOT)
+  // Summary Stats — SSOT from Quant only, no transaction-list fallback
   const summary = useMemo(() => {
     const defaultSummary = { income: 0, expense: 0, balance: 0 }
-    
-    if (!quantData?.metrics?.cash_flow) {
-      return defaultSummary
-    }
+    const cashFlow = quantData?.metrics?.cash_flow
+    if (!cashFlow || cashFlow.length === 0) return defaultSummary
 
-    const cashFlow = quantData.metrics.cash_flow
     const targetPeriods = getPeriodRange(period)
 
-    // If no target periods (all or custom), use all cash flow data
-    let filteredCashFlow = cashFlow
-    if (targetPeriods.length > 0) {
-      filteredCashFlow = cashFlow.filter(item => targetPeriods.includes(item.period))
-    }
+    // Filter to target periods, or use all if no specific periods (e.g. "all")
+    const entries =
+      targetPeriods.length > 0
+        ? cashFlow.filter((item) => targetPeriods.includes(item.period))
+        : cashFlow
 
-    const income = filteredCashFlow.reduce((sum, item) => sum + (item.income || 0), 0)
-    const expense = filteredCashFlow.reduce((sum, item) => sum + (item.expense || 0), 0)
-
-    return {
-      income,
-      expense,
-      balance: income - expense,
-    }
+    const income = entries.reduce((sum, item) => sum + (item.income || 0), 0)
+    const expense = entries.reduce((sum, item) => sum + (item.expense || 0), 0)
+    return { income, expense, balance: income - expense }
   }, [quantData, period])
 
   // Entry count comes from the transaction list response (accurate for selected period)
@@ -220,10 +222,24 @@ export function TransactionList({ onEdit, className }: TransactionListProps) {
       
       {/* Header & Period Selector */}
       <div className="mb-16 relative z-10 space-y-12">
-        <div className="flex items-center justify-between">
-          <h2 className="text-[11px] font-medium text-zinc-500">
-            Journal
-          </h2>
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+          <div className="flex items-center gap-6">
+            <h2 className="text-[11px] font-medium text-zinc-500">
+              Journal
+            </h2>
+            <select
+                value={activeLedgerId ?? 'all'}
+                onChange={(e) => setLedgerId(e.target.value)}
+                className="text-[11px] font-medium text-zinc-600 bg-transparent border border-zinc-200 rounded px-3 py-1.5 hover:border-zinc-400 focus:border-zinc-900 focus:outline-none transition-colors cursor-pointer"
+              >
+                <option value="all">All</option>
+                {ledgers.map((l) => (
+                  <option key={l.id} value={l.id}>
+                    {l.name}
+                  </option>
+                ))}
+              </select>
+          </div>
           <PeriodSelector value={period} onChange={setPeriod} />
         </div>
 

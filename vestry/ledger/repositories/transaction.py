@@ -22,18 +22,20 @@ from vestry.ledger.repositories.base import LedgerRepositoryBase
 class LedgerTransactionRepository(LedgerRepositoryBase):
     """Transaction CRUD + list operations."""
 
+    def _is_all_ledgers(self) -> bool:
+        """True when ledger_id is 'all' (query across all ledgers)."""
+        return self._ledger_id == "all"
+
     async def get_all(self, limit: int = 500, max_pages: int = 20) -> list[Transaction]:
         total_limit = max(1, limit) * max(1, max_pages)
         async with session_scope() as session:
-            ledger_id = await self._resolve_ledger_id(session)
-            rows = (
-                await session.execute(
-                    select(TransactionModel)
-                    .where(TransactionModel.ledger_id == ledger_id)
-                    .order_by(TransactionModel.date.desc(), TransactionModel.created_at.desc())
-                    .limit(total_limit)
-                )
-            ).scalars().all()
+            stmt = select(TransactionModel).order_by(
+                TransactionModel.date.desc(), TransactionModel.created_at.desc()
+            ).limit(total_limit)
+            if not self._is_all_ledgers():
+                ledger_id = await self._resolve_ledger_id(session)
+                stmt = stmt.where(TransactionModel.ledger_id == ledger_id)
+            rows = (await session.execute(stmt)).scalars().all()
             return await self._map_many(session, rows)
 
     async def get_by_date_range(
@@ -42,18 +44,19 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
         end_date: date,
     ) -> list[Transaction]:
         async with session_scope() as session:
-            ledger_id = await self._resolve_ledger_id(session)
-            rows = (
-                await session.execute(
-                    select(TransactionModel)
-                    .where(
-                        TransactionModel.ledger_id == ledger_id,
-                        TransactionModel.date >= start_date,
-                        TransactionModel.date <= end_date,
-                    )
-                    .order_by(TransactionModel.date.desc(), TransactionModel.created_at.desc())
-                )
-            ).scalars().all()
+            conditions = [
+                TransactionModel.date >= start_date,
+                TransactionModel.date <= end_date,
+            ]
+            if not self._is_all_ledgers():
+                ledger_id = await self._resolve_ledger_id(session)
+                conditions.insert(0, TransactionModel.ledger_id == ledger_id)
+            stmt = (
+                select(TransactionModel)
+                .where(and_(*conditions))
+                .order_by(TransactionModel.date.desc(), TransactionModel.created_at.desc())
+            )
+            rows = (await session.execute(stmt)).scalars().all()
             return await self._map_many(session, rows)
 
     async def get_page(
@@ -66,19 +69,20 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
         offset = (safe_page - 1) * safe_limit
 
         async with session_scope() as session:
-            ledger_id = await self._resolve_ledger_id(session)
-            total = await session.scalar(
-                select(func.count(TransactionModel.id)).where(TransactionModel.ledger_id == ledger_id)
+            count_stmt = select(func.count(TransactionModel.id))
+            list_stmt = (
+                select(TransactionModel)
+                .order_by(TransactionModel.date.desc(), TransactionModel.created_at.desc())
+                .offset(offset)
+                .limit(safe_limit)
             )
-            rows = (
-                await session.execute(
-                    select(TransactionModel)
-                    .where(TransactionModel.ledger_id == ledger_id)
-                    .order_by(TransactionModel.date.desc(), TransactionModel.created_at.desc())
-                    .offset(offset)
-                    .limit(safe_limit)
-                )
-            ).scalars().all()
+            if not self._is_all_ledgers():
+                ledger_id = await self._resolve_ledger_id(session)
+                count_stmt = count_stmt.where(TransactionModel.ledger_id == ledger_id)
+                list_stmt = list_stmt.where(TransactionModel.ledger_id == ledger_id)
+
+            total = await session.scalar(count_stmt)
+            rows = (await session.execute(list_stmt)).scalars().all()
             return await self._map_many(session, rows), int(total or 0)
 
     async def get_raw_page(self, page: int = 1, limit: int = 50) -> dict[str, Any]:
@@ -142,7 +146,7 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
                 return None
 
             account_row = await session.get(AccountModel, account_id)
-            if account_row is None or account_row.ledger_id != ledger_id:
+            if account_row is None:
                 return None
 
             category_id = await self._resolve_category_id(

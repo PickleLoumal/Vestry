@@ -15,7 +15,7 @@ import json
 from vestry.agents.guardian.models import Issue, IssueSeverity, ValidationResult
 from vestry.infrastructure.clients.llm import AsyncLLMClient
 from vestry.logging import get_logger
-from vestry.prompts import PromptAssembler, get_prompt_assembler
+from vestry.prompts import PromptAssembler, get_date_header, get_prompt_assembler
 from vestry.prompts.guardian import GUARDIAN_AUDITOR
 
 logger = get_logger(__name__)
@@ -43,6 +43,7 @@ class Auditor:
             ],
             fallback=GUARDIAN_AUDITOR,
         )
+        system_prompt = f"{get_date_header()}\n\n{system_prompt}"
 
         messages = [
             {"role": "system", "content": system_prompt},

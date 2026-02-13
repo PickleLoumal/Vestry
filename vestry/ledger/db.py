@@ -37,7 +37,10 @@ def _normalize_ledger_dsn(raw_dsn: str) -> str:
 
 
 async def initialize_ledger_engine() -> AsyncEngine:
-    """Create the async engine/session factory once and reuse globally."""
+    """Create the async engine/session factory once and reuse globally.
+
+    Also ensures all tables exist (auto-create via metadata.create_all).
+    """
     global _engine, _session_factory
 
     if _engine is not None and _session_factory is not None:
@@ -60,6 +63,13 @@ async def initialize_ledger_engine() -> AsyncEngine:
             expire_on_commit=False,
             autoflush=False,
         )
+
+        # Auto-create tables if they don't exist (safe with checkfirst=True)
+        from vestry.ledger.models import Base
+
+        async with _engine.begin() as conn:
+            await conn.run_sync(Base.metadata.create_all)
+        logger.info("ledger_tables_ensured")
 
         logger.info("ledger_engine_initialized")
         return _engine

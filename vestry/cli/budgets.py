@@ -1,0 +1,130 @@
+"""
+Budget CLI commands.
+"""
+
+from __future__ import annotations
+
+from decimal import Decimal
+
+import typer
+
+from vestry.cli._runner import (
+    echo_json,
+    fail,
+    parse_decimal,
+    require_confirmation,
+    run,
+)
+from vestry.ledger.repositories.budget import LedgerBudgetRepository
+
+app = typer.Typer(help="Manage budgets.")
+
+_VALID_PERIOD_TYPES = {"week", "month", "year"}
+
+
+def _repo(ledger_id: str | None) -> LedgerBudgetRepository:
+    return LedgerBudgetRepository(ledger_id=ledger_id)
+
+
+def _normalize_period_type(period_type: str) -> str:
+    normalized = period_type.lower().strip()
+    if normalized not in _VALID_PERIOD_TYPES:
+        fail("Period type must be one of: week, month, year.")
+    return normalized
+
+
+@app.command("list")
+def list_budgets(
+    ledger_id: str | None = typer.Option(None, "--ledger-id", help="Optional ledger ID."),
+    period_type: str | None = typer.Option(
+        None, "--period-type", help="Optional period filter: week|month|year."
+    ),
+) -> None:
+    """List budgets."""
+    normalized_period_type: str | None = None
+    if period_type is not None:
+        normalized_period_type = _normalize_period_type(period_type)
+
+    try:
+        echo_json(run(_repo(ledger_id).list(period_type=normalized_period_type)))
+    except Exception as exc:
+        fail("Failed to list budgets.", details=str(exc))
+
+
+@app.command("create")
+def create_budget(
+    period_type: str = typer.Option(..., "--period-type", help="week|month|year."),
+    period_value: str = typer.Option(..., "--period-value", help="Period value."),
+    amount: str = typer.Option(..., "--amount", help="Budget amount."),
+    ledger_id: str | None = typer.Option(None, "--ledger-id", help="Optional ledger ID."),
+    currency: str = typer.Option("HKD", "--currency", help="Currency code."),
+    category_id: str | None = typer.Option(
+        None, "--category-id", help="Optional category ID."
+    ),
+) -> None:
+    """Create or update a budget target (upsert)."""
+    normalized_period_type = _normalize_period_type(period_type)
+    amount_decimal = parse_decimal(amount, field_name="amount") or Decimal("0")
+    if amount_decimal <= 0:
+        fail("Amount must be greater than 0.")
+
+    try:
+        row = run(
+            _repo(ledger_id).upsert(
+                period_type=normalized_period_type,
+                period_value=period_value,
+                amount=amount_decimal,
+                currency=currency,
+                category_id=category_id,
+            )
+        )
+        echo_json(row)
+    except ValueError as exc:
+        fail("Invalid budget payload.", details=str(exc))
+    except Exception as exc:
+        fail("Failed to create budget.", details=str(exc))
+
+
+@app.command("compare")
+def compare_budget(
+    period_type: str = typer.Option(..., "--period-type", help="week|month|year."),
+    period_value: str = typer.Option(..., "--period-value", help="Period value."),
+    ledger_id: str | None = typer.Option(None, "--ledger-id", help="Optional ledger ID."),
+) -> None:
+    """Compare budgets against spending."""
+    normalized_period_type = _normalize_period_type(period_type)
+
+    try:
+        payload = run(
+            _repo(ledger_id).get_budget_vs_spending(
+                period_type=normalized_period_type,
+                period_value=period_value,
+            )
+        )
+        echo_json(payload)
+    except ValueError as exc:
+        fail("Invalid compare parameters.", details=str(exc))
+    except Exception as exc:
+        fail("Failed to compare budget vs spending.", details=str(exc))
+
+
+@app.command("delete")
+def delete_budget(
+    budget_id: str = typer.Argument(..., help="Budget ID."),
+    ledger_id: str | None = typer.Option(None, "--ledger-id", help="Optional ledger ID."),
+    yes: bool = typer.Option(
+        False, "--yes", help="Skip confirmation prompt for delete."
+    ),
+) -> None:
+    """Delete a budget."""
+    require_confirmation(yes=yes, action=f"Delete budget {budget_id}")
+
+    try:
+        deleted = run(_repo(ledger_id).delete(budget_id))
+        if not deleted:
+            fail("Budget not found.")
+        echo_json({"success": True, "message": "Budget deleted."})
+    except typer.Exit:
+        raise
+    except Exception as exc:
+        fail("Failed to delete budget.", details=str(exc))
