@@ -1041,6 +1041,7 @@ class QuantAgent:
         shock_expense_increase_pct: float = DEFAULT_SHOCK_EXPENSE_INCREASE_PCT,
         fx_rates: dict[str, float] | None = None,
         use_sql: bool = True,
+        ledger_id: str | None = None,
     ) -> QuantReport:
         """
         Execute a full scan with currency normalization.
@@ -1060,24 +1061,23 @@ class QuantAgent:
                 await self.sql_repo.connect()
                 logger.debug("quant_pool_connected", elapsed_ms=int((time.time() - connect_start)*1000))
 
+                # Use ledger-scoped repo when ledger_id provided (and not "all")
+                repo = (
+                    LedgerAnalyticsRepository(ledger_id=ledger_id)
+                    if ledger_id and ledger_id != "all"
+                    else self.sql_repo
+                )
+                await repo.connect()
+
                 # Execute queries in parallel (net_worth needs avg_expense, so fetch cash_flow first)
                 query_start = time.time()
-                cash_flow_task = self.sql_repo.get_monthly_cashflow(cash_flow_months)
-                expenses_task = self.sql_repo.get_category_breakdown("Expense")
-                incomes_task = self.sql_repo.get_category_breakdown("Revenue")
+                cash_flow_task = repo.get_monthly_cashflow(cash_flow_months)
+                expenses_task = repo.get_category_breakdown("Expense")
+                incomes_task = repo.get_category_breakdown("Revenue")
 
                 cash_flow, expenses, incomes = await asyncio.gather(
                     cash_flow_task, expenses_task, incomes_task
                 )
-                # #region agent log
-                import json as _json
-                import time as _time
-                try:
-                    with open("/Volumes/Pickle Samsung SSD/on-going Projects/006_Vestry/.cursor/debug.log", "a") as _f:
-                        _f.write(_json.dumps({"id": f"log_{int(_time.time()*1000)}_ds","timestamp": int(_time.time()*1000),"location": "quant.perform_deep_scan","message": "Deep scan raw data","data": {"cash_flow_len": len(cash_flow),"expenses_len": len(expenses),"incomes_len": len(incomes),"cash_flow_sample": [{"p": c.get("period"),"i": c.get("income"),"e": c.get("expense")} for c in cash_flow[:5]]},"hypothesisId": "FIX"}) + "\n")
-                except Exception:
-                    pass
-                # #endregion
 
                 # Calculate avg_expense for net_worth calculation
                 count = len(cash_flow)
@@ -1087,7 +1087,7 @@ class QuantAgent:
                     avg_expense = 0.0
                 
                 # Now fetch net_worth with avg_expense for financial_structure calculation
-                net_worth = await self.sql_repo.get_net_worth(avg_monthly_expense=avg_expense)
+                net_worth = await repo.get_net_worth(avg_monthly_expense=avg_expense)
                 
                 query_elapsed_ms = int((time.time() - query_start)*1000)
                 total_elapsed_s = time.time() - sql_start
@@ -1274,32 +1274,6 @@ class QuantAgent:
 
             except Exception as e:
                 # OPTIMIZATION: Don't fall back to slow API mode - fail fast instead
-                # #region agent log
-                import json as _json
-                import time as _time
-                try:
-                    with open("/Volumes/Pickle Samsung SSD/on-going Projects/006_Vestry/.cursor/debug.log", "a") as _f:
-                        _f.write(
-                            _json.dumps(
-                                {
-                                    "id": f"log_{int(_time.time()*1000)}_ds_error",
-                                    "timestamp": int(_time.time()*1000),
-                                    "runId": "run-ledger-account-scope-v1",
-                                    "hypothesisId": "H4",
-                                    "location": "quant.perform_deep_scan",
-                                    "message": "Deep scan SQL path failed",
-                                    "data": {
-                                        "error_type": type(e).__name__,
-                                        "error": str(e),
-                                        "cash_flow_months": cash_flow_months,
-                                    },
-                                }
-                            )
-                            + "\n"
-                        )
-                except Exception:
-                    pass
-                # #endregion
                 logger.error(
                     "quant_sql_failed_no_fallback",
                     error=str(e),

@@ -110,6 +110,7 @@ export const listTransactionsTransactionsListGetResponse = zod
           currency: zod.string(),
           description: zod.string(),
           date: zod.string().date(),
+          ledger_id: zod.union([zod.string(), zod.null()]).optional(),
           source_account: zod.string(),
           source_account_id: zod.union([zod.string(), zod.null()]).optional(),
           destination_account: zod.string(),
@@ -171,7 +172,10 @@ export const createTransactionTransactionsPostBody = zod
     description: zod.string().min(1).max(createTransactionTransactionsPostBodyDescriptionMax),
     date: zod.string().date().describe('Transaction date'),
     source_account_id: zod.string().describe('Source account ID'),
-    destination_account_id: zod.string().describe('Destination account ID'),
+    destination_account_id: zod
+      .union([zod.string(), zod.null()])
+      .optional()
+      .describe('Destination account ID (optional, used for transfers)'),
     category_name: zod
       .union([
         zod.string().max(createTransactionTransactionsPostBodyCategoryNameMaxOne),
@@ -200,6 +204,7 @@ export const createTransactionTransactionsPostResponse = zod
             currency: zod.string(),
             description: zod.string(),
             date: zod.string().date(),
+            ledger_id: zod.union([zod.string(), zod.null()]).optional(),
             source_account: zod.string(),
             source_account_id: zod.union([zod.string(), zod.null()]).optional(),
             destination_account: zod.string(),
@@ -280,6 +285,7 @@ export const updateTransactionTransactionsTransactionIdPutResponse = zod
             currency: zod.string(),
             description: zod.string(),
             date: zod.string().date(),
+            ledger_id: zod.union([zod.string(), zod.null()]).optional(),
             source_account: zod.string(),
             source_account_id: zod.union([zod.string(), zod.null()]).optional(),
             destination_account: zod.string(),

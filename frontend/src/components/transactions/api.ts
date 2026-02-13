@@ -11,7 +11,6 @@ import type {
   TransactionType,
   TransactionListResponse,
   AccountsForTypeResponse,
-  CategoriesListResponse,
   TransactionCreateRequest,
   TransactionCreateResponse,
   TransactionDeleteResponse,
@@ -29,11 +28,11 @@ export const transactionKeys = {
     ledgerId?: string | null
   }) => [...transactionKeys.all, 'list', params] as const,
   accounts: (type: TransactionType) => ['accounts', 'forType', type] as const,
-  categories: ['categories'] as const,
 }
 
 export const quantKeys = {
-  deepscan: (months: number) => ['quant', 'deepscan', months] as const,
+  deepscan: (months: number, ledgerId?: string | null) =>
+    ['quant', 'deepscan', months, ledgerId ?? 'all'] as const,
 }
 
 /**
@@ -72,10 +71,14 @@ export function useTransactionsList(params: {
 /**
  * Fetch Quant deepscan data (SSOT for summary stats).
  * Uses the already computed cash_flow data from the backend.
+ * When ledgerId is provided (and not 'all'), metrics are scoped to that ledger.
  */
-export function useQuantDeepscan(cashFlowMonths: number = 12) {
+export function useQuantDeepscan(
+  cashFlowMonths: number = 12,
+  ledgerId?: string | null
+) {
   return useQuery({
-    queryKey: quantKeys.deepscan(cashFlowMonths),
+    queryKey: quantKeys.deepscan(cashFlowMonths, ledgerId),
     queryFn: async () => {
       return customFetch<QuantReport>(
         '/quant/deepscan',
@@ -87,6 +90,7 @@ export function useQuantDeepscan(cashFlowMonths: number = 12) {
             cash_flow_months: cashFlowMonths,
             shock_income_drop_pct: 0.2,
             shock_expense_increase_pct: 0.15,
+            ledger_id: ledgerId && ledgerId !== 'all' ? ledgerId : null,
           },
         }
       )
@@ -112,33 +116,23 @@ export function useAccountsForType(type: TransactionType) {
 }
 
 /**
- * Fetch all categories.
- */
-export function useCategories() {
-  return useQuery({
-    queryKey: transactionKeys.categories,
-    queryFn: async () => {
-      return customFetch<CategoriesListResponse>(
-        '/categories',
-        { method: 'GET' }
-      )
-    },
-    staleTime: 5 * 60_000, // 5 minutes
-  })
-}
-
-/**
  * Create a new transaction.
  */
 export function useCreateTransaction() {
   const queryClient = useQueryClient()
 
   return useMutation({
-    mutationFn: async (request: TransactionCreateRequest) => {
-      return customFetch<TransactionCreateResponse>(
-        '/transactions',
-        { method: 'POST', body: request }
-      )
+    mutationFn: async ({
+      ledgerId,
+      ...request
+    }: TransactionCreateRequest & { ledgerId?: string | null }) => {
+      const url = ledgerId
+        ? `/transactions?ledger_id=${encodeURIComponent(ledgerId)}`
+        : '/transactions'
+      return customFetch<TransactionCreateResponse>(url, {
+        method: 'POST',
+        body: request,
+      })
     },
     onSuccess: () => {
       // Invalidate transactions list to refetch
@@ -156,11 +150,18 @@ export function useUpdateTransaction() {
   const queryClient = useQueryClient()
 
   return useMutation({
-    mutationFn: async ({ id, ...request }: Partial<TransactionCreateRequest> & { id: string }) => {
-      return customFetch<TransactionCreateResponse>(
-        `/transactions/${id}`,
-        { method: 'PUT', body: request }
-      )
+    mutationFn: async ({
+      id,
+      ledgerId,
+      ...request
+    }: Partial<TransactionCreateRequest> & { id: string; ledgerId?: string | null }) => {
+      const url = ledgerId
+        ? `/transactions/${id}?ledger_id=${encodeURIComponent(ledgerId)}`
+        : `/transactions/${id}`
+      return customFetch<TransactionCreateResponse>(url, {
+        method: 'PUT',
+        body: request,
+      })
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: transactionKeys.all })

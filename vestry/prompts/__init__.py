@@ -69,14 +69,8 @@ See Also:
     - `vestry.prompts.shared`: Reusable atom definitions
 """
 
-from datetime import date
-
 from vestry.prompts.assembler import PromptAssembler, get_prompt_assembler
-
-
-def get_date_header() -> str:
-    """Return date line for injection at top of prompts. Format: Date: YYYY-MM-DD"""
-    return f"Date: {date.today().isoformat()}"
+from vestry.prompts.date_header import get_date_header
 
 
 __all__ = [

@@ -2510,9 +2510,9 @@ export interface components {
             source_account_id: string;
             /**
              * Destination Account Id
-             * @description Destination account ID
+             * @description Destination account ID (optional, used for transfers)
              */
-            destination_account_id: string;
+            destination_account_id?: string | null;
             /**
              * Category Name
              * @description Category name (optional)
@@ -2584,6 +2584,8 @@ export interface components {
              * Format: date
              */
             date: string;
+            /** Ledger Id */
+            ledger_id?: string | null;
             /** Source Account */
             source_account: string;
             /** Source Account Id */

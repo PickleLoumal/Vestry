@@ -7,6 +7,7 @@
  */
 import type { TransactionCreateRequestType } from './transactionCreateRequestType'
 import type { TransactionCreateRequestAmount } from './transactionCreateRequestAmount'
+import type { TransactionCreateRequestDestinationAccountId } from './transactionCreateRequestDestinationAccountId'
 import type { TransactionCreateRequestCategoryName } from './transactionCreateRequestCategoryName'
 import type { TransactionCreateRequestNotes } from './transactionCreateRequestNotes'
 
@@ -27,8 +28,8 @@ export interface TransactionCreateRequest {
   date: string
   /** Source account ID */
   source_account_id: string
-  /** Destination account ID */
-  destination_account_id: string
+  /** Destination account ID (optional, used for transfers) */
+  destination_account_id?: TransactionCreateRequestDestinationAccountId
   /** Category name (optional) */
   category_name?: TransactionCreateRequestCategoryName
   /** Optional tags */

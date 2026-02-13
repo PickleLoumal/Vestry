@@ -5,6 +5,7 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
+import type { TransactionResponseLedgerId } from './transactionResponseLedgerId'
 import type { TransactionResponseSourceAccountId } from './transactionResponseSourceAccountId'
 import type { TransactionResponseDestinationAccountId } from './transactionResponseDestinationAccountId'
 import type { TransactionResponseCategory } from './transactionResponseCategory'
@@ -19,6 +20,7 @@ export interface TransactionResponse {
   currency: string
   description: string
   date: string
+  ledger_id?: TransactionResponseLedgerId
   source_account: string
   source_account_id?: TransactionResponseSourceAccountId
   destination_account: string

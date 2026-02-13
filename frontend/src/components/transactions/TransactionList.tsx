@@ -9,6 +9,8 @@ import type { TransactionResponse } from './types'
 
 interface TransactionListProps {
   onEdit?: (transaction: TransactionResponse) => void
+  activeLedgerId?: string
+  onLedgerChange?: (ledgerId: string) => void
   className?: string
 }
 
@@ -96,19 +98,38 @@ function getPeriodRange(period: Period): string[] {
   }
 }
 
-export function TransactionList({ onEdit, className }: TransactionListProps) {
+export function TransactionList({
+  onEdit,
+  activeLedgerId,
+  onLedgerChange,
+  className,
+}: TransactionListProps) {
+  const [internalLedgerId, setInternalLedgerId] = useState<string>('all')
   const [period, setPeriod] = useState<Period>('this_month')
   const [page, setPage] = useState(1)
   const [customStartDate, setCustomStartDate] = useState('')
   const [customEndDate, setCustomEndDate] = useState('')
-  const [ledgerId, setLedgerId] = useState<string>('all')
+
+  const isControlled = activeLedgerId !== undefined && onLedgerChange !== undefined
+  const ledgerId = isControlled ? activeLedgerId : internalLedgerId
+  const setLedgerId = isControlled
+    ? (id: string) => onLedgerChange!(id)
+    : setInternalLedgerId
 
   const { data: ledgersRes } = useListLedgersLedgersGet()
   const ledgers =
     ledgersRes && 'items' in ledgersRes && Array.isArray(ledgersRes.items)
       ? ledgersRes.items
       : []
-  const activeLedgerId = ledgerId
+
+  // Ledger id → name map for TransactionCard display
+  const ledgerNameMap = useMemo(() => {
+    const m = new Map<string, string>()
+    for (const l of ledgers) {
+      if (l.id && l.name) m.set(l.id, l.name)
+    }
+    return m
+  }, [ledgers])
 
   // Calculate dates based on period
   const periodDates = useMemo(() => getPeriodDates(period), [period])
@@ -130,9 +151,11 @@ export function TransactionList({ onEdit, className }: TransactionListProps) {
     ledgerId: activeLedgerId,
   })
 
-  // Fetch Quant data for SSOT summary stats
-  // Always fetch 36 months: one stable cache key, client-side period filtering handles the rest
-  const { data: quantData, isLoading: quantLoading } = useQuantDeepscan(36)
+  // Fetch Quant data for SSOT summary stats (scoped by ledger when selected)
+  const { data: quantData, isLoading: quantLoading } = useQuantDeepscan(
+    36,
+    ledgerId === 'all' ? null : ledgerId
+  )
 
   // Reset page when period changes
   // Reset page when period or ledger changes
@@ -223,22 +246,42 @@ export function TransactionList({ onEdit, className }: TransactionListProps) {
       {/* Header & Period Selector */}
       <div className="mb-16 relative z-10 space-y-12">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-          <div className="flex items-center gap-6">
-            <h2 className="text-[11px] font-medium text-zinc-500">
-              Journal
-            </h2>
-            <select
-                value={activeLedgerId ?? 'all'}
-                onChange={(e) => setLedgerId(e.target.value)}
-                className="text-[11px] font-medium text-zinc-600 bg-transparent border border-zinc-200 rounded px-3 py-1.5 hover:border-zinc-400 focus:border-zinc-900 focus:outline-none transition-colors cursor-pointer"
+          <div className="flex gap-6">
+              <button
+                type="button"
+                onClick={() => setLedgerId('all')}
+                className={cn(
+                  "text-[11px] font-medium transition-all duration-300 relative pb-2",
+                  (ledgerId ?? 'all') === 'all'
+                    ? "text-zinc-900 font-medium"
+                    : "text-zinc-400 hover:text-zinc-600"
+                )}
               >
-                <option value="all">All</option>
-                {ledgers.map((l) => (
-                  <option key={l.id} value={l.id}>
-                    {l.name}
-                  </option>
-                ))}
-              </select>
+                All
+                <span className={cn(
+                  "absolute bottom-0 left-0 w-full h-px bg-zinc-900 transition-transform duration-300 origin-left",
+                  (ledgerId ?? 'all') === 'all' ? "scale-x-100" : "scale-x-0"
+                )} />
+              </button>
+              {ledgers.map((l) => (
+                <button
+                  key={l.id}
+                  type="button"
+                  onClick={() => setLedgerId(l.id)}
+                  className={cn(
+                    "text-[11px] font-medium transition-all duration-300 relative pb-2",
+                    ledgerId === l.id
+                      ? "text-zinc-900 font-medium"
+                      : "text-zinc-400 hover:text-zinc-600"
+                  )}
+                >
+                  {l.name}
+                  <span className={cn(
+                    "absolute bottom-0 left-0 w-full h-px bg-zinc-900 transition-transform duration-300 origin-left",
+                    ledgerId === l.id ? "scale-x-100" : "scale-x-0"
+                  )} />
+                </button>
+              ))}
           </div>
           <PeriodSelector value={period} onChange={setPeriod} />
         </div>
@@ -392,6 +435,7 @@ export function TransactionList({ onEdit, className }: TransactionListProps) {
                     <div key={tx.id} className="relative">
                       <TransactionCard
                         transaction={tx}
+                        ledgerName={tx.ledger_id ? ledgerNameMap.get(tx.ledger_id) : undefined}
                         onEdit={onEdit}
                       />
                     </div>

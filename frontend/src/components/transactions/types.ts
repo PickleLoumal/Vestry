@@ -26,12 +26,12 @@ export interface TransactionResponse {
   currency: string
   description: string
   date: string  // ISO date string
+  ledger_id?: string | null
   source_account: string
   source_account_id?: string | null
   destination_account: string
   destination_account_id?: string | null
   category?: string | null
-  tags: string[]
 }
 
 export interface TransactionCreateRequest {
@@ -39,10 +39,9 @@ export interface TransactionCreateRequest {
   amount: number
   description: string
   date: string  // ISO date string YYYY-MM-DD
-  source_account_id: number
-  destination_account_id: number
+  source_account_id: string
+  destination_account_id?: string | null
   category_name?: string | null
-  tags?: string[]
   notes?: string | null
 }
 

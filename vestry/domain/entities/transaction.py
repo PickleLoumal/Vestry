@@ -37,6 +37,7 @@ class Transaction:
     transaction_type: TransactionType
     date: date
     description: str
+    ledger_id: str | None = None
     category: str | None = None
     source_account: str | None = None
     destination_account: str | None = None

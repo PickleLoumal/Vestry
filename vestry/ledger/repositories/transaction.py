@@ -187,10 +187,12 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
         tags: list[str] | None = None,
     ) -> Transaction | None:
         async with session_scope() as session:
-            ledger_id = await self._resolve_ledger_id(session)
             tx = await session.get(TransactionModel, self._coerce_uuid(transaction_id))
-            if tx is None or tx.ledger_id != ledger_id:
+            if tx is None:
                 return None
+            # Use the transaction's own ledger_id for subsequent operations
+            # (category resolution, etc.) — the tx ID is already a unique identifier
+            ledger_id = tx.ledger_id
 
             normalized_type = tx.type
             if transaction_type is not None:
@@ -278,10 +280,10 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
     ):
         source_uuid = self._coerce_uuid(source_id)
         destination_uuid = self._coerce_uuid(destination_id)
-        if normalized_type == "transfer":
+        if normalized_type == "transfer" and destination_uuid is not None:
             return source_uuid, destination_uuid
+        # expense/income: only source required, no counter account
         if normalized_type == "income":
-            # In legacy payloads, destination is usually the receiving account.
             return destination_uuid or source_uuid, None
         return source_uuid or destination_uuid, None
 
@@ -352,6 +354,7 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
             transaction_type=tx_type,
             date=row.date,
             description=row.description,
+            ledger_id=self._uuid_str(row.ledger_id),
             category=category_name,
             source_account=source_account_name,
             destination_account=destination_account_name,

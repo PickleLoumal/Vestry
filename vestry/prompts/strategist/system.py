@@ -12,7 +12,8 @@ v10.0 Architecture (Personality-Only):
 from __future__ import annotations
 
 from vestry.infrastructure.rag.models import KnowledgeEntry
-from vestry.prompts import get_date_header
+
+from vestry.prompts.date_header import get_date_header
 
 # =============================================================================
 # Core Identity - Virtual CFO

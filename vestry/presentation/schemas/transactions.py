@@ -37,7 +37,9 @@ class TransactionCreateRequest(BaseModel):
         Field(alias="date", description="Transaction date"),
     ]
     source_account_id: Annotated[str, Field(description="Source account ID")]
-    destination_account_id: Annotated[str, Field(description="Destination account ID")]
+    destination_account_id: str | None = Field(
+        default=None, description="Destination account ID (optional, used for transfers)"
+    )
     category_name: str | None = Field(
         default=None, max_length=100, description="Category name (optional)"
     )
@@ -85,6 +87,7 @@ class TransactionResponse(BaseModel):
     currency: str
     description: str
     transaction_date: Annotated[date_type, Field(alias="date")]
+    ledger_id: str | None = None
     source_account: str
     source_account_id: str | None = None
     destination_account: str
