@@ -1,16 +1,21 @@
 import { useState, useEffect } from 'react'
 import { Button } from '../ui/Button'
 import { TransactionTypeSelector, type TransactionType } from './TransactionTypeSelector'
+import { AiParseInput } from './AiParseInput'
 import { useAccountsForType, useCreateTransaction, useUpdateTransaction } from './api'
 import { useListCategoriesCategoriesGet } from '@/shared/api'
 import { useListLedgersLedgersGet, type LedgerResponse } from '@/shared/api'
 import { cn } from '../../lib/utils'
-import type { TransactionResponse } from './types'
+import type { TransactionResponse, TransactionParseResponse } from './types'
 
 interface QuickAddFormProps {
   editingTransaction?: TransactionResponse | null
+  prefillFromParse?: TransactionParseResponse | null
   onSuccess?: () => void
   onCancelEdit?: () => void
+  onClearPrefill?: () => void
+  onParsed?: (parsed: TransactionParseResponse) => void
+  onSaveSuccess?: () => void
   activeLedgerId?: string | null
   className?: string
 }
@@ -24,7 +29,17 @@ function getTodayISO(): string {
   return `${year}-${month}-${day}`
 }
 
-export function QuickAddForm({ editingTransaction, onSuccess, onCancelEdit, activeLedgerId, className }: QuickAddFormProps) {
+export function QuickAddForm({
+  editingTransaction,
+  prefillFromParse,
+  onSuccess,
+  onCancelEdit,
+  onClearPrefill,
+  onParsed,
+  onSaveSuccess,
+  activeLedgerId,
+  className,
+}: QuickAddFormProps) {
   const isEditing = !!editingTransaction
 
   // Form state
@@ -76,10 +91,34 @@ export function QuickAddForm({ editingTransaction, onSuccess, onCancelEdit, acti
     }
   }, [editingTransaction, accountsData])
 
-  // Reset account when type changes
+  // Populate form when AI parse result is provided (create mode with prefill)
   useEffect(() => {
+    if (prefillFromParse && !editingTransaction) {
+      setType(prefillFromParse.type)
+      setAmount(String(prefillFromParse.amount))
+      setDescription(prefillFromParse.description)
+      setDate(prefillFromParse.date)
+      setCategoryName(prefillFromParse.category_name || '')
+      if (prefillFromParse.source_account_id) {
+        setSourceAccountId(prefillFromParse.source_account_id)
+      }
+    }
+  }, [prefillFromParse, editingTransaction])
+
+  // Resolve source account for prefill when accounts load (if not already set)
+  useEffect(() => {
+    if (prefillFromParse && !editingTransaction && accountsData && !prefillFromParse.source_account_id) {
+      if (accountsData.source_accounts?.length && !sourceAccountId) {
+        setSourceAccountId(accountsData.source_accounts[0].id)
+      }
+    }
+  }, [prefillFromParse, editingTransaction, accountsData, sourceAccountId])
+
+  // Reset account when type changes (skip when applying AI prefill)
+  useEffect(() => {
+    if (prefillFromParse) return
     setSourceAccountId('')
-  }, [type])
+  }, [type, prefillFromParse])
 
   // Auto-select first account and ledger when data loads
   useEffect(() => {
@@ -146,6 +185,7 @@ export function QuickAddForm({ editingTransaction, onSuccess, onCancelEdit, acti
 
         if (result.success) {
           resetForm()
+          onClearPrefill?.()
           onSuccess?.()
         }
       }
@@ -193,8 +233,8 @@ export function QuickAddForm({ editingTransaction, onSuccess, onCancelEdit, acti
             inputMode="decimal"
             value={amount}
             onChange={(e) => {
-              // Only allow numbers and decimal point
-              const val = e.target.value
+              // Allow digits and one decimal point (half-width . or full-width ．)
+              let val = e.target.value.replace(/[\uFF0E，]/g, '.')  // full-width period/comma → .
               if (val === '' || /^\d*\.?\d*$/.test(val)) {
                 setAmount(val)
               }
@@ -243,9 +283,8 @@ export function QuickAddForm({ editingTransaction, onSuccess, onCancelEdit, acti
             )} />
           </div>
 
-          {/* Date & Accounts Row */}
+          {/* Date & Ledger | Account & Category — 2x2 grid */}
           <div className="grid grid-cols-2 gap-x-16 gap-y-16">
-            
             {/* Date */}
             <div className="group relative">
               <label className={cn("block text-[11px] font-medium mb-4 transition-colors", isEditing ? "text-zinc-600 group-focus-within:text-white" : "text-zinc-500 group-focus-within:text-zinc-900")}>Date</label>
@@ -261,7 +300,7 @@ export function QuickAddForm({ editingTransaction, onSuccess, onCancelEdit, acti
               />
             </div>
 
-            {/* Ledger Selector */}
+            {/* Ledger */}
             <div className="group relative">
               <label className={cn("block text-[11px] font-medium mb-4 transition-colors", isEditing ? "text-zinc-600 group-focus-within:text-white" : "text-zinc-500 group-focus-within:text-zinc-900")}>Ledger</label>
               <select
@@ -281,8 +320,8 @@ export function QuickAddForm({ editingTransaction, onSuccess, onCancelEdit, acti
               </select>
             </div>
 
-            {/* Source Account */}
-            <div className="group relative">
+            {/* Account */}
+            <div className={cn("group relative", !showType && "col-span-2")}>
               <label className={cn("block text-[11px] font-medium mb-4 transition-colors", isEditing ? "text-zinc-600 group-focus-within:text-white" : "text-zinc-500 group-focus-within:text-zinc-900")}>{sourceLabel}</label>
               <select
                 value={sourceAccountId}
@@ -302,30 +341,29 @@ export function QuickAddForm({ editingTransaction, onSuccess, onCancelEdit, acti
               </select>
             </div>
 
+            {/* Categories (hidden for transfer) */}
+            {showType && (
+              <div className="group relative">
+                <label className={cn("block text-[11px] font-medium mb-4 transition-colors", isEditing ? "text-zinc-600 group-focus-within:text-white" : "text-zinc-500 group-focus-within:text-zinc-900")}>Categories</label>
+                <select
+                  value={categoryName}
+                  onChange={(e) => setCategoryName(e.target.value)}
+                  disabled={isPending}
+                  className={cn(
+                    "w-full text-lg font-light border-b pb-2 focus:outline-none transition-colors bg-transparent appearance-none cursor-pointer",
+                    isEditing ? "border-zinc-800 focus:border-white text-white" : "border-zinc-100 focus:border-zinc-900 text-zinc-900"
+                  )}
+                >
+                  <option value="" className="text-zinc-300">—</option>
+                  {categories.map((cat) => (
+                    <option key={cat.id} value={cat.name} className="text-zinc-900">
+                      {cat.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
           </div>
-
-          {/* Categories (hidden for transfer) */}
-          {showType && (
-            <div className="group relative">
-              <label className={cn("block text-[11px] font-medium mb-4 transition-colors", isEditing ? "text-zinc-600 group-focus-within:text-white" : "text-zinc-500 group-focus-within:text-zinc-900")}>Categories</label>
-              <select
-                value={categoryName}
-                onChange={(e) => setCategoryName(e.target.value)}
-                disabled={isPending}
-                className={cn(
-                  "w-full text-lg font-light border-b pb-2 focus:outline-none transition-colors bg-transparent appearance-none cursor-pointer",
-                  isEditing ? "border-zinc-800 focus:border-white text-white" : "border-zinc-100 focus:border-zinc-900 text-zinc-900"
-                )}
-              >
-                <option value="" className="text-zinc-300">—</option>
-                {categories.map((cat) => (
-                  <option key={cat.id} value={cat.name} className="text-zinc-900">
-                    {cat.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-          )}
         </div>
 
         {/* Action Bar */}
@@ -367,6 +405,22 @@ export function QuickAddForm({ editingTransaction, onSuccess, onCancelEdit, acti
             {createTransaction.error?.message || updateTransaction.error?.message || 'Something went wrong'}
           </p>
         )}
+
+        {/* AI Parse Input — ChatInput style, at bottom */}
+        <div
+          className={cn(
+            'pt-12 mt-8 border-t animate-slide-up',
+            isEditing ? 'border-zinc-800' : 'border-zinc-100'
+          )}
+          style={{ animationDelay: '0.5s' }}
+        >
+          <AiParseInput
+            ledgerId={activeLedgerId && activeLedgerId !== 'all' ? activeLedgerId : null}
+            onParsed={onParsed}
+            onSaveSuccess={onSaveSuccess}
+            darkMode={isEditing}
+          />
+        </div>
       </form>
     </div>
   )

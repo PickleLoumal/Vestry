@@ -1,5 +1,6 @@
 export * from './api'
 export * from './types'
+export * from './AiParseInput'
 export * from './QuickAddForm'
 export * from './TransactionList'
 export * from './TransactionCard'

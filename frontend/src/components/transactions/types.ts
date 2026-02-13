@@ -71,3 +71,13 @@ export interface TransactionDeleteResponse {
   success: boolean
   message: string
 }
+
+export interface TransactionParseResponse {
+  type: TransactionType
+  amount: number
+  description: string
+  date: string
+  source_account_id: string | null
+  category_name: string | null
+  confidence: number
+}

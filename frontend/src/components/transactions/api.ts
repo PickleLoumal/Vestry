@@ -14,6 +14,7 @@ import type {
   TransactionCreateRequest,
   TransactionCreateResponse,
   TransactionDeleteResponse,
+  TransactionParseResponse,
 } from './types'
 import type { QuantReport } from '@/shared/api/types'
 
@@ -166,6 +167,27 @@ export function useUpdateTransaction() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: transactionKeys.all })
       queryClient.invalidateQueries({ queryKey: ['quant'] })
+    },
+  })
+}
+
+/**
+ * Parse natural language into structured transaction data.
+ */
+export function useParseTransaction() {
+  return useMutation({
+    mutationFn: async (params: { text: string; ledgerId?: string | null }) => {
+      const searchParams = new URLSearchParams()
+      if (params.ledgerId && params.ledgerId !== 'all') {
+        searchParams.set('ledger_id', params.ledgerId)
+      }
+      const url = searchParams.toString()
+        ? `/transactions/parse?${searchParams.toString()}`
+        : '/transactions/parse'
+      return customFetch<TransactionParseResponse>(url, {
+        method: 'POST',
+        body: { text: params.text },
+      })
     },
   })
 }

@@ -1,3 +1,6 @@
+# Debug logs (Cursor / agents)
+debug.log
+*.debug.log
 
 # Second Brain Documentation Site
 second_brain_site/

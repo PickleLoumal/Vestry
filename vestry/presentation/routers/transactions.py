@@ -20,6 +20,8 @@ from vestry.presentation.schemas.transactions import (
     TransactionCreateResponse,
     TransactionDeleteResponse,
     TransactionListResponse,
+    TransactionParseRequest,
+    TransactionParseResponse,
     TransactionResponse,
     TransactionUpdateRequest,
 )
@@ -129,6 +131,35 @@ async def list_transactions(
             page=page,
             limit=limit,
         )
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+@router.post("/parse", dependencies=[Depends(verify_bearer_token)])
+async def parse_transaction(
+    request: TransactionParseRequest,
+    ledger_id: str | None = Query(default=None, description="Optional ledger ID"),
+) -> TransactionParseResponse:
+    """
+    Parse natural language into structured transaction data.
+
+    Uses LLM to extract type, amount, description, date, category.
+    Resolves account from available ledger accounts.
+    Output is ready for create_transaction when source_account_id is set.
+    """
+    from vestry.application.services.transaction_parse import TransactionParseService
+
+    try:
+        service = TransactionParseService()
+        result = await service.parse(text=request.text, ledger_id=ledger_id or request.ledger_id)
+        return TransactionParseResponse(**result)
+    except RuntimeError as exc:
+        if "not configured" in str(exc).lower() or "api_key" in str(exc).lower():
+            raise HTTPException(
+                status_code=503,
+                detail="LLM not configured. Set XAI_API_KEY or GEMINI_API_KEY in config.",
+            ) from exc
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 

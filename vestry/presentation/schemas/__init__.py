@@ -146,6 +146,8 @@ from vestry.presentation.schemas.transactions import (
     TransactionCreateResponse,
     TransactionDeleteResponse,
     TransactionListResponse,
+    TransactionParseRequest,
+    TransactionParseResponse,
     TransactionResponse,
     TransactionUpdateRequest,
 )
@@ -238,6 +240,8 @@ __all__ = [
     "TransactionCreateResponse",
     "TransactionDeleteResponse",
     "TransactionListResponse",
+    "TransactionParseRequest",
+    "TransactionParseResponse",
     "TransactionResponse",
     "TransactionUpdateRequest",
     # Registry

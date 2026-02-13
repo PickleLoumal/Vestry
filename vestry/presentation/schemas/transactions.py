@@ -49,6 +49,29 @@ class TransactionCreateRequest(BaseModel):
     )
 
 
+class TransactionParseRequest(BaseModel):
+    """Request for AI-powered transaction parsing from natural language."""
+
+    model_config = ConfigDict(strict=True)
+
+    text: Annotated[str, Field(min_length=1, max_length=200)]
+    ledger_id: str | None = Field(default=None, description="Optional ledger scope")
+
+
+class TransactionParseResponse(BaseModel):
+    """Parsed transaction - ready for create API. Same shape as TransactionCreateRequest."""
+
+    model_config = ConfigDict(strict=True)
+
+    type: Literal["expense", "income", "transfer"]
+    amount: float
+    description: str
+    date: str  # YYYY-MM-DD
+    source_account_id: str | None = None  # null if cannot resolve
+    category_name: str | None = None
+    confidence: float = Field(default=1.0, ge=0, le=1)
+
+
 class TransactionUpdateRequest(BaseModel):
     """Request schema for updating a transaction."""
 
