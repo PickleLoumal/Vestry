@@ -9,6 +9,10 @@ default:
 dev:
     uvicorn vestry.presentation.app:app --reload --port 8000
 
+# Start Vestry CLI (interactive REPL with /book, /query slash commands)
+cli:
+    python -m vestry.cli.entry
+
 # Run all tests
 test:
     pytest tests/ -v

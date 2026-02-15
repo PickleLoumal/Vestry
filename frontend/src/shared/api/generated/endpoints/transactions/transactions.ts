@@ -30,10 +30,13 @@ import type {
   GetAllAccountsTransactionsAccountsAllGetParams,
   HTTPValidationError,
   ListTransactionsTransactionsListGetParams,
+  ParseTransactionTransactionsParsePostParams,
   TransactionCreateRequest,
   TransactionCreateResponse,
   TransactionDeleteResponse,
   TransactionListResponse,
+  TransactionParseRequest,
+  TransactionParseResponse,
   TransactionUpdateRequest,
   TransactionsRawTransactionsRawGet200,
   TransactionsRawTransactionsRawGetParams,
@@ -426,6 +429,138 @@ export function useListTransactionsTransactionsListGet<
   return query
 }
 
+/**
+ * Parse natural language into structured transaction data.
+
+Uses LLM to extract type, amount, description, date, category.
+Resolves account from available ledger accounts.
+Output is ready for create_transaction when source_account_id is set.
+ * @summary Parse Transaction
+ */
+export type parseTransactionTransactionsParsePostResponse200 = {
+  data: TransactionParseResponse
+  status: 200
+}
+
+export type parseTransactionTransactionsParsePostResponse422 = {
+  data: HTTPValidationError
+  status: 422
+}
+
+export type parseTransactionTransactionsParsePostResponseSuccess =
+  parseTransactionTransactionsParsePostResponse200 & {
+    headers: Headers
+  }
+export type parseTransactionTransactionsParsePostResponseError =
+  parseTransactionTransactionsParsePostResponse422 & {
+    headers: Headers
+  }
+
+export type parseTransactionTransactionsParsePostResponse =
+  | parseTransactionTransactionsParsePostResponseSuccess
+  | parseTransactionTransactionsParsePostResponseError
+
+export const getParseTransactionTransactionsParsePostUrl = (
+  params?: ParseTransactionTransactionsParsePostParams
+) => {
+  const normalizedParams = new URLSearchParams()
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : value.toString())
+    }
+  })
+
+  const stringifiedParams = normalizedParams.toString()
+
+  return stringifiedParams.length > 0
+    ? `/transactions/parse?${stringifiedParams}`
+    : `/transactions/parse`
+}
+
+export const parseTransactionTransactionsParsePost = async (
+  transactionParseRequest: TransactionParseRequest,
+  params?: ParseTransactionTransactionsParsePostParams,
+  options?: RequestInit
+): Promise<parseTransactionTransactionsParsePostResponse> => {
+  return customFetch<parseTransactionTransactionsParsePostResponse>(
+    getParseTransactionTransactionsParsePostUrl(params),
+    {
+      ...options,
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...options?.headers },
+      body: JSON.stringify(transactionParseRequest),
+    }
+  )
+}
+
+export const getParseTransactionTransactionsParsePostMutationOptions = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof parseTransactionTransactionsParsePost>>,
+    TError,
+    { data: TransactionParseRequest; params?: ParseTransactionTransactionsParsePostParams },
+    TContext
+  >
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof parseTransactionTransactionsParsePost>>,
+  TError,
+  { data: TransactionParseRequest; params?: ParseTransactionTransactionsParsePostParams },
+  TContext
+> => {
+  const mutationKey = ['parseTransactionTransactionsParsePost']
+  const { mutation: mutationOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey } }
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof parseTransactionTransactionsParsePost>>,
+    { data: TransactionParseRequest; params?: ParseTransactionTransactionsParsePostParams }
+  > = (props) => {
+    const { data, params } = props ?? {}
+
+    return parseTransactionTransactionsParsePost(data, params)
+  }
+
+  return { mutationFn, ...mutationOptions }
+}
+
+export type ParseTransactionTransactionsParsePostMutationResult = NonNullable<
+  Awaited<ReturnType<typeof parseTransactionTransactionsParsePost>>
+>
+export type ParseTransactionTransactionsParsePostMutationBody = TransactionParseRequest
+export type ParseTransactionTransactionsParsePostMutationError = HTTPValidationError
+
+/**
+ * @summary Parse Transaction
+ */
+export const useParseTransactionTransactionsParsePost = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof parseTransactionTransactionsParsePost>>,
+      TError,
+      { data: TransactionParseRequest; params?: ParseTransactionTransactionsParsePostParams },
+      TContext
+    >
+  },
+  queryClient?: QueryClient
+): UseMutationResult<
+  Awaited<ReturnType<typeof parseTransactionTransactionsParsePost>>,
+  TError,
+  { data: TransactionParseRequest; params?: ParseTransactionTransactionsParsePostParams },
+  TContext
+> => {
+  const mutationOptions = getParseTransactionTransactionsParsePostMutationOptions(options)
+
+  return useMutation(mutationOptions, queryClient)
+}
 /**
  * Create a new transaction.
 

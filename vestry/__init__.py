@@ -37,6 +37,13 @@ See Also:
     - `vestry.orchestrator`: Intent classification and routing
 """
 
-from vestry.presentation import create_app
-
 __all__ = ["create_app"]
+
+
+def __getattr__(name: str):
+    """Lazy-load create_app so that CLI entry doesn't pull in FastAPI."""
+    if name == "create_app":
+        from vestry.presentation import create_app
+
+        return create_app
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

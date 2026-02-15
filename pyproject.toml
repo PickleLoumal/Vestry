@@ -34,10 +34,12 @@ dependencies = [
     "riskfolio-lib>=6.0.0",
     # Financial engineering libraries (P2)
     "cashflower>=0.4.0",
+    # CLI: Textual TUI
+    "textual>=0.76.0",
 ]
 
 [project.scripts]
-vestry = "vestry.cli.main:app"
+vestry = "vestry.cli.entry:main"
 
 [tool.setuptools.packages.find]
 where = ["."]

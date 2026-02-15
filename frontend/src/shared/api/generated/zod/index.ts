@@ -127,6 +127,51 @@ export const listTransactionsTransactionsListGetResponse = zod
   .describe('Response schema for transaction list.')
 
 /**
+ * Parse natural language into structured transaction data.
+
+Uses LLM to extract type, amount, description, date, category.
+Resolves account from available ledger accounts.
+Output is ready for create_transaction when source_account_id is set.
+ * @summary Parse Transaction
+ */
+export const parseTransactionTransactionsParsePostQueryParams = zod.object({
+  ledger_id: zod.union([zod.string(), zod.null()]).optional().describe('Optional ledger ID'),
+})
+
+export const parseTransactionTransactionsParsePostHeader = zod.object({
+  authorization: zod.string().describe('Bearer token for authentication'),
+})
+
+export const parseTransactionTransactionsParsePostBodyTextMax = 200
+
+export const parseTransactionTransactionsParsePostBody = zod
+  .object({
+    text: zod.string().min(1).max(parseTransactionTransactionsParsePostBodyTextMax),
+    ledger_id: zod.union([zod.string(), zod.null()]).optional().describe('Optional ledger scope'),
+  })
+  .describe('Request for AI-powered transaction parsing from natural language.')
+
+export const parseTransactionTransactionsParsePostResponseConfidenceDefault = 1
+export const parseTransactionTransactionsParsePostResponseConfidenceMin = 0
+export const parseTransactionTransactionsParsePostResponseConfidenceMax = 1
+
+export const parseTransactionTransactionsParsePostResponse = zod
+  .object({
+    type: zod.enum(['expense', 'income', 'transfer']),
+    amount: zod.number(),
+    description: zod.string(),
+    date: zod.string(),
+    source_account_id: zod.union([zod.string(), zod.null()]).optional(),
+    category_name: zod.union([zod.string(), zod.null()]).optional(),
+    confidence: zod
+      .number()
+      .min(parseTransactionTransactionsParsePostResponseConfidenceMin)
+      .max(parseTransactionTransactionsParsePostResponseConfidenceMax)
+      .default(parseTransactionTransactionsParsePostResponseConfidenceDefault),
+  })
+  .describe('Parsed transaction - ready for create API. Same shape as TransactionCreateRequest.')
+
+/**
  * Create a new transaction.
 
 Uses self-hosted ledger transaction semantics:
@@ -2141,6 +2186,10 @@ export const quantDeepscanQuantDeepscanPostBody = zod
       .union([zod.record(zod.string(), zod.number()), zod.null()])
       .optional()
       .describe('Custom FX rates (currency -> HKD rate)'),
+    ledger_id: zod
+      .union([zod.string(), zod.null()])
+      .optional()
+      .describe('Scope analysis to a single ledger (omit for all ledgers)'),
   })
   .describe('Request parameters for Quant deep scan.')
 

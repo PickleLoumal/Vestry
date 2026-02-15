@@ -83,6 +83,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/transactions/parse": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Parse Transaction
+         * @description Parse natural language into structured transaction data.
+         *
+         *     Uses LLM to extract type, amount, description, date, category.
+         *     Resolves account from available ledger accounts.
+         *     Output is ready for create_transaction when source_account_id is set.
+         */
+        post: operations["parse_transaction_transactions_parse_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/transactions": {
         parameters: {
             query?: never;
@@ -2173,6 +2197,11 @@ export interface components {
             fx_rates?: {
                 [key: string]: number;
             } | null;
+            /**
+             * Ledger Id
+             * @description Scope analysis to a single ledger (omit for all ledgers)
+             */
+            ledger_id?: string | null;
         };
         /**
          * QuantMetrics
@@ -2563,6 +2592,45 @@ export interface components {
             page: number;
             /** Limit */
             limit: number;
+        };
+        /**
+         * TransactionParseRequest
+         * @description Request for AI-powered transaction parsing from natural language.
+         */
+        TransactionParseRequest: {
+            /** Text */
+            text: string;
+            /**
+             * Ledger Id
+             * @description Optional ledger scope
+             */
+            ledger_id?: string | null;
+        };
+        /**
+         * TransactionParseResponse
+         * @description Parsed transaction - ready for create API. Same shape as TransactionCreateRequest.
+         */
+        TransactionParseResponse: {
+            /**
+             * Type
+             * @enum {string}
+             */
+            type: "expense" | "income" | "transfer";
+            /** Amount */
+            amount: number;
+            /** Description */
+            description: string;
+            /** Date */
+            date: string;
+            /** Source Account Id */
+            source_account_id?: string | null;
+            /** Category Name */
+            category_name?: string | null;
+            /**
+             * Confidence
+             * @default 1
+             */
+            confidence: number;
         };
         /**
          * TransactionResponse
@@ -3537,6 +3605,45 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TransactionListResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    parse_transaction_transactions_parse_post: {
+        parameters: {
+            query?: {
+                /** @description Optional ledger ID */
+                ledger_id?: string | null;
+            };
+            header: {
+                /** @description Bearer token for authentication */
+                authorization: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TransactionParseRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TransactionParseResponse"];
                 };
             };
             /** @description Validation Error */

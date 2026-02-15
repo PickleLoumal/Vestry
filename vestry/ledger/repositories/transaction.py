@@ -14,7 +14,7 @@ from sqlalchemy.orm import aliased
 from vestry.domain.entities import Transaction
 from vestry.domain.entities.transaction import TransactionType
 from vestry.ledger.db import session_scope
-from vestry.ledger.models import AccountModel, CategoryModel, TransactionModel
+from vestry.ledger.models import AccountModel, CategoryModel, LedgerModel, TransactionModel
 from vestry.ledger.repositories.account import LedgerAccountRepository
 from vestry.ledger.repositories.base import LedgerRepositoryBase
 
@@ -243,6 +243,18 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
     async def get_accounts_for_type(self, transaction_type: str) -> dict[str, list[dict[str, Any]]]:
         repo = LedgerAccountRepository(ledger_id=self._ledger_id)
         return await repo.get_accounts_for_type(transaction_type)
+
+    async def get_all_ledgers(self) -> list[dict[str, Any]]:
+        async with session_scope() as session:
+            rows = (
+                await session.execute(
+                    select(LedgerModel).order_by(LedgerModel.name.asc())
+                )
+            ).scalars().all()
+            return [
+                {"id": self._uuid_str(l.id), "name": l.name, "base_currency": l.base_currency}
+                for l in rows
+            ]
 
     async def get_all_accounts(self) -> list[dict[str, Any]]:
         repo = LedgerAccountRepository(ledger_id=self._ledger_id)
