@@ -58,6 +58,7 @@ const SUBMENU_DATA: Record<string, SubmenuData> = {
           { text: 'Ledger Setup', href: '/settings/ledger' },
           { text: 'Quick Add', href: '/transactions/new', comingSoon: true },
           { text: 'Recurring', href: '/transactions/recurring', comingSoon: true },
+          { text: 'Subscriptions', href: '/subscriptions' },
         ]
       }
     ]
