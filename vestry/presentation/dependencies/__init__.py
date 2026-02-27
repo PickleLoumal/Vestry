@@ -45,7 +45,10 @@ Design:
     singletons across requests, use `@lru_cache` on provider functions.
 """
 
-from vestry.presentation.dependencies.auth import verify_bearer_token
+from vestry.presentation.dependencies.auth import (
+    verify_bearer_token,
+    verify_strict_bearer_token,
+)
 from vestry.presentation.dependencies.providers import (
     # Type aliases for cleaner signatures
     GuardianAgentDep,
@@ -67,6 +70,7 @@ from vestry.presentation.dependencies.providers import (
 __all__ = [
     # Auth
     "verify_bearer_token",
+    "verify_strict_bearer_token",
     # Provider functions
     "get_analysis_service",
     "get_guardian_agent",

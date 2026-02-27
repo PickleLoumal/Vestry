@@ -13,6 +13,16 @@ from vestry.logging import get_logger
 logger = get_logger(__name__)
 
 
+def _extract_bearer_token(authorization: str) -> str:
+    """Extract raw token from Authorization header."""
+    if not authorization.startswith("Bearer "):
+        raise HTTPException(
+            status_code=401,
+            detail="Invalid authorization header format. Use 'Bearer <token>'",
+        )
+    return authorization[7:]
+
+
 async def verify_bearer_token(
     authorization: str = Header(..., description="Bearer token for authentication"),
 ) -> str:
@@ -28,13 +38,7 @@ async def verify_bearer_token(
     Raises:
         HTTPException: If token is missing or invalid.
     """
-    if not authorization.startswith("Bearer "):
-        raise HTTPException(
-            status_code=401,
-            detail="Invalid authorization header format. Use 'Bearer <token>'",
-        )
-
-    token = authorization[7:]  # Remove "Bearer " prefix
+    token = _extract_bearer_token(authorization)
 
     expected_token = os.getenv("VESTRY_API_TOKEN", "")
 
@@ -56,4 +60,26 @@ async def verify_bearer_token(
     if token != expected_token:
         raise HTTPException(status_code=401, detail="Invalid token")
 
+    return token
+
+
+async def verify_strict_bearer_token(
+    authorization: str = Header(..., description="Bearer token for admin endpoints"),
+) -> str:
+    """
+    Strict token verification.
+
+    Unlike verify_bearer_token, this dependency requires VESTRY_API_TOKEN
+    to be configured and to match exactly. It is intended for destructive
+    admin routes.
+    """
+    token = _extract_bearer_token(authorization)
+    expected_token = os.getenv("VESTRY_API_TOKEN", "")
+    if not expected_token:
+        raise HTTPException(
+            status_code=503,
+            detail="Admin API unavailable: VESTRY_API_TOKEN is not configured.",
+        )
+    if token != expected_token:
+        raise HTTPException(status_code=401, detail="Invalid token")
     return token

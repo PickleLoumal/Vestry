@@ -66,6 +66,23 @@ async def create_category(request: CategoryCreateRequest) -> CategoryResponse:
     return CategoryResponse.model_validate(row)
 
 
+@router.get(
+    "/{category_id}",
+    response_model=CategoryResponse,
+    dependencies=[Depends(verify_bearer_token)],
+)
+async def get_category(
+    category_id: str = Path(..., description="Category ID"),
+    ledger_id: str | None = Query(default=None, description="Optional ledger ID"),
+) -> CategoryResponse:
+    """Get one category by ID."""
+    repo = _get_repo(ledger_id)
+    row = await repo.get_by_id(category_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="Category not found")
+    return CategoryResponse.model_validate(row)
+
+
 @router.patch(
     "/{category_id}",
     response_model=CategoryResponse,

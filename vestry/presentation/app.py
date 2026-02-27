@@ -28,6 +28,7 @@ from vestry.ledger.repositories.subscription import LedgerSubscriptionRepository
 from vestry.logging import configure_logging, get_logger
 from vestry.presentation.routers import (
     accounts,
+    admin,
     agents,
     budgets,
     categories,
@@ -127,6 +128,7 @@ def create_app() -> FastAPI:
 
     # Include routers
     app.include_router(health.router, tags=["Health"])
+    app.include_router(admin.router, tags=["Admin"])
     app.include_router(
         transactions.router, prefix="/transactions", tags=["Transactions"]
     )
@@ -186,7 +188,19 @@ def create_app() -> FastAPI:
         except Exception as e:
             logger.warning("shutdown_cleanup_failed", error=str(e))
 
-    logger.info("application_startup", env=settings.model_dump())
+    logger.info(
+        "application_startup",
+        env_summary={
+            "llm_provider": settings.llm_provider,
+            "is_llm_configured": settings.is_llm_configured,
+            "is_search_configured": settings.is_search_configured,
+            "ledger_db_dsn_configured": bool(settings.ledger_db_dsn),
+            "otel_configured": settings.is_otel_configured,
+            "debug": settings.debug,
+            "log_level": settings.log_level,
+            "log_format": settings.log_format,
+        },
+    )
 
     return app
 

@@ -1,0 +1,430 @@
+"""
+Destructive ledger reset service driven by Cookie CSV.
+"""
+
+from __future__ import annotations
+
+import csv
+import re
+import uuid
+from collections import defaultdict
+from datetime import date, datetime
+from decimal import Decimal, InvalidOperation
+from pathlib import Path
+from typing import Any
+
+from sqlalchemy import delete
+
+from vestry.ledger.db import initialize_ledger_engine, session_scope
+from vestry.ledger.models import (
+    AccountModel,
+    BudgetModel,
+    CategoryModel,
+    InstallmentModel,
+    LedgerModel,
+    PiggyBankEventModel,
+    PiggyBankModel,
+    SubscriptionModel,
+    TransactionModel,
+)
+
+# Target balances from Cookie screenshot (2026-02-13)
+TARGET_BALANCES: dict[str, tuple[Decimal, str, str]] = {
+    "人民币现金": (Decimal("1600"), "CNY", "asset"),
+    "港纸": (Decimal("370.38"), "HKD", "asset"),
+    "招商银行": (Decimal("2161"), "CNY", "asset"),
+    "汇丰One(3197)": (Decimal("53526.25"), "HKD", "asset"),
+    "工商银行": (Decimal("108.82"), "CNY", "asset"),
+    "花呗": (Decimal("49.83"), "CNY", "asset"),
+    "京东白条": (Decimal("0"), "CNY", "asset"),
+    "汇财金卡(7486)": (Decimal("-5006.69"), "HKD", "liability"),
+    "香港滙豐投资账户": (Decimal("5532.66"), "HKD", "asset"),
+    "香港滙豐定期存款": (Decimal("20000"), "HKD", "asset"),
+}
+
+ACCOUNT_ALIASES: dict[str, str] = {"汇丰One": "汇丰One(3197)"}
+LEDGER_NAMES = ["日常开支", "固定支出", "意外支出"]
+DEFAULT_LEDGER = "日常开支"
+ACCOUNTS_LEDGER = "日常开支"
+
+
+def _parse_amount(raw: str) -> Decimal | None:
+    s = raw.replace(",", "").strip()
+    s = re.sub(r"^[HKCN¥$€£]+\s*", "", s, flags=re.I)
+    try:
+        return Decimal(s)
+    except (InvalidOperation, ValueError):
+        return None
+
+
+def _parse_currency(raw: str) -> str:
+    ccy = (raw or "HKD").upper().strip()
+    if ccy in ("HK$", "HKD"):
+        return "HKD"
+    if ccy in ("CN¥", "CNY"):
+        return "CNY"
+    if ccy in ("$", "USD"):
+        return "USD"
+    if ccy in ("¥", "JPY"):
+        return "JPY"
+    return ccy if (len(ccy) == 3 and ccy.isalpha()) else "HKD"
+
+
+def _parse_date(value: str) -> date | None:
+    try:
+        return datetime.strptime(value.strip(), "%Y-%m-%d %H:%M").date()
+    except ValueError:
+        return None
+
+
+def _canonical(name: str) -> str:
+    return ACCOUNT_ALIASES.get(name, name)
+
+
+def _parse_transfer_destination(memo: str) -> str | None:
+    m = re.search(r"[从自]\s*[「『\"]([^」』\"]+)[」』\"]", memo)
+    if m:
+        return _canonical(m.group(1).strip())
+    m = re.search(r"[「『\"]([^」』\"]+)[」』\"]", memo)
+    if m:
+        return _canonical(m.group(1).strip())
+    return None
+
+
+def _load_2026_from_csv(csv_path: Path) -> list[dict[str, Any]]:
+    rows: list[dict[str, Any]] = []
+    with open(csv_path, encoding="utf-8-sig", newline="") as f:
+        reader = csv.reader(f)
+        header = None
+        for row in reader:
+            if row and "时间" in str(row[0]):
+                header = row
+                break
+        if not header:
+            return rows
+        idx = {h.strip(): i for i, h in enumerate(header)}
+
+        for row in reader:
+            if len(row) < 8:
+                continue
+            dt = _parse_date(row[idx.get("时间", 0)])
+            if not dt or dt.year != 2026:
+                continue
+            amt = _parse_amount(row[idx.get("金额", 4)])
+            if amt is None or amt <= 0:
+                continue
+
+            flow = row[idx.get("收支", 1)].strip()
+            cat_1 = row[idx.get("一级分类", 2)].strip()
+            cat_2 = row[idx.get("二级分类", 3)].strip()
+            ccy = _parse_currency(row[idx.get("币种", 5)])
+            memo_index = idx.get("备注", 6)
+            memo = row[memo_index].strip() if memo_index < len(row) else ""
+            account = _canonical(row[idx.get("卡包", 7)].strip())
+            ledger_index = idx.get("账本标签", 8)
+            ledger_tag = row[ledger_index].strip() if ledger_index < len(row) else ""
+            if not ledger_tag or ledger_tag not in LEDGER_NAMES:
+                ledger_tag = DEFAULT_LEDGER
+
+            is_transfer = cat_1 in ("转出", "转入", "还款")
+            category = f"{cat_1} / {cat_2}" if cat_2 else (cat_1 or "未分类")
+
+            rows.append(
+                {
+                    "date": dt,
+                    "flow": flow,
+                    "cat_1": cat_1,
+                    "cat_2": cat_2,
+                    "category": category,
+                    "amount": amt,
+                    "currency": ccy,
+                    "memo": memo,
+                    "account": account,
+                    "ledger_tag": ledger_tag,
+                    "is_transfer": is_transfer,
+                }
+            )
+    return rows
+
+
+def _match_transfers(
+    rows: list[dict[str, Any]],
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    normal: list[dict[str, Any]] = []
+    outgoing: list[dict[str, Any]] = []
+    incoming: list[dict[str, Any]] = []
+
+    for row in rows:
+        if not row["is_transfer"]:
+            normal.append(row)
+        elif row["flow"] == "支出" and row["cat_1"] == "转出":
+            outgoing.append(row)
+        elif row["flow"] == "收入" and row["cat_1"] in ("转入", "还款"):
+            incoming.append(row)
+        else:
+            normal.append(row)
+
+    transfers: list[dict[str, Any]] = []
+    used_incoming: set[int] = set()
+
+    for out_row in outgoing:
+        matched = False
+        for idx, in_row in enumerate(incoming):
+            if idx in used_incoming:
+                continue
+            if (
+                out_row["date"] == in_row["date"]
+                and out_row["amount"] == in_row["amount"]
+                and out_row["currency"] == in_row["currency"]
+            ):
+                used_incoming.add(idx)
+                transfers.append(
+                    {
+                        "date": out_row["date"],
+                        "amount": out_row["amount"],
+                        "currency": out_row["currency"],
+                        "source": out_row["account"],
+                        "destination": in_row["account"],
+                        "memo": out_row["memo"] or in_row["memo"],
+                        "ledger_tag": (
+                            out_row["ledger_tag"]
+                            or in_row["ledger_tag"]
+                            or DEFAULT_LEDGER
+                        ),
+                        "type": "transfer",
+                    }
+                )
+                matched = True
+                break
+
+        if not matched:
+            dest = _parse_transfer_destination(out_row["memo"])
+            if dest and dest in TARGET_BALANCES:
+                transfers.append(
+                    {
+                        "date": out_row["date"],
+                        "amount": out_row["amount"],
+                        "currency": out_row["currency"],
+                        "source": out_row["account"],
+                        "destination": dest,
+                        "memo": out_row["memo"],
+                        "ledger_tag": out_row["ledger_tag"] or DEFAULT_LEDGER,
+                        "type": "transfer",
+                    }
+                )
+            else:
+                normal.append(out_row)
+
+    for idx, in_row in enumerate(incoming):
+        if idx in used_incoming:
+            continue
+        src = _parse_transfer_destination(in_row["memo"])
+        if src and src in TARGET_BALANCES:
+            transfers.append(
+                {
+                    "date": in_row["date"],
+                    "amount": in_row["amount"],
+                    "currency": in_row["currency"],
+                    "source": src,
+                    "destination": in_row["account"],
+                    "memo": in_row["memo"],
+                    "ledger_tag": in_row["ledger_tag"] or DEFAULT_LEDGER,
+                    "type": "transfer",
+                }
+            )
+        else:
+            normal.append(in_row)
+
+    return normal, transfers
+
+
+def _compute_net(
+    normal_txs: list[dict[str, Any]],
+    transfer_txs: list[dict[str, Any]],
+) -> dict[str, Decimal]:
+    nets: dict[str, Decimal] = defaultdict(Decimal)
+
+    for tx in normal_txs:
+        acc = tx["account"]
+        amt = tx["amount"]
+        if tx["flow"] == "收入":
+            nets[acc] += amt
+        else:
+            nets[acc] -= amt
+
+    for tx in transfer_txs:
+        nets[tx["source"]] -= tx["amount"]
+        nets[tx["destination"]] += tx["amount"]
+
+    return dict(nets)
+
+
+async def _nuke_all(session) -> dict[str, int]:
+    counts: dict[str, int] = {}
+    for model, name in [
+        (PiggyBankEventModel, "piggy_bank_events"),
+        (PiggyBankModel, "piggy_banks"),
+        (InstallmentModel, "installments"),
+        (SubscriptionModel, "subscriptions"),
+        (BudgetModel, "budgets"),
+        (TransactionModel, "transactions"),
+        (CategoryModel, "categories"),
+        (AccountModel, "accounts"),
+        (LedgerModel, "ledgers"),
+    ]:
+        result = await session.execute(delete(model))
+        counts[name] = int(result.rowcount or 0)
+    return counts
+
+
+def _month_stats(rows: list[dict[str, Any]]) -> dict[str, int]:
+    out: dict[str, int] = defaultdict(int)
+    for row in rows:
+        out[row["date"].strftime("%Y-%m")] += 1
+    return dict(sorted(out.items()))
+
+
+async def reset_from_cookie_csv(csv_path: Path, *, apply: bool) -> dict[str, Any]:
+    """
+    Reset ledger from Cookie CSV.
+
+    If apply=False, returns dry-run summary.
+    """
+    await initialize_ledger_engine()
+
+    all_rows = _load_2026_from_csv(csv_path)
+    normal_txs, transfer_txs = _match_transfers(all_rows)
+
+    nets = _compute_net(normal_txs, transfer_txs)
+    opening_balances: dict[str, Decimal] = {}
+    for name, (target, _ccy, _atype) in TARGET_BALANCES.items():
+        net = nets.get(name, Decimal("0"))
+        opening_balances[name] = target - net
+
+    cat_set: set[str] = set()
+    for tx in normal_txs:
+        if not tx["is_transfer"]:
+            cat_set.add(tx["category"])
+
+    dry_run_summary = {
+        "dry_run": not apply,
+        "rows_total": len(all_rows),
+        "month_counts": _month_stats(all_rows),
+        "normal_transactions": len(normal_txs),
+        "transfer_transactions": len(transfer_txs),
+        "total_insert_rows": len(normal_txs) + len(transfer_txs),
+        "categories_count": len(cat_set),
+        "ledger_tags": sorted({tx["ledger_tag"] for tx in normal_txs + transfer_txs}),
+        "opening_balances": {
+            name: {
+                "target": float(target),
+                "currency": ccy,
+                "opening_balance": float(opening_balances[name]),
+            }
+            for name, (target, ccy, _atype) in TARGET_BALANCES.items()
+        },
+    }
+
+    if not apply:
+        return dry_run_summary
+
+    async with session_scope() as session:
+        deleted_counts = await _nuke_all(session)
+
+        ledger_map: dict[str, uuid.UUID] = {}
+        for lname in LEDGER_NAMES:
+            ledger = LedgerModel(name=lname, base_currency="HKD")
+            session.add(ledger)
+            await session.flush()
+            ledger_map[lname] = ledger.id
+
+        accounts_lid = ledger_map[ACCOUNTS_LEDGER]
+
+        account_map: dict[str, uuid.UUID] = {}
+        for idx, (name, (_target, ccy, atype)) in enumerate(TARGET_BALANCES.items()):
+            account = AccountModel(
+                ledger_id=accounts_lid,
+                name=name,
+                type=atype,
+                currency=ccy,
+                opening_balance=opening_balances[name],
+                include_in_net_worth=True,
+                display_order=idx,
+            )
+            session.add(account)
+            await session.flush()
+            account_map[name] = account.id
+
+        category_map: dict[str, uuid.UUID] = {}
+        for cname in sorted(cat_set):
+            cat = CategoryModel(
+                ledger_id=accounts_lid,
+                name=cname,
+                type="expense",
+            )
+            session.add(cat)
+            await session.flush()
+            category_map[cname] = cat.id
+
+        inserted = 0
+        skipped = 0
+
+        for tx in normal_txs:
+            acc_id = account_map.get(tx["account"])
+            if not acc_id:
+                skipped += 1
+                continue
+            lid = ledger_map.get(tx["ledger_tag"], accounts_lid)
+            cat_id = category_map.get(tx["category"])
+
+            tx_type = "income" if tx["flow"] == "收入" else "expense"
+
+            txm = TransactionModel(
+                ledger_id=lid,
+                account_id=acc_id,
+                counter_account_id=None,
+                category_id=cat_id,
+                amount=tx["amount"],
+                currency=tx["currency"],
+                type=tx_type,
+                date=tx["date"],
+                description=tx["memo"] or tx["category"],
+                tags=[],
+            )
+            session.add(txm)
+            inserted += 1
+
+        for tx in transfer_txs:
+            src_id = account_map.get(tx["source"])
+            dst_id = account_map.get(tx["destination"])
+            if not src_id:
+                skipped += 1
+                continue
+            lid = ledger_map.get(tx["ledger_tag"], accounts_lid)
+
+            txm = TransactionModel(
+                ledger_id=lid,
+                account_id=src_id,
+                counter_account_id=dst_id,
+                amount=tx["amount"],
+                currency=tx["currency"],
+                type="transfer",
+                date=tx["date"],
+                description=tx["memo"] or "转账",
+                tags=[],
+            )
+            session.add(txm)
+            inserted += 1
+
+        await session.flush()
+
+    return {
+        **dry_run_summary,
+        "dry_run": False,
+        "deleted_counts": deleted_counts,
+        "ledgers_created": len(LEDGER_NAMES),
+        "accounts_created": len(TARGET_BALANCES),
+        "categories_created": len(cat_set),
+        "transactions_inserted": inserted,
+        "transactions_skipped": skipped,
+    }
