@@ -11,7 +11,15 @@ dev:
 
 # Start Vestry CLI (interactive REPL with /book, /query slash commands)
 cli:
-    python -m vestry.cli.entry
+    npm --prefix packages/cli run dev --
+
+# Build TypeScript CLI bundle
+cli-build:
+    npm --prefix packages/cli run build
+
+# Link CLI locally for global `vestry` usage
+cli-link: cli-build
+    npm --prefix packages/cli link
 
 # Run all tests
 test:
@@ -64,7 +72,7 @@ codegen:
 
 # Option 2: Export OpenAPI schema to file (no server required)
 openapi-export:
-    . venv/bin/activate && python -c "from vestry.presentation.app import app; import json; print(json.dumps(app.openapi(), indent=2))" > frontend/src/shared/api/openapi.json
+    . venv/bin/activate && python scripts/export_openapi_clean.py > frontend/src/shared/api/openapi.json
     @echo "✅ OpenAPI schema exported to frontend/src/shared/api/openapi.json"
 
 # Option 3: Generate types from local file

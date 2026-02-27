@@ -1,0 +1,121 @@
+import type { Argv } from "yargs";
+
+import { confirmOrFail } from "../output";
+import { createApiFromArgv, handleError, output, requireValue } from "./runtime";
+
+export function registerPiggyCommands(yargs: Argv): Argv {
+  return yargs.command(
+    "piggy <action> [resourceId]",
+    "Manage piggy banks",
+    (cmd) =>
+      cmd
+        .positional("action", { choices: ["list", "create", "deposit", "withdraw", "delete"] as const })
+        .positional("resourceId", { type: "string", describe: "Piggy bank ID (for deposit/withdraw/delete)" })
+        .option("id", { type: "string", describe: "Piggy bank ID" })
+        .option("ledger-id", { type: "string", describe: "Ledger ID" })
+        .option("account-id", { type: "string", describe: "Account ID" })
+        .option("name", { type: "string" })
+        .option("target-amount", { type: "number" })
+        .option("current-amount", { type: "number" })
+        .option("start-date", { type: "string" })
+        .option("target-date", { type: "string" })
+        .option("notes", { type: "string" })
+        .option("group-title", { type: "string" })
+        .option("amount", { type: "number" })
+        .option("yes", { type: "boolean", default: false }),
+    async (argv) => {
+      const api = createApiFromArgv(argv);
+      const action = String(argv.action);
+      try {
+        if (action === "list") {
+          const accountId = argv.accountId as string | undefined;
+          const res = accountId
+            ? await api.get("/piggy-banks/account/{account_id}", {
+                path: { account_id: accountId },
+                query: { ledger_id: argv.ledgerId }
+              })
+            : await api.get("/piggy-banks/list", {
+                query: { ledger_id: argv.ledgerId }
+              });
+          output(argv, res);
+          return;
+        }
+
+        if (action === "create") {
+          const name = requireValue(argv.name as string | undefined, "Missing required option: --name");
+          const accountId = requireValue(argv.accountId as string | undefined, "Missing required option: --account-id");
+          if (argv.targetAmount !== undefined && Number(argv.targetAmount) < 0) {
+            throw new Error("Target amount cannot be negative.");
+          }
+          if (argv.currentAmount !== undefined && Number(argv.currentAmount) < 0) {
+            throw new Error("Current amount cannot be negative.");
+          }
+          const res = await api.post("/piggy-banks", {
+            query: { ledger_id: argv.ledgerId },
+            body: {
+              name,
+              account_id: accountId,
+              target_amount: argv.targetAmount,
+              current_amount: argv.currentAmount,
+              start_date: argv.startDate,
+              target_date: argv.targetDate,
+              notes: argv.notes,
+              object_group_title: argv.groupTitle
+            }
+          });
+          output(argv, res);
+          return;
+        }
+
+        if (action === "deposit") {
+          const piggyBankId = requireValue(
+            (argv.resourceId as string | undefined) ?? (argv.id as string | undefined),
+            "Missing required piggy bank ID."
+          );
+          const amount = Number(argv.amount ?? NaN);
+          if (!Number.isFinite(amount) || amount <= 0) {
+            throw new Error("Amount must be greater than 0.");
+          }
+          const res = await api.post("/piggy-banks/{piggy_bank_id}/add", {
+            path: { piggy_bank_id: piggyBankId },
+            query: { ledger_id: argv.ledgerId },
+            body: { amount }
+          });
+          output(argv, res);
+          return;
+        }
+
+        if (action === "withdraw") {
+          const piggyBankId = requireValue(
+            (argv.resourceId as string | undefined) ?? (argv.id as string | undefined),
+            "Missing required piggy bank ID."
+          );
+          const amount = Number(argv.amount ?? NaN);
+          if (!Number.isFinite(amount) || amount <= 0) {
+            throw new Error("Amount must be greater than 0.");
+          }
+          const res = await api.post("/piggy-banks/{piggy_bank_id}/remove", {
+            path: { piggy_bank_id: piggyBankId },
+            query: { ledger_id: argv.ledgerId },
+            body: { amount }
+          });
+          output(argv, res);
+          return;
+        }
+
+        const piggyBankId = requireValue(
+          (argv.resourceId as string | undefined) ?? (argv.id as string | undefined),
+          "Missing required piggy bank ID."
+        );
+        await confirmOrFail(`Delete piggy bank ${piggyBankId}`, argv.yes as boolean);
+        const res = await api.delete("/piggy-banks/{piggy_bank_id}", {
+          path: { piggy_bank_id: piggyBankId },
+          query: { ledger_id: argv.ledgerId }
+        });
+        output(argv, res);
+      } catch (error) {
+        handleError(error, "Piggy command failed");
+      }
+    }
+  );
+}

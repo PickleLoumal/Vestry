@@ -1,0 +1,37 @@
+{
+  "name": "@vestry/cli",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "bin": {
+    "vestry": "dist/vestry.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "dev": "tsx src/index.tsx",
+    "build": "node esbuild.config.mjs",
+    "codegen": "openapi-typescript ../../frontend/src/shared/api/openapi.json -o src/api/schema.ts",
+    "start": "node dist/vestry.js"
+  },
+  "dependencies": {
+    "chalk": "^5.6.2",
+    "ink": "6.8.0",
+    "ink-text-input": "6.0.0",
+    "openapi-fetch": "0.17.0",
+    "react": "19.2.0",
+    "react-devtools-core": "^6.1.5",
+    "yargs": "18.0.0",
+    "zod": "4.3.6"
+  },
+  "devDependencies": {
+    "@types/node": "25.3.0",
+    "@types/react": "19.2.5",
+    "@types/yargs": "^17.0.33",
+    "esbuild": "0.27.3",
+    "openapi-typescript": "7.13.0",
+    "tsx": "4.21.0",
+    "typescript": "5.9.3"
+  }
+}
