@@ -1,9 +1,8 @@
-import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/Button'
+import { Card, CardContent } from '@/components/ui/Card'
 import { cn } from '@/lib/utils'
 import type { SubscriptionResponse } from '@/shared/api/generated/model'
-import { motion } from 'framer-motion'
-import { CalendarClock, Pencil, RefreshCw, Trash2 } from 'lucide-react'
-import { useState } from 'react'
+import { motion, useReducedMotion } from 'framer-motion'
 
 const FREQUENCY_LABEL: Record<string, string> = {
   weekly: 'Weekly',
@@ -18,131 +17,89 @@ interface SubscriptionCardProps {
   onDelete: (sub: SubscriptionResponse) => void
 }
 
+function getDueText(daysUntilBilling: number, dateLabel: string): string {
+  if (daysUntilBilling < 0) return `Overdue by ${Math.abs(daysUntilBilling)}d`
+  if (daysUntilBilling === 0) return 'Due today'
+  return `Due in ${daysUntilBilling}d · ${dateLabel}`
+}
+
 export function SubscriptionCard({
   subscription: sub,
   index = 0,
   onEdit,
   onDelete,
 }: SubscriptionCardProps) {
-  const [isHovered, setIsHovered] = useState(false)
-
+  const reduceMotion = useReducedMotion()
   const currencySymbol = sub.currency === 'HKD' ? 'HK$' : sub.currency
+
   const daysUntilBilling = Math.ceil(
     (new Date(sub.next_billing_date).getTime() - Date.now()) / (1000 * 60 * 60 * 24)
   )
-  const isOverdue = daysUntilBilling < 0
-  const isDueSoon = daysUntilBilling >= 0 && daysUntilBilling <= 3
+
+  const dueStateClass =
+    daysUntilBilling < 0
+      ? 'text-red-600'
+      : daysUntilBilling <= 3
+        ? 'text-amber-600'
+        : 'text-zinc-500'
 
   return (
-    <motion.div
+    <motion.article
       layout
-      initial={{ opacity: 0, y: 20 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ delay: index * 0.07 }}
-      className={cn(
-        'group relative bg-white border border-zinc-100 rounded-xl overflow-hidden transition-all duration-500',
-        'hover:shadow-[0_20px_40px_-15px_rgba(0,0,0,0.06)]',
-        !sub.active && 'opacity-50'
-      )}
-      onMouseEnter={() => setIsHovered(true)}
-      onMouseLeave={() => setIsHovered(false)}
+      initial={reduceMotion ? undefined : { opacity: 0, y: 20 }}
+      animate={reduceMotion ? undefined : { opacity: 1, y: 0 }}
+      transition={
+        reduceMotion
+          ? { duration: 0 }
+          : { delay: index * 0.04, type: 'spring', stiffness: 240, damping: 24 }
+      }
     >
-      {/* Active indicator stripe */}
-      <div
+      <Card
         className={cn(
-          'absolute top-0 left-0 w-1 h-full transition-colors duration-300',
-          sub.active ? 'bg-zinc-900' : 'bg-zinc-200'
+          'group border-0 bg-white shadow-none outline-none ring-0 transition-colors duration-300 hover:bg-white',
+          !sub.active && 'opacity-55'
         )}
-      />
-
-      <div className="pl-6 pr-6 pt-6 pb-5">
-        {/* Header */}
-        <div className="flex items-start justify-between mb-4">
-          <div className="flex-1 min-w-0">
-            <h3 className="text-base font-light tracking-tight text-zinc-900 leading-tight truncate">
-              {sub.name}
-            </h3>
-            <div className="mt-1.5 flex items-center gap-1.5">
-              <Badge
-                variant="outline"
-                className="text-[10px] uppercase tracking-[0.15em] text-zinc-400 border-zinc-200 bg-transparent px-1.5 py-0 font-mono rounded"
-              >
-                {FREQUENCY_LABEL[sub.frequency] ?? sub.frequency}
-              </Badge>
-              {sub.auto_post && (
-                <Badge
-                  variant="outline"
-                  className="text-[9px] uppercase tracking-[0.15em] text-zinc-400 border-zinc-200 bg-zinc-50 px-1.5 py-0 font-mono rounded gap-1"
-                >
-                  <RefreshCw className="w-2.5 h-2.5" />
-                  Auto
-                </Badge>
-              )}
-            </div>
-          </div>
-
-          {/* Amount */}
-          <div className="text-right shrink-0 ml-4">
-            <div className="flex items-baseline gap-0.5">
-              <span className="text-[10px] font-mono text-zinc-400">{currencySymbol}</span>
-              <span className="text-2xl font-light tracking-tighter text-zinc-900 tabular-nums">
-                {sub.amount.toLocaleString()}
-              </span>
-            </div>
-          </div>
-        </div>
-
-        {/* Next billing date */}
-        <div
-          className={cn(
-            'flex items-center gap-1.5 text-[10px] font-mono tracking-wide',
-            isOverdue ? 'text-red-500' : isDueSoon ? 'text-amber-500' : 'text-zinc-400'
-          )}
-        >
-          <CalendarClock className="w-3 h-3" />
-          <span>
-            {isOverdue
-              ? `Overdue by ${Math.abs(daysUntilBilling)}d`
-              : daysUntilBilling === 0
-                ? 'Due today'
-                : `Due in ${daysUntilBilling}d — ${sub.next_billing_date}`}
-          </span>
-        </div>
-      </div>
-
-      {/* Hover actions */}
-      <motion.div
-        initial={{ height: 0, opacity: 0 }}
-        animate={{
-          height: isHovered ? 'auto' : 0,
-          opacity: isHovered ? 1 : 0,
-        }}
-        transition={{ duration: 0.25, ease: 'easeInOut' }}
-        className="bg-zinc-50 border-t border-zinc-100 overflow-hidden"
       >
-        <div className="px-6 py-3 flex gap-2">
-          <button
-            type="button"
-            onClick={() => onEdit(sub)}
-            className="flex-1 flex items-center justify-center gap-2 py-2.5 border border-zinc-200 bg-white hover:border-zinc-900 transition-all rounded-md group/btn"
-          >
-            <Pencil className="w-3.5 h-3.5 text-zinc-400 group-hover/btn:text-zinc-900" />
-            <span className="text-[10px] uppercase tracking-[0.2em] font-medium text-zinc-400 group-hover/btn:text-zinc-900">
+        <CardContent className="space-y-7 p-7 font-sans tracking-[-0.01em]">
+          <div className="flex items-start justify-between gap-4">
+            <div className="min-w-0 space-y-2">
+              <h3 className="truncate text-xl font-medium leading-tight text-zinc-900">
+                {sub.name}
+              </h3>
+              <div className="flex flex-wrap items-center gap-2 text-sm text-zinc-500">
+                <span>{FREQUENCY_LABEL[sub.frequency] ?? sub.frequency}</span>
+                {sub.auto_post && <span>· auto</span>}
+                {!sub.active && <span>· inactive</span>}
+              </div>
+            </div>
+
+            <div className="shrink-0 text-right">
+              <p className="text-xs text-zinc-500">{currencySymbol}</p>
+              <p className="text-3xl font-semibold tracking-tight text-zinc-900 tabular-nums">
+                {sub.amount.toLocaleString()}
+              </p>
+            </div>
+          </div>
+
+          <p className={cn('text-sm', dueStateClass)}>
+            {getDueText(daysUntilBilling, sub.next_billing_date)}
+          </p>
+
+          <div className="flex items-center justify-end gap-2 opacity-100 transition-all duration-300 md:translate-y-1 md:opacity-0 md:group-hover:translate-y-0 md:group-hover:opacity-100">
+            <Button variant="ghost" size="sm" onClick={() => onEdit(sub)}>
               Edit
-            </span>
-          </button>
-          <button
-            type="button"
-            onClick={() => onDelete(sub)}
-            className="flex-1 flex items-center justify-center gap-2 py-2.5 border border-zinc-200 bg-white hover:border-red-200 hover:bg-red-50 transition-all rounded-md group/btn"
-          >
-            <Trash2 className="w-3.5 h-3.5 text-zinc-400 group-hover/btn:text-red-600" />
-            <span className="text-[10px] uppercase tracking-[0.2em] font-medium text-zinc-400 group-hover/btn:text-red-600">
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="text-red-600 hover:bg-red-50 hover:text-red-700"
+              onClick={() => onDelete(sub)}
+            >
               Delete
-            </span>
-          </button>
-        </div>
-      </motion.div>
-    </motion.div>
+            </Button>
+          </div>
+        </CardContent>
+      </Card>
+    </motion.article>
   )
 }

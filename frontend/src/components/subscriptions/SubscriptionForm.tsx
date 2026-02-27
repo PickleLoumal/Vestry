@@ -1,17 +1,45 @@
 import { useAccountsForType } from '@/components/transactions/api'
 import { Button } from '@/components/ui/Button'
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { Card, CardContent, CardFooter, CardHeader, CardTitle } from '@/components/ui/Card'
+import { Combobox } from '@/components/ui/Combobox'
+import { Input } from '@/components/ui/Input'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/Select'
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
 import { Label } from '@/components/ui/label'
+import { Separator } from '@/components/ui/separator'
 import { Switch } from '@/components/ui/switch'
 import type { LedgerResponse, SubscriptionResponse } from '@/shared/api/generated/model'
-import { useEffect, useState } from 'react'
+import { type FormEvent, useEffect, useMemo, useState } from 'react'
 import { useCreateSubscription, useUpdateSubscription } from './api'
 
 const FREQUENCIES = [
   { value: 'weekly', label: 'Weekly' },
   { value: 'monthly', label: 'Monthly' },
   { value: 'yearly', label: 'Yearly' },
-]
+] as const
+
+const CURRENCIES = [
+  { value: 'HKD', label: 'HK$' },
+  { value: 'USD', label: 'US$' },
+  { value: 'CNY', label: '¥' },
+  { value: 'EUR', label: '€' },
+  { value: 'GBP', label: '£' },
+] as const
+
+const FIELD_LABEL_CLASS = 'text-[11px] font-medium text-zinc-500 tracking-tight'
 
 function getNextMonthISO(): string {
   const now = new Date()
@@ -36,7 +64,7 @@ export function SubscriptionForm({
   onClose,
   onSuccess,
 }: SubscriptionFormProps) {
-  const isEdit = !!editing
+  const isEdit = Boolean(editing)
 
   const [name, setName] = useState(editing?.name ?? '')
   const [amount, setAmount] = useState(editing?.amount ? String(editing.amount) : '')
@@ -49,6 +77,7 @@ export function SubscriptionForm({
   const [ledgerId, setLedgerId] = useState(editing?.ledger_id ?? defaultLedgerId ?? '')
   const [autoPost, setAutoPost] = useState(editing?.auto_post ?? true)
   const [active, setActive] = useState(editing?.active ?? true)
+  const [submitError, setSubmitError] = useState<string | null>(null)
 
   const { data: accountsData } = useAccountsForType('expense')
   const accounts = accountsData?.source_accounts ?? []
@@ -56,11 +85,27 @@ export function SubscriptionForm({
   const effectiveLedgerId = ledgerId || ledgers[0]?.id || ''
   const effectiveAccountId = accountId || accounts[0]?.id || ''
 
+  const ledgerOptions = useMemo(
+    () => ledgers.map((ledger) => ({ value: ledger.id, label: ledger.name })),
+    [ledgers]
+  )
+
+  const accountOptions = useMemo(
+    () =>
+      accounts.map((account) => ({
+        value: account.id,
+        label: `${account.name} (${account.currency_code === 'HKD' ? 'HK$' : account.currency_code})`,
+        keywords: [account.name, account.currency_code],
+      })),
+    [accounts]
+  )
+
   useEffect(() => {
-    if (!accountId && accounts[0]?.id) setAccountId(accounts[0].id)
+    if (!accountId && accounts[0]?.id) {
+      setAccountId(accounts[0].id)
+    }
   }, [accounts, accountId])
 
-  // Reset form when switching between create/edit
   useEffect(() => {
     if (open) {
       setName(editing?.name ?? '')
@@ -72,6 +117,7 @@ export function SubscriptionForm({
       setLedgerId(editing?.ledger_id ?? defaultLedgerId ?? '')
       setAutoPost(editing?.auto_post ?? true)
       setActive(editing?.active ?? true)
+      setSubmitError(null)
     }
   }, [open, editing, defaultLedgerId])
 
@@ -79,9 +125,14 @@ export function SubscriptionForm({
   const updateSubscription = useUpdateSubscription()
   const isPending = createSubscription.isPending || updateSubscription.isPending
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault()
-    if (!name || !amount || !effectiveLedgerId || !effectiveAccountId) return
+  const handleSubmit = async (event: FormEvent) => {
+    event.preventDefault()
+    setSubmitError(null)
+
+    if (!name || !amount || !effectiveLedgerId || !effectiveAccountId) {
+      setSubmitError('Please fill all required fields before saving.')
+      return
+    }
 
     try {
       if (isEdit && editing) {
@@ -110,10 +161,11 @@ export function SubscriptionForm({
           active,
         })
       }
+
       onSuccess?.()
       onClose()
-    } catch (err) {
-      console.error('Failed to save subscription:', err)
+    } catch {
+      setSubmitError('Failed to save subscription. Please try again.')
     }
   }
 
@@ -124,178 +176,186 @@ export function SubscriptionForm({
         if (!isOpen) onClose()
       }}
     >
-      <DialogContent aria-describedby={undefined} className="w-full max-w-2xl bg-white border border-zinc-100 rounded-2xl shadow-2xl p-12 max-h-[90vh] overflow-y-auto">
-        <DialogHeader className="mb-10">
-          <DialogTitle className="text-2xl font-light tracking-tight text-zinc-900">
-            {isEdit ? 'Edit Subscription' : 'New Subscription'}
-          </DialogTitle>
+      <DialogContent className="max-h-[92vh] max-w-2xl overflow-y-auto border-0 bg-transparent p-0 shadow-none font-sans tracking-[-0.01em]">
+        <DialogHeader className="sr-only">
+          <DialogTitle>{isEdit ? 'Edit Subscription' : 'Create Subscription'}</DialogTitle>
+          <DialogDescription>Subscription form</DialogDescription>
         </DialogHeader>
 
-        <form onSubmit={handleSubmit} className="space-y-10">
-          {/* Name */}
-          <div className="group relative">
-            <input
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="Subscription Name"
-              required
-              autoFocus
-              className="w-full text-4xl font-light tracking-tight border-b border-zinc-100 pb-4 focus:border-zinc-900 focus:outline-none transition-all placeholder:text-zinc-200 bg-transparent"
-            />
-          </div>
+        <form onSubmit={handleSubmit}>
+          <Card className="bg-white shadow-none">
+            <CardHeader className="space-y-3 pb-8">
+              <CardTitle className="text-2xl font-semibold tracking-tight text-zinc-900">
+                {isEdit ? 'Edit Subscription' : 'Create Subscription'}
+              </CardTitle>
+              <p className="text-sm text-zinc-500">
+                Configure recurring charges and optional automatic posting.
+              </p>
+            </CardHeader>
 
-          {/* Amount + Currency */}
-          <div className="group relative">
-            <div className="relative flex items-baseline gap-3">
-              <select
-                value={currency}
-                onChange={(e) => setCurrency(e.target.value)}
-                className="text-2xl font-light tracking-tight text-zinc-300 bg-transparent focus:outline-none cursor-pointer appearance-none"
-              >
-                <option value="HKD">HK$</option>
-                <option value="USD">US$</option>
-                <option value="CNY">¥</option>
-                <option value="EUR">€</option>
-                <option value="GBP">£</option>
-              </select>
-              <input
-                type="text"
-                inputMode="decimal"
-                value={amount}
-                onChange={(e) => setAmount(e.target.value.replace(/[^0-9.]/g, ''))}
-                placeholder="0.00"
-                required
-                className="flex-1 text-2xl font-light tracking-tight border-b border-zinc-100 pb-2 focus:border-zinc-900 focus:outline-none transition-all placeholder:text-zinc-200 bg-transparent tabular-nums"
-              />
-            </div>
-          </div>
+            <CardContent className="space-y-10">
+              {submitError && (
+                <Alert variant="destructive" className="border-red-200 bg-red-50 text-red-700">
+                  <AlertTitle>Unable to save</AlertTitle>
+                  <AlertDescription>{submitError}</AlertDescription>
+                </Alert>
+              )}
 
-          {/* Config grid */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-x-12 gap-y-8">
-            {/* Frequency */}
-            <div className="group relative">
-              <Label className="text-[10px] font-mono uppercase tracking-[0.2em] text-zinc-400 mb-3 block">
-                Frequency
-              </Label>
-              <select
-                value={frequency}
-                onChange={(e) => setFrequency(e.target.value)}
-                className="w-full text-lg font-light tracking-tight border-b border-zinc-100 pb-2 focus:border-zinc-900 focus:outline-none transition-all bg-transparent appearance-none cursor-pointer"
-              >
-                {FREQUENCIES.map((f) => (
-                  <option key={f.value} value={f.value}>
-                    {f.label}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            {/* Next billing date */}
-            <div className="group relative">
-              <Label className="text-[10px] font-mono uppercase tracking-[0.2em] text-zinc-400 mb-3 block">
-                Next Billing Date
-              </Label>
-              <input
-                type="date"
-                value={nextBillingDate}
-                onChange={(e) => setNextBillingDate(e.target.value)}
-                required
-                className="w-full text-lg font-light tracking-tight border-b border-zinc-100 pb-2 focus:border-zinc-900 focus:outline-none transition-all bg-transparent font-mono text-zinc-600"
-              />
-            </div>
-
-            {/* Ledger (only on create) */}
-            {!isEdit && (
-              <div className="group relative col-span-full">
-                <Label className="text-[10px] font-mono uppercase tracking-[0.2em] text-zinc-400 mb-3 block">
-                  Ledger
+              <div className="space-y-3">
+                <Label htmlFor="subscription-name" className={FIELD_LABEL_CLASS}>
+                  Name
                 </Label>
-                <select
-                  value={effectiveLedgerId}
-                  onChange={(e) => setLedgerId(e.target.value)}
+                <Input
+                  id="subscription-name"
+                  value={name}
+                  onChange={(event) => setName(event.target.value)}
+                  name="subscriptionName"
+                  autoComplete="off"
+                  placeholder="Netflix, Figma, AWS…"
                   required
-                  className="w-full text-lg font-light tracking-tight border-b border-zinc-100 pb-2 focus:border-zinc-900 focus:outline-none transition-all bg-transparent appearance-none cursor-pointer"
-                >
-                  <option value="" disabled>
-                    Select Ledger
-                  </option>
-                  {ledgers.map((l) => (
-                    <option key={l.id} value={l.id}>
-                      {l.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            )}
-
-            {/* Account */}
-            <div className="group relative col-span-full">
-              <Label className="text-[10px] font-mono uppercase tracking-[0.2em] text-zinc-400 mb-3 block">
-                Account
-              </Label>
-              <select
-                value={effectiveAccountId}
-                onChange={(e) => setAccountId(e.target.value)}
-                required
-                className="w-full text-lg font-light tracking-tight border-b border-zinc-100 pb-2 focus:border-zinc-900 focus:outline-none transition-all bg-transparent appearance-none cursor-pointer"
-              >
-                <option value="" disabled>
-                  Select Account
-                </option>
-                {accounts.map((acc) => (
-                  <option key={acc.id} value={acc.id}>
-                    {acc.name} ({acc.currency_code === 'HKD' ? 'HK$' : acc.currency_code})
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-
-          {/* Toggles */}
-          <div className="flex gap-8">
-            <div className="flex items-center gap-3">
-              <Switch
-                id="auto-post"
-                checked={autoPost}
-                onCheckedChange={setAutoPost}
-                className="data-[state=checked]:bg-zinc-900"
-              />
-              <Label
-                htmlFor="auto-post"
-                className="text-[10px] font-mono uppercase tracking-[0.2em] text-zinc-500 cursor-pointer hover:text-zinc-900 transition-colors"
-              >
-                Auto Post
-              </Label>
-            </div>
-
-            {isEdit && (
-              <div className="flex items-center gap-3">
-                <Switch
-                  id="active"
-                  checked={active}
-                  onCheckedChange={setActive}
-                  className="data-[state=checked]:bg-zinc-900"
+                  autoFocus
+                  className="border-0 bg-white shadow-none focus-visible:bg-white"
                 />
-                <Label
-                  htmlFor="active"
-                  className="text-[10px] font-mono uppercase tracking-[0.2em] text-zinc-500 cursor-pointer hover:text-zinc-900 transition-colors"
-                >
-                  Active
-                </Label>
               </div>
-            )}
-          </div>
 
-          <div className="pt-2">
-            <Button
-              type="submit"
-              loading={isPending}
-              disabled={!name || !amount || !effectiveAccountId}
-              className="w-full bg-zinc-900 hover:bg-black text-white py-5 rounded-full text-[10px] uppercase tracking-[0.2em] font-medium shadow-xl shadow-zinc-900/5 hover:shadow-zinc-900/10 hover:-translate-y-0.5 transition-all duration-300"
-            >
-              {isEdit ? 'Save Changes' : 'Create Subscription'}
-            </Button>
-          </div>
+              <div className="grid grid-cols-1 gap-5 md:grid-cols-[140px_1fr]">
+                <div className="space-y-3">
+                  <Label className={FIELD_LABEL_CLASS}>Currency</Label>
+                  <Select value={currency} onValueChange={setCurrency}>
+                    <SelectTrigger className="border-0 bg-white shadow-none focus:ring-zinc-300">
+                      <SelectValue placeholder="Currency" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {CURRENCIES.map((item) => (
+                        <SelectItem key={item.value} value={item.value}>
+                          {item.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                <div className="space-y-3">
+                  <Label htmlFor="subscription-amount" className={FIELD_LABEL_CLASS}>
+                    Amount
+                  </Label>
+                  <Input
+                    id="subscription-amount"
+                    type="text"
+                    inputMode="decimal"
+                    name="amount"
+                    autoComplete="off"
+                    value={amount}
+                    onChange={(event) => setAmount(event.target.value.replace(/[^0-9.]/g, ''))}
+                    placeholder="0.00…"
+                    required
+                    className="border-0 bg-white shadow-none focus-visible:bg-white"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
+                <div className="space-y-3">
+                  <Label className={FIELD_LABEL_CLASS}>Frequency</Label>
+                  <Select value={frequency} onValueChange={setFrequency}>
+                    <SelectTrigger className="border-0 bg-white shadow-none focus:ring-zinc-300">
+                      <SelectValue placeholder="Select frequency" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {FREQUENCIES.map((item) => (
+                        <SelectItem key={item.value} value={item.value}>
+                          {item.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                <div className="space-y-3">
+                  <Label htmlFor="subscription-next-billing-date" className={FIELD_LABEL_CLASS}>
+                    Next billing date
+                  </Label>
+                  <Input
+                    id="subscription-next-billing-date"
+                    type="date"
+                    name="nextBillingDate"
+                    value={nextBillingDate}
+                    onChange={(event) => setNextBillingDate(event.target.value)}
+                    required
+                    className="border-0 bg-white shadow-none focus-visible:bg-white"
+                  />
+                </div>
+              </div>
+
+              {!isEdit && (
+                <div className="space-y-3">
+                  <Label className={FIELD_LABEL_CLASS}>Ledger</Label>
+                  <Combobox
+                    value={effectiveLedgerId || undefined}
+                    onValueChange={setLedgerId}
+                    options={ledgerOptions}
+                    disabled={ledgerOptions.length === 0}
+                    placeholder="Select ledger"
+                    searchPlaceholder="Search ledgers"
+                    emptyText="No ledger found"
+                    triggerClassName="border-0 bg-white shadow-none hover:bg-white"
+                  />
+                </div>
+              )}
+
+              <div className="space-y-3">
+                <Label className={FIELD_LABEL_CLASS}>Account</Label>
+                <Combobox
+                  value={effectiveAccountId || undefined}
+                  onValueChange={setAccountId}
+                  options={accountOptions}
+                  disabled={accountOptions.length === 0}
+                  placeholder="Select account"
+                  searchPlaceholder="Search accounts"
+                  emptyText="No account found"
+                  triggerClassName="border-0 bg-white shadow-none hover:bg-white"
+                />
+              </div>
+
+              <Separator className="bg-zinc-100" />
+
+              <div className="flex flex-wrap items-center gap-8 text-sm text-zinc-700">
+                <div className="flex items-center gap-3">
+                  <Switch
+                    id="subscription-auto-post"
+                    checked={autoPost}
+                    onCheckedChange={setAutoPost}
+                  />
+                  <Label htmlFor="subscription-auto-post" className="cursor-pointer">
+                    Auto post
+                  </Label>
+                </div>
+
+                {isEdit && (
+                  <div className="flex items-center gap-3">
+                    <Switch id="subscription-active" checked={active} onCheckedChange={setActive} />
+                    <Label htmlFor="subscription-active" className="cursor-pointer">
+                      Active
+                    </Label>
+                  </div>
+                )}
+              </div>
+            </CardContent>
+
+            <CardFooter className="justify-end gap-3 pt-2">
+              <Button type="button" variant="ghost" onClick={onClose} className="shadow-none">
+                Cancel
+              </Button>
+              <Button
+                type="submit"
+                loading={isPending}
+                disabled={!name || !amount || !effectiveAccountId || isPending}
+                className="shadow-none"
+              >
+                {isEdit ? 'Save changes' : 'Create subscription'}
+              </Button>
+            </CardFooter>
+          </Card>
         </form>
       </DialogContent>
     </Dialog>
