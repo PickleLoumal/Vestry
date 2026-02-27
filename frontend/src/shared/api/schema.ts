@@ -27,6 +27,74 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/accounts/reconcile-opening": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Admin Reconcile Opening */
+        post: operations["admin_reconcile_opening_admin_accounts_reconcile_opening_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/import/cookie": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Admin Import Cookie */
+        post: operations["admin_import_cookie_admin_import_cookie_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/reset/run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Admin Reset Run */
+        post: operations["admin_reset_run_admin_reset_run_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/diag/month": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Admin Diag Month */
+        get: operations["admin_diag_month_admin_diag_month_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/transactions/raw": {
         parameters: {
             query?: never;
@@ -333,7 +401,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /**
+         * Get Category
+         * @description Get one category by ID.
+         */
+        get: operations["get_category_categories__category_id__get"];
         put?: never;
         post?: never;
         /**
@@ -1269,6 +1341,30 @@ export interface components {
             /** Allocation */
             allocation: number;
         };
+        /** Body_admin_import_cookie_admin_import_cookie_post */
+        Body_admin_import_cookie_admin_import_cookie_post: {
+            /**
+             * File
+             * Format: binary
+             * @description Cookie CSV file
+             */
+            file: string;
+        };
+        /** Body_admin_reset_run_admin_reset_run_post */
+        Body_admin_reset_run_admin_reset_run_post: {
+            /**
+             * File
+             * Format: binary
+             * @description Cookie CSV file
+             */
+            file: string;
+            /**
+             * Apply
+             * @description Set true to execute destructive reset
+             * @default false
+             */
+            apply: boolean;
+        };
         /**
          * BudgetComparisonItem
          * @description Single category/total budget comparison row.
@@ -1540,6 +1636,38 @@ export interface components {
             provider?: ("xai" | "gemini") | null;
         };
         /**
+         * DiagMonthResponse
+         * @description Response for diagnostic month summary.
+         */
+        DiagMonthResponse: {
+            /** Year */
+            year: number;
+            /** Month */
+            month: number;
+            /** Window */
+            window: {
+                [key: string]: unknown;
+            };
+            /** Per Type */
+            per_type: {
+                [key: string]: unknown;
+            }[];
+            /** Net */
+            net: number;
+            /** Per Ledger */
+            per_ledger: {
+                [key: string]: unknown;
+            }[];
+            /** Per Currency */
+            per_currency: {
+                [key: string]: unknown;
+            }[];
+            /** Quant Ssot */
+            quant_ssot: {
+                [key: string]: unknown;
+            };
+        };
+        /**
          * FinancialProfile
          * @description Dynamic financial profile determined from multi-dimensional analysis.
          */
@@ -1720,6 +1848,28 @@ export interface components {
              * @description 95% VaR (Value at Risk)
              */
             var_95?: number | null;
+        };
+        /**
+         * ImportCookieResponse
+         * @description Response for Cookie CSV import.
+         */
+        ImportCookieResponse: {
+            /** Path */
+            path?: string | null;
+            /** Rows Total */
+            rows_total?: number | null;
+            /** Transactions Created */
+            transactions_created?: number | null;
+            /** Skipped */
+            skipped?: number | null;
+            /** Ledgers */
+            ledgers?: number | null;
+            /** Accounts */
+            accounts?: number | null;
+            /** Errors */
+            errors?: string[];
+            /** Error */
+            error?: string | null;
         };
         /**
          * InstallmentCreateRequest
@@ -2291,6 +2441,60 @@ export interface components {
             action: string;
             /** Amount */
             amount: number;
+        };
+        /**
+         * ReconcileOpeningResponse
+         * @description Response for opening-balance reconciliation.
+         */
+        ReconcileOpeningResponse: {
+            /** Updated */
+            updated: {
+                [key: string]: unknown;
+            }[];
+            /** Errors */
+            errors: string[];
+        };
+        /**
+         * ResetLedgerResponse
+         * @description Response for destructive reset command.
+         */
+        ResetLedgerResponse: {
+            /** Dry Run */
+            dry_run: boolean;
+            /** Rows Total */
+            rows_total: number;
+            /** Month Counts */
+            month_counts: {
+                [key: string]: number;
+            };
+            /** Normal Transactions */
+            normal_transactions: number;
+            /** Transfer Transactions */
+            transfer_transactions: number;
+            /** Total Insert Rows */
+            total_insert_rows: number;
+            /** Categories Count */
+            categories_count: number;
+            /** Ledger Tags */
+            ledger_tags: string[];
+            /** Opening Balances */
+            opening_balances: {
+                [key: string]: unknown;
+            };
+            /** Deleted Counts */
+            deleted_counts?: {
+                [key: string]: number;
+            } | null;
+            /** Ledgers Created */
+            ledgers_created?: number | null;
+            /** Accounts Created */
+            accounts_created?: number | null;
+            /** Categories Created */
+            categories_created?: number | null;
+            /** Transactions Inserted */
+            transactions_inserted?: number | null;
+            /** Transactions Skipped */
+            transactions_skipped?: number | null;
         };
         /**
          * ShockCase
@@ -3534,6 +3738,147 @@ export interface operations {
             };
         };
     };
+    admin_reconcile_opening_admin_accounts_reconcile_opening_post: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Bearer token for admin endpoints */
+                authorization: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReconcileOpeningResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    admin_import_cookie_admin_import_cookie_post: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Bearer token for admin endpoints */
+                authorization: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_admin_import_cookie_admin_import_cookie_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportCookieResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    admin_reset_run_admin_reset_run_post: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Must be RESET when apply=true */
+                "X-Vestry-Admin-Confirm"?: string | null;
+                /** @description Bearer token for admin endpoints */
+                authorization: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_admin_reset_run_admin_reset_run_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResetLedgerResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    admin_diag_month_admin_diag_month_get: {
+        parameters: {
+            query?: {
+                year?: number;
+                month?: number;
+            };
+            header: {
+                /** @description Bearer token for admin endpoints */
+                authorization: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DiagMonthResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     transactions_raw_transactions_raw_get: {
         parameters: {
             query?: {
@@ -4088,6 +4433,44 @@ export interface operations {
                 "application/json": components["schemas"]["CategoryCreateRequest"];
             };
         };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CategoryResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_category_categories__category_id__get: {
+        parameters: {
+            query?: {
+                /** @description Optional ledger ID */
+                ledger_id?: string | null;
+            };
+            header: {
+                /** @description Bearer token for authentication */
+                authorization: string;
+            };
+            path: {
+                /** @description Category ID */
+                category_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             /** @description Successful Response */
             200: {

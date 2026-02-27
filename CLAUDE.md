@@ -11,7 +11,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ### Backend
 ```bash
 just dev              # FastAPI dev server on port 8000 (hot reload)
-just cli              # Interactive CLI REPL (/book, /query commands)
+just cli              # TypeScript Ink CLI (/book, /query commands)
+just cli-build        # Build CLI bundle (packages/cli/dist/vestry.js)
+just cli-link         # Link CLI globally for local usage
 just test             # Run all pytest tests
 just test tests/path/test_file.py::test_name  # Single test
 just coverage         # Test coverage report
@@ -69,8 +71,10 @@ vestry/
 ├── orchestrator/    # LangGraph routing + agent DAG
 ├── presentation/    # FastAPI app, routers, Pydantic schemas
 ├── prompts/         # Agent system prompts (runtime vs. registry split)
-├── cli/             # Textual TUI REPL (entry.py + repl.py)
 └── config.py        # Pydantic-settings env config
+
+packages/
+└── cli/             # TypeScript CLI (Ink + yargs + openapi-fetch)
 ```
 
 **Dependency rule**: Domain ← Application ← Infrastructure ← Presentation. Never import upward.

@@ -1,14 +1,3 @@
-2026-02-13 00:14:40 [debug    ] agent_event_registered         model=DataReference total_registered=1
-2026-02-13 00:14:40 [debug    ] agent_event_registered         model=LogChunk total_registered=2
-2026-02-13 00:14:40 [debug    ] agent_event_registered         model=ProgressChunk total_registered=3
-2026-02-13 00:14:40 [debug    ] agent_event_registered         model=ResultChunk total_registered=4
-2026-02-13 00:14:40 [debug    ] agent_event_registered         model=TextStreamChunk total_registered=5
-2026-02-13 00:14:40 [debug    ] agent_event_registered         model=ErrorChunk total_registered=6
-2026-02-13 00:14:40 [debug    ] agent_event_registered         model=StreamChunk total_registered=7
-2026-02-12T16:14:46.436103Z [info     ] telemetry_initializing         [app] endpoint=http://localhost:4317 insecure=True protocol=grpc service_name=vestry-brain
-2026-02-12T16:14:46.444022Z [info     ] telemetry_initialized          [app] endpoint=http://localhost:4317 protocol=grpc service_name=vestry-brain
-2026-02-12T16:14:46.560589Z [info     ] schema_injection_complete      [registry] injected=7 total_registered=7 total_schemas=87
-2026-02-12T16:14:46.560735Z [info     ] application_startup            [app] env={'llm_provider': 'xai', 'grok_api_key': 'xai-TDGdUY7al0oo3lkk9OkGm4zRPSiMcWgPtVSQxeGdQjYvmnWY7WHa20KNRlO3yoM85uesy2V6e7f2utpN', 'grok_base_url': 'https://api.x.ai/v1', 'grok_model': 'grok-4-1-fast', 'gemini_api_key': 'AIzaSyAdshgqeQll-C7YWjr0ZyR6AypVRYpN-MU', 'gemini_model': 'gemini-3-flash-preview', 'xai_api_key': 'xai-TDGdUY7al0oo3lkk9OkGm4zRPSiMcWgPtVSQxeGdQjYvmnWY7WHa20KNRlO3yoM85uesy2V6e7f2utpN', 'xai_model': 'grok-4-1-fast', 'xai_search_enabled': True, 'xai_x_search_enabled': True, 'xai_inline_citations_enabled': True, 'xai_agentic_mode': True, 'xai_max_turns': 5, 'ledger_db_dsn': 'postgresql://vestry:vestry_password@localhost:5432/vestry_ledger', 'default_base_currency': 'HKD', 'default_rates': {'HKD': 1.0, 'USD': 7.8, 'JPY': 0.051, 'CNY': 1.08}, 'voyage_api_key': 'pa-dPpEI6LF22nr_asZUZCyzB1jPNHfOEbjmXwTUHZVT0u', 'voyage_model': 'voyage-finance-2', 'rag_postgres_dsn': None, 'rag_postgres_host': 'localhost', 'rag_postgres_port': 5433, 'rag_postgres_user': 'vestry', 'rag_postgres_password': 'vestry_password', 'rag_postgres_database': 'vestry_rag', 'rag_retrieval_k': 12, 'rag_embedding_dim': 1024, 'langfuse_environment': 'production', 'langfuse_cache_ttl': 300, 'otel_exporter_otlp_endpoint': 'http://localhost:4317', 'otel_service_name': 'vestry-brain', 'otel_exporter_otlp_protocol': 'grpc', 'otel_exporter_otlp_insecure': True, 'debug': False, 'log_level': 'INFO', 'log_format': 'pretty'}
 {
   "openapi": "3.1.0",
   "info": {
@@ -47,6 +36,244 @@
                   "type": "object",
                   "additionalProperties": true,
                   "title": "Response Health Health Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/accounts/reconcile-opening": {
+      "post": {
+        "tags": [
+          "Admin"
+        ],
+        "summary": "Admin Reconcile Opening",
+        "operationId": "admin_reconcile_opening_admin_accounts_reconcile_opening_post",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Bearer token for admin endpoints",
+              "title": "Authorization"
+            },
+            "description": "Bearer token for admin endpoints"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReconcileOpeningResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/import/cookie": {
+      "post": {
+        "tags": [
+          "Admin"
+        ],
+        "summary": "Admin Import Cookie",
+        "operationId": "admin_import_cookie_admin_import_cookie_post",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Bearer token for admin endpoints",
+              "title": "Authorization"
+            },
+            "description": "Bearer token for admin endpoints"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_admin_import_cookie_admin_import_cookie_post"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportCookieResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/reset/run": {
+      "post": {
+        "tags": [
+          "Admin"
+        ],
+        "summary": "Admin Reset Run",
+        "operationId": "admin_reset_run_admin_reset_run_post",
+        "parameters": [
+          {
+            "name": "X-Vestry-Admin-Confirm",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Must be RESET when apply=true",
+              "title": "X-Vestry-Admin-Confirm"
+            },
+            "description": "Must be RESET when apply=true"
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Bearer token for admin endpoints",
+              "title": "Authorization"
+            },
+            "description": "Bearer token for admin endpoints"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_admin_reset_run_admin_reset_run_post"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResetLedgerResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/diag/month": {
+      "get": {
+        "tags": [
+          "Admin"
+        ],
+        "summary": "Admin Diag Month",
+        "operationId": "admin_diag_month_admin_diag_month_get",
+        "parameters": [
+          {
+            "name": "year",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 2200,
+              "minimum": 1900,
+              "default": 2026,
+              "title": "Year"
+            }
+          },
+          {
+            "name": "month",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 12,
+              "minimum": 1,
+              "default": 2,
+              "title": "Month"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Bearer token for admin endpoints",
+              "title": "Authorization"
+            },
+            "description": "Bearer token for admin endpoints"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DiagMonthResponse"
                 }
               }
             }
@@ -267,6 +494,79 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/TransactionListResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/transactions/parse": {
+      "post": {
+        "tags": [
+          "Transactions"
+        ],
+        "summary": "Parse Transaction",
+        "description": "Parse natural language into structured transaction data.\n\nUses LLM to extract type, amount, description, date, category.\nResolves account from available ledger accounts.\nOutput is ready for create_transaction when source_account_id is set.",
+        "operationId": "parse_transaction_transactions_parse_post",
+        "parameters": [
+          {
+            "name": "ledger_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Optional ledger ID",
+              "title": "Ledger Id"
+            },
+            "description": "Optional ledger ID"
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Bearer token for authentication",
+              "title": "Authorization"
+            },
+            "description": "Bearer token for authentication"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TransactionParseRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransactionParseResponse"
                 }
               }
             }
@@ -1130,6 +1430,78 @@
       }
     },
     "/categories/{category_id}": {
+      "get": {
+        "tags": [
+          "Categories"
+        ],
+        "summary": "Get Category",
+        "description": "Get one category by ID.",
+        "operationId": "get_category_categories__category_id__get",
+        "parameters": [
+          {
+            "name": "category_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Category ID",
+              "title": "Category Id"
+            },
+            "description": "Category ID"
+          },
+          {
+            "name": "ledger_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Optional ledger ID",
+              "title": "Ledger Id"
+            },
+            "description": "Optional ledger ID"
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Bearer token for authentication",
+              "title": "Authorization"
+            },
+            "description": "Bearer token for authentication"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CategoryResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
       "patch": {
         "tags": [
           "Categories"
@@ -4226,6 +4598,42 @@
         ],
         "title": "AssetBreakdownItem"
       },
+      "Body_admin_import_cookie_admin_import_cookie_post": {
+        "properties": {
+          "file": {
+            "type": "string",
+            "format": "binary",
+            "title": "File",
+            "description": "Cookie CSV file"
+          }
+        },
+        "type": "object",
+        "required": [
+          "file"
+        ],
+        "title": "Body_admin_import_cookie_admin_import_cookie_post"
+      },
+      "Body_admin_reset_run_admin_reset_run_post": {
+        "properties": {
+          "file": {
+            "type": "string",
+            "format": "binary",
+            "title": "File",
+            "description": "Cookie CSV file"
+          },
+          "apply": {
+            "type": "boolean",
+            "title": "Apply",
+            "description": "Set true to execute destructive reset",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "file"
+        ],
+        "title": "Body_admin_reset_run_admin_reset_run_post"
+      },
       "BudgetComparisonItem": {
         "properties": {
           "id": {
@@ -4789,6 +5197,69 @@
           "session_id": "550e8400-e29b-41d4-a716-446655440000"
         }
       },
+      "DiagMonthResponse": {
+        "properties": {
+          "year": {
+            "type": "integer",
+            "title": "Year"
+          },
+          "month": {
+            "type": "integer",
+            "title": "Month"
+          },
+          "window": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Window"
+          },
+          "per_type": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Per Type"
+          },
+          "net": {
+            "type": "number",
+            "title": "Net"
+          },
+          "per_ledger": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Per Ledger"
+          },
+          "per_currency": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Per Currency"
+          },
+          "quant_ssot": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Quant Ssot"
+          }
+        },
+        "type": "object",
+        "required": [
+          "year",
+          "month",
+          "window",
+          "per_type",
+          "net",
+          "per_ledger",
+          "per_currency",
+          "quant_ssot"
+        ],
+        "title": "DiagMonthResponse",
+        "description": "Response for diagnostic month summary."
+      },
       "FinancialProfile": {
         "properties": {
           "profile_type": {
@@ -5063,7 +5534,98 @@
           "volatility_annualized"
         ],
         "title": "HistoricalDrawdownAnalysis",
-        "description": "Historical drawdown analysis using Riskfolio-Lib.\n\nThis model contains RAW NUMERICAL DATA only.\nHuman-readable advice generation is the responsibility of Strategist/Presenter layers.\n\nQuant provides: Numbers\nStrategist interprets: Meaning\nPresenter formats: \"\u867d\u7136\u4f60\u51c0\u8d44\u4ea7200\u4e07\uff0c\u4f46\u57282020\u5e74\u8fd9\u79cd\u884c\u60c5\u4e0b\uff0c\u4f60\u4e00\u4e2a\u6708\u4f1a\u84b8\u53d140\u4e07\u6d41\u52a8\u6027\""
+        "description": "Historical drawdown analysis using Riskfolio-Lib.\n\nThis model contains RAW NUMERICAL DATA only.\nHuman-readable advice generation is the responsibility of Strategist/Presenter layers.\n\nQuant provides: Numbers\nStrategist interprets: Meaning\nPresenter formats: \"虽然你净资产200万，但在2020年这种行情下，你一个月会蒸发40万流动性\""
+      },
+      "ImportCookieResponse": {
+        "properties": {
+          "path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Path"
+          },
+          "rows_total": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rows Total"
+          },
+          "transactions_created": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Transactions Created"
+          },
+          "skipped": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Skipped"
+          },
+          "ledgers": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ledgers"
+          },
+          "accounts": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Accounts"
+          },
+          "errors": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Errors"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          }
+        },
+        "type": "object",
+        "title": "ImportCookieResponse",
+        "description": "Response for Cookie CSV import."
       },
       "InstallmentCreateRequest": {
         "properties": {
@@ -6278,6 +6840,18 @@
             ],
             "title": "Fx Rates",
             "description": "Custom FX rates (currency -> HKD rate)"
+          },
+          "ledger_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ledger Id",
+            "description": "Scope analysis to a single ledger (omit for all ledgers)"
           }
         },
         "type": "object",
@@ -6559,6 +7133,162 @@
           "amount"
         ],
         "title": "RebalancingTarget"
+      },
+      "ReconcileOpeningResponse": {
+        "properties": {
+          "updated": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Updated"
+          },
+          "errors": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Errors"
+          }
+        },
+        "type": "object",
+        "required": [
+          "updated",
+          "errors"
+        ],
+        "title": "ReconcileOpeningResponse",
+        "description": "Response for opening-balance reconciliation."
+      },
+      "ResetLedgerResponse": {
+        "properties": {
+          "dry_run": {
+            "type": "boolean",
+            "title": "Dry Run"
+          },
+          "rows_total": {
+            "type": "integer",
+            "title": "Rows Total"
+          },
+          "month_counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Month Counts"
+          },
+          "normal_transactions": {
+            "type": "integer",
+            "title": "Normal Transactions"
+          },
+          "transfer_transactions": {
+            "type": "integer",
+            "title": "Transfer Transactions"
+          },
+          "total_insert_rows": {
+            "type": "integer",
+            "title": "Total Insert Rows"
+          },
+          "categories_count": {
+            "type": "integer",
+            "title": "Categories Count"
+          },
+          "ledger_tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Ledger Tags"
+          },
+          "opening_balances": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Opening Balances"
+          },
+          "deleted_counts": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "integer"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deleted Counts"
+          },
+          "ledgers_created": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ledgers Created"
+          },
+          "accounts_created": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Accounts Created"
+          },
+          "categories_created": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Categories Created"
+          },
+          "transactions_inserted": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Transactions Inserted"
+          },
+          "transactions_skipped": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Transactions Skipped"
+          }
+        },
+        "type": "object",
+        "required": [
+          "dry_run",
+          "rows_total",
+          "month_counts",
+          "normal_transactions",
+          "transfer_transactions",
+          "total_insert_rows",
+          "categories_count",
+          "ledger_tags",
+          "opening_balances"
+        ],
+        "title": "ResetLedgerResponse",
+        "description": "Response for destructive reset command."
       },
       "ShockCase": {
         "properties": {
@@ -7094,9 +7824,16 @@
             "description": "Source account ID"
           },
           "destination_account_id": {
-            "type": "string",
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Destination Account Id",
-            "description": "Destination account ID"
+            "description": "Destination account ID (optional, used for transfers)"
           },
           "category_name": {
             "anyOf": [
@@ -7139,8 +7876,7 @@
           "amount",
           "description",
           "date",
-          "source_account_id",
-          "destination_account_id"
+          "source_account_id"
         ],
         "title": "TransactionCreateRequest",
         "description": "Request schema for creating a transaction."
@@ -7225,6 +7961,97 @@
         "title": "TransactionListResponse",
         "description": "Response schema for transaction list."
       },
+      "TransactionParseRequest": {
+        "properties": {
+          "text": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Text"
+          },
+          "ledger_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ledger Id",
+            "description": "Optional ledger scope"
+          }
+        },
+        "type": "object",
+        "required": [
+          "text"
+        ],
+        "title": "TransactionParseRequest",
+        "description": "Request for AI-powered transaction parsing from natural language."
+      },
+      "TransactionParseResponse": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "expense",
+              "income",
+              "transfer"
+            ],
+            "title": "Type"
+          },
+          "amount": {
+            "type": "number",
+            "title": "Amount"
+          },
+          "description": {
+            "type": "string",
+            "title": "Description"
+          },
+          "date": {
+            "type": "string",
+            "title": "Date"
+          },
+          "source_account_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Account Id"
+          },
+          "category_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category Name"
+          },
+          "confidence": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Confidence",
+            "default": 1.0
+          }
+        },
+        "type": "object",
+        "required": [
+          "type",
+          "amount",
+          "description",
+          "date"
+        ],
+        "title": "TransactionParseResponse",
+        "description": "Parsed transaction - ready for create API. Same shape as TransactionCreateRequest."
+      },
       "TransactionResponse": {
         "properties": {
           "id": {
@@ -7251,6 +8078,17 @@
             "type": "string",
             "format": "date",
             "title": "Date"
+          },
+          "ledger_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ledger Id"
           },
           "source_account": {
             "type": "string",

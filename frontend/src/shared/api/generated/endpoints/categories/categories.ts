@@ -28,6 +28,7 @@ import type {
   CategoryResponse,
   CategoryUpdateRequest,
   DeleteCategoryCategoriesCategoryIdDeleteParams,
+  GetCategoryCategoriesCategoryIdGetParams,
   HTTPValidationError,
   ListCategoriesCategoriesGetParams,
   UpdateCategoryCategoriesCategoryIdPatchParams,
@@ -312,6 +313,193 @@ export const useCreateCategoryCategoriesPost = <TError = HTTPValidationError, TC
 
   return useMutation(mutationOptions, queryClient)
 }
+/**
+ * Get one category by ID.
+ * @summary Get Category
+ */
+export type getCategoryCategoriesCategoryIdGetResponse200 = {
+  data: CategoryResponse
+  status: 200
+}
+
+export type getCategoryCategoriesCategoryIdGetResponse422 = {
+  data: HTTPValidationError
+  status: 422
+}
+
+export type getCategoryCategoriesCategoryIdGetResponseSuccess =
+  getCategoryCategoriesCategoryIdGetResponse200 & {
+    headers: Headers
+  }
+export type getCategoryCategoriesCategoryIdGetResponseError =
+  getCategoryCategoriesCategoryIdGetResponse422 & {
+    headers: Headers
+  }
+
+export type getCategoryCategoriesCategoryIdGetResponse =
+  | getCategoryCategoriesCategoryIdGetResponseSuccess
+  | getCategoryCategoriesCategoryIdGetResponseError
+
+export const getGetCategoryCategoriesCategoryIdGetUrl = (
+  categoryId: string,
+  params?: GetCategoryCategoriesCategoryIdGetParams
+) => {
+  const normalizedParams = new URLSearchParams()
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : value.toString())
+    }
+  })
+
+  const stringifiedParams = normalizedParams.toString()
+
+  return stringifiedParams.length > 0
+    ? `/categories/${categoryId}?${stringifiedParams}`
+    : `/categories/${categoryId}`
+}
+
+export const getCategoryCategoriesCategoryIdGet = async (
+  categoryId: string,
+  params?: GetCategoryCategoriesCategoryIdGetParams,
+  options?: RequestInit
+): Promise<getCategoryCategoriesCategoryIdGetResponse> => {
+  return customFetch<getCategoryCategoriesCategoryIdGetResponse>(
+    getGetCategoryCategoriesCategoryIdGetUrl(categoryId, params),
+    {
+      ...options,
+      method: 'GET',
+    }
+  )
+}
+
+export const getGetCategoryCategoriesCategoryIdGetQueryKey = (
+  categoryId?: string,
+  params?: GetCategoryCategoriesCategoryIdGetParams
+) => {
+  return [`/categories/${categoryId}`, ...(params ? [params] : [])] as const
+}
+
+export const getGetCategoryCategoriesCategoryIdGetQueryOptions = <
+  TData = Awaited<ReturnType<typeof getCategoryCategoriesCategoryIdGet>>,
+  TError = HTTPValidationError,
+>(
+  categoryId: string,
+  params?: GetCategoryCategoriesCategoryIdGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getCategoryCategoriesCategoryIdGet>>, TError, TData>
+    >
+  }
+) => {
+  const { query: queryOptions } = options ?? {}
+
+  const queryKey =
+    queryOptions?.queryKey ?? getGetCategoryCategoriesCategoryIdGetQueryKey(categoryId, params)
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof getCategoryCategoriesCategoryIdGet>>> = ({
+    signal,
+  }) => getCategoryCategoriesCategoryIdGet(categoryId, params, signal)
+
+  return { queryKey, queryFn, enabled: !!categoryId, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof getCategoryCategoriesCategoryIdGet>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData> }
+}
+
+export type GetCategoryCategoriesCategoryIdGetQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getCategoryCategoriesCategoryIdGet>>
+>
+export type GetCategoryCategoriesCategoryIdGetQueryError = HTTPValidationError
+
+export function useGetCategoryCategoriesCategoryIdGet<
+  TData = Awaited<ReturnType<typeof getCategoryCategoriesCategoryIdGet>>,
+  TError = HTTPValidationError,
+>(
+  categoryId: string,
+  params: undefined | GetCategoryCategoriesCategoryIdGetParams,
+  options: {
+    query: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getCategoryCategoriesCategoryIdGet>>, TError, TData>
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getCategoryCategoriesCategoryIdGet>>,
+          TError,
+          Awaited<ReturnType<typeof getCategoryCategoriesCategoryIdGet>>
+        >,
+        'initialData'
+      >
+  },
+  queryClient?: QueryClient
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
+export function useGetCategoryCategoriesCategoryIdGet<
+  TData = Awaited<ReturnType<typeof getCategoryCategoriesCategoryIdGet>>,
+  TError = HTTPValidationError,
+>(
+  categoryId: string,
+  params?: GetCategoryCategoriesCategoryIdGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getCategoryCategoriesCategoryIdGet>>, TError, TData>
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getCategoryCategoriesCategoryIdGet>>,
+          TError,
+          Awaited<ReturnType<typeof getCategoryCategoriesCategoryIdGet>>
+        >,
+        'initialData'
+      >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
+export function useGetCategoryCategoriesCategoryIdGet<
+  TData = Awaited<ReturnType<typeof getCategoryCategoriesCategoryIdGet>>,
+  TError = HTTPValidationError,
+>(
+  categoryId: string,
+  params?: GetCategoryCategoriesCategoryIdGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getCategoryCategoriesCategoryIdGet>>, TError, TData>
+    >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
+/**
+ * @summary Get Category
+ */
+
+export function useGetCategoryCategoriesCategoryIdGet<
+  TData = Awaited<ReturnType<typeof getCategoryCategoriesCategoryIdGet>>,
+  TError = HTTPValidationError,
+>(
+  categoryId: string,
+  params?: GetCategoryCategoriesCategoryIdGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getCategoryCategoriesCategoryIdGet>>, TError, TData>
+    >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> } {
+  const queryOptions = getGetCategoryCategoriesCategoryIdGetQueryOptions(
+    categoryId,
+    params,
+    options
+  )
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData>
+  }
+
+  query.queryKey = queryOptions.queryKey
+
+  return query
+}
+
 /**
  * Update a category, including parent relationship.
  * @summary Update Category

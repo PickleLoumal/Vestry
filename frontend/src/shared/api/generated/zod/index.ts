@@ -21,6 +21,122 @@ export const healthHealthGetHeader = zod.object({
 export const healthHealthGetResponse = zod.record(zod.string(), zod.unknown())
 
 /**
+ * @summary Admin Reconcile Opening
+ */
+export const adminReconcileOpeningAdminAccountsReconcileOpeningPostHeader = zod.object({
+  authorization: zod.string().describe('Bearer token for admin endpoints'),
+})
+
+export const adminReconcileOpeningAdminAccountsReconcileOpeningPostResponse = zod
+  .object({
+    updated: zod.array(zod.record(zod.string(), zod.unknown())),
+    errors: zod.array(zod.string()),
+  })
+  .describe('Response for opening-balance reconciliation.')
+
+/**
+ * @summary Admin Import Cookie
+ */
+export const adminImportCookieAdminImportCookiePostHeader = zod.object({
+  authorization: zod.string().describe('Bearer token for admin endpoints'),
+})
+
+export const adminImportCookieAdminImportCookiePostBody = zod.object({
+  file: zod.instanceof(File).describe('Cookie CSV file'),
+})
+
+export const adminImportCookieAdminImportCookiePostResponse = zod
+  .object({
+    path: zod.union([zod.string(), zod.null()]).optional(),
+    rows_total: zod.union([zod.number(), zod.null()]).optional(),
+    transactions_created: zod.union([zod.number(), zod.null()]).optional(),
+    skipped: zod.union([zod.number(), zod.null()]).optional(),
+    ledgers: zod.union([zod.number(), zod.null()]).optional(),
+    accounts: zod.union([zod.number(), zod.null()]).optional(),
+    errors: zod.array(zod.string()).optional(),
+    error: zod.union([zod.string(), zod.null()]).optional(),
+  })
+  .describe('Response for Cookie CSV import.')
+
+/**
+ * @summary Admin Reset Run
+ */
+export const adminResetRunAdminResetRunPostHeader = zod.object({
+  'X-Vestry-Admin-Confirm': zod
+    .union([zod.string(), zod.null()])
+    .optional()
+    .describe('Must be RESET when apply=true'),
+  authorization: zod.string().describe('Bearer token for admin endpoints'),
+})
+
+export const adminResetRunAdminResetRunPostBodyApplyDefault = false
+
+export const adminResetRunAdminResetRunPostBody = zod.object({
+  file: zod.instanceof(File).describe('Cookie CSV file'),
+  apply: zod.boolean().optional().describe('Set true to execute destructive reset'),
+})
+
+export const adminResetRunAdminResetRunPostResponse = zod
+  .object({
+    dry_run: zod.boolean(),
+    rows_total: zod.number(),
+    month_counts: zod.record(zod.string(), zod.number()),
+    normal_transactions: zod.number(),
+    transfer_transactions: zod.number(),
+    total_insert_rows: zod.number(),
+    categories_count: zod.number(),
+    ledger_tags: zod.array(zod.string()),
+    opening_balances: zod.record(zod.string(), zod.unknown()),
+    deleted_counts: zod.union([zod.record(zod.string(), zod.number()), zod.null()]).optional(),
+    ledgers_created: zod.union([zod.number(), zod.null()]).optional(),
+    accounts_created: zod.union([zod.number(), zod.null()]).optional(),
+    categories_created: zod.union([zod.number(), zod.null()]).optional(),
+    transactions_inserted: zod.union([zod.number(), zod.null()]).optional(),
+    transactions_skipped: zod.union([zod.number(), zod.null()]).optional(),
+  })
+  .describe('Response for destructive reset command.')
+
+/**
+ * @summary Admin Diag Month
+ */
+export const adminDiagMonthAdminDiagMonthGetQueryYearDefault = 2026
+export const adminDiagMonthAdminDiagMonthGetQueryYearMin = 1900
+export const adminDiagMonthAdminDiagMonthGetQueryYearMax = 2200
+
+export const adminDiagMonthAdminDiagMonthGetQueryMonthDefault = 2
+export const adminDiagMonthAdminDiagMonthGetQueryMonthMax = 12
+
+export const adminDiagMonthAdminDiagMonthGetQueryParams = zod.object({
+  year: zod
+    .number()
+    .min(adminDiagMonthAdminDiagMonthGetQueryYearMin)
+    .max(adminDiagMonthAdminDiagMonthGetQueryYearMax)
+    .default(adminDiagMonthAdminDiagMonthGetQueryYearDefault),
+  month: zod
+    .number()
+    .min(1)
+    .max(adminDiagMonthAdminDiagMonthGetQueryMonthMax)
+    .default(adminDiagMonthAdminDiagMonthGetQueryMonthDefault),
+})
+
+export const adminDiagMonthAdminDiagMonthGetHeader = zod.object({
+  authorization: zod.string().describe('Bearer token for admin endpoints'),
+})
+
+export const adminDiagMonthAdminDiagMonthGetResponse = zod
+  .object({
+    year: zod.number(),
+    month: zod.number(),
+    window: zod.record(zod.string(), zod.unknown()),
+    per_type: zod.array(zod.record(zod.string(), zod.unknown())),
+    net: zod.number(),
+    per_ledger: zod.array(zod.record(zod.string(), zod.unknown())),
+    per_currency: zod.array(zod.record(zod.string(), zod.unknown())),
+    quant_ssot: zod.record(zod.string(), zod.unknown()),
+  })
+  .describe('Response for diagnostic month summary.')
+
+/**
  * Fetch raw transactions.
 
 Args:
@@ -726,6 +842,32 @@ export const createCategoryCategoriesPostBody = zod
   .describe('Request payload for creating a category.')
 
 export const createCategoryCategoriesPostResponse = zod
+  .object({
+    id: zod.string(),
+    name: zod.string(),
+    type: zod.string(),
+    parent_id: zod.union([zod.string(), zod.null()]).optional(),
+    notes: zod.union([zod.string(), zod.null()]).optional(),
+  })
+  .describe('Category response payload.')
+
+/**
+ * Get one category by ID.
+ * @summary Get Category
+ */
+export const getCategoryCategoriesCategoryIdGetParams = zod.object({
+  category_id: zod.string().describe('Category ID'),
+})
+
+export const getCategoryCategoriesCategoryIdGetQueryParams = zod.object({
+  ledger_id: zod.union([zod.string(), zod.null()]).optional().describe('Optional ledger ID'),
+})
+
+export const getCategoryCategoriesCategoryIdGetHeader = zod.object({
+  authorization: zod.string().describe('Bearer token for authentication'),
+})
+
+export const getCategoryCategoriesCategoryIdGetResponse = zod
   .object({
     id: zod.string(),
     name: zod.string(),
