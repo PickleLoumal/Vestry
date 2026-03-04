@@ -1,16 +1,13 @@
 """
-RAG models for conversation history and knowledge entries.
+RAG models for conversation history, knowledge entries, and tiered memory.
 """
 
 from __future__ import annotations
 
 from datetime import datetime, timezone
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from pydantic import BaseModel, Field
-
-if TYPE_CHECKING:
-    pass
 
 
 class KnowledgeEntry(BaseModel):
@@ -95,6 +92,98 @@ class Interaction(BaseModel):
     model_config = {"frozen": False}
 
 
+# ---------------------------------------------------------------------------
+# Tiered Memory Models
+# ---------------------------------------------------------------------------
+
+
+class SessionDigest(BaseModel):
+    """
+    LLM-compressed summary of a session's interactions.
+
+    Stored in rag_memory_long for cross-session semantic retrieval
+    with time-decay weighting.
+    """
+
+    id: str
+    session_id: str
+    summary: str = Field(description="LLM-generated 2-3 sentence digest")
+    key_insights: list[str] = Field(
+        default_factory=list, description="Actionable takeaways"
+    )
+    tools_used: list[str] = Field(
+        default_factory=list, description="Aggregated tools across session"
+    )
+    entities_extracted: list[str] = Field(
+        default_factory=list, description="Entity names mentioned"
+    )
+    emotional_tone: str | None = Field(
+        default=None, description="concerned/exploratory/confident/neutral"
+    )
+    interaction_count: int = 0
+    query_themes: list[str] = Field(
+        default_factory=list, description="spending/investment/retirement etc."
+    )
+    importance_weight: float = Field(default=1.0, ge=0.0, le=5.0)
+    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    session_start: datetime | None = None
+    session_end: datetime | None = None
+    weighted_score: float | None = Field(
+        default=None,
+        description="similarity * decay * importance",
+    )
+
+    model_config = {"frozen": False}
+
+
+class MemoryEntity(BaseModel):
+    """
+    Structured entity extracted from pipeline results.
+
+    Dual-Core aware: source_type tracks whether the value came from
+    the deterministic ledger (confidence=1.0) or probabilistic inference.
+    """
+
+    id: str
+    entity_name: str = Field(description="Canonical name e.g. 'net_worth', 'AAPL'")
+    entity_type: str = Field(
+        description="financial_metric/asset/goal/preference/market_data"
+    )
+    entity_value: str | None = Field(
+        default=None, description="Display value e.g. 'HKD 1,500,000'"
+    )
+    entity_value_numeric: float | None = Field(
+        default=None, description="Numeric for comparison"
+    )
+    source_type: str = Field(
+        description="ledger|llm_inference|user_stated|market_data"
+    )
+    source_session_id: str | None = None
+    source_interaction_id: str | None = None
+    confidence: float = Field(
+        default=0.5,
+        description=(
+            "Dual-Core: ledger=1.0, user_stated=0.9, "
+            "market_data=0.7, llm_inference=0.3"
+        ),
+    )
+    corroboration_count: int = Field(
+        default=1, description="Incremented on multi-session confirm"
+    )
+    tags: list[str] = Field(default_factory=list)
+    metadata: dict[str, Any] = Field(default_factory=dict)
+    first_seen_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    last_seen_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    superseded_by: str | None = Field(
+        default=None, description="Points to new entity ID when value updates"
+    )
+    similarity: float | None = Field(
+        default=None, description="Populated at retrieval time"
+    )
+
+    model_config = {"frozen": False}
+
+
 class MemoryContext(BaseModel):
     """
     Context retrieved from memory for the current query.
@@ -117,24 +206,45 @@ class MemoryContext(BaseModel):
         default_factory=list,
         description="Semantically similar interactions from any session",
     )
+    session_digests: list[SessionDigest] = Field(
+        default_factory=list,
+        description="LLM-compressed digests from past sessions (tiered memory)",
+    )
+    known_entities: list[MemoryEntity] = Field(
+        default_factory=list,
+        description="Structured entities from pipeline results (tiered memory)",
+    )
 
     @property
     def is_empty(self) -> bool:
         """Check if any context is available."""
-        return not self.session_interactions and not self.similar_interactions
+        return (
+            not self.session_interactions
+            and not self.similar_interactions
+            and not self.session_digests
+            and not self.known_entities
+        )
 
     @property
     def total_interactions(self) -> int:
         """Total number of interactions in context."""
         return len(self.session_interactions) + len(self.similar_interactions)
 
-    def to_prompt_context(self, max_session: int = 3, max_similar: int = 2) -> str:
+    def to_prompt_context(
+        self,
+        max_session: int = 3,
+        max_similar: int = 2,
+        max_digests: int = 3,
+        max_entities: int = 10,
+    ) -> str:
         """
         Format memory context for LLM prompt injection.
 
         Args:
             max_session: Maximum session interactions to include
             max_similar: Maximum similar interactions to include
+            max_digests: Maximum session digests to include
+            max_entities: Maximum known entities to include
 
         Returns:
             Formatted string for prompt injection
@@ -147,7 +257,6 @@ class MemoryContext(BaseModel):
         if self.session_interactions:
             lines.append("## Recent in this session:")
             for interaction in self.session_interactions[:max_session]:
-                # Truncate response summary for context brevity
                 summary = interaction.response_summary
                 if len(summary) > 200:
                     summary = summary[:197] + "..."
@@ -155,6 +264,26 @@ class MemoryContext(BaseModel):
                 lines.append(f"  A: {summary}")
                 if interaction.tools_used:
                     lines.append(f"  Tools: {', '.join(interaction.tools_used)}")
+
+        if self.session_digests:
+            lines.append("")
+            lines.append("## Past session insights:")
+            for digest in self.session_digests[:max_digests]:
+                score_str = ""
+                if digest.weighted_score is not None:
+                    score_str = f" (relevance: {digest.weighted_score:.2f})"
+                lines.append(f"- {digest.summary}{score_str}")
+                if digest.key_insights:
+                    for insight in digest.key_insights[:3]:
+                        lines.append(f"  - {insight}")
+
+        if self.known_entities:
+            lines.append("")
+            lines.append("## Known financial context:")
+            for entity in self.known_entities[:max_entities]:
+                value_str = f": {entity.entity_value}" if entity.entity_value else ""
+                source_str = f" [{entity.source_type}]" if entity.source_type else ""
+                lines.append(f"- {entity.entity_name}{value_str}{source_str}")
 
         if self.similar_interactions:
             lines.append("")

@@ -12,15 +12,21 @@ Verification Context Cache:
 from __future__ import annotations
 
 import time as _time
+from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, AsyncGenerator
+from typing import TYPE_CHECKING, Any
 
 import asyncpg
 
 from vestry.config import get_settings
 from vestry.infrastructure.rag.embeddings import VoyageEmbeddingFunction
-from vestry.infrastructure.rag.models import Interaction, MemoryContext
+from vestry.infrastructure.rag.models import (
+    Interaction,
+    MemoryContext,
+    MemoryEntity,
+    SessionDigest,
+)
 from vestry.logging import get_logger
 
 if TYPE_CHECKING:
@@ -72,6 +78,7 @@ class MemoryService:
         self,
         dsn: str | None = None,
         use_voyage_embeddings: bool = True,
+        use_tiered_memory: bool | None = None,
     ) -> None:
         """
         Initialize the MemoryService.
@@ -79,10 +86,14 @@ class MemoryService:
         Args:
             dsn: PostgreSQL connection string. Defaults to settings.rag_dsn
             use_voyage_embeddings: Whether to use Voyage AI for embeddings
+            use_tiered_memory: Enable three-tier memory. Defaults to config value.
         """
         settings = get_settings()
         self._dsn = dsn or settings.rag_dsn
         self._embedding_dim = settings.rag_embedding_dim
+        self._use_tiered = (
+            use_tiered_memory if use_tiered_memory is not None else settings.use_tiered_memory
+        )
 
         if use_voyage_embeddings and settings.voyage_api_key:
             self._embedder = VoyageEmbeddingFunction()
@@ -92,6 +103,7 @@ class MemoryService:
 
         self._pool: asyncpg.Pool | None = None
         self._table_ensured: bool = False
+        self._tiered_tables_ensured: bool = False
         # In-memory verification context cache (session_id → VerificationContext)
         self._verification_cache: dict[str, VerificationContext] = {}
 
@@ -184,6 +196,133 @@ class MemoryService:
 
         logger.debug("rag_conversations_table_ensured")
 
+    async def _create_tiered_tables_if_needed(self, conn: asyncpg.Connection) -> None:
+        """Create the three tiered memory tables if they don't exist."""
+        dim = self._embedding_dim
+
+        # ── rag_memory_short: short-term raw interactions (7-day TTL) ──
+        await conn.execute(f"""
+            CREATE TABLE IF NOT EXISTS rag_memory_short (
+                id TEXT PRIMARY KEY,
+                session_id TEXT NOT NULL,
+                query TEXT NOT NULL,
+                response_summary TEXT NOT NULL,
+                tools_used TEXT[] DEFAULT '{{}}',
+                output_schema TEXT,
+                markdown TEXT,
+                source_urls TEXT[],
+                thinking_steps JSONB,
+                thinking_start_ms BIGINT,
+                "references" JSONB,
+                formulas JSONB,
+                embedding vector({dim}),
+                success BOOLEAN DEFAULT TRUE,
+                importance_weight REAL DEFAULT 1.0,
+                created_at TIMESTAMPTZ DEFAULT NOW(),
+                expires_at TIMESTAMPTZ DEFAULT (NOW() + INTERVAL '7 days')
+            )
+        """)
+        await conn.execute("""
+            CREATE INDEX IF NOT EXISTS idx_short_session
+            ON rag_memory_short (session_id)
+        """)
+        await conn.execute("""
+            CREATE INDEX IF NOT EXISTS idx_short_session_created
+            ON rag_memory_short (session_id, created_at DESC)
+        """)
+        await conn.execute("""
+            CREATE INDEX IF NOT EXISTS idx_short_created
+            ON rag_memory_short (created_at DESC)
+        """)
+        await conn.execute("""
+            CREATE INDEX IF NOT EXISTS idx_short_expires
+            ON rag_memory_short (expires_at)
+        """)
+
+        # ── rag_memory_long: LLM-compressed session digests ──
+        await conn.execute(f"""
+            CREATE TABLE IF NOT EXISTS rag_memory_long (
+                id TEXT PRIMARY KEY,
+                session_id TEXT NOT NULL,
+                summary TEXT NOT NULL,
+                key_insights TEXT[] DEFAULT '{{}}',
+                tools_used TEXT[] DEFAULT '{{}}',
+                entities_extracted TEXT[] DEFAULT '{{}}',
+                emotional_tone TEXT,
+                interaction_count INTEGER DEFAULT 0,
+                query_themes TEXT[] DEFAULT '{{}}',
+                embedding vector({dim}),
+                importance_weight REAL DEFAULT 1.0,
+                created_at TIMESTAMPTZ DEFAULT NOW(),
+                session_start TIMESTAMPTZ,
+                session_end TIMESTAMPTZ
+            )
+        """)
+        await conn.execute("""
+            CREATE INDEX IF NOT EXISTS idx_long_session
+            ON rag_memory_long (session_id)
+        """)
+        await conn.execute("""
+            CREATE INDEX IF NOT EXISTS idx_long_created
+            ON rag_memory_long (created_at DESC)
+        """)
+        await conn.execute("""
+            CREATE INDEX IF NOT EXISTS idx_long_themes
+            ON rag_memory_long USING GIN (query_themes)
+        """)
+
+        # ── rag_memory_entity: structured financial entities ──
+        await conn.execute(f"""
+            CREATE TABLE IF NOT EXISTS rag_memory_entity (
+                id TEXT PRIMARY KEY,
+                entity_name TEXT NOT NULL,
+                entity_type TEXT NOT NULL,
+                entity_value TEXT,
+                entity_value_numeric DOUBLE PRECISION,
+                source_type TEXT NOT NULL,
+                source_session_id TEXT,
+                source_interaction_id TEXT,
+                confidence REAL NOT NULL DEFAULT 0.5,
+                corroboration_count INTEGER DEFAULT 1,
+                tags TEXT[] DEFAULT '{{}}',
+                metadata JSONB DEFAULT '{{}}',
+                embedding vector({dim}),
+                first_seen_at TIMESTAMPTZ DEFAULT NOW(),
+                last_seen_at TIMESTAMPTZ DEFAULT NOW(),
+                superseded_by TEXT
+            )
+        """)
+        await conn.execute("""
+            CREATE INDEX IF NOT EXISTS idx_entity_name
+            ON rag_memory_entity (entity_name)
+        """)
+        await conn.execute("""
+            CREATE INDEX IF NOT EXISTS idx_entity_type
+            ON rag_memory_entity (entity_type)
+        """)
+        await conn.execute("""
+            CREATE INDEX IF NOT EXISTS idx_entity_source
+            ON rag_memory_entity (source_type)
+        """)
+        await conn.execute("""
+            CREATE INDEX IF NOT EXISTS idx_entity_confidence
+            ON rag_memory_entity (confidence DESC)
+        """)
+        await conn.execute("""
+            CREATE INDEX IF NOT EXISTS idx_entity_last_seen
+            ON rag_memory_entity (last_seen_at DESC)
+        """)
+        await conn.execute("""
+            CREATE INDEX IF NOT EXISTS idx_entity_name_type
+            ON rag_memory_entity (entity_name, entity_type)
+        """)
+        await conn.execute("""
+            CREATE INDEX IF NOT EXISTS idx_entity_tags
+            ON rag_memory_entity USING GIN (tags)
+        """)
+
+        logger.debug("rag_tiered_tables_ensured")
+
     # ------------------------------------------------------------------
     # Verification Context Cache
     # ------------------------------------------------------------------
@@ -269,6 +408,10 @@ class MemoryService:
             async with self._pool.acquire() as conn:  # type: ignore[union-attr]
                 await self._create_table_if_needed(conn)
             self._table_ensured = True
+        if self._use_tiered and not self._tiered_tables_ensured:
+            async with self._pool.acquire() as conn:  # type: ignore[union-attr]
+                await self._create_tiered_tables_if_needed(conn)
+            self._tiered_tables_ensured = True
         async with self._pool.acquire() as conn:  # type: ignore[union-attr]
             yield conn
 
@@ -297,39 +440,40 @@ class MemoryService:
                 return None
         return None
 
+    async def _generate_embedding(self, text: str) -> str | None:
+        """Generate embedding string for a text, or None if no embedder."""
+        import asyncio
+
+        if not self._embedder:
+            return None
+        embedding = (await asyncio.to_thread(self._embedder, [text]))[0]
+        return f"[{','.join(str(x) for x in embedding)}]"
+
     async def store_interaction(self, interaction: Interaction) -> None:
         """
-        Store an interaction to the rag_conversations table.
-
-        Generates an embedding for the query to enable semantic search.
-
-        Args:
-            interaction: The Interaction to store
+        Store an interaction. Dual-write mode when tiered memory is enabled:
+        writes to both rag_memory_short and rag_conversations for backward compat.
         """
-        import asyncio
+        if self._use_tiered:
+            await self.store_interaction_tiered(interaction)
+        await self._store_to_conversations(interaction)
+
+    async def _store_to_conversations(self, interaction: Interaction) -> None:
+        """Legacy write path: store to rag_conversations."""
         import json as json_lib
 
-        emb_str: str | None = None
-        if self._embedder:
-            # Generate embedding in a thread to avoid blocking the event loop
-            embedding = (await asyncio.to_thread(self._embedder, [interaction.query]))[0]
-            emb_str = f"[{','.join(str(x) for x in embedding)}]"
+        emb_str = await self._generate_embedding(interaction.query)
 
-        # Convert thinking_steps list to JSON string for JSONB storage
         thinking_steps_json = (
             json_lib.dumps(interaction.thinking_steps)
             if interaction.thinking_steps
             else None
         )
-
-        # Convert references list to JSON string for JSONB storage
         references_json = (
             json_lib.dumps(interaction.references)
             if interaction.references
             else None
         )
-
-        # Convert formulas dict to JSON string for JSONB storage
         formulas_json = (
             json_lib.dumps(interaction.formulas)
             if interaction.formulas
@@ -378,6 +522,241 @@ class MemoryService:
             tools_used=interaction.tools_used,
             markdown_len=len(interaction.markdown or ""),
         )
+
+    # ------------------------------------------------------------------
+    # Tiered Write Methods
+    # ------------------------------------------------------------------
+
+    async def store_interaction_tiered(self, interaction: Interaction) -> None:
+        """Write an interaction to rag_memory_short with importance_weight and TTL."""
+        import json as json_lib
+
+        emb_str = await self._generate_embedding(interaction.query)
+
+        thinking_steps_json = (
+            json_lib.dumps(interaction.thinking_steps)
+            if interaction.thinking_steps
+            else None
+        )
+        references_json = (
+            json_lib.dumps(interaction.references)
+            if interaction.references
+            else None
+        )
+        formulas_json = (
+            json_lib.dumps(interaction.formulas)
+            if interaction.formulas
+            else None
+        )
+
+        async with self._connection() as conn:
+            await conn.execute(
+                """
+                INSERT INTO rag_memory_short
+                (id, session_id, query, response_summary, tools_used, output_schema,
+                 markdown, source_urls, thinking_steps, thinking_start_ms,
+                 "references", formulas, embedding, success, importance_weight,
+                 created_at, expires_at)
+                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10,
+                        $11::jsonb, $12::jsonb, $13::vector, $14, $15, $16,
+                        $16 + INTERVAL '7 days')
+                ON CONFLICT (id) DO UPDATE SET
+                    response_summary = EXCLUDED.response_summary,
+                    tools_used = EXCLUDED.tools_used,
+                    markdown = EXCLUDED.markdown,
+                    success = EXCLUDED.success
+                """,
+                interaction.interaction_id,
+                interaction.session_id,
+                interaction.query,
+                interaction.response_summary,
+                interaction.tools_used,
+                interaction.output_schema,
+                interaction.markdown,
+                interaction.source_urls,
+                thinking_steps_json,
+                interaction.thinking_start_ms,
+                references_json,
+                formulas_json,
+                emb_str,
+                interaction.success,
+                1.0,
+                interaction.created_at,
+            )
+
+        logger.debug(
+            "interaction_stored_short",
+            interaction_id=interaction.interaction_id,
+            session_id=interaction.session_id,
+        )
+
+    async def store_digest(self, digest: SessionDigest) -> None:
+        """Write a session digest to rag_memory_long."""
+        embed_text = f"{digest.summary} {' '.join(digest.key_insights)}"
+        emb_str = await self._generate_embedding(embed_text)
+
+        async with self._connection() as conn:
+            await conn.execute(
+                """
+                INSERT INTO rag_memory_long
+                (id, session_id, summary, key_insights, tools_used,
+                 entities_extracted, emotional_tone, interaction_count,
+                 query_themes, embedding, importance_weight, created_at,
+                 session_start, session_end)
+                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::vector,
+                        $11, $12, $13, $14)
+                ON CONFLICT (id) DO UPDATE SET
+                    summary = EXCLUDED.summary,
+                    key_insights = EXCLUDED.key_insights,
+                    importance_weight = EXCLUDED.importance_weight
+                """,
+                digest.id,
+                digest.session_id,
+                digest.summary,
+                digest.key_insights,
+                digest.tools_used,
+                digest.entities_extracted,
+                digest.emotional_tone,
+                digest.interaction_count,
+                digest.query_themes,
+                emb_str,
+                digest.importance_weight,
+                digest.created_at,
+                digest.session_start,
+                digest.session_end,
+            )
+
+        logger.info(
+            "digest_stored",
+            digest_id=digest.id,
+            session_id=digest.session_id,
+            interaction_count=digest.interaction_count,
+        )
+
+    async def upsert_entity(self, entity: MemoryEntity) -> None:
+        """
+        Upsert an entity to rag_memory_entity.
+
+        Logic:
+        - If same name+type exists with different value: supersede old, insert new
+        - Same name+type, same value: bump last_seen_at + corroboration_count
+        - If not exists: insert new
+        """
+        import json as json_lib
+
+        emb_str = await self._generate_embedding(
+            f"{entity.entity_name} {entity.entity_type} {entity.entity_value or ''}"
+        )
+        metadata_json = json_lib.dumps(entity.metadata) if entity.metadata else "{}"
+
+        async with self._connection() as conn:
+            # Find existing active entity with same name+type
+            existing = await conn.fetchrow(
+                """
+                SELECT id, entity_value, entity_value_numeric, corroboration_count
+                FROM rag_memory_entity
+                WHERE entity_name = $1 AND entity_type = $2 AND superseded_by IS NULL
+                ORDER BY last_seen_at DESC
+                LIMIT 1
+                """,
+                entity.entity_name,
+                entity.entity_type,
+            )
+
+            if existing:
+                old_value = existing["entity_value"]
+                if old_value == entity.entity_value:
+                    # Same value — corroborate
+                    await conn.execute(
+                        """
+                        UPDATE rag_memory_entity
+                        SET last_seen_at = NOW(),
+                            corroboration_count = corroboration_count + 1
+                        WHERE id = $1
+                        """,
+                        existing["id"],
+                    )
+                    logger.debug(
+                        "entity_corroborated",
+                        entity_name=entity.entity_name,
+                        count=existing["corroboration_count"] + 1,
+                    )
+                    return
+                else:
+                    # Value changed — supersede old, insert new with inherited count
+                    await conn.execute(
+                        """
+                        UPDATE rag_memory_entity
+                        SET superseded_by = $1
+                        WHERE id = $2
+                        """,
+                        entity.id,
+                        existing["id"],
+                    )
+                    entity.corroboration_count = existing["corroboration_count"] + 1
+
+            # Insert new entity
+            await conn.execute(
+                """
+                INSERT INTO rag_memory_entity
+                (id, entity_name, entity_type, entity_value, entity_value_numeric,
+                 source_type, source_session_id, source_interaction_id,
+                 confidence, corroboration_count, tags, metadata, embedding,
+                 first_seen_at, last_seen_at, superseded_by)
+                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11,
+                        $12::jsonb, $13::vector, $14, $15, $16)
+                ON CONFLICT (id) DO NOTHING
+                """,
+                entity.id,
+                entity.entity_name,
+                entity.entity_type,
+                entity.entity_value,
+                entity.entity_value_numeric,
+                entity.source_type,
+                entity.source_session_id,
+                entity.source_interaction_id,
+                entity.confidence,
+                entity.corroboration_count,
+                entity.tags,
+                metadata_json,
+                emb_str,
+                entity.first_seen_at,
+                entity.last_seen_at,
+                entity.superseded_by,
+            )
+
+        logger.debug(
+            "entity_upserted",
+            entity_name=entity.entity_name,
+            entity_type=entity.entity_type,
+            source_type=entity.source_type,
+        )
+
+    async def cleanup_expired_short(self) -> int:
+        """Delete expired short-term interactions. Returns count deleted."""
+        async with self._connection() as conn:
+            result = await conn.execute(
+                "DELETE FROM rag_memory_short WHERE expires_at < NOW()"
+            )
+        deleted = int(result.split()[-1])
+        if deleted:
+            logger.info("short_memory_cleaned", deleted=deleted)
+        return deleted
+
+    async def mark_short_as_digested(self, session_id: str) -> int:
+        """Mark short-term interactions as ready for cleanup after digest."""
+        async with self._connection() as conn:
+            result = await conn.execute(
+                """
+                UPDATE rag_memory_short
+                SET expires_at = NOW()
+                WHERE session_id = $1 AND expires_at > NOW()
+                """,
+                session_id,
+            )
+        updated = int(result.split()[-1])
+        logger.debug("short_marked_digested", session_id=session_id, count=updated)
+        return updated
 
     async def retrieve_session_history(
         self,
@@ -460,7 +839,6 @@ class MemoryService:
         Returns:
             List of Interactions with similarity scores, ordered by similarity
         """
-        import json as json_lib
         import asyncio
 
         if not self._embedder:
@@ -538,36 +916,45 @@ class MemoryService:
         """
         Combined retrieval: session history + semantic search.
 
-        This is the main method for retrieving conversation context
-        before executing a new query. It combines:
-        1. Recent interactions from the same session (for continuity)
-        2. Semantically similar interactions from other sessions (for learning)
-
-        Args:
-            session_id: The current session identifier
-            query: The new query to find context for
-            session_limit: Max interactions from current session
-            similar_limit: Max similar interactions from other sessions
-            similarity_threshold: Minimum similarity score for cross-session results
-
-        Returns:
-            MemoryContext combining both retrieval strategies
+        When tiered memory is enabled, dispatches to retrieve_context_tiered()
+        which adds session digests and known entities.
         """
-        # Retrieve session history
+        if self._use_tiered:
+            return await self.retrieve_context_tiered(
+                session_id=session_id,
+                query=query,
+                session_limit=session_limit,
+                similar_limit=similar_limit,
+                similarity_threshold=similarity_threshold,
+            )
+        return await self._retrieve_context_legacy(
+            session_id=session_id,
+            query=query,
+            session_limit=session_limit,
+            similar_limit=similar_limit,
+            similarity_threshold=similarity_threshold,
+        )
+
+    async def _retrieve_context_legacy(
+        self,
+        session_id: str,
+        query: str,
+        session_limit: int = 5,
+        similar_limit: int = 3,
+        similarity_threshold: float = 0.5,
+    ) -> MemoryContext:
+        """Original flat retrieval from rag_conversations."""
         session_history = await self.retrieve_session_history(
             session_id,
             limit=session_limit,
         )
 
-        # Retrieve similar interactions from OTHER sessions
-        # (exclude current session to avoid duplicates)
         similar_across_sessions = await self.retrieve_similar(
             query,
             k=similar_limit,
             exclude_session_id=session_id,
         )
 
-        # Filter by similarity threshold
         similar_filtered = [
             i for i in similar_across_sessions
             if i.similarity is not None and i.similarity >= similarity_threshold
@@ -587,6 +974,279 @@ class MemoryService:
         )
 
         return context
+
+    # ------------------------------------------------------------------
+    # Tiered Retrieval Methods
+    # ------------------------------------------------------------------
+
+    async def retrieve_session_from_short(
+        self,
+        session_id: str,
+        limit: int = 10,
+    ) -> list[Interaction]:
+        """Retrieve current session interactions from rag_memory_short."""
+        async with self._connection() as conn:
+            rows = await conn.fetch(
+                """
+                SELECT id, session_id, query, response_summary, tools_used,
+                       output_schema, markdown, source_urls, thinking_steps,
+                       thinking_start_ms, "references", formulas, success, created_at
+                FROM rag_memory_short
+                WHERE session_id = $1 AND expires_at > NOW()
+                ORDER BY created_at DESC
+                LIMIT $2
+                """,
+                session_id,
+                limit,
+            )
+
+        interactions = []
+        for row in rows:
+            interactions.append(
+                Interaction(
+                    interaction_id=row["id"],
+                    session_id=row["session_id"],
+                    query=row["query"],
+                    response_summary=row["response_summary"],
+                    tools_used=row["tools_used"] or [],
+                    output_schema=row["output_schema"],
+                    markdown=row.get("markdown"),
+                    source_urls=row.get("source_urls") or [],
+                    thinking_steps=self._parse_jsonb(row["thinking_steps"]),
+                    thinking_start_ms=row.get("thinking_start_ms"),
+                    references=self._parse_jsonb(row["references"]),
+                    formulas=self._parse_jsonb(row["formulas"]),
+                    success=row["success"],
+                    created_at=row["created_at"],
+                )
+            )
+        return interactions
+
+    async def retrieve_digests(
+        self,
+        query: str,
+        k: int = 3,
+        exclude_session_id: str | None = None,
+        decay_lambda: float = 0.05,
+    ) -> list[SessionDigest]:
+        """
+        Semantic search on rag_memory_long with time-decay weighting.
+
+        Decay effect (lambda=0.05):
+          1 day: 0.95 | 7 days: 0.70 | 30 days: 0.22 | 90 days: 0.01
+        """
+        if not self._embedder:
+            return []
+
+        emb_str = await self._generate_embedding(query)
+        if emb_str is None:
+            return []
+
+        where_clause = ""
+        params: list[Any] = [emb_str, k, decay_lambda]
+        if exclude_session_id:
+            where_clause = "WHERE session_id != $4"
+            params.append(exclude_session_id)
+
+        async with self._connection() as conn:
+            rows = await conn.fetch(
+                f"""
+                SELECT id, session_id, summary, key_insights, tools_used,
+                       entities_extracted, emotional_tone, interaction_count,
+                       query_themes, importance_weight, created_at,
+                       session_start, session_end,
+                       (1 - (embedding <=> $1::vector))
+                         * EXP(-$3 * EXTRACT(EPOCH FROM (NOW() - created_at)) / 86400.0)
+                         * importance_weight AS weighted_score
+                FROM rag_memory_long
+                {where_clause}
+                ORDER BY weighted_score DESC
+                LIMIT $2
+                """,
+                *params,
+            )
+
+        digests = []
+        for row in rows:
+            digests.append(
+                SessionDigest(
+                    id=row["id"],
+                    session_id=row["session_id"],
+                    summary=row["summary"],
+                    key_insights=row["key_insights"] or [],
+                    tools_used=row["tools_used"] or [],
+                    entities_extracted=row["entities_extracted"] or [],
+                    emotional_tone=row["emotional_tone"],
+                    interaction_count=row["interaction_count"],
+                    query_themes=row["query_themes"] or [],
+                    importance_weight=row["importance_weight"],
+                    created_at=row["created_at"],
+                    session_start=row["session_start"],
+                    session_end=row["session_end"],
+                    weighted_score=(
+                        float(row["weighted_score"])
+                        if row["weighted_score"]
+                        else None
+                    ),
+                )
+            )
+
+        logger.debug("digests_retrieved", count=len(digests), query_preview=query[:50])
+        return digests
+
+    async def retrieve_entities(
+        self,
+        query: str,
+        entity_types: list[str] | None = None,
+        min_confidence: float = 0.3,
+        k: int = 10,
+    ) -> list[MemoryEntity]:
+        """
+        Retrieve relevant entities via semantic search + filtering.
+
+        Only returns active entities (superseded_by IS NULL).
+        """
+        if not self._embedder:
+            return []
+
+        emb_str = await self._generate_embedding(query)
+        if emb_str is None:
+            return []
+
+        type_filter = ""
+        params: list[Any] = [emb_str, min_confidence, k]
+        if entity_types:
+            type_filter = "AND entity_type = ANY($4)"
+            params.append(entity_types)
+
+        async with self._connection() as conn:
+            rows = await conn.fetch(
+                f"""
+                SELECT id, entity_name, entity_type, entity_value,
+                       entity_value_numeric, source_type, source_session_id,
+                       source_interaction_id, confidence, corroboration_count,
+                       tags, metadata, first_seen_at, last_seen_at, superseded_by,
+                       1 - (embedding <=> $1::vector) AS similarity
+                FROM rag_memory_entity
+                WHERE confidence >= $2
+                  AND superseded_by IS NULL
+                  {type_filter}
+                ORDER BY confidence DESC,
+                         (1 - (embedding <=> $1::vector)) DESC,
+                         last_seen_at DESC
+                LIMIT $3
+                """,
+                *params,
+            )
+
+        entities = []
+        for row in rows:
+            meta = self._parse_jsonb(row["metadata"]) or {}
+            entities.append(
+                MemoryEntity(
+                    id=row["id"],
+                    entity_name=row["entity_name"],
+                    entity_type=row["entity_type"],
+                    entity_value=row["entity_value"],
+                    entity_value_numeric=row["entity_value_numeric"],
+                    source_type=row["source_type"],
+                    source_session_id=row["source_session_id"],
+                    source_interaction_id=row["source_interaction_id"],
+                    confidence=row["confidence"],
+                    corroboration_count=row["corroboration_count"],
+                    tags=row["tags"] or [],
+                    metadata=meta,
+                    first_seen_at=row["first_seen_at"],
+                    last_seen_at=row["last_seen_at"],
+                    superseded_by=row["superseded_by"],
+                    similarity=float(row["similarity"]) if row["similarity"] else None,
+                )
+            )
+
+        logger.debug(
+            "entities_retrieved", count=len(entities),
+            query_preview=query[:50],
+        )
+        return entities
+
+    async def retrieve_context_tiered(
+        self,
+        session_id: str,
+        query: str,
+        session_limit: int = 5,
+        similar_limit: int = 3,
+        similarity_threshold: float = 0.5,
+        digest_limit: int = 3,
+        entity_limit: int = 10,
+    ) -> MemoryContext:
+        """
+        Three-tier retrieval: short + long + entity → MemoryContext.
+
+        Combines:
+        1. Short-term: current session interactions from rag_memory_short
+        2. Long-term: time-decayed session digests from rag_memory_long
+        3. Entity: relevant financial entities from rag_memory_entity
+        4. Similar: legacy cross-session similarity (rag_conversations fallback)
+        """
+        # 1. Current session from short-term store
+        session_history = await self.retrieve_session_from_short(
+            session_id, limit=session_limit
+        )
+        # Fallback to rag_conversations if short-term is empty
+        if not session_history:
+            session_history = await self.retrieve_session_history(
+                session_id, limit=session_limit
+            )
+
+        # 2. Past session digests (time-decayed)
+        digests = await self.retrieve_digests(
+            query, k=digest_limit, exclude_session_id=session_id
+        )
+
+        # 3. Known entities
+        entities = await self.retrieve_entities(query, k=entity_limit)
+
+        # 4. Similar interactions (cross-session, lower priority with tiered)
+        similar_filtered: list[Interaction] = []
+        if similar_limit > 0:
+            similar = await self.retrieve_similar(
+                query, k=similar_limit, exclude_session_id=session_id
+            )
+            similar_filtered = [
+                i for i in similar
+                if i.similarity is not None and i.similarity >= similarity_threshold
+            ]
+
+        context = MemoryContext(
+            session_interactions=session_history,
+            similar_interactions=similar_filtered,
+            session_digests=digests,
+            known_entities=entities,
+        )
+
+        logger.info(
+            "tiered_context_retrieved",
+            session_id=session_id,
+            session_count=len(session_history),
+            digest_count=len(digests),
+            entity_count=len(entities),
+            similar_count=len(similar_filtered),
+            is_empty=context.is_empty,
+        )
+
+        return context
+
+    async def count_short_interactions(self, session_id: str) -> int:
+        """Count active (non-expired) interactions in rag_memory_short for a session."""
+        async with self._connection() as conn:
+            row = await conn.fetchrow(
+                """
+                SELECT COUNT(*) as cnt FROM rag_memory_short
+                WHERE session_id = $1 AND expires_at > NOW()
+                """,
+                session_id,
+            )
+        return row["cnt"] if row else 0
 
     async def delete_session(self, session_id: str) -> int:
         """

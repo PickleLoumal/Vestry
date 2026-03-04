@@ -32,6 +32,8 @@ from vestry.logging import get_logger
 
 if TYPE_CHECKING:
     from vestry.infrastructure.rag import MemoryService, RagStore
+    from vestry.infrastructure.rag.digest import SessionDigestService
+    from vestry.infrastructure.rag.entity_extractor import EntityExtractor
 
 logger = get_logger(__name__)
 
@@ -157,6 +159,56 @@ def get_memory_service() -> MemoryService | None:
 
 
 @lru_cache(maxsize=1)
+def get_entity_extractor() -> EntityExtractor | None:
+    """
+    Get the EntityExtractor singleton.
+
+    Returns None if tiered memory is not enabled.
+    """
+    from vestry.config import get_settings
+
+    settings = get_settings()
+    if not settings.use_tiered_memory:
+        return None
+    try:
+        from vestry.infrastructure.rag.entity_extractor import EntityExtractor
+
+        extractor = EntityExtractor()
+        logger.info("entity_extractor_created")
+        return extractor
+    except Exception as e:
+        logger.warning("entity_extractor_init_failed", error=str(e))
+        return None
+
+
+@lru_cache(maxsize=1)
+def get_digest_service() -> SessionDigestService | None:
+    """
+    Get the SessionDigestService singleton.
+
+    Returns None if tiered memory is not enabled or memory service unavailable.
+    """
+    from vestry.config import get_settings
+
+    settings = get_settings()
+    if not settings.use_tiered_memory:
+        return None
+
+    memory = get_memory_service()
+    if memory is None:
+        return None
+    try:
+        from vestry.infrastructure.rag.digest import SessionDigestService
+
+        service = SessionDigestService(memory_service=memory)
+        logger.info("digest_service_created")
+        return service
+    except Exception as e:
+        logger.warning("digest_service_init_failed", error=str(e))
+        return None
+
+
+@lru_cache(maxsize=1)
 def get_rag_store() -> RagStore | None:
     """
     Get the RagStore singleton for success case learning.
@@ -196,6 +248,8 @@ def get_pipeline_service(
 
     memory_service = get_memory_service()
     rag_store = get_rag_store()
+    digest_service = get_digest_service()
+    entity_extractor = get_entity_extractor()
 
     return PipelineService(
         orchestrator=orchestrator,
@@ -203,6 +257,8 @@ def get_pipeline_service(
         strategist_agent=strategist,
         memory_service=memory_service,
         rag_store=rag_store,
+        digest_service=digest_service,
+        entity_extractor=entity_extractor,
     )
 
 

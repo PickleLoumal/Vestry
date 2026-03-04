@@ -198,6 +198,11 @@ class Settings(BaseSettings):
         default=1024,
         description="Embedding dimension (Voyage AI voyage-3 = 1024)",
     )
+    use_tiered_memory: bool = Field(
+        default=False,
+        description="Enable three-tier memory (short/long/entity). "
+        "When False, falls back to flat rag_conversations table.",
+    )
 
     # =====================================================
     # LangFuse Configuration (Prompt Management)

@@ -17,19 +17,31 @@ from __future__ import annotations
 import asyncio
 import time
 import uuid
-from typing import TYPE_CHECKING, Any, AsyncGenerator, Literal
+from collections.abc import AsyncGenerator
+from typing import TYPE_CHECKING, Any, Literal
 
+from vestry.application.services.references import ReferenceCollector
 from vestry.config import settings
 from vestry.domain.health import DataHealthReport, DataHealthStatus
 from vestry.domain.interfaces import IGuardianAgent, IOrchestrator, IStrategistAgent
 from vestry.ledger.repositories.analytics import LedgerAnalyticsRepository
 from vestry.logging import get_logger
-from vestry.presentation.schemas.streaming import DataReference, LogChunk, ResultChunk, TextStreamChunk
-from vestry.application.services.references import ReferenceCollector
+from vestry.presentation.schemas.streaming import (
+    DataReference,
+    LogChunk,
+    ResultChunk,
+    TextStreamChunk,
+)
 
 if TYPE_CHECKING:
     from vestry.agents.quant.models import QuantReport, SpendingSimulationReport
-    from vestry.infrastructure.rag import Interaction, MemoryContext, MemoryService, RagStore
+    from vestry.infrastructure.rag import (
+        MemoryContext,
+        MemoryService,
+        RagStore,
+    )
+    from vestry.infrastructure.rag.digest import SessionDigestService
+    from vestry.infrastructure.rag.entity_extractor import EntityExtractor
 
 logger = get_logger(__name__)
 
@@ -49,12 +61,16 @@ class PipelineService:
         strategist_agent: IStrategistAgent,
         memory_service: MemoryService | None = None,
         rag_store: RagStore | None = None,
+        digest_service: SessionDigestService | None = None,
+        entity_extractor: EntityExtractor | None = None,
     ) -> None:
         self._orchestrator = orchestrator
         self._guardian = guardian_agent
         self._strategist = strategist_agent
         self._memory = memory_service
         self._rag_store = rag_store
+        self._digest_service = digest_service
+        self._entity_extractor = entity_extractor
         self._sql_repo = LedgerAnalyticsRepository()
 
     def _render_health_error(self, health: DataHealthReport) -> str:
@@ -189,7 +205,9 @@ class PipelineService:
             # Use provider-specific orchestrator if requested
             orchestrator_to_use = self._orchestrator
             if provider:
-                from vestry.infrastructure.clients.langchain_llm import get_orchestrator_llm
+                from vestry.infrastructure.clients.langchain_llm import (
+                    get_orchestrator_llm,
+                )
                 from vestry.orchestrator.agent import Orchestrator
                 provider_llm = get_orchestrator_llm(provider)
                 orchestrator_to_use = Orchestrator(llm=provider_llm)
@@ -232,7 +250,7 @@ class PipelineService:
             )
 
             health = result.health or DataHealthReport.healthy()
-            
+
             # Extract LaTeX formulas from Quant risk assessment
             formulas: dict[str, str] = {}
             if result.quant_report:
@@ -293,7 +311,7 @@ class PipelineService:
             if provider:
                 from vestry.agents.strategist import StrategistAgent
                 strategist_to_use = StrategistAgent(provider=provider)
-            
+
             full_markdown = ""
             token_count = 0
 
@@ -332,7 +350,7 @@ class PipelineService:
                 quant_report=result.quant_report,
                 scout_payload=result.scout_payload,
             )
-            
+
             # Serialize references to dicts for storage
             references_dicts = [ref.model_dump() for ref in references]
 
@@ -379,6 +397,29 @@ class PipelineService:
                     )
                 except Exception as vc_err:
                     logger.warning("verification_context_store_failed", error=str(vc_err))
+
+            # Extract entities from pipeline results (Dual-Core aware)
+            interaction_id = str(uuid.uuid4())
+            if self._entity_extractor and self._memory:
+                try:
+                    entities = await self._entity_extractor.extract_from_pipeline_result(  # noqa: E501
+                        session_id=session_id,
+                        interaction_id=interaction_id,
+                        query=query,
+                        quant_report=result.quant_report,
+                        scout_payload=result.scout_payload,
+                    )
+                    for entity in entities:
+                        await self._memory.upsert_entity(entity)
+                except Exception as ent_err:
+                    logger.warning("entity_extraction_failed", error=str(ent_err))
+
+            # Check if session should be auto-digested
+            if self._digest_service:
+                try:
+                    await self._digest_service.maybe_digest_session(session_id)
+                except Exception as dig_err:
+                    logger.warning("session_digest_failed", error=str(dig_err))
 
             # Store high-confidence query -> tool mapping for future orchestration priors
             if self._rag_store and result.tool_calls:
@@ -439,7 +480,7 @@ class PipelineService:
         """
         if not self._memory:
             return []
-        
+
         try:
             return await self._memory.get_session_ids(limit=limit)
         except Exception as e:
@@ -463,7 +504,7 @@ class PipelineService:
         """
         if not self._memory:
             return []
-        
+
         try:
             interactions = await self._memory.retrieve_session_history(
                 session_id=session_id,
@@ -647,13 +688,13 @@ class PipelineService:
         to enable frontend citation matching by (label, value, source) tuple.
         """
         collector = ReferenceCollector()
-        
+
         # Import here to avoid circular imports at module level
         from vestry.agents.quant.models import QuantReport, SpendingSimulationReport
-        
+
         if isinstance(quant_report, SpendingSimulationReport):
             sim = quant_report.simulation
-            
+
             # Simulation results
             if sim.liquid_assets_pre:
                 collector.add_quant(
@@ -662,14 +703,14 @@ class PipelineService:
                     api_endpoint="quant_simulate_spending",
                     raw_fields=["liquid_assets_pre"],
                 )
-            
+
             if sim.runway_pre_months != "Inf" and isinstance(sim.runway_pre_months, (int, float)):
                 collector.add_calc(
                     label="Runway",
                     value=f"{sim.runway_pre_months:.1f} months",
                     calculation_method="Cashflow projection",
                 )
-            
+
             # Risk assessment metrics
             risk = quant_report.risk_assessment
             if risk:
@@ -685,10 +726,10 @@ class PipelineService:
                         value=f"{risk.concentration_ratio:.1%}",
                         calculation_method="Single expense / liquid assets",
                     )
-                    
+
         elif isinstance(quant_report, QuantReport):
             metrics = quant_report.metrics
-            
+
             # Net worth data
             if metrics.net_worth:
                 nw = metrics.net_worth
@@ -710,7 +751,7 @@ class PipelineService:
                     api_endpoint="ledger_sql/get_net_worth",
                     raw_fields=["total_liabilities"],
                 )
-            
+
             # Runway
             if metrics.survival_runway:
                 runway = metrics.survival_runway
@@ -719,7 +760,7 @@ class PipelineService:
                     value=f"{runway.months:.1f} months",
                     calculation_method="Liquid assets / average monthly burn rate",
                 )
-            
+
             # Burn rate
             if metrics.burn_rate:
                 burn = metrics.burn_rate
@@ -729,7 +770,7 @@ class PipelineService:
                     api_endpoint="ledger_sql/get_monthly_cashflow",
                     raw_fields=["avg_monthly_expense"],
                 )
-        
+
         # Scout market data
         if scout_payload:
             market_data = scout_payload.get("market_data") or {}
@@ -743,7 +784,7 @@ class PipelineService:
                             value=f"{currency} {price:,.2f}" if isinstance(price, (int, float)) else str(price),
                             url=data.get("source_url") or f"https://finance.yahoo.com/quote/{ticker}",
                         )
-            
+
             # Extracted price from web search
             extracted_price = scout_payload.get("extracted_price")
             if extracted_price:
@@ -752,7 +793,7 @@ class PipelineService:
                     value=str(extracted_price),
                     url=scout_payload.get("source_urls", [""])[0] if scout_payload.get("source_urls") else "",
                 )
-        
+
         return collector.get_references()
 
     async def _cleanup(self) -> None:

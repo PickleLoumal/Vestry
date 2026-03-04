@@ -3,18 +3,28 @@ RAG infrastructure layer.
 """
 
 from vestry.infrastructure.rag.collections import DEFAULT_COLLECTIONS, RagCollections
+from vestry.infrastructure.rag.digest import SessionDigestService
 from vestry.infrastructure.rag.embeddings import VoyageEmbeddingFunction
+from vestry.infrastructure.rag.entity_extractor import EntityExtractor
 from vestry.infrastructure.rag.memory import MemoryService
-from vestry.infrastructure.rag.models import Interaction, MemoryContext
+from vestry.infrastructure.rag.models import (
+    Interaction,
+    MemoryContext,
+    MemoryEntity,
+    SessionDigest,
+)
 from vestry.infrastructure.rag.store import RagStore
 
 __all__ = [
     "DEFAULT_COLLECTIONS",
-    "RagCollections",
-    "VoyageEmbeddingFunction",
-    "RagStore",
-    # Memory system
-    "MemoryService",
+    "EntityExtractor",
     "Interaction",
     "MemoryContext",
+    "MemoryEntity",
+    "MemoryService",
+    "RagCollections",
+    "RagStore",
+    "SessionDigest",
+    "SessionDigestService",
+    "VoyageEmbeddingFunction",
 ]
