@@ -34,12 +34,19 @@ class TestPromptRegistry:
     def test_fallback_registry_not_empty(self):
         """Registry should contain all expected prompts."""
         assert len(FALLBACK_REGISTRY) > 0
-        # Check key prompts exist
         assert "shared/persona/vestry-core-v1" in FALLBACK_REGISTRY
         assert "shared/rules/json-output-strict" in FALLBACK_REGISTRY
-        assert "strategist-cfo" in FALLBACK_REGISTRY
-        assert "scout-planner" in FALLBACK_REGISTRY
-        assert "guardian-auditor" in FALLBACK_REGISTRY
+        assert "strategist/system-v10" in FALLBACK_REGISTRY
+        assert "orchestrator/system-v1" in FALLBACK_REGISTRY
+        assert "scout/planner-v1" in FALLBACK_REGISTRY
+        assert "scout/synthesizer-v1" in FALLBACK_REGISTRY
+        assert "guardian/auditor-v1" in FALLBACK_REGISTRY
+        assert "guardian/extractor-v1" in FALLBACK_REGISTRY
+        assert "guardian/formula-generator-v1" in FALLBACK_REGISTRY
+
+    def test_deprecated_citation_not_in_registry(self):
+        """CITATION_REQUIRED should no longer be in the registry."""
+        assert "shared/rules/citation-required" not in FALLBACK_REGISTRY
 
     def test_get_fallback_returns_content(self):
         """get_fallback should return prompt content."""
@@ -65,8 +72,14 @@ class TestPromptRegistry:
         assert "shared/persona" in categories
         assert "shared/rules" in categories
         assert "strategist" in categories
+        assert "orchestrator" in categories
         assert "scout" in categories
         assert "guardian" in categories
+
+    def test_all_keys_use_slash_separator(self):
+        """All registry keys should use '/' path separator (no legacy hyphen-only keys)."""
+        for key in FALLBACK_REGISTRY:
+            assert "/" in key, f"Registry key '{key}' missing '/' separator"
 
 
 class TestPromptAssembler:
@@ -86,7 +99,6 @@ class TestPromptAssembler:
         """Should convert component path to variable name."""
         assembler = PromptAssembler()
         
-        # Test various paths
         assert assembler._component_to_var_name("shared/persona/vestry-core-v1") == "vestry_core_v1"
         assert assembler._component_to_var_name("shared/rules/json-output-strict") == "json_output_strict"
         assert assembler._component_to_var_name("simple-name") == "simple_name"
@@ -116,13 +128,21 @@ class TestPromptAssembler:
         assert "Vestry" in result
         assert "{{ id }}" in result
 
+    def test_compile_template_preserves_json_braces(self):
+        """Single braces in JSON examples should not be touched."""
+        assembler = PromptAssembler()
+
+        template = 'Output JSON:\n{"claims": [{{ text }}]}'
+        result = assembler._compile_template(template, {"text": "hello"})
+        assert result == 'Output JSON:\n{"claims": [hello]}'
+
     def test_get_prompt_with_fallback(self):
         """Should return fallback when LangFuse unavailable."""
         assembler = PromptAssembler()
-        assembler._initialized = True  # Prevent LangFuse init
+        assembler._initialized = True
         assembler._client = None
         
-        result = assembler.get_prompt("strategist-cfo")
+        result = assembler.get_prompt("strategist/system-v10")
         assert result is not None
         assert len(result) > 0
 
@@ -133,7 +153,7 @@ class TestPromptAssembler:
         assembler._client = None
         
         result = assembler.build(
-            "strategist-cfo",
+            "strategist/system-v10",
             fallback="Test fallback prompt",
         )
         assert result == "Test fallback prompt"
@@ -200,7 +220,6 @@ class TestGetPromptAssembler:
 
     def test_caches_instance(self):
         """Should return same instance for same environment."""
-        # Clear cache first
         get_prompt_assembler.cache_clear()
         
         assembler1 = get_prompt_assembler("production")
@@ -209,7 +228,6 @@ class TestGetPromptAssembler:
 
     def test_different_environments_different_instances(self):
         """Should return different instances for different environments."""
-        # Clear cache first
         get_prompt_assembler.cache_clear()
         
         prod = get_prompt_assembler("production")
@@ -217,4 +235,3 @@ class TestGetPromptAssembler:
         assert prod is not staging
         assert prod.environment == "production"
         assert staging.environment == "staging"
-

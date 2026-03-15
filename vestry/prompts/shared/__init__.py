@@ -62,7 +62,6 @@ from vestry.prompts.shared.persona import (
 from vestry.prompts.shared.rules import (
     JSON_OUTPUT_STRICT,
     SAFETY_RAILS_V1,
-    CITATION_REQUIRED,
 )
 from vestry.prompts.shared.skills import (
     CHAIN_OF_THOUGHT_V1,
@@ -75,7 +74,6 @@ __all__ = [
     # Rules
     "JSON_OUTPUT_STRICT",
     "SAFETY_RAILS_V1",
-    "CITATION_REQUIRED",
     # Skills
     "CHAIN_OF_THOUGHT_V1",
 ]
