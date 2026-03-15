@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { cn } from '@/lib/utils';
+import { customFetch } from '@/shared/api';
 import { motion } from 'framer-motion';
 
 const formatRelativeTime = (dateString: string | undefined): string => {
@@ -36,6 +37,11 @@ interface SessionInfo {
   createdAt?: string;
 }
 
+interface SessionHistoryPreviewItem {
+  query?: string;
+  created_at?: string;
+}
+
 interface ChatSessionSidebarProps {
   currentSessionId: string;
   onSessionSelect: (sessionId: string) => void;
@@ -56,50 +62,39 @@ export function ChatSessionSidebar({
   useEffect(() => {
     const fetchSessions = async () => {
       try {
-        const response = await fetch('http://127.0.0.1:8000/agents/sessions', {
-          headers: {
-            'Authorization': 'Bearer dev-token'
-          }
-        });
-        if (response.ok) {
-          const sessionIds: string[] = await response.json();
-          
-          // Fetch previews for all sessions (up to 30 to allow proper sorting)
-          const sessionsWithPreviews = await Promise.all(
-            sessionIds.slice(0, 30).map(async (id) => {
-              try {
-                const historyRes = await fetch(
-                  `http://127.0.0.1:8000/agents/sessions/${id}/history?limit=1`,
-                  { headers: { 'Authorization': 'Bearer dev-token' } }
-                );
-                if (historyRes.ok) {
-                  const history = await historyRes.json();
-                  return {
-                    id,
-                    preview: history[0]?.query?.slice(0, 50) || 'Empty session',
-                    messageCount: history.length,
-                    createdAt: history[0]?.created_at,
-                  };
-                }
-              } catch {
-                // Ignore preview fetch errors
-              }
-              return { id, preview: 'Session ' + id.slice(0, 8) };
-            })
-          );
-          
-          // Sort by creation time (newest first), THEN slice to show top 20
-          const sortedSessions = sessionsWithPreviews
-            .sort((a, b) => {
-              if (!a.createdAt && !b.createdAt) return 0;
-              if (!a.createdAt) return 1;
-              if (!b.createdAt) return -1;
-              return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
-            })
-            .slice(0, 20);
-          
-          setSessions(sortedSessions);
-        }
+        const sessionIds = await customFetch<string[]>('/agents/sessions');
+        
+        // Fetch previews for all sessions (up to 30 to allow proper sorting)
+        const sessionsWithPreviews = await Promise.all(
+          sessionIds.slice(0, 30).map(async (id) => {
+            try {
+              const history = await customFetch<SessionHistoryPreviewItem[]>(
+                `/agents/sessions/${id}/history?limit=1`
+              );
+              return {
+                id,
+                preview: history[0]?.query?.slice(0, 50) || 'Empty session',
+                messageCount: history.length,
+                createdAt: history[0]?.created_at,
+              };
+            } catch {
+              // Ignore preview fetch errors
+            }
+            return { id, preview: 'Session ' + id.slice(0, 8) };
+          })
+        );
+        
+        // Sort by creation time (newest first), THEN slice to show top 20
+        const sortedSessions = sessionsWithPreviews
+          .sort((a, b) => {
+            if (!a.createdAt && !b.createdAt) return 0;
+            if (!a.createdAt) return 1;
+            if (!b.createdAt) return -1;
+            return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
+          })
+          .slice(0, 20);
+        
+        setSessions(sortedSessions);
       } catch (error) {
         console.error('Failed to fetch sessions:', error);
       } finally {

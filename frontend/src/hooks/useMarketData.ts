@@ -1,5 +1,6 @@
-import { useState, useEffect, useRef } from 'react'
 import type { MarketDataResponse } from '@/shared/api/generated/model'
+import { customFetch } from '@/shared/api'
+import { useEffect, useRef, useState } from 'react'
 
 const REFRESH_INTERVAL_MS = 60000 // 60 seconds
 
@@ -16,18 +17,7 @@ export function useMarketData() {
       }
 
       try {
-        const response = await fetch('http://127.0.0.1:8000/market/dashboard', {
-          method: 'GET',
-          headers: {
-            'Authorization': 'Bearer dev-token'
-          }
-        })
-
-        if (!response.ok) {
-          throw new Error(`HTTP ${response.status}: ${response.statusText}`)
-        }
-
-        const data: MarketDataResponse = await response.json()
+        const data = await customFetch<MarketDataResponse>('/market/dashboard')
 
         // Validate data structure
         if (data && Array.isArray(data.fx_rates) && Array.isArray(data.indices) && Array.isArray(data.crypto)) {

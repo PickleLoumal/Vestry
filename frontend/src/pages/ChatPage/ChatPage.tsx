@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import type { ChatMessage } from './types';
-import { parseStreamingResponse, VerificationMapSchema, type LogChunk, type ResultChunk, type TextStreamChunk } from '@/shared/api/streaming';
+import { customFetch, streamAgentChat } from '@/shared/api';
+import { VerificationMapSchema, type LogChunk, type ResultChunk, type TextStreamChunk } from '@/shared/api/streaming';
 import { getTimeCode } from './utils';
 import { TranscriptRow } from './TranscriptRow';
 import { WealthSidebar } from './WealthSidebar';
@@ -21,6 +22,23 @@ const THROTTLE_INTERVAL_MS = 50;
 
 /** Persist last active session between refreshes */
 const SESSION_STORAGE_KEY = 'vestry_active_session';
+
+interface ProviderSwitchResponse {
+  provider?: string;
+  model?: string;
+}
+
+interface SessionHistoryItem {
+  id: string;
+  query: string;
+  created_at: string;
+  thinking_steps?: LogChunk[];
+  thinking_start_ms?: number;
+  markdown?: string | null;
+  response_summary?: string | null;
+  source_urls?: string[] | null;
+  references?: ChatMessage['references'] | null;
+}
 
 const getStorageItem = (key: string): string | null => {
   try {
@@ -114,14 +132,10 @@ export default function ChatPage() {
   useEffect(() => {
     setStorageItem('vestry_llm_provider', provider);
     // Ping backend so it logs the switch immediately
-    fetch('http://127.0.0.1:8000/agents/provider', {
+    customFetch<ProviderSwitchResponse>('/agents/provider', {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': 'Bearer dev-token',
-      },
-      body: JSON.stringify({ provider }),
-    }).then(res => res.json())
+      body: { provider },
+    })
       .then(data => console.log(`[provider] switched → ${data.provider} (${data.model})`))
       .catch(() => { /* backend offline, ignore */ });
   }, [provider]);
@@ -143,20 +157,13 @@ export default function ChatPage() {
   useEffect(() => {
     const fetchQuantMetrics = async () => {
       try {
-        const response = await fetch('http://127.0.0.1:8000/quant/deepscan', {
+        const data = await customFetch<{ metrics?: any }>('/quant/deepscan', {
           method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'Authorization': 'Bearer dev-token'
-          },
-          body: JSON.stringify({})
+          body: {}
         });
 
-        if (response.ok) {
-          const data = await response.json();
-          if (data.metrics) {
-            setQuantMetrics(data.metrics);
-          }
+        if (data.metrics) {
+          setQuantMetrics(data.metrics);
         } else {
           console.log('Initial metrics fetch failed, will populate on first query');
         }
@@ -206,82 +213,71 @@ export default function ChatPage() {
 
   const loadSessionHistory = useCallback(async (id: string) => {
     try {
-      const response = await fetch(`http://127.0.0.1:8000/agents/sessions/${id}/history`, {
-        headers: {
-          'Authorization': 'Bearer dev-token'
-        }
-      });
+      const history = await customFetch<SessionHistoryItem[]>(`/agents/sessions/${id}/history`);
       
-      if (response.ok) {
-        const history = await response.json();
-        
-        if (history.length === 0) {
-          // Empty history - show centered greeting
-          setChatHistory([]);
-          return;
-        }
-        
-        // Convert history to ChatMessage format
-        const messages: ChatMessage[] = [];
-        let msgId = Date.now();
-        for (const item of history) {
-          const timestamp = new Date(item.created_at).toLocaleTimeString('en-US', { 
-            hour12: false, 
-            hour: '2-digit', 
-            minute: '2-digit', 
-            second: '2-digit' 
-          });
-
-          const rawThinkingSteps = Array.isArray(item.thinking_steps) ? item.thinking_steps : [];
-          const thinkingSteps = rawThinkingSteps.map((step: LogChunk) => ({
-            ...step,
-            timestamp: typeof step.timestamp === 'string'
-              ? Number(step.timestamp)
-              : step.timestamp,
-          }));
-          const thinkingStartTime = typeof item.thinking_start_ms === 'number'
-            ? item.thinking_start_ms
-            : (thinkingSteps[0]?.timestamp ?? new Date(item.created_at).getTime());
-          const hasThinkingSteps = thinkingSteps.length > 0;
-          
-          // Add user message
-          messages.push({
-            id: msgId++,
-            role: 'user',
-            content: item.query,
-            timestamp,
-          });
-          
-          const markdown = typeof item.markdown === 'string' && item.markdown.trim().length > 0
-            ? item.markdown
-            : (item.response_summary ?? 'Analysis complete.');
-          const sourceUrls = Array.isArray(item.source_urls) ? item.source_urls : [];
-          const references = Array.isArray(item.references) ? item.references : [];
-
-          messages.push({
-            id: msgId++,
-            role: 'strategist',
-            content: markdown,
-            markdown,
-            sourceUrls,
-            references,
-            timestamp,
-            ref: `HIST-${item.id.slice(0, 4).toUpperCase()}`,
-            thinkingSteps: hasThinkingSteps ? thinkingSteps : undefined,
-            thinkingStartTime: hasThinkingSteps ? thinkingStartTime : undefined,
-          });
-        }
-        
-        setChatHistory(messages);
-        
-        // Scroll to top when loading history
-        setTimeout(() => {
-          scrollContainerRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
-        }, 100);
-      } else {
-        // API error - show empty greeting instead of error message
+      if (history.length === 0) {
+        // Empty history - show centered greeting
         setChatHistory([]);
+        return;
       }
+
+      // Convert history to ChatMessage format
+      const messages: ChatMessage[] = [];
+      let msgId = Date.now();
+      for (const item of history) {
+        const timestamp = new Date(item.created_at).toLocaleTimeString('en-US', { 
+          hour12: false, 
+          hour: '2-digit', 
+          minute: '2-digit', 
+          second: '2-digit' 
+        });
+
+        const rawThinkingSteps = Array.isArray(item.thinking_steps) ? item.thinking_steps : [];
+        const thinkingSteps = rawThinkingSteps.map((step: LogChunk) => ({
+          ...step,
+          timestamp: typeof step.timestamp === 'string'
+            ? Number(step.timestamp)
+            : step.timestamp,
+        }));
+        const thinkingStartTime = typeof item.thinking_start_ms === 'number'
+          ? item.thinking_start_ms
+          : (thinkingSteps[0]?.timestamp ?? new Date(item.created_at).getTime());
+        const hasThinkingSteps = thinkingSteps.length > 0;
+        
+        // Add user message
+        messages.push({
+          id: msgId++,
+          role: 'user',
+          content: item.query,
+          timestamp,
+        });
+        
+        const markdown = typeof item.markdown === 'string' && item.markdown.trim().length > 0
+          ? item.markdown
+          : (item.response_summary ?? 'Analysis complete.');
+        const sourceUrls = Array.isArray(item.source_urls) ? item.source_urls : [];
+        const references = Array.isArray(item.references) ? item.references : [];
+
+        messages.push({
+          id: msgId++,
+          role: 'strategist',
+          content: markdown,
+          markdown,
+          sourceUrls,
+          references,
+          timestamp,
+          ref: `HIST-${item.id.slice(0, 4).toUpperCase()}`,
+          thinkingSteps: hasThinkingSteps ? thinkingSteps : undefined,
+          thinkingStartTime: hasThinkingSteps ? thinkingStartTime : undefined,
+        });
+      }
+      
+      setChatHistory(messages);
+      
+      // Scroll to top when loading history
+      setTimeout(() => {
+        scrollContainerRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+      }, 100);
     } catch (error) {
       console.error('Failed to fetch session history:', error);
       // Network error - show empty greeting instead of error message
@@ -418,17 +414,9 @@ export default function ChatPage() {
     };
 
     try {
-      // Use streaming endpoint for real-time progress (v4.0 architecture)
-      const response = await fetch('http://127.0.0.1:8000/agents/analyze/stream', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': 'Bearer dev-token'
-        },
-        body: JSON.stringify({ query: input, session_id: sessionId, provider })
-      });
-
-      await parseStreamingResponse(response, {
+      await streamAgentChat({
+        endpoint: '/agents/analyze/stream',
+        body: { query: input, session_id: sessionId, provider },
         onLog: (chunk) => {
           setActiveAgent(chunk.agent);
           addThinkingStep(chunk);
@@ -503,25 +491,18 @@ export default function ChatPage() {
     ));
 
     try {
-      const response = await fetch('http://127.0.0.1:8000/agents/verify', {
+      const raw = await customFetch<unknown>('/agents/verify', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': 'Bearer dev-token',
-        },
-        body: JSON.stringify({
+        body: {
           session_id: sessionId,
           markdown: msg.markdown ?? msg.content,
-        }),
+        },
       });
-
-      if (!response.ok) {
-        throw new Error(`Verification failed: ${response.status}`);
-      }
-
-      const raw = await response.json();
       const parsed = VerificationMapSchema.safeParse(raw);
-      const map = parsed.success ? parsed.data : raw;
+      if (!parsed.success) {
+        throw new Error('Invalid verification response');
+      }
+      const map = parsed.data;
 
       setChatHistory(prev => prev.map(m =>
         m.id === msg.id ? { ...m, verificationMap: map, isVerifying: false } : m

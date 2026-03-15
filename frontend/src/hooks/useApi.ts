@@ -1,5 +1,6 @@
 import { useState, useCallback } from 'react'
 import type { HealthResponse, QuantReport } from '@/shared/api/types'
+import { getApiBaseUrl, getAuthToken } from '@/shared/api/runtime'
 
 export interface ApiConfig {
   url: string
@@ -25,8 +26,8 @@ function setStorageItem(key: string, value: string): void {
 
 export function useApi() {
   const [config, setConfig] = useState<ApiConfig>(() => ({
-    url: getStorageItem('vestry_api_url', 'http://127.0.0.1:8000'),
-    token: getStorageItem('vestry_api_token', 'dev-token')
+    url: getStorageItem('vestry_api_url', getApiBaseUrl()),
+    token: getStorageItem('vestry_api_token', getAuthToken())
   }))
 
   const updateConfig = useCallback((newConfig: Partial<ApiConfig>) => {
@@ -40,7 +41,7 @@ export function useApi() {
 
   const healthCheck = useCallback(async (): Promise<HealthResponse> => {
     const res = await fetch(`${config.url.replace(/\/$/, '')}/health`, {
-      headers: { 'Authorization': `Bearer ${config.token}` }
+      headers: { Authorization: `Bearer ${config.token}` }
     })
     if (!res.ok) throw new Error(`HTTP ${res.status}`)
     return res.json()
@@ -49,8 +50,8 @@ export function useApi() {
   const deepScan = useCallback(async (): Promise<QuantReport> => {
     const res = await fetch(`${config.url.replace(/\/$/, '')}/quant/deepscan`, {
       method: 'POST',
-      headers: { 
-        'Authorization': `Bearer ${config.token}`,
+      headers: {
+        Authorization: `Bearer ${config.token}`,
         'Content-Type': 'application/json'
       },
       body: JSON.stringify({

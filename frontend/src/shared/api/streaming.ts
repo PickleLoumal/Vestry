@@ -13,6 +13,8 @@
 
 import { z } from 'zod'
 
+import { getApiBaseUrl, getAuthToken } from './runtime'
+
 // =============================================================================
 // Zod Schemas (Single Source of Truth for Runtime Validation)
 // =============================================================================
@@ -433,15 +435,19 @@ export async function streamAgentChat(options: {
   baseUrl?: string
   signal?: AbortSignal
 } & StreamParserOptions): Promise<void> {
-  const { endpoint, body, token, baseUrl = '', signal, ...parserOptions } = options
+  const { endpoint, body, token, baseUrl, signal, ...parserOptions } = options
+  const resolvedToken = token ?? getAuthToken()
+  const resolvedBaseUrl = baseUrl ?? getApiBaseUrl()
 
   const headers: Record<string, string> = {}
-  if (token) {
-    headers['Authorization'] = token.startsWith('Bearer ') ? token : `Bearer ${token}`
+  if (resolvedToken) {
+    headers.Authorization = resolvedToken.startsWith('Bearer ')
+      ? resolvedToken
+      : `Bearer ${resolvedToken}`
   }
 
   const response = await createStreamRequest(endpoint, body, {
-    baseUrl,
+    baseUrl: resolvedBaseUrl,
     headers,
     signal,
   })

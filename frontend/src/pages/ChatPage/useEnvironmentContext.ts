@@ -1,3 +1,4 @@
+import { customFetch } from '@/shared/api';
 import { useEffect, useState } from 'react';
 
 export interface EnvContext {
@@ -84,11 +85,12 @@ export function useEnvironmentContext(): EnvContext {
       }
 
       try {
-        const res = await fetch('http://127.0.0.1:8000/context/environment', {
-          headers: { Authorization: 'Bearer dev-token' },
-        });
-        if (!res.ok) return;
-        const data = await res.json();
+        const data = await customFetch<{
+          city: string | null;
+          timezone: string | null;
+          temperature: number | null;
+          weather: string | null;
+        }>('/context/environment');
 
         if (data.city || data.weather) {
           try { sessionStorage.setItem(STORAGE_KEY, JSON.stringify(data)); } catch { /* */ }
