@@ -99,6 +99,24 @@ check_docker_status() {
         fi
     fi
     
+    # ============================================================
+    # 确保 RAG PostgreSQL (pgvector) 运行 (Memory/RAG 依赖)
+    # ============================================================
+    local RAG_PORT=5433
+    if pg_isready -h localhost -p $RAG_PORT -q 2>/dev/null; then
+        echo -e "${GREEN}[RAG DB]${NC} PostgreSQL+pgvector is running on port $RAG_PORT ✓"
+    else
+        echo ""
+        echo -e "${RED}[RAG DB]${NC} PostgreSQL+pgvector NOT running on port $RAG_PORT"
+        echo -e "${YELLOW}[RAG DB]${NC} Session history, CFO knowledge, and success-case learning will be disabled."
+        echo -e "${YELLOW}[RAG DB]${NC} To fix, start your pgvector container:"
+        echo -e "${YELLOW}         ${NC} docker start vestry-rag-db   ${BLUE}# if container exists${NC}"
+        echo -e "${YELLOW}         ${NC} # or: docker run -d --name vestry-rag-db -p 5433:5432 \\"
+        echo -e "${YELLOW}         ${NC}   -e POSTGRES_DB=vestry_rag -e POSTGRES_USER=vestry \\"
+        echo -e "${YELLOW}         ${NC}   -e POSTGRES_PASSWORD=vestry_password pgvector/pgvector:pg16"
+        echo ""
+    fi
+
     echo ""
 }
 
