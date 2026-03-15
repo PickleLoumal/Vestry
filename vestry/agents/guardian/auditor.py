@@ -36,7 +36,7 @@ class Auditor:
         """
         # Build system prompt from atomic components
         system_prompt = self.prompts.build(
-            "guardian-auditor",
+            "guardian/auditor-v1",
             components=[
                 "shared/persona/skeptic-auditor-v1",
                 "shared/rules/json-output-strict",

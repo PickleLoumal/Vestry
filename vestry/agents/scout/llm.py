@@ -82,7 +82,7 @@ class IntelligenceSynthesizer:
             # Build system prompt from atomic components
             prompt_start = time.time()
             system_prompt = self.prompts.build(
-                "scout-planner",
+                "scout/planner-v1",
                 components=[
                     "shared/rules/json-output-strict",
                 ],
@@ -197,10 +197,9 @@ class IntelligenceSynthesizer:
             # Build system prompt from atomic components
             prompt_start = time.time()
             system_prompt = self.prompts.build(
-                "scout-synthesizer",
+                "scout/synthesizer-v1",
                 components=[
                     "shared/rules/json-output-strict",
-                    "shared/rules/citation-required",
                 ],
                 fallback=SCOUT_SYNTHESIZER,
             )

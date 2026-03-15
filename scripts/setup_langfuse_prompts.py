@@ -59,17 +59,19 @@ Recommended Order:
         print_separator()
 
     print("""
-✅ Setup Complete Checklist:
+Setup Complete Checklist:
 [ ] shared/persona/vestry-core-v1
 [ ] shared/persona/skeptic-auditor-v1
 [ ] shared/rules/json-output-strict
 [ ] shared/rules/safety-rails-v1
-[ ] shared/rules/citation-required
 [ ] shared/skills/chain-of-thought-v1
-[ ] strategist-cfo (or strategist/synthesis-v1)
-[ ] scout-planner (or scout/planner-v1)
-[ ] scout-synthesizer (or scout/synthesizer-v1)
-[ ] guardian-auditor (or guardian/auditor-v1)
+[ ] strategist/system-v10
+[ ] orchestrator/system-v1
+[ ] scout/planner-v1
+[ ] scout/synthesizer-v1
+[ ] guardian/auditor-v1
+[ ] guardian/extractor-v1
+[ ] guardian/formula-generator-v1
 
 After creating prompts:
 1. Add "production" label to prompts ready for production

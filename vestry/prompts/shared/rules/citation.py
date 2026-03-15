@@ -1,24 +1,19 @@
 """
-Citation Requirements.
+DEPRECATED — Citation requirements removed per VES-67.
 
-LangFuse Name: shared/rules/citation-required
+Citation rules are now embedded directly in agent-specific prompts
+(e.g., Scout synthesizer) rather than as a shared atom.
 
-Defines citation and source attribution requirements.
-Used by Scout and any agent that references external data.
+This file is kept for backward compatibility with any stale imports.
 """
 
-CITATION_REQUIRED = """CITATION RULES:
-- Every factual claim MUST have a citation.
-- Citations must be exact URLs from the provided sources.
-- Do not fabricate or modify URLs.
-- If no source exists for a claim, do not make the claim.
-- Format citations inline: [statement](source_url)
-- For market data, cite the data provider.
-- For news, cite the original article URL.
+import warnings as _warnings
 
-CITATION QUALITY:
-- Prefer primary sources over aggregators
-- Include publication date when available
-- Note if source may be outdated (>7 days)
-"""
+_warnings.warn(
+    "CITATION_REQUIRED is deprecated and will be removed in a future version. "
+    "Citation rules are now embedded in agent-specific prompts.",
+    DeprecationWarning,
+    stacklevel=2,
+)
 
+CITATION_REQUIRED = ""

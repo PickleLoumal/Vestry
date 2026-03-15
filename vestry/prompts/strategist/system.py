@@ -7,6 +7,7 @@ v10.0 Architecture (Personality-Only):
 - Let the model express naturally based on its training
 - Bilingual support (EN/ZH)
 - Citation-free (Guardian handles post-hoc verification)
+- Uses PromptAssembler for LangFuse/registry prompt management
 """
 
 from __future__ import annotations
@@ -73,7 +74,7 @@ def build_system_prompt(cfo_knowledge: list[KnowledgeEntry] | None = None) -> st
     1. STRATEGIST_IDENTITY - Role, character, prime directives, hard rules
     2. CFO Knowledge - RAG-retrieved principles (dynamic, optional)
     
-    Removed OUTPUT_FORMAT - no structured format constraints, let the model express naturally.
+    Uses PromptAssembler for LangFuse integration with local fallback.
     
     Args:
         cfo_knowledge: Optional RAG-retrieved CFO knowledge entries
@@ -81,12 +82,16 @@ def build_system_prompt(cfo_knowledge: list[KnowledgeEntry] | None = None) -> st
     Returns:
         Complete system prompt string
     """
+    from vestry.prompts.assembler import get_prompt_assembler
+
+    assembler = get_prompt_assembler()
+    base = assembler.get_prompt("strategist/system-v10", fallback=STRATEGIST_IDENTITY)
+
     parts = [
         get_date_header(),
-        STRATEGIST_IDENTITY,
+        base,
     ]
 
-    # Inject CFO knowledge if available
     if cfo_knowledge:
         parts.append(build_cfo_knowledge_section(cfo_knowledge))
     
