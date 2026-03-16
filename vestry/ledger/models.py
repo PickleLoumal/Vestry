@@ -221,10 +221,13 @@ class InstallmentModel(Base):
     )
     name: Mapped[str] = mapped_column(String(255), nullable=False)
     total_amount: Mapped[Decimal] = mapped_column(Numeric(18, 2), nullable=False)
+    original_amount: Mapped[Decimal | None] = mapped_column(Numeric(18, 2), nullable=True)
     currency: Mapped[str] = mapped_column(String(3), nullable=False, default="HKD")
     installments_total: Mapped[int] = mapped_column(Integer, nullable=False)
     installments_paid: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     installment_amount: Mapped[Decimal] = mapped_column(Numeric(18, 2), nullable=False)
+    fee_total: Mapped[Decimal | None] = mapped_column(Numeric(18, 2), nullable=True, default=Decimal("0"))
+    fee_per_period: Mapped[Decimal | None] = mapped_column(Numeric(18, 2), nullable=True, default=Decimal("0"))
     start_date: Mapped[date] = mapped_column(Date, nullable=False)
     next_due_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     account_id: Mapped[uuid.UUID] = mapped_column(
@@ -237,6 +240,14 @@ class InstallmentModel(Base):
         ForeignKey("categories.id", ondelete="SET NULL"),
         nullable=True,
     )
+    source_transaction_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("transactions.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="active")
+    auto_post: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,

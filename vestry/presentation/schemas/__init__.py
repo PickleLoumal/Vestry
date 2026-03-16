@@ -63,12 +63,15 @@ from vestry.presentation.schemas.budgets import (
 )
 from vestry.presentation.schemas.contracts import ResponseType
 from vestry.presentation.schemas.installments import (
+    InstallmentAutoPostItem,
+    InstallmentAutoPostResponse,
     InstallmentCreateRequest,
     InstallmentDeleteResponse,
     InstallmentListResponse,
     InstallmentPayRequest,
     InstallmentPayResponse,
     InstallmentResponse,
+    InstallmentUpdateRequest,
 )
 from vestry.presentation.schemas.ledgers import (
     LedgerCreateRequest,
@@ -188,12 +191,15 @@ __all__ = [
     "ExpenseSpike",
     "FinancialStructure",
     # Installments
+    "InstallmentAutoPostItem",
+    "InstallmentAutoPostResponse",
     "InstallmentCreateRequest",
     "InstallmentDeleteResponse",
     "InstallmentListResponse",
     "InstallmentPayRequest",
     "InstallmentPayResponse",
     "InstallmentResponse",
+    "InstallmentUpdateRequest",
     "IntentInfo",
     # Ledgers
     "LedgerCreateRequest",

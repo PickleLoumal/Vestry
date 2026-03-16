@@ -1,5 +1,5 @@
 """
-Installment repository for bank installment plans.
+Installment repository for bank installment plans (IPP / statement installments).
 """
 
 from __future__ import annotations
@@ -19,15 +19,18 @@ from vestry.ledger.repositories.base import LedgerRepositoryBase
 class LedgerInstallmentRepository(LedgerRepositoryBase):
     """CRUD operations for installment schedules."""
 
-    async def list(self) -> list[dict[str, Any]]:
+    async def list(self, active_only: bool = False) -> list[dict[str, Any]]:
         async with session_scope() as session:
             ledger_id = await self._resolve_ledger_id(session)
+            stmt = select(InstallmentModel).where(
+                InstallmentModel.ledger_id == ledger_id
+            )
+            if active_only:
+                stmt = stmt.where(InstallmentModel.status == "active")
             rows = (
                 (
                     await session.execute(
-                        select(InstallmentModel)
-                        .where(InstallmentModel.ledger_id == ledger_id)
-                        .order_by(InstallmentModel.next_due_date.asc().nulls_last())
+                        stmt.order_by(InstallmentModel.next_due_date.asc().nulls_last())
                     )
                 )
                 .scalars()
@@ -55,6 +58,12 @@ class LedgerInstallmentRepository(LedgerRepositoryBase):
         next_due_date: date | None,
         account_id: str,
         category_id: str | None,
+        original_amount: Decimal | None = None,
+        fee_total: Decimal | None = None,
+        fee_per_period: Decimal | None = None,
+        source_transaction_id: str | None = None,
+        auto_post: bool = False,
+        notes: str | None = None,
     ) -> dict[str, Any]:
         async with session_scope() as session:
             ledger_id = await self._resolve_ledger_id(session)
@@ -62,16 +71,63 @@ class LedgerInstallmentRepository(LedgerRepositoryBase):
                 ledger_id=ledger_id,
                 name=name,
                 total_amount=total_amount,
+                original_amount=original_amount,
                 currency=currency.upper(),
                 installments_total=installments_total,
                 installments_paid=0,
                 installment_amount=installment_amount,
+                fee_total=fee_total or Decimal("0"),
+                fee_per_period=fee_per_period or Decimal("0"),
                 start_date=start_date,
                 next_due_date=next_due_date,
                 account_id=self._coerce_uuid(account_id),
                 category_id=self._coerce_uuid(category_id),
+                source_transaction_id=self._coerce_uuid(source_transaction_id),
+                status="active",
+                auto_post=auto_post,
+                notes=notes,
             )
             session.add(row)
+            await session.flush()
+            return self._to_dict(row)
+
+    async def update(
+        self,
+        installment_id: str,
+        **changes: Any,
+    ) -> dict[str, Any] | None:
+        async with session_scope() as session:
+            ledger_id = await self._resolve_ledger_id(session)
+            row = await session.get(InstallmentModel, self._coerce_uuid(installment_id))
+            if row is None or row.ledger_id != ledger_id:
+                return None
+
+            allowed_str = {"name", "currency", "status", "notes"}
+            allowed_decimal = {
+                "total_amount", "original_amount", "installment_amount",
+                "fee_total", "fee_per_period",
+            }
+            allowed_int = {"installments_total"}
+            allowed_bool = {"auto_post"}
+            allowed_date = {"start_date", "next_due_date"}
+            allowed_uuid = {"account_id", "category_id", "source_transaction_id"}
+
+            for key, value in changes.items():
+                if value is None and key not in {"notes", "next_due_date", "category_id", "source_transaction_id"}:
+                    continue
+                if key in allowed_str:
+                    setattr(row, key, value)
+                elif key in allowed_decimal and value is not None:
+                    setattr(row, key, Decimal(str(value)))
+                elif key in allowed_int and value is not None:
+                    setattr(row, key, int(value))
+                elif key in allowed_bool and value is not None:
+                    setattr(row, key, bool(value))
+                elif key in allowed_date:
+                    setattr(row, key, value)
+                elif key in allowed_uuid:
+                    setattr(row, key, self._coerce_uuid(value))
+
             await session.flush()
             return self._to_dict(row)
 
@@ -86,7 +142,7 @@ class LedgerInstallmentRepository(LedgerRepositoryBase):
             row = await session.get(InstallmentModel, self._coerce_uuid(installment_id))
             if row is None or row.ledger_id != ledger_id:
                 return None
-            if row.installments_paid >= row.installments_total:
+            if row.status != "active" or row.installments_paid >= row.installments_total:
                 return None
 
             posted_on = payment_date or date.today()
@@ -101,7 +157,7 @@ class LedgerInstallmentRepository(LedgerRepositoryBase):
                 type="expense",
                 date=posted_on,
                 description=(
-                    f"Installment Payment: {row.name} "
+                    f"Installment: {row.name} "
                     f"({next_payment_number}/{row.installments_total})"
                 ),
                 tags=["installment"],
@@ -113,19 +169,94 @@ class LedgerInstallmentRepository(LedgerRepositoryBase):
             row.installments_paid = min(
                 row.installments_paid + 1, row.installments_total
             )
-            if next_due_date is not None:
-                row.next_due_date = next_due_date
-            elif row.installments_paid >= row.installments_total:
+
+            if row.installments_paid >= row.installments_total:
+                row.status = "completed"
                 row.next_due_date = None
+            elif next_due_date is not None:
+                row.next_due_date = next_due_date
             elif row.next_due_date is not None:
                 row.next_due_date = self._add_months(row.next_due_date, 1)
             else:
                 row.next_due_date = self._add_months(posted_on, 1)
+
             await session.flush()
             payload = self._to_dict(row)
             payload["transaction_id"] = self._uuid_str(transaction.id)
             payload["payment_date"] = posted_on.isoformat()
             return payload
+
+    async def run_auto_post(self, as_of: date | None = None) -> dict[str, Any]:
+        """Post due installment payments for all auto_post plans."""
+        run_date = as_of or date.today()
+        posted: list[dict[str, Any]] = []
+
+        async with session_scope() as session:
+            ledger_id = await self._resolve_ledger_id(session)
+            due_rows = (
+                (
+                    await session.execute(
+                        select(InstallmentModel)
+                        .where(
+                            InstallmentModel.ledger_id == ledger_id,
+                            InstallmentModel.status == "active",
+                            InstallmentModel.auto_post.is_(True),
+                            InstallmentModel.next_due_date <= run_date,
+                            InstallmentModel.installments_paid < InstallmentModel.installments_total,
+                        )
+                        .order_by(InstallmentModel.next_due_date.asc())
+                    )
+                )
+                .scalars()
+                .all()
+            )
+
+            for row in due_rows:
+                posted_on = row.next_due_date or run_date
+                next_payment_number = row.installments_paid + 1
+                transaction = TransactionModel(
+                    ledger_id=ledger_id,
+                    account_id=row.account_id,
+                    counter_account_id=None,
+                    category_id=row.category_id,
+                    amount=row.installment_amount,
+                    currency=row.currency,
+                    type="expense",
+                    date=posted_on,
+                    description=(
+                        f"Installment: {row.name} "
+                        f"({next_payment_number}/{row.installments_total})"
+                    ),
+                    tags=["installment", "auto_post"],
+                    external_ref=f"installment:{self._uuid_str(row.id)}:{next_payment_number}",
+                )
+                session.add(transaction)
+                await session.flush()
+
+                row.installments_paid = next_payment_number
+                if row.installments_paid >= row.installments_total:
+                    row.status = "completed"
+                    row.next_due_date = None
+                else:
+                    row.next_due_date = self._add_months(posted_on, 1)
+
+                posted.append({
+                    "installment_id": self._uuid_str(row.id),
+                    "transaction_id": self._uuid_str(transaction.id),
+                    "name": row.name,
+                    "amount": float(row.installment_amount),
+                    "currency": row.currency,
+                    "payment_number": next_payment_number,
+                    "posted_date": posted_on.isoformat(),
+                    "next_due_date": row.next_due_date.isoformat() if row.next_due_date else None,
+                    "status": row.status,
+                })
+
+        return {
+            "as_of": run_date.isoformat(),
+            "posted_count": len(posted),
+            "posted": posted,
+        }
 
     async def delete(self, installment_id: str) -> bool:
         async with session_scope() as session:
@@ -142,16 +273,21 @@ class LedgerInstallmentRepository(LedgerRepositoryBase):
             "ledger_id": self._uuid_str(row.ledger_id),
             "name": row.name,
             "total_amount": float(row.total_amount),
+            "original_amount": float(row.original_amount) if row.original_amount is not None else None,
             "currency": row.currency,
             "installments_total": row.installments_total,
             "installments_paid": row.installments_paid,
             "installment_amount": float(row.installment_amount),
+            "fee_total": float(row.fee_total) if row.fee_total else 0.0,
+            "fee_per_period": float(row.fee_per_period) if row.fee_per_period else 0.0,
             "start_date": row.start_date.isoformat(),
-            "next_due_date": row.next_due_date.isoformat()
-            if row.next_due_date
-            else None,
+            "next_due_date": row.next_due_date.isoformat() if row.next_due_date else None,
             "account_id": self._uuid_str(row.account_id),
             "category_id": self._uuid_str(row.category_id),
+            "source_transaction_id": self._uuid_str(row.source_transaction_id),
+            "status": row.status,
+            "auto_post": row.auto_post,
+            "notes": row.notes,
         }
 
     def _add_months(self, current: date, months: int) -> date:
