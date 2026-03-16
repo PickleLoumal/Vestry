@@ -33,6 +33,7 @@ export * from './generated/endpoints/market-data/market-data'
 export * from './generated/endpoints/accounts/accounts'
 export * from './generated/endpoints/ledgers/ledgers'
 export * from './generated/endpoints/categories/categories'
+export * from './generated/endpoints/installments/installments'
 
 // Types (auto-generated from Pydantic models)
 export type * from './generated/model'

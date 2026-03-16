@@ -3183,6 +3183,114 @@
         }
       }
     },
+    "/installments/settle/preview": {
+      "post": {
+        "tags": [
+          "Installments"
+        ],
+        "summary": "Preview Installment Settle",
+        "operationId": "preview_installment_settle_installments_settle_preview_post",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Bearer token for authentication",
+              "title": "Authorization"
+            },
+            "description": "Bearer token for authentication"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InstallmentSettlePreviewRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InstallmentSettlePreviewResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/installments/settle": {
+      "post": {
+        "tags": [
+          "Installments"
+        ],
+        "summary": "Settle Installment",
+        "operationId": "settle_installment_installments_settle_post",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Bearer token for authentication",
+              "title": "Authorization"
+            },
+            "description": "Bearer token for authentication"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InstallmentSettleRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InstallmentSettleResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/installments/{installment_id}": {
       "patch": {
         "tags": [
@@ -5481,6 +5589,42 @@
         "title": "InstallmentAutoPostResponse",
         "description": "Result of installment auto-post run."
       },
+      "InstallmentConfirmationSnapshotResponse": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "installment_id": {
+            "type": "string",
+            "title": "Installment Id"
+          },
+          "snapshot": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Snapshot"
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "installment_id",
+          "snapshot"
+        ],
+        "title": "InstallmentConfirmationSnapshotResponse",
+        "description": "Persisted immutable confirmation snapshot."
+      },
       "InstallmentCreateRequest": {
         "properties": {
           "name": {
@@ -5514,6 +5658,16 @@
             "minLength": 3,
             "title": "Currency",
             "default": "HKD"
+          },
+          "frequency": {
+            "type": "string",
+            "enum": [
+              "weekly",
+              "monthly",
+              "yearly"
+            ],
+            "title": "Frequency",
+            "default": "monthly"
           },
           "installments_total": {
             "type": "integer",
@@ -5757,6 +5911,16 @@
             "type": "string",
             "title": "Currency"
           },
+          "frequency": {
+            "type": "string",
+            "enum": [
+              "weekly",
+              "monthly",
+              "yearly"
+            ],
+            "title": "Frequency",
+            "default": "monthly"
+          },
           "installments_total": {
             "type": "integer",
             "title": "Installments Total"
@@ -5879,6 +6043,538 @@
         "title": "InstallmentResponse",
         "description": "Installment response payload."
       },
+      "InstallmentSettlePreviewRequest": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "total_amount": {
+            "type": "number",
+            "exclusiveMinimum": 0.0,
+            "title": "Total Amount"
+          },
+          "original_amount": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Original Amount"
+          },
+          "currency": {
+            "type": "string",
+            "maxLength": 3,
+            "minLength": 3,
+            "title": "Currency",
+            "default": "HKD"
+          },
+          "frequency": {
+            "type": "string",
+            "enum": [
+              "weekly",
+              "monthly",
+              "yearly"
+            ],
+            "title": "Frequency",
+            "default": "monthly"
+          },
+          "installments_total": {
+            "type": "integer",
+            "maximum": 600.0,
+            "exclusiveMinimum": 0.0,
+            "title": "Installments Total"
+          },
+          "installment_amount": {
+            "type": "number",
+            "exclusiveMinimum": 0.0,
+            "title": "Installment Amount"
+          },
+          "fee_total": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fee Total"
+          },
+          "fee_per_period": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fee Per Period"
+          },
+          "settle_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Settle Date"
+          },
+          "first_due_date": {
+            "type": "string",
+            "format": "date",
+            "title": "First Due Date"
+          },
+          "first_payment_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Payment Date"
+          },
+          "account_id": {
+            "type": "string",
+            "title": "Account Id"
+          },
+          "category_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category Id"
+          },
+          "source_transaction_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Transaction Id"
+          },
+          "auto_post": {
+            "type": "boolean",
+            "title": "Auto Post",
+            "default": false
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "total_amount",
+          "installments_total",
+          "installment_amount",
+          "settle_date",
+          "first_due_date",
+          "account_id"
+        ],
+        "title": "InstallmentSettlePreviewRequest",
+        "description": "Request payload for previewing an installment setup."
+      },
+      "InstallmentSettlePreviewResponse": {
+        "properties": {
+          "summary": {
+            "$ref": "#/components/schemas/InstallmentSettleSummary"
+          },
+          "timeline": {
+            "items": {
+              "$ref": "#/components/schemas/InstallmentTimelineItem"
+            },
+            "type": "array",
+            "title": "Timeline"
+          },
+          "record_first_payment": {
+            "type": "boolean",
+            "title": "Record First Payment"
+          },
+          "installments_paid_after_settle": {
+            "type": "integer",
+            "title": "Installments Paid After Settle"
+          },
+          "next_due_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Due Date"
+          }
+        },
+        "type": "object",
+        "required": [
+          "summary",
+          "timeline",
+          "record_first_payment",
+          "installments_paid_after_settle"
+        ],
+        "title": "InstallmentSettlePreviewResponse",
+        "description": "Preview payload returned before final installment creation."
+      },
+      "InstallmentSettleRequest": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "total_amount": {
+            "type": "number",
+            "exclusiveMinimum": 0.0,
+            "title": "Total Amount"
+          },
+          "original_amount": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Original Amount"
+          },
+          "currency": {
+            "type": "string",
+            "maxLength": 3,
+            "minLength": 3,
+            "title": "Currency",
+            "default": "HKD"
+          },
+          "frequency": {
+            "type": "string",
+            "enum": [
+              "weekly",
+              "monthly",
+              "yearly"
+            ],
+            "title": "Frequency",
+            "default": "monthly"
+          },
+          "installments_total": {
+            "type": "integer",
+            "maximum": 600.0,
+            "exclusiveMinimum": 0.0,
+            "title": "Installments Total"
+          },
+          "installment_amount": {
+            "type": "number",
+            "exclusiveMinimum": 0.0,
+            "title": "Installment Amount"
+          },
+          "fee_total": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fee Total"
+          },
+          "fee_per_period": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fee Per Period"
+          },
+          "settle_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Settle Date"
+          },
+          "first_due_date": {
+            "type": "string",
+            "format": "date",
+            "title": "First Due Date"
+          },
+          "first_payment_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Payment Date"
+          },
+          "account_id": {
+            "type": "string",
+            "title": "Account Id"
+          },
+          "category_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category Id"
+          },
+          "source_transaction_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Transaction Id"
+          },
+          "auto_post": {
+            "type": "boolean",
+            "title": "Auto Post",
+            "default": false
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "total_amount",
+          "installments_total",
+          "installment_amount",
+          "settle_date",
+          "first_due_date",
+          "account_id"
+        ],
+        "title": "InstallmentSettleRequest",
+        "description": "Request payload for confirming an installment setup."
+      },
+      "InstallmentSettleResponse": {
+        "properties": {
+          "installment": {
+            "$ref": "#/components/schemas/InstallmentResponse"
+          },
+          "record_first_payment": {
+            "type": "boolean",
+            "title": "Record First Payment"
+          },
+          "first_payment_transaction_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Payment Transaction Id"
+          },
+          "confirmation": {
+            "$ref": "#/components/schemas/InstallmentConfirmationSnapshotResponse"
+          }
+        },
+        "type": "object",
+        "required": [
+          "installment",
+          "record_first_payment",
+          "confirmation"
+        ],
+        "title": "InstallmentSettleResponse",
+        "description": "Result of the confirmed installment settle flow."
+      },
+      "InstallmentSettleSummary": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "account_id": {
+            "type": "string",
+            "title": "Account Id"
+          },
+          "category_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category Id"
+          },
+          "currency": {
+            "type": "string",
+            "title": "Currency"
+          },
+          "total_amount": {
+            "type": "number",
+            "title": "Total Amount"
+          },
+          "installments_total": {
+            "type": "integer",
+            "title": "Installments Total"
+          },
+          "installment_amount": {
+            "type": "number",
+            "title": "Installment Amount"
+          },
+          "frequency": {
+            "type": "string",
+            "enum": [
+              "weekly",
+              "monthly",
+              "yearly"
+            ],
+            "title": "Frequency"
+          },
+          "settle_date": {
+            "type": "string",
+            "title": "Settle Date"
+          },
+          "first_due_date": {
+            "type": "string",
+            "title": "First Due Date"
+          },
+          "first_payment_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Payment Date"
+          },
+          "record_first_payment": {
+            "type": "boolean",
+            "title": "Record First Payment"
+          },
+          "next_due_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Due Date"
+          },
+          "auto_post": {
+            "type": "boolean",
+            "title": "Auto Post",
+            "default": false
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "account_id",
+          "currency",
+          "total_amount",
+          "installments_total",
+          "installment_amount",
+          "frequency",
+          "settle_date",
+          "first_due_date",
+          "record_first_payment"
+        ],
+        "title": "InstallmentSettleSummary",
+        "description": "Display-friendly summary for preview and confirmation."
+      },
+      "InstallmentTimelineItem": {
+        "properties": {
+          "sequence": {
+            "type": "integer",
+            "title": "Sequence"
+          },
+          "due_date": {
+            "type": "string",
+            "title": "Due Date"
+          },
+          "amount": {
+            "type": "number",
+            "title": "Amount"
+          },
+          "currency": {
+            "type": "string",
+            "title": "Currency"
+          },
+          "recorded_at_settle": {
+            "type": "boolean",
+            "title": "Recorded At Settle",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "sequence",
+          "due_date",
+          "amount",
+          "currency"
+        ],
+        "title": "InstallmentTimelineItem",
+        "description": "Single projected installment event for preview/confirmation."
+      },
       "InstallmentUpdateRequest": {
         "properties": {
           "name": {
@@ -5930,6 +6626,22 @@
               }
             ],
             "title": "Currency"
+          },
+          "frequency": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "weekly",
+                  "monthly",
+                  "yearly"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Frequency"
           },
           "installments_total": {
             "anyOf": [

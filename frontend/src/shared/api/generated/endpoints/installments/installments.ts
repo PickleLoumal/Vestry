@@ -30,6 +30,10 @@ import type {
   InstallmentPayRequest,
   InstallmentPayResponse,
   InstallmentResponse,
+  InstallmentSettlePreviewRequest,
+  InstallmentSettlePreviewResponse,
+  InstallmentSettleRequest,
+  InstallmentSettleResponse,
   InstallmentUpdateRequest,
   ListInstallmentsInstallmentsGetParams,
 } from '../../model'
@@ -316,6 +320,232 @@ export const useCreateInstallmentInstallmentsPost = <
   TContext
 > => {
   const mutationOptions = getCreateInstallmentInstallmentsPostMutationOptions(options)
+
+  return useMutation(mutationOptions, queryClient)
+}
+/**
+ * @summary Preview Installment Settle
+ */
+export type previewInstallmentSettleInstallmentsSettlePreviewPostResponse200 = {
+  data: InstallmentSettlePreviewResponse
+  status: 200
+}
+
+export type previewInstallmentSettleInstallmentsSettlePreviewPostResponse422 = {
+  data: HTTPValidationError
+  status: 422
+}
+
+export type previewInstallmentSettleInstallmentsSettlePreviewPostResponseSuccess =
+  previewInstallmentSettleInstallmentsSettlePreviewPostResponse200 & {
+    headers: Headers
+  }
+export type previewInstallmentSettleInstallmentsSettlePreviewPostResponseError =
+  previewInstallmentSettleInstallmentsSettlePreviewPostResponse422 & {
+    headers: Headers
+  }
+
+export type previewInstallmentSettleInstallmentsSettlePreviewPostResponse =
+  | previewInstallmentSettleInstallmentsSettlePreviewPostResponseSuccess
+  | previewInstallmentSettleInstallmentsSettlePreviewPostResponseError
+
+export const getPreviewInstallmentSettleInstallmentsSettlePreviewPostUrl = () => {
+  return `/installments/settle/preview`
+}
+
+export const previewInstallmentSettleInstallmentsSettlePreviewPost = async (
+  installmentSettlePreviewRequest: InstallmentSettlePreviewRequest,
+  options?: RequestInit
+): Promise<previewInstallmentSettleInstallmentsSettlePreviewPostResponse> => {
+  return customFetch<previewInstallmentSettleInstallmentsSettlePreviewPostResponse>(
+    getPreviewInstallmentSettleInstallmentsSettlePreviewPostUrl(),
+    {
+      ...options,
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...options?.headers },
+      body: JSON.stringify(installmentSettlePreviewRequest),
+    }
+  )
+}
+
+export const getPreviewInstallmentSettleInstallmentsSettlePreviewPostMutationOptions = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof previewInstallmentSettleInstallmentsSettlePreviewPost>>,
+    TError,
+    { data: InstallmentSettlePreviewRequest },
+    TContext
+  >
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof previewInstallmentSettleInstallmentsSettlePreviewPost>>,
+  TError,
+  { data: InstallmentSettlePreviewRequest },
+  TContext
+> => {
+  const mutationKey = ['previewInstallmentSettleInstallmentsSettlePreviewPost']
+  const { mutation: mutationOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey } }
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof previewInstallmentSettleInstallmentsSettlePreviewPost>>,
+    { data: InstallmentSettlePreviewRequest }
+  > = (props) => {
+    const { data } = props ?? {}
+
+    return previewInstallmentSettleInstallmentsSettlePreviewPost(data)
+  }
+
+  return { mutationFn, ...mutationOptions }
+}
+
+export type PreviewInstallmentSettleInstallmentsSettlePreviewPostMutationResult = NonNullable<
+  Awaited<ReturnType<typeof previewInstallmentSettleInstallmentsSettlePreviewPost>>
+>
+export type PreviewInstallmentSettleInstallmentsSettlePreviewPostMutationBody =
+  InstallmentSettlePreviewRequest
+export type PreviewInstallmentSettleInstallmentsSettlePreviewPostMutationError = HTTPValidationError
+
+/**
+ * @summary Preview Installment Settle
+ */
+export const usePreviewInstallmentSettleInstallmentsSettlePreviewPost = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof previewInstallmentSettleInstallmentsSettlePreviewPost>>,
+      TError,
+      { data: InstallmentSettlePreviewRequest },
+      TContext
+    >
+  },
+  queryClient?: QueryClient
+): UseMutationResult<
+  Awaited<ReturnType<typeof previewInstallmentSettleInstallmentsSettlePreviewPost>>,
+  TError,
+  { data: InstallmentSettlePreviewRequest },
+  TContext
+> => {
+  const mutationOptions =
+    getPreviewInstallmentSettleInstallmentsSettlePreviewPostMutationOptions(options)
+
+  return useMutation(mutationOptions, queryClient)
+}
+/**
+ * @summary Settle Installment
+ */
+export type settleInstallmentInstallmentsSettlePostResponse200 = {
+  data: InstallmentSettleResponse
+  status: 200
+}
+
+export type settleInstallmentInstallmentsSettlePostResponse422 = {
+  data: HTTPValidationError
+  status: 422
+}
+
+export type settleInstallmentInstallmentsSettlePostResponseSuccess =
+  settleInstallmentInstallmentsSettlePostResponse200 & {
+    headers: Headers
+  }
+export type settleInstallmentInstallmentsSettlePostResponseError =
+  settleInstallmentInstallmentsSettlePostResponse422 & {
+    headers: Headers
+  }
+
+export type settleInstallmentInstallmentsSettlePostResponse =
+  | settleInstallmentInstallmentsSettlePostResponseSuccess
+  | settleInstallmentInstallmentsSettlePostResponseError
+
+export const getSettleInstallmentInstallmentsSettlePostUrl = () => {
+  return `/installments/settle`
+}
+
+export const settleInstallmentInstallmentsSettlePost = async (
+  installmentSettleRequest: InstallmentSettleRequest,
+  options?: RequestInit
+): Promise<settleInstallmentInstallmentsSettlePostResponse> => {
+  return customFetch<settleInstallmentInstallmentsSettlePostResponse>(
+    getSettleInstallmentInstallmentsSettlePostUrl(),
+    {
+      ...options,
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...options?.headers },
+      body: JSON.stringify(installmentSettleRequest),
+    }
+  )
+}
+
+export const getSettleInstallmentInstallmentsSettlePostMutationOptions = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof settleInstallmentInstallmentsSettlePost>>,
+    TError,
+    { data: InstallmentSettleRequest },
+    TContext
+  >
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof settleInstallmentInstallmentsSettlePost>>,
+  TError,
+  { data: InstallmentSettleRequest },
+  TContext
+> => {
+  const mutationKey = ['settleInstallmentInstallmentsSettlePost']
+  const { mutation: mutationOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey } }
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof settleInstallmentInstallmentsSettlePost>>,
+    { data: InstallmentSettleRequest }
+  > = (props) => {
+    const { data } = props ?? {}
+
+    return settleInstallmentInstallmentsSettlePost(data)
+  }
+
+  return { mutationFn, ...mutationOptions }
+}
+
+export type SettleInstallmentInstallmentsSettlePostMutationResult = NonNullable<
+  Awaited<ReturnType<typeof settleInstallmentInstallmentsSettlePost>>
+>
+export type SettleInstallmentInstallmentsSettlePostMutationBody = InstallmentSettleRequest
+export type SettleInstallmentInstallmentsSettlePostMutationError = HTTPValidationError
+
+/**
+ * @summary Settle Installment
+ */
+export const useSettleInstallmentInstallmentsSettlePost = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof settleInstallmentInstallmentsSettlePost>>,
+      TError,
+      { data: InstallmentSettleRequest },
+      TContext
+    >
+  },
+  queryClient?: QueryClient
+): UseMutationResult<
+  Awaited<ReturnType<typeof settleInstallmentInstallmentsSettlePost>>,
+  TError,
+  { data: InstallmentSettleRequest },
+  TContext
+> => {
+  const mutationOptions = getSettleInstallmentInstallmentsSettlePostMutationOptions(options)
 
   return useMutation(mutationOptions, queryClient)
 }

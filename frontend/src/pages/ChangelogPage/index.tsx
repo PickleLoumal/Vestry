@@ -222,7 +222,7 @@ export const ChangelogPage = () => {
           padding: 24px;
           padding-top: 100px;
           min-height: 100vh;
-          font-family: 'Inter Variable', 'Inter', system-ui, -apple-system, sans-serif;
+          font-family: 'Inter Variable', 'Inter', 'PingFang HK', 'PingFang TC', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK TC', 'Noto Sans CJK SC', 'Noto Sans TC', 'Noto Sans SC', 'Microsoft JhengHei', 'Microsoft YaHei', system-ui, -apple-system, sans-serif;
           color: #18181b;
         }
 

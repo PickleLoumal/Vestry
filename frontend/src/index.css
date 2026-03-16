@@ -34,9 +34,9 @@
   --color-red-700: #b91c1c;
   
   --font-family-mono: ui-monospace, "SF Mono", SFMono-Regular, "JetBrains Mono", Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
-  --font-family-sans: "Inter Variable", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";
-  --font-family-serif: "Libre Caslon Text", "LXGW WenKai TC", "FangSong", "仿宋", STFangsong, ui-serif, Georgia, Cambria, "Times New Roman", Times, serif;
-  --font-family-tight: "Inter Tight", ui-sans-serif, system-ui, sans-serif;
+  --font-family-sans: "Inter Variable", "Inter", "PingFang HK", "PingFang TC", "PingFang SC", "Hiragino Sans GB", "Noto Sans CJK TC", "Noto Sans CJK SC", "Noto Sans TC", "Noto Sans SC", "Microsoft JhengHei", "Microsoft YaHei", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";
+  --font-family-serif: "Inter Variable", "Inter", "PingFang HK", "PingFang TC", "PingFang SC", "Hiragino Sans GB", "Noto Sans CJK TC", "Noto Sans CJK SC", "Noto Sans TC", "Noto Sans SC", "Microsoft JhengHei", "Microsoft YaHei", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";
+  --font-family-tight: "Inter Variable", "Inter", "PingFang HK", "PingFang TC", "PingFang SC", "Hiragino Sans GB", "Noto Sans CJK TC", "Noto Sans CJK SC", "Noto Sans TC", "Noto Sans SC", "Microsoft JhengHei", "Microsoft YaHei", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
 
   --animate-fade-in-up: fadeInUp 1s ease-out forwards;
 }
@@ -50,12 +50,12 @@
 body { 
   background-color: #EAE0D5; 
   color: #261C19;
-  font-family: "Libre Caslon Text", "LXGW WenKai TC", "FangSong", "仿宋", STFangsong, ui-serif, Georgia, Cambria, "Times New Roman", Times, serif;
+  font-family: var(--font-family-sans);
   font-weight: 400;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   font-variant-numeric: tabular-nums;
-  font-feature-settings: "lnum", "tnum"; /* 等宽衬线数字 */
+  font-feature-settings: "lnum", "tnum";
   letter-spacing: -0.005em;
   line-height: 1.6;
 }
@@ -394,7 +394,7 @@ input[type="number"] {
 }
 
 .status-value {
-  font-family: var(--font-family-serif);
+  font-family: var(--font-family-sans);
   font-size: 14px;
   font-weight: 400;
   letter-spacing: -0.01em;

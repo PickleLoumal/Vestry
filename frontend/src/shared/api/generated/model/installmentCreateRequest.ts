@@ -6,6 +6,7 @@
  * OpenAPI spec version: 0.2.0
  */
 import type { InstallmentCreateRequestOriginalAmount } from './installmentCreateRequestOriginalAmount'
+import type { InstallmentCreateRequestFrequency } from './installmentCreateRequestFrequency'
 import type { InstallmentCreateRequestFeeTotal } from './installmentCreateRequestFeeTotal'
 import type { InstallmentCreateRequestFeePerPeriod } from './installmentCreateRequestFeePerPeriod'
 import type { InstallmentCreateRequestNextDueDate } from './installmentCreateRequestNextDueDate'
@@ -33,6 +34,7 @@ export interface InstallmentCreateRequest {
    * @maxLength 3
    */
   currency?: string
+  frequency?: InstallmentCreateRequestFrequency
   /**
    * @maximum 600
    */

@@ -6,6 +6,7 @@
  * OpenAPI spec version: 0.2.0
  */
 import type { InstallmentResponseOriginalAmount } from './installmentResponseOriginalAmount'
+import type { InstallmentResponseFrequency } from './installmentResponseFrequency'
 import type { InstallmentResponseNextDueDate } from './installmentResponseNextDueDate'
 import type { InstallmentResponseCategoryId } from './installmentResponseCategoryId'
 import type { InstallmentResponseSourceTransactionId } from './installmentResponseSourceTransactionId'
@@ -22,6 +23,7 @@ export interface InstallmentResponse {
   total_amount: number
   original_amount?: InstallmentResponseOriginalAmount
   currency: string
+  frequency?: InstallmentResponseFrequency
   installments_total: number
   installments_paid: number
   installment_amount: number

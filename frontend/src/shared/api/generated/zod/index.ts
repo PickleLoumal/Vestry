@@ -2053,6 +2053,7 @@ export const listInstallmentsInstallmentsGetHeader = zod.object({
   authorization: zod.string().describe('Bearer token for authentication'),
 })
 
+export const listInstallmentsInstallmentsGetResponseItemsItemFrequencyDefault = 'monthly'
 export const listInstallmentsInstallmentsGetResponseItemsItemFeeTotalDefault = 0
 export const listInstallmentsInstallmentsGetResponseItemsItemFeePerPeriodDefault = 0
 export const listInstallmentsInstallmentsGetResponseItemsItemStatusDefault = 'active'
@@ -2068,6 +2069,9 @@ export const listInstallmentsInstallmentsGetResponse = zod
           total_amount: zod.number(),
           original_amount: zod.union([zod.number(), zod.null()]).optional(),
           currency: zod.string(),
+          frequency: zod
+            .enum(['weekly', 'monthly', 'yearly'])
+            .default(listInstallmentsInstallmentsGetResponseItemsItemFrequencyDefault),
           installments_total: zod.number(),
           installments_paid: zod.number(),
           installment_amount: zod.number(),
@@ -2105,6 +2109,7 @@ export const createInstallmentInstallmentsPostBodyCurrencyDefault = 'HKD'
 export const createInstallmentInstallmentsPostBodyCurrencyMin = 3
 export const createInstallmentInstallmentsPostBodyCurrencyMax = 3
 
+export const createInstallmentInstallmentsPostBodyFrequencyDefault = 'monthly'
 export const createInstallmentInstallmentsPostBodyInstallmentsTotalMax = 600
 
 export const createInstallmentInstallmentsPostBodyFeeTotalMinOne = 0
@@ -2126,6 +2131,9 @@ export const createInstallmentInstallmentsPostBody = zod
       .min(createInstallmentInstallmentsPostBodyCurrencyMin)
       .max(createInstallmentInstallmentsPostBodyCurrencyMax)
       .default(createInstallmentInstallmentsPostBodyCurrencyDefault),
+    frequency: zod
+      .enum(['weekly', 'monthly', 'yearly'])
+      .default(createInstallmentInstallmentsPostBodyFrequencyDefault),
     installments_total: zod.number().max(createInstallmentInstallmentsPostBodyInstallmentsTotalMax),
     installment_amount: zod.number().describe('Amount charged per period (principal + fee)'),
     fee_total: zod
@@ -2152,6 +2160,7 @@ export const createInstallmentInstallmentsPostBody = zod
   })
   .describe('Request payload for creating an installment plan.')
 
+export const createInstallmentInstallmentsPostResponseFrequencyDefault = 'monthly'
 export const createInstallmentInstallmentsPostResponseFeeTotalDefault = 0
 export const createInstallmentInstallmentsPostResponseFeePerPeriodDefault = 0
 export const createInstallmentInstallmentsPostResponseStatusDefault = 'active'
@@ -2164,6 +2173,9 @@ export const createInstallmentInstallmentsPostResponse = zod
     total_amount: zod.number(),
     original_amount: zod.union([zod.number(), zod.null()]).optional(),
     currency: zod.string(),
+    frequency: zod
+      .enum(['weekly', 'monthly', 'yearly'])
+      .default(createInstallmentInstallmentsPostResponseFrequencyDefault),
     installments_total: zod.number(),
     installments_paid: zod.number(),
     installment_amount: zod.number(),
@@ -2181,6 +2193,223 @@ export const createInstallmentInstallmentsPostResponse = zod
     payment_date: zod.union([zod.string(), zod.null()]).optional(),
   })
   .describe('Installment response payload.')
+
+/**
+ * @summary Preview Installment Settle
+ */
+export const previewInstallmentSettleInstallmentsSettlePreviewPostHeader = zod.object({
+  authorization: zod.string().describe('Bearer token for authentication'),
+})
+
+export const previewInstallmentSettleInstallmentsSettlePreviewPostBodyNameMax = 255
+
+export const previewInstallmentSettleInstallmentsSettlePreviewPostBodyCurrencyDefault = 'HKD'
+export const previewInstallmentSettleInstallmentsSettlePreviewPostBodyCurrencyMin = 3
+export const previewInstallmentSettleInstallmentsSettlePreviewPostBodyCurrencyMax = 3
+
+export const previewInstallmentSettleInstallmentsSettlePreviewPostBodyFrequencyDefault = 'monthly'
+export const previewInstallmentSettleInstallmentsSettlePreviewPostBodyInstallmentsTotalMax = 600
+
+export const previewInstallmentSettleInstallmentsSettlePreviewPostBodyFeeTotalMinOne = 0
+
+export const previewInstallmentSettleInstallmentsSettlePreviewPostBodyFeePerPeriodMinOne = 0
+
+export const previewInstallmentSettleInstallmentsSettlePreviewPostBodyAutoPostDefault = false
+
+export const previewInstallmentSettleInstallmentsSettlePreviewPostBody = zod
+  .object({
+    name: zod.string().min(1).max(previewInstallmentSettleInstallmentsSettlePreviewPostBodyNameMax),
+    total_amount: zod.number(),
+    original_amount: zod.union([zod.number(), zod.null()]).optional(),
+    currency: zod
+      .string()
+      .min(previewInstallmentSettleInstallmentsSettlePreviewPostBodyCurrencyMin)
+      .max(previewInstallmentSettleInstallmentsSettlePreviewPostBodyCurrencyMax)
+      .default(previewInstallmentSettleInstallmentsSettlePreviewPostBodyCurrencyDefault),
+    frequency: zod
+      .enum(['weekly', 'monthly', 'yearly'])
+      .default(previewInstallmentSettleInstallmentsSettlePreviewPostBodyFrequencyDefault),
+    installments_total: zod
+      .number()
+      .max(previewInstallmentSettleInstallmentsSettlePreviewPostBodyInstallmentsTotalMax),
+    installment_amount: zod.number(),
+    fee_total: zod
+      .union([
+        zod.number().min(previewInstallmentSettleInstallmentsSettlePreviewPostBodyFeeTotalMinOne),
+        zod.null(),
+      ])
+      .optional(),
+    fee_per_period: zod
+      .union([
+        zod
+          .number()
+          .min(previewInstallmentSettleInstallmentsSettlePreviewPostBodyFeePerPeriodMinOne),
+        zod.null(),
+      ])
+      .optional(),
+    settle_date: zod.string().date(),
+    first_due_date: zod.string().date(),
+    first_payment_date: zod.union([zod.string().date(), zod.null()]).optional(),
+    account_id: zod.string(),
+    category_id: zod.union([zod.string(), zod.null()]).optional(),
+    source_transaction_id: zod.union([zod.string(), zod.null()]).optional(),
+    auto_post: zod.boolean().optional(),
+    notes: zod.union([zod.string(), zod.null()]).optional(),
+  })
+  .describe('Request payload for previewing an installment setup.')
+
+export const previewInstallmentSettleInstallmentsSettlePreviewPostResponseSummaryAutoPostDefault = false
+export const previewInstallmentSettleInstallmentsSettlePreviewPostResponseTimelineItemRecordedAtSettleDefault = false
+
+export const previewInstallmentSettleInstallmentsSettlePreviewPostResponse = zod
+  .object({
+    summary: zod
+      .object({
+        name: zod.string(),
+        account_id: zod.string(),
+        category_id: zod.union([zod.string(), zod.null()]).optional(),
+        currency: zod.string(),
+        total_amount: zod.number(),
+        installments_total: zod.number(),
+        installment_amount: zod.number(),
+        frequency: zod.enum(['weekly', 'monthly', 'yearly']),
+        settle_date: zod.string(),
+        first_due_date: zod.string(),
+        first_payment_date: zod.union([zod.string(), zod.null()]).optional(),
+        record_first_payment: zod.boolean(),
+        next_due_date: zod.union([zod.string(), zod.null()]).optional(),
+        auto_post: zod.boolean().optional(),
+        notes: zod.union([zod.string(), zod.null()]).optional(),
+      })
+      .describe('Display-friendly summary for preview and confirmation.'),
+    timeline: zod.array(
+      zod
+        .object({
+          sequence: zod.number(),
+          due_date: zod.string(),
+          amount: zod.number(),
+          currency: zod.string(),
+          recorded_at_settle: zod.boolean().optional(),
+        })
+        .describe('Single projected installment event for preview/confirmation.')
+    ),
+    record_first_payment: zod.boolean(),
+    installments_paid_after_settle: zod.number(),
+    next_due_date: zod.union([zod.string(), zod.null()]).optional(),
+  })
+  .describe('Preview payload returned before final installment creation.')
+
+/**
+ * @summary Settle Installment
+ */
+export const settleInstallmentInstallmentsSettlePostHeader = zod.object({
+  authorization: zod.string().describe('Bearer token for authentication'),
+})
+
+export const settleInstallmentInstallmentsSettlePostBodyNameMax = 255
+
+export const settleInstallmentInstallmentsSettlePostBodyCurrencyDefault = 'HKD'
+export const settleInstallmentInstallmentsSettlePostBodyCurrencyMin = 3
+export const settleInstallmentInstallmentsSettlePostBodyCurrencyMax = 3
+
+export const settleInstallmentInstallmentsSettlePostBodyFrequencyDefault = 'monthly'
+export const settleInstallmentInstallmentsSettlePostBodyInstallmentsTotalMax = 600
+
+export const settleInstallmentInstallmentsSettlePostBodyFeeTotalMinOne = 0
+
+export const settleInstallmentInstallmentsSettlePostBodyFeePerPeriodMinOne = 0
+
+export const settleInstallmentInstallmentsSettlePostBodyAutoPostDefault = false
+
+export const settleInstallmentInstallmentsSettlePostBody = zod
+  .object({
+    name: zod.string().min(1).max(settleInstallmentInstallmentsSettlePostBodyNameMax),
+    total_amount: zod.number(),
+    original_amount: zod.union([zod.number(), zod.null()]).optional(),
+    currency: zod
+      .string()
+      .min(settleInstallmentInstallmentsSettlePostBodyCurrencyMin)
+      .max(settleInstallmentInstallmentsSettlePostBodyCurrencyMax)
+      .default(settleInstallmentInstallmentsSettlePostBodyCurrencyDefault),
+    frequency: zod
+      .enum(['weekly', 'monthly', 'yearly'])
+      .default(settleInstallmentInstallmentsSettlePostBodyFrequencyDefault),
+    installments_total: zod
+      .number()
+      .max(settleInstallmentInstallmentsSettlePostBodyInstallmentsTotalMax),
+    installment_amount: zod.number(),
+    fee_total: zod
+      .union([
+        zod.number().min(settleInstallmentInstallmentsSettlePostBodyFeeTotalMinOne),
+        zod.null(),
+      ])
+      .optional(),
+    fee_per_period: zod
+      .union([
+        zod.number().min(settleInstallmentInstallmentsSettlePostBodyFeePerPeriodMinOne),
+        zod.null(),
+      ])
+      .optional(),
+    settle_date: zod.string().date(),
+    first_due_date: zod.string().date(),
+    first_payment_date: zod.union([zod.string().date(), zod.null()]).optional(),
+    account_id: zod.string(),
+    category_id: zod.union([zod.string(), zod.null()]).optional(),
+    source_transaction_id: zod.union([zod.string(), zod.null()]).optional(),
+    auto_post: zod.boolean().optional(),
+    notes: zod.union([zod.string(), zod.null()]).optional(),
+  })
+  .describe('Request payload for confirming an installment setup.')
+
+export const settleInstallmentInstallmentsSettlePostResponseInstallmentFrequencyDefault = 'monthly'
+export const settleInstallmentInstallmentsSettlePostResponseInstallmentFeeTotalDefault = 0
+export const settleInstallmentInstallmentsSettlePostResponseInstallmentFeePerPeriodDefault = 0
+export const settleInstallmentInstallmentsSettlePostResponseInstallmentStatusDefault = 'active'
+export const settleInstallmentInstallmentsSettlePostResponseInstallmentAutoPostDefault = false
+
+export const settleInstallmentInstallmentsSettlePostResponse = zod
+  .object({
+    installment: zod
+      .object({
+        id: zod.string(),
+        name: zod.string(),
+        total_amount: zod.number(),
+        original_amount: zod.union([zod.number(), zod.null()]).optional(),
+        currency: zod.string(),
+        frequency: zod
+          .enum(['weekly', 'monthly', 'yearly'])
+          .default(settleInstallmentInstallmentsSettlePostResponseInstallmentFrequencyDefault),
+        installments_total: zod.number(),
+        installments_paid: zod.number(),
+        installment_amount: zod.number(),
+        fee_total: zod.number().optional(),
+        fee_per_period: zod.number().optional(),
+        start_date: zod.string(),
+        next_due_date: zod.union([zod.string(), zod.null()]).optional(),
+        account_id: zod.string(),
+        category_id: zod.union([zod.string(), zod.null()]).optional(),
+        source_transaction_id: zod.union([zod.string(), zod.null()]).optional(),
+        status: zod
+          .string()
+          .default(settleInstallmentInstallmentsSettlePostResponseInstallmentStatusDefault),
+        auto_post: zod.boolean().optional(),
+        notes: zod.union([zod.string(), zod.null()]).optional(),
+        transaction_id: zod.union([zod.string(), zod.null()]).optional(),
+        payment_date: zod.union([zod.string(), zod.null()]).optional(),
+      })
+      .describe('Installment response payload.'),
+    record_first_payment: zod.boolean(),
+    first_payment_transaction_id: zod.union([zod.string(), zod.null()]).optional(),
+    confirmation: zod
+      .object({
+        id: zod.string(),
+        installment_id: zod.string(),
+        snapshot: zod.record(zod.string(), zod.unknown()),
+        created_at: zod.union([zod.string(), zod.null()]).optional(),
+      })
+      .describe('Persisted immutable confirmation snapshot.'),
+  })
+  .describe('Result of the confirmed installment settle flow.')
 
 /**
  * @summary Update Installment
@@ -2223,6 +2452,7 @@ export const updateInstallmentInstallmentsInstallmentIdPatchBody = zod
         zod.null(),
       ])
       .optional(),
+    frequency: zod.union([zod.enum(['weekly', 'monthly', 'yearly']), zod.null()]).optional(),
     installments_total: zod
       .union([
         zod
@@ -2254,6 +2484,7 @@ export const updateInstallmentInstallmentsInstallmentIdPatchBody = zod
   })
   .describe('Request payload for updating an installment plan.')
 
+export const updateInstallmentInstallmentsInstallmentIdPatchResponseFrequencyDefault = 'monthly'
 export const updateInstallmentInstallmentsInstallmentIdPatchResponseFeeTotalDefault = 0
 export const updateInstallmentInstallmentsInstallmentIdPatchResponseFeePerPeriodDefault = 0
 export const updateInstallmentInstallmentsInstallmentIdPatchResponseStatusDefault = 'active'
@@ -2266,6 +2497,9 @@ export const updateInstallmentInstallmentsInstallmentIdPatchResponse = zod
     total_amount: zod.number(),
     original_amount: zod.union([zod.number(), zod.null()]).optional(),
     currency: zod.string(),
+    frequency: zod
+      .enum(['weekly', 'monthly', 'yearly'])
+      .default(updateInstallmentInstallmentsInstallmentIdPatchResponseFrequencyDefault),
     installments_total: zod.number(),
     installments_paid: zod.number(),
     installment_amount: zod.number(),
@@ -2322,6 +2556,8 @@ export const payInstallmentInstallmentsInstallmentIdPayPostBody = zod
   })
   .describe('Request payload for paying an installment.')
 
+export const payInstallmentInstallmentsInstallmentIdPayPostResponseInstallmentFrequencyDefault =
+  'monthly'
 export const payInstallmentInstallmentsInstallmentIdPayPostResponseInstallmentFeeTotalDefault = 0
 export const payInstallmentInstallmentsInstallmentIdPayPostResponseInstallmentFeePerPeriodDefault = 0
 export const payInstallmentInstallmentsInstallmentIdPayPostResponseInstallmentStatusDefault =
@@ -2340,6 +2576,11 @@ export const payInstallmentInstallmentsInstallmentIdPayPostResponse = zod
             total_amount: zod.number(),
             original_amount: zod.union([zod.number(), zod.null()]).optional(),
             currency: zod.string(),
+            frequency: zod
+              .enum(['weekly', 'monthly', 'yearly'])
+              .default(
+                payInstallmentInstallmentsInstallmentIdPayPostResponseInstallmentFrequencyDefault
+              ),
             installments_total: zod.number(),
             installments_paid: zod.number(),
             installment_amount: zod.number(),

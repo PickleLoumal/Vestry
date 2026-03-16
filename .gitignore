@@ -11,6 +11,7 @@ docs/
 .cursor/
 .cursorrules
 .cursor/rules/
+.worktrees/
 pytest_cache/
 .pytest_cache/
 __pycache__/

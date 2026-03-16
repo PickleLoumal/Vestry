@@ -6,8 +6,8 @@
   --globalnav-text: #18181b; /* zinc-900 */
   --globalnav-text-dim: #71717a; /* zinc-500 */
   --globalnav-font-size: 13px;
-  /* Match ChatPage font-sans: Inter Variable + system fallback */
-  --globalnav-font-family: "Inter Variable", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";
+  /* Match the app-wide Inter-based CJK sans stack */
+  --globalnav-font-family: "Inter Variable", "Inter", "PingFang HK", "PingFang TC", "PingFang SC", "Hiragino Sans GB", "Noto Sans CJK TC", "Noto Sans CJK SC", "Noto Sans TC", "Noto Sans SC", "Microsoft JhengHei", "Microsoft YaHei", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";
   --globalnav-logo-font: "UnifrakturMaguntia", cursive;
   
   position: fixed;

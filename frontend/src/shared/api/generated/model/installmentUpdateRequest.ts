@@ -9,6 +9,7 @@ import type { InstallmentUpdateRequestName } from './installmentUpdateRequestNam
 import type { InstallmentUpdateRequestTotalAmount } from './installmentUpdateRequestTotalAmount'
 import type { InstallmentUpdateRequestOriginalAmount } from './installmentUpdateRequestOriginalAmount'
 import type { InstallmentUpdateRequestCurrency } from './installmentUpdateRequestCurrency'
+import type { InstallmentUpdateRequestFrequency } from './installmentUpdateRequestFrequency'
 import type { InstallmentUpdateRequestInstallmentsTotal } from './installmentUpdateRequestInstallmentsTotal'
 import type { InstallmentUpdateRequestInstallmentAmount } from './installmentUpdateRequestInstallmentAmount'
 import type { InstallmentUpdateRequestFeeTotal } from './installmentUpdateRequestFeeTotal'
@@ -29,6 +30,7 @@ export interface InstallmentUpdateRequest {
   total_amount?: InstallmentUpdateRequestTotalAmount
   original_amount?: InstallmentUpdateRequestOriginalAmount
   currency?: InstallmentUpdateRequestCurrency
+  frequency?: InstallmentUpdateRequestFrequency
   installments_total?: InstallmentUpdateRequestInstallmentsTotal
   installment_amount?: InstallmentUpdateRequestInstallmentAmount
   fee_total?: InstallmentUpdateRequestFeeTotal

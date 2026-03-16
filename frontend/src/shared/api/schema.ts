@@ -839,6 +839,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/installments/settle/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Preview Installment Settle */
+        post: operations["preview_installment_settle_installments_settle_preview_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/installments/settle": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Settle Installment */
+        post: operations["settle_installment_installments_settle_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/installments/{installment_id}": {
         parameters: {
             query?: never;
@@ -1949,6 +1983,22 @@ export interface components {
             posted: components["schemas"]["InstallmentAutoPostItem"][];
         };
         /**
+         * InstallmentConfirmationSnapshotResponse
+         * @description Persisted immutable confirmation snapshot.
+         */
+        InstallmentConfirmationSnapshotResponse: {
+            /** Id */
+            id: string;
+            /** Installment Id */
+            installment_id: string;
+            /** Snapshot */
+            snapshot: {
+                [key: string]: unknown;
+            };
+            /** Created At */
+            created_at?: string | null;
+        };
+        /**
          * InstallmentCreateRequest
          * @description Request payload for creating an installment plan.
          */
@@ -1970,6 +2020,12 @@ export interface components {
              * @default HKD
              */
             currency: string;
+            /**
+             * Frequency
+             * @default monthly
+             * @enum {string}
+             */
+            frequency: "weekly" | "monthly" | "yearly";
             /** Installments Total */
             installments_total: number;
             /**
@@ -2068,6 +2124,12 @@ export interface components {
             original_amount?: number | null;
             /** Currency */
             currency: string;
+            /**
+             * Frequency
+             * @default monthly
+             * @enum {string}
+             */
+            frequency: "weekly" | "monthly" | "yearly";
             /** Installments Total */
             installments_total: number;
             /** Installments Paid */
@@ -2112,6 +2174,206 @@ export interface components {
             payment_date?: string | null;
         };
         /**
+         * InstallmentSettlePreviewRequest
+         * @description Request payload for previewing an installment setup.
+         */
+        InstallmentSettlePreviewRequest: {
+            /** Name */
+            name: string;
+            /** Total Amount */
+            total_amount: number;
+            /** Original Amount */
+            original_amount?: number | null;
+            /**
+             * Currency
+             * @default HKD
+             */
+            currency: string;
+            /**
+             * Frequency
+             * @default monthly
+             * @enum {string}
+             */
+            frequency: "weekly" | "monthly" | "yearly";
+            /** Installments Total */
+            installments_total: number;
+            /** Installment Amount */
+            installment_amount: number;
+            /** Fee Total */
+            fee_total?: number | null;
+            /** Fee Per Period */
+            fee_per_period?: number | null;
+            /**
+             * Settle Date
+             * Format: date
+             */
+            settle_date: string;
+            /**
+             * First Due Date
+             * Format: date
+             */
+            first_due_date: string;
+            /** First Payment Date */
+            first_payment_date?: string | null;
+            /** Account Id */
+            account_id: string;
+            /** Category Id */
+            category_id?: string | null;
+            /** Source Transaction Id */
+            source_transaction_id?: string | null;
+            /**
+             * Auto Post
+             * @default false
+             */
+            auto_post: boolean;
+            /** Notes */
+            notes?: string | null;
+        };
+        /**
+         * InstallmentSettlePreviewResponse
+         * @description Preview payload returned before final installment creation.
+         */
+        InstallmentSettlePreviewResponse: {
+            summary: components["schemas"]["InstallmentSettleSummary"];
+            /** Timeline */
+            timeline: components["schemas"]["InstallmentTimelineItem"][];
+            /** Record First Payment */
+            record_first_payment: boolean;
+            /** Installments Paid After Settle */
+            installments_paid_after_settle: number;
+            /** Next Due Date */
+            next_due_date?: string | null;
+        };
+        /**
+         * InstallmentSettleRequest
+         * @description Request payload for confirming an installment setup.
+         */
+        InstallmentSettleRequest: {
+            /** Name */
+            name: string;
+            /** Total Amount */
+            total_amount: number;
+            /** Original Amount */
+            original_amount?: number | null;
+            /**
+             * Currency
+             * @default HKD
+             */
+            currency: string;
+            /**
+             * Frequency
+             * @default monthly
+             * @enum {string}
+             */
+            frequency: "weekly" | "monthly" | "yearly";
+            /** Installments Total */
+            installments_total: number;
+            /** Installment Amount */
+            installment_amount: number;
+            /** Fee Total */
+            fee_total?: number | null;
+            /** Fee Per Period */
+            fee_per_period?: number | null;
+            /**
+             * Settle Date
+             * Format: date
+             */
+            settle_date: string;
+            /**
+             * First Due Date
+             * Format: date
+             */
+            first_due_date: string;
+            /** First Payment Date */
+            first_payment_date?: string | null;
+            /** Account Id */
+            account_id: string;
+            /** Category Id */
+            category_id?: string | null;
+            /** Source Transaction Id */
+            source_transaction_id?: string | null;
+            /**
+             * Auto Post
+             * @default false
+             */
+            auto_post: boolean;
+            /** Notes */
+            notes?: string | null;
+        };
+        /**
+         * InstallmentSettleResponse
+         * @description Result of the confirmed installment settle flow.
+         */
+        InstallmentSettleResponse: {
+            installment: components["schemas"]["InstallmentResponse"];
+            /** Record First Payment */
+            record_first_payment: boolean;
+            /** First Payment Transaction Id */
+            first_payment_transaction_id?: string | null;
+            confirmation: components["schemas"]["InstallmentConfirmationSnapshotResponse"];
+        };
+        /**
+         * InstallmentSettleSummary
+         * @description Display-friendly summary for preview and confirmation.
+         */
+        InstallmentSettleSummary: {
+            /** Name */
+            name: string;
+            /** Account Id */
+            account_id: string;
+            /** Category Id */
+            category_id?: string | null;
+            /** Currency */
+            currency: string;
+            /** Total Amount */
+            total_amount: number;
+            /** Installments Total */
+            installments_total: number;
+            /** Installment Amount */
+            installment_amount: number;
+            /**
+             * Frequency
+             * @enum {string}
+             */
+            frequency: "weekly" | "monthly" | "yearly";
+            /** Settle Date */
+            settle_date: string;
+            /** First Due Date */
+            first_due_date: string;
+            /** First Payment Date */
+            first_payment_date?: string | null;
+            /** Record First Payment */
+            record_first_payment: boolean;
+            /** Next Due Date */
+            next_due_date?: string | null;
+            /**
+             * Auto Post
+             * @default false
+             */
+            auto_post: boolean;
+            /** Notes */
+            notes?: string | null;
+        };
+        /**
+         * InstallmentTimelineItem
+         * @description Single projected installment event for preview/confirmation.
+         */
+        InstallmentTimelineItem: {
+            /** Sequence */
+            sequence: number;
+            /** Due Date */
+            due_date: string;
+            /** Amount */
+            amount: number;
+            /** Currency */
+            currency: string;
+            /**
+             * Recorded At Settle
+             * @default false
+             */
+            recorded_at_settle: boolean;
+        };
+        /**
          * InstallmentUpdateRequest
          * @description Request payload for updating an installment plan.
          */
@@ -2124,6 +2386,8 @@ export interface components {
             original_amount?: number | null;
             /** Currency */
             currency?: string | null;
+            /** Frequency */
+            frequency?: ("weekly" | "monthly" | "yearly") | null;
             /** Installments Total */
             installments_total?: number | null;
             /** Installment Amount */
@@ -5778,6 +6042,78 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["InstallmentResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    preview_installment_settle_installments_settle_preview_post: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Bearer token for authentication */
+                authorization: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InstallmentSettlePreviewRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InstallmentSettlePreviewResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    settle_installment_installments_settle_post: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Bearer token for authentication */
+                authorization: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InstallmentSettleRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InstallmentSettleResponse"];
                 };
             };
             /** @description Validation Error */
