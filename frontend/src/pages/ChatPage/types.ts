@@ -6,16 +6,8 @@ import type { ChatResponse } from '@/shared/api';
 // Import streaming types for thinking chain + verification
 import type { LogChunk, DataReference, VerificationMap } from '@/shared/api/streaming';
 
-// Re-export for convenience (used in MarketIntelligenceStrip)
+// Re-export for convenience
 export type { MarketQuote, MarketDataResponse } from '@/shared/api/generated/model';
-
-// Frontend-only types (not in OpenAPI)
-export interface SourceItem {
-  url: string;
-  domain: string;
-  favicon: string;
-  initial: string;
-}
 
 export interface ChatMessage {
   id: number;

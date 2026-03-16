@@ -2,7 +2,7 @@
 Guardian Rules Engine (v2.0 - Financial Compliance).
 
 Provides rule-based compliance checks for financial decisions.
-Rules are organized by domain and can be configured via YAML.
+Rules are organized by domain and implemented as Python helpers.
 
 Rule Categories:
 - Data Validation: Schema and format checks

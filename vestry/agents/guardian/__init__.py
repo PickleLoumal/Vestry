@@ -5,7 +5,7 @@ Quality assurance agent for validating agent outputs, flagging inconsistencies,
 and ensuring regulatory/tax rule compliance.
 
 Architecture:
-    - **Rule-Based Checks**: Deterministic validation via YAML rulesets
+    - **Rule-Based Checks**: Deterministic validation via Python rules
     - **LLM Audit**: Semantic validation for natural language claims
     - **Issue Tracking**: Structured issues with severity levels
     - **Pass-Through Design**: Augments data with issues, doesn't block
@@ -25,12 +25,6 @@ Components:
 
     models:
         Issue, IssueSeverity, ValidationResult.
-
-    rulesets/:
-        YAML rule definitions:
-        - `risk_rules.yaml`: Portfolio risk thresholds
-        - `tax_rules.yaml`: Tax optimization validations
-        - `regulatory_rules.yaml`: Compliance checks
 
 Issue Severities:
     - `INFO`: Observation, no action needed

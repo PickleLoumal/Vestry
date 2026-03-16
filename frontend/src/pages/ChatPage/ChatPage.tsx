@@ -113,7 +113,6 @@ function createBatchedThrottle<T>(
 export default function ChatPage() {
   const [input, setInput] = useState('');
   const [isProcessing, setIsProcessing] = useState(false);
-  const [activeAgent, setActiveAgent] = useState<string | null>(null);
   
   // LLM Provider selection (persisted in localStorage)
   const [provider, setProvider] = useState<'xai' | 'gemini'>(() => {
@@ -310,7 +309,6 @@ export default function ChatPage() {
     setChatHistory(prev => [...prev, userMsg]);
     setInput('');
     setIsProcessing(true);
-    setActiveAgent('Orchestrator');
     scrollToUserMessage.current = true; // Scroll to user's message
 
     // Add loading message
@@ -418,7 +416,6 @@ export default function ChatPage() {
         endpoint: '/agents/analyze/stream',
         body: { query: input, session_id: sessionId, provider },
         onLog: (chunk) => {
-          setActiveAgent(chunk.agent);
           addThinkingStep(chunk);
         },
         onTextStream: (chunk) => {
@@ -462,7 +459,6 @@ export default function ChatPage() {
       if (streamFlushTimer) {
         clearTimeout(streamFlushTimer);
       }
-      setActiveAgent(null);
       setIsProcessing(false);
       // Refresh session list to show updated preview/time
       setSessionRefreshTrigger(prev => prev + 1);
