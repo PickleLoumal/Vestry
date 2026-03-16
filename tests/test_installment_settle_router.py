@@ -1,0 +1,171 @@
+from __future__ import annotations
+
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from vestry.presentation.routers import installments
+from vestry.presentation.schemas import installments as installment_schemas
+
+
+def _installments_app() -> FastAPI:
+    app = FastAPI()
+    app.include_router(installments.router, prefix="/installments")
+    return app
+
+
+def _payload() -> dict[str, object]:
+    return {
+        "name": "Kyoto/2026",
+        "account_id": "account-1",
+        "category_id": "category-1",
+        "currency": "HKD",
+        "total_amount": 6888.51,
+        "installments_total": 6,
+        "installment_amount": 1184.57,
+        "frequency": "monthly",
+        "settle_date": "2026-03-16",
+        "first_due_date": "2026-03-15",
+        "first_payment_date": "2026-03-16",
+        "auto_post": False,
+        "notes": "Converted from card installment",
+    }
+
+
+def test_settle_request_schemas_include_frequency_and_dates():
+    preview_request = getattr(installment_schemas, "InstallmentSettlePreviewRequest", None)
+    settle_request = getattr(installment_schemas, "InstallmentSettleRequest", None)
+
+    assert preview_request is not None
+    assert settle_request is not None
+
+    preview_fields = preview_request.model_fields
+    settle_fields = settle_request.model_fields
+
+    for field_name in ("frequency", "settle_date", "first_due_date", "first_payment_date"):
+        assert field_name in preview_fields
+        assert field_name in settle_fields
+
+
+def test_settle_response_schemas_include_timeline_and_confirmation():
+    preview_response = getattr(installment_schemas, "InstallmentSettlePreviewResponse", None)
+    settle_response = getattr(installment_schemas, "InstallmentSettleResponse", None)
+    confirmation_response = getattr(
+        installment_schemas, "InstallmentConfirmationSnapshotResponse", None
+    )
+
+    assert preview_response is not None
+    assert settle_response is not None
+    assert confirmation_response is not None
+    assert "timeline" in preview_response.model_fields
+    assert "confirmation" in settle_response.model_fields
+    assert "snapshot" in confirmation_response.model_fields
+
+
+def test_installment_response_schema_includes_frequency():
+    assert "frequency" in installment_schemas.InstallmentResponse.model_fields
+
+
+def test_settle_preview_returns_confirmation_payload(monkeypatch):
+    class _Service:
+        async def preview(self, request):
+            return {
+                "summary": {
+                    "name": request.name,
+                    "account_id": request.account_id,
+                    "category_id": request.category_id,
+                    "currency": request.currency,
+                    "total_amount": float(request.total_amount),
+                    "installments_total": request.installments_total,
+                    "installment_amount": float(request.installment_amount),
+                    "frequency": request.frequency,
+                    "settle_date": request.settle_date.isoformat(),
+                    "first_due_date": request.first_due_date.isoformat(),
+                    "first_payment_date": request.first_payment_date.isoformat(),
+                    "record_first_payment": True,
+                    "next_due_date": "2026-04-15",
+                    "auto_post": request.auto_post,
+                    "notes": request.notes,
+                },
+                "timeline": [
+                    {
+                        "sequence": 1,
+                        "due_date": "2026-03-15",
+                        "amount": 1184.57,
+                        "currency": "HKD",
+                        "recorded_at_settle": True,
+                    }
+                ],
+                "record_first_payment": True,
+                "installments_paid_after_settle": 1,
+                "next_due_date": "2026-04-15",
+            }
+
+    monkeypatch.delenv("VESTRY_API_TOKEN", raising=False)
+    monkeypatch.setattr(installments, "_service", lambda: _Service(), raising=False)
+    client = TestClient(_installments_app())
+
+    response = client.post(
+        "/installments/settle/preview",
+        json=_payload(),
+        headers={"Authorization": "Bearer dev-token"},
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["summary"]["name"] == "Kyoto/2026"
+    assert body["timeline"][0]["sequence"] == 1
+    assert body["record_first_payment"] is True
+
+
+def test_settle_returns_installment_and_confirmation_snapshot(monkeypatch):
+    class _Service:
+        async def settle(self, request):
+            return {
+                "installment": {
+                    "id": "inst-1",
+                    "name": request.name,
+                    "currency": request.currency,
+                    "total_amount": request.total_amount,
+                    "installments_total": request.installments_total,
+                    "installments_paid": 1,
+                    "installment_amount": request.installment_amount,
+                    "fee_total": 0.0,
+                    "fee_per_period": 0.0,
+                    "start_date": request.first_due_date.isoformat(),
+                    "next_due_date": "2026-04-15",
+                    "account_id": request.account_id,
+                    "category_id": request.category_id,
+                    "source_transaction_id": None,
+                    "status": "active",
+                    "auto_post": request.auto_post,
+                    "notes": request.notes,
+                    "transaction_id": "txn-1",
+                    "payment_date": request.first_payment_date.isoformat(),
+                },
+                "record_first_payment": True,
+                "first_payment_transaction_id": "txn-1",
+                "confirmation": {
+                    "id": "conf-1",
+                    "installment_id": "inst-1",
+                    "snapshot": {
+                        "summary": {"name": request.name},
+                        "timeline": [{"sequence": 1, "due_date": "2026-03-15"}],
+                    },
+                },
+            }
+
+    monkeypatch.delenv("VESTRY_API_TOKEN", raising=False)
+    monkeypatch.setattr(installments, "_service", lambda: _Service(), raising=False)
+    client = TestClient(_installments_app())
+
+    response = client.post(
+        "/installments/settle",
+        json=_payload(),
+        headers={"Authorization": "Bearer dev-token"},
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["installment"]["id"] == "inst-1"
+    assert body["first_payment_transaction_id"] == "txn-1"
+    assert body["confirmation"]["snapshot"]["timeline"][0]["sequence"] == 1

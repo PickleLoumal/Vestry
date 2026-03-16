@@ -440,6 +440,24 @@
             "description": "Filter by end date"
           },
           {
+            "name": "tag",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Filter transactions by historical ledger tag",
+              "title": "Tag"
+            },
+            "description": "Filter transactions by historical ledger tag"
+          },
+          {
             "name": "authorization",
             "in": "header",
             "required": true,
@@ -458,6 +476,208 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/TransactionListResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/transactions/summary": {
+      "get": {
+        "tags": [
+          "Transactions"
+        ],
+        "summary": "Transaction Summary",
+        "description": "Get tag/date-filtered transaction summary for the journal header.",
+        "operationId": "transaction_summary_transactions_summary_get",
+        "parameters": [
+          {
+            "name": "start_date",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Filter by start date",
+              "title": "Start Date"
+            },
+            "description": "Filter by start date"
+          },
+          {
+            "name": "end_date",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Filter by end date",
+              "title": "End Date"
+            },
+            "description": "Filter by end date"
+          },
+          {
+            "name": "tag",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Filter summary by historical ledger tag",
+              "title": "Tag"
+            },
+            "description": "Filter summary by historical ledger tag"
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Bearer token for authentication",
+              "title": "Authorization"
+            },
+            "description": "Bearer token for authentication"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransactionSummaryResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/transactions/category-breakdown": {
+      "get": {
+        "tags": [
+          "Transactions"
+        ],
+        "summary": "Transaction Category Breakdown",
+        "description": "Get expense totals grouped by category for the selected tag/date range.",
+        "operationId": "transaction_category_breakdown_transactions_category_breakdown_get",
+        "parameters": [
+          {
+            "name": "start_date",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Filter by start date",
+              "title": "Start Date"
+            },
+            "description": "Filter by start date"
+          },
+          {
+            "name": "end_date",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Filter by end date",
+              "title": "End Date"
+            },
+            "description": "Filter by end date"
+          },
+          {
+            "name": "tag",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Filter breakdown by historical ledger tag",
+              "title": "Tag"
+            },
+            "description": "Filter breakdown by historical ledger tag"
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Bearer token for authentication",
+              "title": "Authorization"
+            },
+            "description": "Bearer token for authentication"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransactionCategoryBreakdownResponse"
                 }
               }
             }
@@ -7684,6 +7904,52 @@
         "title": "SurvivalRunway",
         "description": "Financial runway calculation."
       },
+      "TransactionCategoryBreakdownItem": {
+        "properties": {
+          "category": {
+            "type": "string",
+            "title": "Category"
+          },
+          "amount": {
+            "type": "number",
+            "title": "Amount"
+          },
+          "entries": {
+            "type": "integer",
+            "title": "Entries"
+          }
+        },
+        "type": "object",
+        "required": [
+          "category",
+          "amount",
+          "entries"
+        ],
+        "title": "TransactionCategoryBreakdownItem",
+        "description": "Single category row for expense breakdown."
+      },
+      "TransactionCategoryBreakdownResponse": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/TransactionCategoryBreakdownItem"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "total"
+        ],
+        "title": "TransactionCategoryBreakdownResponse",
+        "description": "Expense breakdown grouped by category."
+      },
       "TransactionCreateRequest": {
         "properties": {
           "type": {
@@ -8033,6 +8299,35 @@
         ],
         "title": "TransactionResponse",
         "description": "Response schema for a single transaction."
+      },
+      "TransactionSummaryResponse": {
+        "properties": {
+          "income": {
+            "type": "number",
+            "title": "Income"
+          },
+          "expense": {
+            "type": "number",
+            "title": "Expense"
+          },
+          "balance": {
+            "type": "number",
+            "title": "Balance"
+          },
+          "entries": {
+            "type": "integer",
+            "title": "Entries"
+          }
+        },
+        "type": "object",
+        "required": [
+          "income",
+          "expense",
+          "balance",
+          "entries"
+        ],
+        "title": "TransactionSummaryResponse",
+        "description": "Tag/date-filtered transaction summary for the journal header."
       },
       "TransactionUpdateRequest": {
         "properties": {

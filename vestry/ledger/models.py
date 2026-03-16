@@ -223,6 +223,7 @@ class InstallmentModel(Base):
     total_amount: Mapped[Decimal] = mapped_column(Numeric(18, 2), nullable=False)
     original_amount: Mapped[Decimal | None] = mapped_column(Numeric(18, 2), nullable=True)
     currency: Mapped[str] = mapped_column(String(3), nullable=False, default="HKD")
+    frequency: Mapped[str] = mapped_column(String(16), nullable=False, default="monthly")
     installments_total: Mapped[int] = mapped_column(Integer, nullable=False)
     installments_paid: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     installment_amount: Mapped[Decimal] = mapped_column(Numeric(18, 2), nullable=False)
@@ -248,6 +249,31 @@ class InstallmentModel(Base):
     status: Mapped[str] = mapped_column(String(16), nullable=False, default="active")
     auto_post: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+
+
+class InstallmentConfirmationModel(Base):
+    __tablename__ = "installment_confirmations"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    ledger_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("ledgers.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    installment_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("installments.id", ondelete="CASCADE"),
+        nullable=False,
+        unique=True,
+        index=True,
+    )
+    snapshot: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,

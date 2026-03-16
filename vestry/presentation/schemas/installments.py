@@ -5,11 +5,12 @@ Schemas for installment plan management (IPP / statement installments).
 from __future__ import annotations
 
 from datetime import date
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
 InstallmentStatus = Literal["active", "completed", "cancelled"]
+InstallmentFrequency = Literal["weekly", "monthly", "yearly"]
 
 
 class InstallmentCreateRequest(BaseModel):
@@ -21,6 +22,7 @@ class InstallmentCreateRequest(BaseModel):
     total_amount: float = Field(..., gt=0, description="Total repayment amount (principal + fees)")
     original_amount: float | None = Field(default=None, gt=0, description="Original consumption amount before fees")
     currency: str = Field(default="HKD", min_length=3, max_length=3)
+    frequency: InstallmentFrequency = Field(default="monthly")
     installments_total: int = Field(..., gt=0, le=600)
     installment_amount: float = Field(..., gt=0, description="Amount charged per period (principal + fee)")
     fee_total: float | None = Field(default=None, ge=0, description="Total handling fee across all periods")
@@ -43,6 +45,7 @@ class InstallmentUpdateRequest(BaseModel):
     total_amount: float | None = Field(default=None, gt=0)
     original_amount: float | None = Field(default=None, gt=0)
     currency: str | None = Field(default=None, min_length=3, max_length=3)
+    frequency: InstallmentFrequency | None = None
     installments_total: int | None = Field(default=None, gt=0, le=600)
     installment_amount: float | None = Field(default=None, gt=0)
     fee_total: float | None = Field(default=None, ge=0)
@@ -75,6 +78,7 @@ class InstallmentResponse(BaseModel):
     total_amount: float
     original_amount: float | None = None
     currency: str
+    frequency: InstallmentFrequency = "monthly"
     installments_total: int
     installments_paid: int
     installment_amount: float
@@ -90,6 +94,106 @@ class InstallmentResponse(BaseModel):
     notes: str | None = None
     transaction_id: str | None = None
     payment_date: str | None = None
+
+
+class InstallmentTimelineItem(BaseModel):
+    """Single projected installment event for preview/confirmation."""
+
+    model_config = ConfigDict(strict=True)
+
+    sequence: int
+    due_date: str
+    amount: float
+    currency: str
+    recorded_at_settle: bool = False
+
+
+class InstallmentSettleSummary(BaseModel):
+    """Display-friendly summary for preview and confirmation."""
+
+    model_config = ConfigDict(strict=True)
+
+    name: str
+    account_id: str
+    category_id: str | None = None
+    currency: str
+    total_amount: float
+    installments_total: int
+    installment_amount: float
+    frequency: InstallmentFrequency
+    settle_date: str
+    first_due_date: str
+    first_payment_date: str | None = None
+    record_first_payment: bool
+    next_due_date: str | None = None
+    auto_post: bool = False
+    notes: str | None = None
+
+
+class InstallmentSettleBaseRequest(BaseModel):
+    """Shared fields for installment preview and settle."""
+
+    model_config = ConfigDict(strict=False)
+
+    name: str = Field(..., min_length=1, max_length=255)
+    total_amount: float = Field(..., gt=0)
+    original_amount: float | None = Field(default=None, gt=0)
+    currency: str = Field(default="HKD", min_length=3, max_length=3)
+    frequency: InstallmentFrequency = Field(default="monthly")
+    installments_total: int = Field(..., gt=0, le=600)
+    installment_amount: float = Field(..., gt=0)
+    fee_total: float | None = Field(default=None, ge=0)
+    fee_per_period: float | None = Field(default=None, ge=0)
+    settle_date: date
+    first_due_date: date
+    first_payment_date: date | None = None
+    account_id: str
+    category_id: str | None = None
+    source_transaction_id: str | None = None
+    auto_post: bool = Field(default=False)
+    notes: str | None = None
+
+
+class InstallmentSettlePreviewRequest(InstallmentSettleBaseRequest):
+    """Request payload for previewing an installment setup."""
+
+
+class InstallmentSettleRequest(InstallmentSettleBaseRequest):
+    """Request payload for confirming an installment setup."""
+
+
+class InstallmentConfirmationSnapshotResponse(BaseModel):
+    """Persisted immutable confirmation snapshot."""
+
+    model_config = ConfigDict(strict=True)
+
+    id: str
+    installment_id: str
+    snapshot: dict[str, Any]
+    created_at: str | None = None
+
+
+class InstallmentSettlePreviewResponse(BaseModel):
+    """Preview payload returned before final installment creation."""
+
+    model_config = ConfigDict(strict=True)
+
+    summary: InstallmentSettleSummary
+    timeline: list[InstallmentTimelineItem]
+    record_first_payment: bool
+    installments_paid_after_settle: int
+    next_due_date: str | None = None
+
+
+class InstallmentSettleResponse(BaseModel):
+    """Result of the confirmed installment settle flow."""
+
+    model_config = ConfigDict(strict=True)
+
+    installment: InstallmentResponse
+    record_first_payment: bool
+    first_payment_transaction_id: str | None = None
+    confirmation: InstallmentConfirmationSnapshotResponse
 
 
 class InstallmentListResponse(BaseModel):

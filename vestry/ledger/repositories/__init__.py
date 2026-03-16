@@ -6,6 +6,9 @@ from vestry.ledger.repositories.account import LedgerAccountRepository
 from vestry.ledger.repositories.analytics import LedgerAnalyticsRepository
 from vestry.ledger.repositories.budget import LedgerBudgetRepository
 from vestry.ledger.repositories.category import LedgerCategoryRepository
+from vestry.ledger.repositories.installment_confirmation import (
+    LedgerInstallmentConfirmationRepository,
+)
 from vestry.ledger.repositories.installment import LedgerInstallmentRepository
 from vestry.ledger.repositories.ledger import LedgerRepository
 from vestry.ledger.repositories.piggy_bank import LedgerPiggyBankRepository
@@ -17,6 +20,7 @@ __all__ = [
     "LedgerAnalyticsRepository",
     "LedgerBudgetRepository",
     "LedgerCategoryRepository",
+    "LedgerInstallmentConfirmationRepository",
     "LedgerInstallmentRepository",
     "LedgerRepository",
     "LedgerPiggyBankRepository",

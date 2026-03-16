@@ -52,6 +52,7 @@ class LedgerInstallmentRepository(LedgerRepositoryBase):
         name: str,
         total_amount: Decimal,
         currency: str,
+        frequency: str = "monthly",
         installments_total: int,
         installment_amount: Decimal,
         start_date: date,
@@ -73,6 +74,7 @@ class LedgerInstallmentRepository(LedgerRepositoryBase):
                 total_amount=total_amount,
                 original_amount=original_amount,
                 currency=currency.upper(),
+                frequency=self._normalize_frequency(frequency),
                 installments_total=installments_total,
                 installments_paid=0,
                 installment_amount=installment_amount,
@@ -102,7 +104,7 @@ class LedgerInstallmentRepository(LedgerRepositoryBase):
             if row is None or row.ledger_id != ledger_id:
                 return None
 
-            allowed_str = {"name", "currency", "status", "notes"}
+            allowed_str = {"name", "currency", "frequency", "status", "notes"}
             allowed_decimal = {
                 "total_amount", "original_amount", "installment_amount",
                 "fee_total", "fee_per_period",
@@ -116,7 +118,12 @@ class LedgerInstallmentRepository(LedgerRepositoryBase):
                 if value is None and key not in {"notes", "next_due_date", "category_id", "source_transaction_id"}:
                     continue
                 if key in allowed_str:
-                    setattr(row, key, value)
+                    if key == "currency":
+                        setattr(row, key, str(value).upper())
+                    elif key == "frequency":
+                        setattr(row, key, self._normalize_frequency(value))
+                    else:
+                        setattr(row, key, value)
                 elif key in allowed_decimal and value is not None:
                     setattr(row, key, Decimal(str(value)))
                 elif key in allowed_int and value is not None:
@@ -176,9 +183,9 @@ class LedgerInstallmentRepository(LedgerRepositoryBase):
             elif next_due_date is not None:
                 row.next_due_date = next_due_date
             elif row.next_due_date is not None:
-                row.next_due_date = self._add_months(row.next_due_date, 1)
+                row.next_due_date = self._advance_due_date(row.next_due_date, row.frequency)
             else:
-                row.next_due_date = self._add_months(posted_on, 1)
+                row.next_due_date = self._advance_due_date(posted_on, row.frequency)
 
             await session.flush()
             payload = self._to_dict(row)
@@ -238,7 +245,7 @@ class LedgerInstallmentRepository(LedgerRepositoryBase):
                     row.status = "completed"
                     row.next_due_date = None
                 else:
-                    row.next_due_date = self._add_months(posted_on, 1)
+                    row.next_due_date = self._advance_due_date(posted_on, row.frequency)
 
                 posted.append({
                     "installment_id": self._uuid_str(row.id),
@@ -274,6 +281,7 @@ class LedgerInstallmentRepository(LedgerRepositoryBase):
             "total_amount": float(row.total_amount),
             "original_amount": float(row.original_amount) if row.original_amount is not None else None,
             "currency": row.currency,
+            "frequency": row.frequency,
             "installments_total": row.installments_total,
             "installments_paid": row.installments_paid,
             "installment_amount": float(row.installment_amount),
@@ -288,6 +296,20 @@ class LedgerInstallmentRepository(LedgerRepositoryBase):
             "auto_post": row.auto_post,
             "notes": row.notes,
         }
+
+    def _advance_due_date(self, current: date, frequency: str) -> date:
+        normalized = self._normalize_frequency(frequency)
+        if normalized == "weekly":
+            return date.fromordinal(current.toordinal() + 7)
+        if normalized == "yearly":
+            return self._add_months(current, 12)
+        return self._add_months(current, 1)
+
+    def _normalize_frequency(self, frequency: str | None) -> str:
+        normalized = (frequency or "monthly").strip().lower()
+        if normalized in {"weekly", "monthly", "yearly"}:
+            return normalized
+        return "monthly"
 
     def _add_months(self, current: date, months: int) -> date:
         month_index = current.month - 1 + months

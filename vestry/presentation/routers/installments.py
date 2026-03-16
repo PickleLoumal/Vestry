@@ -9,6 +9,10 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query
 
+from vestry.application.services.installments import (
+    InstallmentSettlementCommand,
+    InstallmentSettlementService,
+)
 from vestry.ledger.repositories.installment import LedgerInstallmentRepository
 from vestry.presentation.dependencies import verify_bearer_token
 from vestry.presentation.schemas.installments import (
@@ -19,6 +23,10 @@ from vestry.presentation.schemas.installments import (
     InstallmentPayRequest,
     InstallmentPayResponse,
     InstallmentResponse,
+    InstallmentSettlePreviewRequest,
+    InstallmentSettlePreviewResponse,
+    InstallmentSettleResponse,
+    InstallmentSettleRequest,
     InstallmentUpdateRequest,
 )
 
@@ -27,6 +35,10 @@ router = APIRouter()
 
 def _repo() -> LedgerInstallmentRepository:
     return LedgerInstallmentRepository()
+
+
+def _service() -> InstallmentSettlementService:
+    return InstallmentSettlementService()
 
 
 @router.get(
@@ -43,6 +55,34 @@ async def list_installments(
         items=[InstallmentResponse.model_validate(row) for row in rows],
         total=len(rows),
     )
+
+
+@router.post(
+    "/settle/preview",
+    response_model=InstallmentSettlePreviewResponse,
+    dependencies=[Depends(verify_bearer_token)],
+)
+async def preview_installment_settle(
+    request: InstallmentSettlePreviewRequest,
+) -> InstallmentSettlePreviewResponse:
+    service = _service()
+    payload = await service.preview(
+        InstallmentSettlementCommand.from_mapping(request.model_dump())
+    )
+    return InstallmentSettlePreviewResponse.model_validate(payload)
+
+
+@router.post(
+    "/settle",
+    response_model=InstallmentSettleResponse,
+    dependencies=[Depends(verify_bearer_token)],
+)
+async def settle_installment(request: InstallmentSettleRequest) -> InstallmentSettleResponse:
+    service = _service()
+    payload = await service.settle(
+        InstallmentSettlementCommand.from_mapping(request.model_dump())
+    )
+    return InstallmentSettleResponse.model_validate(payload)
 
 
 @router.post(
