@@ -22,7 +22,6 @@ import type {
 } from '@tanstack/react-query'
 
 import type {
-  DeleteSubscriptionSubscriptionsSubscriptionIdDeleteParams,
   HTTPValidationError,
   ListSubscriptionsSubscriptionsGetParams,
   SubscriptionAutoPostResponse,
@@ -32,7 +31,6 @@ import type {
   SubscriptionListResponse,
   SubscriptionResponse,
   SubscriptionUpdateRequest,
-  UpdateSubscriptionSubscriptionsSubscriptionIdPatchParams,
 } from '../../model'
 
 import { customFetch } from '../../../fetcher'
@@ -64,7 +62,7 @@ export type listSubscriptionsSubscriptionsGetResponse =
   | listSubscriptionsSubscriptionsGetResponseError
 
 export const getListSubscriptionsSubscriptionsGetUrl = (
-  params: ListSubscriptionsSubscriptionsGetParams
+  params?: ListSubscriptionsSubscriptionsGetParams
 ) => {
   const normalizedParams = new URLSearchParams()
 
@@ -80,7 +78,7 @@ export const getListSubscriptionsSubscriptionsGetUrl = (
 }
 
 export const listSubscriptionsSubscriptionsGet = async (
-  params: ListSubscriptionsSubscriptionsGetParams,
+  params?: ListSubscriptionsSubscriptionsGetParams,
   options?: RequestInit
 ): Promise<listSubscriptionsSubscriptionsGetResponse> => {
   return customFetch<listSubscriptionsSubscriptionsGetResponse>(
@@ -102,7 +100,7 @@ export const getListSubscriptionsSubscriptionsGetQueryOptions = <
   TData = Awaited<ReturnType<typeof listSubscriptionsSubscriptionsGet>>,
   TError = HTTPValidationError,
 >(
-  params: ListSubscriptionsSubscriptionsGetParams,
+  params?: ListSubscriptionsSubscriptionsGetParams,
   options?: {
     query?: Partial<
       UseQueryOptions<Awaited<ReturnType<typeof listSubscriptionsSubscriptionsGet>>, TError, TData>
@@ -133,7 +131,7 @@ export function useListSubscriptionsSubscriptionsGet<
   TData = Awaited<ReturnType<typeof listSubscriptionsSubscriptionsGet>>,
   TError = HTTPValidationError,
 >(
-  params: ListSubscriptionsSubscriptionsGetParams,
+  params: undefined | ListSubscriptionsSubscriptionsGetParams,
   options: {
     query: Partial<
       UseQueryOptions<Awaited<ReturnType<typeof listSubscriptionsSubscriptionsGet>>, TError, TData>
@@ -153,7 +151,7 @@ export function useListSubscriptionsSubscriptionsGet<
   TData = Awaited<ReturnType<typeof listSubscriptionsSubscriptionsGet>>,
   TError = HTTPValidationError,
 >(
-  params: ListSubscriptionsSubscriptionsGetParams,
+  params?: ListSubscriptionsSubscriptionsGetParams,
   options?: {
     query?: Partial<
       UseQueryOptions<Awaited<ReturnType<typeof listSubscriptionsSubscriptionsGet>>, TError, TData>
@@ -173,7 +171,7 @@ export function useListSubscriptionsSubscriptionsGet<
   TData = Awaited<ReturnType<typeof listSubscriptionsSubscriptionsGet>>,
   TError = HTTPValidationError,
 >(
-  params: ListSubscriptionsSubscriptionsGetParams,
+  params?: ListSubscriptionsSubscriptionsGetParams,
   options?: {
     query?: Partial<
       UseQueryOptions<Awaited<ReturnType<typeof listSubscriptionsSubscriptionsGet>>, TError, TData>
@@ -189,7 +187,7 @@ export function useListSubscriptionsSubscriptionsGet<
   TData = Awaited<ReturnType<typeof listSubscriptionsSubscriptionsGet>>,
   TError = HTTPValidationError,
 >(
-  params: ListSubscriptionsSubscriptionsGetParams,
+  params?: ListSubscriptionsSubscriptionsGetParams,
   options?: {
     query?: Partial<
       UseQueryOptions<Awaited<ReturnType<typeof listSubscriptionsSubscriptionsGet>>, TError, TData>
@@ -347,32 +345,18 @@ export type updateSubscriptionSubscriptionsSubscriptionIdPatchResponse =
   | updateSubscriptionSubscriptionsSubscriptionIdPatchResponseError
 
 export const getUpdateSubscriptionSubscriptionsSubscriptionIdPatchUrl = (
-  subscriptionId: string,
-  params: UpdateSubscriptionSubscriptionsSubscriptionIdPatchParams
+  subscriptionId: string
 ) => {
-  const normalizedParams = new URLSearchParams()
-
-  Object.entries(params || {}).forEach(([key, value]) => {
-    if (value !== undefined) {
-      normalizedParams.append(key, value === null ? 'null' : value.toString())
-    }
-  })
-
-  const stringifiedParams = normalizedParams.toString()
-
-  return stringifiedParams.length > 0
-    ? `/subscriptions/${subscriptionId}?${stringifiedParams}`
-    : `/subscriptions/${subscriptionId}`
+  return `/subscriptions/${subscriptionId}`
 }
 
 export const updateSubscriptionSubscriptionsSubscriptionIdPatch = async (
   subscriptionId: string,
   subscriptionUpdateRequest: SubscriptionUpdateRequest,
-  params: UpdateSubscriptionSubscriptionsSubscriptionIdPatchParams,
   options?: RequestInit
 ): Promise<updateSubscriptionSubscriptionsSubscriptionIdPatchResponse> => {
   return customFetch<updateSubscriptionSubscriptionsSubscriptionIdPatchResponse>(
-    getUpdateSubscriptionSubscriptionsSubscriptionIdPatchUrl(subscriptionId, params),
+    getUpdateSubscriptionSubscriptionsSubscriptionIdPatchUrl(subscriptionId),
     {
       ...options,
       method: 'PATCH',
@@ -389,21 +373,13 @@ export const getUpdateSubscriptionSubscriptionsSubscriptionIdPatchMutationOption
   mutation?: UseMutationOptions<
     Awaited<ReturnType<typeof updateSubscriptionSubscriptionsSubscriptionIdPatch>>,
     TError,
-    {
-      subscriptionId: string
-      data: SubscriptionUpdateRequest
-      params: UpdateSubscriptionSubscriptionsSubscriptionIdPatchParams
-    },
+    { subscriptionId: string; data: SubscriptionUpdateRequest },
     TContext
   >
 }): UseMutationOptions<
   Awaited<ReturnType<typeof updateSubscriptionSubscriptionsSubscriptionIdPatch>>,
   TError,
-  {
-    subscriptionId: string
-    data: SubscriptionUpdateRequest
-    params: UpdateSubscriptionSubscriptionsSubscriptionIdPatchParams
-  },
+  { subscriptionId: string; data: SubscriptionUpdateRequest },
   TContext
 > => {
   const mutationKey = ['updateSubscriptionSubscriptionsSubscriptionIdPatch']
@@ -415,15 +391,11 @@ export const getUpdateSubscriptionSubscriptionsSubscriptionIdPatchMutationOption
 
   const mutationFn: MutationFunction<
     Awaited<ReturnType<typeof updateSubscriptionSubscriptionsSubscriptionIdPatch>>,
-    {
-      subscriptionId: string
-      data: SubscriptionUpdateRequest
-      params: UpdateSubscriptionSubscriptionsSubscriptionIdPatchParams
-    }
+    { subscriptionId: string; data: SubscriptionUpdateRequest }
   > = (props) => {
-    const { subscriptionId, data, params } = props ?? {}
+    const { subscriptionId, data } = props ?? {}
 
-    return updateSubscriptionSubscriptionsSubscriptionIdPatch(subscriptionId, data, params)
+    return updateSubscriptionSubscriptionsSubscriptionIdPatch(subscriptionId, data)
   }
 
   return { mutationFn, ...mutationOptions }
@@ -447,11 +419,7 @@ export const useUpdateSubscriptionSubscriptionsSubscriptionIdPatch = <
     mutation?: UseMutationOptions<
       Awaited<ReturnType<typeof updateSubscriptionSubscriptionsSubscriptionIdPatch>>,
       TError,
-      {
-        subscriptionId: string
-        data: SubscriptionUpdateRequest
-        params: UpdateSubscriptionSubscriptionsSubscriptionIdPatchParams
-      },
+      { subscriptionId: string; data: SubscriptionUpdateRequest },
       TContext
     >
   },
@@ -459,11 +427,7 @@ export const useUpdateSubscriptionSubscriptionsSubscriptionIdPatch = <
 ): UseMutationResult<
   Awaited<ReturnType<typeof updateSubscriptionSubscriptionsSubscriptionIdPatch>>,
   TError,
-  {
-    subscriptionId: string
-    data: SubscriptionUpdateRequest
-    params: UpdateSubscriptionSubscriptionsSubscriptionIdPatchParams
-  },
+  { subscriptionId: string; data: SubscriptionUpdateRequest },
   TContext
 > => {
   const mutationOptions =
@@ -498,31 +462,17 @@ export type deleteSubscriptionSubscriptionsSubscriptionIdDeleteResponse =
   | deleteSubscriptionSubscriptionsSubscriptionIdDeleteResponseError
 
 export const getDeleteSubscriptionSubscriptionsSubscriptionIdDeleteUrl = (
-  subscriptionId: string,
-  params: DeleteSubscriptionSubscriptionsSubscriptionIdDeleteParams
+  subscriptionId: string
 ) => {
-  const normalizedParams = new URLSearchParams()
-
-  Object.entries(params || {}).forEach(([key, value]) => {
-    if (value !== undefined) {
-      normalizedParams.append(key, value === null ? 'null' : value.toString())
-    }
-  })
-
-  const stringifiedParams = normalizedParams.toString()
-
-  return stringifiedParams.length > 0
-    ? `/subscriptions/${subscriptionId}?${stringifiedParams}`
-    : `/subscriptions/${subscriptionId}`
+  return `/subscriptions/${subscriptionId}`
 }
 
 export const deleteSubscriptionSubscriptionsSubscriptionIdDelete = async (
   subscriptionId: string,
-  params: DeleteSubscriptionSubscriptionsSubscriptionIdDeleteParams,
   options?: RequestInit
 ): Promise<deleteSubscriptionSubscriptionsSubscriptionIdDeleteResponse> => {
   return customFetch<deleteSubscriptionSubscriptionsSubscriptionIdDeleteResponse>(
-    getDeleteSubscriptionSubscriptionsSubscriptionIdDeleteUrl(subscriptionId, params),
+    getDeleteSubscriptionSubscriptionsSubscriptionIdDeleteUrl(subscriptionId),
     {
       ...options,
       method: 'DELETE',
@@ -537,13 +487,13 @@ export const getDeleteSubscriptionSubscriptionsSubscriptionIdDeleteMutationOptio
   mutation?: UseMutationOptions<
     Awaited<ReturnType<typeof deleteSubscriptionSubscriptionsSubscriptionIdDelete>>,
     TError,
-    { subscriptionId: string; params: DeleteSubscriptionSubscriptionsSubscriptionIdDeleteParams },
+    { subscriptionId: string },
     TContext
   >
 }): UseMutationOptions<
   Awaited<ReturnType<typeof deleteSubscriptionSubscriptionsSubscriptionIdDelete>>,
   TError,
-  { subscriptionId: string; params: DeleteSubscriptionSubscriptionsSubscriptionIdDeleteParams },
+  { subscriptionId: string },
   TContext
 > => {
   const mutationKey = ['deleteSubscriptionSubscriptionsSubscriptionIdDelete']
@@ -555,11 +505,11 @@ export const getDeleteSubscriptionSubscriptionsSubscriptionIdDeleteMutationOptio
 
   const mutationFn: MutationFunction<
     Awaited<ReturnType<typeof deleteSubscriptionSubscriptionsSubscriptionIdDelete>>,
-    { subscriptionId: string; params: DeleteSubscriptionSubscriptionsSubscriptionIdDeleteParams }
+    { subscriptionId: string }
   > = (props) => {
-    const { subscriptionId, params } = props ?? {}
+    const { subscriptionId } = props ?? {}
 
-    return deleteSubscriptionSubscriptionsSubscriptionIdDelete(subscriptionId, params)
+    return deleteSubscriptionSubscriptionsSubscriptionIdDelete(subscriptionId)
   }
 
   return { mutationFn, ...mutationOptions }
@@ -582,7 +532,7 @@ export const useDeleteSubscriptionSubscriptionsSubscriptionIdDelete = <
     mutation?: UseMutationOptions<
       Awaited<ReturnType<typeof deleteSubscriptionSubscriptionsSubscriptionIdDelete>>,
       TError,
-      { subscriptionId: string; params: DeleteSubscriptionSubscriptionsSubscriptionIdDeleteParams },
+      { subscriptionId: string },
       TContext
     >
   },
@@ -590,7 +540,7 @@ export const useDeleteSubscriptionSubscriptionsSubscriptionIdDelete = <
 ): UseMutationResult<
   Awaited<ReturnType<typeof deleteSubscriptionSubscriptionsSubscriptionIdDelete>>,
   TError,
-  { subscriptionId: string; params: DeleteSubscriptionSubscriptionsSubscriptionIdDeleteParams },
+  { subscriptionId: string },
   TContext
 > => {
   const mutationOptions =

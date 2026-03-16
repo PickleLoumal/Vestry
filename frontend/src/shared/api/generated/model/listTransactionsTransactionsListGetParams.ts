@@ -27,7 +27,7 @@ export type ListTransactionsTransactionsListGetParams = {
    */
   end_date?: string | null
   /**
-   * Optional ledger ID
+   * Filter transactions by historical ledger tag
    */
-  ledger_id?: string | null
+  tag?: string | null
 }

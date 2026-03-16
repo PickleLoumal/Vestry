@@ -58,7 +58,7 @@ class TransactionParseService:
     Parses natural language into TransactionCreateRequest-ready structure.
 
     Uses LLM to extract type, amount, description, date, category, account hint.
-    Resolves account hint to id via fuzzy matching against ledger accounts.
+    Resolves account hint to id via fuzzy matching against the canonical account list.
     """
 
     def __init__(
@@ -70,21 +70,19 @@ class TransactionParseService:
     async def parse(
         self,
         text: str,
-        ledger_id: str | None = None,
     ) -> dict[str, Any]:
         """
         Parse natural language into structured transaction data.
 
         Args:
             text: User input, e.g. "午饭80" or "收到工资20000"
-            ledger_id: Optional ledger scope for account/category matching.
 
         Returns:
             Dict with: type, amount, description, date, source_account_id,
             category_name, confidence. Ready for create API when source_account_id
             is set.
         """
-        repo = LedgerTransactionRepository(ledger_id=ledger_id)
+        repo = LedgerTransactionRepository()
         accounts_data = await repo.get_all_accounts()
         categories_data = await repo.get_categories()
 

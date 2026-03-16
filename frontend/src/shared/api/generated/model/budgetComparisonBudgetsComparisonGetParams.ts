@@ -8,10 +8,6 @@
 
 export type BudgetComparisonBudgetsComparisonGetParams = {
   /**
-   * Ledger ID
-   */
-  ledger_id: string
-  /**
    * week|month|year
    */
   period_type: string

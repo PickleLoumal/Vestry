@@ -270,7 +270,6 @@ class LedgerInstallmentRepository(LedgerRepositoryBase):
     def _to_dict(self, row: InstallmentModel) -> dict[str, Any]:
         return {
             "id": self._uuid_str(row.id),
-            "ledger_id": self._uuid_str(row.ledger_id),
             "name": row.name,
             "total_amount": float(row.total_amount),
             "original_amount": float(row.original_amount) if row.original_amount is not None else None,

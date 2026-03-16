@@ -22,16 +22,16 @@ import type {
 } from '@tanstack/react-query'
 
 import type {
-  DeleteInstallmentInstallmentsInstallmentIdDeleteParams,
   HTTPValidationError,
+  InstallmentAutoPostResponse,
   InstallmentCreateRequest,
   InstallmentDeleteResponse,
   InstallmentListResponse,
   InstallmentPayRequest,
   InstallmentPayResponse,
   InstallmentResponse,
+  InstallmentUpdateRequest,
   ListInstallmentsInstallmentsGetParams,
-  PayInstallmentInstallmentsInstallmentIdPayPostParams,
 } from '../../model'
 
 import { customFetch } from '../../../fetcher'
@@ -63,7 +63,7 @@ export type listInstallmentsInstallmentsGetResponse =
   | listInstallmentsInstallmentsGetResponseError
 
 export const getListInstallmentsInstallmentsGetUrl = (
-  params: ListInstallmentsInstallmentsGetParams
+  params?: ListInstallmentsInstallmentsGetParams
 ) => {
   const normalizedParams = new URLSearchParams()
 
@@ -79,7 +79,7 @@ export const getListInstallmentsInstallmentsGetUrl = (
 }
 
 export const listInstallmentsInstallmentsGet = async (
-  params: ListInstallmentsInstallmentsGetParams,
+  params?: ListInstallmentsInstallmentsGetParams,
   options?: RequestInit
 ): Promise<listInstallmentsInstallmentsGetResponse> => {
   return customFetch<listInstallmentsInstallmentsGetResponse>(
@@ -101,7 +101,7 @@ export const getListInstallmentsInstallmentsGetQueryOptions = <
   TData = Awaited<ReturnType<typeof listInstallmentsInstallmentsGet>>,
   TError = HTTPValidationError,
 >(
-  params: ListInstallmentsInstallmentsGetParams,
+  params?: ListInstallmentsInstallmentsGetParams,
   options?: {
     query?: Partial<
       UseQueryOptions<Awaited<ReturnType<typeof listInstallmentsInstallmentsGet>>, TError, TData>
@@ -132,7 +132,7 @@ export function useListInstallmentsInstallmentsGet<
   TData = Awaited<ReturnType<typeof listInstallmentsInstallmentsGet>>,
   TError = HTTPValidationError,
 >(
-  params: ListInstallmentsInstallmentsGetParams,
+  params: undefined | ListInstallmentsInstallmentsGetParams,
   options: {
     query: Partial<
       UseQueryOptions<Awaited<ReturnType<typeof listInstallmentsInstallmentsGet>>, TError, TData>
@@ -152,7 +152,7 @@ export function useListInstallmentsInstallmentsGet<
   TData = Awaited<ReturnType<typeof listInstallmentsInstallmentsGet>>,
   TError = HTTPValidationError,
 >(
-  params: ListInstallmentsInstallmentsGetParams,
+  params?: ListInstallmentsInstallmentsGetParams,
   options?: {
     query?: Partial<
       UseQueryOptions<Awaited<ReturnType<typeof listInstallmentsInstallmentsGet>>, TError, TData>
@@ -172,7 +172,7 @@ export function useListInstallmentsInstallmentsGet<
   TData = Awaited<ReturnType<typeof listInstallmentsInstallmentsGet>>,
   TError = HTTPValidationError,
 >(
-  params: ListInstallmentsInstallmentsGetParams,
+  params?: ListInstallmentsInstallmentsGetParams,
   options?: {
     query?: Partial<
       UseQueryOptions<Awaited<ReturnType<typeof listInstallmentsInstallmentsGet>>, TError, TData>
@@ -188,7 +188,7 @@ export function useListInstallmentsInstallmentsGet<
   TData = Awaited<ReturnType<typeof listInstallmentsInstallmentsGet>>,
   TError = HTTPValidationError,
 >(
-  params: ListInstallmentsInstallmentsGetParams,
+  params?: ListInstallmentsInstallmentsGetParams,
   options?: {
     query?: Partial<
       UseQueryOptions<Awaited<ReturnType<typeof listInstallmentsInstallmentsGet>>, TError, TData>
@@ -320,92 +320,68 @@ export const useCreateInstallmentInstallmentsPost = <
   return useMutation(mutationOptions, queryClient)
 }
 /**
- * @summary Pay Installment
+ * @summary Update Installment
  */
-export type payInstallmentInstallmentsInstallmentIdPayPostResponse200 = {
-  data: InstallmentPayResponse
+export type updateInstallmentInstallmentsInstallmentIdPatchResponse200 = {
+  data: InstallmentResponse
   status: 200
 }
 
-export type payInstallmentInstallmentsInstallmentIdPayPostResponse422 = {
+export type updateInstallmentInstallmentsInstallmentIdPatchResponse422 = {
   data: HTTPValidationError
   status: 422
 }
 
-export type payInstallmentInstallmentsInstallmentIdPayPostResponseSuccess =
-  payInstallmentInstallmentsInstallmentIdPayPostResponse200 & {
+export type updateInstallmentInstallmentsInstallmentIdPatchResponseSuccess =
+  updateInstallmentInstallmentsInstallmentIdPatchResponse200 & {
     headers: Headers
   }
-export type payInstallmentInstallmentsInstallmentIdPayPostResponseError =
-  payInstallmentInstallmentsInstallmentIdPayPostResponse422 & {
+export type updateInstallmentInstallmentsInstallmentIdPatchResponseError =
+  updateInstallmentInstallmentsInstallmentIdPatchResponse422 & {
     headers: Headers
   }
 
-export type payInstallmentInstallmentsInstallmentIdPayPostResponse =
-  | payInstallmentInstallmentsInstallmentIdPayPostResponseSuccess
-  | payInstallmentInstallmentsInstallmentIdPayPostResponseError
+export type updateInstallmentInstallmentsInstallmentIdPatchResponse =
+  | updateInstallmentInstallmentsInstallmentIdPatchResponseSuccess
+  | updateInstallmentInstallmentsInstallmentIdPatchResponseError
 
-export const getPayInstallmentInstallmentsInstallmentIdPayPostUrl = (
-  installmentId: string,
-  params: PayInstallmentInstallmentsInstallmentIdPayPostParams
-) => {
-  const normalizedParams = new URLSearchParams()
-
-  Object.entries(params || {}).forEach(([key, value]) => {
-    if (value !== undefined) {
-      normalizedParams.append(key, value === null ? 'null' : value.toString())
-    }
-  })
-
-  const stringifiedParams = normalizedParams.toString()
-
-  return stringifiedParams.length > 0
-    ? `/installments/${installmentId}/pay?${stringifiedParams}`
-    : `/installments/${installmentId}/pay`
+export const getUpdateInstallmentInstallmentsInstallmentIdPatchUrl = (installmentId: string) => {
+  return `/installments/${installmentId}`
 }
 
-export const payInstallmentInstallmentsInstallmentIdPayPost = async (
+export const updateInstallmentInstallmentsInstallmentIdPatch = async (
   installmentId: string,
-  installmentPayRequest: InstallmentPayRequest,
-  params: PayInstallmentInstallmentsInstallmentIdPayPostParams,
+  installmentUpdateRequest: InstallmentUpdateRequest,
   options?: RequestInit
-): Promise<payInstallmentInstallmentsInstallmentIdPayPostResponse> => {
-  return customFetch<payInstallmentInstallmentsInstallmentIdPayPostResponse>(
-    getPayInstallmentInstallmentsInstallmentIdPayPostUrl(installmentId, params),
+): Promise<updateInstallmentInstallmentsInstallmentIdPatchResponse> => {
+  return customFetch<updateInstallmentInstallmentsInstallmentIdPatchResponse>(
+    getUpdateInstallmentInstallmentsInstallmentIdPatchUrl(installmentId),
     {
       ...options,
-      method: 'POST',
+      method: 'PATCH',
       headers: { 'Content-Type': 'application/json', ...options?.headers },
-      body: JSON.stringify(installmentPayRequest),
+      body: JSON.stringify(installmentUpdateRequest),
     }
   )
 }
 
-export const getPayInstallmentInstallmentsInstallmentIdPayPostMutationOptions = <
+export const getUpdateInstallmentInstallmentsInstallmentIdPatchMutationOptions = <
   TError = HTTPValidationError,
   TContext = unknown,
 >(options?: {
   mutation?: UseMutationOptions<
-    Awaited<ReturnType<typeof payInstallmentInstallmentsInstallmentIdPayPost>>,
+    Awaited<ReturnType<typeof updateInstallmentInstallmentsInstallmentIdPatch>>,
     TError,
-    {
-      installmentId: string
-      data: InstallmentPayRequest
-      params: PayInstallmentInstallmentsInstallmentIdPayPostParams
-    },
+    { installmentId: string; data: InstallmentUpdateRequest },
     TContext
   >
 }): UseMutationOptions<
-  Awaited<ReturnType<typeof payInstallmentInstallmentsInstallmentIdPayPost>>,
+  Awaited<ReturnType<typeof updateInstallmentInstallmentsInstallmentIdPatch>>,
   TError,
-  {
-    installmentId: string
-    data: InstallmentPayRequest
-    params: PayInstallmentInstallmentsInstallmentIdPayPostParams
-  },
+  { installmentId: string; data: InstallmentUpdateRequest },
   TContext
 > => {
-  const mutationKey = ['payInstallmentInstallmentsInstallmentIdPayPost']
+  const mutationKey = ['updateInstallmentInstallmentsInstallmentIdPatch']
   const { mutation: mutationOptions } = options
     ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
       ? options
@@ -413,58 +389,46 @@ export const getPayInstallmentInstallmentsInstallmentIdPayPostMutationOptions = 
     : { mutation: { mutationKey } }
 
   const mutationFn: MutationFunction<
-    Awaited<ReturnType<typeof payInstallmentInstallmentsInstallmentIdPayPost>>,
-    {
-      installmentId: string
-      data: InstallmentPayRequest
-      params: PayInstallmentInstallmentsInstallmentIdPayPostParams
-    }
+    Awaited<ReturnType<typeof updateInstallmentInstallmentsInstallmentIdPatch>>,
+    { installmentId: string; data: InstallmentUpdateRequest }
   > = (props) => {
-    const { installmentId, data, params } = props ?? {}
+    const { installmentId, data } = props ?? {}
 
-    return payInstallmentInstallmentsInstallmentIdPayPost(installmentId, data, params)
+    return updateInstallmentInstallmentsInstallmentIdPatch(installmentId, data)
   }
 
   return { mutationFn, ...mutationOptions }
 }
 
-export type PayInstallmentInstallmentsInstallmentIdPayPostMutationResult = NonNullable<
-  Awaited<ReturnType<typeof payInstallmentInstallmentsInstallmentIdPayPost>>
+export type UpdateInstallmentInstallmentsInstallmentIdPatchMutationResult = NonNullable<
+  Awaited<ReturnType<typeof updateInstallmentInstallmentsInstallmentIdPatch>>
 >
-export type PayInstallmentInstallmentsInstallmentIdPayPostMutationBody = InstallmentPayRequest
-export type PayInstallmentInstallmentsInstallmentIdPayPostMutationError = HTTPValidationError
+export type UpdateInstallmentInstallmentsInstallmentIdPatchMutationBody = InstallmentUpdateRequest
+export type UpdateInstallmentInstallmentsInstallmentIdPatchMutationError = HTTPValidationError
 
 /**
- * @summary Pay Installment
+ * @summary Update Installment
  */
-export const usePayInstallmentInstallmentsInstallmentIdPayPost = <
+export const useUpdateInstallmentInstallmentsInstallmentIdPatch = <
   TError = HTTPValidationError,
   TContext = unknown,
 >(
   options?: {
     mutation?: UseMutationOptions<
-      Awaited<ReturnType<typeof payInstallmentInstallmentsInstallmentIdPayPost>>,
+      Awaited<ReturnType<typeof updateInstallmentInstallmentsInstallmentIdPatch>>,
       TError,
-      {
-        installmentId: string
-        data: InstallmentPayRequest
-        params: PayInstallmentInstallmentsInstallmentIdPayPostParams
-      },
+      { installmentId: string; data: InstallmentUpdateRequest },
       TContext
     >
   },
   queryClient?: QueryClient
 ): UseMutationResult<
-  Awaited<ReturnType<typeof payInstallmentInstallmentsInstallmentIdPayPost>>,
+  Awaited<ReturnType<typeof updateInstallmentInstallmentsInstallmentIdPatch>>,
   TError,
-  {
-    installmentId: string
-    data: InstallmentPayRequest
-    params: PayInstallmentInstallmentsInstallmentIdPayPostParams
-  },
+  { installmentId: string; data: InstallmentUpdateRequest },
   TContext
 > => {
-  const mutationOptions = getPayInstallmentInstallmentsInstallmentIdPayPostMutationOptions(options)
+  const mutationOptions = getUpdateInstallmentInstallmentsInstallmentIdPatchMutationOptions(options)
 
   return useMutation(mutationOptions, queryClient)
 }
@@ -494,32 +458,16 @@ export type deleteInstallmentInstallmentsInstallmentIdDeleteResponse =
   | deleteInstallmentInstallmentsInstallmentIdDeleteResponseSuccess
   | deleteInstallmentInstallmentsInstallmentIdDeleteResponseError
 
-export const getDeleteInstallmentInstallmentsInstallmentIdDeleteUrl = (
-  installmentId: string,
-  params: DeleteInstallmentInstallmentsInstallmentIdDeleteParams
-) => {
-  const normalizedParams = new URLSearchParams()
-
-  Object.entries(params || {}).forEach(([key, value]) => {
-    if (value !== undefined) {
-      normalizedParams.append(key, value === null ? 'null' : value.toString())
-    }
-  })
-
-  const stringifiedParams = normalizedParams.toString()
-
-  return stringifiedParams.length > 0
-    ? `/installments/${installmentId}?${stringifiedParams}`
-    : `/installments/${installmentId}`
+export const getDeleteInstallmentInstallmentsInstallmentIdDeleteUrl = (installmentId: string) => {
+  return `/installments/${installmentId}`
 }
 
 export const deleteInstallmentInstallmentsInstallmentIdDelete = async (
   installmentId: string,
-  params: DeleteInstallmentInstallmentsInstallmentIdDeleteParams,
   options?: RequestInit
 ): Promise<deleteInstallmentInstallmentsInstallmentIdDeleteResponse> => {
   return customFetch<deleteInstallmentInstallmentsInstallmentIdDeleteResponse>(
-    getDeleteInstallmentInstallmentsInstallmentIdDeleteUrl(installmentId, params),
+    getDeleteInstallmentInstallmentsInstallmentIdDeleteUrl(installmentId),
     {
       ...options,
       method: 'DELETE',
@@ -534,13 +482,13 @@ export const getDeleteInstallmentInstallmentsInstallmentIdDeleteMutationOptions 
   mutation?: UseMutationOptions<
     Awaited<ReturnType<typeof deleteInstallmentInstallmentsInstallmentIdDelete>>,
     TError,
-    { installmentId: string; params: DeleteInstallmentInstallmentsInstallmentIdDeleteParams },
+    { installmentId: string },
     TContext
   >
 }): UseMutationOptions<
   Awaited<ReturnType<typeof deleteInstallmentInstallmentsInstallmentIdDelete>>,
   TError,
-  { installmentId: string; params: DeleteInstallmentInstallmentsInstallmentIdDeleteParams },
+  { installmentId: string },
   TContext
 > => {
   const mutationKey = ['deleteInstallmentInstallmentsInstallmentIdDelete']
@@ -552,11 +500,11 @@ export const getDeleteInstallmentInstallmentsInstallmentIdDeleteMutationOptions 
 
   const mutationFn: MutationFunction<
     Awaited<ReturnType<typeof deleteInstallmentInstallmentsInstallmentIdDelete>>,
-    { installmentId: string; params: DeleteInstallmentInstallmentsInstallmentIdDeleteParams }
+    { installmentId: string }
   > = (props) => {
-    const { installmentId, params } = props ?? {}
+    const { installmentId } = props ?? {}
 
-    return deleteInstallmentInstallmentsInstallmentIdDelete(installmentId, params)
+    return deleteInstallmentInstallmentsInstallmentIdDelete(installmentId)
   }
 
   return { mutationFn, ...mutationOptions }
@@ -579,7 +527,7 @@ export const useDeleteInstallmentInstallmentsInstallmentIdDelete = <
     mutation?: UseMutationOptions<
       Awaited<ReturnType<typeof deleteInstallmentInstallmentsInstallmentIdDelete>>,
       TError,
-      { installmentId: string; params: DeleteInstallmentInstallmentsInstallmentIdDeleteParams },
+      { installmentId: string },
       TContext
     >
   },
@@ -587,11 +535,231 @@ export const useDeleteInstallmentInstallmentsInstallmentIdDelete = <
 ): UseMutationResult<
   Awaited<ReturnType<typeof deleteInstallmentInstallmentsInstallmentIdDelete>>,
   TError,
-  { installmentId: string; params: DeleteInstallmentInstallmentsInstallmentIdDeleteParams },
+  { installmentId: string },
   TContext
 > => {
   const mutationOptions =
     getDeleteInstallmentInstallmentsInstallmentIdDeleteMutationOptions(options)
+
+  return useMutation(mutationOptions, queryClient)
+}
+/**
+ * @summary Pay Installment
+ */
+export type payInstallmentInstallmentsInstallmentIdPayPostResponse200 = {
+  data: InstallmentPayResponse
+  status: 200
+}
+
+export type payInstallmentInstallmentsInstallmentIdPayPostResponse422 = {
+  data: HTTPValidationError
+  status: 422
+}
+
+export type payInstallmentInstallmentsInstallmentIdPayPostResponseSuccess =
+  payInstallmentInstallmentsInstallmentIdPayPostResponse200 & {
+    headers: Headers
+  }
+export type payInstallmentInstallmentsInstallmentIdPayPostResponseError =
+  payInstallmentInstallmentsInstallmentIdPayPostResponse422 & {
+    headers: Headers
+  }
+
+export type payInstallmentInstallmentsInstallmentIdPayPostResponse =
+  | payInstallmentInstallmentsInstallmentIdPayPostResponseSuccess
+  | payInstallmentInstallmentsInstallmentIdPayPostResponseError
+
+export const getPayInstallmentInstallmentsInstallmentIdPayPostUrl = (installmentId: string) => {
+  return `/installments/${installmentId}/pay`
+}
+
+export const payInstallmentInstallmentsInstallmentIdPayPost = async (
+  installmentId: string,
+  installmentPayRequest: InstallmentPayRequest,
+  options?: RequestInit
+): Promise<payInstallmentInstallmentsInstallmentIdPayPostResponse> => {
+  return customFetch<payInstallmentInstallmentsInstallmentIdPayPostResponse>(
+    getPayInstallmentInstallmentsInstallmentIdPayPostUrl(installmentId),
+    {
+      ...options,
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...options?.headers },
+      body: JSON.stringify(installmentPayRequest),
+    }
+  )
+}
+
+export const getPayInstallmentInstallmentsInstallmentIdPayPostMutationOptions = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof payInstallmentInstallmentsInstallmentIdPayPost>>,
+    TError,
+    { installmentId: string; data: InstallmentPayRequest },
+    TContext
+  >
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof payInstallmentInstallmentsInstallmentIdPayPost>>,
+  TError,
+  { installmentId: string; data: InstallmentPayRequest },
+  TContext
+> => {
+  const mutationKey = ['payInstallmentInstallmentsInstallmentIdPayPost']
+  const { mutation: mutationOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey } }
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof payInstallmentInstallmentsInstallmentIdPayPost>>,
+    { installmentId: string; data: InstallmentPayRequest }
+  > = (props) => {
+    const { installmentId, data } = props ?? {}
+
+    return payInstallmentInstallmentsInstallmentIdPayPost(installmentId, data)
+  }
+
+  return { mutationFn, ...mutationOptions }
+}
+
+export type PayInstallmentInstallmentsInstallmentIdPayPostMutationResult = NonNullable<
+  Awaited<ReturnType<typeof payInstallmentInstallmentsInstallmentIdPayPost>>
+>
+export type PayInstallmentInstallmentsInstallmentIdPayPostMutationBody = InstallmentPayRequest
+export type PayInstallmentInstallmentsInstallmentIdPayPostMutationError = HTTPValidationError
+
+/**
+ * @summary Pay Installment
+ */
+export const usePayInstallmentInstallmentsInstallmentIdPayPost = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof payInstallmentInstallmentsInstallmentIdPayPost>>,
+      TError,
+      { installmentId: string; data: InstallmentPayRequest },
+      TContext
+    >
+  },
+  queryClient?: QueryClient
+): UseMutationResult<
+  Awaited<ReturnType<typeof payInstallmentInstallmentsInstallmentIdPayPost>>,
+  TError,
+  { installmentId: string; data: InstallmentPayRequest },
+  TContext
+> => {
+  const mutationOptions = getPayInstallmentInstallmentsInstallmentIdPayPostMutationOptions(options)
+
+  return useMutation(mutationOptions, queryClient)
+}
+/**
+ * @summary Run Installment Auto Post
+ */
+export type runInstallmentAutoPostInstallmentsAutoPostPostResponse200 = {
+  data: InstallmentAutoPostResponse
+  status: 200
+}
+
+export type runInstallmentAutoPostInstallmentsAutoPostPostResponse422 = {
+  data: HTTPValidationError
+  status: 422
+}
+
+export type runInstallmentAutoPostInstallmentsAutoPostPostResponseSuccess =
+  runInstallmentAutoPostInstallmentsAutoPostPostResponse200 & {
+    headers: Headers
+  }
+export type runInstallmentAutoPostInstallmentsAutoPostPostResponseError =
+  runInstallmentAutoPostInstallmentsAutoPostPostResponse422 & {
+    headers: Headers
+  }
+
+export type runInstallmentAutoPostInstallmentsAutoPostPostResponse =
+  | runInstallmentAutoPostInstallmentsAutoPostPostResponseSuccess
+  | runInstallmentAutoPostInstallmentsAutoPostPostResponseError
+
+export const getRunInstallmentAutoPostInstallmentsAutoPostPostUrl = () => {
+  return `/installments/auto-post`
+}
+
+export const runInstallmentAutoPostInstallmentsAutoPostPost = async (
+  options?: RequestInit
+): Promise<runInstallmentAutoPostInstallmentsAutoPostPostResponse> => {
+  return customFetch<runInstallmentAutoPostInstallmentsAutoPostPostResponse>(
+    getRunInstallmentAutoPostInstallmentsAutoPostPostUrl(),
+    {
+      ...options,
+      method: 'POST',
+    }
+  )
+}
+
+export const getRunInstallmentAutoPostInstallmentsAutoPostPostMutationOptions = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof runInstallmentAutoPostInstallmentsAutoPostPost>>,
+    TError,
+    void,
+    TContext
+  >
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof runInstallmentAutoPostInstallmentsAutoPostPost>>,
+  TError,
+  void,
+  TContext
+> => {
+  const mutationKey = ['runInstallmentAutoPostInstallmentsAutoPostPost']
+  const { mutation: mutationOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey } }
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof runInstallmentAutoPostInstallmentsAutoPostPost>>,
+    void
+  > = () => {
+    return runInstallmentAutoPostInstallmentsAutoPostPost()
+  }
+
+  return { mutationFn, ...mutationOptions }
+}
+
+export type RunInstallmentAutoPostInstallmentsAutoPostPostMutationResult = NonNullable<
+  Awaited<ReturnType<typeof runInstallmentAutoPostInstallmentsAutoPostPost>>
+>
+
+export type RunInstallmentAutoPostInstallmentsAutoPostPostMutationError = HTTPValidationError
+
+/**
+ * @summary Run Installment Auto Post
+ */
+export const useRunInstallmentAutoPostInstallmentsAutoPostPost = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof runInstallmentAutoPostInstallmentsAutoPostPost>>,
+      TError,
+      void,
+      TContext
+    >
+  },
+  queryClient?: QueryClient
+): UseMutationResult<
+  Awaited<ReturnType<typeof runInstallmentAutoPostInstallmentsAutoPostPost>>,
+  TError,
+  void,
+  TContext
+> => {
+  const mutationOptions = getRunInstallmentAutoPostInstallmentsAutoPostPostMutationOptions(options)
 
   return useMutation(mutationOptions, queryClient)
 }

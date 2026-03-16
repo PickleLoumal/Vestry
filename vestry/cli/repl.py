@@ -270,7 +270,7 @@ async def _cmd_book(text: str, ledger_id: str | None, history: FileHistory) -> s
 
     # ── Step 2: AI Parse (with correct ledger context) ──────────────────
     svc = TransactionParseService()
-    p = await svc.parse(clean_text, ledger_id=effective_ledger_id)
+    p = await svc.parse(clean_text)
 
     tx_type = p.get("type", "expense")
     amount = Decimal(str(p.get("amount", 0)))

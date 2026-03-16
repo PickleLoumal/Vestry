@@ -2,15 +2,14 @@ import { useState, useMemo, useEffect } from 'react'
 import { DatePicker } from '../ui/DatePicker'
 import { TransactionCard } from './TransactionCard'
 import { PeriodSelector, type Period } from './PeriodSelector'
-import { useTransactionsList, useQuantDeepscan } from './api'
-import { useListLedgersLedgersGet } from '@/shared/api'
+import { useTransactionsList, useTransactionSummary } from './api'
 import { cn } from '../../lib/utils'
 import type { TransactionResponse } from './types'
 
 interface TransactionListProps {
   onEdit?: (transaction: TransactionResponse) => void
-  activeLedgerId?: string
-  onLedgerChange?: (ledgerId: string) => void
+  activeTag?: string
+  onTagChange?: (tag: string) => void
   className?: string
 }
 
@@ -63,73 +62,28 @@ function getPeriodDates(period: Period): { start: string; end: string } | null {
   }
 }
 
-/**
- * Get the YYYY-MM periods covered by a date range
- */
-function getPeriodRange(period: Period): string[] {
-  const now = new Date()
-  
-  switch (period) {
-    case 'this_month': {
-      const year = now.getFullYear()
-      const month = (now.getMonth() + 1).toString().padStart(2, '0')
-      return [`${year}-${month}`]
-    }
-    case 'last_month': {
-      const lastMonth = new Date(now.getFullYear(), now.getMonth() - 1, 1)
-      const year = lastMonth.getFullYear()
-      const month = (lastMonth.getMonth() + 1).toString().padStart(2, '0')
-      return [`${year}-${month}`]
-    }
-    case 'this_year': {
-      const year = now.getFullYear()
-      const periods: string[] = []
-      for (let m = 1; m <= now.getMonth() + 1; m++) {
-        periods.push(`${year}-${m.toString().padStart(2, '0')}`)
-      }
-      return periods
-    }
-    case 'all':
-      return [] // Empty means all periods
-    case 'custom':
-      return [] // Will be handled separately
-    default:
-      return []
-  }
-}
+const TAG_VIEW_OPTIONS = [
+  { value: 'all', label: 'All' },
+  { value: '日常开支', label: '日常开支' },
+  { value: '固定支出', label: '固定支出' },
+  { value: '意外支出', label: '意外支出' },
+] as const
 
 export function TransactionList({
   onEdit,
-  activeLedgerId,
-  onLedgerChange,
+  activeTag,
+  onTagChange,
   className,
 }: TransactionListProps) {
-  const [internalLedgerId, setInternalLedgerId] = useState<string>('all')
+  const [internalTag, setInternalTag] = useState<string>('all')
   const [period, setPeriod] = useState<Period>('this_month')
   const [page, setPage] = useState(1)
   const [customStartDate, setCustomStartDate] = useState('')
   const [customEndDate, setCustomEndDate] = useState('')
 
-  const isControlled = activeLedgerId !== undefined && onLedgerChange !== undefined
-  const ledgerId = isControlled ? activeLedgerId : internalLedgerId
-  const setLedgerId = isControlled
-    ? (id: string) => onLedgerChange!(id)
-    : setInternalLedgerId
-
-  const { data: ledgersRes } = useListLedgersLedgersGet()
-  const ledgers =
-    ledgersRes && 'items' in ledgersRes && Array.isArray(ledgersRes.items)
-      ? ledgersRes.items
-      : []
-
-  // Ledger id → name map for TransactionCard display
-  const ledgerNameMap = useMemo(() => {
-    const m = new Map<string, string>()
-    for (const l of ledgers) {
-      if (l.id && l.name) m.set(l.id, l.name)
-    }
-    return m
-  }, [ledgers])
+  const isControlled = activeTag !== undefined && onTagChange !== undefined
+  const selectedTag = isControlled ? activeTag : internalTag
+  const setSelectedTag = isControlled ? onTagChange : setInternalTag
 
   // Calculate dates based on period
   const periodDates = useMemo(() => getPeriodDates(period), [period])
@@ -148,42 +102,24 @@ export function TransactionList({
     limit,
     startDate: startDate || undefined,
     endDate: endDate || undefined,
-    ledgerId: activeLedgerId,
+    tag: selectedTag,
   })
 
-  // Fetch Quant data for SSOT summary stats (scoped by ledger when selected)
-  const { data: quantData, isLoading: quantLoading } = useQuantDeepscan(
-    36,
-    ledgerId === 'all' ? null : ledgerId
-  )
+  const summaryParams = {
+    startDate: startDate || undefined,
+    endDate: endDate || undefined,
+    tag: selectedTag,
+  }
+
+  const { data: summaryData, isLoading: summaryLoading } = useTransactionSummary(summaryParams)
 
   // Reset page when period changes
-  // Reset page when period or ledger changes
   useEffect(() => {
     setPage(1)
-  }, [period, ledgerId])
+  }, [period, selectedTag])
 
-  // Summary Stats — SSOT from Quant only, no transaction-list fallback
-  const summary = useMemo(() => {
-    const defaultSummary = { income: 0, expense: 0, balance: 0 }
-    const cashFlow = quantData?.metrics?.cash_flow
-    if (!cashFlow || cashFlow.length === 0) return defaultSummary
-
-    const targetPeriods = getPeriodRange(period)
-
-    // Filter to target periods, or use all if no specific periods (e.g. "all")
-    const entries =
-      targetPeriods.length > 0
-        ? cashFlow.filter((item) => targetPeriods.includes(item.period))
-        : cashFlow
-
-    const income = entries.reduce((sum, item) => sum + (item.income || 0), 0)
-    const expense = entries.reduce((sum, item) => sum + (item.expense || 0), 0)
-    return { income, expense, balance: income - expense }
-  }, [quantData, period])
-
-  // Entry count comes from the transaction list response (accurate for selected period)
-  const entryCount = data?.total ?? 0
+  const summary = summaryData ?? { income: 0, expense: 0, balance: 0, entries: 0 }
+  const entryCount = summaryData?.entries ?? data?.total ?? 0
 
   // Group transactions by date
   const groupedTransactions = useMemo<GroupedTransactions[]>(() => {
@@ -247,41 +183,27 @@ export function TransactionList({
       <div className="mb-16 relative z-10 space-y-12">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
           <div className="flex gap-6">
+            {TAG_VIEW_OPTIONS.map((option) => (
               <button
+                key={option.value}
                 type="button"
-                onClick={() => setLedgerId('all')}
+                onClick={() => setSelectedTag(option.value)}
                 className={cn(
-                  "text-[11px] font-medium transition-all duration-300 relative pb-2",
-                  (ledgerId ?? 'all') === 'all'
-                    ? "text-zinc-900 font-medium"
-                    : "text-zinc-400 hover:text-zinc-600"
+                  'relative pb-2 text-[11px] font-medium transition-all duration-300',
+                  selectedTag === option.value
+                    ? 'font-medium text-zinc-900'
+                    : 'text-zinc-400 hover:text-zinc-600'
                 )}
               >
-                All
-                <span className={cn(
-                  "absolute bottom-0 left-0 w-full h-px bg-zinc-900 transition-transform duration-300 origin-left",
-                  (ledgerId ?? 'all') === 'all' ? "scale-x-100" : "scale-x-0"
-                )} />
-              </button>
-              {ledgers.map((l) => (
-                <button
-                  key={l.id}
-                  type="button"
-                  onClick={() => setLedgerId(l.id)}
+                {option.label}
+                <span
                   className={cn(
-                    "text-[11px] font-medium transition-all duration-300 relative pb-2",
-                    ledgerId === l.id
-                      ? "text-zinc-900 font-medium"
-                      : "text-zinc-400 hover:text-zinc-600"
+                    'absolute bottom-0 left-0 h-px w-full origin-left bg-zinc-900 transition-transform duration-300',
+                    selectedTag === option.value ? 'scale-x-100' : 'scale-x-0'
                   )}
-                >
-                  {l.name}
-                  <span className={cn(
-                    "absolute bottom-0 left-0 w-full h-px bg-zinc-900 transition-transform duration-300 origin-left",
-                    ledgerId === l.id ? "scale-x-100" : "scale-x-0"
-                  )} />
-                </button>
-              ))}
+                />
+              </button>
+            ))}
           </div>
           <PeriodSelector value={period} onChange={setPeriod} />
         </div>
@@ -314,42 +236,43 @@ export function TransactionList({
           </div>
         )}
 
-        {/* Summary Block - Data from Quant (SSOT) */}
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-8 py-8 border-y border-zinc-100/50 animate-slide-up" style={{ animationDelay: '0.1s' }}>
+        <div
+          className="grid grid-cols-2 gap-8 border-y border-zinc-100/50 py-8 animate-slide-up lg:grid-cols-4"
+          style={{ animationDelay: '0.1s' }}
+        >
           <div className="space-y-1">
             <div className="text-[11px] font-medium text-zinc-500">Expense</div>
-            <div className={cn(
-              "text-2xl font-light text-zinc-900",
-              quantLoading && "animate-pulse text-zinc-300"
-            )}>
+            <div
+              className={cn('text-2xl font-light text-zinc-900', summaryLoading && 'animate-pulse text-zinc-300')}
+            >
               HK${summary.expense.toLocaleString()}
             </div>
           </div>
           <div className="space-y-1">
             <div className="text-[11px] font-medium text-zinc-500">Income</div>
-            <div className={cn(
-              "text-2xl font-light text-emerald-600",
-              quantLoading && "animate-pulse text-zinc-300"
-            )}>
+            <div
+              className={cn('text-2xl font-light text-emerald-600', summaryLoading && 'animate-pulse text-zinc-300')}
+            >
               HK${summary.income.toLocaleString()}
             </div>
           </div>
           <div className="space-y-1">
             <div className="text-[11px] font-medium text-zinc-500">Balance</div>
-            <div className={cn(
-              "text-2xl font-light",
-              quantLoading && "animate-pulse text-zinc-300",
-              !quantLoading && (summary.balance >= 0 ? "text-zinc-900" : "text-red-500")
-            )}>
+            <div
+              className={cn(
+                'text-2xl font-light',
+                summaryLoading && 'animate-pulse text-zinc-300',
+                !summaryLoading && (summary.balance >= 0 ? 'text-zinc-900' : 'text-red-500')
+              )}
+            >
               {summary.balance >= 0 ? '+' : ''}HK${summary.balance.toLocaleString()}
             </div>
           </div>
           <div className="space-y-1">
             <div className="text-[11px] font-medium text-zinc-500">Entries</div>
-            <div className={cn(
-              "text-2xl font-light text-zinc-900 font-mono",
-              isLoading && "animate-pulse text-zinc-300"
-            )}>
+            <div
+              className={cn('font-mono text-2xl font-light text-zinc-900', summaryLoading && 'animate-pulse text-zinc-300')}
+            >
               {entryCount}
             </div>
           </div>
@@ -433,11 +356,7 @@ export function TransactionList({
                   
                   {group.transactions.map((tx) => (
                     <div key={tx.id} className="relative">
-                      <TransactionCard
-                        transaction={tx}
-                        ledgerName={tx.ledger_id ? ledgerNameMap.get(tx.ledger_id) : undefined}
-                        onEdit={onEdit}
-                      />
+                      <TransactionCard transaction={tx} onEdit={onEdit} />
                     </div>
                   ))}
                 </div>

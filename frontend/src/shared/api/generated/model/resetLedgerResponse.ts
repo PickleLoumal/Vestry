@@ -8,7 +8,7 @@
 import type { ResetLedgerResponseMonthCounts } from './resetLedgerResponseMonthCounts'
 import type { ResetLedgerResponseOpeningBalances } from './resetLedgerResponseOpeningBalances'
 import type { ResetLedgerResponseDeletedCounts } from './resetLedgerResponseDeletedCounts'
-import type { ResetLedgerResponseLedgersCreated } from './resetLedgerResponseLedgersCreated'
+import type { ResetLedgerResponseLedgerCreated } from './resetLedgerResponseLedgerCreated'
 import type { ResetLedgerResponseAccountsCreated } from './resetLedgerResponseAccountsCreated'
 import type { ResetLedgerResponseCategoriesCreated } from './resetLedgerResponseCategoriesCreated'
 import type { ResetLedgerResponseTransactionsInserted } from './resetLedgerResponseTransactionsInserted'
@@ -25,10 +25,10 @@ export interface ResetLedgerResponse {
   transfer_transactions: number
   total_insert_rows: number
   categories_count: number
-  ledger_tags: string[]
+  source_ledger_tags: string[]
   opening_balances: ResetLedgerResponseOpeningBalances
   deleted_counts?: ResetLedgerResponseDeletedCounts
-  ledgers_created?: ResetLedgerResponseLedgersCreated
+  ledger_created?: ResetLedgerResponseLedgerCreated
   accounts_created?: ResetLedgerResponseAccountsCreated
   categories_created?: ResetLedgerResponseCategoriesCreated
   transactions_inserted?: ResetLedgerResponseTransactionsInserted

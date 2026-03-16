@@ -28,12 +28,9 @@ import type {
   AccountResponse,
   AccountUpdateRequest,
   AccountUpdateResponse,
-  DeleteAccountAccountsAccountIdDeleteParams,
-  GetAccountAccountsAccountIdGetParams,
   HTTPValidationError,
   ListAccountsAccountsGet200,
   ListAccountsAccountsGetParams,
-  UpdateAccountAccountsAccountIdPutParams,
 } from '../../model'
 
 import { customFetch } from '../../../fetcher'
@@ -71,32 +68,16 @@ export type getAccountAccountsAccountIdGetResponse =
   | getAccountAccountsAccountIdGetResponseSuccess
   | getAccountAccountsAccountIdGetResponseError
 
-export const getGetAccountAccountsAccountIdGetUrl = (
-  accountId: string,
-  params?: GetAccountAccountsAccountIdGetParams
-) => {
-  const normalizedParams = new URLSearchParams()
-
-  Object.entries(params || {}).forEach(([key, value]) => {
-    if (value !== undefined) {
-      normalizedParams.append(key, value === null ? 'null' : value.toString())
-    }
-  })
-
-  const stringifiedParams = normalizedParams.toString()
-
-  return stringifiedParams.length > 0
-    ? `/accounts/${accountId}?${stringifiedParams}`
-    : `/accounts/${accountId}`
+export const getGetAccountAccountsAccountIdGetUrl = (accountId: string) => {
+  return `/accounts/${accountId}`
 }
 
 export const getAccountAccountsAccountIdGet = async (
   accountId: string,
-  params?: GetAccountAccountsAccountIdGetParams,
   options?: RequestInit
 ): Promise<getAccountAccountsAccountIdGetResponse> => {
   return customFetch<getAccountAccountsAccountIdGetResponse>(
-    getGetAccountAccountsAccountIdGetUrl(accountId, params),
+    getGetAccountAccountsAccountIdGetUrl(accountId),
     {
       ...options,
       method: 'GET',
@@ -104,11 +85,8 @@ export const getAccountAccountsAccountIdGet = async (
   )
 }
 
-export const getGetAccountAccountsAccountIdGetQueryKey = (
-  accountId?: string,
-  params?: GetAccountAccountsAccountIdGetParams
-) => {
-  return [`/accounts/${accountId}`, ...(params ? [params] : [])] as const
+export const getGetAccountAccountsAccountIdGetQueryKey = (accountId?: string) => {
+  return [`/accounts/${accountId}`] as const
 }
 
 export const getGetAccountAccountsAccountIdGetQueryOptions = <
@@ -116,7 +94,6 @@ export const getGetAccountAccountsAccountIdGetQueryOptions = <
   TError = HTTPValidationError,
 >(
   accountId: string,
-  params?: GetAccountAccountsAccountIdGetParams,
   options?: {
     query?: Partial<
       UseQueryOptions<Awaited<ReturnType<typeof getAccountAccountsAccountIdGet>>, TError, TData>
@@ -125,12 +102,11 @@ export const getGetAccountAccountsAccountIdGetQueryOptions = <
 ) => {
   const { query: queryOptions } = options ?? {}
 
-  const queryKey =
-    queryOptions?.queryKey ?? getGetAccountAccountsAccountIdGetQueryKey(accountId, params)
+  const queryKey = queryOptions?.queryKey ?? getGetAccountAccountsAccountIdGetQueryKey(accountId)
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof getAccountAccountsAccountIdGet>>> = ({
     signal,
-  }) => getAccountAccountsAccountIdGet(accountId, params, signal)
+  }) => getAccountAccountsAccountIdGet(accountId, signal)
 
   return { queryKey, queryFn, enabled: !!accountId, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof getAccountAccountsAccountIdGet>>,
@@ -149,7 +125,6 @@ export function useGetAccountAccountsAccountIdGet<
   TError = HTTPValidationError,
 >(
   accountId: string,
-  params: undefined | GetAccountAccountsAccountIdGetParams,
   options: {
     query: Partial<
       UseQueryOptions<Awaited<ReturnType<typeof getAccountAccountsAccountIdGet>>, TError, TData>
@@ -170,7 +145,6 @@ export function useGetAccountAccountsAccountIdGet<
   TError = HTTPValidationError,
 >(
   accountId: string,
-  params?: GetAccountAccountsAccountIdGetParams,
   options?: {
     query?: Partial<
       UseQueryOptions<Awaited<ReturnType<typeof getAccountAccountsAccountIdGet>>, TError, TData>
@@ -191,7 +165,6 @@ export function useGetAccountAccountsAccountIdGet<
   TError = HTTPValidationError,
 >(
   accountId: string,
-  params?: GetAccountAccountsAccountIdGetParams,
   options?: {
     query?: Partial<
       UseQueryOptions<Awaited<ReturnType<typeof getAccountAccountsAccountIdGet>>, TError, TData>
@@ -208,7 +181,6 @@ export function useGetAccountAccountsAccountIdGet<
   TError = HTTPValidationError,
 >(
   accountId: string,
-  params?: GetAccountAccountsAccountIdGetParams,
   options?: {
     query?: Partial<
       UseQueryOptions<Awaited<ReturnType<typeof getAccountAccountsAccountIdGet>>, TError, TData>
@@ -216,7 +188,7 @@ export function useGetAccountAccountsAccountIdGet<
   },
   queryClient?: QueryClient
 ): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> } {
-  const queryOptions = getGetAccountAccountsAccountIdGetQueryOptions(accountId, params, options)
+  const queryOptions = getGetAccountAccountsAccountIdGetQueryOptions(accountId, options)
 
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
     queryKey: DataTag<QueryKey, TData>
@@ -261,33 +233,17 @@ export type updateAccountAccountsAccountIdPutResponse =
   | updateAccountAccountsAccountIdPutResponseSuccess
   | updateAccountAccountsAccountIdPutResponseError
 
-export const getUpdateAccountAccountsAccountIdPutUrl = (
-  accountId: string,
-  params?: UpdateAccountAccountsAccountIdPutParams
-) => {
-  const normalizedParams = new URLSearchParams()
-
-  Object.entries(params || {}).forEach(([key, value]) => {
-    if (value !== undefined) {
-      normalizedParams.append(key, value === null ? 'null' : value.toString())
-    }
-  })
-
-  const stringifiedParams = normalizedParams.toString()
-
-  return stringifiedParams.length > 0
-    ? `/accounts/${accountId}?${stringifiedParams}`
-    : `/accounts/${accountId}`
+export const getUpdateAccountAccountsAccountIdPutUrl = (accountId: string) => {
+  return `/accounts/${accountId}`
 }
 
 export const updateAccountAccountsAccountIdPut = async (
   accountId: string,
   accountUpdateRequest: AccountUpdateRequest,
-  params?: UpdateAccountAccountsAccountIdPutParams,
   options?: RequestInit
 ): Promise<updateAccountAccountsAccountIdPutResponse> => {
   return customFetch<updateAccountAccountsAccountIdPutResponse>(
-    getUpdateAccountAccountsAccountIdPutUrl(accountId, params),
+    getUpdateAccountAccountsAccountIdPutUrl(accountId),
     {
       ...options,
       method: 'PUT',
@@ -304,21 +260,13 @@ export const getUpdateAccountAccountsAccountIdPutMutationOptions = <
   mutation?: UseMutationOptions<
     Awaited<ReturnType<typeof updateAccountAccountsAccountIdPut>>,
     TError,
-    {
-      accountId: string
-      data: AccountUpdateRequest
-      params?: UpdateAccountAccountsAccountIdPutParams
-    },
+    { accountId: string; data: AccountUpdateRequest },
     TContext
   >
 }): UseMutationOptions<
   Awaited<ReturnType<typeof updateAccountAccountsAccountIdPut>>,
   TError,
-  {
-    accountId: string
-    data: AccountUpdateRequest
-    params?: UpdateAccountAccountsAccountIdPutParams
-  },
+  { accountId: string; data: AccountUpdateRequest },
   TContext
 > => {
   const mutationKey = ['updateAccountAccountsAccountIdPut']
@@ -330,15 +278,11 @@ export const getUpdateAccountAccountsAccountIdPutMutationOptions = <
 
   const mutationFn: MutationFunction<
     Awaited<ReturnType<typeof updateAccountAccountsAccountIdPut>>,
-    {
-      accountId: string
-      data: AccountUpdateRequest
-      params?: UpdateAccountAccountsAccountIdPutParams
-    }
+    { accountId: string; data: AccountUpdateRequest }
   > = (props) => {
-    const { accountId, data, params } = props ?? {}
+    const { accountId, data } = props ?? {}
 
-    return updateAccountAccountsAccountIdPut(accountId, data, params)
+    return updateAccountAccountsAccountIdPut(accountId, data)
   }
 
   return { mutationFn, ...mutationOptions }
@@ -361,11 +305,7 @@ export const useUpdateAccountAccountsAccountIdPut = <
     mutation?: UseMutationOptions<
       Awaited<ReturnType<typeof updateAccountAccountsAccountIdPut>>,
       TError,
-      {
-        accountId: string
-        data: AccountUpdateRequest
-        params?: UpdateAccountAccountsAccountIdPutParams
-      },
+      { accountId: string; data: AccountUpdateRequest },
       TContext
     >
   },
@@ -373,11 +313,7 @@ export const useUpdateAccountAccountsAccountIdPut = <
 ): UseMutationResult<
   Awaited<ReturnType<typeof updateAccountAccountsAccountIdPut>>,
   TError,
-  {
-    accountId: string
-    data: AccountUpdateRequest
-    params?: UpdateAccountAccountsAccountIdPutParams
-  },
+  { accountId: string; data: AccountUpdateRequest },
   TContext
 > => {
   const mutationOptions = getUpdateAccountAccountsAccountIdPutMutationOptions(options)
@@ -411,32 +347,16 @@ export type deleteAccountAccountsAccountIdDeleteResponse =
   | deleteAccountAccountsAccountIdDeleteResponseSuccess
   | deleteAccountAccountsAccountIdDeleteResponseError
 
-export const getDeleteAccountAccountsAccountIdDeleteUrl = (
-  accountId: string,
-  params?: DeleteAccountAccountsAccountIdDeleteParams
-) => {
-  const normalizedParams = new URLSearchParams()
-
-  Object.entries(params || {}).forEach(([key, value]) => {
-    if (value !== undefined) {
-      normalizedParams.append(key, value === null ? 'null' : value.toString())
-    }
-  })
-
-  const stringifiedParams = normalizedParams.toString()
-
-  return stringifiedParams.length > 0
-    ? `/accounts/${accountId}?${stringifiedParams}`
-    : `/accounts/${accountId}`
+export const getDeleteAccountAccountsAccountIdDeleteUrl = (accountId: string) => {
+  return `/accounts/${accountId}`
 }
 
 export const deleteAccountAccountsAccountIdDelete = async (
   accountId: string,
-  params?: DeleteAccountAccountsAccountIdDeleteParams,
   options?: RequestInit
 ): Promise<deleteAccountAccountsAccountIdDeleteResponse> => {
   return customFetch<deleteAccountAccountsAccountIdDeleteResponse>(
-    getDeleteAccountAccountsAccountIdDeleteUrl(accountId, params),
+    getDeleteAccountAccountsAccountIdDeleteUrl(accountId),
     {
       ...options,
       method: 'DELETE',
@@ -451,13 +371,13 @@ export const getDeleteAccountAccountsAccountIdDeleteMutationOptions = <
   mutation?: UseMutationOptions<
     Awaited<ReturnType<typeof deleteAccountAccountsAccountIdDelete>>,
     TError,
-    { accountId: string; params?: DeleteAccountAccountsAccountIdDeleteParams },
+    { accountId: string },
     TContext
   >
 }): UseMutationOptions<
   Awaited<ReturnType<typeof deleteAccountAccountsAccountIdDelete>>,
   TError,
-  { accountId: string; params?: DeleteAccountAccountsAccountIdDeleteParams },
+  { accountId: string },
   TContext
 > => {
   const mutationKey = ['deleteAccountAccountsAccountIdDelete']
@@ -469,11 +389,11 @@ export const getDeleteAccountAccountsAccountIdDeleteMutationOptions = <
 
   const mutationFn: MutationFunction<
     Awaited<ReturnType<typeof deleteAccountAccountsAccountIdDelete>>,
-    { accountId: string; params?: DeleteAccountAccountsAccountIdDeleteParams }
+    { accountId: string }
   > = (props) => {
-    const { accountId, params } = props ?? {}
+    const { accountId } = props ?? {}
 
-    return deleteAccountAccountsAccountIdDelete(accountId, params)
+    return deleteAccountAccountsAccountIdDelete(accountId)
   }
 
   return { mutationFn, ...mutationOptions }
@@ -496,7 +416,7 @@ export const useDeleteAccountAccountsAccountIdDelete = <
     mutation?: UseMutationOptions<
       Awaited<ReturnType<typeof deleteAccountAccountsAccountIdDelete>>,
       TError,
-      { accountId: string; params?: DeleteAccountAccountsAccountIdDeleteParams },
+      { accountId: string },
       TContext
     >
   },
@@ -504,7 +424,7 @@ export const useDeleteAccountAccountsAccountIdDelete = <
 ): UseMutationResult<
   Awaited<ReturnType<typeof deleteAccountAccountsAccountIdDelete>>,
   TError,
-  { accountId: string; params?: DeleteAccountAccountsAccountIdDeleteParams },
+  { accountId: string },
   TContext
 > => {
   const mutationOptions = getDeleteAccountAccountsAccountIdDeleteMutationOptions(options)

@@ -17,7 +17,6 @@ class SubscriptionCreateRequest(BaseModel):
 
     model_config = ConfigDict(strict=False)
 
-    ledger_id: str = Field(..., description="Target ledger ID")
     name: str = Field(..., min_length=1, max_length=255)
     amount: float = Field(..., gt=0)
     currency: str = Field(default="HKD", min_length=3, max_length=3)
@@ -51,7 +50,6 @@ class SubscriptionResponse(BaseModel):
     model_config = ConfigDict(strict=True)
 
     id: str
-    ledger_id: str
     name: str
     amount: float
     currency: str
@@ -77,7 +75,6 @@ class SubscriptionAutoPostRunRequest(BaseModel):
 
     model_config = ConfigDict(strict=False)
 
-    ledger_id: str = Field(..., description="Target ledger ID")
     as_of: date | None = Field(
         default=None, description="Process due subscriptions up to this date"
     )

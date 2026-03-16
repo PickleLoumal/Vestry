@@ -14,7 +14,6 @@ class CategoryCreateRequest(BaseModel):
 
     model_config = ConfigDict(strict=False)
 
-    ledger_id: str = Field(..., description="Target ledger ID")
     name: str = Field(..., min_length=1, max_length=255)
     category_type: Literal["income", "expense"] = Field(default="expense")
     parent_id: str | None = None

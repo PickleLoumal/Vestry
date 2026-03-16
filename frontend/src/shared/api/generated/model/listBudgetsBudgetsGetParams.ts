@@ -7,9 +7,5 @@
  */
 
 export type ListBudgetsBudgetsGetParams = {
-  /**
-   * Ledger ID
-   */
-  ledger_id: string
   period_type?: string | null
 }

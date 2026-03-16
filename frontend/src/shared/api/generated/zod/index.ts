@@ -85,10 +85,10 @@ export const adminResetRunAdminResetRunPostResponse = zod
     transfer_transactions: zod.number(),
     total_insert_rows: zod.number(),
     categories_count: zod.number(),
-    ledger_tags: zod.array(zod.string()),
+    source_ledger_tags: zod.array(zod.string()),
     opening_balances: zod.record(zod.string(), zod.unknown()),
     deleted_counts: zod.union([zod.record(zod.string(), zod.number()), zod.null()]).optional(),
-    ledgers_created: zod.union([zod.number(), zod.null()]).optional(),
+    ledger_created: zod.union([zod.string(), zod.null()]).optional(),
     accounts_created: zod.union([zod.number(), zod.null()]).optional(),
     categories_created: zod.union([zod.number(), zod.null()]).optional(),
     transactions_inserted: zod.union([zod.number(), zod.null()]).optional(),
@@ -164,7 +164,6 @@ export const transactionsRawTransactionsRawGetQueryParams = zod.object({
     .max(transactionsRawTransactionsRawGetQueryLimitMax)
     .default(transactionsRawTransactionsRawGetQueryLimitDefault)
     .describe('Records per page'),
-  ledger_id: zod.union([zod.string(), zod.null()]).optional().describe('Optional ledger ID'),
 })
 
 export const transactionsRawTransactionsRawGetHeader = zod.object({
@@ -208,7 +207,10 @@ export const listTransactionsTransactionsListGetQueryParams = zod.object({
     .optional()
     .describe('Filter by start date'),
   end_date: zod.union([zod.string().date(), zod.null()]).optional().describe('Filter by end date'),
-  ledger_id: zod.union([zod.string(), zod.null()]).optional().describe('Optional ledger ID'),
+  tag: zod
+    .union([zod.string(), zod.null()])
+    .optional()
+    .describe('Filter transactions by historical ledger tag'),
 })
 
 export const listTransactionsTransactionsListGetHeader = zod.object({
@@ -226,7 +228,6 @@ export const listTransactionsTransactionsListGetResponse = zod
           currency: zod.string(),
           description: zod.string(),
           date: zod.string().date(),
-          ledger_id: zod.union([zod.string(), zod.null()]).optional(),
           source_account: zod.string(),
           source_account_id: zod.union([zod.string(), zod.null()]).optional(),
           destination_account: zod.string(),
@@ -243,17 +244,77 @@ export const listTransactionsTransactionsListGetResponse = zod
   .describe('Response schema for transaction list.')
 
 /**
+ * Get tag/date-filtered transaction summary for the journal header.
+ * @summary Transaction Summary
+ */
+export const transactionSummaryTransactionsSummaryGetQueryParams = zod.object({
+  start_date: zod
+    .union([zod.string().date(), zod.null()])
+    .optional()
+    .describe('Filter by start date'),
+  end_date: zod.union([zod.string().date(), zod.null()]).optional().describe('Filter by end date'),
+  tag: zod
+    .union([zod.string(), zod.null()])
+    .optional()
+    .describe('Filter summary by historical ledger tag'),
+})
+
+export const transactionSummaryTransactionsSummaryGetHeader = zod.object({
+  authorization: zod.string().describe('Bearer token for authentication'),
+})
+
+export const transactionSummaryTransactionsSummaryGetResponse = zod
+  .object({
+    income: zod.number(),
+    expense: zod.number(),
+    balance: zod.number(),
+    entries: zod.number(),
+  })
+  .describe('Tag/date-filtered transaction summary for the journal header.')
+
+/**
+ * Get expense totals grouped by category for the selected tag/date range.
+ * @summary Transaction Category Breakdown
+ */
+export const transactionCategoryBreakdownTransactionsCategoryBreakdownGetQueryParams = zod.object({
+  start_date: zod
+    .union([zod.string().date(), zod.null()])
+    .optional()
+    .describe('Filter by start date'),
+  end_date: zod.union([zod.string().date(), zod.null()]).optional().describe('Filter by end date'),
+  tag: zod
+    .union([zod.string(), zod.null()])
+    .optional()
+    .describe('Filter breakdown by historical ledger tag'),
+})
+
+export const transactionCategoryBreakdownTransactionsCategoryBreakdownGetHeader = zod.object({
+  authorization: zod.string().describe('Bearer token for authentication'),
+})
+
+export const transactionCategoryBreakdownTransactionsCategoryBreakdownGetResponse = zod
+  .object({
+    items: zod.array(
+      zod
+        .object({
+          category: zod.string(),
+          amount: zod.number(),
+          entries: zod.number(),
+        })
+        .describe('Single category row for expense breakdown.')
+    ),
+    total: zod.number(),
+  })
+  .describe('Expense breakdown grouped by category.')
+
+/**
  * Parse natural language into structured transaction data.
 
 Uses LLM to extract type, amount, description, date, category.
-Resolves account from available ledger accounts.
+Resolves account from the canonical account list.
 Output is ready for create_transaction when source_account_id is set.
  * @summary Parse Transaction
  */
-export const parseTransactionTransactionsParsePostQueryParams = zod.object({
-  ledger_id: zod.union([zod.string(), zod.null()]).optional().describe('Optional ledger ID'),
-})
-
 export const parseTransactionTransactionsParsePostHeader = zod.object({
   authorization: zod.string().describe('Bearer token for authentication'),
 })
@@ -263,7 +324,6 @@ export const parseTransactionTransactionsParsePostBodyTextMax = 200
 export const parseTransactionTransactionsParsePostBody = zod
   .object({
     text: zod.string().min(1).max(parseTransactionTransactionsParsePostBodyTextMax),
-    ledger_id: zod.union([zod.string(), zod.null()]).optional().describe('Optional ledger scope'),
   })
   .describe('Request for AI-powered transaction parsing from natural language.')
 
@@ -302,10 +362,6 @@ Returns:
     Created transaction with success status.
  * @summary Create Transaction
  */
-export const createTransactionTransactionsPostQueryParams = zod.object({
-  ledger_id: zod.union([zod.string(), zod.null()]).optional().describe('Optional ledger ID'),
-})
-
 export const createTransactionTransactionsPostHeader = zod.object({
   authorization: zod.string().describe('Bearer token for authentication'),
 })
@@ -365,7 +421,6 @@ export const createTransactionTransactionsPostResponse = zod
             currency: zod.string(),
             description: zod.string(),
             date: zod.string().date(),
-            ledger_id: zod.union([zod.string(), zod.null()]).optional(),
             source_account: zod.string(),
             source_account_id: zod.union([zod.string(), zod.null()]).optional(),
             destination_account: zod.string(),
@@ -394,10 +449,6 @@ Returns:
  */
 export const updateTransactionTransactionsTransactionIdPutParams = zod.object({
   transaction_id: zod.string(),
-})
-
-export const updateTransactionTransactionsTransactionIdPutQueryParams = zod.object({
-  ledger_id: zod.union([zod.string(), zod.null()]).optional().describe('Optional ledger ID'),
 })
 
 export const updateTransactionTransactionsTransactionIdPutHeader = zod.object({
@@ -446,7 +497,6 @@ export const updateTransactionTransactionsTransactionIdPutResponse = zod
             currency: zod.string(),
             description: zod.string(),
             date: zod.string().date(),
-            ledger_id: zod.union([zod.string(), zod.null()]).optional(),
             source_account: zod.string(),
             source_account_id: zod.union([zod.string(), zod.null()]).optional(),
             destination_account: zod.string(),
@@ -474,10 +524,6 @@ Returns:
  */
 export const deleteTransactionTransactionsTransactionIdDeleteParams = zod.object({
   transaction_id: zod.string(),
-})
-
-export const deleteTransactionTransactionsTransactionIdDeleteQueryParams = zod.object({
-  ledger_id: zod.union([zod.string(), zod.null()]).optional().describe('Optional ledger ID'),
 })
 
 export const deleteTransactionTransactionsTransactionIdDeleteHeader = zod.object({
@@ -509,7 +555,6 @@ export const getAccountsForTypeTransactionsAccountsForTypeGetQueryParams = zod.o
   transaction_type: zod
     .enum(['expense', 'income', 'transfer'])
     .describe('Transaction type to get accounts for'),
-  ledger_id: zod.union([zod.string(), zod.null()]).optional().describe('Optional ledger ID'),
 })
 
 export const getAccountsForTypeTransactionsAccountsForTypeGetHeader = zod.object({
@@ -550,10 +595,6 @@ Returns:
     List of all accounts.
  * @summary Get All Accounts
  */
-export const getAllAccountsTransactionsAccountsAllGetQueryParams = zod.object({
-  ledger_id: zod.union([zod.string(), zod.null()]).optional().describe('Optional ledger ID'),
-})
-
 export const getAllAccountsTransactionsAccountsAllGetHeader = zod.object({
   authorization: zod.string().describe('Bearer token for authentication'),
 })
@@ -588,10 +629,6 @@ export const getAccountAccountsAccountIdGetParams = zod.object({
   account_id: zod.string().describe('Ledger account ID'),
 })
 
-export const getAccountAccountsAccountIdGetQueryParams = zod.object({
-  ledger_id: zod.union([zod.string(), zod.null()]).optional().describe('Optional ledger ID'),
-})
-
 export const getAccountAccountsAccountIdGetHeader = zod.object({
   authorization: zod.string().describe('Bearer token for authentication'),
 })
@@ -622,10 +659,6 @@ Returns:
  */
 export const updateAccountAccountsAccountIdPutParams = zod.object({
   account_id: zod.string().describe('Ledger account ID'),
-})
-
-export const updateAccountAccountsAccountIdPutQueryParams = zod.object({
-  ledger_id: zod.union([zod.string(), zod.null()]).optional().describe('Optional ledger ID'),
 })
 
 export const updateAccountAccountsAccountIdPutHeader = zod.object({
@@ -684,10 +717,6 @@ export const deleteAccountAccountsAccountIdDeleteParams = zod.object({
   account_id: zod.string().describe('Ledger account ID'),
 })
 
-export const deleteAccountAccountsAccountIdDeleteQueryParams = zod.object({
-  ledger_id: zod.union([zod.string(), zod.null()]).optional().describe('Optional ledger ID'),
-})
-
 export const deleteAccountAccountsAccountIdDeleteHeader = zod.object({
   authorization: zod.string().describe('Bearer token for authentication'),
 })
@@ -711,7 +740,6 @@ Returns:
  */
 export const listAccountsAccountsGetQueryParams = zod.object({
   account_type: zod.union([zod.string(), zod.null()]).optional(),
-  ledger_id: zod.union([zod.string(), zod.null()]).optional().describe('Optional ledger ID'),
 })
 
 export const listAccountsAccountsGetHeader = zod.object({
@@ -742,7 +770,6 @@ export const createAccountAccountsPostBodyDisplayOrderMin = 0
 
 export const createAccountAccountsPostBody = zod
   .object({
-    ledger_id: zod.string().describe('Ledger ID'),
     name: zod.string().min(1).max(createAccountAccountsPostBodyNameMax),
     account_type: zod
       .string()
@@ -792,10 +819,6 @@ Returns:
     List of categories for dropdown selection.
  * @summary List Categories
  */
-export const listCategoriesCategoriesGetQueryParams = zod.object({
-  ledger_id: zod.union([zod.string(), zod.null()]).optional().describe('Optional ledger ID'),
-})
-
 export const listCategoriesCategoriesGetHeader = zod.object({
   authorization: zod.string().describe('Bearer token for authentication'),
 })
@@ -831,7 +854,6 @@ export const createCategoryCategoriesPostBodyCategoryTypeDefault = 'expense'
 
 export const createCategoryCategoriesPostBody = zod
   .object({
-    ledger_id: zod.string().describe('Target ledger ID'),
     name: zod.string().min(1).max(createCategoryCategoriesPostBodyNameMax),
     category_type: zod
       .enum(['income', 'expense'])
@@ -859,10 +881,6 @@ export const getCategoryCategoriesCategoryIdGetParams = zod.object({
   category_id: zod.string().describe('Category ID'),
 })
 
-export const getCategoryCategoriesCategoryIdGetQueryParams = zod.object({
-  ledger_id: zod.union([zod.string(), zod.null()]).optional().describe('Optional ledger ID'),
-})
-
 export const getCategoryCategoriesCategoryIdGetHeader = zod.object({
   authorization: zod.string().describe('Bearer token for authentication'),
 })
@@ -883,10 +901,6 @@ export const getCategoryCategoriesCategoryIdGetResponse = zod
  */
 export const updateCategoryCategoriesCategoryIdPatchParams = zod.object({
   category_id: zod.string().describe('Category ID'),
-})
-
-export const updateCategoryCategoriesCategoryIdPatchQueryParams = zod.object({
-  ledger_id: zod.union([zod.string(), zod.null()]).optional().describe('Optional ledger ID'),
 })
 
 export const updateCategoryCategoriesCategoryIdPatchHeader = zod.object({
@@ -927,10 +941,6 @@ export const deleteCategoryCategoriesCategoryIdDeleteParams = zod.object({
   category_id: zod.string().describe('Category ID'),
 })
 
-export const deleteCategoryCategoriesCategoryIdDeleteQueryParams = zod.object({
-  ledger_id: zod.union([zod.string(), zod.null()]).optional().describe('Optional ledger ID'),
-})
-
 export const deleteCategoryCategoriesCategoryIdDeleteHeader = zod.object({
   authorization: zod.string().describe('Bearer token for authentication'),
 })
@@ -948,10 +958,6 @@ export const deleteCategoryCategoriesCategoryIdDeleteResponse = zod
 Returns all virtual savings goals with their current progress.
  * @summary List Piggy Banks
  */
-export const listPiggyBanksPiggyBanksListGetQueryParams = zod.object({
-  ledger_id: zod.union([zod.string(), zod.null()]).optional().describe('Optional ledger ID'),
-})
-
 export const listPiggyBanksPiggyBanksListGetHeader = zod.object({
   authorization: zod.string().describe('Bearer token for authentication'),
 })
@@ -998,10 +1004,6 @@ export const getPiggyBankPiggyBanksPiggyBankIdGetParams = zod.object({
   piggy_bank_id: zod.string(),
 })
 
-export const getPiggyBankPiggyBanksPiggyBankIdGetQueryParams = zod.object({
-  ledger_id: zod.union([zod.string(), zod.null()]).optional().describe('Optional ledger ID'),
-})
-
 export const getPiggyBankPiggyBanksPiggyBankIdGetHeader = zod.object({
   authorization: zod.string().describe('Bearer token for authentication'),
 })
@@ -1039,10 +1041,6 @@ Only provided fields will be updated.
  */
 export const updatePiggyBankPiggyBanksPiggyBankIdPutParams = zod.object({
   piggy_bank_id: zod.string(),
-})
-
-export const updatePiggyBankPiggyBanksPiggyBankIdPutQueryParams = zod.object({
-  ledger_id: zod.union([zod.string(), zod.null()]).optional().describe('Optional ledger ID'),
 })
 
 export const updatePiggyBankPiggyBanksPiggyBankIdPutHeader = zod.object({
@@ -1144,10 +1142,6 @@ export const deletePiggyBankPiggyBanksPiggyBankIdDeleteParams = zod.object({
   piggy_bank_id: zod.string(),
 })
 
-export const deletePiggyBankPiggyBanksPiggyBankIdDeleteQueryParams = zod.object({
-  ledger_id: zod.union([zod.string(), zod.null()]).optional().describe('Optional ledger ID'),
-})
-
 export const deletePiggyBankPiggyBanksPiggyBankIdDeleteHeader = zod.object({
   authorization: zod.string().describe('Bearer token for authentication'),
 })
@@ -1165,10 +1159,6 @@ export const deletePiggyBankPiggyBanksPiggyBankIdDeleteResponse = zod
  */
 export const getPiggyBanksForAccountPiggyBanksAccountAccountIdGetParams = zod.object({
   account_id: zod.string(),
-})
-
-export const getPiggyBanksForAccountPiggyBanksAccountAccountIdGetQueryParams = zod.object({
-  ledger_id: zod.union([zod.string(), zod.null()]).optional().describe('Optional ledger ID'),
 })
 
 export const getPiggyBanksForAccountPiggyBanksAccountAccountIdGetHeader = zod.object({
@@ -1221,10 +1211,6 @@ export const getPiggyBankEventsPiggyBanksPiggyBankIdEventsGetParams = zod.object
   piggy_bank_id: zod.string(),
 })
 
-export const getPiggyBankEventsPiggyBanksPiggyBankIdEventsGetQueryParams = zod.object({
-  ledger_id: zod.union([zod.string(), zod.null()]).optional().describe('Optional ledger ID'),
-})
-
 export const getPiggyBankEventsPiggyBanksPiggyBankIdEventsGetHeader = zod.object({
   authorization: zod.string().describe('Bearer token for authentication'),
 })
@@ -1255,10 +1241,6 @@ The piggy bank will be linked to the specified asset account.
 Initial amount defaults to 0 if not specified.
  * @summary Create Piggy Bank
  */
-export const createPiggyBankPiggyBanksPostQueryParams = zod.object({
-  ledger_id: zod.union([zod.string(), zod.null()]).optional().describe('Optional ledger ID'),
-})
-
 export const createPiggyBankPiggyBanksPostHeader = zod.object({
   authorization: zod.string().describe('Bearer token for authentication'),
 })
@@ -1377,10 +1359,6 @@ export const addMoneyToPiggyBankPiggyBanksPiggyBankIdAddPostParams = zod.object(
   piggy_bank_id: zod.string(),
 })
 
-export const addMoneyToPiggyBankPiggyBanksPiggyBankIdAddPostQueryParams = zod.object({
-  ledger_id: zod.union([zod.string(), zod.null()]).optional().describe('Optional ledger ID'),
-})
-
 export const addMoneyToPiggyBankPiggyBanksPiggyBankIdAddPostHeader = zod.object({
   authorization: zod.string().describe('Bearer token for authentication'),
 })
@@ -1452,10 +1430,6 @@ just decreases the earmarked amount.
  */
 export const removeMoneyFromPiggyBankPiggyBanksPiggyBankIdRemovePostParams = zod.object({
   piggy_bank_id: zod.string(),
-})
-
-export const removeMoneyFromPiggyBankPiggyBanksPiggyBankIdRemovePostQueryParams = zod.object({
-  ledger_id: zod.union([zod.string(), zod.null()]).optional().describe('Optional ledger ID'),
 })
 
 export const removeMoneyFromPiggyBankPiggyBanksPiggyBankIdRemovePostHeader = zod.object({
@@ -1742,7 +1716,6 @@ export const getLedgerCategoryBreakdownLedgersLedgerIdAnalyticsCategoryBreakdown
  * @summary List Budgets
  */
 export const listBudgetsBudgetsGetQueryParams = zod.object({
-  ledger_id: zod.string().describe('Ledger ID'),
   period_type: zod.union([zod.string(), zod.null()]).optional(),
 })
 
@@ -1756,7 +1729,6 @@ export const listBudgetsBudgetsGetResponse = zod
       zod
         .object({
           id: zod.string(),
-          ledger_id: zod.string(),
           period_type: zod.string(),
           period_value: zod.string(),
           category_id: zod.union([zod.string(), zod.null()]).optional(),
@@ -1785,7 +1757,6 @@ export const upsertBudgetBudgetsPutBodyCurrencyMax = 3
 
 export const upsertBudgetBudgetsPutBody = zod
   .object({
-    ledger_id: zod.string().describe('Target ledger ID'),
     period_type: zod.enum(['week', 'month', 'year']),
     period_value: zod
       .string()
@@ -1807,7 +1778,6 @@ export const upsertBudgetBudgetsPutBody = zod
 export const upsertBudgetBudgetsPutResponse = zod
   .object({
     id: zod.string(),
-    ledger_id: zod.string(),
     period_type: zod.string(),
     period_value: zod.string(),
     category_id: zod.union([zod.string(), zod.null()]).optional(),
@@ -1820,7 +1790,6 @@ export const upsertBudgetBudgetsPutResponse = zod
  * @summary Budget Comparison
  */
 export const budgetComparisonBudgetsComparisonGetQueryParams = zod.object({
-  ledger_id: zod.string().describe('Ledger ID'),
   period_type: zod.string().describe('week|month|year'),
   period_value: zod.string().describe('2026-W07 | 2026-02 | 2026'),
 })
@@ -1861,10 +1830,6 @@ export const deleteBudgetBudgetsBudgetIdDeleteParams = zod.object({
   budget_id: zod.string().describe('Budget ID'),
 })
 
-export const deleteBudgetBudgetsBudgetIdDeleteQueryParams = zod.object({
-  ledger_id: zod.string().describe('Ledger ID'),
-})
-
 export const deleteBudgetBudgetsBudgetIdDeleteHeader = zod.object({
   authorization: zod.string().describe('Bearer token for authentication'),
 })
@@ -1882,7 +1847,6 @@ export const deleteBudgetBudgetsBudgetIdDeleteResponse = zod
 export const listSubscriptionsSubscriptionsGetQueryActiveOnlyDefault = true
 
 export const listSubscriptionsSubscriptionsGetQueryParams = zod.object({
-  ledger_id: zod.string().describe('Ledger ID'),
   active_only: zod.boolean().default(listSubscriptionsSubscriptionsGetQueryActiveOnlyDefault),
 })
 
@@ -1896,7 +1860,6 @@ export const listSubscriptionsSubscriptionsGetResponse = zod
       zod
         .object({
           id: zod.string(),
-          ledger_id: zod.string(),
           name: zod.string(),
           amount: zod.number(),
           currency: zod.string(),
@@ -1932,7 +1895,6 @@ export const createSubscriptionSubscriptionsPostBodyActiveDefault = true
 
 export const createSubscriptionSubscriptionsPostBody = zod
   .object({
-    ledger_id: zod.string().describe('Target ledger ID'),
     name: zod.string().min(1).max(createSubscriptionSubscriptionsPostBodyNameMax),
     amount: zod.number(),
     currency: zod
@@ -1954,7 +1916,6 @@ export const createSubscriptionSubscriptionsPostBody = zod
 export const createSubscriptionSubscriptionsPostResponse = zod
   .object({
     id: zod.string(),
-    ledger_id: zod.string(),
     name: zod.string(),
     amount: zod.number(),
     currency: zod.string(),
@@ -1972,10 +1933,6 @@ export const createSubscriptionSubscriptionsPostResponse = zod
  */
 export const updateSubscriptionSubscriptionsSubscriptionIdPatchParams = zod.object({
   subscription_id: zod.string().describe('Subscription ID'),
-})
-
-export const updateSubscriptionSubscriptionsSubscriptionIdPatchQueryParams = zod.object({
-  ledger_id: zod.string().describe('Ledger ID'),
 })
 
 export const updateSubscriptionSubscriptionsSubscriptionIdPatchHeader = zod.object({
@@ -2017,7 +1974,6 @@ export const updateSubscriptionSubscriptionsSubscriptionIdPatchBody = zod
 export const updateSubscriptionSubscriptionsSubscriptionIdPatchResponse = zod
   .object({
     id: zod.string(),
-    ledger_id: zod.string(),
     name: zod.string(),
     amount: zod.number(),
     currency: zod.string(),
@@ -2035,10 +1991,6 @@ export const updateSubscriptionSubscriptionsSubscriptionIdPatchResponse = zod
  */
 export const deleteSubscriptionSubscriptionsSubscriptionIdDeleteParams = zod.object({
   subscription_id: zod.string().describe('Subscription ID'),
-})
-
-export const deleteSubscriptionSubscriptionsSubscriptionIdDeleteQueryParams = zod.object({
-  ledger_id: zod.string().describe('Ledger ID'),
 })
 
 export const deleteSubscriptionSubscriptionsSubscriptionIdDeleteHeader = zod.object({
@@ -2061,7 +2013,6 @@ export const runSubscriptionAutoPostSubscriptionsAutoPostRunPostHeader = zod.obj
 
 export const runSubscriptionAutoPostSubscriptionsAutoPostRunPostBody = zod
   .object({
-    ledger_id: zod.string().describe('Target ledger ID'),
     as_of: zod
       .union([zod.string().date(), zod.null()])
       .optional()
@@ -2092,13 +2043,20 @@ export const runSubscriptionAutoPostSubscriptionsAutoPostRunPostResponse = zod
 /**
  * @summary List Installments
  */
+export const listInstallmentsInstallmentsGetQueryActiveOnlyDefault = false
+
 export const listInstallmentsInstallmentsGetQueryParams = zod.object({
-  ledger_id: zod.string().describe('Ledger ID'),
+  active_only: zod.boolean().optional().describe('Only return active plans'),
 })
 
 export const listInstallmentsInstallmentsGetHeader = zod.object({
   authorization: zod.string().describe('Bearer token for authentication'),
 })
+
+export const listInstallmentsInstallmentsGetResponseItemsItemFeeTotalDefault = 0
+export const listInstallmentsInstallmentsGetResponseItemsItemFeePerPeriodDefault = 0
+export const listInstallmentsInstallmentsGetResponseItemsItemStatusDefault = 'active'
+export const listInstallmentsInstallmentsGetResponseItemsItemAutoPostDefault = false
 
 export const listInstallmentsInstallmentsGetResponse = zod
   .object({
@@ -2106,17 +2064,25 @@ export const listInstallmentsInstallmentsGetResponse = zod
       zod
         .object({
           id: zod.string(),
-          ledger_id: zod.string(),
           name: zod.string(),
           total_amount: zod.number(),
+          original_amount: zod.union([zod.number(), zod.null()]).optional(),
           currency: zod.string(),
           installments_total: zod.number(),
           installments_paid: zod.number(),
           installment_amount: zod.number(),
+          fee_total: zod.number().optional(),
+          fee_per_period: zod.number().optional(),
           start_date: zod.string(),
           next_due_date: zod.union([zod.string(), zod.null()]).optional(),
           account_id: zod.string(),
           category_id: zod.union([zod.string(), zod.null()]).optional(),
+          source_transaction_id: zod.union([zod.string(), zod.null()]).optional(),
+          status: zod
+            .string()
+            .default(listInstallmentsInstallmentsGetResponseItemsItemStatusDefault),
+          auto_post: zod.boolean().optional(),
+          notes: zod.union([zod.string(), zod.null()]).optional(),
           transaction_id: zod.union([zod.string(), zod.null()]).optional(),
           payment_date: zod.union([zod.string(), zod.null()]).optional(),
         })
@@ -2141,53 +2107,208 @@ export const createInstallmentInstallmentsPostBodyCurrencyMax = 3
 
 export const createInstallmentInstallmentsPostBodyInstallmentsTotalMax = 600
 
+export const createInstallmentInstallmentsPostBodyFeeTotalMinOne = 0
+
+export const createInstallmentInstallmentsPostBodyFeePerPeriodMinOne = 0
+
+export const createInstallmentInstallmentsPostBodyAutoPostDefault = false
+
 export const createInstallmentInstallmentsPostBody = zod
   .object({
-    ledger_id: zod.string().describe('Target ledger ID'),
     name: zod.string().min(1).max(createInstallmentInstallmentsPostBodyNameMax),
-    total_amount: zod.number(),
+    total_amount: zod.number().describe('Total repayment amount (principal + fees)'),
+    original_amount: zod
+      .union([zod.number(), zod.null()])
+      .optional()
+      .describe('Original consumption amount before fees'),
     currency: zod
       .string()
       .min(createInstallmentInstallmentsPostBodyCurrencyMin)
       .max(createInstallmentInstallmentsPostBodyCurrencyMax)
       .default(createInstallmentInstallmentsPostBodyCurrencyDefault),
     installments_total: zod.number().max(createInstallmentInstallmentsPostBodyInstallmentsTotalMax),
-    installment_amount: zod.number(),
+    installment_amount: zod.number().describe('Amount charged per period (principal + fee)'),
+    fee_total: zod
+      .union([zod.number().min(createInstallmentInstallmentsPostBodyFeeTotalMinOne), zod.null()])
+      .optional()
+      .describe('Total handling fee across all periods'),
+    fee_per_period: zod
+      .union([
+        zod.number().min(createInstallmentInstallmentsPostBodyFeePerPeriodMinOne),
+        zod.null(),
+      ])
+      .optional()
+      .describe('Handling fee per period'),
     start_date: zod.string().date(),
     next_due_date: zod.union([zod.string().date(), zod.null()]).optional(),
     account_id: zod.string(),
     category_id: zod.union([zod.string(), zod.null()]).optional(),
+    source_transaction_id: zod
+      .union([zod.string(), zod.null()])
+      .optional()
+      .describe('Original transaction that triggered conversion'),
+    auto_post: zod.boolean().optional().describe('Auto-post expense on due date'),
+    notes: zod.union([zod.string(), zod.null()]).optional(),
   })
   .describe('Request payload for creating an installment plan.')
+
+export const createInstallmentInstallmentsPostResponseFeeTotalDefault = 0
+export const createInstallmentInstallmentsPostResponseFeePerPeriodDefault = 0
+export const createInstallmentInstallmentsPostResponseStatusDefault = 'active'
+export const createInstallmentInstallmentsPostResponseAutoPostDefault = false
 
 export const createInstallmentInstallmentsPostResponse = zod
   .object({
     id: zod.string(),
-    ledger_id: zod.string(),
     name: zod.string(),
     total_amount: zod.number(),
+    original_amount: zod.union([zod.number(), zod.null()]).optional(),
     currency: zod.string(),
     installments_total: zod.number(),
     installments_paid: zod.number(),
     installment_amount: zod.number(),
+    fee_total: zod.number().optional(),
+    fee_per_period: zod.number().optional(),
     start_date: zod.string(),
     next_due_date: zod.union([zod.string(), zod.null()]).optional(),
     account_id: zod.string(),
     category_id: zod.union([zod.string(), zod.null()]).optional(),
+    source_transaction_id: zod.union([zod.string(), zod.null()]).optional(),
+    status: zod.string().default(createInstallmentInstallmentsPostResponseStatusDefault),
+    auto_post: zod.boolean().optional(),
+    notes: zod.union([zod.string(), zod.null()]).optional(),
     transaction_id: zod.union([zod.string(), zod.null()]).optional(),
     payment_date: zod.union([zod.string(), zod.null()]).optional(),
   })
   .describe('Installment response payload.')
 
 /**
+ * @summary Update Installment
+ */
+export const updateInstallmentInstallmentsInstallmentIdPatchParams = zod.object({
+  installment_id: zod.string().describe('Installment ID'),
+})
+
+export const updateInstallmentInstallmentsInstallmentIdPatchHeader = zod.object({
+  authorization: zod.string().describe('Bearer token for authentication'),
+})
+
+export const updateInstallmentInstallmentsInstallmentIdPatchBodyNameMaxOne = 255
+
+export const updateInstallmentInstallmentsInstallmentIdPatchBodyCurrencyMinOne = 3
+export const updateInstallmentInstallmentsInstallmentIdPatchBodyCurrencyMaxOne = 3
+
+export const updateInstallmentInstallmentsInstallmentIdPatchBodyInstallmentsTotalMaxOne = 600
+
+export const updateInstallmentInstallmentsInstallmentIdPatchBodyFeeTotalMinOne = 0
+
+export const updateInstallmentInstallmentsInstallmentIdPatchBodyFeePerPeriodMinOne = 0
+
+export const updateInstallmentInstallmentsInstallmentIdPatchBody = zod
+  .object({
+    name: zod
+      .union([
+        zod.string().min(1).max(updateInstallmentInstallmentsInstallmentIdPatchBodyNameMaxOne),
+        zod.null(),
+      ])
+      .optional(),
+    total_amount: zod.union([zod.number(), zod.null()]).optional(),
+    original_amount: zod.union([zod.number(), zod.null()]).optional(),
+    currency: zod
+      .union([
+        zod
+          .string()
+          .min(updateInstallmentInstallmentsInstallmentIdPatchBodyCurrencyMinOne)
+          .max(updateInstallmentInstallmentsInstallmentIdPatchBodyCurrencyMaxOne),
+        zod.null(),
+      ])
+      .optional(),
+    installments_total: zod
+      .union([
+        zod
+          .number()
+          .max(updateInstallmentInstallmentsInstallmentIdPatchBodyInstallmentsTotalMaxOne),
+        zod.null(),
+      ])
+      .optional(),
+    installment_amount: zod.union([zod.number(), zod.null()]).optional(),
+    fee_total: zod
+      .union([
+        zod.number().min(updateInstallmentInstallmentsInstallmentIdPatchBodyFeeTotalMinOne),
+        zod.null(),
+      ])
+      .optional(),
+    fee_per_period: zod
+      .union([
+        zod.number().min(updateInstallmentInstallmentsInstallmentIdPatchBodyFeePerPeriodMinOne),
+        zod.null(),
+      ])
+      .optional(),
+    next_due_date: zod.union([zod.string().date(), zod.null()]).optional(),
+    account_id: zod.union([zod.string(), zod.null()]).optional(),
+    category_id: zod.union([zod.string(), zod.null()]).optional(),
+    source_transaction_id: zod.union([zod.string(), zod.null()]).optional(),
+    status: zod.union([zod.enum(['active', 'completed', 'cancelled']), zod.null()]).optional(),
+    auto_post: zod.union([zod.boolean(), zod.null()]).optional(),
+    notes: zod.union([zod.string(), zod.null()]).optional(),
+  })
+  .describe('Request payload for updating an installment plan.')
+
+export const updateInstallmentInstallmentsInstallmentIdPatchResponseFeeTotalDefault = 0
+export const updateInstallmentInstallmentsInstallmentIdPatchResponseFeePerPeriodDefault = 0
+export const updateInstallmentInstallmentsInstallmentIdPatchResponseStatusDefault = 'active'
+export const updateInstallmentInstallmentsInstallmentIdPatchResponseAutoPostDefault = false
+
+export const updateInstallmentInstallmentsInstallmentIdPatchResponse = zod
+  .object({
+    id: zod.string(),
+    name: zod.string(),
+    total_amount: zod.number(),
+    original_amount: zod.union([zod.number(), zod.null()]).optional(),
+    currency: zod.string(),
+    installments_total: zod.number(),
+    installments_paid: zod.number(),
+    installment_amount: zod.number(),
+    fee_total: zod.number().optional(),
+    fee_per_period: zod.number().optional(),
+    start_date: zod.string(),
+    next_due_date: zod.union([zod.string(), zod.null()]).optional(),
+    account_id: zod.string(),
+    category_id: zod.union([zod.string(), zod.null()]).optional(),
+    source_transaction_id: zod.union([zod.string(), zod.null()]).optional(),
+    status: zod
+      .string()
+      .default(updateInstallmentInstallmentsInstallmentIdPatchResponseStatusDefault),
+    auto_post: zod.boolean().optional(),
+    notes: zod.union([zod.string(), zod.null()]).optional(),
+    transaction_id: zod.union([zod.string(), zod.null()]).optional(),
+    payment_date: zod.union([zod.string(), zod.null()]).optional(),
+  })
+  .describe('Installment response payload.')
+
+/**
+ * @summary Delete Installment
+ */
+export const deleteInstallmentInstallmentsInstallmentIdDeleteParams = zod.object({
+  installment_id: zod.string().describe('Installment ID'),
+})
+
+export const deleteInstallmentInstallmentsInstallmentIdDeleteHeader = zod.object({
+  authorization: zod.string().describe('Bearer token for authentication'),
+})
+
+export const deleteInstallmentInstallmentsInstallmentIdDeleteResponse = zod
+  .object({
+    success: zod.boolean(),
+    message: zod.string(),
+  })
+  .describe('Deletion response for installments.')
+
+/**
  * @summary Pay Installment
  */
 export const payInstallmentInstallmentsInstallmentIdPayPostParams = zod.object({
   installment_id: zod.string().describe('Installment ID'),
-})
-
-export const payInstallmentInstallmentsInstallmentIdPayPostQueryParams = zod.object({
-  ledger_id: zod.string().describe('Ledger ID'),
 })
 
 export const payInstallmentInstallmentsInstallmentIdPayPostHeader = zod.object({
@@ -2201,6 +2322,12 @@ export const payInstallmentInstallmentsInstallmentIdPayPostBody = zod
   })
   .describe('Request payload for paying an installment.')
 
+export const payInstallmentInstallmentsInstallmentIdPayPostResponseInstallmentFeeTotalDefault = 0
+export const payInstallmentInstallmentsInstallmentIdPayPostResponseInstallmentFeePerPeriodDefault = 0
+export const payInstallmentInstallmentsInstallmentIdPayPostResponseInstallmentStatusDefault =
+  'active'
+export const payInstallmentInstallmentsInstallmentIdPayPostResponseInstallmentAutoPostDefault = false
+
 export const payInstallmentInstallmentsInstallmentIdPayPostResponse = zod
   .object({
     success: zod.boolean(),
@@ -2209,17 +2336,27 @@ export const payInstallmentInstallmentsInstallmentIdPayPostResponse = zod
         zod
           .object({
             id: zod.string(),
-            ledger_id: zod.string(),
             name: zod.string(),
             total_amount: zod.number(),
+            original_amount: zod.union([zod.number(), zod.null()]).optional(),
             currency: zod.string(),
             installments_total: zod.number(),
             installments_paid: zod.number(),
             installment_amount: zod.number(),
+            fee_total: zod.number().optional(),
+            fee_per_period: zod.number().optional(),
             start_date: zod.string(),
             next_due_date: zod.union([zod.string(), zod.null()]).optional(),
             account_id: zod.string(),
             category_id: zod.union([zod.string(), zod.null()]).optional(),
+            source_transaction_id: zod.union([zod.string(), zod.null()]).optional(),
+            status: zod
+              .string()
+              .default(
+                payInstallmentInstallmentsInstallmentIdPayPostResponseInstallmentStatusDefault
+              ),
+            auto_post: zod.boolean().optional(),
+            notes: zod.union([zod.string(), zod.null()]).optional(),
             transaction_id: zod.union([zod.string(), zod.null()]).optional(),
             payment_date: zod.union([zod.string(), zod.null()]).optional(),
           })
@@ -2232,26 +2369,33 @@ export const payInstallmentInstallmentsInstallmentIdPayPostResponse = zod
   .describe('Response for installment payment operation.')
 
 /**
- * @summary Delete Installment
+ * @summary Run Installment Auto Post
  */
-export const deleteInstallmentInstallmentsInstallmentIdDeleteParams = zod.object({
-  installment_id: zod.string().describe('Installment ID'),
-})
-
-export const deleteInstallmentInstallmentsInstallmentIdDeleteQueryParams = zod.object({
-  ledger_id: zod.string().describe('Ledger ID'),
-})
-
-export const deleteInstallmentInstallmentsInstallmentIdDeleteHeader = zod.object({
+export const runInstallmentAutoPostInstallmentsAutoPostPostHeader = zod.object({
   authorization: zod.string().describe('Bearer token for authentication'),
 })
 
-export const deleteInstallmentInstallmentsInstallmentIdDeleteResponse = zod
+export const runInstallmentAutoPostInstallmentsAutoPostPostResponse = zod
   .object({
-    success: zod.boolean(),
-    message: zod.string(),
+    as_of: zod.string(),
+    posted_count: zod.number(),
+    posted: zod.array(
+      zod
+        .object({
+          installment_id: zod.string(),
+          transaction_id: zod.string(),
+          name: zod.string(),
+          amount: zod.number(),
+          currency: zod.string(),
+          payment_number: zod.number(),
+          posted_date: zod.string(),
+          next_due_date: zod.union([zod.string(), zod.null()]).optional(),
+          status: zod.string(),
+        })
+        .describe('Single posted installment event.')
+    ),
   })
-  .describe('Deletion response for installments.')
+  .describe('Result of installment auto-post run.')
 
 /**
  * Run Quant deep scan analysis directly.
@@ -2328,10 +2472,6 @@ export const quantDeepscanQuantDeepscanPostBody = zod
       .union([zod.record(zod.string(), zod.number()), zod.null()])
       .optional()
       .describe('Custom FX rates (currency -> HKD rate)'),
-    ledger_id: zod
-      .union([zod.string(), zod.null()])
-      .optional()
-      .describe('Scope analysis to a single ledger (omit for all ledgers)'),
   })
   .describe('Request parameters for Quant deep scan.')
 

@@ -26,12 +26,12 @@ export interface TransactionResponse {
   currency: string
   description: string
   date: string  // ISO date string
-  ledger_id?: string | null
   source_account: string
   source_account_id?: string | null
   destination_account: string
   destination_account_id?: string | null
   category?: string | null
+  tags?: string[]
 }
 
 export interface TransactionCreateRequest {
@@ -42,6 +42,7 @@ export interface TransactionCreateRequest {
   source_account_id: string
   destination_account_id?: string | null
   category_name?: string | null
+  tags?: string[] | null
   notes?: string | null
 }
 
@@ -50,6 +51,24 @@ export interface TransactionListResponse {
   total: number
   page: number
   limit: number
+}
+
+export interface TransactionSummaryResponse {
+  income: number
+  expense: number
+  balance: number
+  entries: number
+}
+
+export interface TransactionCategoryBreakdownItem {
+  category: string
+  amount: number
+  entries: number
+}
+
+export interface TransactionCategoryBreakdownResponse {
+  items: TransactionCategoryBreakdownItem[]
+  total: number
 }
 
 export interface AccountsForTypeResponse {

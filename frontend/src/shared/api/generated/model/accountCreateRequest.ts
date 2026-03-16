@@ -11,8 +11,6 @@ import type { AccountCreateRequestNotes } from './accountCreateRequestNotes'
  * Request schema for creating an account.
  */
 export interface AccountCreateRequest {
-  /** Ledger ID */
-  ledger_id: string
   /**
    * @minLength 1
    * @maxLength 255

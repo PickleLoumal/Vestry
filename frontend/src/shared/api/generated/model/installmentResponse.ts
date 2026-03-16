@@ -5,8 +5,11 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
+import type { InstallmentResponseOriginalAmount } from './installmentResponseOriginalAmount'
 import type { InstallmentResponseNextDueDate } from './installmentResponseNextDueDate'
 import type { InstallmentResponseCategoryId } from './installmentResponseCategoryId'
+import type { InstallmentResponseSourceTransactionId } from './installmentResponseSourceTransactionId'
+import type { InstallmentResponseNotes } from './installmentResponseNotes'
 import type { InstallmentResponseTransactionId } from './installmentResponseTransactionId'
 import type { InstallmentResponsePaymentDate } from './installmentResponsePaymentDate'
 
@@ -15,17 +18,23 @@ import type { InstallmentResponsePaymentDate } from './installmentResponsePaymen
  */
 export interface InstallmentResponse {
   id: string
-  ledger_id: string
   name: string
   total_amount: number
+  original_amount?: InstallmentResponseOriginalAmount
   currency: string
   installments_total: number
   installments_paid: number
   installment_amount: number
+  fee_total?: number
+  fee_per_period?: number
   start_date: string
   next_due_date?: InstallmentResponseNextDueDate
   account_id: string
   category_id?: InstallmentResponseCategoryId
+  source_transaction_id?: InstallmentResponseSourceTransactionId
+  status?: string
+  auto_post?: boolean
+  notes?: InstallmentResponseNotes
   transaction_id?: InstallmentResponseTransactionId
   payment_date?: InstallmentResponsePaymentDate
 }

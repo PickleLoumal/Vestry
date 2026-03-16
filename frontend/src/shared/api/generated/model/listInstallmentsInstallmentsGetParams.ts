@@ -8,7 +8,7 @@
 
 export type ListInstallmentsInstallmentsGetParams = {
   /**
-   * Ledger ID
+   * Only return active plans
    */
-  ledger_id: string
+  active_only?: boolean
 }

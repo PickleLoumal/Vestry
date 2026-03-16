@@ -5,7 +5,6 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
-import type { TransactionParseRequestLedgerId } from './transactionParseRequestLedgerId'
 
 /**
  * Request for AI-powered transaction parsing from natural language.
@@ -16,6 +15,4 @@ export interface TransactionParseRequest {
    * @maxLength 200
    */
   text: string
-  /** Optional ledger scope */
-  ledger_id?: TransactionParseRequestLedgerId
 }

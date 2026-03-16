@@ -12,8 +12,6 @@ import type { SubscriptionCreateRequestCategoryId } from './subscriptionCreateRe
  * Request payload for creating a subscription.
  */
 export interface SubscriptionCreateRequest {
-  /** Target ledger ID */
-  ledger_id: string
   /**
    * @minLength 1
    * @maxLength 255

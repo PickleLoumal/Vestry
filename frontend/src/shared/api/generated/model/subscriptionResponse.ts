@@ -12,7 +12,6 @@ import type { SubscriptionResponseCategoryId } from './subscriptionResponseCateg
  */
 export interface SubscriptionResponse {
   id: string
-  ledger_id: string
   name: string
   amount: number
   currency: string

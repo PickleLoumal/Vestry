@@ -1,150 +1,196 @@
 # Vestry Project Structure
 
-*Last scanned: 2026-03-15T05:32:00Z*
+*Last scanned: 2026-03-16T11:37:19Z*
 
 ## Backend (vestry/)
 
 ### Domain Layer
-- `entities/`: core finance models such as `Transaction`, `Portfolio`, `Asset`, `CashFlowItem`, and `PiggyBank`.
-- `interfaces/`: protocol contracts for agents, orchestration, repositories, and external services (`IOrchestrator`, `IPipelineService`, `ITransactionRepository`, `IPiggyBankRepository`, `IMarketDataClient`, `ILLMClient`).
-- `health.py`: degradation/status models (`DataHealthStatus`, `DataHealthReport`).
-- Note: the contract layer lags the runtime breadth; many concrete ledger repositories still do not have matching domain interfaces.
+- `entities/`: core finance types such as `Transaction`, `Asset`, `Portfolio`, `PiggyBank`, and cash-flow/reporting models.
+- `interfaces/`: protocols for orchestration, agents, repositories, and external clients (`IOrchestrator`, `IPipelineService`, `ITransactionRepository`, `IMarketDataClient`, `ILLMClient`).
+- `health.py`: degradation and health-report contracts.
+- Note: the public protocol surface is still narrower than the concrete runtime repository surface.
 
 ### Application Layer
-- `services/analysis.py`: API-facing analysis orchestration entry.
-- `services/pipeline.py`: streamed multi-agent pipeline (`orchestrator -> scout/quant -> guardian -> strategist`).
-- `services/references.py`: reference/provenance collection and normalization.
+- `services/analysis.py`: API-facing analysis entry used by agent routes.
+- `services/pipeline.py`: main streamed AI runtime, reference capture, entity extraction, success-case learning, and session persistence.
 - `services/transaction_parse.py`: natural-language bookkeeping and transaction parsing flow.
-- `services/habit.py`: behavioral / recurring-finance application logic.
-- `admin/`: maintenance flows such as ledger reset and administrative operations.
+- `services/references.py`: shared provenance/reference normalization.
+- `services/habit.py`: recurring-finance / behavioral logic.
+- `admin/`: destructive reset/import/diagnostic flows (`reset_ledger.py`, `import_cookie.py`, `diag.py`) used by admin router and operator workflows.
 
 ### Infrastructure Layer
-- `clients/`: external adapters for LLMs, market/search, and agent tooling (`llm.py`, `langchain_llm.py`, `market.py`, `xai_agent.py`).
-- `rag/`: vector memory, tiered knowledge storage, embeddings, loaders, and success-case learning (`store.py`, `memory.py`, `knowledge_store.py`).
-- `repositories/`: effectively a legacy placeholder package; real runtime repositories live under `vestry/ledger/repositories`.
+- `clients/`: LLM, LangChain, x.ai agent-tools, and market/search adapters.
+- `rag/`: `RagStore`, `KnowledgeStore`, `MemoryService`, digest/entity extraction, loaders, and tiered memory models.
+- `repositories/`: effectively legacy placeholder scaffolding; the live persistence path is no longer here.
 
 ### Presentation Layer
-- `app.py`: FastAPI factory, CORS, telemetry, structured logging middleware, startup prewarm, and background subscription auto-post loop.
-- `routers/`: HTTP endpoints for `health`, `admin`, `transactions`, `accounts`, `categories`, `piggy_banks`, `ledgers`, `budgets`, `subscriptions`, `installments`, `quant`, `agents`, `market`, and `context`.
-- `schemas/`: Pydantic DTOs, schema registry, and streaming contracts injected into OpenAPI.
-- `dependencies/`: auth gate and DI providers.
+- `app.py`: real FastAPI factory; registers routers, telemetry/logging middleware, OpenAPI streaming schemas, ledger prewarm, and subscription auto-post background loop.
+- `routers/`: `health`, `admin`, `agents`, `transactions`, `accounts`, `categories`, `budgets`, `subscriptions`, `installments`, `piggy_banks`, `ledgers`, `quant`, `market`, and `context`.
+- `schemas/`: request/response DTOs, streaming chunk contracts, and schema injection helpers.
+- `dependencies/`: auth gates plus cached provider composition root.
 
-### Agents And Orchestration
-- `agents/scout/`: web and market intelligence collection, source/tool adapters, synthesis helpers.
-- `agents/quant/`: ledger analytics, simulation engines, quantitative tools.
-- `agents/guardian/`: post-hoc verification, ground-truth lookup, and audit logic.
-- `agents/strategist/`: final synthesis and response formatting.
-- `orchestrator/`: LangGraph / ReAct routing, planning models, tool aggregation, graph state, and prompt assembly for agent coordination.
+### Agents
+- `agents/scout/`: research, source/tool selection, web/market inputs, and memory/context helpers.
+- `agents/quant/`: ledger analytics, cashflow/risk/valuation engines, calculation helpers, and quant report models.
+- `agents/guardian/`: verification/audit logic, formula extraction/normalization, and post-hoc fact checking.
+- `agents/strategist/`: final markdown synthesis and formatter utilities.
 
-### Ledger Subsystem (Runtime Data Layer)
+### Orchestrator
+- `orchestrator/agent.py`, `graph.py`, `models.py`, `tools.py`, `prompts/`: LangGraph/ReAct planning, tool execution, event streaming, and orchestration state.
+- Current runtime is effectively orchestrator-led tool collection plus strategist synthesis; Guardian is more important as a follow-up verification surface than as a blocking inline stage.
+
+### Ledger Subsystem (runtime data layer)
 - `ledger/db.py`: async engine/session lifecycle and DB health checks.
 - `ledger/models.py`: SQLAlchemy models for ledgers, accounts, categories, transactions, budgets, subscriptions, installments, piggy banks, and events.
-- `ledger/repositories/`: concrete runtime repository implementations (`ledger`, `account`, `category`, `transaction`, `analytics`, `budget`, `subscription`, `installment`, `piggy_bank`).
-- `ledger/reconcile.py`: ledger reconciliation support.
-- Note: this is infrastructure in practice but remains its own top-level runtime package.
+- `ledger/repositories/base.py`: canonical-ledger resolution; this is where single-ledger semantics are enforced.
+- `ledger/repositories/transaction.py`: transaction CRUD, pagination, tag-filtered history views, summary, and category breakdown.
+- `ledger/repositories/analytics.py`: SQL single source of truth for net worth, cash flow, and aggregate metrics.
+- `ledger/repositories/`: concrete runtime repositories for ledger/account/category/transaction/budget/subscription/installment/piggy-bank/analytics.
+- `ledger/reconcile.py`: reconciliation helpers.
 
 ### Other Runtime Packages
-- `cli/`: first-class CLI surface with Typer commands and a Textual TUI (`entry.py`, `main.py`, `tui/app.py`).
-- `prompts/`: prompt assembler, shared prompt rules, and agent-specific prompt trees.
-- `utils/`: tracing and runtime helpers.
-- `config.py`: global environment/settings model.
-- `logging.py`: structured logging bootstrap and logger helpers.
+- `cli/`: Python operator surface with Typer commands, Textual TUI, and a REPL path.
+- `prompts/`: prompt registry, assembler, shared rules/personas, and agent-specific prompt trees.
+- `config.py`: environment/settings model.
+- `logging.py`: structured logging bootstrap.
+- `utils/`: tracing and citation/runtime helpers.
+- `domain/identity/`: markdown identity files are import-adjacent documentation, not part of the runtime architecture.
 
 ## Frontend (frontend/src/)
 
 ### App Entry And Shell
-- `main.tsx`: real React entrypoint; mounts `App.tsx`.
-- `App.tsx`: actual app shell with `QueryClientProvider`, `BrowserRouter`, single `GlobalNav`, shared market data hook, and live route table.
-- `app/index.tsx`: alternate older app root that is no longer the runtime entry path.
-- `app/providers/`: thin provider re-export layer.
+- `main.tsx`: active React entrypoint.
+- `App.tsx`: real shell; owns `QueryClientProvider`, `BrowserRouter`, the live route table, the single `GlobalNav`, and shared market-data loading.
+- `app/index.tsx`: stale alternate app root; no longer matches the live runtime or full route list.
+- `app/providers/`: thin React Query provider re-export layer.
 
 ### Pages
-- `landing/`: marketing home route (`/`).
-- `quant/`: quantitative dashboard (`/quant`).
-- `TransactionsPage/`: transaction journal and quick-add flow (`/transactions`).
-- `SavingsPage/`: piggy-bank management (`/savings`).
-- `ChatPage/`: streaming chat, session history, verification, and wealth sidebar (`/chat`).
-- `ChangelogPage/`: release notes (`/changelog`).
-- `LedgerSettingsPage/`: ledger/account/category configuration (`/settings/ledger`).
-- `SubscriptionsPage/`: recurring expense management (`/subscriptions`).
+- `landing/`: marketing home route.
+- `quant/`: quantitative dashboard surface.
+- `TransactionsPage/`: transaction journal and sticky quick-add workflow.
+- `SavingsPage/`: piggy-bank management.
+- `ChatPage/`: streamed assistant/chat workspace with session history, verification, and wealth sidebar.
+- `ChangelogPage/`: release notes surface.
+- `LedgerSettingsPage/`: canonical-ledger settings and account/category administration.
+- `SubscriptionsPage/`: recurring expense management.
 
 ### Components-First Runtime Layout
-- `components/`: the main UI bucket; absorbs roles that ideal FSD would split into `widgets/`, `features/`, and `entities`.
-- Representative areas include `components/dashboard/`, `components/transactions/`, `components/savings/`, `components/subscriptions/`, `components/widgets/`, `components/contracts/`, and `components/ui/`.
-- `components/ui/GlobalNav.tsx` is the shared app chrome and now consumes shared market data passed from `App.tsx`.
+- `components/transactions/`: `QuickAddForm`, `AiParseInput`, `TransactionList`, `TransactionCard`, selectors, and feature-local API/types.
+- `components/subscriptions/`: subscription cards, form modal, and local data hooks.
+- `components/savings/`: piggy-bank CRUD and detail flows.
+- `components/dashboard/`: quant cards, charts, and analytics widgets.
+- `components/ui/`: app chrome and primitives, including `GlobalNav`.
+- `components/widgets/`: markdown/citation widgets and other cross-surface blocks.
+- `components/layout/`, `components/common/`, `components/contracts/`: mixed older/shared UI roots with some stale or lightly used surfaces.
+- There is no strict top-level `features/`, `entities`, or `widgets` tree; the live frontend is explicitly `pages + components + shared + hooks + lib`.
 
 ### Shared Infrastructure
-- `shared/api/`: Orval-generated endpoints/models/zod plus hand-written request infrastructure:
-  - `fetcher.ts`: shared REST client.
-  - `streaming.ts`: NDJSON parser and stream helpers.
-  - `runtime.ts`: runtime URL/token resolution helpers.
-- `shared/config.ts`: frontend app and API config.
-- Top-level `hooks/` and `lib/` still act as shared infra outside strict FSD boundaries.
-- `hooks/useMarketData.ts`: app-shell shared market data loader.
-- `hooks/useApi.ts`: older manual API hook that now shares runtime defaults but still uses direct `fetch`.
+- `shared/api/`: generated Orval/OpenAPI endpoint/model/zod clients plus runtime helpers (`fetcher.ts`, `runtime.ts`, `streaming.ts`, `openapi.json`, `schema.ts`).
+- `shared/config.ts`: frontend config.
+- top-level `hooks/`: shared hooks such as `useMarketData`.
+- top-level `lib/`: shared utilities such as `lib/utils.ts`.
+- Data access is mixed by surface:
+  - generated React Query hooks in settings/admin-heavy screens
+  - feature-local `components/*/api.ts` wrappers in transactions/subscriptions/savings
+  - direct streaming/custom fetch in chat
+  - legacy `hooks/useApi.ts` still used by quant/dashboard code
 
 ### Frontend Structure Note (FSD Divergence)
-- The live runtime is `pages + components + shared`, not a strict `app/pages/widgets/features/entities/shared` tree.
-- There is no dedicated top-level `features/`, `widgets/`, or `entities` directory.
-- `app/index.tsx` has drifted stale relative to `App.tsx`.
-- Data-fetching strategy is mixed: newer surfaces use `shared/api` helpers and generated contracts, while older code still uses manual hooks or local wrappers.
+- The repo does not currently follow strict Feature-Sliced Design.
+- `components/` absorbs responsibilities that a stricter FSD tree would split into `widgets/`, `features/`, and `entities`.
+- `shared/` is mostly API/config infrastructure rather than the full bottom-layer UI/runtime surface.
+- `GlobalNav` is app-owned in `App.tsx`, but it still imports some page-owned chat context UI, which inverts the intended shared/page boundary.
+
+## Supporting Top-Level Directories
+
+### Runtime / Client Surfaces
+- `packages/cli/`: packaged TypeScript Ink CLI; `just cli`, `cli-build`, and the shipped `vestry` binary point here.
+- `ios/Vestry/`: real SwiftUI client surface with dashboard/chat/transactions/subscriptions/settings features, services, models, and navigation.
+- Root `app.tsx`, root `components/`, root `lib/`, and root `package.json`: detached prototype/sandbox React surface; not the production frontend.
+
+### Schema / Data / Docs
+- `alembic/`: database migration boundary; `20260316_0003_consolidate_single_ledger.py` is the irreversible single-ledger consolidation migration.
+- `tests/`: substantial cross-layer contract/regression suite spanning agents, routers, CLI/admin, SQL analytics, frontend API wiring, and single-ledger architecture.
+- `docs/`: human-authored docs and implementation plans.
+- `second_brain/` + `second_brain_site/`: documentation pipeline inputs/outputs alongside `mkdocs.yml`.
+- `data/`: local datasets and mutable knowledge artifacts (including local vector/chroma state).
 
 ## Key Files
 
 | File | Purpose |
 |------|---------|
-| `vestry/presentation/app.py` | FastAPI entry and lifecycle wiring |
-| `vestry/cli/entry.py` | Runtime CLI / TUI dispatcher |
-| `vestry/prompts/assembler.py` | Prompt assembly and registry fallback orchestration |
-| `frontend/src/main.tsx` | Active React runtime entry |
-| `frontend/src/App.tsx` | Active router, providers, nav shell, and shared market-data owner |
-| `frontend/src/app/index.tsx` | Alternate older app root (not used by `main.tsx`) |
-| `frontend/src/shared/api/runtime.ts` | Shared frontend API URL/token runtime resolution |
-| `vestry/config.py` | Central env/settings model |
-| `pyproject.toml` | Python package and dependencies |
-| `frontend/package.json` | Frontend dependencies and scripts |
-| `justfile` | Local task runner commands |
+| `vestry/presentation/app.py` | FastAPI entry, router wiring, telemetry, logging, startup/shutdown |
+| `vestry/presentation/dependencies/providers.py` | Real backend composition root for agents, tools, memory, RAG, and services |
+| `vestry/application/services/pipeline.py` | Main streamed AI runtime |
+| `vestry/ledger/repositories/base.py` | Canonical-ledger resolution and single-ledger default semantics |
+| `vestry/ledger/repositories/transaction.py` | Transaction CRUD plus tag-driven historical slicing |
+| `alembic/versions/20260316_0003_consolidate_single_ledger.py` | Irreversible multi-ledger -> single-ledger consolidation |
+| `frontend/src/main.tsx` | Active React entry |
+| `frontend/src/App.tsx` | Active router, providers, `GlobalNav`, and market-data owner |
+| `frontend/src/app/index.tsx` | Older alternate app root (stale) |
+| `frontend/src/shared/api/runtime.ts` | Shared frontend API URL/token resolution |
+| `packages/cli/src/index.tsx` | Packaged `vestry` CLI entry |
+| `vestry/cli/entry.py` | Python CLI/TUI entry |
+| `ios/Vestry/VestryApp.swift` | SwiftUI app root |
+| `pyproject.toml` | Python packaging/runtime dependencies |
+| `frontend/package.json` | Vite/React web client dependencies and codegen scripts |
+| `justfile` | Operational task runner |
+| `mkdocs.yml` | Docs site build configuration |
 | `config/.env.local` | Local environment configuration |
 
 ## Cross-Layer Dependency Notes
 
 - Primary AI runtime path:
-  - `presentation/routers/agents.py` -> `application/services/pipeline.py` -> `agents/*` + `orchestrator/*` -> shared schemas/contracts
+  - `presentation/routers/agents.py` -> `application/services/analysis.py` / `pipeline.py` -> `orchestrator/*` + `agents/*` + `infrastructure/rag/*`
 - Primary CRUD runtime path:
   - `presentation/routers/*` -> `ledger/repositories/*` -> PostgreSQL
+- Current single-ledger compatibility path:
+  - historical ledger identity survives mainly as transaction `tags`, not as active operational ledgers
+- CLI split:
+  - `packages/cli` is an HTTP/OpenAPI client over the backend
+  - `vestry/cli` calls backend/application/ledger internals directly
 - Notable backend coupling:
-  - Many CRUD routers still bypass the application layer and talk directly to ledger repositories.
-  - `application` and `orchestrator` still reference `presentation.schemas` in multiple places.
-  - `ledger/repositories` is the real runtime repo surface even though `infrastructure/repositories` still exists conceptually.
+  - many CRUD routers still bypass the application layer and instantiate ledger repositories directly
+  - `application` / `agents` / `orchestrator` still depend on `presentation.schemas` contracts in some places
+  - `ledger/repositories` is the real persistence boundary even though `infrastructure/repositories` still exists conceptually
 - Notable frontend coupling:
-  - The frontend remains `components/`-first rather than strict FSD.
-  - Some shared/UI surfaces still reach into page modules, creating page-to-shared boundary inversion.
-  - API-layer migration is in progress rather than complete.
+  - the frontend remains `components/`-first rather than strict FSD
+  - `GlobalNav` reaches into `pages/ChatPage`, creating a shared-to-page boundary inversion
+  - the data layer still mixes generated hooks, feature-local wrappers, streaming clients, and older manual hooks
 
 ## Structural Issues Detected
 
 - Backend Clean Architecture is only partially enforced:
-  - CRUD routers often instantiate ledger repositories directly.
-  - Domain interfaces are incomplete relative to the concrete repository surface.
-  - `market` and `context` router logic still contains direct external-client behavior that ideally belongs in infrastructure/application.
-- Repository placement is conceptually confusing:
-  - `vestry/infrastructure/repositories/` is effectively legacy.
-  - `vestry/ledger/repositories/` is the real persistence surface.
+  - CRUD routers often instantiate ledger repositories directly
+  - domain interfaces are incomplete relative to the concrete repository surface
+  - `market` and `context` routers still keep some direct external-client behavior
+- Repository placement remains conceptually confusing:
+  - `vestry/infrastructure/repositories/` is effectively legacy
+  - `vestry/ledger/repositories/` is the real runtime persistence surface
+- AI runtime docs can be misleading if read literally:
+  - the live stream path is closer to `Orchestrator -> Strategist`
+  - Guardian is now more visible as a follow-up verification surface than as an inline stage
 - Frontend app-root drift exists:
-  - `frontend/src/main.tsx` uses `App.tsx`.
-  - `frontend/src/app/index.tsx` remains as an alternate, older root.
+  - `frontend/src/main.tsx` uses `App.tsx`
+  - `frontend/src/app/index.tsx` remains as a stale alternate root
 - Frontend layering drift exists:
-  - `components/ui/GlobalNav.tsx` depends on page-level chat environment UI.
-  - `shared/api` is modernizing the data layer, but not all consumers are migrated.
+  - shell chrome still imports page-owned code
+  - multiple generations of API access coexist
+- Tooling/runtime duplication exists:
+  - Python CLI (`vestry/cli`) and packaged TypeScript CLI (`packages/cli`) are both real surfaces
+  - the detached root React prototype can confuse contributors about the primary web app
 
 ## Recent Changes
 
-- `vestry/cli/` is now a real first-class runtime surface with Typer + Textual entry paths.
-- `vestry/prompts/` has grown into a substantial subsystem with `assembler.py`, shared rules, and agent-specific prompt trees.
-- `frontend/src/App.tsx` is now the real shell that owns `GlobalNav` and shared market data; `frontend/src/app/index.tsx` has become a stale alternate root.
-- `SubscriptionsPage` is now a first-class route and page surface alongside ledger settings.
-- Frontend API runtime centralization is underway:
-  - added `frontend/src/shared/api/runtime.ts`
-  - chat/session/environment/market flows now use shared URL/token helpers
-  - `ChatPage` now routes streaming through `streamAgentChat()`
-- Added `tests/test_frontend_chat_api_wiring.py` to guard against hardcoded API URL/token regressions in chat-related surfaces.
+- Single-ledger consolidation is now first-class architecture:
+  - `alembic/versions/20260316_0003_consolidate_single_ledger.py`
+  - canonical-ledger resolution in `vestry/ledger/repositories/base.py`
+  - multi-ledger runtime identity reduced to historical transaction tags
+- Transaction/admin/CLI flows now use tag-driven historical slicing instead of active ledger selection.
+- Legacy ledger-tag mapping has been repaired to preserve original Chinese tags (`日常开支`, `固定支出`, `意外支出`) across migration/import/reset flows.
+- `TransactionsPage` is now tag-driven, and `QuickAddForm` has explicit in-form tag selection inside the field grid.
+- `packages/cli` and `ios/Vestry` both deserve first-class mention in the structure map; they are no longer negligible side surfaces.
+- The generated frontend API layer has expanded significantly around single-ledger contract cleanup and tag-based transaction views.
+- New contract coverage now guards the architecture shift:
+  - `tests/test_single_ledger_frontend_contracts.py`
+  - `tests/test_legacy_ledger_tag_mapping.py`

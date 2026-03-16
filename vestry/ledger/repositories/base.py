@@ -19,6 +19,8 @@ class LedgerRepositoryBase:
     """Base class with shared ledger resolution helpers."""
 
     def __init__(self, ledger_id: str | None = None) -> None:
+        # Kept for backward compatibility in callers; most flows now use
+        # canonical single-ledger resolution.
         self._ledger_id = ledger_id
 
     @staticmethod
@@ -46,19 +48,26 @@ class LedgerRepositoryBase:
             return None
         if isinstance(value, uuid.UUID):
             return value
+        normalized = str(value).strip().lower()
+        if normalized in {"", "all"}:
+            return None
         return uuid.UUID(str(value))
 
     async def _resolve_ledger_id(self, session: AsyncSession) -> uuid.UUID:
         """
-        Resolve target ledger UUID.
+        Resolve canonical ledger UUID.
 
-        - Uses explicitly configured repository ledger_id when provided.
-        - Falls back to the first existing ledger.
+        - Uses explicitly configured repository ledger_id only when it exists.
+        - Falls back to the first existing ledger (canonical singleton).
         - Auto-creates a default ledger when none exists.
         """
         explicit = self._coerce_uuid(self._ledger_id)
         if explicit is not None:
-            return explicit
+            explicit_exists = await session.scalar(
+                select(LedgerModel.id).where(LedgerModel.id == explicit)
+            )
+            if explicit_exists is not None:
+                return explicit
 
         existing = await session.scalar(
             select(LedgerModel).order_by(LedgerModel.created_at.asc()).limit(1)

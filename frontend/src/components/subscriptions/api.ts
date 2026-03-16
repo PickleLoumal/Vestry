@@ -4,21 +4,22 @@ import type { SubscriptionResponse, SubscriptionListResponse, SubscriptionCreate
 
 export const subscriptionKeys = {
   all: ['subscriptions'] as const,
-  list: (ledgerId: string, activeOnly?: boolean) =>
-    [...subscriptionKeys.all, 'list', ledgerId, activeOnly] as const,
+  list: (activeOnly?: boolean) => [...subscriptionKeys.all, 'list', activeOnly] as const,
 }
 
-export function useSubscriptions(ledgerId: string, activeOnly = false) {
-  const params = new URLSearchParams({ ledger_id: ledgerId })
-  if (activeOnly) params.set('active_only', 'true')
+export function useSubscriptions(activeOnly = false) {
+  const params = new URLSearchParams()
+  if (activeOnly) {
+    params.set('active_only', 'true')
+  }
+  const url = params.toString() ? `/subscriptions?${params.toString()}` : '/subscriptions'
 
   return useQuery({
-    queryKey: subscriptionKeys.list(ledgerId, activeOnly),
+    queryKey: subscriptionKeys.list(activeOnly),
     queryFn: () =>
-      customFetch<SubscriptionListResponse>(`/subscriptions?${params.toString()}`, {
+      customFetch<SubscriptionListResponse>(url, {
         method: 'GET',
       }),
-    enabled: !!ledgerId,
     staleTime: 60_000,
   })
 }
@@ -42,15 +43,11 @@ export function useUpdateSubscription() {
   const queryClient = useQueryClient()
 
   return useMutation({
-    mutationFn: ({
-      id,
-      ledgerId,
-      ...request
-    }: SubscriptionUpdateRequest & { id: string; ledgerId: string }) =>
-      customFetch<SubscriptionResponse>(
-        `/subscriptions/${id}?ledger_id=${encodeURIComponent(ledgerId)}`,
-        { method: 'PATCH', body: request }
-      ),
+    mutationFn: ({ id, ...request }: SubscriptionUpdateRequest & { id: string }) =>
+      customFetch<SubscriptionResponse>(`/subscriptions/${id}`, {
+        method: 'PATCH',
+        body: request,
+      }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: subscriptionKeys.all })
     },
@@ -61,11 +58,10 @@ export function useDeleteSubscription() {
   const queryClient = useQueryClient()
 
   return useMutation({
-    mutationFn: ({ id, ledgerId }: { id: string; ledgerId: string }) =>
-      customFetch<{ success: boolean; message: string }>(
-        `/subscriptions/${id}?ledger_id=${encodeURIComponent(ledgerId)}`,
-        { method: 'DELETE' }
-      ),
+    mutationFn: ({ id }: { id: string }) =>
+      customFetch<{ success: boolean; message: string }>(`/subscriptions/${id}`, {
+        method: 'DELETE',
+      }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: subscriptionKeys.all })
     },

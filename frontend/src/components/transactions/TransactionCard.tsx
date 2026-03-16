@@ -6,12 +6,11 @@ import type { TransactionResponse } from './types'
 
 interface TransactionCardProps {
   transaction: TransactionResponse
-  ledgerName?: string
   onEdit?: (transaction: TransactionResponse) => void
   className?: string
 }
 
-export function TransactionCard({ transaction, ledgerName, onEdit, className }: TransactionCardProps) {
+export function TransactionCard({ transaction, onEdit, className }: TransactionCardProps) {
   const [isHovered, setIsHovered] = useState(false)
   const deleteTransaction = useDeleteTransaction()
 
@@ -66,14 +65,6 @@ export function TransactionCard({ transaction, ledgerName, onEdit, className }: 
           <div className="mt-1.5 flex items-center gap-3 text-[11px] text-zinc-400 font-mono tracking-tight opacity-60 group-hover:opacity-100 transition-opacity">
             {transaction.source_account && (
               <span>{transaction.source_account}</span>
-            )}
-            {ledgerName && (
-              <>
-                {transaction.source_account && (
-                  <span className="text-zinc-200 mx-1">•</span>
-                )}
-                <span className="text-zinc-500">{ledgerName}</span>
-              </>
             )}
           </div>
         </div>

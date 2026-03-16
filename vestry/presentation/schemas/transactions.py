@@ -55,7 +55,6 @@ class TransactionParseRequest(BaseModel):
     model_config = ConfigDict(strict=True)
 
     text: Annotated[str, Field(min_length=1, max_length=200)]
-    ledger_id: str | None = Field(default=None, description="Optional ledger scope")
 
 
 class TransactionParseResponse(BaseModel):
@@ -110,7 +109,6 @@ class TransactionResponse(BaseModel):
     currency: str
     description: str
     transaction_date: Annotated[date_type, Field(alias="date")]
-    ledger_id: str | None = None
     source_account: str
     source_account_id: str | None = None
     destination_account: str
@@ -128,6 +126,36 @@ class TransactionListResponse(BaseModel):
     total: int
     page: int
     limit: int
+
+
+class TransactionSummaryResponse(BaseModel):
+    """Tag/date-filtered transaction summary for the journal header."""
+
+    model_config = ConfigDict(strict=True)
+
+    income: float
+    expense: float
+    balance: float
+    entries: int
+
+
+class TransactionCategoryBreakdownItem(BaseModel):
+    """Single category row for expense breakdown."""
+
+    model_config = ConfigDict(strict=True)
+
+    category: str
+    amount: float
+    entries: int
+
+
+class TransactionCategoryBreakdownResponse(BaseModel):
+    """Expense breakdown grouped by category."""
+
+    model_config = ConfigDict(strict=True)
+
+    items: list[TransactionCategoryBreakdownItem]
+    total: int
 
 
 class TransactionCreateResponse(BaseModel):

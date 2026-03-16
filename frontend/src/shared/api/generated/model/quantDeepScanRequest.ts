@@ -6,7 +6,6 @@
  * OpenAPI spec version: 0.2.0
  */
 import type { QuantDeepScanRequestFxRates } from './quantDeepScanRequestFxRates'
-import type { QuantDeepScanRequestLedgerId } from './quantDeepScanRequestLedgerId'
 
 /**
  * Request parameters for Quant deep scan.
@@ -44,6 +43,4 @@ export interface QuantDeepScanRequest {
   shock_expense_increase_pct?: number
   /** Custom FX rates (currency -> HKD rate) */
   fx_rates?: QuantDeepScanRequestFxRates
-  /** Scope analysis to a single ledger (omit for all ledgers) */
-  ledger_id?: QuantDeepScanRequestLedgerId
 }

@@ -4,20 +4,42 @@ import { TransactionTypeSelector, type TransactionType } from './TransactionType
 import { AiParseInput } from './AiParseInput'
 import { useAccountsForType, useCreateTransaction, useUpdateTransaction } from './api'
 import { useListCategoriesCategoriesGet } from '@/shared/api'
-import { useListLedgersLedgersGet, type LedgerResponse } from '@/shared/api'
 import { cn } from '../../lib/utils'
 import type { TransactionResponse, TransactionParseResponse } from './types'
 
 interface QuickAddFormProps {
   editingTransaction?: TransactionResponse | null
   prefillFromParse?: TransactionParseResponse | null
+  selectedTag?: string
   onSuccess?: () => void
   onCancelEdit?: () => void
   onClearPrefill?: () => void
   onParsed?: (parsed: TransactionParseResponse) => void
   onSaveSuccess?: () => void
-  activeLedgerId?: string | null
   className?: string
+}
+
+const TAG_OPTIONS = ['日常开支', '固定支出', '意外支出'] as const
+type LedgerTag = (typeof TAG_OPTIONS)[number]
+const DEFAULT_TAG: LedgerTag = '日常开支'
+
+function isLedgerTag(tag: string): tag is LedgerTag {
+  return TAG_OPTIONS.includes(tag as LedgerTag)
+}
+
+function resolveFormTag(
+  transaction: TransactionResponse | null | undefined,
+  selectedTag: string
+): LedgerTag {
+  const existingTag = transaction?.tags?.find((tag): tag is LedgerTag => isLedgerTag(tag))
+  if (existingTag) return existingTag
+  if (isLedgerTag(selectedTag)) return selectedTag
+  return DEFAULT_TAG
+}
+
+function mergeFormTag(existingTags: string[] | undefined, formTag: string): string[] {
+  const preservedTags = (existingTags ?? []).filter((tag) => !isLedgerTag(tag))
+  return [...preservedTags, formTag]
 }
 
 function getTodayISO(): string {
@@ -32,12 +54,12 @@ function getTodayISO(): string {
 export function QuickAddForm({
   editingTransaction,
   prefillFromParse,
+  selectedTag = 'all',
   onSuccess,
   onCancelEdit,
   onClearPrefill,
   onParsed,
   onSaveSuccess,
-  activeLedgerId,
   className,
 }: QuickAddFormProps) {
   const isEditing = !!editingTransaction
@@ -48,22 +70,15 @@ export function QuickAddForm({
   const [description, setDescription] = useState('')
   const [date, setDate] = useState(getTodayISO())
   const [sourceAccountId, setSourceAccountId] = useState('')
-  const [ledgerId, setLedgerId] = useState('')
   const [categoryName, setCategoryName] = useState('')
+  const [formTag, setFormTag] = useState<string>(() =>
+    resolveFormTag(editingTransaction, selectedTag)
+  )
 
   // API queries
   const { data: accountsData, isLoading: accountsLoading } = useAccountsForType(type)
-  const { data: ledgersRes } = useListLedgersLedgersGet()
   const createTransaction = useCreateTransaction()
   const updateTransaction = useUpdateTransaction()
-
-  // API returns { items, total } directly (no data wrapper)
-  const ledgers =
-    ledgersRes && 'items' in ledgersRes && Array.isArray(ledgersRes.items)
-      ? (ledgersRes.items as LedgerResponse[])
-      : []
-  const effectiveLedgerId =
-    ledgerId || (activeLedgerId && activeLedgerId !== 'all' ? activeLedgerId : ledgers[0]?.id ?? '')
 
   // Fetch ALL categories (not ledger-scoped) — categories are shared across ledgers
   const { data: categoriesRes } = useListCategoriesCategoriesGet()
@@ -76,10 +91,15 @@ export function QuickAddForm({
       setDescription(editingTransaction.description)
       setDate(editingTransaction.date)
       setCategoryName(editingTransaction.category || '')
-      // Use ledger_id directly from the transaction response
-      setLedgerId(editingTransaction.ledger_id ?? '')
+      setFormTag(resolveFormTag(editingTransaction, selectedTag))
     }
-  }, [editingTransaction, ledgers])
+  }, [editingTransaction, selectedTag])
+
+  useEffect(() => {
+    if (!editingTransaction && isLedgerTag(selectedTag)) {
+      setFormTag(selectedTag)
+    }
+  }, [editingTransaction, selectedTag])
 
   // Match source account when editing
   useEffect(() => {
@@ -120,24 +140,21 @@ export function QuickAddForm({
     setSourceAccountId('')
   }, [type, prefillFromParse])
 
-  // Auto-select first account and ledger when data loads
+  // Auto-select first account when data loads
   useEffect(() => {
     if (accountsData?.source_accounts?.length && !sourceAccountId) {
       setSourceAccountId(accountsData.source_accounts[0].id)
     }
-    if (ledgers.length && !ledgerId && !editingTransaction) {
-      setLedgerId(activeLedgerId && activeLedgerId !== 'all' ? activeLedgerId : ledgers[0].id)
-    }
-  }, [accountsData, sourceAccountId, ledgers, ledgerId, editingTransaction, activeLedgerId])
+  }, [accountsData, sourceAccountId])
 
   const resetForm = () => {
     setAmount('')
     setDescription('')
     setDate(getTodayISO())
     setCategoryName('')
-    setLedgerId(ledgers[0]?.id ?? '')
     setSourceAccountId('')
     setType('expense')
+    setFormTag(resolveFormTag(null, selectedTag))
   }
 
   const handleCancel = () => {
@@ -152,8 +169,6 @@ export function QuickAddForm({
       return
     }
 
-    const ledgerIdForApi = effectiveLedgerId && effectiveLedgerId !== 'all' ? effectiveLedgerId : null
-
     try {
       if (isEditing && editingTransaction) {
         const result = await updateTransaction.mutateAsync({
@@ -164,7 +179,7 @@ export function QuickAddForm({
           date,
           source_account_id: sourceAccountId,
           category_name: categoryName || null,
-          ledgerId: ledgerIdForApi,
+          tags: updateTags,
         })
 
         if (result.success) {
@@ -180,7 +195,7 @@ export function QuickAddForm({
           date,
           source_account_id: sourceAccountId,
           category_name: categoryName || null,
-          ledgerId: ledgerIdForApi,
+          tags: createTags,
         })
 
         if (result.success) {
@@ -204,6 +219,8 @@ export function QuickAddForm({
 
   const showType = type !== 'transfer'
   const sourceLabel = type === 'income' ? 'Source' : 'Account'
+  const createTags = [formTag]
+  const updateTags = mergeFormTag(editingTransaction?.tags, formTag)
 
   return (
     <div className={cn(
@@ -283,7 +300,7 @@ export function QuickAddForm({
             )} />
           </div>
 
-          {/* Date & Ledger | Account & Category — 2x2 grid */}
+          {/* Date | Account & Category */}
           <div className="grid grid-cols-2 gap-x-16 gap-y-16">
             {/* Date */}
             <div className="group relative">
@@ -298,26 +315,6 @@ export function QuickAddForm({
                   isEditing ? "border-zinc-800 focus:border-white text-white" : "border-zinc-100 focus:border-zinc-900 text-zinc-900"
                 )}
               />
-            </div>
-
-            {/* Ledger */}
-            <div className="group relative">
-              <label className={cn("block text-[11px] font-medium mb-4 transition-colors", isEditing ? "text-zinc-600 group-focus-within:text-white" : "text-zinc-500 group-focus-within:text-zinc-900")}>Ledger</label>
-              <select
-                value={effectiveLedgerId}
-                onChange={(e) => setLedgerId(e.target.value)}
-                disabled={isPending}
-                className={cn(
-                  "w-full text-lg font-light border-b pb-2 focus:outline-none transition-colors bg-transparent appearance-none cursor-pointer",
-                  isEditing ? "border-zinc-800 focus:border-white text-white" : "border-zinc-100 focus:border-zinc-900 text-zinc-900"
-                )}
-              >
-                {ledgers.map((l) => (
-                  <option key={l.id} value={l.id} className="text-zinc-900">
-                    {l.name}
-                  </option>
-                ))}
-              </select>
             </div>
 
             {/* Account */}
@@ -363,6 +360,25 @@ export function QuickAddForm({
                 </select>
               </div>
             )}
+
+            <div className="group relative">
+              <label className={cn("block text-[11px] font-medium mb-4 transition-colors", isEditing ? "text-zinc-600 group-focus-within:text-white" : "text-zinc-500 group-focus-within:text-zinc-900")}>Tag</label>
+              <select
+                value={formTag}
+                onChange={(e) => setFormTag(e.target.value)}
+                disabled={isPending}
+                className={cn(
+                  "w-full text-lg font-light border-b pb-2 focus:outline-none transition-colors bg-transparent appearance-none cursor-pointer",
+                  isEditing ? "border-zinc-800 focus:border-white text-white" : "border-zinc-100 focus:border-zinc-900 text-zinc-900"
+                )}
+              >
+                {TAG_OPTIONS.map((tag) => (
+                  <option key={tag} value={tag} className="text-zinc-900">
+                    {tag}
+                  </option>
+                ))}
+              </select>
+            </div>
           </div>
         </div>
 
@@ -385,7 +401,7 @@ export function QuickAddForm({
               !amount ||
               !description ||
               !sourceAccountId ||
-              (ledgers.length > 0 && !effectiveLedgerId)
+              isPending
             }
             className={cn(
               "px-10 py-6 rounded-full text-[11px] font-medium transition-all duration-500",
@@ -415,7 +431,7 @@ export function QuickAddForm({
           style={{ animationDelay: '0.5s' }}
         >
           <AiParseInput
-            ledgerId={activeLedgerId && activeLedgerId !== 'all' ? activeLedgerId : null}
+            selectedTag={formTag}
             onParsed={onParsed}
             onSaveSuccess={onSaveSuccess}
             darkMode={isEditing}

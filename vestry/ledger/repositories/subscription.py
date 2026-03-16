@@ -189,7 +189,6 @@ class LedgerSubscriptionRepository(LedgerRepositoryBase):
     def _to_dict(self, row: SubscriptionModel) -> dict[str, Any]:
         return {
             "id": self._uuid_str(row.id),
-            "ledger_id": self._uuid_str(row.ledger_id),
             "name": row.name,
             "amount": float(row.amount),
             "currency": row.currency,

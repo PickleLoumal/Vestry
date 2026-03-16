@@ -6,7 +6,7 @@ Provides category and subcategory CRUD operations.
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException, Path, Query
+from fastapi import APIRouter, Depends, HTTPException, Path
 
 from vestry.ledger.repositories.category import LedgerCategoryRepository
 from vestry.presentation.dependencies import verify_bearer_token
@@ -21,15 +21,13 @@ from vestry.presentation.schemas.categories import (
 router = APIRouter()
 
 
-def _get_repo(ledger_id: str | None = None) -> LedgerCategoryRepository:
+def _get_repo() -> LedgerCategoryRepository:
     """Get repository instance."""
-    return LedgerCategoryRepository(ledger_id=ledger_id)
+    return LedgerCategoryRepository()
 
 
 @router.get("", dependencies=[Depends(verify_bearer_token)])
-async def list_categories(
-    ledger_id: str | None = Query(default=None, description="Optional ledger ID"),
-) -> CategoryListResponse:
+async def list_categories() -> CategoryListResponse:
     """
     List all categories.
 
@@ -37,7 +35,7 @@ async def list_categories(
         List of categories for dropdown selection.
     """
     try:
-        repo = _get_repo(ledger_id)
+        repo = _get_repo()
         categories = await repo.list_categories()
 
         return CategoryListResponse(
@@ -53,7 +51,7 @@ async def list_categories(
 )
 async def create_category(request: CategoryCreateRequest) -> CategoryResponse:
     """Create a category or subcategory."""
-    repo = _get_repo(request.ledger_id)
+    repo = _get_repo()
     try:
         row = await repo.create(
             name=request.name,
@@ -73,10 +71,9 @@ async def create_category(request: CategoryCreateRequest) -> CategoryResponse:
 )
 async def get_category(
     category_id: str = Path(..., description="Category ID"),
-    ledger_id: str | None = Query(default=None, description="Optional ledger ID"),
 ) -> CategoryResponse:
     """Get one category by ID."""
-    repo = _get_repo(ledger_id)
+    repo = _get_repo()
     row = await repo.get_by_id(category_id)
     if row is None:
         raise HTTPException(status_code=404, detail="Category not found")
@@ -91,10 +88,9 @@ async def get_category(
 async def update_category(
     request: CategoryUpdateRequest,
     category_id: str = Path(..., description="Category ID"),
-    ledger_id: str | None = Query(default=None, description="Optional ledger ID"),
 ) -> CategoryResponse:
     """Update a category, including parent relationship."""
-    repo = _get_repo(ledger_id)
+    repo = _get_repo()
     try:
         row = await repo.update(
             category_id=category_id,
@@ -118,10 +114,9 @@ async def update_category(
 )
 async def delete_category(
     category_id: str = Path(..., description="Category ID"),
-    ledger_id: str | None = Query(default=None, description="Optional ledger ID"),
 ) -> CategoryDeleteResponse:
     """Delete a category."""
-    repo = _get_repo(ledger_id)
+    repo = _get_repo()
     deleted = await repo.delete(category_id)
     if not deleted:
         raise HTTPException(status_code=404, detail="Category not found")

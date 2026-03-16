@@ -25,8 +25,8 @@ from vestry.presentation.schemas.installments import (
 router = APIRouter()
 
 
-def _repo(ledger_id: str) -> LedgerInstallmentRepository:
-    return LedgerInstallmentRepository(ledger_id=ledger_id)
+def _repo() -> LedgerInstallmentRepository:
+    return LedgerInstallmentRepository()
 
 
 @router.get(
@@ -35,10 +35,9 @@ def _repo(ledger_id: str) -> LedgerInstallmentRepository:
     dependencies=[Depends(verify_bearer_token)],
 )
 async def list_installments(
-    ledger_id: str = Query(..., description="Ledger ID"),
     active_only: bool = Query(False, description="Only return active plans"),
 ) -> InstallmentListResponse:
-    repo = _repo(ledger_id)
+    repo = _repo()
     rows = await repo.list(active_only=active_only)
     return InstallmentListResponse(
         items=[InstallmentResponse.model_validate(row) for row in rows],
@@ -50,7 +49,7 @@ async def list_installments(
     "", response_model=InstallmentResponse, dependencies=[Depends(verify_bearer_token)]
 )
 async def create_installment(request: InstallmentCreateRequest) -> InstallmentResponse:
-    repo = _repo(request.ledger_id)
+    repo = _repo()
     row = await repo.create(
         name=request.name,
         total_amount=request.total_amount,
@@ -79,9 +78,8 @@ async def create_installment(request: InstallmentCreateRequest) -> InstallmentRe
 async def update_installment(
     request: InstallmentUpdateRequest,
     installment_id: str = Path(..., description="Installment ID"),
-    ledger_id: str = Query(..., description="Ledger ID"),
 ) -> InstallmentResponse:
-    repo = _repo(ledger_id)
+    repo = _repo()
     changes = request.model_dump(exclude_unset=True)
     if not changes:
         raise HTTPException(status_code=400, detail="No fields to update")
@@ -99,9 +97,8 @@ async def update_installment(
 async def pay_installment(
     request: InstallmentPayRequest,
     installment_id: str = Path(..., description="Installment ID"),
-    ledger_id: str = Query(..., description="Ledger ID"),
 ) -> InstallmentPayResponse:
-    repo = _repo(ledger_id)
+    repo = _repo()
     row = await repo.pay(
         installment_id=installment_id,
         payment_date=request.payment_date,
@@ -124,9 +121,8 @@ async def pay_installment(
     dependencies=[Depends(verify_bearer_token)],
 )
 async def run_installment_auto_post(
-    ledger_id: str = Query(..., description="Ledger ID"),
 ) -> InstallmentAutoPostResponse:
-    repo = _repo(ledger_id)
+    repo = _repo()
     result = await repo.run_auto_post()
     return InstallmentAutoPostResponse.model_validate(result)
 
@@ -138,9 +134,8 @@ async def run_installment_auto_post(
 )
 async def delete_installment(
     installment_id: str = Path(..., description="Installment ID"),
-    ledger_id: str = Query(..., description="Ledger ID"),
 ) -> InstallmentDeleteResponse:
-    repo = _repo(ledger_id)
+    repo = _repo()
     deleted = await repo.delete(installment_id)
     if not deleted:
         raise HTTPException(status_code=404, detail="Installment not found")

@@ -11,8 +11,6 @@ import type { SubscriptionAutoPostRunRequestAsOf } from './subscriptionAutoPostR
  * Request payload to trigger subscription auto-posting.
  */
 export interface SubscriptionAutoPostRunRequest {
-  /** Target ledger ID */
-  ledger_id: string
   /** Process due subscriptions up to this date */
   as_of?: SubscriptionAutoPostRunRequestAsOf
 }

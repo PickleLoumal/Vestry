@@ -11,7 +11,7 @@ import { cn } from '../../lib/utils'
 import type { TransactionParseResponse } from './types'
 
 interface AiParseInputProps {
-  ledgerId?: string | null
+  selectedTag?: string
   onParsed?: (parsed: TransactionParseResponse) => void
   onSaveSuccess?: () => void
   darkMode?: boolean
@@ -19,7 +19,7 @@ interface AiParseInputProps {
 }
 
 export function AiParseInput({
-  ledgerId,
+  selectedTag = 'all',
   onParsed,
   onSaveSuccess,
   darkMode = false,
@@ -39,7 +39,6 @@ export function AiParseInput({
     try {
       const parsed = await parseMutation.mutateAsync({
         text: trimmed,
-        ledgerId: ledgerId && ledgerId !== 'all' ? ledgerId : null,
       })
       setLastParsed(parsed)
       setText('')
@@ -54,7 +53,6 @@ export function AiParseInput({
 
   const handleSaveDirect = async () => {
     if (!lastParsed?.source_account_id) return
-    const ledgerIdForApi = ledgerId && ledgerId !== 'all' ? ledgerId : null
     try {
       const result = await createMutation.mutateAsync({
         type: lastParsed.type,
@@ -63,7 +61,7 @@ export function AiParseInput({
         date: lastParsed.date,
         source_account_id: lastParsed.source_account_id,
         category_name: lastParsed.category_name ?? undefined,
-        ledgerId: ledgerIdForApi,
+        tags: selectedTag !== 'all' ? [selectedTag] : [],
       })
       if (result.success) {
         setLastParsed(null)

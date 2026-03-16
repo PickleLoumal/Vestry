@@ -1,7 +1,7 @@
 """
 Ledgers router.
 
-Provides multi-ledger CRUD and ledger-scoped analytics endpoints.
+Provides ledger settings and ledger-scoped analytics endpoints.
 """
 
 from __future__ import annotations

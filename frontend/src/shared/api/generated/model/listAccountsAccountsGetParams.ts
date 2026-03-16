@@ -8,8 +8,4 @@
 
 export type ListAccountsAccountsGetParams = {
   account_type?: string | null
-  /**
-   * Optional ledger ID
-   */
-  ledger_id?: string | null
 }

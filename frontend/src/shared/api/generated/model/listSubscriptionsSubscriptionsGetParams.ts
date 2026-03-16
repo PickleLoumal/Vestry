@@ -7,9 +7,5 @@
  */
 
 export type ListSubscriptionsSubscriptionsGetParams = {
-  /**
-   * Ledger ID
-   */
-  ledger_id: string
   active_only?: boolean
 }

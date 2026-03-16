@@ -21,7 +21,7 @@ import {
 import { Label } from '@/components/ui/label'
 import { Separator } from '@/components/ui/separator'
 import { Switch } from '@/components/ui/switch'
-import type { LedgerResponse, SubscriptionResponse } from '@/shared/api/generated/model'
+import type { SubscriptionResponse } from '@/shared/api/generated/model'
 import { type FormEvent, useEffect, useMemo, useState } from 'react'
 import { useCreateSubscription, useUpdateSubscription } from './api'
 
@@ -50,8 +50,6 @@ function getNextMonthISO(): string {
 interface SubscriptionFormProps {
   open: boolean
   editing?: SubscriptionResponse | null
-  defaultLedgerId?: string
-  ledgers?: LedgerResponse[]
   onClose: () => void
   onSuccess?: () => void
 }
@@ -59,8 +57,6 @@ interface SubscriptionFormProps {
 export function SubscriptionForm({
   open,
   editing,
-  defaultLedgerId,
-  ledgers = [],
   onClose,
   onSuccess,
 }: SubscriptionFormProps) {
@@ -74,7 +70,6 @@ export function SubscriptionForm({
     editing?.next_billing_date ?? getNextMonthISO()
   )
   const [accountId, setAccountId] = useState(editing?.account_id ?? '')
-  const [ledgerId, setLedgerId] = useState(editing?.ledger_id ?? defaultLedgerId ?? '')
   const [autoPost, setAutoPost] = useState(editing?.auto_post ?? true)
   const [active, setActive] = useState(editing?.active ?? true)
   const [submitError, setSubmitError] = useState<string | null>(null)
@@ -82,13 +77,7 @@ export function SubscriptionForm({
   const { data: accountsData } = useAccountsForType('expense')
   const accounts = accountsData?.source_accounts ?? []
 
-  const effectiveLedgerId = ledgerId || ledgers[0]?.id || ''
   const effectiveAccountId = accountId || accounts[0]?.id || ''
-
-  const ledgerOptions = useMemo(
-    () => ledgers.map((ledger) => ({ value: ledger.id, label: ledger.name })),
-    [ledgers]
-  )
 
   const accountOptions = useMemo(
     () =>
@@ -114,12 +103,11 @@ export function SubscriptionForm({
       setFrequency(editing?.frequency ?? 'monthly')
       setNextBillingDate(editing?.next_billing_date ?? getNextMonthISO())
       setAccountId(editing?.account_id ?? '')
-      setLedgerId(editing?.ledger_id ?? defaultLedgerId ?? '')
       setAutoPost(editing?.auto_post ?? true)
       setActive(editing?.active ?? true)
       setSubmitError(null)
     }
-  }, [open, editing, defaultLedgerId])
+  }, [open, editing])
 
   const createSubscription = useCreateSubscription()
   const updateSubscription = useUpdateSubscription()
@@ -129,7 +117,7 @@ export function SubscriptionForm({
     event.preventDefault()
     setSubmitError(null)
 
-    if (!name || !amount || !effectiveLedgerId || !effectiveAccountId) {
+    if (!name || !amount || !effectiveAccountId) {
       setSubmitError('Please fill all required fields before saving.')
       return
     }
@@ -138,7 +126,6 @@ export function SubscriptionForm({
       if (isEdit && editing) {
         await updateSubscription.mutateAsync({
           id: editing.id,
-          ledgerId: editing.ledger_id,
           name,
           amount: Number.parseFloat(amount),
           currency,
@@ -150,7 +137,6 @@ export function SubscriptionForm({
         })
       } else {
         await createSubscription.mutateAsync({
-          ledger_id: effectiveLedgerId,
           name,
           amount: Number.parseFloat(amount),
           currency,
@@ -286,22 +272,6 @@ export function SubscriptionForm({
                   />
                 </div>
               </div>
-
-              {!isEdit && (
-                <div className="space-y-3">
-                  <Label className={FIELD_LABEL_CLASS}>Ledger</Label>
-                  <Combobox
-                    value={effectiveLedgerId || undefined}
-                    onValueChange={setLedgerId}
-                    options={ledgerOptions}
-                    disabled={ledgerOptions.length === 0}
-                    placeholder="Select ledger"
-                    searchPlaceholder="Search ledgers"
-                    emptyText="No ledger found"
-                    triggerClassName="border-0 bg-white shadow-none hover:bg-white"
-                  />
-                </div>
-              )}
 
               <div className="space-y-3">
                 <Label className={FIELD_LABEL_CLASS}>Account</Label>

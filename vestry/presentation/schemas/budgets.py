@@ -14,7 +14,6 @@ class BudgetUpsertRequest(BaseModel):
 
     model_config = ConfigDict(strict=False)
 
-    ledger_id: str = Field(..., description="Target ledger ID")
     period_type: Literal["week", "month", "year"]
     period_value: str = Field(..., min_length=4, max_length=16)
     amount: float = Field(..., gt=0)
@@ -28,7 +27,6 @@ class BudgetResponse(BaseModel):
     model_config = ConfigDict(strict=True)
 
     id: str
-    ledger_id: str
     period_type: str
     period_value: str
     category_id: str | None = None

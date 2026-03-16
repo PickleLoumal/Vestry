@@ -5,22 +5,29 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
+import type { InstallmentCreateRequestOriginalAmount } from './installmentCreateRequestOriginalAmount'
+import type { InstallmentCreateRequestFeeTotal } from './installmentCreateRequestFeeTotal'
+import type { InstallmentCreateRequestFeePerPeriod } from './installmentCreateRequestFeePerPeriod'
 import type { InstallmentCreateRequestNextDueDate } from './installmentCreateRequestNextDueDate'
 import type { InstallmentCreateRequestCategoryId } from './installmentCreateRequestCategoryId'
+import type { InstallmentCreateRequestSourceTransactionId } from './installmentCreateRequestSourceTransactionId'
+import type { InstallmentCreateRequestNotes } from './installmentCreateRequestNotes'
 
 /**
  * Request payload for creating an installment plan.
  */
 export interface InstallmentCreateRequest {
-  /** Target ledger ID */
-  ledger_id: string
   /**
    * @minLength 1
    * @maxLength 255
    */
   name: string
-  /** */
+  /**
+   * Total repayment amount (principal + fees)
+   */
   total_amount: number
+  /** Original consumption amount before fees */
+  original_amount?: InstallmentCreateRequestOriginalAmount
   /**
    * @minLength 3
    * @maxLength 3
@@ -30,10 +37,21 @@ export interface InstallmentCreateRequest {
    * @maximum 600
    */
   installments_total: number
-  /** */
+  /**
+   * Amount charged per period (principal + fee)
+   */
   installment_amount: number
+  /** Total handling fee across all periods */
+  fee_total?: InstallmentCreateRequestFeeTotal
+  /** Handling fee per period */
+  fee_per_period?: InstallmentCreateRequestFeePerPeriod
   start_date: string
   next_due_date?: InstallmentCreateRequestNextDueDate
   account_id: string
   category_id?: InstallmentCreateRequestCategoryId
+  /** Original transaction that triggered conversion */
+  source_transaction_id?: InstallmentCreateRequestSourceTransactionId
+  /** Auto-post expense on due date */
+  auto_post?: boolean
+  notes?: InstallmentCreateRequestNotes
 }

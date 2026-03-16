@@ -151,6 +151,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/transactions/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Transaction Summary
+         * @description Get tag/date-filtered transaction summary for the journal header.
+         */
+        get: operations["transaction_summary_transactions_summary_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/transactions/category-breakdown": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Transaction Category Breakdown
+         * @description Get expense totals grouped by category for the selected tag/date range.
+         */
+        get: operations["transaction_category_breakdown_transactions_category_breakdown_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/transactions/parse": {
         parameters: {
             query?: never;
@@ -165,7 +205,7 @@ export interface paths {
          * @description Parse natural language into structured transaction data.
          *
          *     Uses LLM to extract type, amount, description, date, category.
-         *     Resolves account from available ledger accounts.
+         *     Resolves account from the canonical account list.
          *     Output is ready for create_transaction when source_account_id is set.
          */
         post: operations["parse_transaction_transactions_parse_post"];
@@ -799,6 +839,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/installments/{installment_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete Installment */
+        delete: operations["delete_installment_installments__installment_id__delete"];
+        options?: never;
+        head?: never;
+        /** Update Installment */
+        patch: operations["update_installment_installments__installment_id__patch"];
+        trace?: never;
+    };
     "/installments/{installment_id}/pay": {
         parameters: {
             query?: never;
@@ -816,7 +874,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/installments/{installment_id}": {
+    "/installments/auto-post": {
         parameters: {
             query?: never;
             header?: never;
@@ -825,9 +883,9 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        post?: never;
-        /** Delete Installment */
-        delete: operations["delete_installment_installments__installment_id__delete"];
+        /** Run Installment Auto Post */
+        post: operations["run_installment_auto_post_installments_auto_post_post"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -1111,11 +1169,6 @@ export interface components {
          * @description Request schema for creating an account.
          */
         AccountCreateRequest: {
-            /**
-             * Ledger Id
-             * @description Ledger ID
-             */
-            ledger_id: string;
             /** Name */
             name: string;
             /**
@@ -1434,8 +1487,6 @@ export interface components {
         BudgetResponse: {
             /** Id */
             id: string;
-            /** Ledger Id */
-            ledger_id: string;
             /** Period Type */
             period_type: string;
             /** Period Value */
@@ -1452,11 +1503,6 @@ export interface components {
          * @description Request payload for creating/updating a budget target.
          */
         BudgetUpsertRequest: {
-            /**
-             * Ledger Id
-             * @description Target ledger ID
-             */
-            ledger_id: string;
             /**
              * Period Type
              * @enum {string}
@@ -1541,11 +1587,6 @@ export interface components {
          * @description Request payload for creating a category.
          */
         CategoryCreateRequest: {
-            /**
-             * Ledger Id
-             * @description Target ledger ID
-             */
-            ledger_id: string;
             /** Name */
             name: string;
             /**
@@ -1872,19 +1913,58 @@ export interface components {
             error?: string | null;
         };
         /**
+         * InstallmentAutoPostItem
+         * @description Single posted installment event.
+         */
+        InstallmentAutoPostItem: {
+            /** Installment Id */
+            installment_id: string;
+            /** Transaction Id */
+            transaction_id: string;
+            /** Name */
+            name: string;
+            /** Amount */
+            amount: number;
+            /** Currency */
+            currency: string;
+            /** Payment Number */
+            payment_number: number;
+            /** Posted Date */
+            posted_date: string;
+            /** Next Due Date */
+            next_due_date?: string | null;
+            /** Status */
+            status: string;
+        };
+        /**
+         * InstallmentAutoPostResponse
+         * @description Result of installment auto-post run.
+         */
+        InstallmentAutoPostResponse: {
+            /** As Of */
+            as_of: string;
+            /** Posted Count */
+            posted_count: number;
+            /** Posted */
+            posted: components["schemas"]["InstallmentAutoPostItem"][];
+        };
+        /**
          * InstallmentCreateRequest
          * @description Request payload for creating an installment plan.
          */
         InstallmentCreateRequest: {
-            /**
-             * Ledger Id
-             * @description Target ledger ID
-             */
-            ledger_id: string;
             /** Name */
             name: string;
-            /** Total Amount */
+            /**
+             * Total Amount
+             * @description Total repayment amount (principal + fees)
+             */
             total_amount: number;
+            /**
+             * Original Amount
+             * @description Original consumption amount before fees
+             */
+            original_amount?: number | null;
             /**
              * Currency
              * @default HKD
@@ -1892,8 +1972,21 @@ export interface components {
             currency: string;
             /** Installments Total */
             installments_total: number;
-            /** Installment Amount */
+            /**
+             * Installment Amount
+             * @description Amount charged per period (principal + fee)
+             */
             installment_amount: number;
+            /**
+             * Fee Total
+             * @description Total handling fee across all periods
+             */
+            fee_total?: number | null;
+            /**
+             * Fee Per Period
+             * @description Handling fee per period
+             */
+            fee_per_period?: number | null;
             /**
              * Start Date
              * Format: date
@@ -1905,6 +1998,19 @@ export interface components {
             account_id: string;
             /** Category Id */
             category_id?: string | null;
+            /**
+             * Source Transaction Id
+             * @description Original transaction that triggered conversion
+             */
+            source_transaction_id?: string | null;
+            /**
+             * Auto Post
+             * @description Auto-post expense on due date
+             * @default false
+             */
+            auto_post: boolean;
+            /** Notes */
+            notes?: string | null;
         };
         /**
          * InstallmentDeleteResponse
@@ -1954,12 +2060,12 @@ export interface components {
         InstallmentResponse: {
             /** Id */
             id: string;
-            /** Ledger Id */
-            ledger_id: string;
             /** Name */
             name: string;
             /** Total Amount */
             total_amount: number;
+            /** Original Amount */
+            original_amount?: number | null;
             /** Currency */
             currency: string;
             /** Installments Total */
@@ -1968,6 +2074,16 @@ export interface components {
             installments_paid: number;
             /** Installment Amount */
             installment_amount: number;
+            /**
+             * Fee Total
+             * @default 0
+             */
+            fee_total: number;
+            /**
+             * Fee Per Period
+             * @default 0
+             */
+            fee_per_period: number;
             /** Start Date */
             start_date: string;
             /** Next Due Date */
@@ -1976,10 +2092,60 @@ export interface components {
             account_id: string;
             /** Category Id */
             category_id?: string | null;
+            /** Source Transaction Id */
+            source_transaction_id?: string | null;
+            /**
+             * Status
+             * @default active
+             */
+            status: string;
+            /**
+             * Auto Post
+             * @default false
+             */
+            auto_post: boolean;
+            /** Notes */
+            notes?: string | null;
             /** Transaction Id */
             transaction_id?: string | null;
             /** Payment Date */
             payment_date?: string | null;
+        };
+        /**
+         * InstallmentUpdateRequest
+         * @description Request payload for updating an installment plan.
+         */
+        InstallmentUpdateRequest: {
+            /** Name */
+            name?: string | null;
+            /** Total Amount */
+            total_amount?: number | null;
+            /** Original Amount */
+            original_amount?: number | null;
+            /** Currency */
+            currency?: string | null;
+            /** Installments Total */
+            installments_total?: number | null;
+            /** Installment Amount */
+            installment_amount?: number | null;
+            /** Fee Total */
+            fee_total?: number | null;
+            /** Fee Per Period */
+            fee_per_period?: number | null;
+            /** Next Due Date */
+            next_due_date?: string | null;
+            /** Account Id */
+            account_id?: string | null;
+            /** Category Id */
+            category_id?: string | null;
+            /** Source Transaction Id */
+            source_transaction_id?: string | null;
+            /** Status */
+            status?: ("active" | "completed" | "cancelled") | null;
+            /** Auto Post */
+            auto_post?: boolean | null;
+            /** Notes */
+            notes?: string | null;
         };
         /**
          * LedgerCreateRequest
@@ -2347,11 +2513,6 @@ export interface components {
             fx_rates?: {
                 [key: string]: number;
             } | null;
-            /**
-             * Ledger Id
-             * @description Scope analysis to a single ledger (omit for all ledgers)
-             */
-            ledger_id?: string | null;
         };
         /**
          * QuantMetrics
@@ -2475,8 +2636,8 @@ export interface components {
             total_insert_rows: number;
             /** Categories Count */
             categories_count: number;
-            /** Ledger Tags */
-            ledger_tags: string[];
+            /** Source Ledger Tags */
+            source_ledger_tags: string[];
             /** Opening Balances */
             opening_balances: {
                 [key: string]: unknown;
@@ -2485,8 +2646,8 @@ export interface components {
             deleted_counts?: {
                 [key: string]: number;
             } | null;
-            /** Ledgers Created */
-            ledgers_created?: number | null;
+            /** Ledger Created */
+            ledger_created?: string | null;
             /** Accounts Created */
             accounts_created?: number | null;
             /** Categories Created */
@@ -2563,11 +2724,6 @@ export interface components {
          */
         SubscriptionAutoPostRunRequest: {
             /**
-             * Ledger Id
-             * @description Target ledger ID
-             */
-            ledger_id: string;
-            /**
              * As Of
              * @description Process due subscriptions up to this date
              */
@@ -2578,11 +2734,6 @@ export interface components {
          * @description Request payload for creating a subscription.
          */
         SubscriptionCreateRequest: {
-            /**
-             * Ledger Id
-             * @description Target ledger ID
-             */
-            ledger_id: string;
             /** Name */
             name: string;
             /** Amount */
@@ -2645,8 +2796,6 @@ export interface components {
         SubscriptionResponse: {
             /** Id */
             id: string;
-            /** Ledger Id */
-            ledger_id: string;
             /** Name */
             name: string;
             /** Amount */
@@ -2711,6 +2860,28 @@ export interface components {
              * @default
              */
             recommendation: string;
+        };
+        /**
+         * TransactionCategoryBreakdownItem
+         * @description Single category row for expense breakdown.
+         */
+        TransactionCategoryBreakdownItem: {
+            /** Category */
+            category: string;
+            /** Amount */
+            amount: number;
+            /** Entries */
+            entries: number;
+        };
+        /**
+         * TransactionCategoryBreakdownResponse
+         * @description Expense breakdown grouped by category.
+         */
+        TransactionCategoryBreakdownResponse: {
+            /** Items */
+            items: components["schemas"]["TransactionCategoryBreakdownItem"][];
+            /** Total */
+            total: number;
         };
         /**
          * TransactionCreateRequest
@@ -2804,11 +2975,6 @@ export interface components {
         TransactionParseRequest: {
             /** Text */
             text: string;
-            /**
-             * Ledger Id
-             * @description Optional ledger scope
-             */
-            ledger_id?: string | null;
         };
         /**
          * TransactionParseResponse
@@ -2856,8 +3022,6 @@ export interface components {
              * Format: date
              */
             date: string;
-            /** Ledger Id */
-            ledger_id?: string | null;
             /** Source Account */
             source_account: string;
             /** Source Account Id */
@@ -2870,6 +3034,20 @@ export interface components {
             category?: string | null;
             /** Tags */
             tags?: string[];
+        };
+        /**
+         * TransactionSummaryResponse
+         * @description Tag/date-filtered transaction summary for the journal header.
+         */
+        TransactionSummaryResponse: {
+            /** Income */
+            income: number;
+            /** Expense */
+            expense: number;
+            /** Balance */
+            balance: number;
+            /** Entries */
+            entries: number;
         };
         /**
          * TransactionUpdateRequest
@@ -3886,8 +4064,6 @@ export interface operations {
                 page?: number;
                 /** @description Records per page */
                 limit?: number;
-                /** @description Optional ledger ID */
-                ledger_id?: string | null;
             };
             header: {
                 /** @description Bearer token for authentication */
@@ -3931,8 +4107,8 @@ export interface operations {
                 start_date?: string | null;
                 /** @description Filter by end date */
                 end_date?: string | null;
-                /** @description Optional ledger ID */
-                ledger_id?: string | null;
+                /** @description Filter transactions by historical ledger tag */
+                tag?: string | null;
             };
             header: {
                 /** @description Bearer token for authentication */
@@ -3963,12 +4139,87 @@ export interface operations {
             };
         };
     };
-    parse_transaction_transactions_parse_post: {
+    transaction_summary_transactions_summary_get: {
         parameters: {
             query?: {
-                /** @description Optional ledger ID */
-                ledger_id?: string | null;
+                /** @description Filter by start date */
+                start_date?: string | null;
+                /** @description Filter by end date */
+                end_date?: string | null;
+                /** @description Filter summary by historical ledger tag */
+                tag?: string | null;
             };
+            header: {
+                /** @description Bearer token for authentication */
+                authorization: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TransactionSummaryResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    transaction_category_breakdown_transactions_category_breakdown_get: {
+        parameters: {
+            query?: {
+                /** @description Filter by start date */
+                start_date?: string | null;
+                /** @description Filter by end date */
+                end_date?: string | null;
+                /** @description Filter breakdown by historical ledger tag */
+                tag?: string | null;
+            };
+            header: {
+                /** @description Bearer token for authentication */
+                authorization: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TransactionCategoryBreakdownResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    parse_transaction_transactions_parse_post: {
+        parameters: {
+            query?: never;
             header: {
                 /** @description Bearer token for authentication */
                 authorization: string;
@@ -4004,10 +4255,7 @@ export interface operations {
     };
     create_transaction_transactions_post: {
         parameters: {
-            query?: {
-                /** @description Optional ledger ID */
-                ledger_id?: string | null;
-            };
+            query?: never;
             header: {
                 /** @description Bearer token for authentication */
                 authorization: string;
@@ -4043,10 +4291,7 @@ export interface operations {
     };
     update_transaction_transactions__transaction_id__put: {
         parameters: {
-            query?: {
-                /** @description Optional ledger ID */
-                ledger_id?: string | null;
-            };
+            query?: never;
             header: {
                 /** @description Bearer token for authentication */
                 authorization: string;
@@ -4084,10 +4329,7 @@ export interface operations {
     };
     delete_transaction_transactions__transaction_id__delete: {
         parameters: {
-            query?: {
-                /** @description Optional ledger ID */
-                ledger_id?: string | null;
-            };
+            query?: never;
             header: {
                 /** @description Bearer token for authentication */
                 authorization: string;
@@ -4124,8 +4366,6 @@ export interface operations {
             query: {
                 /** @description Transaction type to get accounts for */
                 transaction_type: "expense" | "income" | "transfer";
-                /** @description Optional ledger ID */
-                ledger_id?: string | null;
             };
             header: {
                 /** @description Bearer token for authentication */
@@ -4158,10 +4398,7 @@ export interface operations {
     };
     get_all_accounts_transactions_accounts_all_get: {
         parameters: {
-            query?: {
-                /** @description Optional ledger ID */
-                ledger_id?: string | null;
-            };
+            query?: never;
             header: {
                 /** @description Bearer token for authentication */
                 authorization: string;
@@ -4193,10 +4430,7 @@ export interface operations {
     };
     get_account_accounts__account_id__get: {
         parameters: {
-            query?: {
-                /** @description Optional ledger ID */
-                ledger_id?: string | null;
-            };
+            query?: never;
             header: {
                 /** @description Bearer token for authentication */
                 authorization: string;
@@ -4231,10 +4465,7 @@ export interface operations {
     };
     update_account_accounts__account_id__put: {
         parameters: {
-            query?: {
-                /** @description Optional ledger ID */
-                ledger_id?: string | null;
-            };
+            query?: never;
             header: {
                 /** @description Bearer token for authentication */
                 authorization: string;
@@ -4273,10 +4504,7 @@ export interface operations {
     };
     delete_account_accounts__account_id__delete: {
         parameters: {
-            query?: {
-                /** @description Optional ledger ID */
-                ledger_id?: string | null;
-            };
+            query?: never;
             header: {
                 /** @description Bearer token for authentication */
                 authorization: string;
@@ -4313,8 +4541,6 @@ export interface operations {
         parameters: {
             query?: {
                 account_type?: string | null;
-                /** @description Optional ledger ID */
-                ledger_id?: string | null;
             };
             header: {
                 /** @description Bearer token for authentication */
@@ -4385,10 +4611,7 @@ export interface operations {
     };
     list_categories_categories_get: {
         parameters: {
-            query?: {
-                /** @description Optional ledger ID */
-                ledger_id?: string | null;
-            };
+            query?: never;
             header: {
                 /** @description Bearer token for authentication */
                 authorization: string;
@@ -4456,10 +4679,7 @@ export interface operations {
     };
     get_category_categories__category_id__get: {
         parameters: {
-            query?: {
-                /** @description Optional ledger ID */
-                ledger_id?: string | null;
-            };
+            query?: never;
             header: {
                 /** @description Bearer token for authentication */
                 authorization: string;
@@ -4494,10 +4714,7 @@ export interface operations {
     };
     delete_category_categories__category_id__delete: {
         parameters: {
-            query?: {
-                /** @description Optional ledger ID */
-                ledger_id?: string | null;
-            };
+            query?: never;
             header: {
                 /** @description Bearer token for authentication */
                 authorization: string;
@@ -4532,10 +4749,7 @@ export interface operations {
     };
     update_category_categories__category_id__patch: {
         parameters: {
-            query?: {
-                /** @description Optional ledger ID */
-                ledger_id?: string | null;
-            };
+            query?: never;
             header: {
                 /** @description Bearer token for authentication */
                 authorization: string;
@@ -4574,10 +4788,7 @@ export interface operations {
     };
     list_piggy_banks_piggy_banks_list_get: {
         parameters: {
-            query?: {
-                /** @description Optional ledger ID */
-                ledger_id?: string | null;
-            };
+            query?: never;
             header: {
                 /** @description Bearer token for authentication */
                 authorization: string;
@@ -4609,10 +4820,7 @@ export interface operations {
     };
     get_piggy_bank_piggy_banks__piggy_bank_id__get: {
         parameters: {
-            query?: {
-                /** @description Optional ledger ID */
-                ledger_id?: string | null;
-            };
+            query?: never;
             header: {
                 /** @description Bearer token for authentication */
                 authorization: string;
@@ -4646,10 +4854,7 @@ export interface operations {
     };
     update_piggy_bank_piggy_banks__piggy_bank_id__put: {
         parameters: {
-            query?: {
-                /** @description Optional ledger ID */
-                ledger_id?: string | null;
-            };
+            query?: never;
             header: {
                 /** @description Bearer token for authentication */
                 authorization: string;
@@ -4687,10 +4892,7 @@ export interface operations {
     };
     delete_piggy_bank_piggy_banks__piggy_bank_id__delete: {
         parameters: {
-            query?: {
-                /** @description Optional ledger ID */
-                ledger_id?: string | null;
-            };
+            query?: never;
             header: {
                 /** @description Bearer token for authentication */
                 authorization: string;
@@ -4724,10 +4926,7 @@ export interface operations {
     };
     get_piggy_banks_for_account_piggy_banks_account__account_id__get: {
         parameters: {
-            query?: {
-                /** @description Optional ledger ID */
-                ledger_id?: string | null;
-            };
+            query?: never;
             header: {
                 /** @description Bearer token for authentication */
                 authorization: string;
@@ -4761,10 +4960,7 @@ export interface operations {
     };
     get_piggy_bank_events_piggy_banks__piggy_bank_id__events_get: {
         parameters: {
-            query?: {
-                /** @description Optional ledger ID */
-                ledger_id?: string | null;
-            };
+            query?: never;
             header: {
                 /** @description Bearer token for authentication */
                 authorization: string;
@@ -4798,10 +4994,7 @@ export interface operations {
     };
     create_piggy_bank_piggy_banks_post: {
         parameters: {
-            query?: {
-                /** @description Optional ledger ID */
-                ledger_id?: string | null;
-            };
+            query?: never;
             header: {
                 /** @description Bearer token for authentication */
                 authorization: string;
@@ -4837,10 +5030,7 @@ export interface operations {
     };
     add_money_to_piggy_bank_piggy_banks__piggy_bank_id__add_post: {
         parameters: {
-            query?: {
-                /** @description Optional ledger ID */
-                ledger_id?: string | null;
-            };
+            query?: never;
             header: {
                 /** @description Bearer token for authentication */
                 authorization: string;
@@ -4878,10 +5068,7 @@ export interface operations {
     };
     remove_money_from_piggy_bank_piggy_banks__piggy_bank_id__remove_post: {
         parameters: {
-            query?: {
-                /** @description Optional ledger ID */
-                ledger_id?: string | null;
-            };
+            query?: never;
             header: {
                 /** @description Bearer token for authentication */
                 authorization: string;
@@ -5213,9 +5400,7 @@ export interface operations {
     };
     list_budgets_budgets_get: {
         parameters: {
-            query: {
-                /** @description Ledger ID */
-                ledger_id: string;
+            query?: {
                 period_type?: string | null;
             };
             header: {
@@ -5286,8 +5471,6 @@ export interface operations {
     budget_comparison_budgets_comparison_get: {
         parameters: {
             query: {
-                /** @description Ledger ID */
-                ledger_id: string;
                 /** @description week|month|year */
                 period_type: string;
                 /** @description 2026-W07 | 2026-02 | 2026 */
@@ -5324,10 +5507,7 @@ export interface operations {
     };
     delete_budget_budgets__budget_id__delete: {
         parameters: {
-            query: {
-                /** @description Ledger ID */
-                ledger_id: string;
-            };
+            query?: never;
             header: {
                 /** @description Bearer token for authentication */
                 authorization: string;
@@ -5362,9 +5542,7 @@ export interface operations {
     };
     list_subscriptions_subscriptions_get: {
         parameters: {
-            query: {
-                /** @description Ledger ID */
-                ledger_id: string;
+            query?: {
                 active_only?: boolean;
             };
             header: {
@@ -5434,10 +5612,7 @@ export interface operations {
     };
     delete_subscription_subscriptions__subscription_id__delete: {
         parameters: {
-            query: {
-                /** @description Ledger ID */
-                ledger_id: string;
-            };
+            query?: never;
             header: {
                 /** @description Bearer token for authentication */
                 authorization: string;
@@ -5472,10 +5647,7 @@ export interface operations {
     };
     update_subscription_subscriptions__subscription_id__patch: {
         parameters: {
-            query: {
-                /** @description Ledger ID */
-                ledger_id: string;
-            };
+            query?: never;
             header: {
                 /** @description Bearer token for authentication */
                 authorization: string;
@@ -5550,9 +5722,9 @@ export interface operations {
     };
     list_installments_installments_get: {
         parameters: {
-            query: {
-                /** @description Ledger ID */
-                ledger_id: string;
+            query?: {
+                /** @description Only return active plans */
+                active_only?: boolean;
             };
             header: {
                 /** @description Bearer token for authentication */
@@ -5619,12 +5791,83 @@ export interface operations {
             };
         };
     };
+    delete_installment_installments__installment_id__delete: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Bearer token for authentication */
+                authorization: string;
+            };
+            path: {
+                /** @description Installment ID */
+                installment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InstallmentDeleteResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_installment_installments__installment_id__patch: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Bearer token for authentication */
+                authorization: string;
+            };
+            path: {
+                /** @description Installment ID */
+                installment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InstallmentUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InstallmentResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     pay_installment_installments__installment_id__pay_post: {
         parameters: {
-            query: {
-                /** @description Ledger ID */
-                ledger_id: string;
-            };
+            query?: never;
             header: {
                 /** @description Bearer token for authentication */
                 authorization: string;
@@ -5661,20 +5904,14 @@ export interface operations {
             };
         };
     };
-    delete_installment_installments__installment_id__delete: {
+    run_installment_auto_post_installments_auto_post_post: {
         parameters: {
-            query: {
-                /** @description Ledger ID */
-                ledger_id: string;
-            };
+            query?: never;
             header: {
                 /** @description Bearer token for authentication */
                 authorization: string;
             };
-            path: {
-                /** @description Installment ID */
-                installment_id: string;
-            };
+            path?: never;
             cookie?: never;
         };
         requestBody?: never;
@@ -5685,7 +5922,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["InstallmentDeleteResponse"];
+                    "application/json": components["schemas"]["InstallmentAutoPostResponse"];
                 };
             };
             /** @description Validation Error */

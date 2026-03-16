@@ -43,9 +43,8 @@ TARGET_BALANCES: dict[str, tuple[Decimal, str, str]] = {
 }
 
 ACCOUNT_ALIASES: dict[str, str] = {"汇丰One": "汇丰One(3197)"}
-LEDGER_NAMES = ["日常开支", "固定支出", "意外支出"]
-DEFAULT_LEDGER = "日常开支"
-ACCOUNTS_LEDGER = "日常开支"
+PRIMARY_LEDGER_NAME = "Primary Ledger"
+DEFAULT_SOURCE_LEDGER_TAG = "默认"
 
 
 def _parse_amount(raw: str) -> Decimal | None:
@@ -79,6 +78,19 @@ def _parse_date(value: str) -> date | None:
 
 def _canonical(name: str) -> str:
     return ACCOUNT_ALIASES.get(name, name)
+
+
+def _semantic_tag(source_ledger_tag: str) -> str | None:
+    normalized = (source_ledger_tag or "").strip()
+    return normalized or None
+
+
+def _transaction_tags(source_ledger_tag: str) -> list[str]:
+    tags: list[str] = []
+    semantic = _semantic_tag(source_ledger_tag)
+    if semantic:
+        tags.append(semantic)
+    return tags
 
 
 def _parse_transfer_destination(memo: str) -> str | None:
@@ -123,8 +135,8 @@ def _load_2026_from_csv(csv_path: Path) -> list[dict[str, Any]]:
             account = _canonical(row[idx.get("卡包", 7)].strip())
             ledger_index = idx.get("账本标签", 8)
             ledger_tag = row[ledger_index].strip() if ledger_index < len(row) else ""
-            if not ledger_tag or ledger_tag not in LEDGER_NAMES:
-                ledger_tag = DEFAULT_LEDGER
+            if not ledger_tag:
+                ledger_tag = DEFAULT_SOURCE_LEDGER_TAG
 
             is_transfer = cat_1 in ("转出", "转入", "还款")
             category = f"{cat_1} / {cat_2}" if cat_2 else (cat_1 or "未分类")
@@ -189,7 +201,7 @@ def _match_transfers(
                         "ledger_tag": (
                             out_row["ledger_tag"]
                             or in_row["ledger_tag"]
-                            or DEFAULT_LEDGER
+                            or DEFAULT_SOURCE_LEDGER_TAG
                         ),
                         "type": "transfer",
                     }
@@ -208,7 +220,7 @@ def _match_transfers(
                         "source": out_row["account"],
                         "destination": dest,
                         "memo": out_row["memo"],
-                        "ledger_tag": out_row["ledger_tag"] or DEFAULT_LEDGER,
+                        "ledger_tag": out_row["ledger_tag"] or DEFAULT_SOURCE_LEDGER_TAG,
                         "type": "transfer",
                     }
                 )
@@ -228,7 +240,7 @@ def _match_transfers(
                     "source": src,
                     "destination": in_row["account"],
                     "memo": in_row["memo"],
-                    "ledger_tag": in_row["ledger_tag"] or DEFAULT_LEDGER,
+                    "ledger_tag": in_row["ledger_tag"] or DEFAULT_SOURCE_LEDGER_TAG,
                     "type": "transfer",
                 }
             )
@@ -314,7 +326,9 @@ async def reset_from_cookie_csv(csv_path: Path, *, apply: bool) -> dict[str, Any
         "transfer_transactions": len(transfer_txs),
         "total_insert_rows": len(normal_txs) + len(transfer_txs),
         "categories_count": len(cat_set),
-        "ledger_tags": sorted({tx["ledger_tag"] for tx in normal_txs + transfer_txs}),
+        "source_ledger_tags": sorted(
+            {tx["ledger_tag"] for tx in normal_txs + transfer_txs}
+        ),
         "opening_balances": {
             name: {
                 "target": float(target),
@@ -331,19 +345,15 @@ async def reset_from_cookie_csv(csv_path: Path, *, apply: bool) -> dict[str, Any
     async with session_scope() as session:
         deleted_counts = await _nuke_all(session)
 
-        ledger_map: dict[str, uuid.UUID] = {}
-        for lname in LEDGER_NAMES:
-            ledger = LedgerModel(name=lname, base_currency="HKD")
-            session.add(ledger)
-            await session.flush()
-            ledger_map[lname] = ledger.id
-
-        accounts_lid = ledger_map[ACCOUNTS_LEDGER]
+        ledger = LedgerModel(name=PRIMARY_LEDGER_NAME, base_currency="HKD")
+        session.add(ledger)
+        await session.flush()
+        ledger_id = ledger.id
 
         account_map: dict[str, uuid.UUID] = {}
         for idx, (name, (_target, ccy, atype)) in enumerate(TARGET_BALANCES.items()):
             account = AccountModel(
-                ledger_id=accounts_lid,
+                ledger_id=ledger_id,
                 name=name,
                 type=atype,
                 currency=ccy,
@@ -358,7 +368,7 @@ async def reset_from_cookie_csv(csv_path: Path, *, apply: bool) -> dict[str, Any
         category_map: dict[str, uuid.UUID] = {}
         for cname in sorted(cat_set):
             cat = CategoryModel(
-                ledger_id=accounts_lid,
+                ledger_id=ledger_id,
                 name=cname,
                 type="expense",
             )
@@ -374,13 +384,12 @@ async def reset_from_cookie_csv(csv_path: Path, *, apply: bool) -> dict[str, Any
             if not acc_id:
                 skipped += 1
                 continue
-            lid = ledger_map.get(tx["ledger_tag"], accounts_lid)
             cat_id = category_map.get(tx["category"])
 
             tx_type = "income" if tx["flow"] == "收入" else "expense"
 
             txm = TransactionModel(
-                ledger_id=lid,
+                ledger_id=ledger_id,
                 account_id=acc_id,
                 counter_account_id=None,
                 category_id=cat_id,
@@ -389,7 +398,7 @@ async def reset_from_cookie_csv(csv_path: Path, *, apply: bool) -> dict[str, Any
                 type=tx_type,
                 date=tx["date"],
                 description=tx["memo"] or tx["category"],
-                tags=[],
+                tags=_transaction_tags(tx["ledger_tag"]),
             )
             session.add(txm)
             inserted += 1
@@ -400,10 +409,9 @@ async def reset_from_cookie_csv(csv_path: Path, *, apply: bool) -> dict[str, Any
             if not src_id:
                 skipped += 1
                 continue
-            lid = ledger_map.get(tx["ledger_tag"], accounts_lid)
 
             txm = TransactionModel(
-                ledger_id=lid,
+                ledger_id=ledger_id,
                 account_id=src_id,
                 counter_account_id=dst_id,
                 amount=tx["amount"],
@@ -411,7 +419,7 @@ async def reset_from_cookie_csv(csv_path: Path, *, apply: bool) -> dict[str, Any
                 type="transfer",
                 date=tx["date"],
                 description=tx["memo"] or "转账",
-                tags=[],
+                tags=_transaction_tags(tx["ledger_tag"]),
             )
             session.add(txm)
             inserted += 1
@@ -422,7 +430,7 @@ async def reset_from_cookie_csv(csv_path: Path, *, apply: bool) -> dict[str, Any
         **dry_run_summary,
         "dry_run": False,
         "deleted_counts": deleted_counts,
-        "ledgers_created": len(LEDGER_NAMES),
+        "ledger_created": PRIMARY_LEDGER_NAME,
         "accounts_created": len(TARGET_BALANCES),
         "categories_created": len(cat_set),
         "transactions_inserted": inserted,

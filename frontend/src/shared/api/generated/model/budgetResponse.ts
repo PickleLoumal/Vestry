@@ -12,7 +12,6 @@ import type { BudgetResponseCategoryId } from './budgetResponseCategoryId'
  */
 export interface BudgetResponse {
   id: string
-  ledger_id: string
   period_type: string
   period_value: string
   category_id?: BudgetResponseCategoryId

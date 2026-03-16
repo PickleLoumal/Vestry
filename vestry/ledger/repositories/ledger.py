@@ -1,5 +1,5 @@
 """
-Ledger repository for multi-ledger CRUD operations.
+Ledger repository for ledger CRUD operations.
 """
 
 from __future__ import annotations

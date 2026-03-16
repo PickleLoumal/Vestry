@@ -4,7 +4,7 @@ Import Cookie 账单 CSV into Vestry ledger.
 Mapping:
   - 一级分类 → category
   - 卡包 → account
-  - 账本标签 → ledger (empty → 默认)
+  - 账本标签 → transaction tags (single-ledger runtime)
 """
 
 from __future__ import annotations
@@ -144,23 +144,47 @@ def _load_csv(path: Path) -> list[CookieRow]:
     return rows
 
 
-async def _ensure_ledger(name: str, ledger_repo: LedgerRepository) -> str:
+async def _ensure_primary_ledger(ledger_repo: LedgerRepository) -> str:
     all_ledgers = await ledger_repo.list_ledgers()
     items = all_ledgers if isinstance(all_ledgers, list) else []
-    for L in items:
-        if isinstance(L, dict) and L.get("name") == name:
-            return L["id"]
-    created = await ledger_repo.create_ledger(name=name, base_currency="HKD")
+    if items:
+        preferred = next((item for item in items if item.get("name") == "Primary Ledger"), None)
+        chosen = preferred or items[-1]  # list_ledgers is newest-first; keep oldest canonical.
+        return chosen["id"]
+    created = await ledger_repo.create_ledger(name="Primary Ledger", base_currency="HKD")
     return created["id"]
 
 
+def _semantic_tag(ledger_tag: str) -> str | None:
+    normalized = (ledger_tag or "").strip()
+    return normalized or None
+
+
+def _merge_tags(raw_tags: str, ledger_tag: str) -> list[str] | None:
+    out: list[str] = []
+    seen: set[str] = set()
+
+    if raw_tags:
+        for part in re.split(r"[;,，、]", raw_tags):
+            normalized = part.strip()
+            if normalized and normalized not in seen:
+                seen.add(normalized)
+                out.append(normalized)
+
+    semantic = _semantic_tag(ledger_tag)
+    for tag in [semantic]:
+        if tag and tag not in seen:
+            seen.add(tag)
+            out.append(tag)
+
+    return out or None
+
+
 async def _ensure_account(
-    ledger_id: str,
     name: str,
     currency: str,
     acc_repo: LedgerAccountRepository,
 ) -> str:
-    acc_repo._ledger_id = ledger_id
     accts = await acc_repo.list_accounts()
     for a in accts:
         if a.get("name") == name:
@@ -187,40 +211,33 @@ async def import_cookie_csv(csv_path: Path) -> dict:
         return {"error": "No rows parsed", "path": str(csv_path)}
 
     ledger_repo = LedgerRepository()
-    ledger_name_to_id: dict[str, str] = {}
-    account_map: dict[tuple[str, str], str] = {}  # (ledger_id, account_name) -> account_id
+    primary_ledger_id = await _ensure_primary_ledger(ledger_repo)
+    account_map: dict[str, str] = {}
 
+    accounts_needed: dict[str, None] = {}
     for row in rows:
-        if row.ledger_tag not in ledger_name_to_id:
-            lid = await _ensure_ledger(row.ledger_tag, ledger_repo)
-            ledger_name_to_id[row.ledger_tag] = lid
-
-    accounts_needed: dict[tuple[str, str], None] = {}
-    for row in rows:
-        lid = ledger_name_to_id[row.ledger_tag]
         if row.account:
-            accounts_needed[(lid, row.account)] = None
+            accounts_needed[row.account] = None
         if row.is_transfer:
             pair = row.transfer_pair_from_memo()
             if pair:
                 src_name, dst_name = pair
-                accounts_needed[(lid, src_name)] = None
-                accounts_needed[(lid, dst_name)] = None
+                accounts_needed[src_name] = None
+                accounts_needed[dst_name] = None
 
-    account_currency: dict[tuple[str, str], str] = {}
+    account_currency: dict[str, str] = {}
     for row in rows:
-        lid = ledger_name_to_id[row.ledger_tag]
         if row.account:
-            account_currency[(lid, row.account)] = row.currency
+            account_currency[row.account] = row.currency
 
-    for (lid, acc_name) in accounts_needed:
-        if (lid, acc_name) not in account_map:
-            ccy = account_currency.get((lid, acc_name), "HKD")
-            acc_repo = LedgerAccountRepository(ledger_id=lid)
-            aid = await _ensure_account(lid, acc_name, ccy, acc_repo)
-            account_map[(lid, acc_name)] = aid
+    acc_repo = LedgerAccountRepository(ledger_id=primary_ledger_id)
+    for acc_name in accounts_needed:
+        if acc_name not in account_map:
+            ccy = account_currency.get(acc_name, "HKD")
+            aid = await _ensure_account(acc_name, ccy, acc_repo)
+            account_map[acc_name] = aid
 
-    tx_repo = LedgerTransactionRepository()
+    tx_repo = LedgerTransactionRepository(ledger_id=primary_ledger_id)
     created = 0
     skipped = 0
     errors: list[str] = []
@@ -230,8 +247,7 @@ async def import_cookie_csv(csv_path: Path) -> dict:
         if not row.account or not row.tx_date or row.amount is None or row.amount <= 0:
             skipped += 1
             continue
-        lid = ledger_name_to_id[row.ledger_tag]
-        acc_id = account_map.get((lid, row.account))
+        acc_id = account_map.get(row.account)
         if not acc_id:
             skipped += 1
             continue
@@ -249,8 +265,8 @@ async def import_cookie_csv(csv_path: Path) -> dict:
                 if transfer_key in seen_transfer:
                     skipped += 1
                     continue  # Skip duplicate 转入 (we create from 转出)
-                src_id = account_map.get((lid, src_name))
-                dst_id = account_map.get((lid, dst_name))
+                src_id = account_map.get(src_name)
+                dst_id = account_map.get(dst_name)
                 if src_id and dst_id:
                     tx_type = "transfer"
                     seen_transfer.add(transfer_key)
@@ -270,7 +286,6 @@ async def import_cookie_csv(csv_path: Path) -> dict:
                 src_id = acc_id
                 dst_id = None
 
-        tx_repo._ledger_id = lid
         try:
             result = await tx_repo.create_transaction(
                 transaction_type=tx_type,
@@ -280,7 +295,7 @@ async def import_cookie_csv(csv_path: Path) -> dict:
                 source_id=src_id,
                 destination_id=dst_id,
                 category_name=cat_name,
-                tags=[row.tags] if row.tags else None,
+                tags=_merge_tags(row.tags, row.ledger_tag),
             )
             if result:
                 created += 1
@@ -295,7 +310,7 @@ async def import_cookie_csv(csv_path: Path) -> dict:
         "rows_total": len(rows),
         "transactions_created": created,
         "skipped": skipped,
-        "ledgers": len(ledger_name_to_id),
+        "ledgers": 1,
         "accounts": len(account_map),
         "errors": errors[:20],
     }

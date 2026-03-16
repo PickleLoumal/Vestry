@@ -23,8 +23,8 @@ from vestry.presentation.schemas.subscriptions import (
 router = APIRouter()
 
 
-def _repo(ledger_id: str) -> LedgerSubscriptionRepository:
-    return LedgerSubscriptionRepository(ledger_id=ledger_id)
+def _repo() -> LedgerSubscriptionRepository:
+    return LedgerSubscriptionRepository()
 
 
 @router.get(
@@ -33,10 +33,9 @@ def _repo(ledger_id: str) -> LedgerSubscriptionRepository:
     dependencies=[Depends(verify_bearer_token)],
 )
 async def list_subscriptions(
-    ledger_id: str = Query(..., description="Ledger ID"),
     active_only: bool = Query(True),
 ) -> SubscriptionListResponse:
-    repo = _repo(ledger_id)
+    repo = _repo()
     rows = await repo.list(active_only=active_only)
     return SubscriptionListResponse(
         items=[SubscriptionResponse.model_validate(row) for row in rows],
@@ -50,7 +49,7 @@ async def list_subscriptions(
 async def create_subscription(
     request: SubscriptionCreateRequest,
 ) -> SubscriptionResponse:
-    repo = _repo(request.ledger_id)
+    repo = _repo()
     row = await repo.create(
         name=request.name,
         amount=request.amount,
@@ -73,9 +72,8 @@ async def create_subscription(
 async def update_subscription(
     request: SubscriptionUpdateRequest,
     subscription_id: str = Path(..., description="Subscription ID"),
-    ledger_id: str = Query(..., description="Ledger ID"),
 ) -> SubscriptionResponse:
-    repo = _repo(ledger_id)
+    repo = _repo()
     row = await repo.update(subscription_id, **request.model_dump(exclude_none=True))
     if row is None:
         raise HTTPException(status_code=404, detail="Subscription not found")
@@ -89,9 +87,8 @@ async def update_subscription(
 )
 async def delete_subscription(
     subscription_id: str = Path(..., description="Subscription ID"),
-    ledger_id: str = Query(..., description="Ledger ID"),
 ) -> SubscriptionDeleteResponse:
-    repo = _repo(ledger_id)
+    repo = _repo()
     deleted = await repo.delete(subscription_id)
     if not deleted:
         raise HTTPException(status_code=404, detail="Subscription not found")
@@ -106,6 +103,6 @@ async def delete_subscription(
 async def run_subscription_auto_post(
     request: SubscriptionAutoPostRunRequest,
 ) -> SubscriptionAutoPostResponse:
-    repo = _repo(request.ledger_id)
+    repo = _repo()
     result = await repo.run_auto_post(as_of=request.as_of)
     return SubscriptionAutoPostResponse.model_validate(result)

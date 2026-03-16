@@ -13,8 +13,6 @@ import type { CategoryCreateRequestNotes } from './categoryCreateRequestNotes'
  * Request payload for creating a category.
  */
 export interface CategoryCreateRequest {
-  /** Target ledger ID */
-  ledger_id: string
   /**
    * @minLength 1
    * @maxLength 255

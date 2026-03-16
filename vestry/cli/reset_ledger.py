@@ -3,7 +3,8 @@ Clean ledger reset: nuke everything, reimport 2026 from Cookie CSV.
 
 Fixes:
   - Accounts are GLOBAL (one copy, not per-ledger)
-  - Ledgers = 账本标签 from CSV: 日常开支, 固定支出, 意外支出
+  - Runtime uses one canonical ledger
+  - 账本标签 from CSV are preserved as transaction tags
   - Transfer dedup: match 转出↔转入/还款 pairs by (date, amount, currency)
   - Opening balance = target_today − net_2026_effect
 
@@ -64,10 +65,9 @@ ACCOUNT_ALIASES: dict[str, str] = {
     "汇丰One": "汇丰One(3197)",
 }
 
-# ── Ledgers (from Cookie 账本标签 column) ─────────────────────────────
-LEDGER_NAMES = ["日常开支", "固定支出", "意外支出"]
-DEFAULT_LEDGER = "日常开支"  # for empty 账本标签
-ACCOUNTS_LEDGER = "日常开支"  # all accounts live here (for FK constraint)
+# ── Single-ledger runtime (Cookie 账本标签 -> transaction tags) ─────
+PRIMARY_LEDGER_NAME = "Primary Ledger"
+DEFAULT_SOURCE_LEDGER_TAG = "默认"
 
 
 # ── CSV Parsing ──────────────────────────────────────────────────────
@@ -103,6 +103,19 @@ def _parse_date(s: str) -> date | None:
 
 def _canonical(name: str) -> str:
     return ACCOUNT_ALIASES.get(name, name)
+
+
+def _semantic_tag(source_ledger_tag: str) -> str | None:
+    normalized = (source_ledger_tag or "").strip()
+    return normalized or None
+
+
+def _transaction_tags(source_ledger_tag: str) -> list[str]:
+    tags: list[str] = []
+    semantic = _semantic_tag(source_ledger_tag)
+    if semantic:
+        tags.append(semantic)
+    return tags
 
 
 def _parse_transfer_destination(memo: str, cat_1: str, account: str) -> str | None:
@@ -149,8 +162,8 @@ def _load_2026_from_csv(csv_path: Path) -> list[dict]:
             memo = r[idx.get("备注", 6)].strip() if idx.get("备注", 6) < len(r) else ""
             account = _canonical(r[idx.get("卡包", 7)].strip())
             ledger_tag = r[idx.get("账本标签", 8)].strip() if idx.get("账本标签", 8) < len(r) else ""
-            if not ledger_tag or ledger_tag not in LEDGER_NAMES:
-                ledger_tag = DEFAULT_LEDGER
+            if not ledger_tag:
+                ledger_tag = DEFAULT_SOURCE_LEDGER_TAG
 
             is_transfer = cat_1 in ("转出", "转入", "还款")
             category = f"{cat_1} / {cat_2}" if cat_2 else (cat_1 or "未分类")
@@ -214,7 +227,7 @@ def _match_transfers(rows: list[dict]) -> tuple[list[dict], list[dict]]:
                     "source": out_row["account"],
                     "destination": in_row["account"],
                     "memo": out_row["memo"] or in_row["memo"],
-                    "ledger_tag": out_row["ledger_tag"] or in_row["ledger_tag"] or DEFAULT_LEDGER,
+                    "ledger_tag": out_row["ledger_tag"] or in_row["ledger_tag"] or DEFAULT_SOURCE_LEDGER_TAG,
                     "type": "transfer",
                 })
                 matched = True
@@ -231,7 +244,7 @@ def _match_transfers(rows: list[dict]) -> tuple[list[dict], list[dict]]:
                     "source": out_row["account"],
                     "destination": dest,
                     "memo": out_row["memo"],
-                    "ledger_tag": out_row["ledger_tag"] or DEFAULT_LEDGER,
+                    "ledger_tag": out_row["ledger_tag"] or DEFAULT_SOURCE_LEDGER_TAG,
                     "type": "transfer",
                 })
             else:
@@ -251,7 +264,7 @@ def _match_transfers(rows: list[dict]) -> tuple[list[dict], list[dict]]:
                 "source": src,
                 "destination": in_row["account"],
                 "memo": in_row["memo"],
-                "ledger_tag": in_row["ledger_tag"] or DEFAULT_LEDGER,
+                "ledger_tag": in_row["ledger_tag"] or DEFAULT_SOURCE_LEDGER_TAG,
                 "type": "transfer",
             })
         else:
@@ -374,13 +387,13 @@ async def _run_reset(csv_path: Path, apply: bool) -> None:
             cat_set.add(tx["category"])
     console.print(f"\n  Unique categories: [bold]{len(cat_set)}[/]")
 
-    # ── Collect unique ledger tags ───────────────────────────────────
+    # ── Collect source ledger tags (for tag backfill) ───────────────
     ledger_tags_used: set[str] = set()
     for tx in normal_txs:
         ledger_tags_used.add(tx["ledger_tag"])
     for tx in transfer_txs:
         ledger_tags_used.add(tx["ledger_tag"])
-    console.print(f"  Ledger tags found: {sorted(ledger_tags_used)}")
+    console.print(f"  Source ledger tags found: {sorted(ledger_tags_used)}")
 
     if not apply:
         console.print("\n[yellow]DRY RUN — no changes. Pass --apply to execute.[/]\n")
@@ -394,17 +407,13 @@ async def _run_reset(csv_path: Path, apply: bool) -> None:
             if count:
                 console.print(f"  Deleted {count} from [bold]{table}[/]")
 
-        # ── Phase 5: Create ledgers ─────────────────────────────────
-        console.print("\n[bold cyan]Phase 5:[/] Creating 3 ledgers…")
-        ledger_map: dict[str, uuid.UUID] = {}
-        for lname in LEDGER_NAMES:
-            ledger = LedgerModel(name=lname, base_currency="HKD")
-            session.add(ledger)
-            await session.flush()
-            ledger_map[lname] = ledger.id
-            console.print(f"  [bold]{lname}[/] → {ledger.id}")
-
-        accounts_lid = ledger_map[ACCOUNTS_LEDGER]
+        # ── Phase 5: Create canonical ledger ────────────────────────
+        console.print("\n[bold cyan]Phase 5:[/] Creating canonical ledger…")
+        ledger = LedgerModel(name=PRIMARY_LEDGER_NAME, base_currency="HKD")
+        session.add(ledger)
+        await session.flush()
+        ledger_id = ledger.id
+        console.print(f"  [bold]{PRIMARY_LEDGER_NAME}[/] → {ledger_id}")
 
         # ── Phase 6: Create accounts (GLOBAL, all under one ledger) ─
         console.print("\n[bold cyan]Phase 6:[/] Creating 10 global accounts…")
@@ -412,7 +421,7 @@ async def _run_reset(csv_path: Path, apply: bool) -> None:
         for i, (name, (target, ccy, atype)) in enumerate(TARGET_BALANCES.items()):
             opening = opening_balances[name]
             account = AccountModel(
-                ledger_id=accounts_lid,
+                ledger_id=ledger_id,
                 name=name,
                 type=atype,
                 currency=ccy,
@@ -430,7 +439,7 @@ async def _run_reset(csv_path: Path, apply: bool) -> None:
         category_map: dict[str, uuid.UUID] = {}
         for cname in sorted(cat_set):
             cat = CategoryModel(
-                ledger_id=accounts_lid,
+                ledger_id=ledger_id,
                 name=cname,
                 type="expense",
             )
@@ -449,7 +458,6 @@ async def _run_reset(csv_path: Path, apply: bool) -> None:
             if not acc_id:
                 skipped += 1
                 continue
-            lid = ledger_map.get(tx["ledger_tag"], accounts_lid)
             cat_id = category_map.get(tx["category"])
 
             if tx["flow"] == "收入":
@@ -458,7 +466,7 @@ async def _run_reset(csv_path: Path, apply: bool) -> None:
                 tx_type = "expense"
 
             txm = TransactionModel(
-                ledger_id=lid,
+                ledger_id=ledger_id,
                 account_id=acc_id,
                 counter_account_id=None,
                 category_id=cat_id,
@@ -467,7 +475,7 @@ async def _run_reset(csv_path: Path, apply: bool) -> None:
                 type=tx_type,
                 date=tx["date"],
                 description=tx["memo"] or tx["category"],
-                tags=[],
+                tags=_transaction_tags(tx["ledger_tag"]),
             )
             session.add(txm)
             inserted += 1
@@ -479,10 +487,9 @@ async def _run_reset(csv_path: Path, apply: bool) -> None:
             if not src_id:
                 skipped += 1
                 continue
-            lid = ledger_map.get(tx["ledger_tag"], accounts_lid)
 
             txm = TransactionModel(
-                ledger_id=lid,
+                ledger_id=ledger_id,
                 account_id=src_id,
                 counter_account_id=dst_id,
                 amount=tx["amount"],
@@ -490,7 +497,7 @@ async def _run_reset(csv_path: Path, apply: bool) -> None:
                 type="transfer",
                 date=tx["date"],
                 description=tx["memo"] or "转账",
-                tags=[],
+                tags=_transaction_tags(tx["ledger_tag"]),
             )
             session.add(txm)
             inserted += 1
@@ -500,7 +507,7 @@ async def _run_reset(csv_path: Path, apply: bool) -> None:
 
         # ── Summary ─────────────────────────────────────────────────
         console.print("\n[bold green]✓ Reset complete![/]")
-        console.print(f"  Ledgers: {len(LEDGER_NAMES)}")
+        console.print(f"  Ledger: {PRIMARY_LEDGER_NAME}")
         console.print(f"  Accounts: {len(account_map)}")
         console.print(f"  Categories: {len(category_map)}")
         console.print(f"  Transactions: {inserted}")

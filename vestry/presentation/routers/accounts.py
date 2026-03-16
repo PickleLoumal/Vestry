@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Path, Query
+from fastapi import APIRouter, Depends, HTTPException, Path
 
 from vestry.ledger.repositories.account import LedgerAccountRepository
 from vestry.presentation.dependencies import verify_bearer_token
@@ -24,14 +24,13 @@ from vestry.presentation.schemas.accounts import (
 router = APIRouter()
 
 
-def _get_repo(ledger_id: str | None = None) -> LedgerAccountRepository:
-    return LedgerAccountRepository(ledger_id=ledger_id)
+def _get_repo() -> LedgerAccountRepository:
+    return LedgerAccountRepository()
 
 
 @router.get("/{account_id}", dependencies=[Depends(verify_bearer_token)])
 async def get_account(
     account_id: str = Path(..., description="Ledger account ID"),
-    ledger_id: str | None = Query(default=None, description="Optional ledger ID"),
 ) -> AccountResponse:
     """
     Fetch a single account by ID.
@@ -43,7 +42,7 @@ async def get_account(
         Account data.
     """
     try:
-        repo = _get_repo(ledger_id)
+        repo = _get_repo()
         account_data = await repo.get_account_by_id(account_id)
 
         if not account_data:
@@ -71,7 +70,6 @@ async def get_account(
 async def update_account(
     request: AccountUpdateRequest,
     account_id: str = Path(..., description="Ledger account ID"),
-    ledger_id: str | None = Query(default=None, description="Optional ledger ID"),
 ) -> AccountUpdateResponse:
     """
     Update an account in ledger.
@@ -84,7 +82,7 @@ async def update_account(
         Update result with updated account data.
     """
     try:
-        repo = _get_repo(ledger_id)
+        repo = _get_repo()
 
         existing_account = await repo.get_account_by_id(account_id)
         if not existing_account:
@@ -133,7 +131,6 @@ async def update_account(
 @router.get("/", dependencies=[Depends(verify_bearer_token)])
 async def list_accounts(
     account_type: str | None = None,
-    ledger_id: str | None = Query(default=None, description="Optional ledger ID"),
 ) -> dict[str, Any]:
     """
     List all accounts, optionally filtered by type.
@@ -145,7 +142,7 @@ async def list_accounts(
         List of accounts.
     """
     try:
-        repo = _get_repo(ledger_id)
+        repo = _get_repo()
 
         if account_type:
             normalized = "liability" if account_type == "liabilities" else account_type
@@ -171,7 +168,7 @@ async def list_accounts(
 async def create_account(request: AccountCreateRequest) -> AccountCreateResponse:
     """Create a ledger account."""
     try:
-        repo = _get_repo(request.ledger_id)
+        repo = _get_repo()
         created = await repo.create_account(
             name=request.name,
             account_type=request.account_type,
@@ -206,11 +203,10 @@ async def create_account(request: AccountCreateRequest) -> AccountCreateResponse
 )
 async def delete_account(
     account_id: str = Path(..., description="Ledger account ID"),
-    ledger_id: str | None = Query(default=None, description="Optional ledger ID"),
 ) -> AccountDeleteResponse:
     """Delete an account."""
     try:
-        repo = _get_repo(ledger_id)
+        repo = _get_repo()
         deleted = await repo.delete_account(account_id)
         if not deleted:
             raise HTTPException(

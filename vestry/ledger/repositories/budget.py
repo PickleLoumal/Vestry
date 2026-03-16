@@ -238,7 +238,6 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
     def _to_dict(self, row: BudgetModel) -> dict[str, Any]:
         return {
             "id": self._uuid_str(row.id),
-            "ledger_id": self._uuid_str(row.ledger_id),
             "period_type": row.period_type,
             "period_value": row.period_value,
             "category_id": self._uuid_str(row.category_id),

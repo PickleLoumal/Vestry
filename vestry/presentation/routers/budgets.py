@@ -21,18 +21,17 @@ from vestry.presentation.schemas.budgets import (
 router = APIRouter()
 
 
-def _repo(ledger_id: str) -> LedgerBudgetRepository:
-    return LedgerBudgetRepository(ledger_id=ledger_id)
+def _repo() -> LedgerBudgetRepository:
+    return LedgerBudgetRepository()
 
 
 @router.get(
     "", response_model=BudgetListResponse, dependencies=[Depends(verify_bearer_token)]
 )
 async def list_budgets(
-    ledger_id: str = Query(..., description="Ledger ID"),
     period_type: str | None = Query(default=None),
 ) -> BudgetListResponse:
-    repo = _repo(ledger_id)
+    repo = _repo()
     rows = await repo.list(period_type=period_type)
     return BudgetListResponse(
         items=[BudgetResponse.model_validate(row) for row in rows], total=len(rows)
@@ -43,7 +42,7 @@ async def list_budgets(
     "", response_model=BudgetResponse, dependencies=[Depends(verify_bearer_token)]
 )
 async def upsert_budget(request: BudgetUpsertRequest) -> BudgetResponse:
-    repo = _repo(request.ledger_id)
+    repo = _repo()
     try:
         row = await repo.upsert(
             period_type=request.period_type,
@@ -63,11 +62,10 @@ async def upsert_budget(request: BudgetUpsertRequest) -> BudgetResponse:
     dependencies=[Depends(verify_bearer_token)],
 )
 async def budget_comparison(
-    ledger_id: str = Query(..., description="Ledger ID"),
     period_type: str = Query(..., description="week|month|year"),
     period_value: str = Query(..., description="2026-W07 | 2026-02 | 2026"),
 ) -> BudgetComparisonResponse:
-    repo = _repo(ledger_id)
+    repo = _repo()
     try:
         payload = await repo.get_budget_vs_spending(
             period_type=period_type, period_value=period_value
@@ -84,9 +82,8 @@ async def budget_comparison(
 )
 async def delete_budget(
     budget_id: str = Path(..., description="Budget ID"),
-    ledger_id: str = Query(..., description="Ledger ID"),
 ) -> BudgetDeleteResponse:
-    repo = _repo(ledger_id)
+    repo = _repo()
     deleted = await repo.delete(budget_id)
     if not deleted:
         raise HTTPException(status_code=404, detail="Budget not found")

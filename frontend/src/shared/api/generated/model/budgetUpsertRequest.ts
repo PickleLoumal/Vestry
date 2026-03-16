@@ -12,8 +12,6 @@ import type { BudgetUpsertRequestCategoryId } from './budgetUpsertRequestCategor
  * Request payload for creating/updating a budget target.
  */
 export interface BudgetUpsertRequest {
-  /** Target ledger ID */
-  ledger_id: string
   period_type: BudgetUpsertRequestPeriodType
   /**
    * @minLength 4

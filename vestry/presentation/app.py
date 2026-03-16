@@ -23,7 +23,6 @@ from vestry.ledger import (
     health_check_ledger_db,
     initialize_ledger_engine,
 )
-from vestry.ledger.repositories.ledger import LedgerRepository
 from vestry.ledger.repositories.subscription import LedgerSubscriptionRepository
 from vestry.logging import configure_logging, get_logger
 from vestry.presentation.routers import (
@@ -78,24 +77,15 @@ AUTO_POST_INTERVAL_SECONDS = 3600
 
 
 async def _subscription_auto_post_loop() -> None:
-    """Periodically auto-post due subscriptions across all ledgers."""
+    """Periodically auto-post due subscriptions on canonical ledger."""
     while True:
         try:
-            ledger_repo = LedgerRepository()
-            ledgers = await ledger_repo.list_ledgers()
-            for ledger in ledgers:
-                ledger_id = ledger.get("id")
-                if not ledger_id:
-                    continue
-                result = await LedgerSubscriptionRepository(
-                    ledger_id=ledger_id
-                ).run_auto_post()
-                if result.get("posted_count", 0) > 0:
-                    logger.info(
-                        "subscription_auto_post_applied",
-                        ledger_id=ledger_id,
-                        posted_count=result.get("posted_count", 0),
-                    )
+            result = await LedgerSubscriptionRepository().run_auto_post()
+            if result.get("posted_count", 0) > 0:
+                logger.info(
+                    "subscription_auto_post_applied",
+                    posted_count=result.get("posted_count", 0),
+                )
         except Exception as exc:
             logger.warning("subscription_auto_post_failed", error=str(exc))
 

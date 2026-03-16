@@ -8,7 +8,7 @@ from datetime import date
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import and_, func, select
+from sqlalchemy import and_, func, literal, select
 from sqlalchemy.orm import aliased
 
 from vestry.domain.entities import Transaction
@@ -22,19 +22,38 @@ from vestry.ledger.repositories.base import LedgerRepositoryBase
 class LedgerTransactionRepository(LedgerRepositoryBase):
     """Transaction CRUD + list operations."""
 
-    def _is_all_ledgers(self) -> bool:
-        """True when ledger_id is 'all' (query across all ledgers)."""
-        return self._ledger_id == "all"
+    @staticmethod
+    def _normalize_tag(tag: str | None) -> str | None:
+        normalized = (tag or "").strip()
+        if not normalized or normalized.lower() == "all":
+            return None
+        return normalized
+
+    def _build_conditions(
+        self,
+        *,
+        ledger_id,
+        start_date: date | None = None,
+        end_date: date | None = None,
+        tag: str | None = None,
+    ) -> list[Any]:
+        conditions: list[Any] = [TransactionModel.ledger_id == ledger_id]
+        if start_date is not None:
+            conditions.append(TransactionModel.date >= start_date)
+        if end_date is not None:
+            conditions.append(TransactionModel.date <= end_date)
+        normalized_tag = self._normalize_tag(tag)
+        if normalized_tag is not None:
+            conditions.append(TransactionModel.tags.contains([normalized_tag]))
+        return conditions
 
     async def get_all(self, limit: int = 500, max_pages: int = 20) -> list[Transaction]:
         total_limit = max(1, limit) * max(1, max_pages)
         async with session_scope() as session:
+            ledger_id = await self._resolve_ledger_id(session)
             stmt = select(TransactionModel).order_by(
                 TransactionModel.date.desc(), TransactionModel.created_at.desc()
-            ).limit(total_limit)
-            if not self._is_all_ledgers():
-                ledger_id = await self._resolve_ledger_id(session)
-                stmt = stmt.where(TransactionModel.ledger_id == ledger_id)
+            ).where(TransactionModel.ledger_id == ledger_id).limit(total_limit)
             rows = (await session.execute(stmt)).scalars().all()
             return await self._map_many(session, rows)
 
@@ -42,15 +61,16 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
         self,
         start_date: date,
         end_date: date,
+        tag: str | None = None,
     ) -> list[Transaction]:
         async with session_scope() as session:
-            conditions = [
-                TransactionModel.date >= start_date,
-                TransactionModel.date <= end_date,
-            ]
-            if not self._is_all_ledgers():
-                ledger_id = await self._resolve_ledger_id(session)
-                conditions.insert(0, TransactionModel.ledger_id == ledger_id)
+            ledger_id = await self._resolve_ledger_id(session)
+            conditions = self._build_conditions(
+                ledger_id=ledger_id,
+                start_date=start_date,
+                end_date=end_date,
+                tag=tag,
+            )
             stmt = (
                 select(TransactionModel)
                 .where(and_(*conditions))
@@ -63,12 +83,15 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
         self,
         page: int,
         limit: int = 50,
+        tag: str | None = None,
     ) -> tuple[list[Transaction], int]:
         safe_page = max(1, page)
         safe_limit = max(1, limit)
         offset = (safe_page - 1) * safe_limit
 
         async with session_scope() as session:
+            ledger_id = await self._resolve_ledger_id(session)
+            conditions = self._build_conditions(ledger_id=ledger_id, tag=tag)
             count_stmt = select(func.count(TransactionModel.id))
             list_stmt = (
                 select(TransactionModel)
@@ -76,14 +99,100 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
                 .offset(offset)
                 .limit(safe_limit)
             )
-            if not self._is_all_ledgers():
-                ledger_id = await self._resolve_ledger_id(session)
-                count_stmt = count_stmt.where(TransactionModel.ledger_id == ledger_id)
-                list_stmt = list_stmt.where(TransactionModel.ledger_id == ledger_id)
+            count_stmt = count_stmt.where(and_(*conditions))
+            list_stmt = list_stmt.where(and_(*conditions))
 
             total = await session.scalar(count_stmt)
             rows = (await session.execute(list_stmt)).scalars().all()
             return await self._map_many(session, rows), int(total or 0)
+
+    async def get_summary(
+        self,
+        *,
+        start_date: date | None = None,
+        end_date: date | None = None,
+        tag: str | None = None,
+    ) -> dict[str, float | int]:
+        async with session_scope() as session:
+            ledger_id = await self._resolve_ledger_id(session)
+            conditions = self._build_conditions(
+                ledger_id=ledger_id,
+                start_date=start_date,
+                end_date=end_date,
+                tag=tag,
+            )
+
+            summary_stmt = (
+                select(
+                    TransactionModel.type,
+                    func.coalesce(func.sum(TransactionModel.amount), 0),
+                )
+                .where(and_(*conditions))
+                .group_by(TransactionModel.type)
+            )
+            rows = (await session.execute(summary_stmt)).all()
+            entries = await session.scalar(
+                select(func.count(TransactionModel.id)).where(and_(*conditions))
+            )
+
+            income = 0.0
+            expense = 0.0
+            for tx_type, amount in rows:
+                numeric_amount = float(amount or 0)
+                if tx_type == "income":
+                    income = numeric_amount
+                elif tx_type == "expense":
+                    expense = numeric_amount
+
+            return {
+                "income": income,
+                "expense": expense,
+                "balance": income - expense,
+                "entries": int(entries or 0),
+            }
+
+    async def get_category_breakdown(
+        self,
+        *,
+        start_date: date | None = None,
+        end_date: date | None = None,
+        tag: str | None = None,
+    ) -> list[dict[str, float | int | str]]:
+        async with session_scope() as session:
+            ledger_id = await self._resolve_ledger_id(session)
+            conditions = self._build_conditions(
+                ledger_id=ledger_id,
+                start_date=start_date,
+                end_date=end_date,
+                tag=tag,
+            )
+            conditions.append(TransactionModel.type == "expense")
+
+            category_name = func.coalesce(CategoryModel.name, literal("Uncategorized"))
+            stmt = (
+                select(
+                    category_name.label("category"),
+                    func.coalesce(func.sum(TransactionModel.amount), 0).label("amount"),
+                    func.count(TransactionModel.id).label("entries"),
+                )
+                .select_from(TransactionModel)
+                .outerjoin(CategoryModel, TransactionModel.category_id == CategoryModel.id)
+                .where(and_(*conditions))
+                .group_by(category_name)
+                .order_by(
+                    func.coalesce(func.sum(TransactionModel.amount), 0).desc(),
+                    category_name.asc(),
+                )
+            )
+            rows = (await session.execute(stmt)).all()
+            return [
+                {
+                    "category": str(category),
+                    "amount": float(amount or 0),
+                    "entries": int(entries or 0),
+                }
+                for category, amount, entries in rows
+            ]
 
     async def get_raw_page(self, page: int = 1, limit: int = 50) -> dict[str, Any]:
         transactions, total = await self.get_page(page=page, limit=limit)

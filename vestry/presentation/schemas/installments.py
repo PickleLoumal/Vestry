@@ -17,7 +17,6 @@ class InstallmentCreateRequest(BaseModel):
 
     model_config = ConfigDict(strict=False)
 
-    ledger_id: str = Field(..., description="Target ledger ID")
     name: str = Field(..., min_length=1, max_length=255)
     total_amount: float = Field(..., gt=0, description="Total repayment amount (principal + fees)")
     original_amount: float | None = Field(default=None, gt=0, description="Original consumption amount before fees")
@@ -72,7 +71,6 @@ class InstallmentResponse(BaseModel):
     model_config = ConfigDict(strict=True)
 
     id: str
-    ledger_id: str
     name: str
     total_amount: float
     original_amount: float | None = None

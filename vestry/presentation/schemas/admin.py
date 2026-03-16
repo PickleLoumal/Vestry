@@ -43,10 +43,10 @@ class ResetLedgerResponse(BaseModel):
     transfer_transactions: int
     total_insert_rows: int
     categories_count: int
-    ledger_tags: list[str]
+    source_ledger_tags: list[str]
     opening_balances: dict
     deleted_counts: dict[str, int] | None = None
-    ledgers_created: int | None = None
+    ledger_created: str | None = None
     accounts_created: int | None = None
     categories_created: int | None = None
     transactions_inserted: int | None = None

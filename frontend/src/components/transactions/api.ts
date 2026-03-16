@@ -9,6 +9,8 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { customFetch } from '@/shared/api/fetcher'
 import type {
   TransactionType,
+  TransactionSummaryResponse,
+  TransactionCategoryBreakdownResponse,
   TransactionListResponse,
   AccountsForTypeResponse,
   TransactionCreateRequest,
@@ -26,28 +28,31 @@ export const transactionKeys = {
     limit?: number
     startDate?: string
     endDate?: string
-    ledgerId?: string | null
+    tag?: string
   }) => [...transactionKeys.all, 'list', params] as const,
+  summary: (params: { startDate?: string; endDate?: string; tag?: string }) =>
+    [...transactionKeys.all, 'summary', params] as const,
+  categoryBreakdown: (params: { startDate?: string; endDate?: string; tag?: string }) =>
+    [...transactionKeys.all, 'categoryBreakdown', params] as const,
   accounts: (type: TransactionType) => ['accounts', 'forType', type] as const,
 }
 
 export const quantKeys = {
-  deepscan: (months: number, ledgerId?: string | null) =>
-    ['quant', 'deepscan', months, ledgerId ?? 'all'] as const,
+  deepscan: (months: number) => ['quant', 'deepscan', months] as const,
 }
 
 /**
- * Fetch transactions with pagination and optional date/ledger filtering.
+ * Fetch transactions with pagination and optional date filtering.
  */
 export function useTransactionsList(params: {
   page?: number
   limit?: number
   startDate?: string
   endDate?: string
-  ledgerId?: string | null
+  tag?: string
 } = {}) {
   // Backend max limit is 500 (higher for date-filtered monthly views)
-  const { page = 1, limit = 50, startDate, endDate, ledgerId } = params
+  const { page = 1, limit = 50, startDate, endDate, tag } = params
 
   return useQuery({
     queryKey: transactionKeys.list(params),
@@ -58,7 +63,7 @@ export function useTransactionsList(params: {
       })
       if (startDate) searchParams.set('start_date', startDate)
       if (endDate) searchParams.set('end_date', endDate)
-      if (ledgerId) searchParams.set('ledger_id', ledgerId)
+      if (tag && tag !== 'all') searchParams.set('tag', tag)
 
       return customFetch<TransactionListResponse>(
         `/transactions/list?${searchParams.toString()}`,
@@ -69,17 +74,66 @@ export function useTransactionsList(params: {
   })
 }
 
+export function useTransactionSummary(params: {
+  startDate?: string
+  endDate?: string
+  tag?: string
+} = {}) {
+  const { startDate, endDate, tag } = params
+
+  return useQuery({
+    queryKey: transactionKeys.summary(params),
+    queryFn: async () => {
+      const searchParams = new URLSearchParams()
+      if (startDate) searchParams.set('start_date', startDate)
+      if (endDate) searchParams.set('end_date', endDate)
+      if (tag && tag !== 'all') searchParams.set('tag', tag)
+
+      const query = searchParams.toString()
+      return customFetch<TransactionSummaryResponse>(
+        query ? `/transactions/summary?${query}` : '/transactions/summary',
+        { method: 'GET' }
+      )
+    },
+    staleTime: 30_000,
+  })
+}
+
+export function useTransactionCategoryBreakdown(params: {
+  startDate?: string
+  endDate?: string
+  tag?: string
+} = {}) {
+  const { startDate, endDate, tag } = params
+
+  return useQuery({
+    queryKey: transactionKeys.categoryBreakdown(params),
+    queryFn: async () => {
+      const searchParams = new URLSearchParams()
+      if (startDate) searchParams.set('start_date', startDate)
+      if (endDate) searchParams.set('end_date', endDate)
+      if (tag && tag !== 'all') searchParams.set('tag', tag)
+
+      const query = searchParams.toString()
+      return customFetch<TransactionCategoryBreakdownResponse>(
+        query
+          ? `/transactions/category-breakdown?${query}`
+          : '/transactions/category-breakdown',
+        { method: 'GET' }
+      )
+    },
+    staleTime: 30_000,
+  })
+}
+
 /**
  * Fetch Quant deepscan data (SSOT for summary stats).
  * Uses the already computed cash_flow data from the backend.
- * When ledgerId is provided (and not 'all'), metrics are scoped to that ledger.
+ * Uses the canonical single-ledger backend semantics.
  */
-export function useQuantDeepscan(
-  cashFlowMonths: number = 12,
-  ledgerId?: string | null
-) {
+export function useQuantDeepscan(cashFlowMonths: number = 12) {
   return useQuery({
-    queryKey: quantKeys.deepscan(cashFlowMonths, ledgerId),
+    queryKey: quantKeys.deepscan(cashFlowMonths),
     queryFn: async () => {
       return customFetch<QuantReport>(
         '/quant/deepscan',
@@ -91,7 +145,6 @@ export function useQuantDeepscan(
             cash_flow_months: cashFlowMonths,
             shock_income_drop_pct: 0.2,
             shock_expense_increase_pct: 0.15,
-            ledger_id: ledgerId && ledgerId !== 'all' ? ledgerId : null,
           },
         }
       )
@@ -123,18 +176,11 @@ export function useCreateTransaction() {
   const queryClient = useQueryClient()
 
   return useMutation({
-    mutationFn: async ({
-      ledgerId,
-      ...request
-    }: TransactionCreateRequest & { ledgerId?: string | null }) => {
-      const url = ledgerId
-        ? `/transactions?ledger_id=${encodeURIComponent(ledgerId)}`
-        : '/transactions'
-      return customFetch<TransactionCreateResponse>(url, {
+    mutationFn: async (request: TransactionCreateRequest) =>
+      customFetch<TransactionCreateResponse>('/transactions', {
         method: 'POST',
         body: request,
-      })
-    },
+      }),
     onSuccess: () => {
       // Invalidate transactions list to refetch
       queryClient.invalidateQueries({ queryKey: transactionKeys.all })
@@ -153,17 +199,12 @@ export function useUpdateTransaction() {
   return useMutation({
     mutationFn: async ({
       id,
-      ledgerId,
       ...request
-    }: Partial<TransactionCreateRequest> & { id: string; ledgerId?: string | null }) => {
-      const url = ledgerId
-        ? `/transactions/${id}?ledger_id=${encodeURIComponent(ledgerId)}`
-        : `/transactions/${id}`
-      return customFetch<TransactionCreateResponse>(url, {
+    }: Partial<TransactionCreateRequest> & { id: string }) =>
+      customFetch<TransactionCreateResponse>(`/transactions/${id}`, {
         method: 'PUT',
         body: request,
-      })
-    },
+      }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: transactionKeys.all })
       queryClient.invalidateQueries({ queryKey: ['quant'] })
@@ -176,19 +217,11 @@ export function useUpdateTransaction() {
  */
 export function useParseTransaction() {
   return useMutation({
-    mutationFn: async (params: { text: string; ledgerId?: string | null }) => {
-      const searchParams = new URLSearchParams()
-      if (params.ledgerId && params.ledgerId !== 'all') {
-        searchParams.set('ledger_id', params.ledgerId)
-      }
-      const url = searchParams.toString()
-        ? `/transactions/parse?${searchParams.toString()}`
-        : '/transactions/parse'
-      return customFetch<TransactionParseResponse>(url, {
+    mutationFn: async (params: { text: string }) =>
+      customFetch<TransactionParseResponse>('/transactions/parse', {
         method: 'POST',
         body: { text: params.text },
-      })
-    },
+      }),
   })
 }
 

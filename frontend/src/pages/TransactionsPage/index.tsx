@@ -18,7 +18,7 @@ export function TransactionsPage() {
     useState<TransactionResponse | null>(null)
   const [prefillFromParse, setPrefillFromParse] =
     useState<TransactionParseResponse | null>(null)
-  const [activeLedgerId, setActiveLedgerId] = useState<string>('all')
+  const [activeTag, setActiveTag] = useState<string>('all')
 
   const handleEdit = (transaction: TransactionResponse) => {
     setEditingTransaction(transaction)
@@ -43,6 +43,7 @@ export function TransactionsPage() {
           <QuickAddForm
             editingTransaction={editingTransaction}
             prefillFromParse={prefillFromParse}
+            selectedTag={activeTag}
             onCancelEdit={handleCancelEdit}
             onSuccess={() => {
               setEditingTransaction(null)
@@ -51,7 +52,6 @@ export function TransactionsPage() {
             onClearPrefill={() => setPrefillFromParse(null)}
             onParsed={handleParsed}
             onSaveSuccess={() => setEditingTransaction(null)}
-            activeLedgerId={activeLedgerId}
           />
         </aside>
 
@@ -59,8 +59,8 @@ export function TransactionsPage() {
           <div className="max-w-4xl mx-auto">
             <TransactionList
               onEdit={handleEdit}
-              activeLedgerId={activeLedgerId}
-              onLedgerChange={setActiveLedgerId}
+              activeTag={activeTag}
+              onTagChange={setActiveTag}
             />
           </div>
         </div>

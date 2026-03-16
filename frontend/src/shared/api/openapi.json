@@ -328,24 +328,6 @@
             "description": "Records per page"
           },
           {
-            "name": "ledger_id",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "Optional ledger ID",
-              "title": "Ledger Id"
-            },
-            "description": "Optional ledger ID"
-          },
-          {
             "name": "authorization",
             "in": "header",
             "required": true,
@@ -458,24 +440,6 @@
             "description": "Filter by end date"
           },
           {
-            "name": "ledger_id",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "Optional ledger ID",
-              "title": "Ledger Id"
-            },
-            "description": "Optional ledger ID"
-          },
-          {
             "name": "authorization",
             "in": "header",
             "required": true,
@@ -517,27 +481,9 @@
           "Transactions"
         ],
         "summary": "Parse Transaction",
-        "description": "Parse natural language into structured transaction data.\n\nUses LLM to extract type, amount, description, date, category.\nResolves account from available ledger accounts.\nOutput is ready for create_transaction when source_account_id is set.",
+        "description": "Parse natural language into structured transaction data.\n\nUses LLM to extract type, amount, description, date, category.\nResolves account from the canonical account list.\nOutput is ready for create_transaction when source_account_id is set.",
         "operationId": "parse_transaction_transactions_parse_post",
         "parameters": [
-          {
-            "name": "ledger_id",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "Optional ledger ID",
-              "title": "Ledger Id"
-            },
-            "description": "Optional ledger ID"
-          },
           {
             "name": "authorization",
             "in": "header",
@@ -593,24 +539,6 @@
         "description": "Create a new transaction.\n\nUses self-hosted ledger transaction semantics:\n- expense: source account outflow\n- income: destination account inflow\n- transfer: source account -> destination account\n\nArgs:\n    request: Transaction creation request.\n\nReturns:\n    Created transaction with success status.",
         "operationId": "create_transaction_transactions_post",
         "parameters": [
-          {
-            "name": "ledger_id",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "Optional ledger ID",
-              "title": "Ledger Id"
-            },
-            "description": "Optional ledger ID"
-          },
           {
             "name": "authorization",
             "in": "header",
@@ -676,24 +604,6 @@
             }
           },
           {
-            "name": "ledger_id",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "Optional ledger ID",
-              "title": "Ledger Id"
-            },
-            "description": "Optional ledger ID"
-          },
-          {
             "name": "authorization",
             "in": "header",
             "required": true,
@@ -754,24 +664,6 @@
               "type": "string",
               "title": "Transaction Id"
             }
-          },
-          {
-            "name": "ledger_id",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "Optional ledger ID",
-              "title": "Ledger Id"
-            },
-            "description": "Optional ledger ID"
           },
           {
             "name": "authorization",
@@ -835,24 +727,6 @@
             "description": "Transaction type to get accounts for"
           },
           {
-            "name": "ledger_id",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "Optional ledger ID",
-              "title": "Ledger Id"
-            },
-            "description": "Optional ledger ID"
-          },
-          {
             "name": "authorization",
             "in": "header",
             "required": true,
@@ -897,24 +771,6 @@
         "description": "Get all accounts of all types.\n\nReturns:\n    List of all accounts.",
         "operationId": "get_all_accounts_transactions_accounts_all_get",
         "parameters": [
-          {
-            "name": "ledger_id",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "Optional ledger ID",
-              "title": "Ledger Id"
-            },
-            "description": "Optional ledger ID"
-          },
           {
             "name": "authorization",
             "in": "header",
@@ -972,24 +828,6 @@
             "description": "Ledger account ID"
           },
           {
-            "name": "ledger_id",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "Optional ledger ID",
-              "title": "Ledger Id"
-            },
-            "description": "Optional ledger ID"
-          },
-          {
             "name": "authorization",
             "in": "header",
             "required": true,
@@ -1042,24 +880,6 @@
               "title": "Account Id"
             },
             "description": "Ledger account ID"
-          },
-          {
-            "name": "ledger_id",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "Optional ledger ID",
-              "title": "Ledger Id"
-            },
-            "description": "Optional ledger ID"
           },
           {
             "name": "authorization",
@@ -1126,24 +946,6 @@
             "description": "Ledger account ID"
           },
           {
-            "name": "ledger_id",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "Optional ledger ID",
-              "title": "Ledger Id"
-            },
-            "description": "Optional ledger ID"
-          },
-          {
             "name": "authorization",
             "in": "header",
             "required": true,
@@ -1203,24 +1005,6 @@
               ],
               "title": "Account Type"
             }
-          },
-          {
-            "name": "ledger_id",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "Optional ledger ID",
-              "title": "Ledger Id"
-            },
-            "description": "Optional ledger ID"
           },
           {
             "name": "authorization",
@@ -1322,24 +1106,6 @@
         "description": "List all categories.\n\nReturns:\n    List of categories for dropdown selection.",
         "operationId": "list_categories_categories_get",
         "parameters": [
-          {
-            "name": "ledger_id",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "Optional ledger ID",
-              "title": "Ledger Id"
-            },
-            "description": "Optional ledger ID"
-          },
           {
             "name": "authorization",
             "in": "header",
@@ -1450,24 +1216,6 @@
             "description": "Category ID"
           },
           {
-            "name": "ledger_id",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "Optional ledger ID",
-              "title": "Ledger Id"
-            },
-            "description": "Optional ledger ID"
-          },
-          {
             "name": "authorization",
             "in": "header",
             "required": true,
@@ -1520,24 +1268,6 @@
               "title": "Category Id"
             },
             "description": "Category ID"
-          },
-          {
-            "name": "ledger_id",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "Optional ledger ID",
-              "title": "Ledger Id"
-            },
-            "description": "Optional ledger ID"
           },
           {
             "name": "authorization",
@@ -1604,24 +1334,6 @@
             "description": "Category ID"
           },
           {
-            "name": "ledger_id",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "Optional ledger ID",
-              "title": "Ledger Id"
-            },
-            "description": "Optional ledger ID"
-          },
-          {
             "name": "authorization",
             "in": "header",
             "required": true,
@@ -1666,24 +1378,6 @@
         "description": "List all piggy banks.\n\nReturns all virtual savings goals with their current progress.",
         "operationId": "list_piggy_banks_piggy_banks_list_get",
         "parameters": [
-          {
-            "name": "ledger_id",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "Optional ledger ID",
-              "title": "Ledger Id"
-            },
-            "description": "Optional ledger ID"
-          },
           {
             "name": "authorization",
             "in": "header",
@@ -1739,24 +1433,6 @@
             }
           },
           {
-            "name": "ledger_id",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "Optional ledger ID",
-              "title": "Ledger Id"
-            },
-            "description": "Optional ledger ID"
-          },
-          {
             "name": "authorization",
             "in": "header",
             "required": true,
@@ -1807,24 +1483,6 @@
               "type": "string",
               "title": "Piggy Bank Id"
             }
-          },
-          {
-            "name": "ledger_id",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "Optional ledger ID",
-              "title": "Ledger Id"
-            },
-            "description": "Optional ledger ID"
           },
           {
             "name": "authorization",
@@ -1889,24 +1547,6 @@
             }
           },
           {
-            "name": "ledger_id",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "Optional ledger ID",
-              "title": "Ledger Id"
-            },
-            "description": "Optional ledger ID"
-          },
-          {
             "name": "authorization",
             "in": "header",
             "required": true,
@@ -1959,24 +1599,6 @@
               "type": "string",
               "title": "Account Id"
             }
-          },
-          {
-            "name": "ledger_id",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "Optional ledger ID",
-              "title": "Ledger Id"
-            },
-            "description": "Optional ledger ID"
           },
           {
             "name": "authorization",
@@ -2033,24 +1655,6 @@
             }
           },
           {
-            "name": "ledger_id",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "Optional ledger ID",
-              "title": "Ledger Id"
-            },
-            "description": "Optional ledger ID"
-          },
-          {
             "name": "authorization",
             "in": "header",
             "required": true,
@@ -2095,24 +1699,6 @@
         "description": "Create a new piggy bank (savings goal).\n\nThe piggy bank will be linked to the specified asset account.\nInitial amount defaults to 0 if not specified.",
         "operationId": "create_piggy_bank_piggy_banks_post",
         "parameters": [
-          {
-            "name": "ledger_id",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "Optional ledger ID",
-              "title": "Ledger Id"
-            },
-            "description": "Optional ledger ID"
-          },
           {
             "name": "authorization",
             "in": "header",
@@ -2178,24 +1764,6 @@
             }
           },
           {
-            "name": "ledger_id",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "Optional ledger ID",
-              "title": "Ledger Id"
-            },
-            "description": "Optional ledger ID"
-          },
-          {
             "name": "authorization",
             "in": "header",
             "required": true,
@@ -2258,24 +1826,6 @@
               "type": "string",
               "title": "Piggy Bank Id"
             }
-          },
-          {
-            "name": "ledger_id",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "Optional ledger ID",
-              "title": "Ledger Id"
-            },
-            "description": "Optional ledger ID"
           },
           {
             "name": "authorization",
@@ -2803,17 +2353,6 @@
         "operationId": "list_budgets_budgets_get",
         "parameters": [
           {
-            "name": "ledger_id",
-            "in": "query",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "description": "Ledger ID",
-              "title": "Ledger Id"
-            },
-            "description": "Ledger ID"
-          },
-          {
             "name": "period_type",
             "in": "query",
             "required": false,
@@ -2926,17 +2465,6 @@
         "operationId": "budget_comparison_budgets_comparison_get",
         "parameters": [
           {
-            "name": "ledger_id",
-            "in": "query",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "description": "Ledger ID",
-              "title": "Ledger Id"
-            },
-            "description": "Ledger ID"
-          },
-          {
             "name": "period_type",
             "in": "query",
             "required": true,
@@ -3014,17 +2542,6 @@
             "description": "Budget ID"
           },
           {
-            "name": "ledger_id",
-            "in": "query",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "description": "Ledger ID",
-              "title": "Ledger Id"
-            },
-            "description": "Ledger ID"
-          },
-          {
             "name": "authorization",
             "in": "header",
             "required": true,
@@ -3068,17 +2585,6 @@
         "summary": "List Subscriptions",
         "operationId": "list_subscriptions_subscriptions_get",
         "parameters": [
-          {
-            "name": "ledger_id",
-            "in": "query",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "description": "Ledger ID",
-              "title": "Ledger Id"
-            },
-            "description": "Ledger ID"
-          },
           {
             "name": "active_only",
             "in": "query",
@@ -3197,17 +2703,6 @@
             "description": "Subscription ID"
           },
           {
-            "name": "ledger_id",
-            "in": "query",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "description": "Ledger ID",
-              "title": "Ledger Id"
-            },
-            "description": "Ledger ID"
-          },
-          {
             "name": "authorization",
             "in": "header",
             "required": true,
@@ -3269,17 +2764,6 @@
               "title": "Subscription Id"
             },
             "description": "Subscription ID"
-          },
-          {
-            "name": "ledger_id",
-            "in": "query",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "description": "Ledger ID",
-              "title": "Ledger Id"
-            },
-            "description": "Ledger ID"
           },
           {
             "name": "authorization",
@@ -3380,15 +2864,16 @@
         "operationId": "list_installments_installments_get",
         "parameters": [
           {
-            "name": "ledger_id",
+            "name": "active_only",
             "in": "query",
-            "required": true,
+            "required": false,
             "schema": {
-              "type": "string",
-              "description": "Ledger ID",
-              "title": "Ledger Id"
+              "type": "boolean",
+              "description": "Only return active plans",
+              "default": false,
+              "title": "Active Only"
             },
-            "description": "Ledger ID"
+            "description": "Only return active plans"
           },
           {
             "name": "authorization",
@@ -3478,6 +2963,124 @@
         }
       }
     },
+    "/installments/{installment_id}": {
+      "patch": {
+        "tags": [
+          "Installments"
+        ],
+        "summary": "Update Installment",
+        "operationId": "update_installment_installments__installment_id__patch",
+        "parameters": [
+          {
+            "name": "installment_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Installment ID",
+              "title": "Installment Id"
+            },
+            "description": "Installment ID"
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Bearer token for authentication",
+              "title": "Authorization"
+            },
+            "description": "Bearer token for authentication"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InstallmentUpdateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InstallmentResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Installments"
+        ],
+        "summary": "Delete Installment",
+        "operationId": "delete_installment_installments__installment_id__delete",
+        "parameters": [
+          {
+            "name": "installment_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Installment ID",
+              "title": "Installment Id"
+            },
+            "description": "Installment ID"
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Bearer token for authentication",
+              "title": "Authorization"
+            },
+            "description": "Bearer token for authentication"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InstallmentDeleteResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/installments/{installment_id}/pay": {
       "post": {
         "tags": [
@@ -3496,17 +3099,6 @@
               "title": "Installment Id"
             },
             "description": "Installment ID"
-          },
-          {
-            "name": "ledger_id",
-            "in": "query",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "description": "Ledger ID",
-              "title": "Ledger Id"
-            },
-            "description": "Ledger ID"
           },
           {
             "name": "authorization",
@@ -3554,36 +3146,14 @@
         }
       }
     },
-    "/installments/{installment_id}": {
-      "delete": {
+    "/installments/auto-post": {
+      "post": {
         "tags": [
           "Installments"
         ],
-        "summary": "Delete Installment",
-        "operationId": "delete_installment_installments__installment_id__delete",
+        "summary": "Run Installment Auto Post",
+        "operationId": "run_installment_auto_post_installments_auto_post_post",
         "parameters": [
-          {
-            "name": "installment_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "description": "Installment ID",
-              "title": "Installment Id"
-            },
-            "description": "Installment ID"
-          },
-          {
-            "name": "ledger_id",
-            "in": "query",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "description": "Ledger ID",
-              "title": "Ledger Id"
-            },
-            "description": "Ledger ID"
-          },
           {
             "name": "authorization",
             "in": "header",
@@ -3602,7 +3172,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InstallmentDeleteResponse"
+                  "$ref": "#/components/schemas/InstallmentAutoPostResponse"
                 }
               }
             }
@@ -4122,11 +3692,6 @@
     "schemas": {
       "AccountCreateRequest": {
         "properties": {
-          "ledger_id": {
-            "type": "string",
-            "title": "Ledger Id",
-            "description": "Ledger ID"
-          },
           "name": {
             "type": "string",
             "maxLength": 255,
@@ -4176,7 +3741,6 @@
         },
         "type": "object",
         "required": [
-          "ledger_id",
           "name"
         ],
         "title": "AccountCreateRequest",
@@ -4783,10 +4347,6 @@
             "type": "string",
             "title": "Id"
           },
-          "ledger_id": {
-            "type": "string",
-            "title": "Ledger Id"
-          },
           "period_type": {
             "type": "string",
             "title": "Period Type"
@@ -4818,7 +4378,6 @@
         "type": "object",
         "required": [
           "id",
-          "ledger_id",
           "period_type",
           "period_value",
           "amount",
@@ -4829,11 +4388,6 @@
       },
       "BudgetUpsertRequest": {
         "properties": {
-          "ledger_id": {
-            "type": "string",
-            "title": "Ledger Id",
-            "description": "Target ledger ID"
-          },
           "period_type": {
             "type": "string",
             "enum": [
@@ -4876,7 +4430,6 @@
         },
         "type": "object",
         "required": [
-          "ledger_id",
           "period_type",
           "period_value",
           "amount"
@@ -4958,11 +4511,6 @@
       },
       "CategoryCreateRequest": {
         "properties": {
-          "ledger_id": {
-            "type": "string",
-            "title": "Ledger Id",
-            "description": "Target ledger ID"
-          },
           "name": {
             "type": "string",
             "maxLength": 255,
@@ -5003,7 +4551,6 @@
         },
         "type": "object",
         "required": [
-          "ledger_id",
           "name"
         ],
         "title": "CategoryCreateRequest",
@@ -5627,13 +5174,95 @@
         "title": "ImportCookieResponse",
         "description": "Response for Cookie CSV import."
       },
+      "InstallmentAutoPostItem": {
+        "properties": {
+          "installment_id": {
+            "type": "string",
+            "title": "Installment Id"
+          },
+          "transaction_id": {
+            "type": "string",
+            "title": "Transaction Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "amount": {
+            "type": "number",
+            "title": "Amount"
+          },
+          "currency": {
+            "type": "string",
+            "title": "Currency"
+          },
+          "payment_number": {
+            "type": "integer",
+            "title": "Payment Number"
+          },
+          "posted_date": {
+            "type": "string",
+            "title": "Posted Date"
+          },
+          "next_due_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Due Date"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          }
+        },
+        "type": "object",
+        "required": [
+          "installment_id",
+          "transaction_id",
+          "name",
+          "amount",
+          "currency",
+          "payment_number",
+          "posted_date",
+          "status"
+        ],
+        "title": "InstallmentAutoPostItem",
+        "description": "Single posted installment event."
+      },
+      "InstallmentAutoPostResponse": {
+        "properties": {
+          "as_of": {
+            "type": "string",
+            "title": "As Of"
+          },
+          "posted_count": {
+            "type": "integer",
+            "title": "Posted Count"
+          },
+          "posted": {
+            "items": {
+              "$ref": "#/components/schemas/InstallmentAutoPostItem"
+            },
+            "type": "array",
+            "title": "Posted"
+          }
+        },
+        "type": "object",
+        "required": [
+          "as_of",
+          "posted_count",
+          "posted"
+        ],
+        "title": "InstallmentAutoPostResponse",
+        "description": "Result of installment auto-post run."
+      },
       "InstallmentCreateRequest": {
         "properties": {
-          "ledger_id": {
-            "type": "string",
-            "title": "Ledger Id",
-            "description": "Target ledger ID"
-          },
           "name": {
             "type": "string",
             "maxLength": 255,
@@ -5643,7 +5272,21 @@
           "total_amount": {
             "type": "number",
             "exclusiveMinimum": 0.0,
-            "title": "Total Amount"
+            "title": "Total Amount",
+            "description": "Total repayment amount (principal + fees)"
+          },
+          "original_amount": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Original Amount",
+            "description": "Original consumption amount before fees"
           },
           "currency": {
             "type": "string",
@@ -5661,7 +5304,34 @@
           "installment_amount": {
             "type": "number",
             "exclusiveMinimum": 0.0,
-            "title": "Installment Amount"
+            "title": "Installment Amount",
+            "description": "Amount charged per period (principal + fee)"
+          },
+          "fee_total": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fee Total",
+            "description": "Total handling fee across all periods"
+          },
+          "fee_per_period": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fee Per Period",
+            "description": "Handling fee per period"
           },
           "start_date": {
             "type": "string",
@@ -5694,11 +5364,39 @@
               }
             ],
             "title": "Category Id"
+          },
+          "source_transaction_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Transaction Id",
+            "description": "Original transaction that triggered conversion"
+          },
+          "auto_post": {
+            "type": "boolean",
+            "title": "Auto Post",
+            "description": "Auto-post expense on due date",
+            "default": false
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
           }
         },
         "type": "object",
         "required": [
-          "ledger_id",
           "name",
           "total_amount",
           "installments_total",
@@ -5816,10 +5514,6 @@
             "type": "string",
             "title": "Id"
           },
-          "ledger_id": {
-            "type": "string",
-            "title": "Ledger Id"
-          },
           "name": {
             "type": "string",
             "title": "Name"
@@ -5827,6 +5521,17 @@
           "total_amount": {
             "type": "number",
             "title": "Total Amount"
+          },
+          "original_amount": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Original Amount"
           },
           "currency": {
             "type": "string",
@@ -5843,6 +5548,16 @@
           "installment_amount": {
             "type": "number",
             "title": "Installment Amount"
+          },
+          "fee_total": {
+            "type": "number",
+            "title": "Fee Total",
+            "default": 0.0
+          },
+          "fee_per_period": {
+            "type": "number",
+            "title": "Fee Per Period",
+            "default": 0.0
           },
           "start_date": {
             "type": "string",
@@ -5874,6 +5589,38 @@
             ],
             "title": "Category Id"
           },
+          "source_transaction_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Transaction Id"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status",
+            "default": "active"
+          },
+          "auto_post": {
+            "type": "boolean",
+            "title": "Auto Post",
+            "default": false
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
+          },
           "transaction_id": {
             "anyOf": [
               {
@@ -5900,7 +5647,6 @@
         "type": "object",
         "required": [
           "id",
-          "ledger_id",
           "name",
           "total_amount",
           "currency",
@@ -5912,6 +5658,195 @@
         ],
         "title": "InstallmentResponse",
         "description": "Installment response payload."
+      },
+      "InstallmentUpdateRequest": {
+        "properties": {
+          "name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 255,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "total_amount": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Amount"
+          },
+          "original_amount": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Original Amount"
+          },
+          "currency": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 3,
+                "minLength": 3
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Currency"
+          },
+          "installments_total": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 600.0,
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Installments Total"
+          },
+          "installment_amount": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Installment Amount"
+          },
+          "fee_total": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fee Total"
+          },
+          "fee_per_period": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fee Per Period"
+          },
+          "next_due_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Due Date"
+          },
+          "account_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Id"
+          },
+          "category_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category Id"
+          },
+          "source_transaction_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Transaction Id"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "active",
+                  "completed",
+                  "cancelled"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          },
+          "auto_post": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Auto Post"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
+          }
+        },
+        "type": "object",
+        "title": "InstallmentUpdateRequest",
+        "description": "Request payload for updating an installment plan."
       },
       "LedgerCreateRequest": {
         "properties": {
@@ -6840,18 +6775,6 @@
             ],
             "title": "Fx Rates",
             "description": "Custom FX rates (currency -> HKD rate)"
-          },
-          "ledger_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Ledger Id",
-            "description": "Scope analysis to a single ledger (omit for all ledgers)"
           }
         },
         "type": "object",
@@ -7193,12 +7116,12 @@
             "type": "integer",
             "title": "Categories Count"
           },
-          "ledger_tags": {
+          "source_ledger_tags": {
             "items": {
               "type": "string"
             },
             "type": "array",
-            "title": "Ledger Tags"
+            "title": "Source Ledger Tags"
           },
           "opening_balances": {
             "additionalProperties": true,
@@ -7219,16 +7142,16 @@
             ],
             "title": "Deleted Counts"
           },
-          "ledgers_created": {
+          "ledger_created": {
             "anyOf": [
               {
-                "type": "integer"
+                "type": "string"
               },
               {
                 "type": "null"
               }
             ],
-            "title": "Ledgers Created"
+            "title": "Ledger Created"
           },
           "accounts_created": {
             "anyOf": [
@@ -7284,7 +7207,7 @@
           "transfer_transactions",
           "total_insert_rows",
           "categories_count",
-          "ledger_tags",
+          "source_ledger_tags",
           "opening_balances"
         ],
         "title": "ResetLedgerResponse",
@@ -7422,11 +7345,6 @@
       },
       "SubscriptionAutoPostRunRequest": {
         "properties": {
-          "ledger_id": {
-            "type": "string",
-            "title": "Ledger Id",
-            "description": "Target ledger ID"
-          },
           "as_of": {
             "anyOf": [
               {
@@ -7442,19 +7360,11 @@
           }
         },
         "type": "object",
-        "required": [
-          "ledger_id"
-        ],
         "title": "SubscriptionAutoPostRunRequest",
         "description": "Request payload to trigger subscription auto-posting."
       },
       "SubscriptionCreateRequest": {
         "properties": {
-          "ledger_id": {
-            "type": "string",
-            "title": "Ledger Id",
-            "description": "Target ledger ID"
-          },
           "name": {
             "type": "string",
             "maxLength": 255,
@@ -7516,7 +7426,6 @@
         },
         "type": "object",
         "required": [
-          "ledger_id",
           "name",
           "amount",
           "next_billing_date",
@@ -7572,10 +7481,6 @@
             "type": "string",
             "title": "Id"
           },
-          "ledger_id": {
-            "type": "string",
-            "title": "Ledger Id"
-          },
           "name": {
             "type": "string",
             "title": "Name"
@@ -7623,7 +7528,6 @@
         "type": "object",
         "required": [
           "id",
-          "ledger_id",
           "name",
           "amount",
           "currency",
@@ -7968,18 +7872,6 @@
             "maxLength": 200,
             "minLength": 1,
             "title": "Text"
-          },
-          "ledger_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Ledger Id",
-            "description": "Optional ledger scope"
           }
         },
         "type": "object",
@@ -8078,17 +7970,6 @@
             "type": "string",
             "format": "date",
             "title": "Date"
-          },
-          "ledger_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Ledger Id"
           },
           "source_account": {
             "type": "string",

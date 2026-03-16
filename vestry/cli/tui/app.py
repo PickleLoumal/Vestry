@@ -243,7 +243,7 @@ class VestryApp(App[None]):
 
         repo = LedgerTransactionRepository(ledger_id=ledger_id)
         defaults = await HabitService().get_defaults(text, ledger_id=ledger_id)
-        parsed = await TransactionParseService().parse(text, ledger_id=ledger_id)
+        parsed = await TransactionParseService().parse(text)
 
         tx_type = str(parsed.get("type") or "expense")
         amount = _to_decimal(parsed.get("amount"))

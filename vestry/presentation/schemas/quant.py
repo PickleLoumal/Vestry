@@ -402,7 +402,3 @@ class QuantDeepScanRequest(BaseModel):
         default=None,
         description="Custom FX rates (currency -> HKD rate)",
     )
-    ledger_id: str | None = Field(
-        default=None,
-        description="Scope analysis to a single ledger (omit for all ledgers)",
-    )

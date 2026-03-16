@@ -18,8 +18,4 @@ export type TransactionsRawTransactionsRawGetParams = {
    * @maximum 500
    */
   limit?: number
-  /**
-   * Optional ledger ID
-   */
-  ledger_id?: string | null
 }

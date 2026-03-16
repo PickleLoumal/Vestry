@@ -28,7 +28,6 @@ import type {
   BudgetListResponse,
   BudgetResponse,
   BudgetUpsertRequest,
-  DeleteBudgetBudgetsBudgetIdDeleteParams,
   HTTPValidationError,
   ListBudgetsBudgetsGetParams,
 } from '../../model'
@@ -59,7 +58,7 @@ export type listBudgetsBudgetsGetResponse =
   | listBudgetsBudgetsGetResponseSuccess
   | listBudgetsBudgetsGetResponseError
 
-export const getListBudgetsBudgetsGetUrl = (params: ListBudgetsBudgetsGetParams) => {
+export const getListBudgetsBudgetsGetUrl = (params?: ListBudgetsBudgetsGetParams) => {
   const normalizedParams = new URLSearchParams()
 
   Object.entries(params || {}).forEach(([key, value]) => {
@@ -74,7 +73,7 @@ export const getListBudgetsBudgetsGetUrl = (params: ListBudgetsBudgetsGetParams)
 }
 
 export const listBudgetsBudgetsGet = async (
-  params: ListBudgetsBudgetsGetParams,
+  params?: ListBudgetsBudgetsGetParams,
   options?: RequestInit
 ): Promise<listBudgetsBudgetsGetResponse> => {
   return customFetch<listBudgetsBudgetsGetResponse>(getListBudgetsBudgetsGetUrl(params), {
@@ -91,7 +90,7 @@ export const getListBudgetsBudgetsGetQueryOptions = <
   TData = Awaited<ReturnType<typeof listBudgetsBudgetsGet>>,
   TError = HTTPValidationError,
 >(
-  params: ListBudgetsBudgetsGetParams,
+  params?: ListBudgetsBudgetsGetParams,
   options?: {
     query?: Partial<
       UseQueryOptions<Awaited<ReturnType<typeof listBudgetsBudgetsGet>>, TError, TData>
@@ -121,7 +120,7 @@ export function useListBudgetsBudgetsGet<
   TData = Awaited<ReturnType<typeof listBudgetsBudgetsGet>>,
   TError = HTTPValidationError,
 >(
-  params: ListBudgetsBudgetsGetParams,
+  params: undefined | ListBudgetsBudgetsGetParams,
   options: {
     query: Partial<
       UseQueryOptions<Awaited<ReturnType<typeof listBudgetsBudgetsGet>>, TError, TData>
@@ -141,7 +140,7 @@ export function useListBudgetsBudgetsGet<
   TData = Awaited<ReturnType<typeof listBudgetsBudgetsGet>>,
   TError = HTTPValidationError,
 >(
-  params: ListBudgetsBudgetsGetParams,
+  params?: ListBudgetsBudgetsGetParams,
   options?: {
     query?: Partial<
       UseQueryOptions<Awaited<ReturnType<typeof listBudgetsBudgetsGet>>, TError, TData>
@@ -161,7 +160,7 @@ export function useListBudgetsBudgetsGet<
   TData = Awaited<ReturnType<typeof listBudgetsBudgetsGet>>,
   TError = HTTPValidationError,
 >(
-  params: ListBudgetsBudgetsGetParams,
+  params?: ListBudgetsBudgetsGetParams,
   options?: {
     query?: Partial<
       UseQueryOptions<Awaited<ReturnType<typeof listBudgetsBudgetsGet>>, TError, TData>
@@ -177,7 +176,7 @@ export function useListBudgetsBudgetsGet<
   TData = Awaited<ReturnType<typeof listBudgetsBudgetsGet>>,
   TError = HTTPValidationError,
 >(
-  params: ListBudgetsBudgetsGetParams,
+  params?: ListBudgetsBudgetsGetParams,
   options?: {
     query?: Partial<
       UseQueryOptions<Awaited<ReturnType<typeof listBudgetsBudgetsGet>>, TError, TData>
@@ -519,32 +518,16 @@ export type deleteBudgetBudgetsBudgetIdDeleteResponse =
   | deleteBudgetBudgetsBudgetIdDeleteResponseSuccess
   | deleteBudgetBudgetsBudgetIdDeleteResponseError
 
-export const getDeleteBudgetBudgetsBudgetIdDeleteUrl = (
-  budgetId: string,
-  params: DeleteBudgetBudgetsBudgetIdDeleteParams
-) => {
-  const normalizedParams = new URLSearchParams()
-
-  Object.entries(params || {}).forEach(([key, value]) => {
-    if (value !== undefined) {
-      normalizedParams.append(key, value === null ? 'null' : value.toString())
-    }
-  })
-
-  const stringifiedParams = normalizedParams.toString()
-
-  return stringifiedParams.length > 0
-    ? `/budgets/${budgetId}?${stringifiedParams}`
-    : `/budgets/${budgetId}`
+export const getDeleteBudgetBudgetsBudgetIdDeleteUrl = (budgetId: string) => {
+  return `/budgets/${budgetId}`
 }
 
 export const deleteBudgetBudgetsBudgetIdDelete = async (
   budgetId: string,
-  params: DeleteBudgetBudgetsBudgetIdDeleteParams,
   options?: RequestInit
 ): Promise<deleteBudgetBudgetsBudgetIdDeleteResponse> => {
   return customFetch<deleteBudgetBudgetsBudgetIdDeleteResponse>(
-    getDeleteBudgetBudgetsBudgetIdDeleteUrl(budgetId, params),
+    getDeleteBudgetBudgetsBudgetIdDeleteUrl(budgetId),
     {
       ...options,
       method: 'DELETE',
@@ -559,13 +542,13 @@ export const getDeleteBudgetBudgetsBudgetIdDeleteMutationOptions = <
   mutation?: UseMutationOptions<
     Awaited<ReturnType<typeof deleteBudgetBudgetsBudgetIdDelete>>,
     TError,
-    { budgetId: string; params: DeleteBudgetBudgetsBudgetIdDeleteParams },
+    { budgetId: string },
     TContext
   >
 }): UseMutationOptions<
   Awaited<ReturnType<typeof deleteBudgetBudgetsBudgetIdDelete>>,
   TError,
-  { budgetId: string; params: DeleteBudgetBudgetsBudgetIdDeleteParams },
+  { budgetId: string },
   TContext
 > => {
   const mutationKey = ['deleteBudgetBudgetsBudgetIdDelete']
@@ -577,11 +560,11 @@ export const getDeleteBudgetBudgetsBudgetIdDeleteMutationOptions = <
 
   const mutationFn: MutationFunction<
     Awaited<ReturnType<typeof deleteBudgetBudgetsBudgetIdDelete>>,
-    { budgetId: string; params: DeleteBudgetBudgetsBudgetIdDeleteParams }
+    { budgetId: string }
   > = (props) => {
-    const { budgetId, params } = props ?? {}
+    const { budgetId } = props ?? {}
 
-    return deleteBudgetBudgetsBudgetIdDelete(budgetId, params)
+    return deleteBudgetBudgetsBudgetIdDelete(budgetId)
   }
 
   return { mutationFn, ...mutationOptions }
@@ -604,7 +587,7 @@ export const useDeleteBudgetBudgetsBudgetIdDelete = <
     mutation?: UseMutationOptions<
       Awaited<ReturnType<typeof deleteBudgetBudgetsBudgetIdDelete>>,
       TError,
-      { budgetId: string; params: DeleteBudgetBudgetsBudgetIdDeleteParams },
+      { budgetId: string },
       TContext
     >
   },
@@ -612,7 +595,7 @@ export const useDeleteBudgetBudgetsBudgetIdDelete = <
 ): UseMutationResult<
   Awaited<ReturnType<typeof deleteBudgetBudgetsBudgetIdDelete>>,
   TError,
-  { budgetId: string; params: DeleteBudgetBudgetsBudgetIdDeleteParams },
+  { budgetId: string },
   TContext
 > => {
   const mutationOptions = getDeleteBudgetBudgetsBudgetIdDeleteMutationOptions(options)

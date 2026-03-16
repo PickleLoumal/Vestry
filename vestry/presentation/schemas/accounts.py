@@ -33,7 +33,6 @@ class AccountCreateRequest(BaseModel):
 
     model_config = ConfigDict(strict=False)
 
-    ledger_id: str = Field(..., description="Ledger ID")
     name: str = Field(..., min_length=1, max_length=255)
     account_type: str = Field(default="asset", description="Account type")
     currency_code: str = Field(default="HKD", min_length=3, max_length=3)

@@ -61,7 +61,6 @@ async def quant_deepscan(
             shock_income_drop_pct=body.shock_income_drop_pct,
             shock_expense_increase_pct=body.shock_expense_increase_pct,
             fx_rates=body.fx_rates,
-            ledger_id=body.ledger_id,
         )
 
     except Exception as exc:

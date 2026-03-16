@@ -1041,7 +1041,6 @@ class QuantAgent:
         shock_expense_increase_pct: float = DEFAULT_SHOCK_EXPENSE_INCREASE_PCT,
         fx_rates: dict[str, float] | None = None,
         use_sql: bool = True,
-        ledger_id: str | None = None,
     ) -> QuantReport:
         """
         Execute a full scan with currency normalization.
@@ -1061,12 +1060,7 @@ class QuantAgent:
                 await self.sql_repo.connect()
                 logger.debug("quant_pool_connected", elapsed_ms=int((time.time() - connect_start)*1000))
 
-                # Use ledger-scoped repo when ledger_id provided (and not "all")
-                repo = (
-                    LedgerAnalyticsRepository(ledger_id=ledger_id)
-                    if ledger_id and ledger_id != "all"
-                    else self.sql_repo
-                )
+                repo = self.sql_repo
                 await repo.connect()
 
                 # Execute queries in parallel (net_worth needs avg_expense, so fetch cash_flow first)

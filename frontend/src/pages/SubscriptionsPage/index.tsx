@@ -7,7 +7,6 @@ import {
 } from '@/components/subscriptions'
 import { Button } from '@/components/ui/Button'
 import { Card, CardContent, CardFooter, CardHeader, CardTitle } from '@/components/ui/Card'
-import { Combobox } from '@/components/ui/Combobox'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import {
   AlertDialog,
@@ -19,10 +18,9 @@ import {
 import { Badge } from '@/components/ui/badge'
 import { Separator } from '@/components/ui/separator'
 import { Skeleton } from '@/components/ui/skeleton'
-import { type LedgerResponse, useListLedgersLedgersGet } from '@/shared/api'
 import type { SubscriptionResponse } from '@/shared/api/generated/model'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
-import { useMemo, useState, useTransition } from 'react'
+import { useState, useTransition } from 'react'
 
 function getTodayISO(): string {
   const now = new Date()
@@ -37,20 +35,7 @@ export function SubscriptionsPage() {
   const [activeOnly, setActiveOnly] = useState(false)
   const [actionError, setActionError] = useState<string | null>(null)
   const [, startTransition] = useTransition()
-
-  const { data: ledgersRes } = useListLedgersLedgersGet()
-  const ledgers: LedgerResponse[] =
-    ledgersRes && 'items' in ledgersRes && Array.isArray(ledgersRes.items) ? ledgersRes.items : []
-
-  const ledgerOptions = useMemo(
-    () => ledgers.map((ledger) => ({ value: ledger.id, label: ledger.name })),
-    [ledgers]
-  )
-
-  const [selectedLedgerId, setSelectedLedgerId] = useState('')
-  const effectiveLedgerId = selectedLedgerId || ledgers[0]?.id || ''
-
-  const { data, isLoading, isError } = useSubscriptions(effectiveLedgerId, activeOnly)
+  const { data, isLoading, isError } = useSubscriptions(activeOnly)
   const deleteSubscription = useDeleteSubscription()
   const runAutoPost = useRunAutoPost()
 
@@ -87,7 +72,6 @@ export function SubscriptionsPage() {
     try {
       await deleteSubscription.mutateAsync({
         id: deleteTarget.id,
-        ledgerId: deleteTarget.ledger_id,
       })
       setDeleteTarget(null)
     } catch {
@@ -96,12 +80,9 @@ export function SubscriptionsPage() {
   }
 
   const handleAutoPost = async () => {
-    if (!effectiveLedgerId) return
-
     try {
       setActionError(null)
       await runAutoPost.mutateAsync({
-        ledger_id: effectiveLedgerId,
         as_of: getTodayISO(),
       })
     } catch {
@@ -134,7 +115,7 @@ export function SubscriptionsPage() {
                   type="button"
                   variant="ghost"
                   onClick={handleAutoPost}
-                  disabled={runAutoPost.isPending || !effectiveLedgerId}
+                  disabled={runAutoPost.isPending}
                   className="h-9 px-3 shadow-none"
                 >
                   Run Auto Post
@@ -154,20 +135,6 @@ export function SubscriptionsPage() {
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
-                {ledgerOptions.length > 1 && (
-                  <div className="w-[250px]">
-                    <Combobox
-                      value={effectiveLedgerId || undefined}
-                      onValueChange={(value) => startTransition(() => setSelectedLedgerId(value))}
-                      options={ledgerOptions}
-                      placeholder="Select ledger"
-                      searchPlaceholder="Search ledgers"
-                      emptyText="No ledger found"
-                      triggerClassName="border-0 bg-white shadow-none hover:bg-white"
-                    />
-                  </div>
-                )}
-
                 <Button
                   type="button"
                   variant={activeOnly ? 'default' : 'ghost'}
@@ -252,8 +219,6 @@ export function SubscriptionsPage() {
       <SubscriptionForm
         open={isFormOpen}
         editing={editing}
-        defaultLedgerId={effectiveLedgerId}
-        ledgers={ledgers}
         onClose={() => setIsFormOpen(false)}
       />
 

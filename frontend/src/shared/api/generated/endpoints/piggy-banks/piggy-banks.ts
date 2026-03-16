@@ -22,14 +22,7 @@ import type {
 } from '@tanstack/react-query'
 
 import type {
-  AddMoneyToPiggyBankPiggyBanksPiggyBankIdAddPostParams,
-  CreatePiggyBankPiggyBanksPostParams,
-  DeletePiggyBankPiggyBanksPiggyBankIdDeleteParams,
-  GetPiggyBankEventsPiggyBanksPiggyBankIdEventsGetParams,
-  GetPiggyBankPiggyBanksPiggyBankIdGetParams,
-  GetPiggyBanksForAccountPiggyBanksAccountAccountIdGetParams,
   HTTPValidationError,
-  ListPiggyBanksPiggyBanksListGetParams,
   PiggyBankCreateRequest,
   PiggyBankCreateResponse,
   PiggyBankDeleteResponse,
@@ -38,8 +31,6 @@ import type {
   PiggyBankMoneyRequest,
   PiggyBankResponse,
   PiggyBankUpdateRequest,
-  RemoveMoneyFromPiggyBankPiggyBanksPiggyBankIdRemovePostParams,
-  UpdatePiggyBankPiggyBanksPiggyBankIdPutParams,
 } from '../../model'
 
 import { customFetch } from '../../../fetcher'
@@ -73,30 +64,15 @@ export type listPiggyBanksPiggyBanksListGetResponse =
   | listPiggyBanksPiggyBanksListGetResponseSuccess
   | listPiggyBanksPiggyBanksListGetResponseError
 
-export const getListPiggyBanksPiggyBanksListGetUrl = (
-  params?: ListPiggyBanksPiggyBanksListGetParams
-) => {
-  const normalizedParams = new URLSearchParams()
-
-  Object.entries(params || {}).forEach(([key, value]) => {
-    if (value !== undefined) {
-      normalizedParams.append(key, value === null ? 'null' : value.toString())
-    }
-  })
-
-  const stringifiedParams = normalizedParams.toString()
-
-  return stringifiedParams.length > 0
-    ? `/piggy-banks/list?${stringifiedParams}`
-    : `/piggy-banks/list`
+export const getListPiggyBanksPiggyBanksListGetUrl = () => {
+  return `/piggy-banks/list`
 }
 
 export const listPiggyBanksPiggyBanksListGet = async (
-  params?: ListPiggyBanksPiggyBanksListGetParams,
   options?: RequestInit
 ): Promise<listPiggyBanksPiggyBanksListGetResponse> => {
   return customFetch<listPiggyBanksPiggyBanksListGetResponse>(
-    getListPiggyBanksPiggyBanksListGetUrl(params),
+    getListPiggyBanksPiggyBanksListGetUrl(),
     {
       ...options,
       method: 'GET',
@@ -104,30 +80,25 @@ export const listPiggyBanksPiggyBanksListGet = async (
   )
 }
 
-export const getListPiggyBanksPiggyBanksListGetQueryKey = (
-  params?: ListPiggyBanksPiggyBanksListGetParams
-) => {
-  return [`/piggy-banks/list`, ...(params ? [params] : [])] as const
+export const getListPiggyBanksPiggyBanksListGetQueryKey = () => {
+  return [`/piggy-banks/list`] as const
 }
 
 export const getListPiggyBanksPiggyBanksListGetQueryOptions = <
   TData = Awaited<ReturnType<typeof listPiggyBanksPiggyBanksListGet>>,
   TError = HTTPValidationError,
->(
-  params?: ListPiggyBanksPiggyBanksListGetParams,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<Awaited<ReturnType<typeof listPiggyBanksPiggyBanksListGet>>, TError, TData>
-    >
-  }
-) => {
+>(options?: {
+  query?: Partial<
+    UseQueryOptions<Awaited<ReturnType<typeof listPiggyBanksPiggyBanksListGet>>, TError, TData>
+  >
+}) => {
   const { query: queryOptions } = options ?? {}
 
-  const queryKey = queryOptions?.queryKey ?? getListPiggyBanksPiggyBanksListGetQueryKey(params)
+  const queryKey = queryOptions?.queryKey ?? getListPiggyBanksPiggyBanksListGetQueryKey()
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof listPiggyBanksPiggyBanksListGet>>> = ({
     signal,
-  }) => listPiggyBanksPiggyBanksListGet(params, signal)
+  }) => listPiggyBanksPiggyBanksListGet(signal)
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof listPiggyBanksPiggyBanksListGet>>,
@@ -145,7 +116,6 @@ export function useListPiggyBanksPiggyBanksListGet<
   TData = Awaited<ReturnType<typeof listPiggyBanksPiggyBanksListGet>>,
   TError = HTTPValidationError,
 >(
-  params: undefined | ListPiggyBanksPiggyBanksListGetParams,
   options: {
     query: Partial<
       UseQueryOptions<Awaited<ReturnType<typeof listPiggyBanksPiggyBanksListGet>>, TError, TData>
@@ -165,7 +135,6 @@ export function useListPiggyBanksPiggyBanksListGet<
   TData = Awaited<ReturnType<typeof listPiggyBanksPiggyBanksListGet>>,
   TError = HTTPValidationError,
 >(
-  params?: ListPiggyBanksPiggyBanksListGetParams,
   options?: {
     query?: Partial<
       UseQueryOptions<Awaited<ReturnType<typeof listPiggyBanksPiggyBanksListGet>>, TError, TData>
@@ -185,7 +154,6 @@ export function useListPiggyBanksPiggyBanksListGet<
   TData = Awaited<ReturnType<typeof listPiggyBanksPiggyBanksListGet>>,
   TError = HTTPValidationError,
 >(
-  params?: ListPiggyBanksPiggyBanksListGetParams,
   options?: {
     query?: Partial<
       UseQueryOptions<Awaited<ReturnType<typeof listPiggyBanksPiggyBanksListGet>>, TError, TData>
@@ -201,7 +169,6 @@ export function useListPiggyBanksPiggyBanksListGet<
   TData = Awaited<ReturnType<typeof listPiggyBanksPiggyBanksListGet>>,
   TError = HTTPValidationError,
 >(
-  params?: ListPiggyBanksPiggyBanksListGetParams,
   options?: {
     query?: Partial<
       UseQueryOptions<Awaited<ReturnType<typeof listPiggyBanksPiggyBanksListGet>>, TError, TData>
@@ -209,7 +176,7 @@ export function useListPiggyBanksPiggyBanksListGet<
   },
   queryClient?: QueryClient
 ): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> } {
-  const queryOptions = getListPiggyBanksPiggyBanksListGetQueryOptions(params, options)
+  const queryOptions = getListPiggyBanksPiggyBanksListGetQueryOptions(options)
 
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
     queryKey: DataTag<QueryKey, TData>
@@ -247,32 +214,16 @@ export type getPiggyBankPiggyBanksPiggyBankIdGetResponse =
   | getPiggyBankPiggyBanksPiggyBankIdGetResponseSuccess
   | getPiggyBankPiggyBanksPiggyBankIdGetResponseError
 
-export const getGetPiggyBankPiggyBanksPiggyBankIdGetUrl = (
-  piggyBankId: string,
-  params?: GetPiggyBankPiggyBanksPiggyBankIdGetParams
-) => {
-  const normalizedParams = new URLSearchParams()
-
-  Object.entries(params || {}).forEach(([key, value]) => {
-    if (value !== undefined) {
-      normalizedParams.append(key, value === null ? 'null' : value.toString())
-    }
-  })
-
-  const stringifiedParams = normalizedParams.toString()
-
-  return stringifiedParams.length > 0
-    ? `/piggy-banks/${piggyBankId}?${stringifiedParams}`
-    : `/piggy-banks/${piggyBankId}`
+export const getGetPiggyBankPiggyBanksPiggyBankIdGetUrl = (piggyBankId: string) => {
+  return `/piggy-banks/${piggyBankId}`
 }
 
 export const getPiggyBankPiggyBanksPiggyBankIdGet = async (
   piggyBankId: string,
-  params?: GetPiggyBankPiggyBanksPiggyBankIdGetParams,
   options?: RequestInit
 ): Promise<getPiggyBankPiggyBanksPiggyBankIdGetResponse> => {
   return customFetch<getPiggyBankPiggyBanksPiggyBankIdGetResponse>(
-    getGetPiggyBankPiggyBanksPiggyBankIdGetUrl(piggyBankId, params),
+    getGetPiggyBankPiggyBanksPiggyBankIdGetUrl(piggyBankId),
     {
       ...options,
       method: 'GET',
@@ -280,11 +231,8 @@ export const getPiggyBankPiggyBanksPiggyBankIdGet = async (
   )
 }
 
-export const getGetPiggyBankPiggyBanksPiggyBankIdGetQueryKey = (
-  piggyBankId?: string,
-  params?: GetPiggyBankPiggyBanksPiggyBankIdGetParams
-) => {
-  return [`/piggy-banks/${piggyBankId}`, ...(params ? [params] : [])] as const
+export const getGetPiggyBankPiggyBanksPiggyBankIdGetQueryKey = (piggyBankId?: string) => {
+  return [`/piggy-banks/${piggyBankId}`] as const
 }
 
 export const getGetPiggyBankPiggyBanksPiggyBankIdGetQueryOptions = <
@@ -292,7 +240,6 @@ export const getGetPiggyBankPiggyBanksPiggyBankIdGetQueryOptions = <
   TError = HTTPValidationError,
 >(
   piggyBankId: string,
-  params?: GetPiggyBankPiggyBanksPiggyBankIdGetParams,
   options?: {
     query?: Partial<
       UseQueryOptions<
@@ -306,11 +253,11 @@ export const getGetPiggyBankPiggyBanksPiggyBankIdGetQueryOptions = <
   const { query: queryOptions } = options ?? {}
 
   const queryKey =
-    queryOptions?.queryKey ?? getGetPiggyBankPiggyBanksPiggyBankIdGetQueryKey(piggyBankId, params)
+    queryOptions?.queryKey ?? getGetPiggyBankPiggyBanksPiggyBankIdGetQueryKey(piggyBankId)
 
   const queryFn: QueryFunction<
     Awaited<ReturnType<typeof getPiggyBankPiggyBanksPiggyBankIdGet>>
-  > = ({ signal }) => getPiggyBankPiggyBanksPiggyBankIdGet(piggyBankId, params, signal)
+  > = ({ signal }) => getPiggyBankPiggyBanksPiggyBankIdGet(piggyBankId, signal)
 
   return { queryKey, queryFn, enabled: !!piggyBankId, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof getPiggyBankPiggyBanksPiggyBankIdGet>>,
@@ -329,7 +276,6 @@ export function useGetPiggyBankPiggyBanksPiggyBankIdGet<
   TError = HTTPValidationError,
 >(
   piggyBankId: string,
-  params: undefined | GetPiggyBankPiggyBanksPiggyBankIdGetParams,
   options: {
     query: Partial<
       UseQueryOptions<
@@ -354,7 +300,6 @@ export function useGetPiggyBankPiggyBanksPiggyBankIdGet<
   TError = HTTPValidationError,
 >(
   piggyBankId: string,
-  params?: GetPiggyBankPiggyBanksPiggyBankIdGetParams,
   options?: {
     query?: Partial<
       UseQueryOptions<
@@ -379,7 +324,6 @@ export function useGetPiggyBankPiggyBanksPiggyBankIdGet<
   TError = HTTPValidationError,
 >(
   piggyBankId: string,
-  params?: GetPiggyBankPiggyBanksPiggyBankIdGetParams,
   options?: {
     query?: Partial<
       UseQueryOptions<
@@ -400,7 +344,6 @@ export function useGetPiggyBankPiggyBanksPiggyBankIdGet<
   TError = HTTPValidationError,
 >(
   piggyBankId: string,
-  params?: GetPiggyBankPiggyBanksPiggyBankIdGetParams,
   options?: {
     query?: Partial<
       UseQueryOptions<
@@ -412,11 +355,7 @@ export function useGetPiggyBankPiggyBanksPiggyBankIdGet<
   },
   queryClient?: QueryClient
 ): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> } {
-  const queryOptions = getGetPiggyBankPiggyBanksPiggyBankIdGetQueryOptions(
-    piggyBankId,
-    params,
-    options
-  )
+  const queryOptions = getGetPiggyBankPiggyBanksPiggyBankIdGetQueryOptions(piggyBankId, options)
 
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
     queryKey: DataTag<QueryKey, TData>
@@ -456,33 +395,17 @@ export type updatePiggyBankPiggyBanksPiggyBankIdPutResponse =
   | updatePiggyBankPiggyBanksPiggyBankIdPutResponseSuccess
   | updatePiggyBankPiggyBanksPiggyBankIdPutResponseError
 
-export const getUpdatePiggyBankPiggyBanksPiggyBankIdPutUrl = (
-  piggyBankId: string,
-  params?: UpdatePiggyBankPiggyBanksPiggyBankIdPutParams
-) => {
-  const normalizedParams = new URLSearchParams()
-
-  Object.entries(params || {}).forEach(([key, value]) => {
-    if (value !== undefined) {
-      normalizedParams.append(key, value === null ? 'null' : value.toString())
-    }
-  })
-
-  const stringifiedParams = normalizedParams.toString()
-
-  return stringifiedParams.length > 0
-    ? `/piggy-banks/${piggyBankId}?${stringifiedParams}`
-    : `/piggy-banks/${piggyBankId}`
+export const getUpdatePiggyBankPiggyBanksPiggyBankIdPutUrl = (piggyBankId: string) => {
+  return `/piggy-banks/${piggyBankId}`
 }
 
 export const updatePiggyBankPiggyBanksPiggyBankIdPut = async (
   piggyBankId: string,
   piggyBankUpdateRequest: PiggyBankUpdateRequest,
-  params?: UpdatePiggyBankPiggyBanksPiggyBankIdPutParams,
   options?: RequestInit
 ): Promise<updatePiggyBankPiggyBanksPiggyBankIdPutResponse> => {
   return customFetch<updatePiggyBankPiggyBanksPiggyBankIdPutResponse>(
-    getUpdatePiggyBankPiggyBanksPiggyBankIdPutUrl(piggyBankId, params),
+    getUpdatePiggyBankPiggyBanksPiggyBankIdPutUrl(piggyBankId),
     {
       ...options,
       method: 'PUT',
@@ -499,21 +422,13 @@ export const getUpdatePiggyBankPiggyBanksPiggyBankIdPutMutationOptions = <
   mutation?: UseMutationOptions<
     Awaited<ReturnType<typeof updatePiggyBankPiggyBanksPiggyBankIdPut>>,
     TError,
-    {
-      piggyBankId: string
-      data: PiggyBankUpdateRequest
-      params?: UpdatePiggyBankPiggyBanksPiggyBankIdPutParams
-    },
+    { piggyBankId: string; data: PiggyBankUpdateRequest },
     TContext
   >
 }): UseMutationOptions<
   Awaited<ReturnType<typeof updatePiggyBankPiggyBanksPiggyBankIdPut>>,
   TError,
-  {
-    piggyBankId: string
-    data: PiggyBankUpdateRequest
-    params?: UpdatePiggyBankPiggyBanksPiggyBankIdPutParams
-  },
+  { piggyBankId: string; data: PiggyBankUpdateRequest },
   TContext
 > => {
   const mutationKey = ['updatePiggyBankPiggyBanksPiggyBankIdPut']
@@ -525,15 +440,11 @@ export const getUpdatePiggyBankPiggyBanksPiggyBankIdPutMutationOptions = <
 
   const mutationFn: MutationFunction<
     Awaited<ReturnType<typeof updatePiggyBankPiggyBanksPiggyBankIdPut>>,
-    {
-      piggyBankId: string
-      data: PiggyBankUpdateRequest
-      params?: UpdatePiggyBankPiggyBanksPiggyBankIdPutParams
-    }
+    { piggyBankId: string; data: PiggyBankUpdateRequest }
   > = (props) => {
-    const { piggyBankId, data, params } = props ?? {}
+    const { piggyBankId, data } = props ?? {}
 
-    return updatePiggyBankPiggyBanksPiggyBankIdPut(piggyBankId, data, params)
+    return updatePiggyBankPiggyBanksPiggyBankIdPut(piggyBankId, data)
   }
 
   return { mutationFn, ...mutationOptions }
@@ -556,11 +467,7 @@ export const useUpdatePiggyBankPiggyBanksPiggyBankIdPut = <
     mutation?: UseMutationOptions<
       Awaited<ReturnType<typeof updatePiggyBankPiggyBanksPiggyBankIdPut>>,
       TError,
-      {
-        piggyBankId: string
-        data: PiggyBankUpdateRequest
-        params?: UpdatePiggyBankPiggyBanksPiggyBankIdPutParams
-      },
+      { piggyBankId: string; data: PiggyBankUpdateRequest },
       TContext
     >
   },
@@ -568,11 +475,7 @@ export const useUpdatePiggyBankPiggyBanksPiggyBankIdPut = <
 ): UseMutationResult<
   Awaited<ReturnType<typeof updatePiggyBankPiggyBanksPiggyBankIdPut>>,
   TError,
-  {
-    piggyBankId: string
-    data: PiggyBankUpdateRequest
-    params?: UpdatePiggyBankPiggyBanksPiggyBankIdPutParams
-  },
+  { piggyBankId: string; data: PiggyBankUpdateRequest },
   TContext
 > => {
   const mutationOptions = getUpdatePiggyBankPiggyBanksPiggyBankIdPutMutationOptions(options)
@@ -609,32 +512,16 @@ export type deletePiggyBankPiggyBanksPiggyBankIdDeleteResponse =
   | deletePiggyBankPiggyBanksPiggyBankIdDeleteResponseSuccess
   | deletePiggyBankPiggyBanksPiggyBankIdDeleteResponseError
 
-export const getDeletePiggyBankPiggyBanksPiggyBankIdDeleteUrl = (
-  piggyBankId: string,
-  params?: DeletePiggyBankPiggyBanksPiggyBankIdDeleteParams
-) => {
-  const normalizedParams = new URLSearchParams()
-
-  Object.entries(params || {}).forEach(([key, value]) => {
-    if (value !== undefined) {
-      normalizedParams.append(key, value === null ? 'null' : value.toString())
-    }
-  })
-
-  const stringifiedParams = normalizedParams.toString()
-
-  return stringifiedParams.length > 0
-    ? `/piggy-banks/${piggyBankId}?${stringifiedParams}`
-    : `/piggy-banks/${piggyBankId}`
+export const getDeletePiggyBankPiggyBanksPiggyBankIdDeleteUrl = (piggyBankId: string) => {
+  return `/piggy-banks/${piggyBankId}`
 }
 
 export const deletePiggyBankPiggyBanksPiggyBankIdDelete = async (
   piggyBankId: string,
-  params?: DeletePiggyBankPiggyBanksPiggyBankIdDeleteParams,
   options?: RequestInit
 ): Promise<deletePiggyBankPiggyBanksPiggyBankIdDeleteResponse> => {
   return customFetch<deletePiggyBankPiggyBanksPiggyBankIdDeleteResponse>(
-    getDeletePiggyBankPiggyBanksPiggyBankIdDeleteUrl(piggyBankId, params),
+    getDeletePiggyBankPiggyBanksPiggyBankIdDeleteUrl(piggyBankId),
     {
       ...options,
       method: 'DELETE',
@@ -649,13 +536,13 @@ export const getDeletePiggyBankPiggyBanksPiggyBankIdDeleteMutationOptions = <
   mutation?: UseMutationOptions<
     Awaited<ReturnType<typeof deletePiggyBankPiggyBanksPiggyBankIdDelete>>,
     TError,
-    { piggyBankId: string; params?: DeletePiggyBankPiggyBanksPiggyBankIdDeleteParams },
+    { piggyBankId: string },
     TContext
   >
 }): UseMutationOptions<
   Awaited<ReturnType<typeof deletePiggyBankPiggyBanksPiggyBankIdDelete>>,
   TError,
-  { piggyBankId: string; params?: DeletePiggyBankPiggyBanksPiggyBankIdDeleteParams },
+  { piggyBankId: string },
   TContext
 > => {
   const mutationKey = ['deletePiggyBankPiggyBanksPiggyBankIdDelete']
@@ -667,11 +554,11 @@ export const getDeletePiggyBankPiggyBanksPiggyBankIdDeleteMutationOptions = <
 
   const mutationFn: MutationFunction<
     Awaited<ReturnType<typeof deletePiggyBankPiggyBanksPiggyBankIdDelete>>,
-    { piggyBankId: string; params?: DeletePiggyBankPiggyBanksPiggyBankIdDeleteParams }
+    { piggyBankId: string }
   > = (props) => {
-    const { piggyBankId, params } = props ?? {}
+    const { piggyBankId } = props ?? {}
 
-    return deletePiggyBankPiggyBanksPiggyBankIdDelete(piggyBankId, params)
+    return deletePiggyBankPiggyBanksPiggyBankIdDelete(piggyBankId)
   }
 
   return { mutationFn, ...mutationOptions }
@@ -694,7 +581,7 @@ export const useDeletePiggyBankPiggyBanksPiggyBankIdDelete = <
     mutation?: UseMutationOptions<
       Awaited<ReturnType<typeof deletePiggyBankPiggyBanksPiggyBankIdDelete>>,
       TError,
-      { piggyBankId: string; params?: DeletePiggyBankPiggyBanksPiggyBankIdDeleteParams },
+      { piggyBankId: string },
       TContext
     >
   },
@@ -702,7 +589,7 @@ export const useDeletePiggyBankPiggyBanksPiggyBankIdDelete = <
 ): UseMutationResult<
   Awaited<ReturnType<typeof deletePiggyBankPiggyBanksPiggyBankIdDelete>>,
   TError,
-  { piggyBankId: string; params?: DeletePiggyBankPiggyBanksPiggyBankIdDeleteParams },
+  { piggyBankId: string },
   TContext
 > => {
   const mutationOptions = getDeletePiggyBankPiggyBanksPiggyBankIdDeleteMutationOptions(options)
@@ -736,32 +623,16 @@ export type getPiggyBanksForAccountPiggyBanksAccountAccountIdGetResponse =
   | getPiggyBanksForAccountPiggyBanksAccountAccountIdGetResponseSuccess
   | getPiggyBanksForAccountPiggyBanksAccountAccountIdGetResponseError
 
-export const getGetPiggyBanksForAccountPiggyBanksAccountAccountIdGetUrl = (
-  accountId: string,
-  params?: GetPiggyBanksForAccountPiggyBanksAccountAccountIdGetParams
-) => {
-  const normalizedParams = new URLSearchParams()
-
-  Object.entries(params || {}).forEach(([key, value]) => {
-    if (value !== undefined) {
-      normalizedParams.append(key, value === null ? 'null' : value.toString())
-    }
-  })
-
-  const stringifiedParams = normalizedParams.toString()
-
-  return stringifiedParams.length > 0
-    ? `/piggy-banks/account/${accountId}?${stringifiedParams}`
-    : `/piggy-banks/account/${accountId}`
+export const getGetPiggyBanksForAccountPiggyBanksAccountAccountIdGetUrl = (accountId: string) => {
+  return `/piggy-banks/account/${accountId}`
 }
 
 export const getPiggyBanksForAccountPiggyBanksAccountAccountIdGet = async (
   accountId: string,
-  params?: GetPiggyBanksForAccountPiggyBanksAccountAccountIdGetParams,
   options?: RequestInit
 ): Promise<getPiggyBanksForAccountPiggyBanksAccountAccountIdGetResponse> => {
   return customFetch<getPiggyBanksForAccountPiggyBanksAccountAccountIdGetResponse>(
-    getGetPiggyBanksForAccountPiggyBanksAccountAccountIdGetUrl(accountId, params),
+    getGetPiggyBanksForAccountPiggyBanksAccountAccountIdGetUrl(accountId),
     {
       ...options,
       method: 'GET',
@@ -770,10 +641,9 @@ export const getPiggyBanksForAccountPiggyBanksAccountAccountIdGet = async (
 }
 
 export const getGetPiggyBanksForAccountPiggyBanksAccountAccountIdGetQueryKey = (
-  accountId?: string,
-  params?: GetPiggyBanksForAccountPiggyBanksAccountAccountIdGetParams
+  accountId?: string
 ) => {
-  return [`/piggy-banks/account/${accountId}`, ...(params ? [params] : [])] as const
+  return [`/piggy-banks/account/${accountId}`] as const
 }
 
 export const getGetPiggyBanksForAccountPiggyBanksAccountAccountIdGetQueryOptions = <
@@ -781,7 +651,6 @@ export const getGetPiggyBanksForAccountPiggyBanksAccountAccountIdGetQueryOptions
   TError = HTTPValidationError,
 >(
   accountId: string,
-  params?: GetPiggyBanksForAccountPiggyBanksAccountAccountIdGetParams,
   options?: {
     query?: Partial<
       UseQueryOptions<
@@ -796,12 +665,11 @@ export const getGetPiggyBanksForAccountPiggyBanksAccountAccountIdGetQueryOptions
 
   const queryKey =
     queryOptions?.queryKey ??
-    getGetPiggyBanksForAccountPiggyBanksAccountAccountIdGetQueryKey(accountId, params)
+    getGetPiggyBanksForAccountPiggyBanksAccountAccountIdGetQueryKey(accountId)
 
   const queryFn: QueryFunction<
     Awaited<ReturnType<typeof getPiggyBanksForAccountPiggyBanksAccountAccountIdGet>>
-  > = ({ signal }) =>
-    getPiggyBanksForAccountPiggyBanksAccountAccountIdGet(accountId, params, signal)
+  > = ({ signal }) => getPiggyBanksForAccountPiggyBanksAccountAccountIdGet(accountId, signal)
 
   return { queryKey, queryFn, enabled: !!accountId, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof getPiggyBanksForAccountPiggyBanksAccountAccountIdGet>>,
@@ -820,7 +688,6 @@ export function useGetPiggyBanksForAccountPiggyBanksAccountAccountIdGet<
   TError = HTTPValidationError,
 >(
   accountId: string,
-  params: undefined | GetPiggyBanksForAccountPiggyBanksAccountAccountIdGetParams,
   options: {
     query: Partial<
       UseQueryOptions<
@@ -845,7 +712,6 @@ export function useGetPiggyBanksForAccountPiggyBanksAccountAccountIdGet<
   TError = HTTPValidationError,
 >(
   accountId: string,
-  params?: GetPiggyBanksForAccountPiggyBanksAccountAccountIdGetParams,
   options?: {
     query?: Partial<
       UseQueryOptions<
@@ -870,7 +736,6 @@ export function useGetPiggyBanksForAccountPiggyBanksAccountAccountIdGet<
   TError = HTTPValidationError,
 >(
   accountId: string,
-  params?: GetPiggyBanksForAccountPiggyBanksAccountAccountIdGetParams,
   options?: {
     query?: Partial<
       UseQueryOptions<
@@ -891,7 +756,6 @@ export function useGetPiggyBanksForAccountPiggyBanksAccountAccountIdGet<
   TError = HTTPValidationError,
 >(
   accountId: string,
-  params?: GetPiggyBanksForAccountPiggyBanksAccountAccountIdGetParams,
   options?: {
     query?: Partial<
       UseQueryOptions<
@@ -905,7 +769,6 @@ export function useGetPiggyBanksForAccountPiggyBanksAccountAccountIdGet<
 ): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> } {
   const queryOptions = getGetPiggyBanksForAccountPiggyBanksAccountAccountIdGetQueryOptions(
     accountId,
-    params,
     options
   )
 
@@ -947,32 +810,16 @@ export type getPiggyBankEventsPiggyBanksPiggyBankIdEventsGetResponse =
   | getPiggyBankEventsPiggyBanksPiggyBankIdEventsGetResponseSuccess
   | getPiggyBankEventsPiggyBanksPiggyBankIdEventsGetResponseError
 
-export const getGetPiggyBankEventsPiggyBanksPiggyBankIdEventsGetUrl = (
-  piggyBankId: string,
-  params?: GetPiggyBankEventsPiggyBanksPiggyBankIdEventsGetParams
-) => {
-  const normalizedParams = new URLSearchParams()
-
-  Object.entries(params || {}).forEach(([key, value]) => {
-    if (value !== undefined) {
-      normalizedParams.append(key, value === null ? 'null' : value.toString())
-    }
-  })
-
-  const stringifiedParams = normalizedParams.toString()
-
-  return stringifiedParams.length > 0
-    ? `/piggy-banks/${piggyBankId}/events?${stringifiedParams}`
-    : `/piggy-banks/${piggyBankId}/events`
+export const getGetPiggyBankEventsPiggyBanksPiggyBankIdEventsGetUrl = (piggyBankId: string) => {
+  return `/piggy-banks/${piggyBankId}/events`
 }
 
 export const getPiggyBankEventsPiggyBanksPiggyBankIdEventsGet = async (
   piggyBankId: string,
-  params?: GetPiggyBankEventsPiggyBanksPiggyBankIdEventsGetParams,
   options?: RequestInit
 ): Promise<getPiggyBankEventsPiggyBanksPiggyBankIdEventsGetResponse> => {
   return customFetch<getPiggyBankEventsPiggyBanksPiggyBankIdEventsGetResponse>(
-    getGetPiggyBankEventsPiggyBanksPiggyBankIdEventsGetUrl(piggyBankId, params),
+    getGetPiggyBankEventsPiggyBanksPiggyBankIdEventsGetUrl(piggyBankId),
     {
       ...options,
       method: 'GET',
@@ -981,10 +828,9 @@ export const getPiggyBankEventsPiggyBanksPiggyBankIdEventsGet = async (
 }
 
 export const getGetPiggyBankEventsPiggyBanksPiggyBankIdEventsGetQueryKey = (
-  piggyBankId?: string,
-  params?: GetPiggyBankEventsPiggyBanksPiggyBankIdEventsGetParams
+  piggyBankId?: string
 ) => {
-  return [`/piggy-banks/${piggyBankId}/events`, ...(params ? [params] : [])] as const
+  return [`/piggy-banks/${piggyBankId}/events`] as const
 }
 
 export const getGetPiggyBankEventsPiggyBanksPiggyBankIdEventsGetQueryOptions = <
@@ -992,7 +838,6 @@ export const getGetPiggyBankEventsPiggyBanksPiggyBankIdEventsGetQueryOptions = <
   TError = HTTPValidationError,
 >(
   piggyBankId: string,
-  params?: GetPiggyBankEventsPiggyBanksPiggyBankIdEventsGetParams,
   options?: {
     query?: Partial<
       UseQueryOptions<
@@ -1007,11 +852,11 @@ export const getGetPiggyBankEventsPiggyBanksPiggyBankIdEventsGetQueryOptions = <
 
   const queryKey =
     queryOptions?.queryKey ??
-    getGetPiggyBankEventsPiggyBanksPiggyBankIdEventsGetQueryKey(piggyBankId, params)
+    getGetPiggyBankEventsPiggyBanksPiggyBankIdEventsGetQueryKey(piggyBankId)
 
   const queryFn: QueryFunction<
     Awaited<ReturnType<typeof getPiggyBankEventsPiggyBanksPiggyBankIdEventsGet>>
-  > = ({ signal }) => getPiggyBankEventsPiggyBanksPiggyBankIdEventsGet(piggyBankId, params, signal)
+  > = ({ signal }) => getPiggyBankEventsPiggyBanksPiggyBankIdEventsGet(piggyBankId, signal)
 
   return { queryKey, queryFn, enabled: !!piggyBankId, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof getPiggyBankEventsPiggyBanksPiggyBankIdEventsGet>>,
@@ -1030,7 +875,6 @@ export function useGetPiggyBankEventsPiggyBanksPiggyBankIdEventsGet<
   TError = HTTPValidationError,
 >(
   piggyBankId: string,
-  params: undefined | GetPiggyBankEventsPiggyBanksPiggyBankIdEventsGetParams,
   options: {
     query: Partial<
       UseQueryOptions<
@@ -1055,7 +899,6 @@ export function useGetPiggyBankEventsPiggyBanksPiggyBankIdEventsGet<
   TError = HTTPValidationError,
 >(
   piggyBankId: string,
-  params?: GetPiggyBankEventsPiggyBanksPiggyBankIdEventsGetParams,
   options?: {
     query?: Partial<
       UseQueryOptions<
@@ -1080,7 +923,6 @@ export function useGetPiggyBankEventsPiggyBanksPiggyBankIdEventsGet<
   TError = HTTPValidationError,
 >(
   piggyBankId: string,
-  params?: GetPiggyBankEventsPiggyBanksPiggyBankIdEventsGetParams,
   options?: {
     query?: Partial<
       UseQueryOptions<
@@ -1101,7 +943,6 @@ export function useGetPiggyBankEventsPiggyBanksPiggyBankIdEventsGet<
   TError = HTTPValidationError,
 >(
   piggyBankId: string,
-  params?: GetPiggyBankEventsPiggyBanksPiggyBankIdEventsGetParams,
   options?: {
     query?: Partial<
       UseQueryOptions<
@@ -1115,7 +956,6 @@ export function useGetPiggyBankEventsPiggyBanksPiggyBankIdEventsGet<
 ): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> } {
   const queryOptions = getGetPiggyBankEventsPiggyBanksPiggyBankIdEventsGetQueryOptions(
     piggyBankId,
-    params,
     options
   )
 
@@ -1158,36 +998,20 @@ export type createPiggyBankPiggyBanksPostResponse =
   | createPiggyBankPiggyBanksPostResponseSuccess
   | createPiggyBankPiggyBanksPostResponseError
 
-export const getCreatePiggyBankPiggyBanksPostUrl = (
-  params?: CreatePiggyBankPiggyBanksPostParams
-) => {
-  const normalizedParams = new URLSearchParams()
-
-  Object.entries(params || {}).forEach(([key, value]) => {
-    if (value !== undefined) {
-      normalizedParams.append(key, value === null ? 'null' : value.toString())
-    }
-  })
-
-  const stringifiedParams = normalizedParams.toString()
-
-  return stringifiedParams.length > 0 ? `/piggy-banks?${stringifiedParams}` : `/piggy-banks`
+export const getCreatePiggyBankPiggyBanksPostUrl = () => {
+  return `/piggy-banks`
 }
 
 export const createPiggyBankPiggyBanksPost = async (
   piggyBankCreateRequest: PiggyBankCreateRequest,
-  params?: CreatePiggyBankPiggyBanksPostParams,
   options?: RequestInit
 ): Promise<createPiggyBankPiggyBanksPostResponse> => {
-  return customFetch<createPiggyBankPiggyBanksPostResponse>(
-    getCreatePiggyBankPiggyBanksPostUrl(params),
-    {
-      ...options,
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', ...options?.headers },
-      body: JSON.stringify(piggyBankCreateRequest),
-    }
-  )
+  return customFetch<createPiggyBankPiggyBanksPostResponse>(getCreatePiggyBankPiggyBanksPostUrl(), {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(piggyBankCreateRequest),
+  })
 }
 
 export const getCreatePiggyBankPiggyBanksPostMutationOptions = <
@@ -1197,13 +1021,13 @@ export const getCreatePiggyBankPiggyBanksPostMutationOptions = <
   mutation?: UseMutationOptions<
     Awaited<ReturnType<typeof createPiggyBankPiggyBanksPost>>,
     TError,
-    { data: PiggyBankCreateRequest; params?: CreatePiggyBankPiggyBanksPostParams },
+    { data: PiggyBankCreateRequest },
     TContext
   >
 }): UseMutationOptions<
   Awaited<ReturnType<typeof createPiggyBankPiggyBanksPost>>,
   TError,
-  { data: PiggyBankCreateRequest; params?: CreatePiggyBankPiggyBanksPostParams },
+  { data: PiggyBankCreateRequest },
   TContext
 > => {
   const mutationKey = ['createPiggyBankPiggyBanksPost']
@@ -1215,11 +1039,11 @@ export const getCreatePiggyBankPiggyBanksPostMutationOptions = <
 
   const mutationFn: MutationFunction<
     Awaited<ReturnType<typeof createPiggyBankPiggyBanksPost>>,
-    { data: PiggyBankCreateRequest; params?: CreatePiggyBankPiggyBanksPostParams }
+    { data: PiggyBankCreateRequest }
   > = (props) => {
-    const { data, params } = props ?? {}
+    const { data } = props ?? {}
 
-    return createPiggyBankPiggyBanksPost(data, params)
+    return createPiggyBankPiggyBanksPost(data)
   }
 
   return { mutationFn, ...mutationOptions }
@@ -1239,7 +1063,7 @@ export const useCreatePiggyBankPiggyBanksPost = <TError = HTTPValidationError, T
     mutation?: UseMutationOptions<
       Awaited<ReturnType<typeof createPiggyBankPiggyBanksPost>>,
       TError,
-      { data: PiggyBankCreateRequest; params?: CreatePiggyBankPiggyBanksPostParams },
+      { data: PiggyBankCreateRequest },
       TContext
     >
   },
@@ -1247,7 +1071,7 @@ export const useCreatePiggyBankPiggyBanksPost = <TError = HTTPValidationError, T
 ): UseMutationResult<
   Awaited<ReturnType<typeof createPiggyBankPiggyBanksPost>>,
   TError,
-  { data: PiggyBankCreateRequest; params?: CreatePiggyBankPiggyBanksPostParams },
+  { data: PiggyBankCreateRequest },
   TContext
 > => {
   const mutationOptions = getCreatePiggyBankPiggyBanksPostMutationOptions(options)
@@ -1284,33 +1108,17 @@ export type addMoneyToPiggyBankPiggyBanksPiggyBankIdAddPostResponse =
   | addMoneyToPiggyBankPiggyBanksPiggyBankIdAddPostResponseSuccess
   | addMoneyToPiggyBankPiggyBanksPiggyBankIdAddPostResponseError
 
-export const getAddMoneyToPiggyBankPiggyBanksPiggyBankIdAddPostUrl = (
-  piggyBankId: string,
-  params?: AddMoneyToPiggyBankPiggyBanksPiggyBankIdAddPostParams
-) => {
-  const normalizedParams = new URLSearchParams()
-
-  Object.entries(params || {}).forEach(([key, value]) => {
-    if (value !== undefined) {
-      normalizedParams.append(key, value === null ? 'null' : value.toString())
-    }
-  })
-
-  const stringifiedParams = normalizedParams.toString()
-
-  return stringifiedParams.length > 0
-    ? `/piggy-banks/${piggyBankId}/add?${stringifiedParams}`
-    : `/piggy-banks/${piggyBankId}/add`
+export const getAddMoneyToPiggyBankPiggyBanksPiggyBankIdAddPostUrl = (piggyBankId: string) => {
+  return `/piggy-banks/${piggyBankId}/add`
 }
 
 export const addMoneyToPiggyBankPiggyBanksPiggyBankIdAddPost = async (
   piggyBankId: string,
   piggyBankMoneyRequest: PiggyBankMoneyRequest,
-  params?: AddMoneyToPiggyBankPiggyBanksPiggyBankIdAddPostParams,
   options?: RequestInit
 ): Promise<addMoneyToPiggyBankPiggyBanksPiggyBankIdAddPostResponse> => {
   return customFetch<addMoneyToPiggyBankPiggyBanksPiggyBankIdAddPostResponse>(
-    getAddMoneyToPiggyBankPiggyBanksPiggyBankIdAddPostUrl(piggyBankId, params),
+    getAddMoneyToPiggyBankPiggyBanksPiggyBankIdAddPostUrl(piggyBankId),
     {
       ...options,
       method: 'POST',
@@ -1327,21 +1135,13 @@ export const getAddMoneyToPiggyBankPiggyBanksPiggyBankIdAddPostMutationOptions =
   mutation?: UseMutationOptions<
     Awaited<ReturnType<typeof addMoneyToPiggyBankPiggyBanksPiggyBankIdAddPost>>,
     TError,
-    {
-      piggyBankId: string
-      data: PiggyBankMoneyRequest
-      params?: AddMoneyToPiggyBankPiggyBanksPiggyBankIdAddPostParams
-    },
+    { piggyBankId: string; data: PiggyBankMoneyRequest },
     TContext
   >
 }): UseMutationOptions<
   Awaited<ReturnType<typeof addMoneyToPiggyBankPiggyBanksPiggyBankIdAddPost>>,
   TError,
-  {
-    piggyBankId: string
-    data: PiggyBankMoneyRequest
-    params?: AddMoneyToPiggyBankPiggyBanksPiggyBankIdAddPostParams
-  },
+  { piggyBankId: string; data: PiggyBankMoneyRequest },
   TContext
 > => {
   const mutationKey = ['addMoneyToPiggyBankPiggyBanksPiggyBankIdAddPost']
@@ -1353,15 +1153,11 @@ export const getAddMoneyToPiggyBankPiggyBanksPiggyBankIdAddPostMutationOptions =
 
   const mutationFn: MutationFunction<
     Awaited<ReturnType<typeof addMoneyToPiggyBankPiggyBanksPiggyBankIdAddPost>>,
-    {
-      piggyBankId: string
-      data: PiggyBankMoneyRequest
-      params?: AddMoneyToPiggyBankPiggyBanksPiggyBankIdAddPostParams
-    }
+    { piggyBankId: string; data: PiggyBankMoneyRequest }
   > = (props) => {
-    const { piggyBankId, data, params } = props ?? {}
+    const { piggyBankId, data } = props ?? {}
 
-    return addMoneyToPiggyBankPiggyBanksPiggyBankIdAddPost(piggyBankId, data, params)
+    return addMoneyToPiggyBankPiggyBanksPiggyBankIdAddPost(piggyBankId, data)
   }
 
   return { mutationFn, ...mutationOptions }
@@ -1384,11 +1180,7 @@ export const useAddMoneyToPiggyBankPiggyBanksPiggyBankIdAddPost = <
     mutation?: UseMutationOptions<
       Awaited<ReturnType<typeof addMoneyToPiggyBankPiggyBanksPiggyBankIdAddPost>>,
       TError,
-      {
-        piggyBankId: string
-        data: PiggyBankMoneyRequest
-        params?: AddMoneyToPiggyBankPiggyBanksPiggyBankIdAddPostParams
-      },
+      { piggyBankId: string; data: PiggyBankMoneyRequest },
       TContext
     >
   },
@@ -1396,11 +1188,7 @@ export const useAddMoneyToPiggyBankPiggyBanksPiggyBankIdAddPost = <
 ): UseMutationResult<
   Awaited<ReturnType<typeof addMoneyToPiggyBankPiggyBanksPiggyBankIdAddPost>>,
   TError,
-  {
-    piggyBankId: string
-    data: PiggyBankMoneyRequest
-    params?: AddMoneyToPiggyBankPiggyBanksPiggyBankIdAddPostParams
-  },
+  { piggyBankId: string; data: PiggyBankMoneyRequest },
   TContext
 > => {
   const mutationOptions = getAddMoneyToPiggyBankPiggyBanksPiggyBankIdAddPostMutationOptions(options)
@@ -1438,32 +1226,18 @@ export type removeMoneyFromPiggyBankPiggyBanksPiggyBankIdRemovePostResponse =
   | removeMoneyFromPiggyBankPiggyBanksPiggyBankIdRemovePostResponseError
 
 export const getRemoveMoneyFromPiggyBankPiggyBanksPiggyBankIdRemovePostUrl = (
-  piggyBankId: string,
-  params?: RemoveMoneyFromPiggyBankPiggyBanksPiggyBankIdRemovePostParams
+  piggyBankId: string
 ) => {
-  const normalizedParams = new URLSearchParams()
-
-  Object.entries(params || {}).forEach(([key, value]) => {
-    if (value !== undefined) {
-      normalizedParams.append(key, value === null ? 'null' : value.toString())
-    }
-  })
-
-  const stringifiedParams = normalizedParams.toString()
-
-  return stringifiedParams.length > 0
-    ? `/piggy-banks/${piggyBankId}/remove?${stringifiedParams}`
-    : `/piggy-banks/${piggyBankId}/remove`
+  return `/piggy-banks/${piggyBankId}/remove`
 }
 
 export const removeMoneyFromPiggyBankPiggyBanksPiggyBankIdRemovePost = async (
   piggyBankId: string,
   piggyBankMoneyRequest: PiggyBankMoneyRequest,
-  params?: RemoveMoneyFromPiggyBankPiggyBanksPiggyBankIdRemovePostParams,
   options?: RequestInit
 ): Promise<removeMoneyFromPiggyBankPiggyBanksPiggyBankIdRemovePostResponse> => {
   return customFetch<removeMoneyFromPiggyBankPiggyBanksPiggyBankIdRemovePostResponse>(
-    getRemoveMoneyFromPiggyBankPiggyBanksPiggyBankIdRemovePostUrl(piggyBankId, params),
+    getRemoveMoneyFromPiggyBankPiggyBanksPiggyBankIdRemovePostUrl(piggyBankId),
     {
       ...options,
       method: 'POST',
@@ -1480,21 +1254,13 @@ export const getRemoveMoneyFromPiggyBankPiggyBanksPiggyBankIdRemovePostMutationO
   mutation?: UseMutationOptions<
     Awaited<ReturnType<typeof removeMoneyFromPiggyBankPiggyBanksPiggyBankIdRemovePost>>,
     TError,
-    {
-      piggyBankId: string
-      data: PiggyBankMoneyRequest
-      params?: RemoveMoneyFromPiggyBankPiggyBanksPiggyBankIdRemovePostParams
-    },
+    { piggyBankId: string; data: PiggyBankMoneyRequest },
     TContext
   >
 }): UseMutationOptions<
   Awaited<ReturnType<typeof removeMoneyFromPiggyBankPiggyBanksPiggyBankIdRemovePost>>,
   TError,
-  {
-    piggyBankId: string
-    data: PiggyBankMoneyRequest
-    params?: RemoveMoneyFromPiggyBankPiggyBanksPiggyBankIdRemovePostParams
-  },
+  { piggyBankId: string; data: PiggyBankMoneyRequest },
   TContext
 > => {
   const mutationKey = ['removeMoneyFromPiggyBankPiggyBanksPiggyBankIdRemovePost']
@@ -1506,15 +1272,11 @@ export const getRemoveMoneyFromPiggyBankPiggyBanksPiggyBankIdRemovePostMutationO
 
   const mutationFn: MutationFunction<
     Awaited<ReturnType<typeof removeMoneyFromPiggyBankPiggyBanksPiggyBankIdRemovePost>>,
-    {
-      piggyBankId: string
-      data: PiggyBankMoneyRequest
-      params?: RemoveMoneyFromPiggyBankPiggyBanksPiggyBankIdRemovePostParams
-    }
+    { piggyBankId: string; data: PiggyBankMoneyRequest }
   > = (props) => {
-    const { piggyBankId, data, params } = props ?? {}
+    const { piggyBankId, data } = props ?? {}
 
-    return removeMoneyFromPiggyBankPiggyBanksPiggyBankIdRemovePost(piggyBankId, data, params)
+    return removeMoneyFromPiggyBankPiggyBanksPiggyBankIdRemovePost(piggyBankId, data)
   }
 
   return { mutationFn, ...mutationOptions }
@@ -1539,11 +1301,7 @@ export const useRemoveMoneyFromPiggyBankPiggyBanksPiggyBankIdRemovePost = <
     mutation?: UseMutationOptions<
       Awaited<ReturnType<typeof removeMoneyFromPiggyBankPiggyBanksPiggyBankIdRemovePost>>,
       TError,
-      {
-        piggyBankId: string
-        data: PiggyBankMoneyRequest
-        params?: RemoveMoneyFromPiggyBankPiggyBanksPiggyBankIdRemovePostParams
-      },
+      { piggyBankId: string; data: PiggyBankMoneyRequest },
       TContext
     >
   },
@@ -1551,11 +1309,7 @@ export const useRemoveMoneyFromPiggyBankPiggyBanksPiggyBankIdRemovePost = <
 ): UseMutationResult<
   Awaited<ReturnType<typeof removeMoneyFromPiggyBankPiggyBanksPiggyBankIdRemovePost>>,
   TError,
-  {
-    piggyBankId: string
-    data: PiggyBankMoneyRequest
-    params?: RemoveMoneyFromPiggyBankPiggyBanksPiggyBankIdRemovePostParams
-  },
+  { piggyBankId: string; data: PiggyBankMoneyRequest },
   TContext
 > => {
   const mutationOptions =
