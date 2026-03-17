@@ -4,25 +4,14 @@ Diagnostic summary queries for admin API.
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, timedelta
 from typing import Any
 
-from sqlalchemy import case, func, select
+from sqlalchemy import func, select
 
-from vestry.config import settings
 from vestry.ledger.db import initialize_ledger_engine, session_scope
 from vestry.ledger.models import LedgerModel, TransactionModel
-
-
-def _fx_expr():
-    """SQL CASE expression converting amount to base currency."""
-    rates = settings.default_rates
-    whens = [
-        (TransactionModel.currency == cur, TransactionModel.amount * rate)
-        for cur, rate in rates.items()
-        if rate != 1.0
-    ]
-    return case(*whens, else_=TransactionModel.amount)
+from vestry.ledger.repositories.analytics import LedgerAnalyticsRepository
 
 
 async def month_summary(year: int, month: int) -> dict[str, Any]:
@@ -30,8 +19,6 @@ async def month_summary(year: int, month: int) -> dict[str, Any]:
     await initialize_ledger_engine()
     start = date(year, month, 1)
     end = date(year + 1, 1, 1) if month == 12 else date(year, month + 1, 1)
-
-    fx = _fx_expr()
 
     async with session_scope() as session:
         per_type_rows = (
@@ -117,29 +104,13 @@ async def month_summary(year: int, month: int) -> dict[str, Any]:
             for tx_type, currency, cnt, total in per_currency_rows
         ]
 
-        quant_row = (
-            await session.execute(
-                select(
-                    func.coalesce(
-                        func.sum(
-                            case((TransactionModel.type == "income", fx), else_=0)
-                        ),
-                        0,
-                    ).label("income"),
-                    func.coalesce(
-                        func.sum(
-                            case((TransactionModel.type == "expense", fx), else_=0)
-                        ),
-                        0,
-                    ).label("expense"),
-                ).where(
-                    TransactionModel.date >= start,
-                    TransactionModel.date < end,
-                )
-            )
-        ).one()
-        quant_income = float(quant_row.income)
-        quant_expense = float(quant_row.expense)
+    analytics = LedgerAnalyticsRepository()
+    quant_summary = await analytics.get_transaction_summary(
+        start_date=start,
+        end_date=end - timedelta(days=1),
+    )
+    quant_income = float(quant_summary["income"])
+    quant_expense = float(quant_summary["expense"])
 
     return {
         "year": year,
@@ -150,7 +121,7 @@ async def month_summary(year: int, month: int) -> dict[str, Any]:
         "per_ledger": per_ledger,
         "per_currency": per_currency,
         "quant_ssot": {
-            "base_currency": settings.default_base_currency,
+            "base_currency": str(quant_summary["currency"]),
             "income": quant_income,
             "expense": quant_expense,
             "net": quant_income - quant_expense,

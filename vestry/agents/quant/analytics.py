@@ -19,16 +19,6 @@ from vestry.agents.quant.engines.scoring import (
 from vestry.config import settings
 from vestry.ledger.repositories.analytics import LedgerAnalyticsRepository
 
-# Default fallback rates (base: HKD).
-DEFAULT_RATES = {
-    "HKD": 1.0,
-    "USD": 7.8,
-    "CNY": 1.08,
-    "JPY": 0.05,
-    "EUR": 8.5,
-    "GBP": 9.8,
-}
-
 
 def _generate_diagnosis_tags(
     *,
@@ -215,7 +205,7 @@ def _determine_financial_profile(
 
 async def detect_primary_currency(
     fallback_currency: str = "HKD",
-    rates: dict[str, float] = DEFAULT_RATES,  # kept for compatibility
+    rates: dict[str, float] | None = None,
 ) -> str:
     """
     Detect base currency from ledger analytics summary.
@@ -232,7 +222,7 @@ async def detect_primary_currency(
     return fallback_currency
 
 
-def _amount_to_float_base(value: Any, rates: dict[str, float] = DEFAULT_RATES, base_currency: str = "HKD") -> float:
+def _amount_to_float_base(value: Any, rates: dict[str, float] | None = None, base_currency: str = "HKD") -> float:
     """
     Best-effort converter preserved for backward compatibility.
     """
@@ -249,7 +239,7 @@ def _amount_to_float_base(value: Any, rates: dict[str, float] = DEFAULT_RATES, b
     return 0.0
 
 
-def query_expenses(entries, options_map, rates: dict[str, float] = DEFAULT_RATES, base_currency: str = "HKD") -> list[tuple[str, str]]:
+def query_expenses(entries, options_map, rates: dict[str, float] | None = None, base_currency: str = "HKD") -> list[tuple[str, str]]:
     """
     Deprecated sync helper retained for import compatibility.
     """
@@ -257,7 +247,7 @@ def query_expenses(entries, options_map, rates: dict[str, float] = DEFAULT_RATES
     return []
 
 
-def query_income(entries, options_map, rates: dict[str, float] = DEFAULT_RATES, base_currency: str = "HKD") -> list[tuple[str, str]]:
+def query_income(entries, options_map, rates: dict[str, float] | None = None, base_currency: str = "HKD") -> list[tuple[str, str]]:
     """
     Deprecated sync helper retained for import compatibility.
     """
@@ -269,7 +259,7 @@ def monthly_cash_flow(
     entries,
     options_map,
     months: int = 12,
-    rates: dict[str, float] = DEFAULT_RATES,
+    rates: dict[str, float] | None = None,
     base_currency: str = "HKD",
 ) -> list[dict[str, float]]:
     """
@@ -279,7 +269,7 @@ def monthly_cash_flow(
     return []
 
 
-def sum_assets(entries, options_map, rates: dict[str, float] = DEFAULT_RATES, base_currency: str = "HKD") -> float:
+def sum_assets(entries, options_map, rates: dict[str, float] | None = None, base_currency: str = "HKD") -> float:
     _ = entries, options_map, rates, base_currency
     return 0.0
 
@@ -310,7 +300,7 @@ def detect_monthly_anomalies(cash_flow: list[dict[str, float]]) -> list[dict[str
 
 def detect_duplicate_transactions(
     entries: list[Any],
-    rates: dict[str, float] = DEFAULT_RATES,
+    rates: dict[str, float] | None = None,
     base_currency: str = "HKD",
 ) -> list[dict[str, str | float | None]]:
     """
@@ -323,7 +313,7 @@ def detect_duplicate_transactions(
 async def query_net_worth(
     entries,
     options_map,
-    rates: dict[str, float] = DEFAULT_RATES,
+    rates: dict[str, float] | None = None,
     avg_monthly_expense: float = 0.0,
     base_currency: str | None = None,
 ) -> dict[str, Any]:
@@ -335,7 +325,7 @@ async def query_net_worth(
 async def query_liquid_assets(
     entries,
     options_map,
-    rates: dict[str, float] = DEFAULT_RATES,
+    rates: dict[str, float] | None = None,
     base_currency: str | None = None,
 ) -> dict[str, float]:
     _ = entries, options_map, rates, base_currency
@@ -354,7 +344,7 @@ async def query_liquid_assets(
 
 async def get_financial_snapshot(
     months: int = 12,
-    rates: dict[str, float] = DEFAULT_RATES,
+    rates: dict[str, float] | None = None,
 ) -> dict[str, float | dict | list]:
     _ = rates
     repo = LedgerAnalyticsRepository()

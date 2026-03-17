@@ -5,31 +5,19 @@ Diagnostic CLI: quick DB queries for debugging.
 from __future__ import annotations
 
 import asyncio
-from datetime import date
+from datetime import date, timedelta
 
 import typer
 from rich.console import Console
 from rich.table import Table
-from sqlalchemy import case, func, select
+from sqlalchemy import func, select
 
-from vestry.config import settings
 from vestry.ledger.db import initialize_ledger_engine, session_scope
 from vestry.ledger.models import LedgerModel, TransactionModel
+from vestry.ledger.repositories.analytics import LedgerAnalyticsRepository
 
 app = typer.Typer(help="Diagnostic queries.")
 console = Console()
-
-
-def _fx_expr():
-    """SQL CASE expression converting amount to base currency."""
-    rates = settings.default_rates
-    whens = [
-        (TransactionModel.currency == cur, TransactionModel.amount * rate)
-        for cur, rate in rates.items()
-        if rate != 1.0
-    ]
-    return case(*whens, else_=TransactionModel.amount)
-
 
 async def _month_summary(year: int, month: int) -> None:
     await initialize_ledger_engine()
@@ -38,8 +26,6 @@ async def _month_summary(year: int, month: int) -> None:
         end = date(year + 1, 1, 1)
     else:
         end = date(year, month + 1, 1)
-
-    fx = _fx_expr()
 
     async with session_scope() as session:
         # ── 1. Per-type totals ──
@@ -133,25 +119,12 @@ async def _month_summary(year: int, month: int) -> None:
         console.print(t_cur)
 
         # ── 4. Quant SSOT comparison (FX-converted to base currency) ──
-        quant_row = (
-            await session.execute(
-                select(
-                    func.coalesce(
-                        func.sum(case((TransactionModel.type == "income", fx), else_=0)), 0
-                    ).label("income"),
-                    func.coalesce(
-                        func.sum(case((TransactionModel.type == "expense", fx), else_=0)), 0
-                    ).label("expense"),
-                )
-                .where(
-                    TransactionModel.date >= start,
-                    TransactionModel.date < end,
-                )
-            )
-        ).one()
-
-        qi, qe = float(quant_row.income), float(quant_row.expense)
-        base = settings.default_base_currency
+        quant_summary = await LedgerAnalyticsRepository().get_transaction_summary(
+            start_date=start,
+            end_date=end - timedelta(days=1),
+        )
+        qi, qe = float(quant_summary["income"]), float(quant_summary["expense"])
+        base = str(quant_summary["currency"])
         t3 = Table(title=f"Quant SSOT (FX→{base}, same SQL as get_monthly_cashflow): {year}-{month:02d}")
         t3.add_column("Metric", style="cyan")
         t3.add_column(f"Value ({base})", justify="right", style="bold")

@@ -654,7 +654,10 @@ class CashFlowEngine:
         return {
             "expense_original": expense_amount,
             "expense_currency": expense_currency,
+            "reporting_currency": "HKD",
             "fx_rate_used": fx_rate,
+            "expense_reporting_amount": round(base_cost, 2),
+            "expense_buffered_reporting_amount": round(buffered_cost, 2),
             "expense_base_hkd": round(base_cost, 2),
             "expense_buffered_hkd": round(buffered_cost, 2),
             "safety_margin_pct": safety_margin_pct,
@@ -724,7 +727,10 @@ class CashFlowEngine:
         )
         
         # Parse simulation results
-        expense_base = sim_result.get("expense_buffered_hkd", expense_amount * fx_rate)
+        expense_base = sim_result.get(
+            "expense_buffered_reporting_amount",
+            sim_result.get("expense_buffered_hkd", expense_amount * fx_rate),
+        )
         liquid_pre = sim_result.get("liquid_assets_pre", liquid_assets)
         liquid_post = sim_result.get("liquid_assets_post", liquid_assets - expense_base)
         runway_pre = sim_result.get("runway_pre_months", 0.0)

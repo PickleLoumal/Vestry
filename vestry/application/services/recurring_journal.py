@@ -1,0 +1,145 @@
+"""
+Payload builders that route recurring/planning objects through the journal write service.
+"""
+
+from __future__ import annotations
+
+from datetime import date
+from decimal import Decimal
+
+
+def build_subscription_charge_payload(
+    *,
+    subscription_id: str,
+    name: str,
+    amount: Decimal,
+    billing_currency: str,
+    settlement_account_id: str,
+    settlement_currency: str,
+    category_name: str | None,
+    posted_date: date,
+    settled_amount: Decimal | None = None,
+    executed_fx_rate: Decimal | None = None,
+    fx_fee_amount: Decimal | None = None,
+    fx_fee_currency: str | None = None,
+    fx_rate_source: str | None = None,
+    tags: list[str] | None = None,
+) -> dict[str, object]:
+    payload = _base_expense_payload(
+        source_type="subscription",
+        source_id=subscription_id,
+        entry_kind="subscription_charge",
+        description=f"Subscription: {name}",
+        external_ref=f"subscription:{subscription_id}:{posted_date.isoformat()}",
+        amount=amount,
+        original_currency=billing_currency,
+        settlement_account_id=settlement_account_id,
+        settlement_currency=settlement_currency,
+        category_name=category_name,
+        posted_date=posted_date,
+        settled_amount=settled_amount,
+        executed_fx_rate=executed_fx_rate,
+        fx_fee_amount=fx_fee_amount,
+        fx_fee_currency=fx_fee_currency,
+        fx_rate_source=fx_rate_source,
+        tags=tags or ["subscription"],
+    )
+    return payload
+
+
+def build_installment_charge_payload(
+    *,
+    installment_id: str,
+    name: str,
+    payment_number: int,
+    installments_total: int,
+    installment_amount: Decimal,
+    contract_currency: str,
+    settlement_account_id: str,
+    settlement_currency: str,
+    posted_date: date,
+    category_name: str | None,
+    settled_amount: Decimal | None = None,
+    executed_fx_rate: Decimal | None = None,
+    fx_fee_amount: Decimal | None = None,
+    fx_fee_currency: str | None = None,
+    fx_rate_source: str | None = None,
+    tags: list[str] | None = None,
+) -> dict[str, object]:
+    payload = _base_expense_payload(
+        source_type="installment",
+        source_id=installment_id,
+        entry_kind="installment_charge",
+        description=f"Installment: {name} ({payment_number}/{installments_total})",
+        external_ref=f"installment:{installment_id}:{payment_number}",
+        amount=installment_amount,
+        original_currency=contract_currency,
+        settlement_account_id=settlement_account_id,
+        settlement_currency=settlement_currency,
+        category_name=category_name,
+        posted_date=posted_date,
+        settled_amount=settled_amount,
+        executed_fx_rate=executed_fx_rate,
+        fx_fee_amount=fx_fee_amount,
+        fx_fee_currency=fx_fee_currency,
+        fx_rate_source=fx_rate_source,
+        tags=tags or ["installment"],
+    )
+    return payload
+def _base_expense_payload(
+    *,
+    source_type: str,
+    source_id: str,
+    entry_kind: str,
+    description: str,
+    external_ref: str,
+    amount: Decimal,
+    original_currency: str,
+    settlement_account_id: str,
+    settlement_currency: str,
+    category_name: str | None,
+    posted_date: date,
+    settled_amount: Decimal | None,
+    executed_fx_rate: Decimal | None,
+    fx_fee_amount: Decimal | None,
+    fx_fee_currency: str | None,
+    fx_rate_source: str | None,
+    tags: list[str],
+) -> dict[str, object]:
+    normalized_original_currency = original_currency.upper()
+    normalized_settlement_currency = settlement_currency.upper()
+    payload: dict[str, object] = {
+        "type": "expense",
+        "amount": settled_amount or amount,
+        "currency": normalized_settlement_currency,
+        "entry_kind": entry_kind,
+        "description": description,
+        "date": posted_date.isoformat(),
+        "transaction_date": posted_date.isoformat(),
+        "source_account_id": settlement_account_id,
+        "category_name": category_name,
+        "tags": tags,
+        "source_type": source_type,
+        "source_id": source_id,
+        "external_ref": external_ref,
+    }
+
+    if normalized_original_currency != normalized_settlement_currency or settled_amount is not None:
+        if settled_amount is None or executed_fx_rate is None:
+            raise ValueError("Cross-currency recurring charges require settled_amount and executed_fx_rate")
+        payload.update(
+            {
+                "original_amount": amount,
+                "original_currency": normalized_original_currency,
+                "settled_amount": settled_amount,
+                "settled_currency": normalized_settlement_currency,
+                "executed_fx_rate": executed_fx_rate,
+                "fx_rate_source": fx_rate_source,
+            }
+        )
+
+    if fx_fee_amount is not None:
+        payload["fx_fee_amount"] = fx_fee_amount
+        payload["fx_fee_currency"] = (fx_fee_currency or normalized_settlement_currency).upper()
+
+    return payload

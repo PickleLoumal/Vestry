@@ -33,9 +33,9 @@ if TYPE_CHECKING:
 
 # Data query layer (NO calculations - all delegated to engines)
 from vestry.agents.quant.analytics import (
-    DEFAULT_RATES,
     calculate_rebalancing,
     detect_monthly_anomalies,
+    detect_primary_currency,
 )
 
 # Professional financial engines (ALL calculations go here)
@@ -57,6 +57,7 @@ from vestry.agents.quant.reports import build_report
 # NOTE: simulations.py is DEPRECATED - all functionality moved to engines
 # No imports from simulations.py - all calculations delegated to engines
 from vestry.ledger.repositories.analytics import LedgerAnalyticsRepository
+from vestry.ledger.repositories.fx import LedgerFxService
 from vestry.orchestrator.models import QuantDirectives
 
 logger = get_logger(__name__)
@@ -196,6 +197,19 @@ class QuantAgent:
         self.risk_model_engine = RiskModelEngine(market_data=self.market_data_engine)
         self.cashflow_engine = CashFlowEngine(market_data=self.market_data_engine)
         self.scoring_engine = ScoringEngine()
+
+    async def _resolve_reporting_fx_rate(self, currency: str) -> float:
+        from_currency = (currency or "HKD").upper()
+        reporting_currency = await detect_primary_currency(fallback_currency="HKD")
+        if from_currency == reporting_currency:
+            return 1.0
+        try:
+            rate = await LedgerFxService().get_rate(from_currency, reporting_currency)
+            return float(rate)
+        except Exception as exc:
+            raise ValueError(
+                f"Missing FX rate for {from_currency}/{reporting_currency}"
+            ) from exc
 
     @observe(name="quant_execute")
     async def execute(
@@ -406,7 +420,7 @@ class QuantAgent:
                 cash_flow_months=cash_flow_months,
                 shock_income_drop_pct=income_drop_pct,
                 shock_expense_increase_pct=expense_increase_pct,
-                fx_rates=None,  # Use DEFAULT_RATES
+                fx_rates=None,  # Use ledger-backed FxRateModel
                 use_sql=True,  # Always use SQL (fast path)
             )
 
@@ -464,10 +478,10 @@ class QuantAgent:
         params = directives.simulation_params or {}
         amount = float(params.get("amount", 0))
         currency = params.get("currency", "HKD")
-        fx_rates = {"HKD": 1.0, "USD": 7.8, "CNY": 1.08, "JPY": 0.05}
-        fx_rate = fx_rates.get(currency, 1.0)
+        fx_rate = 1.0
 
         try:
+            fx_rate = await self._resolve_reporting_fx_rate(currency)
             report = await self.simulate_spending_plan(
                 expense_amount=amount,
                 expense_currency=currency,
@@ -482,7 +496,10 @@ class QuantAgent:
                 simulation=SimulationResult(
                     expense_original=amount,
                     expense_currency=currency,
+                    reporting_currency=currency,
                     fx_rate_used=fx_rate,
+                    expense_reporting_amount=amount * fx_rate,
+                    expense_buffered_reporting_amount=amount * fx_rate * 1.05,
                     expense_base_hkd=amount * fx_rate,
                     expense_buffered_hkd=amount * fx_rate * 1.05,
                     safety_margin_pct=0.05,
@@ -740,9 +757,7 @@ class QuantAgent:
         amount = float(params.get("amount", 0))
         currency = params.get("currency", "HKD")
 
-        # Get FX rate (simplified - in production, get from Scout)
-        fx_rates = {"HKD": 1.0, "USD": 7.8, "CNY": 1.08, "JPY": 0.05}
-        fx_rate = fx_rates.get(currency, 1.0)
+        fx_rate = await self._resolve_reporting_fx_rate(currency)
 
         return await self.simulate_spending_plan(
             expense_amount=amount, expense_currency=currency, fx_rate=fx_rate
@@ -1046,7 +1061,7 @@ class QuantAgent:
         Execute a full scan with currency normalization.
         Tries Direct SQL first, falls back to API hydration.
         """
-        rates = fx_rates or DEFAULT_RATES
+        _ = fx_rates
 
         # 0. SQL Fast Path
         if use_sql:
@@ -1357,7 +1372,7 @@ class QuantAgent:
         try:
             from vestry.agents.quant.analytics import get_financial_snapshot
             
-            snapshot = await get_financial_snapshot(months=12, rates=DEFAULT_RATES)
+            snapshot = await get_financial_snapshot(months=12)
             
             logger.debug(
                 "quant_simulate_snapshot_complete",
@@ -1371,7 +1386,10 @@ class QuantAgent:
                 simulation=SimulationResult(
                     expense_original=expense_amount,
                     expense_currency=expense_currency,
+                    reporting_currency=expense_currency,
                     fx_rate_used=fx_rate,
+                    expense_reporting_amount=expense_amount * fx_rate,
+                    expense_buffered_reporting_amount=expense_amount * fx_rate * (1 + safety_margin_pct),
                     expense_base_hkd=expense_amount * fx_rate,
                     expense_buffered_hkd=expense_amount * fx_rate * (1 + safety_margin_pct),
                     safety_margin_pct=safety_margin_pct,
@@ -1446,7 +1464,10 @@ class QuantAgent:
         sim_result = SimulationResult(
             expense_original=expense_amount,
             expense_currency=expense_currency,
+            reporting_currency=snapshot.get("base_currency", expense_currency),
             fx_rate_used=fx_rate,
+            expense_reporting_amount=risk_assessment.expense_amount,
+            expense_buffered_reporting_amount=risk_assessment.expense_amount,
             expense_base_hkd=risk_assessment.expense_amount,
             expense_buffered_hkd=risk_assessment.expense_amount,
             safety_margin_pct=safety_margin_pct,

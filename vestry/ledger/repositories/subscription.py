@@ -11,13 +11,22 @@ from typing import Any
 
 from sqlalchemy import select
 
+from vestry.application.services.recurring_journal import build_subscription_charge_payload
+from vestry.application.services.transaction_write import TransactionWriteService
 from vestry.ledger.db import session_scope
-from vestry.ledger.models import SubscriptionModel, TransactionModel
+from vestry.ledger.models import AccountModel, CategoryModel, SubscriptionModel
 from vestry.ledger.repositories.base import LedgerRepositoryBase
+from vestry.ledger.repositories.fx import LedgerFxService
 
 
 class LedgerSubscriptionRepository(LedgerRepositoryBase):
     """CRUD operations for recurring subscriptions."""
+
+    def _get_write_service(self) -> TransactionWriteService:
+        return TransactionWriteService(self._ledger_id)
+
+    def _get_fx_service(self) -> LedgerFxService:
+        return LedgerFxService(self._ledger_id)
 
     async def list(self, active_only: bool = True) -> list[dict[str, Any]]:
         async with session_scope() as session:
@@ -128,6 +137,8 @@ class LedgerSubscriptionRepository(LedgerRepositoryBase):
 
         async with session_scope() as session:
             ledger_id = await self._resolve_ledger_id(session)
+            write_service = self._get_write_service()
+            fx_service = self._get_fx_service()
             due_rows = (
                 (
                     await session.execute(
@@ -147,21 +158,49 @@ class LedgerSubscriptionRepository(LedgerRepositoryBase):
 
             for row in due_rows:
                 posted_date = row.next_billing_date
-                transaction = TransactionModel(
-                    ledger_id=ledger_id,
-                    account_id=row.account_id,
-                    counter_account_id=None,
-                    category_id=row.category_id,
+                account = await session.get(AccountModel, row.account_id)
+                if account is None:
+                    continue
+                category_name = await self._category_name(session, row.category_id)
+
+                settled_amount = None
+                executed_fx_rate = None
+                if row.currency.upper() != account.currency.upper():
+                    executed_fx_rate = await fx_service.get_rate(
+                        row.currency,
+                        account.currency,
+                        as_of=posted_date,
+                        session=session,
+                        ledger_id=ledger_id,
+                    )
+                    settled_amount = await fx_service.convert_amount(
+                        row.amount,
+                        row.currency,
+                        account.currency,
+                        as_of=posted_date,
+                        session=session,
+                        ledger_id=ledger_id,
+                    )
+
+                payload = build_subscription_charge_payload(
+                    subscription_id=self._uuid_str(row.id) or "",
+                    name=row.name,
                     amount=row.amount,
-                    currency=row.currency,
-                    type="expense",
-                    date=posted_date,
-                    description=f"Subscription: {row.name}",
-                    tags=["subscription"],
-                    external_ref=f"subscription:{self._uuid_str(row.id)}:{posted_date.isoformat()}",
+                    billing_currency=row.currency,
+                    settlement_account_id=self._uuid_str(account.id) or "",
+                    settlement_currency=account.currency,
+                    category_name=category_name,
+                    posted_date=posted_date,
+                    settled_amount=settled_amount,
+                    executed_fx_rate=executed_fx_rate,
+                    fx_rate_source="fx_rates",
+                    tags=["subscription", "auto_post"],
                 )
-                session.add(transaction)
-                await session.flush()
+                result = await write_service.create_transaction(
+                    payload,
+                    session=session,
+                    ledger_id=ledger_id,
+                )
 
                 next_date = posted_date
                 while next_date <= run_date:
@@ -171,7 +210,7 @@ class LedgerSubscriptionRepository(LedgerRepositoryBase):
                 posted.append(
                     {
                         "subscription_id": self._uuid_str(row.id),
-                        "transaction_id": self._uuid_str(transaction.id),
+                        "transaction_id": result["transaction"]["id"],
                         "name": row.name,
                         "amount": float(row.amount),
                         "currency": row.currency,
@@ -208,6 +247,12 @@ class LedgerSubscriptionRepository(LedgerRepositoryBase):
             return self._add_months(current, 12)
         # monthly by default
         return self._add_months(current, 1)
+
+    async def _category_name(self, session, category_id) -> str | None:
+        if category_id is None:
+            return None
+        row = await session.get(CategoryModel, category_id)
+        return row.name if row is not None else None
 
     def _add_months(self, current: date, months: int) -> date:
         month_index = current.month - 1 + months

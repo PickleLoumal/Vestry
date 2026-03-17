@@ -4,7 +4,11 @@ Tests for LedgerAnalyticsRepository (PostgreSQL ledger).
 Replaces test_firefly_sql_repo.py after Firefly/MariaDB removal.
 """
 
+from contextlib import asynccontextmanager
+from decimal import Decimal
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
+from uuid import uuid4
 
 import pytest
 
@@ -28,3 +32,181 @@ async def test_connect_initializes_engine():
     with patch("vestry.ledger.repositories.analytics.initialize_ledger_engine", new_callable=AsyncMock) as mock_init:
         await repo.connect()
         mock_init.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_transaction_summary_uses_reporting_currency_and_hybrid_flow_rows(monkeypatch):
+    repo = LedgerAnalyticsRepository()
+
+    class _DummySession:
+        async def scalar(self, _stmt):
+            return 3
+
+    @asynccontextmanager
+    async def _fake_session_scope():
+        yield _DummySession()
+
+    monkeypatch.setattr("vestry.ledger.repositories.analytics.session_scope", _fake_session_scope)
+    monkeypatch.setattr(repo, "_analytics_ledger_id", AsyncMock(return_value="ledger-1"))
+    monkeypatch.setattr(repo, "_base_currency", AsyncMock(return_value="USD"))
+    monkeypatch.setattr(
+        repo,
+        "_flow_rows",
+        AsyncMock(
+            return_value=[
+                {
+                    "type": "income",
+                    "amount_base": 120.0,
+                    "transaction_date": None,
+                    "category": "Salary",
+                    "description": "Salary",
+                },
+                {
+                    "type": "expense",
+                    "amount_base": 45.5,
+                    "transaction_date": None,
+                    "category": "Travel",
+                    "description": "Hotel",
+                },
+            ]
+        ),
+    )
+
+    summary = await repo.get_transaction_summary()
+
+    assert summary["income"] == 120.0
+    assert summary["expense"] == 45.5
+    assert summary["balance"] == 74.5
+    assert summary["entries"] == 3
+    assert summary["currency"] == "USD"
+
+
+@pytest.mark.asyncio
+async def test_transaction_category_breakdown_uses_reporting_currency(monkeypatch):
+    repo = LedgerAnalyticsRepository()
+
+    class _DummySession:
+        async def scalar(self, _stmt):
+            return 0
+
+    @asynccontextmanager
+    async def _fake_session_scope():
+        yield _DummySession()
+
+    monkeypatch.setattr("vestry.ledger.repositories.analytics.session_scope", _fake_session_scope)
+    monkeypatch.setattr(repo, "_analytics_ledger_id", AsyncMock(return_value="ledger-1"))
+    monkeypatch.setattr(repo, "_base_currency", AsyncMock(return_value="HKD"))
+    monkeypatch.setattr(
+        repo,
+        "_flow_rows",
+        AsyncMock(
+            return_value=[
+                {
+                    "type": "expense",
+                    "amount_base": 88.2,
+                    "transaction_date": None,
+                    "category": "Travel",
+                    "description": "Tokyo hotel",
+                },
+                {
+                    "type": "expense",
+                    "amount_base": 12.8,
+                    "transaction_date": None,
+                    "category": "Travel",
+                    "description": "Airport train",
+                },
+                {
+                    "type": "expense",
+                    "amount_base": 25.0,
+                    "transaction_date": None,
+                    "category": "Food",
+                    "description": "Lunch",
+                },
+            ]
+        ),
+    )
+
+    breakdown = await repo.get_transaction_category_breakdown()
+
+    assert breakdown["currency"] == "HKD"
+    assert breakdown["total"] == 2
+    assert breakdown["items"][0] == {
+        "category": "Travel",
+        "amount": 101.0,
+        "entries": 2,
+    }
+
+
+@pytest.mark.asyncio
+async def test_flow_rows_merge_legacy_and_journal_rows_with_category_fallback(monkeypatch):
+    repo = LedgerAnalyticsRepository()
+    legacy_category_id = uuid4()
+    journal_category_id = uuid4()
+
+    class _Result:
+        def __init__(self, rows):
+            self._rows = rows
+
+        def all(self):
+            return self._rows
+
+    class _DummySession:
+        def __init__(self):
+            self._results = iter(
+                [
+                    _Result(
+                        [
+                            SimpleNamespace(
+                                id=uuid4(),
+                                date=None,
+                                description="Coffee",
+                                amount=Decimal("35.5"),
+                                currency="HKD",
+                                type="expense",
+                                tags=["legacy"],
+                                category_id=legacy_category_id,
+                                category_name="Food",
+                            )
+                        ]
+                    ),
+                    _Result(
+                        [
+                            SimpleNamespace(
+                                journal_id=uuid4(),
+                                occurred_at=None,
+                                description="Tokyo hotel",
+                                amount_signed=Decimal("-88.2"),
+                                currency="HKD",
+                                category_id=None,
+                                primary_category_id=journal_category_id,
+                                posting_category_name=None,
+                                primary_category_name="Travel",
+                                projection_tags=["travel"],
+                                entry_kind="foreign_purchase",
+                            )
+                        ]
+                    ),
+                ]
+            )
+
+        async def execute(self, _stmt):
+            return next(self._results)
+
+    monkeypatch.setattr(
+        repo,
+        "_convert_to_base",
+        AsyncMock(side_effect=lambda **kwargs: Decimal(str(kwargs["amount"]))),
+    )
+
+    rows = await repo._flow_rows(
+        session=_DummySession(),
+        ledger_id="ledger-1",
+        base_currency="HKD",
+        tx_type="expense",
+    )
+
+    assert len(rows) == 2
+    assert rows[0]["category"] == "Food"
+    assert rows[0]["category_id"] == str(legacy_category_id)
+    assert rows[1]["category"] == "Travel"
+    assert rows[1]["category_id"] == str(journal_category_id)

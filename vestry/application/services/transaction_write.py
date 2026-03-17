@@ -1,0 +1,603 @@
+"""
+Journal-backed transaction write service with TransactionModel compatibility projection.
+"""
+
+from __future__ import annotations
+
+import uuid
+from datetime import date
+from decimal import Decimal
+from typing import Any
+
+from sqlalchemy import select
+
+from vestry.application.services.journal import (
+    JournalCommand,
+    Money,
+    build_journal_spec,
+)
+from vestry.ledger.db import session_scope
+from vestry.ledger.models import (
+    AccountModel,
+    CategoryModel,
+    FxExecutionContextModel,
+    JournalEntryModel,
+    PostingModel,
+    TransactionModel,
+)
+from vestry.ledger.repositories.base import LedgerRepositoryBase
+
+
+class TransactionWriteService(LedgerRepositoryBase):
+    """Create/update/delete transactions through the journal write model."""
+
+    async def create_transaction(
+        self,
+        payload: dict[str, Any],
+        *,
+        session=None,
+        ledger_id=None,
+    ) -> dict[str, Any]:
+        if session is not None:
+            resolved_ledger_id = ledger_id or await self._resolve_ledger_id(session)
+            return await self._create_transaction_in_session(
+                session=session,
+                ledger_id=resolved_ledger_id,
+                payload=payload,
+            )
+
+        async with session_scope() as owned_session:
+            resolved_ledger_id = ledger_id or await self._resolve_ledger_id(owned_session)
+            return await self._create_transaction_in_session(
+                session=owned_session,
+                ledger_id=resolved_ledger_id,
+                payload=payload,
+            )
+
+    async def update_transaction(
+        self,
+        transaction_id: str,
+        payload: dict[str, Any],
+    ) -> dict[str, Any]:
+        async with session_scope() as session:
+            tx_row = await session.get(TransactionModel, self._coerce_uuid(transaction_id))
+            if tx_row is None:
+                return {
+                    "success": False,
+                    "transaction": None,
+                    "message": "Failed to update transaction",
+                }
+
+            ledger_id = tx_row.ledger_id
+            base_payload = await self._payload_from_existing_row(session, tx_row)
+            updates = dict(payload)
+            merged_payload = {**base_payload, **updates}
+            normalized = await self._normalize_payload(
+                session=session,
+                ledger_id=ledger_id,
+                payload=merged_payload,
+            )
+
+            if tx_row.journal_entry_id is not None:
+                journal_row = await session.get(JournalEntryModel, tx_row.journal_entry_id)
+                if journal_row is not None:
+                    await session.delete(journal_row)
+                    await session.flush()
+
+            journal_row = JournalEntryModel(
+                ledger_id=ledger_id,
+                entry_kind=normalized["journal_spec"].entry_kind,
+                occurred_at=normalized["journal_spec"].occurred_at,
+                description=normalized["journal_spec"].description,
+                primary_category_id=self._coerce_uuid(normalized["journal_spec"].primary_category_id),
+                source_type=normalized["journal_spec"].source_type,
+                source_id=normalized["journal_spec"].source_id or self._uuid_str(tx_row.id),
+                external_ref=normalized["journal_spec"].external_ref,
+                status=normalized["journal_spec"].status,
+            )
+            session.add(journal_row)
+            await session.flush()
+
+            for posting in normalized["journal_spec"].postings:
+                session.add(
+                    PostingModel(
+                        journal_entry_id=journal_row.id,
+                        account_id=self._coerce_uuid(posting.account_id),
+                        posting_role=posting.posting_role,
+                        amount_signed=posting.amount_signed,
+                        currency=posting.currency,
+                        category_id=self._coerce_uuid(posting.category_id),
+                    )
+                )
+
+            if normalized["journal_spec"].fx_execution is not None:
+                fx = normalized["journal_spec"].fx_execution
+                session.add(
+                    FxExecutionContextModel(
+                        journal_entry_id=journal_row.id,
+                        original_amount=fx.original_amount,
+                        original_currency=fx.original_currency,
+                        settled_amount=fx.settled_amount,
+                        settled_currency=fx.settled_currency,
+                        executed_rate=fx.executed_rate,
+                        rate_direction=fx.rate_direction,
+                        fee_amount=fx.fee_amount,
+                        fee_currency=fx.fee_currency,
+                        source=fx.source,
+                    )
+                )
+
+            tx_row.account_id = self._coerce_uuid(normalized["account_id"])
+            tx_row.counter_account_id = self._coerce_uuid(normalized["counter_account_id"])
+            tx_row.category_id = self._coerce_uuid(normalized["category_id"])
+            tx_row.journal_entry_id = journal_row.id
+            tx_row.amount = normalized["projection_amount"]
+            tx_row.currency = normalized["projection_currency"]
+            tx_row.type = normalized["transaction_type"]
+            tx_row.date = normalized["transaction_date"]
+            tx_row.description = normalized["description"]
+            tx_row.tags = normalized["tags"]
+            tx_row.external_ref = normalized["external_ref"]
+            await session.flush()
+
+            return await self._build_response(session, tx_row)
+
+    async def delete_transaction(self, transaction_id: str) -> bool:
+        async with session_scope() as session:
+            tx_row = await session.get(TransactionModel, self._coerce_uuid(transaction_id))
+            if tx_row is None:
+                return False
+            journal_entry_id = tx_row.journal_entry_id
+            await session.delete(tx_row)
+            if journal_entry_id is not None:
+                journal_row = await session.get(JournalEntryModel, journal_entry_id)
+                if journal_row is not None:
+                    await session.delete(journal_row)
+            return True
+
+    async def _create_transaction_in_session(
+        self,
+        *,
+        session,
+        ledger_id,
+        payload: dict[str, Any],
+    ) -> dict[str, Any]:
+        normalized = await self._normalize_payload(
+            session=session,
+            ledger_id=ledger_id,
+            payload=payload,
+        )
+
+        journal_row = JournalEntryModel(
+            ledger_id=ledger_id,
+            entry_kind=normalized["journal_spec"].entry_kind,
+            occurred_at=normalized["journal_spec"].occurred_at,
+            description=normalized["journal_spec"].description,
+            primary_category_id=self._coerce_uuid(normalized["journal_spec"].primary_category_id),
+            source_type=normalized["journal_spec"].source_type,
+            source_id=None,
+            external_ref=normalized["journal_spec"].external_ref,
+            status=normalized["journal_spec"].status,
+        )
+        session.add(journal_row)
+        await session.flush()
+
+        for posting in normalized["journal_spec"].postings:
+            session.add(
+                PostingModel(
+                    journal_entry_id=journal_row.id,
+                    account_id=self._coerce_uuid(posting.account_id),
+                    posting_role=posting.posting_role,
+                    amount_signed=posting.amount_signed,
+                    currency=posting.currency,
+                    category_id=self._coerce_uuid(posting.category_id),
+                )
+            )
+
+        if normalized["journal_spec"].fx_execution is not None:
+            fx = normalized["journal_spec"].fx_execution
+            session.add(
+                FxExecutionContextModel(
+                    journal_entry_id=journal_row.id,
+                    original_amount=fx.original_amount,
+                    original_currency=fx.original_currency,
+                    settled_amount=fx.settled_amount,
+                    settled_currency=fx.settled_currency,
+                    executed_rate=fx.executed_rate,
+                    rate_direction=fx.rate_direction,
+                    fee_amount=fx.fee_amount,
+                    fee_currency=fx.fee_currency,
+                    source=fx.source,
+                )
+            )
+
+        transaction_row = TransactionModel(
+            ledger_id=ledger_id,
+            account_id=self._coerce_uuid(normalized["account_id"]),
+            counter_account_id=self._coerce_uuid(normalized["counter_account_id"]),
+            category_id=self._coerce_uuid(normalized["category_id"]),
+            journal_entry_id=journal_row.id,
+            amount=normalized["projection_amount"],
+            currency=normalized["projection_currency"],
+            type=normalized["transaction_type"],
+            date=normalized["transaction_date"],
+            description=normalized["description"],
+            tags=normalized["tags"],
+            external_ref=normalized["external_ref"],
+        )
+        session.add(transaction_row)
+        await session.flush()
+
+        journal_row.source_id = (
+            normalized["journal_spec"].source_id or self._uuid_str(transaction_row.id)
+        )
+        await session.flush()
+
+        return await self._build_response(session, transaction_row)
+
+    async def _normalize_payload(
+        self,
+        *,
+        session,
+        ledger_id,
+        payload: dict[str, Any],
+    ) -> dict[str, Any]:
+        transaction_type = self._normalize_transaction_type(
+            payload.get("transaction_type") or payload.get("type")
+        )
+        account_id, counter_account_id = self._resolve_accounts_for_write(
+            transaction_type=transaction_type,
+            source_id=payload.get("source_account_id"),
+            destination_id=payload.get("destination_account_id"),
+        )
+        if account_id is None:
+            raise ValueError("source_account_id is required")
+
+        account_rows = await self._load_account_rows(
+            session=session,
+            account_ids=[value for value in (account_id, counter_account_id) if value is not None],
+        )
+        source_row = account_rows[account_id]
+        destination_row = account_rows.get(counter_account_id) if counter_account_id is not None else None
+
+        category_id = await self._resolve_category_id(
+            session=session,
+            ledger_id=ledger_id,
+            transaction_type=transaction_type,
+            category_name=payload.get("category_name"),
+        )
+        fx_fee_category_id = None
+        if payload.get("fx_fee_amount") is not None:
+            fx_fee_category_id = await self._ensure_named_category(
+                session=session,
+                ledger_id=ledger_id,
+                name="fx_fee",
+                category_type="expense",
+            )
+
+        command = self._build_command(
+            payload=payload,
+            transaction_type=transaction_type,
+            source_row=source_row,
+            destination_row=destination_row,
+            category_id=category_id,
+            fx_fee_category_id=fx_fee_category_id,
+        )
+        journal_spec = build_journal_spec(
+            command,
+            account_currency_map={
+                self._uuid_str(row.id) or "": row.currency
+                for row in account_rows.values()
+            },
+        )
+
+        projection_money = command.settled_money or command.original_money
+        if transaction_type == "transfer":
+            projection_money = command.original_money
+
+        return {
+            "transaction_type": transaction_type,
+            "transaction_date": command.occurred_at,
+            "account_id": self._uuid_str(source_row.id),
+            "counter_account_id": self._uuid_str(destination_row.id) if destination_row is not None else None,
+            "category_id": category_id,
+            "description": command.description,
+            "tags": list(payload.get("tags") or []),
+            "external_ref": payload.get("external_ref"),
+            "projection_amount": projection_money.amount,
+            "projection_currency": projection_money.currency,
+            "journal_spec": journal_spec,
+        }
+
+    def _build_command(
+        self,
+        *,
+        payload: dict[str, Any],
+        transaction_type: str,
+        source_row: AccountModel,
+        destination_row: AccountModel | None,
+        category_id: str | None,
+        fx_fee_category_id: str | None,
+    ) -> JournalCommand:
+        amount = self._to_decimal(payload.get("amount"))
+        compatibility_currency = payload.get("currency")
+        source_currency = source_row.currency
+        entry_kind = (payload.get("entry_kind") or self._default_entry_kind(transaction_type)).strip().lower()
+
+        original_money = self._resolve_original_money(
+            payload=payload,
+            amount=amount,
+            fallback_currency=compatibility_currency or source_currency,
+        )
+        settled_money = self._resolve_settled_money(
+            payload=payload,
+            transaction_type=transaction_type,
+            source_row=source_row,
+            destination_row=destination_row,
+            amount=amount,
+            original_money=original_money,
+            entry_kind=entry_kind,
+        )
+        executed_fx_rate = payload.get("executed_fx_rate")
+        fx_fee_money = None
+        if payload.get("fx_fee_amount") is not None:
+            fx_fee_money = Money(
+                amount=self._to_decimal(payload.get("fx_fee_amount")),
+                currency=payload.get("fx_fee_currency") or settled_money.currency,
+            )
+
+        return JournalCommand(
+            entry_kind=entry_kind,
+            occurred_at=self._to_date(payload.get("transaction_date") or payload.get("date")),
+            description=str(payload.get("description") or payload.get("notes") or ""),
+            primary_category_id=category_id,
+            source_account_id=self._uuid_str(source_row.id),
+            destination_account_id=self._uuid_str(destination_row.id) if destination_row is not None else None,
+            original_money=original_money,
+            settled_money=settled_money,
+            executed_fx_rate=self._to_decimal(executed_fx_rate) if executed_fx_rate is not None else None,
+            fx_rate_source=payload.get("fx_rate_source"),
+            fx_fee_money=fx_fee_money,
+            fx_fee_category_id=fx_fee_category_id,
+            source_type=str(payload.get("source_type") or "transaction"),
+            source_id=str(payload["source_id"]) if payload.get("source_id") is not None else None,
+            external_ref=payload.get("external_ref"),
+            status=str(payload.get("status") or "posted"),
+        )
+
+    def _resolve_original_money(
+        self,
+        *,
+        payload: dict[str, Any],
+        amount: Decimal,
+        fallback_currency: str,
+    ) -> Money:
+        if payload.get("original_amount") is not None or payload.get("original_currency") is not None:
+            return Money(
+                amount=self._to_decimal(payload.get("original_amount") or amount),
+                currency=payload.get("original_currency") or fallback_currency,
+            )
+        return Money(amount=amount, currency=fallback_currency)
+
+    def _resolve_settled_money(
+        self,
+        *,
+        payload: dict[str, Any],
+        transaction_type: str,
+        source_row: AccountModel,
+        destination_row: AccountModel | None,
+        amount: Decimal,
+        original_money: Money,
+        entry_kind: str,
+    ) -> Money | None:
+        if payload.get("settled_amount") is not None or payload.get("settled_currency") is not None:
+            fallback_currency = source_row.currency
+            if transaction_type == "transfer" and destination_row is not None:
+                fallback_currency = destination_row.currency
+            return Money(
+                amount=self._to_decimal(payload.get("settled_amount") or amount),
+                currency=payload.get("settled_currency") or fallback_currency,
+            )
+
+        if entry_kind in {"foreign_purchase", "fx_exchange"}:
+            raise ValueError("settled_amount and settled_currency are required for cross-currency writes")
+
+        if transaction_type == "transfer" and destination_row is not None:
+            if source_row.currency != destination_row.currency:
+                raise ValueError("Cross-currency transfer requires explicit settlement fields")
+            return Money(amount=amount, currency=source_row.currency)
+
+        return Money(amount=amount, currency=source_row.currency)
+
+    def _normalize_transaction_type(self, transaction_type: str | None) -> str:
+        normalized = (transaction_type or "expense").strip().lower()
+        mapping = {
+            "withdrawal": "expense",
+            "deposit": "income",
+            "transfer": "transfer",
+            "expense": "expense",
+            "income": "income",
+        }
+        return mapping.get(normalized, "expense")
+
+    def _default_entry_kind(self, transaction_type: str) -> str:
+        if transaction_type == "income":
+            return "income"
+        if transaction_type == "transfer":
+            return "transfer"
+        return "expense"
+
+    def _resolve_accounts_for_write(
+        self,
+        *,
+        transaction_type: str,
+        source_id: str | uuid.UUID | None,
+        destination_id: str | uuid.UUID | None,
+    ) -> tuple[uuid.UUID | None, uuid.UUID | None]:
+        source_uuid = self._coerce_uuid(source_id)
+        destination_uuid = self._coerce_uuid(destination_id)
+        if transaction_type == "transfer":
+            return source_uuid, destination_uuid
+        if transaction_type == "income":
+            return destination_uuid or source_uuid, None
+        return source_uuid or destination_uuid, None
+
+    async def _load_account_rows(
+        self,
+        *,
+        session,
+        account_ids: list[uuid.UUID],
+    ) -> dict[uuid.UUID, AccountModel]:
+        rows = (
+            await session.execute(
+                select(AccountModel).where(AccountModel.id.in_(account_ids))
+            )
+        ).scalars().all()
+        mapped = {row.id: row for row in rows}
+        missing = [account_id for account_id in account_ids if account_id not in mapped]
+        if missing:
+            raise ValueError("Account not found")
+        return mapped
+
+    async def _resolve_category_id(
+        self,
+        *,
+        session,
+        ledger_id,
+        transaction_type: str,
+        category_name: str | None,
+    ) -> str | None:
+        if not category_name:
+            return None
+        category_type = "income" if transaction_type == "income" else "expense"
+        return await self._ensure_named_category(
+            session=session,
+            ledger_id=ledger_id,
+            name=category_name,
+            category_type=category_type,
+        )
+
+    async def _ensure_named_category(
+        self,
+        *,
+        session,
+        ledger_id,
+        name: str,
+        category_type: str,
+    ) -> str:
+        existing = await session.scalar(
+            select(CategoryModel).where(
+                CategoryModel.ledger_id == ledger_id,
+                CategoryModel.name == name,
+                CategoryModel.type == category_type,
+            )
+        )
+        if existing is not None:
+            return self._uuid_str(existing.id) or ""
+
+        row = CategoryModel(
+            ledger_id=ledger_id,
+            name=name,
+            type=category_type,
+        )
+        session.add(row)
+        await session.flush()
+        return self._uuid_str(row.id) or ""
+
+    async def _payload_from_existing_row(
+        self,
+        session,
+        tx_row: TransactionModel,
+    ) -> dict[str, Any]:
+        payload: dict[str, Any] = {
+            "type": tx_row.type,
+            "amount": float(tx_row.amount),
+            "currency": tx_row.currency,
+            "description": tx_row.description,
+            "date": tx_row.date.isoformat(),
+            "transaction_date": tx_row.date.isoformat(),
+            "source_account_id": self._uuid_str(tx_row.account_id),
+            "destination_account_id": self._uuid_str(tx_row.counter_account_id),
+            "tags": list(tx_row.tags or []),
+            "external_ref": tx_row.external_ref,
+        }
+        if tx_row.category_id is not None:
+            category = await session.get(CategoryModel, tx_row.category_id)
+            if category is not None:
+                payload["category_name"] = category.name
+
+        if tx_row.journal_entry_id is not None:
+            fx_row = await session.scalar(
+                select(FxExecutionContextModel).where(
+                    FxExecutionContextModel.journal_entry_id == tx_row.journal_entry_id
+                )
+            )
+            journal_row = await session.get(JournalEntryModel, tx_row.journal_entry_id)
+            if journal_row is not None:
+                payload["entry_kind"] = journal_row.entry_kind
+            if fx_row is not None:
+                payload["original_amount"] = float(fx_row.original_amount)
+                payload["original_currency"] = fx_row.original_currency
+                payload["settled_amount"] = float(fx_row.settled_amount)
+                payload["settled_currency"] = fx_row.settled_currency
+                payload["executed_fx_rate"] = float(fx_row.executed_rate)
+                if fx_row.fee_amount is not None:
+                    payload["fx_fee_amount"] = float(fx_row.fee_amount)
+                    payload["fx_fee_currency"] = fx_row.fee_currency
+                payload["fx_rate_source"] = fx_row.source
+        return payload
+
+    async def _build_response(
+        self,
+        session,
+        tx_row: TransactionModel,
+    ) -> dict[str, Any]:
+        source_account = await session.get(AccountModel, tx_row.account_id)
+        destination_account = (
+            await session.get(AccountModel, tx_row.counter_account_id)
+            if tx_row.counter_account_id is not None
+            else None
+        )
+        category = (
+            await session.get(CategoryModel, tx_row.category_id)
+            if tx_row.category_id is not None
+            else None
+        )
+        journal_row = (
+            await session.get(JournalEntryModel, tx_row.journal_entry_id)
+            if tx_row.journal_entry_id is not None
+            else None
+        )
+        fx_row = await session.scalar(
+            select(FxExecutionContextModel).where(
+                FxExecutionContextModel.journal_entry_id == tx_row.journal_entry_id
+            )
+        ) if tx_row.journal_entry_id is not None else None
+
+        transaction_payload = {
+            "id": self._uuid_str(tx_row.id),
+            "journal_entry_id": self._uuid_str(tx_row.journal_entry_id),
+            "type": tx_row.type,
+            "amount": float(tx_row.amount),
+            "currency": tx_row.currency,
+            "entry_kind": journal_row.entry_kind if journal_row is not None else tx_row.type,
+            "original_amount": float(fx_row.original_amount) if fx_row is not None else None,
+            "original_currency": fx_row.original_currency if fx_row is not None else None,
+            "settled_amount": float(fx_row.settled_amount) if fx_row is not None else float(tx_row.amount),
+            "settled_currency": fx_row.settled_currency if fx_row is not None else tx_row.currency,
+            "executed_fx_rate": float(fx_row.executed_rate) if fx_row is not None else None,
+            "fx_fee_amount": float(fx_row.fee_amount) if fx_row is not None and fx_row.fee_amount is not None else None,
+            "fx_fee_currency": fx_row.fee_currency if fx_row is not None else None,
+            "fx_rate_source": fx_row.source if fx_row is not None else None,
+            "description": tx_row.description,
+            "date": tx_row.date.isoformat(),
+            "source_account": source_account.name if source_account is not None else "",
+            "destination_account": destination_account.name if destination_account is not None else "",
+            "category": category.name if category is not None else None,
+            "tags": list(tx_row.tags or []),
+        }
+        return {
+            "success": True,
+            "transaction": transaction_payload,
+            "message": "Transaction created successfully",
+        }

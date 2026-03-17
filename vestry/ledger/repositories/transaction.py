@@ -11,11 +11,20 @@ from typing import Any
 from sqlalchemy import and_, func, literal, select
 from sqlalchemy.orm import aliased
 
+from vestry.application.services.transaction_write import TransactionWriteService
 from vestry.domain.entities import Transaction
 from vestry.domain.entities.transaction import TransactionType
 from vestry.ledger.db import session_scope
-from vestry.ledger.models import AccountModel, CategoryModel, LedgerModel, TransactionModel
+from vestry.ledger.models import (
+    AccountModel,
+    CategoryModel,
+    FxExecutionContextModel,
+    JournalEntryModel,
+    LedgerModel,
+    TransactionModel,
+)
 from vestry.ledger.repositories.account import LedgerAccountRepository
+from vestry.ledger.repositories.analytics import LedgerAnalyticsRepository
 from vestry.ledger.repositories.base import LedgerRepositoryBase
 
 
@@ -113,43 +122,12 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
         end_date: date | None = None,
         tag: str | None = None,
     ) -> dict[str, float | int]:
-        async with session_scope() as session:
-            ledger_id = await self._resolve_ledger_id(session)
-            conditions = self._build_conditions(
-                ledger_id=ledger_id,
-                start_date=start_date,
-                end_date=end_date,
-                tag=tag,
-            )
-
-            summary_stmt = (
-                select(
-                    TransactionModel.type,
-                    func.coalesce(func.sum(TransactionModel.amount), 0),
-                )
-                .where(and_(*conditions))
-                .group_by(TransactionModel.type)
-            )
-            rows = (await session.execute(summary_stmt)).all()
-            entries = await session.scalar(
-                select(func.count(TransactionModel.id)).where(and_(*conditions))
-            )
-
-            income = 0.0
-            expense = 0.0
-            for tx_type, amount in rows:
-                numeric_amount = float(amount or 0)
-                if tx_type == "income":
-                    income = numeric_amount
-                elif tx_type == "expense":
-                    expense = numeric_amount
-
-            return {
-                "income": income,
-                "expense": expense,
-                "balance": income - expense,
-                "entries": int(entries or 0),
-            }
+        analytics = LedgerAnalyticsRepository(ledger_id=self._ledger_id)
+        return await analytics.get_transaction_summary(
+            start_date=start_date,
+            end_date=end_date,
+            tag=tag,
+        )
 
     async def get_category_breakdown(
         self,
@@ -158,41 +136,13 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
         end_date: date | None = None,
         tag: str | None = None,
     ) -> list[dict[str, float | int | str]]:
-        async with session_scope() as session:
-            ledger_id = await self._resolve_ledger_id(session)
-            conditions = self._build_conditions(
-                ledger_id=ledger_id,
-                start_date=start_date,
-                end_date=end_date,
-                tag=tag,
-            )
-            conditions.append(TransactionModel.type == "expense")
-
-            category_name = func.coalesce(CategoryModel.name, literal("Uncategorized"))
-            stmt = (
-                select(
-                    category_name.label("category"),
-                    func.coalesce(func.sum(TransactionModel.amount), 0).label("amount"),
-                    func.count(TransactionModel.id).label("entries"),
-                )
-                .select_from(TransactionModel)
-                .outerjoin(CategoryModel, TransactionModel.category_id == CategoryModel.id)
-                .where(and_(*conditions))
-                .group_by(category_name)
-                .order_by(
-                    func.coalesce(func.sum(TransactionModel.amount), 0).desc(),
-                    category_name.asc(),
-                )
-            )
-            rows = (await session.execute(stmt)).all()
-            return [
-                {
-                    "category": str(category),
-                    "amount": float(amount or 0),
-                    "entries": int(entries or 0),
-                }
-                for category, amount, entries in rows
-            ]
+        analytics = LedgerAnalyticsRepository(ledger_id=self._ledger_id)
+        result = await analytics.get_transaction_category_breakdown(
+            start_date=start_date,
+            end_date=end_date,
+            tag=tag,
+        )
+        return list(result["items"])
 
     async def get_raw_page(self, page: int = 1, limit: int = 50) -> dict[str, Any]:
         transactions, total = await self.get_page(page=page, limit=limit)
@@ -209,6 +159,16 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
                             {
                                 "amount": str(tx.amount),
                                 "currency_code": tx.currency,
+                                "journal_entry_id": tx.journal_entry_id,
+                                "entry_kind": tx.entry_kind,
+                                "original_amount": str(tx.original_amount) if tx.original_amount is not None else None,
+                                "original_currency": tx.original_currency,
+                                "settled_amount": str(tx.settled_amount) if tx.settled_amount is not None else None,
+                                "settled_currency": tx.settled_currency,
+                                "executed_fx_rate": str(tx.executed_fx_rate) if tx.executed_fx_rate is not None else None,
+                                "fx_fee_amount": str(tx.fx_fee_amount) if tx.fx_fee_amount is not None else None,
+                                "fx_fee_currency": tx.fx_fee_currency,
+                                "fx_rate_source": tx.fx_rate_source,
                                 "source_name": tx.source_account,
                                 "destination_name": tx.destination_account,
                                 "category_name": tx.category,
@@ -244,44 +204,24 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
         notes: str | None = None,
     ) -> Transaction | None:
         normalized_type = self._normalize_type(transaction_type)
-        async with session_scope() as session:
-            ledger_id = await self._resolve_ledger_id(session)
-            account_id, counter_account_id = self._resolve_accounts_for_create(
-                normalized_type=normalized_type,
-                source_id=source_id,
-                destination_id=destination_id,
-            )
-            if account_id is None:
-                return None
-
-            account_row = await session.get(AccountModel, account_id)
-            if account_row is None:
-                return None
-
-            category_id = await self._resolve_category_id(
-                session=session,
-                ledger_id=ledger_id,
-                normalized_type=normalized_type,
-                category_name=category_name,
-            )
-
-            tx = TransactionModel(
-                ledger_id=ledger_id,
-                account_id=account_id,
-                counter_account_id=counter_account_id,
-                category_id=category_id,
-                amount=self._to_decimal(amount),
-                currency=account_row.currency,
-                type=normalized_type,
-                date=self._to_date(tx_date),
-                description=description or notes or "",
-                tags=tags or [],
-                external_ref=None,
-            )
-            session.add(tx)
-            await session.flush()
-            mapped = await self._map_one(session, tx)
-            return mapped
+        service = TransactionWriteService(self._ledger_id)
+        result = await service.create_transaction(
+            {
+                "type": normalized_type,
+                "amount": self._to_decimal(amount),
+                "description": description or notes or "",
+                "date": self._to_date(tx_date).isoformat(),
+                "transaction_date": self._to_date(tx_date).isoformat(),
+                "source_account_id": self._uuid_str(self._coerce_uuid(source_id)),
+                "destination_account_id": self._uuid_str(self._coerce_uuid(destination_id)),
+                "category_name": category_name,
+                "tags": tags or [],
+            }
+        )
+        tx_payload = result.get("transaction")
+        if not result.get("success") or tx_payload is None:
+            return None
+        return self._payload_to_domain_transaction(tx_payload)
 
     async def update_transaction(
         self,
@@ -295,59 +235,34 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
         category_name: str | None = None,
         tags: list[str] | None = None,
     ) -> Transaction | None:
-        async with session_scope() as session:
-            tx = await session.get(TransactionModel, self._coerce_uuid(transaction_id))
-            if tx is None:
-                return None
-            # Use the transaction's own ledger_id for subsequent operations
-            # (category resolution, etc.) — the tx ID is already a unique identifier
-            ledger_id = tx.ledger_id
+        service = TransactionWriteService(self._ledger_id)
+        payload: dict[str, Any] = {}
+        if transaction_type is not None:
+            payload["type"] = self._normalize_type(transaction_type)
+        if amount is not None:
+            payload["amount"] = self._to_decimal(amount)
+        if description is not None:
+            payload["description"] = description
+        if tx_date is not None:
+            payload["date"] = self._to_date(tx_date).isoformat()
+            payload["transaction_date"] = self._to_date(tx_date).isoformat()
+        if source_id is not None:
+            payload["source_account_id"] = self._uuid_str(self._coerce_uuid(source_id))
+        if destination_id is not None:
+            payload["destination_account_id"] = self._uuid_str(self._coerce_uuid(destination_id))
+        if category_name is not None:
+            payload["category_name"] = category_name
+        if tags is not None:
+            payload["tags"] = tags
 
-            normalized_type = tx.type
-            if transaction_type is not None:
-                normalized_type = self._normalize_type(transaction_type)
-                tx.type = normalized_type
-
-            if amount is not None:
-                tx.amount = self._to_decimal(amount)
-            if description is not None:
-                tx.description = description
-            if tx_date is not None:
-                tx.date = self._to_date(tx_date)
-            if tags is not None:
-                tx.tags = tags
-
-            if source_id is not None or destination_id is not None:
-                account_id, counter_account_id = self._resolve_accounts_for_create(
-                    normalized_type=normalized_type,
-                    source_id=source_id if source_id is not None else tx.account_id,
-                    destination_id=destination_id if destination_id is not None else tx.counter_account_id,
-                )
-                if account_id is None:
-                    return None
-                tx.account_id = account_id
-                tx.counter_account_id = counter_account_id
-
-            if category_name is not None:
-                tx.category_id = await self._resolve_category_id(
-                    session=session,
-                    ledger_id=ledger_id,
-                    normalized_type=normalized_type,
-                    category_name=category_name,
-                )
-
-            await session.flush()
-            mapped = await self._map_one(session, tx)
-            return mapped
+        result = await service.update_transaction(transaction_id, payload)
+        tx_payload = result.get("transaction")
+        if not result.get("success") or tx_payload is None:
+            return None
+        return self._payload_to_domain_transaction(tx_payload)
 
     async def delete_transaction(self, transaction_id: str) -> bool:
-        async with session_scope() as session:
-            ledger_id = await self._resolve_ledger_id(session)
-            tx = await session.get(TransactionModel, self._coerce_uuid(transaction_id))
-            if tx is None or tx.ledger_id != ledger_id:
-                return False
-            await session.delete(tx)
-            return True
+        return await TransactionWriteService(self._ledger_id).delete_transaction(transaction_id)
 
     async def get_accounts_for_type(self, transaction_type: str) -> dict[str, list[dict[str, Any]]]:
         repo = LedgerAccountRepository(ledger_id=self._ledger_id)
@@ -448,6 +363,7 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
         source_account_name = None
         destination_account_name = None
         category_name = None
+        destination = None
 
         source = await session.get(AccountModel, row.account_id)
         if source is not None:
@@ -467,6 +383,20 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
             "transfer": TransactionType.TRANSFER,
             "investment": TransactionType.INVESTMENT,
         }.get(row.type, TransactionType.EXPENSE)
+        journal_row = (
+            await session.get(JournalEntryModel, row.journal_entry_id)
+            if row.journal_entry_id is not None
+            else None
+        )
+        fx_row = (
+            await session.scalar(
+                select(FxExecutionContextModel).where(
+                    FxExecutionContextModel.journal_entry_id == row.journal_entry_id
+                )
+            )
+            if row.journal_entry_id is not None
+            else None
+        )
 
         return Transaction(
             id=self._uuid_str(row.id) or "",
@@ -483,5 +413,47 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
             destination_type=destination.type if row.counter_account_id and destination_account_name else None,
             tags=row.tags or [],
             external_id=row.external_ref,
+            journal_entry_id=self._uuid_str(row.journal_entry_id),
+            entry_kind=journal_row.entry_kind if journal_row is not None else row.type,
+            original_amount=self._to_decimal(fx_row.original_amount) if fx_row is not None else None,
+            original_currency=fx_row.original_currency if fx_row is not None else None,
+            settled_amount=self._to_decimal(fx_row.settled_amount) if fx_row is not None else self._to_decimal(row.amount),
+            settled_currency=fx_row.settled_currency if fx_row is not None else row.currency,
+            executed_fx_rate=self._to_decimal(fx_row.executed_rate) if fx_row is not None else None,
+            fx_fee_amount=self._to_decimal(fx_row.fee_amount) if fx_row is not None and fx_row.fee_amount is not None else None,
+            fx_fee_currency=fx_row.fee_currency if fx_row is not None else None,
+            fx_rate_source=fx_row.source if fx_row is not None else None,
             created_at=row.created_at,
+        )
+
+    def _payload_to_domain_transaction(self, payload: dict[str, Any]) -> Transaction:
+        tx_type = {
+            "income": TransactionType.INCOME,
+            "expense": TransactionType.EXPENSE,
+            "transfer": TransactionType.TRANSFER,
+            "investment": TransactionType.INVESTMENT,
+        }.get(str(payload.get("type") or "expense"), TransactionType.EXPENSE)
+        return Transaction(
+            id=str(payload.get("id") or ""),
+            amount=self._to_decimal(payload.get("amount")),
+            currency=str(payload.get("currency") or "HKD"),
+            transaction_type=tx_type,
+            date=self._to_date(payload.get("date")),
+            description=str(payload.get("description") or ""),
+            ledger_id=self._ledger_id,
+            category=payload.get("category"),
+            source_account=payload.get("source_account"),
+            destination_account=payload.get("destination_account"),
+            tags=list(payload.get("tags") or []),
+            journal_entry_id=payload.get("journal_entry_id"),
+            entry_kind=payload.get("entry_kind"),
+            original_amount=self._to_decimal(payload.get("original_amount")) if payload.get("original_amount") is not None else None,
+            original_currency=payload.get("original_currency"),
+            settled_amount=self._to_decimal(payload.get("settled_amount")) if payload.get("settled_amount") is not None else None,
+            settled_currency=payload.get("settled_currency"),
+            executed_fx_rate=self._to_decimal(payload.get("executed_fx_rate")) if payload.get("executed_fx_rate") is not None else None,
+            fx_fee_amount=self._to_decimal(payload.get("fx_fee_amount")) if payload.get("fx_fee_amount") is not None else None,
+            fx_fee_currency=payload.get("fx_fee_currency"),
+            fx_rate_source=payload.get("fx_rate_source"),
+            external_id=None,
         )

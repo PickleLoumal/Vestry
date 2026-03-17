@@ -45,6 +45,7 @@ def _map_to_response(piggy_bank) -> PiggyBankResponse:
         account_id=piggy_bank.account_id,
         account_name=piggy_bank.account_name,
         currency_code=piggy_bank.currency_code,
+        target_currency=piggy_bank.target_currency or piggy_bank.currency_code,
         current_amount=float(piggy_bank.current_amount),
         target_amount=float(piggy_bank.target_amount) if piggy_bank.target_amount else None,
         percentage=piggy_bank.percentage,
@@ -181,6 +182,7 @@ async def create_piggy_bank(
             name=request.name,
             account_id=request.account_id,
             target_amount=request.target_amount,
+            target_currency=request.target_currency,
             current_amount=request.current_amount,
             start_date=request.start_date,
             target_date=request.target_date,
@@ -206,6 +208,8 @@ async def create_piggy_bank(
                 message="Failed to create piggy bank",
             )
     except Exception as e:
+        if isinstance(e, ValueError):
+            raise HTTPException(status_code=400, detail=str(e)) from e
         logger.exception("piggy_bank_create_error", error=str(e))
         raise HTTPException(status_code=500, detail="Failed to create piggy bank") from e
 
@@ -227,6 +231,7 @@ async def update_piggy_bank(
             piggy_bank_id=piggy_bank_id,
             name=request.name,
             target_amount=request.target_amount,
+            target_currency=request.target_currency,
             current_amount=request.current_amount,
             start_date=request.start_date,
             target_date=request.target_date,
@@ -252,6 +257,8 @@ async def update_piggy_bank(
                 message="Failed to update piggy bank",
             )
     except Exception as e:
+        if isinstance(e, ValueError):
+            raise HTTPException(status_code=400, detail=str(e)) from e
         logger.exception("piggy_bank_update_error", error=str(e), piggy_bank_id=piggy_bank_id)
         raise HTTPException(status_code=500, detail="Failed to update piggy bank") from e
 

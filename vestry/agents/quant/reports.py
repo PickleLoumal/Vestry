@@ -77,6 +77,7 @@ def build_report(
             total_assets=net_worth["total_assets"],
             total_liabilities=net_worth["total_liabilities"],
             net_worth=net_worth["net_worth"],
+            base_currency=net_worth.get("base_currency", "HKD"),
             mom_change=mom_change,
             assets_breakdown=items,
             financial_structure=financial_structure,

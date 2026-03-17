@@ -31,6 +31,14 @@ class LedgerModel(Base):
 
     accounts: Mapped[list["AccountModel"]] = relationship(back_populates="ledger", cascade="all, delete-orphan")
     categories: Mapped[list["CategoryModel"]] = relationship(back_populates="ledger", cascade="all, delete-orphan")
+    journal_entries: Mapped[list["JournalEntryModel"]] = relationship(
+        back_populates="ledger",
+        cascade="all, delete-orphan",
+    )
+    fx_rates: Mapped[list["FxRateModel"]] = relationship(
+        back_populates="ledger",
+        cascade="all, delete-orphan",
+    )
     transactions: Mapped[list["TransactionModel"]] = relationship(back_populates="ledger", cascade="all, delete-orphan")
 
 
@@ -99,6 +107,143 @@ class CategoryModel(Base):
     transactions: Mapped[list["TransactionModel"]] = relationship(back_populates="category")
 
 
+class JournalEntryModel(Base):
+    __tablename__ = "journal_entries"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    ledger_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("ledgers.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    entry_kind: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
+    occurred_at: Mapped[date] = mapped_column(Date, nullable=False, index=True)
+    description: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    primary_category_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("categories.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    source_type: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    source_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    external_ref: Mapped[str | None] = mapped_column(String(255), nullable=True, index=True)
+    status: Mapped[str] = mapped_column(String(32), nullable=False, default="posted")
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+
+    ledger: Mapped["LedgerModel"] = relationship(back_populates="journal_entries")
+    primary_category: Mapped["CategoryModel | None"] = relationship(
+        foreign_keys=[primary_category_id]
+    )
+    postings: Mapped[list["PostingModel"]] = relationship(
+        back_populates="journal_entry",
+        cascade="all, delete-orphan",
+    )
+    fx_execution_context: Mapped["FxExecutionContextModel | None"] = relationship(
+        back_populates="journal_entry",
+        cascade="all, delete-orphan",
+        uselist=False,
+    )
+    transaction_projection: Mapped["TransactionModel | None"] = relationship(
+        back_populates="journal_entry",
+        uselist=False,
+    )
+
+
+class PostingModel(Base):
+    __tablename__ = "postings"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    journal_entry_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("journal_entries.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    account_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("accounts.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    posting_role: Mapped[str] = mapped_column(String(32), nullable=False)
+    amount_signed: Mapped[Decimal] = mapped_column(Numeric(18, 2), nullable=False)
+    currency: Mapped[str] = mapped_column(String(3), nullable=False)
+    category_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("categories.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+
+    journal_entry: Mapped["JournalEntryModel"] = relationship(back_populates="postings")
+    account: Mapped["AccountModel"] = relationship(foreign_keys=[account_id])
+    category: Mapped["CategoryModel | None"] = relationship(foreign_keys=[category_id])
+
+
+class FxExecutionContextModel(Base):
+    __tablename__ = "fx_execution_contexts"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    journal_entry_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("journal_entries.id", ondelete="CASCADE"),
+        nullable=False,
+        unique=True,
+        index=True,
+    )
+    original_amount: Mapped[Decimal] = mapped_column(Numeric(18, 6), nullable=False)
+    original_currency: Mapped[str] = mapped_column(String(3), nullable=False)
+    settled_amount: Mapped[Decimal] = mapped_column(Numeric(18, 6), nullable=False)
+    settled_currency: Mapped[str] = mapped_column(String(3), nullable=False)
+    executed_rate: Mapped[Decimal] = mapped_column(Numeric(18, 10), nullable=False)
+    rate_direction: Mapped[str] = mapped_column(String(32), nullable=False, default="settled_per_original")
+    fee_amount: Mapped[Decimal | None] = mapped_column(Numeric(18, 6), nullable=True)
+    fee_currency: Mapped[str | None] = mapped_column(String(3), nullable=True)
+    source: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+
+    journal_entry: Mapped["JournalEntryModel"] = relationship(back_populates="fx_execution_context")
+
+
+class FxRateModel(Base):
+    __tablename__ = "fx_rates"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    ledger_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("ledgers.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    base_currency: Mapped[str] = mapped_column(String(3), nullable=False, index=True)
+    quote_currency: Mapped[str] = mapped_column(String(3), nullable=False, index=True)
+    rate: Mapped[Decimal] = mapped_column(Numeric(18, 10), nullable=False)
+    as_of: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, index=True)
+    source: Mapped[str] = mapped_column(String(64), nullable=False, default="seed")
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+
+    ledger: Mapped["LedgerModel"] = relationship(back_populates="fx_rates")
+
+
 class TransactionModel(Base):
     __tablename__ = "transactions"
 
@@ -127,6 +272,12 @@ class TransactionModel(Base):
         nullable=True,
         index=True,
     )
+    journal_entry_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("journal_entries.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
     amount: Mapped[Decimal] = mapped_column(Numeric(18, 2), nullable=False)
     currency: Mapped[str] = mapped_column(String(3), nullable=False, default="HKD")
     type: Mapped[str] = mapped_column(String(32), nullable=False, default="expense")
@@ -147,6 +298,9 @@ class TransactionModel(Base):
         back_populates="counter_transactions",
     )
     category: Mapped["CategoryModel | None"] = relationship(back_populates="transactions")
+    journal_entry: Mapped["JournalEntryModel | None"] = relationship(
+        back_populates="transaction_projection"
+    )
 
 
 class BudgetModel(Base):
@@ -168,6 +322,29 @@ class BudgetModel(Base):
     )
     amount: Mapped[Decimal] = mapped_column(Numeric(18, 2), nullable=False)
     currency: Mapped[str] = mapped_column(String(3), nullable=False, default="HKD")
+    budget_amount_original: Mapped[Decimal] = mapped_column(
+        Numeric(18, 2),
+        nullable=False,
+        default=Decimal("0"),
+    )
+    budget_currency_original: Mapped[str] = mapped_column(String(3), nullable=False, default="HKD")
+    comparison_amount_base: Mapped[Decimal] = mapped_column(
+        Numeric(18, 2),
+        nullable=False,
+        default=Decimal("0"),
+    )
+    comparison_currency: Mapped[str] = mapped_column(String(3), nullable=False, default="HKD")
+    comparison_fx_rate_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("fx_rates.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    comparison_policy: Mapped[str] = mapped_column(
+        String(32),
+        nullable=False,
+        default="fixed_at_create",
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,
@@ -300,6 +477,7 @@ class PiggyBankModel(Base):
     target_amount: Mapped[Decimal | None] = mapped_column(Numeric(18, 2), nullable=True)
     current_amount: Mapped[Decimal] = mapped_column(Numeric(18, 2), nullable=False, default=Decimal("0"))
     currency: Mapped[str] = mapped_column(String(3), nullable=False, default="HKD")
+    target_currency: Mapped[str] = mapped_column(String(3), nullable=False, default="HKD")
     start_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     target_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)

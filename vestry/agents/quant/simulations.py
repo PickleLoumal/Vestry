@@ -213,7 +213,10 @@ def simulate_discrete_expense(
     return {
         "expense_original": expense_amount,
         "expense_currency": expense_currency,
+        "reporting_currency": "HKD",
         "fx_rate_used": fx_rate,
+        "expense_reporting_amount": round(base_cost, 2),
+        "expense_buffered_reporting_amount": round(buffered_cost, 2),
         "expense_base_hkd": round(base_cost, 2),
         "expense_buffered_hkd": round(buffered_cost, 2),
         "safety_margin_pct": safety_margin_pct,

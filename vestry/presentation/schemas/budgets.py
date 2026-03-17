@@ -18,6 +18,18 @@ class BudgetUpsertRequest(BaseModel):
     period_value: str = Field(..., min_length=4, max_length=16)
     amount: float = Field(..., gt=0)
     currency: str = Field(default="HKD", min_length=3, max_length=3)
+    comparison_amount_base: float | None = Field(
+        default=None,
+        gt=0,
+        description="Optional explicit comparison amount in ledger base currency",
+    )
+    comparison_currency: str | None = Field(
+        default=None,
+        min_length=3,
+        max_length=3,
+        description="Comparison/reporting currency. Must equal ledger.base_currency when provided.",
+    )
+    comparison_policy: Literal["fixed_at_create"] = Field(default="fixed_at_create")
     category_id: str | None = Field(default=None, description="Optional category scope")
 
 
@@ -32,6 +44,11 @@ class BudgetResponse(BaseModel):
     category_id: str | None = None
     amount: float
     currency: str
+    budget_amount_original: float
+    budget_currency_original: str
+    comparison_amount_base: float
+    comparison_currency: str
+    comparison_policy: str
 
 
 class BudgetListResponse(BaseModel):

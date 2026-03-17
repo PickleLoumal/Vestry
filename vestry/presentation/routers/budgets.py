@@ -49,6 +49,9 @@ async def upsert_budget(request: BudgetUpsertRequest) -> BudgetResponse:
             period_value=request.period_value,
             amount=request.amount,
             currency=request.currency,
+            comparison_amount_base=request.comparison_amount_base,
+            comparison_currency=request.comparison_currency,
+            comparison_policy=request.comparison_policy,
             category_id=request.category_id,
         )
     except ValueError as exc:

@@ -45,6 +45,16 @@ class Transaction:
     destination_type: str | None = None
     tags: list[str] = field(default_factory=list)
     external_id: str | None = None
+    journal_entry_id: str | None = None
+    entry_kind: str | None = None
+    original_amount: Decimal | None = None
+    original_currency: str | None = None
+    settled_amount: Decimal | None = None
+    settled_currency: str | None = None
+    executed_fx_rate: Decimal | None = None
+    fx_fee_amount: Decimal | None = None
+    fx_fee_currency: str | None = None
+    fx_rate_source: str | None = None
     created_at: datetime | None = None
 
     def is_expense(self) -> bool:
@@ -79,6 +89,16 @@ class Transaction:
             destination_type=self.destination_type,
             tags=self.tags.copy(),
             external_id=self.external_id,
+            journal_entry_id=self.journal_entry_id,
+            entry_kind=self.entry_kind,
+            original_amount=self.original_amount,
+            original_currency=self.original_currency,
+            settled_amount=self.settled_amount,
+            settled_currency=self.settled_currency,
+            executed_fx_rate=self.executed_fx_rate,
+            fx_fee_amount=self.fx_fee_amount,
+            fx_fee_currency=self.fx_fee_currency,
+            fx_rate_source=self.fx_rate_source,
             created_at=self.created_at,
         )
 

@@ -1,0 +1,225 @@
+from __future__ import annotations
+
+from datetime import date
+from decimal import Decimal
+
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from vestry.domain.entities.transaction import Transaction, TransactionType
+from vestry.presentation.routers import transactions
+
+
+def _transactions_app() -> FastAPI:
+    app = FastAPI()
+    app.include_router(transactions.router, prefix="/transactions")
+    return app
+
+
+def _foreign_purchase_payload() -> dict[str, object]:
+    return {
+        "type": "expense",
+        "amount": 88.2,
+        "currency": "HKD",
+        "entry_kind": "foreign_purchase",
+        "original_amount": 1680,
+        "original_currency": "JPY",
+        "settled_amount": 88.2,
+        "settled_currency": "HKD",
+        "executed_fx_rate": 0.0525,
+        "fx_fee_amount": 2.5,
+        "fx_fee_currency": "HKD",
+        "fx_rate_source": "statement",
+        "description": "Tokyo hotel",
+        "date": "2026-03-17",
+        "source_account_id": "account-hkd",
+        "category_name": "Travel",
+        "tags": ["travel"],
+    }
+
+
+def _service_result() -> dict[str, object]:
+    return {
+        "success": True,
+        "transaction": {
+            "id": "tx-foreign-1",
+            "type": "expense",
+            "amount": 88.2,
+            "currency": "HKD",
+            "entry_kind": "foreign_purchase",
+            "original_amount": 1680.0,
+            "original_currency": "JPY",
+            "settled_amount": 88.2,
+            "settled_currency": "HKD",
+            "executed_fx_rate": 0.0525,
+            "fx_fee_amount": 2.5,
+            "fx_fee_currency": "HKD",
+            "fx_rate_source": "statement",
+            "description": "Tokyo hotel",
+            "date": "2026-03-17",
+            "source_account": "HSBC One",
+            "destination_account": "",
+            "category": "Travel",
+            "tags": ["travel"],
+        },
+        "message": "Transaction created successfully",
+    }
+
+
+def test_create_transaction_routes_multi_currency_fields_to_write_service(monkeypatch) -> None:
+    class _WriteService:
+        def __init__(self) -> None:
+            self.payload: dict[str, object] | None = None
+
+        async def create_transaction(self, payload: dict[str, object]) -> dict[str, object]:
+            self.payload = payload
+            return _service_result()
+
+    service = _WriteService()
+    monkeypatch.setattr(transactions, "_get_write_service", lambda: service, raising=False)
+    client = TestClient(_transactions_app())
+
+    response = client.post(
+        "/transactions",
+        json=_foreign_purchase_payload(),
+        headers={"Authorization": "Bearer dev-token"},
+    )
+
+    assert response.status_code == 200
+    assert service.payload is not None
+    assert service.payload["entry_kind"] == "foreign_purchase"
+    assert service.payload["original_currency"] == "JPY"
+    assert service.payload["settled_currency"] == "HKD"
+    assert service.payload["fx_rate_source"] == "statement"
+
+    body = response.json()
+    assert body["transaction"]["entry_kind"] == "foreign_purchase"
+    assert body["transaction"]["original_currency"] == "JPY"
+    assert body["transaction"]["fx_fee_amount"] == 2.5
+
+
+def test_update_transaction_routes_multi_currency_fields_to_write_service(monkeypatch) -> None:
+    class _WriteService:
+        def __init__(self) -> None:
+            self.payload: dict[str, object] | None = None
+            self.transaction_id: str | None = None
+
+        async def update_transaction(
+            self,
+            transaction_id: str,
+            payload: dict[str, object],
+        ) -> dict[str, object]:
+            self.transaction_id = transaction_id
+            self.payload = payload
+            return _service_result()
+
+    service = _WriteService()
+    monkeypatch.setattr(transactions, "_get_write_service", lambda: service, raising=False)
+    client = TestClient(_transactions_app())
+
+    response = client.put(
+        "/transactions/tx-foreign-1",
+        json=_foreign_purchase_payload(),
+        headers={"Authorization": "Bearer dev-token"},
+    )
+
+    assert response.status_code == 200
+    assert service.transaction_id == "tx-foreign-1"
+    assert service.payload is not None
+    assert service.payload["entry_kind"] == "foreign_purchase"
+    assert service.payload["executed_fx_rate"] == Decimal("0.0525")
+
+
+def test_update_transaction_preserves_explicit_nulls_for_fx_reset(monkeypatch) -> None:
+    class _WriteService:
+        def __init__(self) -> None:
+            self.payload: dict[str, object] | None = None
+
+        async def update_transaction(
+            self,
+            transaction_id: str,
+            payload: dict[str, object],
+        ) -> dict[str, object]:
+            self.payload = payload
+            return _service_result()
+
+    service = _WriteService()
+    monkeypatch.setattr(transactions, "_get_write_service", lambda: service, raising=False)
+    client = TestClient(_transactions_app())
+    payload = _foreign_purchase_payload()
+    payload.update(
+        {
+            "entry_kind": "expense",
+            "original_amount": None,
+            "original_currency": None,
+            "settled_amount": None,
+            "settled_currency": None,
+            "executed_fx_rate": None,
+            "fx_fee_amount": None,
+            "fx_fee_currency": None,
+            "fx_rate_source": None,
+        }
+    )
+
+    response = client.put(
+        "/transactions/tx-foreign-1",
+        json=payload,
+        headers={"Authorization": "Bearer dev-token"},
+    )
+
+    assert response.status_code == 200
+    assert service.payload is not None
+    assert "executed_fx_rate" in service.payload
+    assert service.payload["executed_fx_rate"] is None
+    assert service.payload["entry_kind"] == "expense"
+
+
+def test_list_transactions_includes_journal_fx_fields(monkeypatch) -> None:
+    class _Repo:
+        async def get_page(self, page: int, limit: int, tag: str | None = None):
+            _ = page, limit, tag
+            return (
+                [
+                    Transaction(
+                        id="tx-foreign-1",
+                        amount=Decimal("88.2"),
+                        currency="HKD",
+                        transaction_type=TransactionType.EXPENSE,
+                        date=date(2026, 3, 17),
+                        description="Tokyo hotel",
+                        source_account="HSBC One",
+                        destination_account="",
+                        category="Travel",
+                        tags=["travel"],
+                        journal_entry_id="journal-1",
+                        entry_kind="foreign_purchase",
+                        original_amount=Decimal("1680"),
+                        original_currency="JPY",
+                        settled_amount=Decimal("88.2"),
+                        settled_currency="HKD",
+                        executed_fx_rate=Decimal("0.0525"),
+                        fx_fee_amount=Decimal("2.5"),
+                        fx_fee_currency="HKD",
+                        fx_rate_source="statement",
+                    )
+                ],
+                1,
+            )
+
+    monkeypatch.setattr(transactions, "_get_repo", lambda: _Repo(), raising=False)
+    client = TestClient(_transactions_app())
+
+    response = client.get(
+        "/transactions/list",
+        headers={"Authorization": "Bearer dev-token"},
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    tx = body["transactions"][0]
+    assert tx["journal_entry_id"] == "journal-1"
+    assert tx["entry_kind"] == "foreign_purchase"
+    assert tx["original_currency"] == "JPY"
+    assert tx["settled_currency"] == "HKD"
+    assert tx["executed_fx_rate"] == 0.0525
+    assert tx["fx_fee_amount"] == 2.5

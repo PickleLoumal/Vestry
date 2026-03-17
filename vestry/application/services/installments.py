@@ -10,13 +10,19 @@ from datetime import date
 from decimal import Decimal
 from typing import Any
 
+from vestry.application.services.recurring_journal import (
+    build_installment_charge_payload,
+)
+from vestry.application.services.transaction_write import TransactionWriteService
 from vestry.ledger.db import session_scope
 from vestry.ledger.models import (
+    AccountModel,
+    CategoryModel,
     InstallmentConfirmationModel,
     InstallmentModel,
-    TransactionModel,
 )
 from vestry.ledger.repositories.base import LedgerRepositoryBase
+from vestry.ledger.repositories.fx import LedgerFxService
 
 
 @dataclass(frozen=True)
@@ -236,6 +242,8 @@ class InstallmentSettlementService(LedgerRepositoryBase):
 
         async with session_scope() as session:
             ledger_id = await self._resolve_ledger_id(session)
+            fx_service = LedgerFxService(self._ledger_id)
+            write_service = TransactionWriteService(self._ledger_id)
             installment = InstallmentModel(
                 ledger_id=ledger_id,
                 name=request.name,
@@ -266,21 +274,59 @@ class InstallmentSettlementService(LedgerRepositoryBase):
 
             first_payment_transaction = None
             if preview.record_first_payment and request.first_payment_date is not None:
-                first_payment_transaction = TransactionModel(
-                    ledger_id=ledger_id,
-                    account_id=installment.account_id,
-                    counter_account_id=None,
-                    category_id=installment.category_id,
-                    amount=installment.installment_amount,
-                    currency=installment.currency,
-                    type="expense",
-                    date=request.first_payment_date,
-                    description=f"Installment: {installment.name} (1/{installment.installments_total})",
-                    tags=["installment", "settle"],
-                    external_ref=f"installment:{self._uuid_str(installment.id)}:1",
-                )
-                session.add(first_payment_transaction)
-                await session.flush()
+                account = await session.get(AccountModel, installment.account_id)
+                if account is not None:
+                    category_name = None
+                    if installment.category_id is not None:
+                        category = await session.get(CategoryModel, installment.category_id)
+                        category_name = category.name if category is not None else None
+
+                    settled_amount = None
+                    executed_fx_rate = None
+                    if installment.currency.upper() != account.currency.upper():
+                        executed_fx_rate = await fx_service.get_rate(
+                            installment.currency,
+                            account.currency,
+                            as_of=request.first_payment_date,
+                            session=session,
+                            ledger_id=ledger_id,
+                        )
+                        settled_amount = await fx_service.convert_amount(
+                            installment.installment_amount,
+                            installment.currency,
+                            account.currency,
+                            as_of=request.first_payment_date,
+                            session=session,
+                            ledger_id=ledger_id,
+                        )
+
+                    payload = build_installment_charge_payload(
+                        installment_id=self._uuid_str(installment.id) or "",
+                        name=installment.name,
+                        payment_number=1,
+                        installments_total=installment.installments_total,
+                        installment_amount=installment.installment_amount,
+                        contract_currency=installment.currency,
+                        settlement_account_id=request.account_id,
+                        settlement_currency=account.currency,
+                        posted_date=request.first_payment_date,
+                        category_name=category_name,
+                        settled_amount=settled_amount,
+                        executed_fx_rate=executed_fx_rate,
+                        fx_fee_amount=installment.fee_per_period if installment.fee_per_period else None,
+                        fx_fee_currency=account.currency if installment.fee_per_period else None,
+                        fx_rate_source="fx_rates" if executed_fx_rate is not None else None,
+                        tags=["installment", "settle"],
+                    )
+                    result = await write_service.create_transaction(
+                        payload,
+                        session=session,
+                        ledger_id=ledger_id,
+                    )
+                    first_payment_transaction = {
+                        "id": result["transaction"]["id"],
+                        "journal_entry_id": result["transaction"].get("journal_entry_id"),
+                    }
 
             confirmation_payload = {
                 "summary": preview.summary,
@@ -296,13 +342,13 @@ class InstallmentSettlementService(LedgerRepositoryBase):
 
             installment_payload = self._installment_to_dict(installment)
             if first_payment_transaction is not None:
-                installment_payload["transaction_id"] = self._uuid_str(first_payment_transaction.id)
+                installment_payload["transaction_id"] = first_payment_transaction["id"]
                 installment_payload["payment_date"] = request.first_payment_date.isoformat()
 
             return {
                 "installment": installment_payload,
                 "record_first_payment": preview.record_first_payment,
-                "first_payment_transaction_id": self._uuid_str(first_payment_transaction.id)
+                "first_payment_transaction_id": first_payment_transaction["id"]
                 if first_payment_transaction is not None
                 else None,
                 "confirmation": {

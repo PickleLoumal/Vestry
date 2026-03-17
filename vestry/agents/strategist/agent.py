@@ -434,12 +434,16 @@ class StrategistAgent:
         # Simulation summary
         if sim := quant.get("simulation"):
             currency = sim.get("expense_currency", "HKD")
-            expense = sim.get("expense_buffered_hkd", 0)
+            expense = sim.get(
+                "expense_buffered_reporting_amount",
+                sim.get("expense_buffered_hkd", 0),
+            )
+            reporting_currency = sim.get("reporting_currency", currency)
             runway_after = sim.get("runway_post_months", 0)
             status = sim.get("status", "Unknown")
 
             markdown = (
-                f"**{status}**: Expense of {currency} {expense:,.0f} "
+                f"**{status}**: Expense of {reporting_currency} {expense:,.0f} "
                 f"would leave {runway_after:.1f} months runway."
             )
             return StrategistOutput(markdown=markdown, confidence=0.2)

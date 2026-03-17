@@ -68,9 +68,18 @@ class SimulationResult(BaseModel):
 
     expense_original: float
     expense_currency: str
+    reporting_currency: str = "HKD"
     fx_rate_used: float
-    expense_base_hkd: float
-    expense_buffered_hkd: float
+    expense_reporting_amount: float | None = None
+    expense_buffered_reporting_amount: float | None = None
+    expense_base_hkd: float | None = Field(
+        default=None,
+        description="Deprecated HKD-specific alias for expense_reporting_amount",
+    )
+    expense_buffered_hkd: float | None = Field(
+        default=None,
+        description="Deprecated HKD-specific alias for expense_buffered_reporting_amount",
+    )
     safety_margin_pct: float
     liquid_assets_pre: float
     liquid_assets_post: float
@@ -111,6 +120,7 @@ class NetWorth(BaseModel):
     total_assets: float
     total_liabilities: float
     net_worth: float
+    base_currency: str = "HKD"
     mom_change: float | None = None  # Month-over-month change percentage
     assets_breakdown: list[AssetBreakdownItem]
     financial_structure: FinancialStructure | None = None

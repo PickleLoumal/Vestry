@@ -30,6 +30,12 @@ class PiggyBankCreateRequest(BaseModel):
     target_amount: Decimal | None = Field(
         default=None, ge=0, description="Target amount to save (optional)"
     )
+    target_currency: str | None = Field(
+        default=None,
+        min_length=3,
+        max_length=3,
+        description="Target currency; must match the funding account currency in v1",
+    )
     current_amount: Decimal | None = Field(
         default=None, ge=0, description="Initial amount (default 0)"
     )
@@ -54,6 +60,7 @@ class PiggyBankUpdateRequest(BaseModel):
 
     name: str | None = Field(default=None, min_length=1, max_length=255)
     target_amount: Decimal | None = Field(default=None, ge=0)
+    target_currency: str | None = Field(default=None, min_length=3, max_length=3)
     current_amount: Decimal | None = Field(default=None, ge=0)
     start_date: date_type | None = None
     target_date: date_type | None = None
@@ -85,6 +92,7 @@ class PiggyBankResponse(BaseModel):
     account_id: str
     account_name: str
     currency_code: str
+    target_currency: str | None = None
     current_amount: float
     target_amount: float | None = None
     percentage: float | None = Field(default=None, description="Progress 0-100%")

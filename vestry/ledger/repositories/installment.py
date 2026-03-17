@@ -11,13 +11,24 @@ from typing import Any
 
 from sqlalchemy import select
 
+from vestry.application.services.recurring_journal import (
+    build_installment_charge_payload,
+)
+from vestry.application.services.transaction_write import TransactionWriteService
 from vestry.ledger.db import session_scope
-from vestry.ledger.models import InstallmentModel, TransactionModel
+from vestry.ledger.models import AccountModel, CategoryModel, InstallmentModel
 from vestry.ledger.repositories.base import LedgerRepositoryBase
+from vestry.ledger.repositories.fx import LedgerFxService
 
 
 class LedgerInstallmentRepository(LedgerRepositoryBase):
     """CRUD operations for installment schedules."""
+
+    def _get_write_service(self) -> TransactionWriteService:
+        return TransactionWriteService(self._ledger_id)
+
+    def _get_fx_service(self) -> LedgerFxService:
+        return LedgerFxService(self._ledger_id)
 
     async def list(self, active_only: bool = False) -> list[dict[str, Any]]:
         async with session_scope() as session:
@@ -154,24 +165,55 @@ class LedgerInstallmentRepository(LedgerRepositoryBase):
 
             posted_on = payment_date or date.today()
             next_payment_number = row.installments_paid + 1
-            transaction = TransactionModel(
-                ledger_id=ledger_id,
-                account_id=row.account_id,
-                counter_account_id=None,
-                category_id=row.category_id,
-                amount=row.installment_amount,
-                currency=row.currency,
-                type="expense",
-                date=posted_on,
-                description=(
-                    f"Installment: {row.name} "
-                    f"({next_payment_number}/{row.installments_total})"
-                ),
+            write_service = self._get_write_service()
+            fx_service = self._get_fx_service()
+            account = await session.get(AccountModel, row.account_id)
+            if account is None:
+                return None
+            category_name = await self._category_name(session, row.category_id)
+
+            settled_amount = None
+            executed_fx_rate = None
+            if row.currency.upper() != account.currency.upper():
+                executed_fx_rate = await fx_service.get_rate(
+                    row.currency,
+                    account.currency,
+                    as_of=posted_on,
+                    session=session,
+                    ledger_id=ledger_id,
+                )
+                settled_amount = await fx_service.convert_amount(
+                    row.installment_amount,
+                    row.currency,
+                    account.currency,
+                    as_of=posted_on,
+                    session=session,
+                    ledger_id=ledger_id,
+                )
+
+            payload = build_installment_charge_payload(
+                installment_id=self._uuid_str(row.id) or "",
+                name=row.name,
+                payment_number=next_payment_number,
+                installments_total=row.installments_total,
+                installment_amount=row.installment_amount,
+                contract_currency=row.currency,
+                settlement_account_id=self._uuid_str(account.id) or "",
+                settlement_currency=account.currency,
+                posted_date=posted_on,
+                category_name=category_name,
+                settled_amount=settled_amount,
+                executed_fx_rate=executed_fx_rate,
+                fx_fee_amount=row.fee_per_period if row.fee_per_period else None,
+                fx_fee_currency=account.currency if row.fee_per_period else None,
+                fx_rate_source="fx_rates" if executed_fx_rate is not None else None,
                 tags=["installment"],
-                external_ref=f"installment:{self._uuid_str(row.id)}:{next_payment_number}",
             )
-            session.add(transaction)
-            await session.flush()
+            result = await write_service.create_transaction(
+                payload,
+                session=session,
+                ledger_id=ledger_id,
+            )
 
             row.installments_paid = min(
                 row.installments_paid + 1, row.installments_total
@@ -189,7 +231,7 @@ class LedgerInstallmentRepository(LedgerRepositoryBase):
 
             await session.flush()
             payload = self._to_dict(row)
-            payload["transaction_id"] = self._uuid_str(transaction.id)
+            payload["transaction_id"] = result["transaction"]["id"]
             payload["payment_date"] = posted_on.isoformat()
             return payload
 
@@ -200,6 +242,8 @@ class LedgerInstallmentRepository(LedgerRepositoryBase):
 
         async with session_scope() as session:
             ledger_id = await self._resolve_ledger_id(session)
+            write_service = self._get_write_service()
+            fx_service = self._get_fx_service()
             due_rows = (
                 (
                     await session.execute(
@@ -221,24 +265,53 @@ class LedgerInstallmentRepository(LedgerRepositoryBase):
             for row in due_rows:
                 posted_on = row.next_due_date or run_date
                 next_payment_number = row.installments_paid + 1
-                transaction = TransactionModel(
-                    ledger_id=ledger_id,
-                    account_id=row.account_id,
-                    counter_account_id=None,
-                    category_id=row.category_id,
-                    amount=row.installment_amount,
-                    currency=row.currency,
-                    type="expense",
-                    date=posted_on,
-                    description=(
-                        f"Installment: {row.name} "
-                        f"({next_payment_number}/{row.installments_total})"
-                    ),
+                account = await session.get(AccountModel, row.account_id)
+                if account is None:
+                    continue
+                category_name = await self._category_name(session, row.category_id)
+
+                settled_amount = None
+                executed_fx_rate = None
+                if row.currency.upper() != account.currency.upper():
+                    executed_fx_rate = await fx_service.get_rate(
+                        row.currency,
+                        account.currency,
+                        as_of=posted_on,
+                        session=session,
+                        ledger_id=ledger_id,
+                    )
+                    settled_amount = await fx_service.convert_amount(
+                        row.installment_amount,
+                        row.currency,
+                        account.currency,
+                        as_of=posted_on,
+                        session=session,
+                        ledger_id=ledger_id,
+                    )
+
+                payload = build_installment_charge_payload(
+                    installment_id=self._uuid_str(row.id) or "",
+                    name=row.name,
+                    payment_number=next_payment_number,
+                    installments_total=row.installments_total,
+                    installment_amount=row.installment_amount,
+                    contract_currency=row.currency,
+                    settlement_account_id=self._uuid_str(account.id) or "",
+                    settlement_currency=account.currency,
+                    posted_date=posted_on,
+                    category_name=category_name,
+                    settled_amount=settled_amount,
+                    executed_fx_rate=executed_fx_rate,
+                    fx_fee_amount=row.fee_per_period if row.fee_per_period else None,
+                    fx_fee_currency=account.currency if row.fee_per_period else None,
+                    fx_rate_source="fx_rates" if executed_fx_rate is not None else None,
                     tags=["installment", "auto_post"],
-                    external_ref=f"installment:{self._uuid_str(row.id)}:{next_payment_number}",
                 )
-                session.add(transaction)
-                await session.flush()
+                result = await write_service.create_transaction(
+                    payload,
+                    session=session,
+                    ledger_id=ledger_id,
+                )
 
                 row.installments_paid = next_payment_number
                 if row.installments_paid >= row.installments_total:
@@ -249,7 +322,7 @@ class LedgerInstallmentRepository(LedgerRepositoryBase):
 
                 posted.append({
                     "installment_id": self._uuid_str(row.id),
-                    "transaction_id": self._uuid_str(transaction.id),
+                    "transaction_id": result["transaction"]["id"],
                     "name": row.name,
                     "amount": float(row.installment_amount),
                     "currency": row.currency,
@@ -317,3 +390,9 @@ class LedgerInstallmentRepository(LedgerRepositoryBase):
         month = month_index % 12 + 1
         day = min(current.day, calendar.monthrange(year, month)[1])
         return date(year, month, day)
+
+    async def _category_name(self, session, category_id) -> str | None:
+        if category_id is None:
+            return None
+        row = await session.get(CategoryModel, category_id)
+        return row.name if row is not None else None

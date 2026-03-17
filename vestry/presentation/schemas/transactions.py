@@ -31,6 +31,44 @@ class TransactionCreateRequest(BaseModel):
         ),
     ]
     amount: Annotated[Decimal, Field(gt=0, description="Transaction amount (positive)")]
+    currency: str | None = Field(
+        default=None,
+        min_length=3,
+        max_length=3,
+        description="Compatibility settlement currency for same-currency writes",
+    )
+    entry_kind: str | None = Field(
+        default=None,
+        description="Journal entry kind for journal-backed writes",
+    )
+    original_amount: Decimal | None = Field(
+        default=None,
+        gt=0,
+        description="Original foreign/billing amount before settlement",
+    )
+    original_currency: str | None = Field(default=None, min_length=3, max_length=3)
+    settled_amount: Decimal | None = Field(
+        default=None,
+        gt=0,
+        description="Settled account-currency amount recorded on postings",
+    )
+    settled_currency: str | None = Field(default=None, min_length=3, max_length=3)
+    executed_fx_rate: Decimal | None = Field(
+        default=None,
+        gt=0,
+        description="Executed settlement FX rate",
+    )
+    fx_fee_amount: Decimal | None = Field(
+        default=None,
+        ge=0,
+        description="Optional FX fee/spread amount in account currency",
+    )
+    fx_fee_currency: str | None = Field(default=None, min_length=3, max_length=3)
+    fx_rate_source: str | None = Field(
+        default=None,
+        max_length=64,
+        description="Source used for executed FX settlement",
+    )
     description: Annotated[str, Field(min_length=1, max_length=500)]
     transaction_date: Annotated[
         date_type,
@@ -82,6 +120,16 @@ class TransactionUpdateRequest(BaseModel):
         Field(alias="type", default=None),
     ]
     amount: Decimal | None = Field(default=None, gt=0)
+    currency: str | None = Field(default=None, min_length=3, max_length=3)
+    entry_kind: str | None = None
+    original_amount: Decimal | None = Field(default=None, gt=0)
+    original_currency: str | None = Field(default=None, min_length=3, max_length=3)
+    settled_amount: Decimal | None = Field(default=None, gt=0)
+    settled_currency: str | None = Field(default=None, min_length=3, max_length=3)
+    executed_fx_rate: Decimal | None = Field(default=None, gt=0)
+    fx_fee_amount: Decimal | None = Field(default=None, ge=0)
+    fx_fee_currency: str | None = Field(default=None, min_length=3, max_length=3)
+    fx_rate_source: str | None = Field(default=None, max_length=64)
     description: str | None = Field(default=None, min_length=1, max_length=500)
     transaction_date: Annotated[
         date_type | None,
@@ -104,9 +152,19 @@ class TransactionResponse(BaseModel):
     model_config = ConfigDict(strict=True, populate_by_name=True)
 
     id: str
+    journal_entry_id: str | None = None
     transaction_type: Annotated[str, Field(alias="type")]
     amount: float
     currency: str
+    entry_kind: str | None = None
+    original_amount: float | None = None
+    original_currency: str | None = None
+    settled_amount: float | None = None
+    settled_currency: str | None = None
+    executed_fx_rate: float | None = None
+    fx_fee_amount: float | None = None
+    fx_fee_currency: str | None = None
+    fx_rate_source: str | None = None
     description: str
     transaction_date: Annotated[date_type, Field(alias="date")]
     source_account: str
@@ -137,6 +195,7 @@ class TransactionSummaryResponse(BaseModel):
     expense: float
     balance: float
     entries: int
+    currency: str = "HKD"
 
 
 class TransactionCategoryBreakdownItem(BaseModel):
@@ -156,6 +215,7 @@ class TransactionCategoryBreakdownResponse(BaseModel):
 
     items: list[TransactionCategoryBreakdownItem]
     total: int
+    currency: str = "HKD"
 
 
 class TransactionCreateResponse(BaseModel):

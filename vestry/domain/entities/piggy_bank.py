@@ -78,6 +78,7 @@ class PiggyBank:
     currency_code: str
     current_amount: Decimal
     target_amount: Decimal | None = None
+    target_currency: str | None = None
     percentage: float | None = None
     left_to_save: Decimal | None = None
     save_per_month: Decimal | None = None
@@ -126,6 +127,7 @@ class PiggyBank:
             account_id=self.account_id,
             account_name=self.account_name,
             currency_code=self.currency_code,
+            target_currency=self.target_currency,
             current_amount=new_amount,
             target_amount=self.target_amount,
             percentage=None if self.target_amount is None else float(new_amount / self.target_amount * 100),

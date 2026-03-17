@@ -1,0 +1,165 @@
+from __future__ import annotations
+
+from datetime import date
+from decimal import Decimal
+
+import pytest
+
+from vestry.application.services.journal import (
+    DEFAULT_BUDGET_COMPARISON_POLICY,
+    JournalCommand,
+    Money,
+    build_budget_comparison_snapshot,
+    build_journal_spec,
+    validate_piggy_bank_target_currency,
+)
+from vestry.ledger import models as ledger_models
+from vestry.presentation.schemas import budgets as budget_schemas
+from vestry.presentation.schemas import piggy_banks as piggy_bank_schemas
+from vestry.presentation.schemas import transactions as transaction_schemas
+
+
+def test_ledger_models_expose_journal_fx_and_projection_tables() -> None:
+    assert hasattr(ledger_models, "JournalEntryModel")
+    assert hasattr(ledger_models, "PostingModel")
+    assert hasattr(ledger_models, "FxExecutionContextModel")
+    assert hasattr(ledger_models, "FxRateModel")
+    assert "journal_entry_id" in ledger_models.TransactionModel.__dict__
+
+
+def test_transaction_schemas_lock_multi_currency_write_contract() -> None:
+    create_fields = transaction_schemas.TransactionCreateRequest.model_fields
+    update_fields = transaction_schemas.TransactionUpdateRequest.model_fields
+    response_fields = transaction_schemas.TransactionResponse.model_fields
+
+    for field_name in (
+        "currency",
+        "entry_kind",
+        "original_amount",
+        "original_currency",
+        "settled_amount",
+        "settled_currency",
+        "executed_fx_rate",
+        "fx_fee_amount",
+        "fx_fee_currency",
+        "fx_rate_source",
+    ):
+        assert field_name in create_fields
+        assert field_name in update_fields
+        assert field_name in response_fields
+
+
+def test_budget_and_piggy_bank_schemas_lock_currency_rules() -> None:
+    budget_request_fields = budget_schemas.BudgetUpsertRequest.model_fields
+    budget_response_fields = budget_schemas.BudgetResponse.model_fields
+    piggy_bank_request_fields = piggy_bank_schemas.PiggyBankCreateRequest.model_fields
+    piggy_bank_response_fields = piggy_bank_schemas.PiggyBankResponse.model_fields
+
+    for field_name in (
+        "comparison_policy",
+        "comparison_amount_base",
+        "comparison_currency",
+    ):
+        assert field_name in budget_request_fields
+        assert field_name in budget_response_fields
+
+    for field_name in ("budget_amount_original", "budget_currency_original"):
+        assert field_name in budget_response_fields
+
+    assert "target_currency" in piggy_bank_request_fields
+    assert "target_currency" in piggy_bank_response_fields
+
+
+def test_budget_snapshot_defaults_to_fixed_at_create() -> None:
+    snapshot = build_budget_comparison_snapshot(
+        original_money=Money(amount=Decimal("100"), currency="usd"),
+        comparison_money=Money(amount=Decimal("780"), currency="hkd"),
+    )
+
+    assert snapshot.comparison_policy == DEFAULT_BUDGET_COMPARISON_POLICY
+    assert snapshot.original_money.currency == "USD"
+    assert snapshot.comparison_money.currency == "HKD"
+
+
+def test_piggy_bank_target_currency_must_match_funding_account_currency() -> None:
+    validate_piggy_bank_target_currency(
+        funding_account_currency="HKD",
+        target_currency="HKD",
+    )
+
+    with pytest.raises(ValueError, match="target_currency"):
+        validate_piggy_bank_target_currency(
+            funding_account_currency="HKD",
+            target_currency="USD",
+        )
+
+
+def test_foreign_purchase_builds_settlement_postings_and_fx_context() -> None:
+    spec = build_journal_spec(
+        JournalCommand(
+            entry_kind="foreign_purchase",
+            occurred_at=date(2026, 3, 17),
+            description="Tokyo hotel",
+            primary_category_id="travel-category",
+            source_account_id="account-hkd",
+            destination_account_id=None,
+            original_money=Money(amount=Decimal("1680"), currency="jpy"),
+            settled_money=Money(amount=Decimal("88.20"), currency="hkd"),
+            executed_fx_rate=Decimal("0.0525"),
+            fx_rate_source="statement",
+            fx_fee_money=Money(amount=Decimal("2.50"), currency="hkd"),
+            fx_fee_category_id="fx-fee-category",
+            source_type="transaction",
+            source_id="tx-command-1",
+            external_ref="foreign-purchase-1",
+            status="posted",
+        ),
+        account_currency_map={"account-hkd": "HKD"},
+    )
+
+    assert spec.entry_kind == "foreign_purchase"
+    assert spec.primary_category_id == "travel-category"
+    assert len(spec.postings) == 2
+
+    main_posting, fee_posting = spec.postings
+    assert main_posting.account_id == "account-hkd"
+    assert main_posting.amount_signed == Decimal("-88.20")
+    assert main_posting.currency == "HKD"
+    assert main_posting.category_id is None
+
+    assert fee_posting.account_id == "account-hkd"
+    assert fee_posting.amount_signed == Decimal("-2.50")
+    assert fee_posting.currency == "HKD"
+    assert fee_posting.category_id == "fx-fee-category"
+
+    assert spec.fx_execution is not None
+    assert spec.fx_execution.original_amount == Decimal("1680")
+    assert spec.fx_execution.original_currency == "JPY"
+    assert spec.fx_execution.settled_amount == Decimal("88.20")
+    assert spec.fx_execution.settled_currency == "HKD"
+    assert spec.fx_execution.executed_rate == Decimal("0.0525")
+
+
+def test_posting_currency_must_match_account_default_currency() -> None:
+    with pytest.raises(ValueError, match="default currency"):
+        build_journal_spec(
+            JournalCommand(
+                entry_kind="expense",
+                occurred_at=date(2026, 3, 17),
+                description="Office supplies",
+                primary_category_id="office-category",
+                source_account_id="account-hkd",
+                destination_account_id=None,
+                original_money=Money(amount=Decimal("100"), currency="USD"),
+                settled_money=Money(amount=Decimal("100"), currency="USD"),
+                executed_fx_rate=None,
+                fx_rate_source=None,
+                fx_fee_money=None,
+                fx_fee_category_id=None,
+                source_type="transaction",
+                source_id="tx-command-2",
+                external_ref="expense-1",
+                status="posted",
+            ),
+            account_currency_map={"account-hkd": "HKD"},
+        )

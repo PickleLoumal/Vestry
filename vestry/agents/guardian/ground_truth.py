@@ -68,13 +68,16 @@ def _extract_quant(data: dict[str, Any]) -> list[GroundTruthEntry]:
     """Extract ground truth entries from a QuantReport dict."""
     entries: list[GroundTruthEntry] = []
     metrics: dict[str, Any] = data.get("metrics", {})
+    base_currency = "HKD"
 
     # --- Net Worth ---
     nw = metrics.get("net_worth")
     if isinstance(nw, dict):
-        _add(entries, "Net Worth", nw.get("net_worth"), "HKD {v:,.0f}", "quant", "HKD")
-        _add(entries, "Total Assets", nw.get("total_assets"), "HKD {v:,.0f}", "quant", "HKD")
-        _add(entries, "Total Liabilities", nw.get("total_liabilities"), "HKD {v:,.0f}", "quant", "HKD")
+        base_currency = str(nw.get("base_currency") or base_currency)
+        currency_fmt = f"{base_currency} " + "{v:,.0f}"
+        _add(entries, "Net Worth", nw.get("net_worth"), currency_fmt, "quant", base_currency)
+        _add(entries, "Total Assets", nw.get("total_assets"), currency_fmt, "quant", base_currency)
+        _add(entries, "Total Liabilities", nw.get("total_liabilities"), currency_fmt, "quant", base_currency)
         _add(entries, "MoM Change", nw.get("mom_change"), "{v:.1f}%", "quant", "%")
 
         # Asset breakdown items
@@ -84,9 +87,9 @@ def _extract_quant(data: dict[str, Any]) -> list[GroundTruthEntry]:
                     entries,
                     item.get("name", "Asset"),
                     item.get("value"),
-                    "HKD {v:,.0f}",
+                    currency_fmt,
                     "quant",
-                    "HKD",
+                    base_currency,
                 )
                 _add(
                     entries,
@@ -100,17 +103,18 @@ def _extract_quant(data: dict[str, Any]) -> list[GroundTruthEntry]:
         # Financial structure
         fs = nw.get("financial_structure")
         if isinstance(fs, dict):
-            _add(entries, "Operational Net Worth", fs.get("operational_net_worth"), "HKD {v:,.0f}", "quant", "HKD")
+            _add(entries, "Operational Net Worth", fs.get("operational_net_worth"), currency_fmt, "quant", base_currency)
             _add(entries, "Liquidity Coverage", fs.get("liquidity_coverage_months"), "{v:.1f} months", "quant", "months")
-            _add(entries, "Mortgage Debt", fs.get("mortgage_debt"), "HKD {v:,.0f}", "quant", "HKD")
-            _add(entries, "Other Debt", fs.get("other_debt"), "HKD {v:,.0f}", "quant", "HKD")
-            _add(entries, "Liquid Assets", fs.get("liquid_assets"), "HKD {v:,.0f}", "quant", "HKD")
+            _add(entries, "Mortgage Debt", fs.get("mortgage_debt"), currency_fmt, "quant", base_currency)
+            _add(entries, "Other Debt", fs.get("other_debt"), currency_fmt, "quant", base_currency)
+            _add(entries, "Liquid Assets", fs.get("liquid_assets"), currency_fmt, "quant", base_currency)
 
     # --- Burn Rate ---
     br = metrics.get("burn_rate")
     if isinstance(br, dict):
-        _add(entries, "Burn Rate (Mean)", br.get("mean"), "HKD {v:,.0f}", "calc", "HKD")
-        _add(entries, "Burn Rate (Median)", br.get("median"), "HKD {v:,.0f}", "calc", "HKD")
+        currency_fmt = f"{base_currency} " + "{v:,.0f}"
+        _add(entries, "Burn Rate (Mean)", br.get("mean"), currency_fmt, "calc", base_currency)
+        _add(entries, "Burn Rate (Median)", br.get("median"), currency_fmt, "calc", base_currency)
 
     # --- Survival Runway ---
     sr = metrics.get("survival_runway")
@@ -121,24 +125,26 @@ def _extract_quant(data: dict[str, Any]) -> list[GroundTruthEntry]:
     for cf in metrics.get("cash_flow", []):
         if isinstance(cf, dict):
             period = cf.get("period", "?")
-            _add(entries, f"Income ({period})", cf.get("income"), "HKD {v:,.0f}", "quant", "HKD")
-            _add(entries, f"Expense ({period})", cf.get("expense"), "HKD {v:,.0f}", "quant", "HKD")
-            _add(entries, f"Net ({period})", cf.get("net"), "HKD {v:,.0f}", "quant", "HKD")
+            currency_fmt = f"{base_currency} " + "{v:,.0f}"
+            _add(entries, f"Income ({period})", cf.get("income"), currency_fmt, "quant", base_currency)
+            _add(entries, f"Expense ({period})", cf.get("expense"), currency_fmt, "quant", base_currency)
+            _add(entries, f"Net ({period})", cf.get("net"), currency_fmt, "quant", base_currency)
 
     # --- Averages ---
-    _add(entries, "Avg Monthly Income", metrics.get("avg_monthly_income"), "HKD {v:,.0f}", "calc", "HKD")
-    _add(entries, "Avg Monthly Expense", metrics.get("avg_monthly_expense"), "HKD {v:,.0f}", "calc", "HKD")
-    _add(entries, "Avg Monthly Net Flow", metrics.get("avg_monthly_net_flow"), "HKD {v:,.0f}", "calc", "HKD")
+    currency_fmt = f"{base_currency} " + "{v:,.0f}"
+    _add(entries, "Avg Monthly Income", metrics.get("avg_monthly_income"), currency_fmt, "calc", base_currency)
+    _add(entries, "Avg Monthly Expense", metrics.get("avg_monthly_expense"), currency_fmt, "calc", base_currency)
+    _add(entries, "Avg Monthly Net Flow", metrics.get("avg_monthly_net_flow"), currency_fmt, "calc", base_currency)
     _add(entries, "Savings Rate", metrics.get("savings_rate"), "{v:.1f}%", "calc", "%")
 
     # --- Shock Case ---
     sc = metrics.get("shock_case")
     if isinstance(sc, dict):
-        _add(entries, "Baseline Income", sc.get("baseline_income"), "HKD {v:,.0f}", "calc", "HKD")
-        _add(entries, "Baseline Expense", sc.get("baseline_expense"), "HKD {v:,.0f}", "calc", "HKD")
-        _add(entries, "Shock Income", sc.get("shock_income"), "HKD {v:,.0f}", "calc", "HKD")
-        _add(entries, "Shock Expense", sc.get("shock_expense"), "HKD {v:,.0f}", "calc", "HKD")
-        _add(entries, "Shock Burn", sc.get("shock_burn"), "HKD {v:,.0f}", "calc", "HKD")
+        _add(entries, "Baseline Income", sc.get("baseline_income"), currency_fmt, "calc", base_currency)
+        _add(entries, "Baseline Expense", sc.get("baseline_expense"), currency_fmt, "calc", base_currency)
+        _add(entries, "Shock Income", sc.get("shock_income"), currency_fmt, "calc", base_currency)
+        _add(entries, "Shock Expense", sc.get("shock_expense"), currency_fmt, "calc", base_currency)
+        _add(entries, "Shock Burn", sc.get("shock_burn"), currency_fmt, "calc", base_currency)
         _add(entries, "Income Drop", sc.get("income_drop_pct"), "{v:.0f}%", "calc", "%")
         _add(entries, "Expense Increase", sc.get("expense_increase_pct"), "{v:.0f}%", "calc", "%")
         _add(entries, "Recovery Months", sc.get("recovery_months"), "{v} months", "calc", "months")
@@ -146,12 +152,20 @@ def _extract_quant(data: dict[str, Any]) -> list[GroundTruthEntry]:
     # --- Simulation (SpendingSimulationReport) ---
     sim = data.get("simulation") or metrics.get("simulation")
     if isinstance(sim, dict):
-        _add(entries, "Liquid Assets (Pre)", sim.get("liquid_assets_pre"), "HKD {v:,.0f}", "calc", "HKD")
-        _add(entries, "Liquid Assets (Post)", sim.get("liquid_assets_post"), "HKD {v:,.0f}", "calc", "HKD")
+        reporting_currency = sim.get("reporting_currency", "HKD")
+        _add(entries, "Liquid Assets (Pre)", sim.get("liquid_assets_pre"), f"{reporting_currency} " + "{v:,.0f}", "calc", reporting_currency)
+        _add(entries, "Liquid Assets (Post)", sim.get("liquid_assets_post"), f"{reporting_currency} " + "{v:,.0f}", "calc", reporting_currency)
         _add_if_numeric(entries, "Runway (Pre)", sim.get("runway_pre_months"), "{v:.1f} months", "calc", "months")
         _add_if_numeric(entries, "Runway (Post)", sim.get("runway_post_months"), "{v:.1f} months", "calc", "months")
         _add(entries, "Expense (Original)", sim.get("expense_original"), "{v:,.0f}", "quant", None)
-        _add(entries, "Expense (HKD)", sim.get("expense_base_hkd"), "HKD {v:,.0f}", "calc", "HKD")
+        _add(
+            entries,
+            f"Expense ({reporting_currency})",
+            sim.get("expense_reporting_amount", sim.get("expense_base_hkd")),
+            f"{reporting_currency} " + "{v:,.0f}",
+            "calc",
+            reporting_currency,
+        )
         _add(entries, "Safety Margin", sim.get("safety_margin_pct"), "{v:.0f}%", "calc", "%")
 
     return entries

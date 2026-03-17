@@ -10,6 +10,7 @@ from decimal import Decimal
 from sqlalchemy import select
 
 from vestry.domain.entities import PiggyBank, PiggyBankEvent
+from vestry.application.services.journal import validate_piggy_bank_target_currency
 from vestry.ledger.db import session_scope
 from vestry.ledger.models import AccountModel, PiggyBankEventModel, PiggyBankModel
 from vestry.ledger.repositories.base import LedgerRepositoryBase
@@ -61,6 +62,7 @@ class LedgerPiggyBankRepository(LedgerRepositoryBase):
         name: str,
         account_id: str,
         target_amount: Decimal | None = None,
+        target_currency: str | None = None,
         current_amount: Decimal | None = None,
         start_date: date | None = None,
         target_date: date | None = None,
@@ -76,6 +78,11 @@ class LedgerPiggyBankRepository(LedgerRepositoryBase):
             account = await session.get(AccountModel, account_uuid)
             if account is None or account.ledger_id != ledger_id:
                 return None
+            normalized_target_currency = (target_currency or account.currency).upper()
+            validate_piggy_bank_target_currency(
+                funding_account_currency=account.currency,
+                target_currency=normalized_target_currency,
+            )
 
             row = PiggyBankModel(
                 ledger_id=ledger_id,
@@ -84,6 +91,7 @@ class LedgerPiggyBankRepository(LedgerRepositoryBase):
                 target_amount=target_amount,
                 current_amount=current_amount or Decimal("0"),
                 currency=account.currency,
+                target_currency=normalized_target_currency,
                 start_date=start_date,
                 target_date=target_date,
                 notes=notes,
@@ -98,6 +106,7 @@ class LedgerPiggyBankRepository(LedgerRepositoryBase):
         piggy_bank_id: str,
         name: str | None = None,
         target_amount: Decimal | None = None,
+        target_currency: str | None = None,
         current_amount: Decimal | None = None,
         start_date: date | None = None,
         target_date: date | None = None,
@@ -111,10 +120,20 @@ class LedgerPiggyBankRepository(LedgerRepositoryBase):
             if row is None or row.ledger_id != ledger_id:
                 return None
 
+            account = await session.get(AccountModel, row.account_id)
+            if account is None:
+                return None
             if name is not None:
                 row.name = name
             if target_amount is not None:
                 row.target_amount = target_amount
+            if target_currency is not None:
+                normalized_target_currency = target_currency.upper()
+                validate_piggy_bank_target_currency(
+                    funding_account_currency=account.currency,
+                    target_currency=normalized_target_currency,
+                )
+                row.target_currency = normalized_target_currency
             if current_amount is not None:
                 row.current_amount = current_amount
             if start_date is not None:
@@ -155,7 +174,7 @@ class LedgerPiggyBankRepository(LedgerRepositoryBase):
                 PiggyBankEventModel(
                     piggy_bank_id=row.id,
                     amount=amount,
-                    currency=row.currency,
+                    currency=row.target_currency or row.currency,
                     event_date=date.today(),
                 )
             )
@@ -179,7 +198,7 @@ class LedgerPiggyBankRepository(LedgerRepositoryBase):
                 PiggyBankEventModel(
                     piggy_bank_id=row.id,
                     amount=-amount,
-                    currency=row.currency,
+                    currency=row.target_currency or row.currency,
                     event_date=date.today(),
                 )
             )
@@ -234,6 +253,7 @@ class LedgerPiggyBankRepository(LedgerRepositoryBase):
             account_id=self._uuid_str(row.account_id) or "",
             account_name=account_name,
             currency_code=row.currency,
+            target_currency=row.target_currency,
             current_amount=current_amount,
             target_amount=target_amount,
             percentage=percentage,

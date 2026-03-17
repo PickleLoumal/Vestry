@@ -233,13 +233,15 @@ def _format_simulation(quant: dict, currency: str) -> str:
     # Show expense in its original currency AND converted amount
     if expense_orig := sim.get("expense_original"):
         lines.append(f"- Expense (original): {expense_currency} {expense_orig:,.0f}")
-    if expense_hkd := sim.get("expense_buffered_hkd"):
+    expense_reporting = sim.get("expense_buffered_reporting_amount", sim.get("expense_buffered_hkd"))
+    reporting_currency = sim.get("reporting_currency", currency)
+    if expense_reporting:
         if expense_currency != currency:
             fx = sim.get("fx_rate_used", 0)
             fx_note = f" (FX: {fx:.2f})" if fx else ""
-            lines.append(f"- Expense (converted): {currency} {expense_hkd:,.0f}{fx_note}")
+            lines.append(f"- Expense (converted): {reporting_currency} {expense_reporting:,.0f}{fx_note}")
         else:
-            lines.append(f"- Expense Amount: {currency} {expense_hkd:,.0f}")
+            lines.append(f"- Expense Amount: {reporting_currency} {expense_reporting:,.0f}")
     
     # Include income/expense context from metrics if available
     avg_income = metrics.get("avg_monthly_income")

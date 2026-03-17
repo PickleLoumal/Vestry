@@ -1,0 +1,63 @@
+from __future__ import annotations
+
+from datetime import date
+from decimal import Decimal
+
+from vestry.application.services.recurring_journal import (
+    build_installment_charge_payload,
+    build_subscription_charge_payload,
+)
+
+
+def test_subscription_payload_uses_journal_source_and_external_ref() -> None:
+    payload = build_subscription_charge_payload(
+        subscription_id="sub-1",
+        name="Claude Pro",
+        amount=Decimal("20"),
+        billing_currency="USD",
+        settlement_account_id="account-hkd",
+        settlement_currency="HKD",
+        category_name="AI Tools",
+        posted_date=date(2026, 3, 17),
+        settled_amount=Decimal("156"),
+        executed_fx_rate=Decimal("7.8"),
+        fx_rate_source="fx_table",
+        tags=["subscription", "auto_post"],
+    )
+
+    assert payload["source_type"] == "subscription"
+    assert payload["source_id"] == "sub-1"
+    assert payload["entry_kind"] == "subscription_charge"
+    assert payload["external_ref"] == "subscription:sub-1:2026-03-17"
+    assert payload["original_currency"] == "USD"
+    assert payload["settled_currency"] == "HKD"
+    assert payload["executed_fx_rate"] == Decimal("7.8")
+
+
+def test_installment_payload_keeps_payment_number_and_fee() -> None:
+    payload = build_installment_charge_payload(
+        installment_id="inst-1",
+        name="MacBook",
+        payment_number=3,
+        installments_total=12,
+        installment_amount=Decimal("500"),
+        contract_currency="USD",
+        settlement_account_id="account-hkd",
+        settlement_currency="HKD",
+        posted_date=date(2026, 3, 17),
+        category_name="Hardware",
+        settled_amount=Decimal("3900"),
+        executed_fx_rate=Decimal("7.8"),
+        fx_fee_amount=Decimal("15"),
+        fx_fee_currency="HKD",
+        fx_rate_source="fx_table",
+        tags=["installment"],
+    )
+
+    assert payload["source_type"] == "installment"
+    assert payload["source_id"] == "inst-1"
+    assert payload["entry_kind"] == "installment_charge"
+    assert payload["description"] == "Installment: MacBook (3/12)"
+    assert payload["external_ref"] == "installment:inst-1:3"
+    assert payload["fx_fee_amount"] == Decimal("15")
+    assert payload["fx_fee_currency"] == "HKD"

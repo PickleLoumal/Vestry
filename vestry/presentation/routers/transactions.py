@@ -11,6 +11,8 @@ from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 
+from vestry.application.services.transaction_write import TransactionWriteService
+from vestry.ledger.repositories.analytics import LedgerAnalyticsRepository
 from vestry.ledger.repositories.transaction import LedgerTransactionRepository
 from vestry.presentation.dependencies import verify_bearer_token
 from vestry.presentation.schemas.transactions import (
@@ -35,6 +37,11 @@ router = APIRouter()
 def _get_repo() -> LedgerTransactionRepository:
     """Get repository instance."""
     return LedgerTransactionRepository()
+
+
+def _get_write_service() -> TransactionWriteService:
+    """Get journal-backed write service."""
+    return TransactionWriteService()
 
 
 def _normalize_tag(tag: str | None) -> str | None:
@@ -130,6 +137,16 @@ async def list_transactions(
                     transaction_type=tx.transaction_type.value,
                     amount=float(tx.amount),
                     currency=tx.currency,
+                    journal_entry_id=tx.journal_entry_id,
+                    entry_kind=tx.entry_kind,
+                    original_amount=float(tx.original_amount) if tx.original_amount is not None else None,
+                    original_currency=tx.original_currency,
+                    settled_amount=float(tx.settled_amount) if tx.settled_amount is not None else None,
+                    settled_currency=tx.settled_currency,
+                    executed_fx_rate=float(tx.executed_fx_rate) if tx.executed_fx_rate is not None else None,
+                    fx_fee_amount=float(tx.fx_fee_amount) if tx.fx_fee_amount is not None else None,
+                    fx_fee_currency=tx.fx_fee_currency,
+                    fx_rate_source=tx.fx_rate_source,
                     description=tx.description,
                     transaction_date=tx.date,
                     source_account=tx.source_account or "",
@@ -155,8 +172,8 @@ async def transaction_summary(
 ) -> TransactionSummaryResponse:
     """Get tag/date-filtered transaction summary for the journal header."""
     try:
-        repo = _get_repo()
-        summary = await repo.get_summary(
+        analytics = LedgerAnalyticsRepository()
+        summary = await analytics.get_transaction_summary(
             start_date=start_date,
             end_date=end_date,
             tag=_normalize_tag(tag),
@@ -174,15 +191,16 @@ async def transaction_category_breakdown(
 ) -> TransactionCategoryBreakdownResponse:
     """Get expense totals grouped by category for the selected tag/date range."""
     try:
-        repo = _get_repo()
-        items = await repo.get_category_breakdown(
+        analytics = LedgerAnalyticsRepository()
+        result = await analytics.get_transaction_category_breakdown(
             start_date=start_date,
             end_date=end_date,
             tag=_normalize_tag(tag),
         )
         return TransactionCategoryBreakdownResponse(
-            items=[TransactionCategoryBreakdownItem(**item) for item in items],
-            total=len(items),
+            items=[TransactionCategoryBreakdownItem(**item) for item in result["items"]],
+            total=int(result["total"]),
+            currency=str(result["currency"]),
         )
     except Exception as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
@@ -235,45 +253,10 @@ async def create_transaction(
         Created transaction with success status.
     """
     try:
-        repo = _get_repo()
-        mapped_type = _map_request_type(request.transaction_type)
-
-        tx = await repo.create_transaction(
-            transaction_type=mapped_type,
-            amount=request.amount,
-            description=request.description,
-            tx_date=request.transaction_date,
-            source_id=request.source_account_id,
-            destination_id=request.destination_account_id or None,
-            category_name=request.category_name,
-            tags=request.tags if request.tags else None,
-            notes=request.notes,
-        )
-
-        if tx:
-            return TransactionCreateResponse(
-                success=True,
-                transaction=TransactionResponse(
-                    id=tx.id,
-                    # Domain TransactionType enum already has correct values
-                    transaction_type=tx.transaction_type.value,
-                    amount=float(tx.amount),
-                    currency=tx.currency,
-                    description=tx.description,
-                    transaction_date=tx.date,
-                    source_account=tx.source_account or "",
-                    destination_account=tx.destination_account or "",
-                    category=tx.category,
-                    tags=tx.tags,
-                ),
-                message="Transaction created successfully",
-            )
-        else:
-            return TransactionCreateResponse(
-                success=False,
-                transaction=None,
-                message="Failed to create transaction",
-            )
+        service = _get_write_service()
+        payload = request.model_dump(by_alias=True, exclude_none=True)
+        result = await service.create_transaction(payload)
+        return TransactionCreateResponse.model_validate(result, strict=False)
     except Exception as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 
@@ -294,48 +277,12 @@ async def update_transaction(
         Updated transaction with success status.
     """
     try:
-        repo = _get_repo()
-
-        mapped_type = None
-        if request.transaction_type:
-            mapped_type = _map_request_type(request.transaction_type)
-
-        tx = await repo.update_transaction(
-            transaction_id=transaction_id,
-            transaction_type=mapped_type,
-            amount=request.amount,
-            description=request.description,
-            tx_date=request.transaction_date,
-            source_id=request.source_account_id,
-            destination_id=request.destination_account_id,
-            category_name=request.category_name,
-            tags=request.tags,
-        )
-
-        if tx:
-            return TransactionCreateResponse(
-                success=True,
-                transaction=TransactionResponse(
-                    id=tx.id,
-                    # Domain TransactionType enum already has correct values
-                    transaction_type=tx.transaction_type.value,
-                    amount=float(tx.amount),
-                    currency=tx.currency,
-                    description=tx.description,
-                    transaction_date=tx.date,
-                    source_account=tx.source_account or "",
-                    destination_account=tx.destination_account or "",
-                    category=tx.category,
-                    tags=tx.tags,
-                ),
-                message="Transaction updated successfully",
-            )
-        else:
-            return TransactionCreateResponse(
-                success=False,
-                transaction=None,
-                message="Failed to update transaction",
-            )
+        service = _get_write_service()
+        payload = request.model_dump(by_alias=True, exclude_unset=True)
+        result = await service.update_transaction(transaction_id, payload)
+        if result.get("success"):
+            result["message"] = "Transaction updated successfully"
+        return TransactionCreateResponse.model_validate(result, strict=False)
     except Exception as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 
@@ -354,8 +301,8 @@ async def delete_transaction(
         Deletion status.
     """
     try:
-        repo = _get_repo()
-        success = await repo.delete_transaction(transaction_id)
+        service = _get_write_service()
+        success = await service.delete_transaction(transaction_id)
 
         return TransactionDeleteResponse(
             success=success,
