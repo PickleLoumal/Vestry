@@ -40,6 +40,24 @@ interface SessionHistoryItem {
   references?: ChatMessage['references'] | null;
 }
 
+interface ActiveStreamRequest {
+  requestId: string;
+  controller: AbortController;
+  loadingMessageId: number;
+}
+
+interface AbortActiveStreamOptions {
+  clearProcessing?: boolean;
+  removeLoadingMessage?: boolean;
+}
+
+const isAbortError = (error: unknown): boolean => {
+  if (error instanceof DOMException) {
+    return error.name === 'AbortError';
+  }
+  return error instanceof Error && error.name === 'AbortError';
+};
+
 const getStorageItem = (key: string): string | null => {
   try {
     return localStorage.getItem(key);
@@ -126,6 +144,7 @@ export default function ChatPage() {
     () => initialSessionId ?? crypto.randomUUID()
   );
   const hasRestoredSession = useRef(false);
+  const activeStreamRef = useRef<ActiveStreamRequest | null>(null);
   
   // Persist provider selection + notify backend
   useEffect(() => {
@@ -189,6 +208,30 @@ export default function ChatPage() {
     const threshold = 150; // px from bottom
     isNearBottom.current =
       container.scrollHeight - container.scrollTop - container.clientHeight < threshold;
+  }, []);
+
+  const abortActiveStream = useCallback((options: AbortActiveStreamOptions = {}) => {
+    const { clearProcessing = true, removeLoadingMessage = false } = options;
+    const activeStream = activeStreamRef.current;
+
+    if (!activeStream) {
+      return;
+    }
+
+    activeStreamRef.current = null;
+    activeStream.controller.abort();
+
+    if (removeLoadingMessage) {
+      setChatHistory(prev =>
+        prev.filter(
+          message => message.id !== activeStream.loadingMessageId || !message.isLoading
+        )
+      );
+    }
+
+    if (clearProcessing) {
+      setIsProcessing(false);
+    }
   }, []);
   
   useEffect(() => {
@@ -296,13 +339,35 @@ export default function ChatPage() {
     setStorageItem(SESSION_STORAGE_KEY, sessionId);
   }, [sessionId]);
 
+  useEffect(() => {
+    return () => {
+      activeStreamRef.current?.controller.abort();
+      activeStreamRef.current = null;
+    };
+  }, []);
+
   const handleSend = async () => {
-    if (!input.trim() || isProcessing) return;
-    
+    if (!input.trim()) return;
+
+    const query = input;
+    abortActiveStream({ clearProcessing: false, removeLoadingMessage: true });
+
+    const requestId = crypto.randomUUID();
+    const controller = new AbortController();
+    const userMessageId = Date.now();
+    const loadingMessageId = userMessageId + 1;
+    activeStreamRef.current = {
+      requestId,
+      controller,
+      loadingMessageId,
+    };
+
+    const isCurrentRequest = () => activeStreamRef.current?.requestId === requestId;
+
     const userMsg: ChatMessage = {
-      id: Date.now(),
+      id: userMessageId,
       role: 'user',
-      content: input,
+      content: query,
       timestamp: getTimeCode()
     };
     
@@ -314,7 +379,7 @@ export default function ChatPage() {
     // Add loading message
     const thinkingStartTime = Date.now();
     const loadingMsg: ChatMessage = {
-      id: Date.now() + 1,
+      id: loadingMessageId,
       role: 'strategist',
       content: 'Initiating secure analysis pipeline…',
       timestamp: getTimeCode(),
@@ -325,8 +390,10 @@ export default function ChatPage() {
     setChatHistory(prev => [...prev, loadingMsg]);
 
     const updateThinkingSteps = (chunks: LogChunk[]) => {
+      if (!isCurrentRequest()) return;
+
       setChatHistory(prev => prev.map(m => {
-        if (!m.isLoading) return m;
+        if (m.id !== loadingMessageId) return m;
         const steps = [...(m.thinkingSteps ?? []), ...chunks];
         const trimmed = steps.length > MAX_THINKING_STEPS
           ? [steps[0], ...steps.slice(-(MAX_THINKING_STEPS - 1))]
@@ -356,10 +423,10 @@ export default function ChatPage() {
         clearTimeout(streamFlushTimer);
         streamFlushTimer = null;
       }
-      if (!streamBuffer) return;
+      if (!isCurrentRequest() || !streamBuffer) return;
       const current = streamBuffer;
       setChatHistory(prev => prev.map(m => {
-        if (!m.isLoading) return m;
+        if (m.id !== loadingMessageId) return m;
         return {
           ...m,
           streamingMarkdown: current,
@@ -381,7 +448,7 @@ export default function ChatPage() {
     // ThinkingBlock goes from isComplete=false to true, streaming
     // markdown is replaced by authoritative final version with citations.
     const handleResult = (chunk: ResultChunk) => {
-      if (hasResult) return;
+      if (hasResult || !isCurrentRequest()) return;
       hasResult = true;
 
       // Flush any remaining buffered tokens before final transition
@@ -394,7 +461,7 @@ export default function ChatPage() {
 
       // In-place update: same message ID, same DOM position, no flash
       setChatHistory(prev => prev.map(m => {
-        if (!m.isLoading) return m;
+        if (m.id !== loadingMessageId) return m;
         return {
           ...m,
           isLoading: false,
@@ -414,7 +481,8 @@ export default function ChatPage() {
     try {
       await streamAgentChat({
         endpoint: '/agents/analyze/stream',
-        body: { query: input, session_id: sessionId, provider },
+        body: { query, session_id: sessionId, provider },
+        signal: controller.signal,
         onLog: (chunk) => {
           addThinkingStep(chunk);
         },
@@ -435,6 +503,14 @@ export default function ChatPage() {
         },
       });
     } catch (error) {
+      if (isAbortError(error)) {
+        return;
+      }
+
+      if (!isCurrentRequest()) {
+        return;
+      }
+
       console.error("Analysis failed", error);
       const errorMessage = error instanceof Error ? error.message : String(error);
       // Clean up stream timer on error
@@ -444,7 +520,7 @@ export default function ChatPage() {
       }
       // In-place transition to error state (same message, no flash)
       setChatHistory(prev => prev.map(m => {
-        if (!m.isLoading) return m;
+        if (m.id !== loadingMessageId) return m;
         return {
           ...m,
           isLoading: false,
@@ -459,6 +535,10 @@ export default function ChatPage() {
       if (streamFlushTimer) {
         clearTimeout(streamFlushTimer);
       }
+      if (!isCurrentRequest()) {
+        return;
+      }
+      activeStreamRef.current = null;
       setIsProcessing(false);
       // Refresh session list to show updated preview/time
       setSessionRefreshTrigger(prev => prev + 1);
@@ -466,12 +546,14 @@ export default function ChatPage() {
   };
 
   const handleSessionSelect = async (id: string) => {
+    abortActiveStream();
     setSessionId(id);
     setStorageItem(SESSION_STORAGE_KEY, id);
     await loadSessionHistory(id);
   };
 
   const handleNewSession = () => {
+    abortActiveStream();
     const newId = crypto.randomUUID();
     setSessionId(newId);
     setStorageItem(SESSION_STORAGE_KEY, newId);
