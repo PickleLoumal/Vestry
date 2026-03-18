@@ -4,10 +4,8 @@ LangGraph-based orchestrator for data collection.
 
 from __future__ import annotations
 
-import json
 from typing import Any, Callable, Literal
 
-from langchain_core.messages import ToolMessage
 from langchain_core.tools import BaseTool
 from langchain_openai import ChatOpenAI
 
@@ -19,6 +17,10 @@ from vestry.infrastructure.rag.knowledge_store import KnowledgeStore
 from vestry.infrastructure.rag.models import KnowledgeEntry
 from vestry.logging import get_logger
 from vestry.orchestrator.graph import (
+    _extract_tool_error,
+    _extract_tool_name,
+    _extract_tool_output,
+    _normalize_tool_output,
     astream_events_with_adapter,
     build_graph_messages,
     build_react_agent,
@@ -190,13 +192,13 @@ class Orchestrator:
             on_event=emit,
         ):
             event_name = event.get("event")
-            tool_name = self._extract_tool_name(event)
+            tool_name = _extract_tool_name(event)
             if not tool_name:
                 continue
 
             if event_name == "on_tool_end":
-                raw_output = self._extract_tool_output(event)
-                output = self._normalize_tool_output(raw_output)
+                raw_output = _extract_tool_output(event)
+                output = _normalize_tool_output(raw_output)
 
                 tool_results.append(
                     ToolCallRecord(
@@ -224,7 +226,7 @@ class Orchestrator:
                     health = health_candidate
 
             elif event_name == "on_tool_error":
-                error_detail = self._extract_tool_error(event) or "Tool execution failed"
+                error_detail = _extract_tool_error(event) or "Tool execution failed"
                 logger.warning(
                     "orchestrator_tool_error",
                     tool=tool_name,
@@ -367,55 +369,6 @@ class Orchestrator:
                 _, _, raw_tools = line.partition(":")
                 return [tool.strip() for tool in raw_tools.split(",") if tool.strip()]
         return []
-
-    @staticmethod
-    def _extract_tool_name(event: dict[str, Any]) -> str | None:
-        name = event.get("name")
-        if isinstance(name, str) and name:
-            return name
-        metadata = event.get("metadata")
-        if isinstance(metadata, dict):
-            candidate = metadata.get("tool_name") or metadata.get("name")
-            if isinstance(candidate, str) and candidate:
-                return candidate
-        return None
-
-    @staticmethod
-    def _extract_tool_output(event: dict[str, Any]) -> Any:
-        data = event.get("data")
-        if isinstance(data, dict):
-            return data.get("output")
-        return None
-
-    @staticmethod
-    def _normalize_tool_output(output: Any) -> dict[str, Any] | None:
-        """
-        Unwrap LangGraph ToolMessage and parse JSON content to dict.
-        create_react_agent wraps tool returns in ToolMessage; content is JSON string.
-        """
-        if isinstance(output, dict):
-            return output
-        if isinstance(output, ToolMessage) and isinstance(output.content, str):
-            content = output.content.strip()
-            if content and content[0] in ("{", "["):
-                try:
-                    parsed = json.loads(content)
-                    return parsed if isinstance(parsed, dict) else None
-                except json.JSONDecodeError:
-                    pass
-        return None
-
-    @staticmethod
-    def _extract_tool_error(event: dict[str, Any]) -> str | None:
-        data = event.get("data")
-        if isinstance(data, dict):
-            error = data.get("error")
-            if error is not None:
-                return str(error)
-        error = event.get("error")
-        if error is not None:
-            return str(error)
-        return None
 
     @staticmethod
     def _infer_output_schema(
