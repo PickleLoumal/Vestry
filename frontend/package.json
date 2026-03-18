@@ -10,6 +10,8 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
+    "test": "vitest run",
+    "test:watch": "vitest",
     "lint": "biome lint src/",
     "lint:fix": "biome lint --write src/",
     "format": "biome format --write src/",
@@ -62,12 +64,16 @@
   "devDependencies": {
     "@biomejs/biome": "^1.9.4",
     "@tailwindcss/postcss": "^4.1.17",
+    "@testing-library/jest-dom": "^6.9.1",
+    "@testing-library/react": "^16.3.2",
+    "@testing-library/user-event": "^14.6.1",
     "@types/node": "^24.10.1",
     "@types/react": "^19.2.5",
     "@types/react-dom": "^19.2.3",
     "@vitejs/plugin-react": "^5.1.1",
     "autoprefixer": "^10.4.22",
     "globals": "^16.5.0",
+    "jsdom": "^29.0.0",
     "openapi-typescript": "^7.4.0",
     "orval": "^7.17.0",
     "postcss": "^8.5.6",
@@ -76,7 +82,8 @@
     "tailwindcss": "^4.1.17",
     "typedoc": "0.25.13",
     "typedoc-plugin-markdown": "3.17.1",
-    "typescript": "~5.4.5",
-    "vite": "^7.2.4"
+    "typescript": "^5.9.3",
+    "vite": "^7.2.4",
+    "vitest": "^4.1.0"
   }
 }
