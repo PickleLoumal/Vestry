@@ -4,13 +4,38 @@ Unit tests for LangGraph-based Orchestrator migration behavior.
 
 from __future__ import annotations
 
-from types import SimpleNamespace
+import importlib
+import sys
+from pathlib import Path
+from types import ModuleType, SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
 import pytest
+from langchain_core.messages import ToolMessage
 
 from vestry.domain.health import DataHealthStatus
-from vestry.orchestrator.agent import Orchestrator
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def _stub_package(name: str, relative_path: str) -> None:
+    if name in sys.modules:
+        return
+    package = ModuleType(name)
+    package.__path__ = [str(ROOT / relative_path)]
+    sys.modules[name] = package
+
+
+_stub_package("vestry.orchestrator", "vestry/orchestrator")
+_stub_package("vestry.agents", "vestry/agents")
+_stub_package("vestry.agents.quant", "vestry/agents/quant")
+_stub_package("vestry.agents.quant.engines", "vestry/agents/quant/engines")
+_stub_package("vestry.infrastructure", "vestry/infrastructure")
+_stub_package("vestry.infrastructure.clients", "vestry/infrastructure/clients")
+
+agent_module = importlib.import_module("vestry.orchestrator.agent")
+graph_module = importlib.import_module("vestry.orchestrator.graph")
+Orchestrator = agent_module.Orchestrator
 
 
 class _FakeGraph:
@@ -40,6 +65,13 @@ def _make_orchestrator(*, graph_events: list[dict], rag_rows: list[dict] | None 
         close=AsyncMock(),
     )
     return orchestrator
+
+
+def test_agent_module_reuses_graph_tool_helpers():
+    assert agent_module._extract_tool_name is graph_module._extract_tool_name
+    assert agent_module._extract_tool_output is graph_module._extract_tool_output
+    assert agent_module._normalize_tool_output is graph_module._normalize_tool_output
+    assert agent_module._extract_tool_error is graph_module._extract_tool_error
 
 
 @pytest.mark.asyncio
@@ -150,6 +182,44 @@ async def test_run_merges_tool_results_and_handles_tool_errors():
     assert result.scout_payload is not None
     assert result.scout_payload.get("source_urls") == ["https://example.com/news"]
     assert any(action == "Tool collection complete" for _, action, _, _ in emitted)
+
+
+@pytest.mark.asyncio
+async def test_run_uses_shared_graph_helpers_for_metadata_tool_events():
+    events = [
+        {
+            "event": "on_tool_end",
+            "metadata": {"tool_name": "scout_search_news"},
+            "data": {
+                "output": ToolMessage(
+                    content='{"source_urls": ["https://example.com/news"]}',
+                    tool_call_id="call-1",
+                )
+            },
+        },
+        {
+            "event": "on_tool_error",
+            "metadata": {"tool_name": "quant_get_balance"},
+            "error": "timeout",
+        },
+    ]
+    orchestrator = _make_orchestrator(graph_events=events)
+
+    result = await orchestrator.run(
+        user_query="share latest signals",
+        on_event=lambda *_args, **_kwargs: None,
+        memory_context=None,
+    )
+
+    assert [record.name for record in result.tool_calls] == [
+        "scout_search_news",
+        "quant_get_balance",
+    ]
+    assert result.tool_calls[0].ok is True
+    assert result.tool_calls[0].output == {"source_urls": ["https://example.com/news"]}
+    assert result.tool_calls[1].ok is False
+    assert result.tool_calls[1].error == "timeout"
+    assert result.scout_payload == {"source_urls": ["https://example.com/news"]}
 
 
 @pytest.mark.asyncio

@@ -4,12 +4,30 @@ Unit tests for LangGraph migration helpers in orchestrator.graph.
 
 from __future__ import annotations
 
-from types import SimpleNamespace
+import importlib
+import sys
+from pathlib import Path
+from types import ModuleType, SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import pytest
 
-from vestry.orchestrator import graph as graph_module
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def _stub_package(name: str, relative_path: str) -> None:
+    if name in sys.modules:
+        return
+    package = ModuleType(name)
+    package.__path__ = [str(ROOT / relative_path)]
+    sys.modules[name] = package
+
+
+_stub_package("vestry.orchestrator", "vestry/orchestrator")
+_stub_package("vestry.infrastructure", "vestry/infrastructure")
+_stub_package("vestry.infrastructure.clients", "vestry/infrastructure/clients")
+
+graph_module = importlib.import_module("vestry.orchestrator.graph")
 
 
 class _FakeGraph:
