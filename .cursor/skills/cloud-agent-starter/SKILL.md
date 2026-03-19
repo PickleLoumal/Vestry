@@ -20,7 +20,6 @@ Use this when a Cloud agent needs the shortest path from "fresh repo" to "runnin
   - `pip install -e .`
 - If `frontend/node_modules` is missing:
   - `cd frontend && npm install`
-  - If npm stops on a `typedoc`/`typescript` peer conflict, retry with `cd frontend && npm install --legacy-peer-deps`
 - If `packages/cli/node_modules` is missing:
   - `cd packages/cli && npm install`
 
@@ -165,8 +164,8 @@ Refresh after changing them.
 
 - If you touched `.tsx`, `.css`, or other visible UI, do a real browser pass and record a short demo.
 - If the change was only backend schema/API shape, run codegen before judging frontend failures.
-- If `ChatPage.test.tsx` fails in a fresh Cloud env with `Cannot find module '@testing-library/dom'`, install it once with `cd frontend && npm install --no-save @testing-library/dom --legacy-peer-deps` and rerun the test.
 - `cd frontend && npm run lint` currently reports a large pre-existing backlog, so do not use it as your first-pass smoke test.
+- `cd frontend && npm run build` is not currently a reliable smoke test because the repo still has a large pre-existing TypeScript error backlog outside the starter workflow.
 
 ## Area: Agents / Chat / Streaming
 
@@ -196,7 +195,6 @@ Use this when changing agent orchestration, stream chunks, provider selection, o
 
 - Missing RAG DB on `5433` degrades memory/history features but should not block basic startup.
 - Missing Jaeger only affects telemetry export noise.
-- If the frontend stream test complains about `@testing-library/dom`, use the one-off install from the Frontend section and rerun.
 
 ## Area: CLI (`packages/cli`)
 
