@@ -19,11 +19,11 @@ Use this when a Cloud agent needs the shortest path from "fresh repo" to "runnin
   - `pip install -r requirements.txt`
   - `pip install -e .`
 - If `frontend/node_modules` is missing:
-  - `cd frontend && npm install`
+  - `cd frontend && npm ci --legacy-peer-deps`
 - If `packages/cli/node_modules` is missing:
   - `cd packages/cli && npm install`
 
-Why both installs: this repo's `requirements.txt` does not cover every runtime dependency, while `pyproject.toml` carries additional packages used by the backend.
+Why both installs: this repo's `requirements.txt` does not cover every runtime dependency, while `pyproject.toml` carries additional packages used by the backend. The frontend also relies on the lockfile plus `--legacy-peer-deps` to get a reproducible tree despite the current peer-dependency friction.
 
 ### 2) Understand "login" before testing anything
 
