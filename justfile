@@ -48,9 +48,9 @@ clean:
 install:
     . venv/bin/activate && pip install -r requirements.txt
 
-# Install frontend dependencies with mirror registry
+# Install frontend dependencies from the lockfile
 install-frontend:
-    cd frontend && npm config set registry https://registry.npmmirror.com && npm install
+    cd frontend && npm ci --legacy-peer-deps
 
 # Full setup: create venv and install dependencies
 setup:
