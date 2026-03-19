@@ -27,7 +27,7 @@ All API endpoints require an `Authorization: Bearer <token>` header. In dev mode
 
 - **`requirements.txt` is incomplete**: it is missing `scipy`, `numpy-financial`, `mortgage`, `riskfolio-lib`, `cashflower`, and `chromadb` which are needed at runtime. The update script installs from both `requirements.txt` and `pyproject.toml` to cover all deps.
 - **Pre-existing test failures**: 3 test files fail to collect (`test_factories.py`, `test_pipeline_resilience.py`, `test_router.py`) due to missing `ExecutionPlan` import. 16 other tests fail from pre-existing assertion/attribute mismatches. 372 tests pass.
-- **`tsc -b` fails**: The tsconfig uses TS 5.9+ options (`erasableSyntaxOnly`, `noUncheckedSideEffectImports`) but `package.json` pins `typescript ~5.4.5`. Vite dev server works fine (uses esbuild).
+- **Frontend install vs. build are separate issues**: `cd frontend && npm ci` now succeeds in Cloud, but `cd frontend && npm run build` still fails because of a large pre-existing TypeScript error backlog in legacy/stale frontend surfaces and generated API typings. Vite dev server and targeted Vitest runs still work.
 - **Docker in Cloud VM**: Requires `fuse-overlayfs` storage driver and `iptables-legacy`. Docker socket may need `chmod 666 /var/run/docker.sock` after daemon start.
 - **Frontend landing page**: The root route `/` shows a landing page with "Request Access". Navigate to `/chat` to reach the main app.
 - **OpenTelemetry noise**: Without Jaeger running, tests and backend emit OTLP connection-refused warnings to stderr. This is harmless.
