@@ -1,5 +1,5 @@
 import GradualBlur from '@/components/ui/GradualBlur'
-import { customFetch, streamAgentChat } from '@/shared/api'
+import { customFetch, streamAgentChat, type QuantReport } from '@/shared/api'
 import {
   type LogChunk,
   type ResultChunk,
@@ -164,8 +164,7 @@ export default function ChatPage() {
   }, [provider])
 
   // Real metrics from API response (SSOT: QuantReport.metrics)
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const [quantMetrics, setQuantMetrics] = useState<any | null>(null)
+  const [quantMetrics, setQuantMetrics] = useState<QuantReport['metrics'] | null>(null)
 
   // Trigger to refresh session sidebar after message sent
   const [sessionRefreshTrigger, setSessionRefreshTrigger] = useState(0)
@@ -180,7 +179,7 @@ export default function ChatPage() {
   useEffect(() => {
     const fetchQuantMetrics = async () => {
       try {
-        const data = await customFetch<{ metrics?: any }>('/quant/deepscan', {
+        const data = await customFetch<QuantReport>('/quant/deepscan', {
           method: 'POST',
           body: {},
         })
