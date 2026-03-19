@@ -37,8 +37,8 @@ export interface LogChunk {
   timestamp?: LogChunkTimestamp
   /** Optional structured metadata for debugging */
   metadata?: LogChunkMetadata
-  /** Elapsed time in milliseconds since stream start, for UI timing display */
+  /** Elapsed time since stream start in milliseconds */
   elapsed_ms?: LogChunkElapsedMs
-  /** Pipeline phase for UI grouping in collapsible thinking chain */
+  /** Pipeline phase for UI grouping */
   phase?: LogChunkPhase
 }

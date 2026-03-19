@@ -3571,13 +3571,13 @@ export interface components {
             } | null;
             /**
              * Elapsed Ms
-             * @description Elapsed time in milliseconds since stream start, for UI timing display
+             * @description Elapsed time since stream start in milliseconds
              * @default null
              */
             elapsed_ms: number | null;
             /**
              * Phase
-             * @description Pipeline phase for UI grouping in collapsible thinking chain
+             * @description Pipeline phase for UI grouping
              * @default null
              */
             phase: ("init" | "memory" | "tools" | "synthesis" | "complete") | null;
@@ -4004,13 +4004,13 @@ export interface components {
                     } | null;
                     /**
                      * Elapsed Ms
-                     * @description Elapsed time in milliseconds since stream start, for UI timing display
+                     * @description Elapsed time since stream start in milliseconds
                      * @default null
                      */
                     elapsed_ms: number | null;
                     /**
                      * Phase
-                     * @description Pipeline phase for UI grouping in collapsible thinking chain
+                     * @description Pipeline phase for UI grouping
                      * @default null
                      */
                     phase: ("init" | "memory" | "tools" | "synthesis" | "complete") | null;

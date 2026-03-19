@@ -9535,7 +9535,7 @@
               }
             ],
             "default": null,
-            "description": "Elapsed time in milliseconds since stream start, for UI timing display",
+            "description": "Elapsed time since stream start in milliseconds",
             "title": "Elapsed Ms"
           },
           "phase": {
@@ -9555,7 +9555,7 @@
               }
             ],
             "default": null,
-            "description": "Pipeline phase for UI grouping in collapsible thinking chain",
+            "description": "Pipeline phase for UI grouping",
             "title": "Phase"
           }
         },
@@ -10126,7 +10126,7 @@
                   }
                 ],
                 "default": null,
-                "description": "Elapsed time in milliseconds since stream start, for UI timing display",
+                "description": "Elapsed time since stream start in milliseconds",
                 "title": "Elapsed Ms"
               },
               "phase": {
@@ -10146,7 +10146,7 @@
                   }
                 ],
                 "default": null,
-                "description": "Pipeline phase for UI grouping in collapsible thinking chain",
+                "description": "Pipeline phase for UI grouping",
                 "title": "Phase"
               }
             },

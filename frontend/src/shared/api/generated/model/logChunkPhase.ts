@@ -7,6 +7,6 @@
  */
 
 /**
- * Pipeline phase for UI grouping in collapsible thinking chain
+ * Pipeline phase for UI grouping
  */
 export type LogChunkPhase = 'init' | 'memory' | 'tools' | 'synthesis' | 'complete' | null
