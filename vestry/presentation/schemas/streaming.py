@@ -183,16 +183,6 @@ class LogChunk(BaseStreamChunk):
         description="Pipeline phase for UI grouping",
     )
 
-    elapsed_ms: int | None = Field(
-        default=None,
-        description="Elapsed time in milliseconds since stream start, for UI timing display",
-    )
-
-    phase: Literal["init", "memory", "tools", "synthesis", "complete"] | None = Field(
-        default=None,
-        description="Pipeline phase for UI grouping in collapsible thinking chain",
-    )
-
 
 # =============================================================================
 # Progress Chunk - Long-running Operations
