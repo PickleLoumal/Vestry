@@ -33,6 +33,8 @@ class InstallmentCreateRequest(BaseModel):
     category_id: str | None = None
     source_transaction_id: str | None = Field(default=None, description="Original transaction that triggered conversion")
     auto_post: bool = Field(default=False, description="Auto-post expense on due date")
+    exclude_from_budget: bool = Field(default=False)
+    exclude_from_ei: bool = Field(default=False)
     notes: str | None = None
 
 
@@ -56,6 +58,8 @@ class InstallmentUpdateRequest(BaseModel):
     source_transaction_id: str | None = None
     status: InstallmentStatus | None = None
     auto_post: bool | None = None
+    exclude_from_budget: bool | None = None
+    exclude_from_ei: bool | None = None
     notes: str | None = None
 
 
@@ -91,6 +95,8 @@ class InstallmentResponse(BaseModel):
     source_transaction_id: str | None = None
     status: str = "active"
     auto_post: bool = False
+    exclude_from_budget: bool = False
+    exclude_from_ei: bool = False
     notes: str | None = None
     transaction_id: str | None = None
     payment_date: str | None = None
@@ -127,6 +133,8 @@ class InstallmentSettleSummary(BaseModel):
     record_first_payment: bool
     next_due_date: str | None = None
     auto_post: bool = False
+    exclude_from_budget: bool = False
+    exclude_from_ei: bool = False
     notes: str | None = None
 
 
@@ -151,6 +159,8 @@ class InstallmentSettleBaseRequest(BaseModel):
     category_id: str | None = None
     source_transaction_id: str | None = None
     auto_post: bool = Field(default=False)
+    exclude_from_budget: bool = Field(default=False)
+    exclude_from_ei: bool = Field(default=False)
     notes: str | None = None
 
 

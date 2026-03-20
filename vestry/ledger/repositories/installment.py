@@ -75,6 +75,8 @@ class LedgerInstallmentRepository(LedgerRepositoryBase):
         fee_per_period: Decimal | None = None,
         source_transaction_id: str | None = None,
         auto_post: bool = False,
+        exclude_from_budget: bool = False,
+        exclude_from_ei: bool = False,
         notes: str | None = None,
     ) -> dict[str, Any]:
         async with session_scope() as session:
@@ -98,6 +100,8 @@ class LedgerInstallmentRepository(LedgerRepositoryBase):
                 source_transaction_id=self._coerce_uuid(source_transaction_id),
                 status="active",
                 auto_post=auto_post,
+                exclude_from_budget=exclude_from_budget,
+                exclude_from_ei=exclude_from_ei,
                 notes=notes,
             )
             session.add(row)
@@ -121,7 +125,7 @@ class LedgerInstallmentRepository(LedgerRepositoryBase):
                 "fee_total", "fee_per_period",
             }
             allowed_int = {"installments_total"}
-            allowed_bool = {"auto_post"}
+            allowed_bool = {"auto_post", "exclude_from_budget", "exclude_from_ei"}
             allowed_date = {"start_date", "next_due_date"}
             allowed_uuid = {"account_id", "category_id", "source_transaction_id"}
 
@@ -208,6 +212,8 @@ class LedgerInstallmentRepository(LedgerRepositoryBase):
                 fx_fee_currency=account.currency if row.fee_per_period else None,
                 fx_rate_source="fx_rates" if executed_fx_rate is not None else None,
                 tags=["installment"],
+                exclude_from_budget=row.exclude_from_budget,
+                exclude_from_ei=row.exclude_from_ei,
             )
             result = await write_service.create_transaction(
                 payload,
@@ -306,6 +312,8 @@ class LedgerInstallmentRepository(LedgerRepositoryBase):
                     fx_fee_currency=account.currency if row.fee_per_period else None,
                     fx_rate_source="fx_rates" if executed_fx_rate is not None else None,
                     tags=["installment", "auto_post"],
+                    exclude_from_budget=row.exclude_from_budget,
+                    exclude_from_ei=row.exclude_from_ei,
                 )
                 result = await write_service.create_transaction(
                     payload,
@@ -367,6 +375,8 @@ class LedgerInstallmentRepository(LedgerRepositoryBase):
             "source_transaction_id": self._uuid_str(row.source_transaction_id),
             "status": row.status,
             "auto_post": row.auto_post,
+            "exclude_from_budget": row.exclude_from_budget,
+            "exclude_from_ei": row.exclude_from_ei,
             "notes": row.notes,
         }
 

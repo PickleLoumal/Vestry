@@ -13,4 +13,5 @@ import type { TransactionCategoryBreakdownItem } from './transactionCategoryBrea
 export interface TransactionCategoryBreakdownResponse {
   items: TransactionCategoryBreakdownItem[]
   total: number
+  currency?: string
 }

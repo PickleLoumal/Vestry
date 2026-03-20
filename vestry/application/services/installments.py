@@ -61,6 +61,8 @@ class InstallmentSettlementCommand:
     category_id: str | None
     source_transaction_id: str | None
     auto_post: bool
+    exclude_from_budget: bool
+    exclude_from_ei: bool
     notes: str | None
 
     @classmethod
@@ -99,6 +101,8 @@ class InstallmentSettlementCommand:
             category_id=payload.get("category_id"),
             source_transaction_id=payload.get("source_transaction_id"),
             auto_post=bool(payload.get("auto_post", False)),
+            exclude_from_budget=bool(payload.get("exclude_from_budget", False)),
+            exclude_from_ei=bool(payload.get("exclude_from_ei", False)),
             notes=payload.get("notes"),
         )
 
@@ -141,6 +145,8 @@ def build_preview(
     account_id: str = "",
     category_id: str | None = None,
     auto_post: bool = False,
+    exclude_from_budget: bool = False,
+    exclude_from_ei: bool = False,
     notes: str | None = None,
 ) -> InstallmentSettlementPreview:
     if installments_total <= 0:
@@ -191,6 +197,8 @@ def build_preview(
         "record_first_payment": record_first_payment,
         "next_due_date": next_due_date.isoformat() if next_due_date else None,
         "auto_post": auto_post,
+        "exclude_from_budget": exclude_from_budget,
+        "exclude_from_ei": exclude_from_ei,
         "notes": notes,
     }
     return InstallmentSettlementPreview(
@@ -219,6 +227,8 @@ class InstallmentSettlementService(LedgerRepositoryBase):
             account_id=request.account_id,
             category_id=request.category_id,
             auto_post=request.auto_post,
+            exclude_from_budget=request.exclude_from_budget,
+            exclude_from_ei=request.exclude_from_ei,
             notes=request.notes,
         )
         return self._preview_to_dict(preview)
@@ -237,6 +247,8 @@ class InstallmentSettlementService(LedgerRepositoryBase):
             account_id=request.account_id,
             category_id=request.category_id,
             auto_post=request.auto_post,
+            exclude_from_budget=request.exclude_from_budget,
+            exclude_from_ei=request.exclude_from_ei,
             notes=request.notes,
         )
 
@@ -267,6 +279,8 @@ class InstallmentSettlementService(LedgerRepositoryBase):
                     else "active"
                 ),
                 auto_post=request.auto_post,
+                exclude_from_budget=request.exclude_from_budget,
+                exclude_from_ei=request.exclude_from_ei,
                 notes=request.notes,
             )
             session.add(installment)
@@ -317,6 +331,8 @@ class InstallmentSettlementService(LedgerRepositoryBase):
                         fx_fee_currency=account.currency if installment.fee_per_period else None,
                         fx_rate_source="fx_rates" if executed_fx_rate is not None else None,
                         tags=["installment", "settle"],
+                        exclude_from_budget=installment.exclude_from_budget,
+                        exclude_from_ei=installment.exclude_from_ei,
                     )
                     result = await write_service.create_transaction(
                         payload,
@@ -399,5 +415,7 @@ class InstallmentSettlementService(LedgerRepositoryBase):
             "source_transaction_id": self._uuid_str(row.source_transaction_id),
             "status": row.status,
             "auto_post": row.auto_post,
+            "exclude_from_budget": row.exclude_from_budget,
+            "exclude_from_ei": row.exclude_from_ei,
             "notes": row.notes,
         }

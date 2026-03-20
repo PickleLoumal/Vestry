@@ -6,6 +6,7 @@
  * OpenAPI spec version: 0.2.0
  */
 import type { PiggyBankCreateRequestTargetAmount } from './piggyBankCreateRequestTargetAmount'
+import type { PiggyBankCreateRequestTargetCurrency } from './piggyBankCreateRequestTargetCurrency'
 import type { PiggyBankCreateRequestCurrentAmount } from './piggyBankCreateRequestCurrentAmount'
 import type { PiggyBankCreateRequestStartDate } from './piggyBankCreateRequestStartDate'
 import type { PiggyBankCreateRequestTargetDate } from './piggyBankCreateRequestTargetDate'
@@ -26,6 +27,8 @@ export interface PiggyBankCreateRequest {
   account_id: string
   /** Target amount to save (optional) */
   target_amount?: PiggyBankCreateRequestTargetAmount
+  /** Target currency; must match the funding account currency in v1 */
+  target_currency?: PiggyBankCreateRequestTargetCurrency
   /** Initial amount (default 0) */
   current_amount?: PiggyBankCreateRequestCurrentAmount
   /** When to start saving (optional) */

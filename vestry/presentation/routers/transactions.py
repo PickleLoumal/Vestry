@@ -153,6 +153,8 @@ async def list_transactions(
                     destination_account=tx.destination_account or "",
                     category=tx.category,
                     tags=tx.tags,
+                    exclude_from_budget=tx.exclude_from_budget,
+                    exclude_from_ei=tx.exclude_from_ei,
                 )
                 for tx in transactions
             ],

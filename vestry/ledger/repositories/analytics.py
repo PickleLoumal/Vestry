@@ -92,6 +92,8 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
         end_bound: date | None = None,
         tx_type: str | None = None,
         tag: str | None = None,
+        respect_budget_exclusion: bool = False,
+        respect_ei_exclusion: bool = False,
     ) -> list[dict[str, Any]]:
         normalized_tag = (tag or "").strip().lower() or None
         rate_cache: dict[tuple[str, str, str], Decimal] = {}
@@ -106,6 +108,8 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                 TransactionModel.currency,
                 TransactionModel.type,
                 TransactionModel.tags,
+                TransactionModel.exclude_from_budget,
+                TransactionModel.exclude_from_ei,
                 TransactionModel.category_id,
                 CategoryModel.name.label("category_name"),
             )
@@ -131,6 +135,12 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
             tags = list(row.tags or [])
             if normalized_tag is not None and normalized_tag not in {t.lower() for t in tags}:
                 continue
+            exclude_from_budget = bool(getattr(row, "exclude_from_budget", False))
+            exclude_from_ei = bool(getattr(row, "exclude_from_ei", False))
+            if respect_budget_exclusion and exclude_from_budget:
+                continue
+            if respect_ei_exclusion and exclude_from_ei:
+                continue
             amount_base = await self._convert_to_base(
                 amount=abs(Decimal(str(row.amount or 0))),
                 currency=row.currency,
@@ -149,6 +159,8 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                     "category": row.category_name or "Uncategorized",
                     "type": row.type,
                     "amount_base": float(amount_base),
+                    "exclude_from_budget": exclude_from_budget,
+                    "exclude_from_ei": exclude_from_ei,
                 }
             )
 
@@ -168,6 +180,8 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                 posting_category.name.label("posting_category_name"),
                 primary_category.name.label("primary_category_name"),
                 projection_tx.tags.label("projection_tags"),
+                projection_tx.exclude_from_budget.label("exclude_from_budget"),
+                projection_tx.exclude_from_ei.label("exclude_from_ei"),
             )
             .select_from(PostingModel)
             .join(JournalEntryModel, PostingModel.journal_entry_id == JournalEntryModel.id)
@@ -196,6 +210,12 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
             tags = list(row.projection_tags or [])
             if normalized_tag is not None and normalized_tag not in {t.lower() for t in tags}:
                 continue
+            exclude_from_budget = bool(getattr(row, "exclude_from_budget", False))
+            exclude_from_ei = bool(getattr(row, "exclude_from_ei", False))
+            if respect_budget_exclusion and exclude_from_budget:
+                continue
+            if respect_ei_exclusion and exclude_from_ei:
+                continue
 
             amount_base = await self._convert_to_base(
                 amount=abs(Decimal(str(row.amount_signed or 0))),
@@ -215,6 +235,8 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                     "category": row.posting_category_name or row.primary_category_name or "Uncategorized",
                     "type": flow_type,
                     "amount_base": float(amount_base),
+                    "exclude_from_budget": exclude_from_budget,
+                    "exclude_from_ei": exclude_from_ei,
                 }
             )
 
@@ -372,6 +394,7 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                 start_bound=start_date,
                 end_bound=None,
                 tx_type=None,
+                respect_ei_exclusion=True,
             )
 
             period_totals: dict[str, dict[str, float]] = defaultdict(
@@ -405,6 +428,7 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                 ledger_id=ledger_id,
                 base_currency=currency,
                 tx_type=tx_type,
+                respect_ei_exclusion=True,
             )
 
             grouped: dict[str, float] = defaultdict(float)
@@ -542,9 +566,11 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                 end_bound=end_date,
                 tx_type=None,
                 tag=tag,
+                respect_ei_exclusion=True,
             )
             entries_stmt = select(func.count(TransactionModel.id)).where(
                 TransactionModel.ledger_id == ledger_id,
+                TransactionModel.exclude_from_ei.is_(False),
                 self._date_filter_clause(
                     TransactionModel.date,
                     start_bound=start_date,
@@ -592,6 +618,7 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                 end_bound=end_date,
                 tx_type="expense",
                 tag=tag,
+                respect_ei_exclusion=True,
             )
             grouped: dict[str, dict[str, float | int]] = defaultdict(
                 lambda: {"amount": 0.0, "entries": 0}
@@ -653,6 +680,7 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                 start_bound=start_bound,
                 end_bound=end_bound,
                 tx_type=tx_type,
+                respect_ei_exclusion=True,
             )
 
             filtered: list[tuple[dict[str, Any], float, str]] = []
@@ -784,6 +812,7 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
             start_bound=start_bound,
             end_bound=end_bound,
             tx_type=tx_type,
+            respect_ei_exclusion=True,
         )
         total = 0.0
         for row in flow_rows:

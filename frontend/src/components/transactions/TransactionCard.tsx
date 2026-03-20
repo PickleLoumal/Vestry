@@ -32,6 +32,13 @@ export function TransactionCard({ transaction, onEdit, className }: TransactionC
     : type === 'income'
     ? `+${formatCurrency(transaction.amount, transaction.currency)}`
     : formatCurrency(transaction.amount, transaction.currency)
+  const shouldShowOriginalAmount =
+    transaction.original_amount != null &&
+    transaction.original_currency != null &&
+    transaction.original_currency.toUpperCase() !== transaction.currency.toUpperCase()
+  const originalAmountDisplay = shouldShowOriginalAmount
+    ? formatCurrency(transaction.original_amount, transaction.original_currency)
+    : null
 
   // Color logic - purely typographic
   const amountColor = type === 'income' ? 'text-emerald-600' : 'text-zinc-900'
@@ -70,11 +77,20 @@ export function TransactionCard({ transaction, onEdit, className }: TransactionC
         </div>
 
         {/* Right: Amount */}
-        <div className={cn(
-          'font-light text-lg tracking-tight whitespace-nowrap tabular-nums transition-transform duration-300 group-hover:-translate-x-2',
-          amountColor
-        )}>
-          {displayAmount}
+        <div
+          className={cn(
+            'flex flex-col items-end whitespace-nowrap tabular-nums transition-transform duration-300 group-hover:-translate-x-2',
+            amountColor
+          )}
+        >
+          <div className="text-lg font-light tracking-tight">
+            {displayAmount}
+          </div>
+          {originalAmountDisplay && (
+            <div className="mt-1 text-[11px] font-mono tracking-tight text-zinc-400">
+              Original {originalAmountDisplay}
+            </div>
+          )}
         </div>
       </div>
 

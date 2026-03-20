@@ -105,6 +105,8 @@ async def create_installment(request: InstallmentCreateRequest) -> InstallmentRe
         category_id=request.category_id,
         source_transaction_id=request.source_transaction_id,
         auto_post=request.auto_post,
+        exclude_from_budget=request.exclude_from_budget,
+        exclude_from_ei=request.exclude_from_ei,
         notes=request.notes,
     )
     return InstallmentResponse.model_validate(row)

@@ -7,6 +7,16 @@
  */
 import type { TransactionCreateRequestType } from './transactionCreateRequestType'
 import type { TransactionCreateRequestAmount } from './transactionCreateRequestAmount'
+import type { TransactionCreateRequestCurrency } from './transactionCreateRequestCurrency'
+import type { TransactionCreateRequestEntryKind } from './transactionCreateRequestEntryKind'
+import type { TransactionCreateRequestOriginalAmount } from './transactionCreateRequestOriginalAmount'
+import type { TransactionCreateRequestOriginalCurrency } from './transactionCreateRequestOriginalCurrency'
+import type { TransactionCreateRequestSettledAmount } from './transactionCreateRequestSettledAmount'
+import type { TransactionCreateRequestSettledCurrency } from './transactionCreateRequestSettledCurrency'
+import type { TransactionCreateRequestExecutedFxRate } from './transactionCreateRequestExecutedFxRate'
+import type { TransactionCreateRequestFxFeeAmount } from './transactionCreateRequestFxFeeAmount'
+import type { TransactionCreateRequestFxFeeCurrency } from './transactionCreateRequestFxFeeCurrency'
+import type { TransactionCreateRequestFxRateSource } from './transactionCreateRequestFxRateSource'
 import type { TransactionCreateRequestDestinationAccountId } from './transactionCreateRequestDestinationAccountId'
 import type { TransactionCreateRequestCategoryName } from './transactionCreateRequestCategoryName'
 import type { TransactionCreateRequestNotes } from './transactionCreateRequestNotes'
@@ -19,6 +29,23 @@ export interface TransactionCreateRequest {
   type: TransactionCreateRequestType
   /** Transaction amount (positive) */
   amount: TransactionCreateRequestAmount
+  /** Compatibility settlement currency for same-currency writes */
+  currency?: TransactionCreateRequestCurrency
+  /** Journal entry kind for journal-backed writes */
+  entry_kind?: TransactionCreateRequestEntryKind
+  /** Original foreign/billing amount before settlement */
+  original_amount?: TransactionCreateRequestOriginalAmount
+  original_currency?: TransactionCreateRequestOriginalCurrency
+  /** Settled account-currency amount recorded on postings */
+  settled_amount?: TransactionCreateRequestSettledAmount
+  settled_currency?: TransactionCreateRequestSettledCurrency
+  /** Executed settlement FX rate */
+  executed_fx_rate?: TransactionCreateRequestExecutedFxRate
+  /** Optional FX fee/spread amount in account currency */
+  fx_fee_amount?: TransactionCreateRequestFxFeeAmount
+  fx_fee_currency?: TransactionCreateRequestFxFeeCurrency
+  /** Source used for executed FX settlement */
+  fx_rate_source?: TransactionCreateRequestFxRateSource
   /**
    * @minLength 1
    * @maxLength 500

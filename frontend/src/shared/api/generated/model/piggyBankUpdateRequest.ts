@@ -7,6 +7,7 @@
  */
 import type { PiggyBankUpdateRequestName } from './piggyBankUpdateRequestName'
 import type { PiggyBankUpdateRequestTargetAmount } from './piggyBankUpdateRequestTargetAmount'
+import type { PiggyBankUpdateRequestTargetCurrency } from './piggyBankUpdateRequestTargetCurrency'
 import type { PiggyBankUpdateRequestCurrentAmount } from './piggyBankUpdateRequestCurrentAmount'
 import type { PiggyBankUpdateRequestStartDate } from './piggyBankUpdateRequestStartDate'
 import type { PiggyBankUpdateRequestTargetDate } from './piggyBankUpdateRequestTargetDate'
@@ -20,6 +21,7 @@ import type { PiggyBankUpdateRequestObjectGroupTitle } from './piggyBankUpdateRe
 export interface PiggyBankUpdateRequest {
   name?: PiggyBankUpdateRequestName
   target_amount?: PiggyBankUpdateRequestTargetAmount
+  target_currency?: PiggyBankUpdateRequestTargetCurrency
   current_amount?: PiggyBankUpdateRequestCurrentAmount
   start_date?: PiggyBankUpdateRequestStartDate
   target_date?: PiggyBankUpdateRequestTargetDate

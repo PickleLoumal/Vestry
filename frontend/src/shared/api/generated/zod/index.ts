@@ -223,9 +223,19 @@ export const listTransactionsTransactionsListGetResponse = zod
       zod
         .object({
           id: zod.string(),
+          journal_entry_id: zod.union([zod.string(), zod.null()]).optional(),
           type: zod.string(),
           amount: zod.number(),
           currency: zod.string(),
+          entry_kind: zod.union([zod.string(), zod.null()]).optional(),
+          original_amount: zod.union([zod.number(), zod.null()]).optional(),
+          original_currency: zod.union([zod.string(), zod.null()]).optional(),
+          settled_amount: zod.union([zod.number(), zod.null()]).optional(),
+          settled_currency: zod.union([zod.string(), zod.null()]).optional(),
+          executed_fx_rate: zod.union([zod.number(), zod.null()]).optional(),
+          fx_fee_amount: zod.union([zod.number(), zod.null()]).optional(),
+          fx_fee_currency: zod.union([zod.string(), zod.null()]).optional(),
+          fx_rate_source: zod.union([zod.string(), zod.null()]).optional(),
           description: zod.string(),
           date: zod.string().date(),
           source_account: zod.string(),
@@ -263,12 +273,15 @@ export const transactionSummaryTransactionsSummaryGetHeader = zod.object({
   authorization: zod.string().describe('Bearer token for authentication'),
 })
 
+export const transactionSummaryTransactionsSummaryGetResponseCurrencyDefault = 'HKD'
+
 export const transactionSummaryTransactionsSummaryGetResponse = zod
   .object({
     income: zod.number(),
     expense: zod.number(),
     balance: zod.number(),
     entries: zod.number(),
+    currency: zod.string().default(transactionSummaryTransactionsSummaryGetResponseCurrencyDefault),
   })
   .describe('Tag/date-filtered transaction summary for the journal header.')
 
@@ -292,6 +305,9 @@ export const transactionCategoryBreakdownTransactionsCategoryBreakdownGetHeader 
   authorization: zod.string().describe('Bearer token for authentication'),
 })
 
+export const transactionCategoryBreakdownTransactionsCategoryBreakdownGetResponseCurrencyDefault =
+  'HKD'
+
 export const transactionCategoryBreakdownTransactionsCategoryBreakdownGetResponse = zod
   .object({
     items: zod.array(
@@ -304,6 +320,9 @@ export const transactionCategoryBreakdownTransactionsCategoryBreakdownGetRespons
         .describe('Single category row for expense breakdown.')
     ),
     total: zod.number(),
+    currency: zod
+      .string()
+      .default(transactionCategoryBreakdownTransactionsCategoryBreakdownGetResponseCurrencyDefault),
   })
   .describe('Expense breakdown grouped by category.')
 
@@ -369,6 +388,34 @@ export const createTransactionTransactionsPostHeader = zod.object({
 export const createTransactionTransactionsPostBodyAmountRegExpTwo = new RegExp(
   '^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$'
 )
+export const createTransactionTransactionsPostBodyCurrencyMinOne = 3
+export const createTransactionTransactionsPostBodyCurrencyMaxOne = 3
+
+export const createTransactionTransactionsPostBodyOriginalAmountRegExpTwo = new RegExp(
+  '^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$'
+)
+export const createTransactionTransactionsPostBodyOriginalCurrencyMinOne = 3
+export const createTransactionTransactionsPostBodyOriginalCurrencyMaxOne = 3
+
+export const createTransactionTransactionsPostBodySettledAmountRegExpTwo = new RegExp(
+  '^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$'
+)
+export const createTransactionTransactionsPostBodySettledCurrencyMinOne = 3
+export const createTransactionTransactionsPostBodySettledCurrencyMaxOne = 3
+
+export const createTransactionTransactionsPostBodyExecutedFxRateRegExpTwo = new RegExp(
+  '^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$'
+)
+export const createTransactionTransactionsPostBodyFxFeeAmountMinOne = 0
+
+export const createTransactionTransactionsPostBodyFxFeeAmountRegExpTwo = new RegExp(
+  '^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$'
+)
+export const createTransactionTransactionsPostBodyFxFeeCurrencyMinOne = 3
+export const createTransactionTransactionsPostBodyFxFeeCurrencyMaxOne = 3
+
+export const createTransactionTransactionsPostBodyFxRateSourceMaxOne = 64
+
 export const createTransactionTransactionsPostBodyDescriptionMax = 500
 
 export const createTransactionTransactionsPostBodyCategoryNameMaxOne = 100
@@ -386,6 +433,86 @@ export const createTransactionTransactionsPostBody = zod
         zod.string().regex(createTransactionTransactionsPostBodyAmountRegExpTwo),
       ])
       .describe('Transaction amount (positive)'),
+    currency: zod
+      .union([
+        zod
+          .string()
+          .min(createTransactionTransactionsPostBodyCurrencyMinOne)
+          .max(createTransactionTransactionsPostBodyCurrencyMaxOne),
+        zod.null(),
+      ])
+      .optional()
+      .describe('Compatibility settlement currency for same-currency writes'),
+    entry_kind: zod
+      .union([zod.string(), zod.null()])
+      .optional()
+      .describe('Journal entry kind for journal-backed writes'),
+    original_amount: zod
+      .union([
+        zod.number(),
+        zod.string().regex(createTransactionTransactionsPostBodyOriginalAmountRegExpTwo),
+        zod.null(),
+      ])
+      .optional()
+      .describe('Original foreign/billing amount before settlement'),
+    original_currency: zod
+      .union([
+        zod
+          .string()
+          .min(createTransactionTransactionsPostBodyOriginalCurrencyMinOne)
+          .max(createTransactionTransactionsPostBodyOriginalCurrencyMaxOne),
+        zod.null(),
+      ])
+      .optional(),
+    settled_amount: zod
+      .union([
+        zod.number(),
+        zod.string().regex(createTransactionTransactionsPostBodySettledAmountRegExpTwo),
+        zod.null(),
+      ])
+      .optional()
+      .describe('Settled account-currency amount recorded on postings'),
+    settled_currency: zod
+      .union([
+        zod
+          .string()
+          .min(createTransactionTransactionsPostBodySettledCurrencyMinOne)
+          .max(createTransactionTransactionsPostBodySettledCurrencyMaxOne),
+        zod.null(),
+      ])
+      .optional(),
+    executed_fx_rate: zod
+      .union([
+        zod.number(),
+        zod.string().regex(createTransactionTransactionsPostBodyExecutedFxRateRegExpTwo),
+        zod.null(),
+      ])
+      .optional()
+      .describe('Executed settlement FX rate'),
+    fx_fee_amount: zod
+      .union([
+        zod.number().min(createTransactionTransactionsPostBodyFxFeeAmountMinOne),
+        zod.string().regex(createTransactionTransactionsPostBodyFxFeeAmountRegExpTwo),
+        zod.null(),
+      ])
+      .optional()
+      .describe('Optional FX fee/spread amount in account currency'),
+    fx_fee_currency: zod
+      .union([
+        zod
+          .string()
+          .min(createTransactionTransactionsPostBodyFxFeeCurrencyMinOne)
+          .max(createTransactionTransactionsPostBodyFxFeeCurrencyMaxOne),
+        zod.null(),
+      ])
+      .optional(),
+    fx_rate_source: zod
+      .union([
+        zod.string().max(createTransactionTransactionsPostBodyFxRateSourceMaxOne),
+        zod.null(),
+      ])
+      .optional()
+      .describe('Source used for executed FX settlement'),
     description: zod.string().min(1).max(createTransactionTransactionsPostBodyDescriptionMax),
     date: zod.string().date().describe('Transaction date'),
     source_account_id: zod.string().describe('Source account ID'),
@@ -416,9 +543,19 @@ export const createTransactionTransactionsPostResponse = zod
         zod
           .object({
             id: zod.string(),
+            journal_entry_id: zod.union([zod.string(), zod.null()]).optional(),
             type: zod.string(),
             amount: zod.number(),
             currency: zod.string(),
+            entry_kind: zod.union([zod.string(), zod.null()]).optional(),
+            original_amount: zod.union([zod.number(), zod.null()]).optional(),
+            original_currency: zod.union([zod.string(), zod.null()]).optional(),
+            settled_amount: zod.union([zod.number(), zod.null()]).optional(),
+            settled_currency: zod.union([zod.string(), zod.null()]).optional(),
+            executed_fx_rate: zod.union([zod.number(), zod.null()]).optional(),
+            fx_fee_amount: zod.union([zod.number(), zod.null()]).optional(),
+            fx_fee_currency: zod.union([zod.string(), zod.null()]).optional(),
+            fx_rate_source: zod.union([zod.string(), zod.null()]).optional(),
             description: zod.string(),
             date: zod.string().date(),
             source_account: zod.string(),
@@ -458,6 +595,34 @@ export const updateTransactionTransactionsTransactionIdPutHeader = zod.object({
 export const updateTransactionTransactionsTransactionIdPutBodyAmountRegExpTwo = new RegExp(
   '^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$'
 )
+export const updateTransactionTransactionsTransactionIdPutBodyCurrencyMinOne = 3
+export const updateTransactionTransactionsTransactionIdPutBodyCurrencyMaxOne = 3
+
+export const updateTransactionTransactionsTransactionIdPutBodyOriginalAmountRegExpTwo = new RegExp(
+  '^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$'
+)
+export const updateTransactionTransactionsTransactionIdPutBodyOriginalCurrencyMinOne = 3
+export const updateTransactionTransactionsTransactionIdPutBodyOriginalCurrencyMaxOne = 3
+
+export const updateTransactionTransactionsTransactionIdPutBodySettledAmountRegExpTwo = new RegExp(
+  '^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$'
+)
+export const updateTransactionTransactionsTransactionIdPutBodySettledCurrencyMinOne = 3
+export const updateTransactionTransactionsTransactionIdPutBodySettledCurrencyMaxOne = 3
+
+export const updateTransactionTransactionsTransactionIdPutBodyExecutedFxRateRegExpTwo = new RegExp(
+  '^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$'
+)
+export const updateTransactionTransactionsTransactionIdPutBodyFxFeeAmountMinOne = 0
+
+export const updateTransactionTransactionsTransactionIdPutBodyFxFeeAmountRegExpTwo = new RegExp(
+  '^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$'
+)
+export const updateTransactionTransactionsTransactionIdPutBodyFxFeeCurrencyMinOne = 3
+export const updateTransactionTransactionsTransactionIdPutBodyFxFeeCurrencyMaxOne = 3
+
+export const updateTransactionTransactionsTransactionIdPutBodyFxRateSourceMaxOne = 64
+
 export const updateTransactionTransactionsTransactionIdPutBodyDescriptionMaxOne = 500
 
 export const updateTransactionTransactionsTransactionIdPutBody = zod
@@ -467,6 +632,81 @@ export const updateTransactionTransactionsTransactionIdPutBody = zod
       .union([
         zod.number(),
         zod.string().regex(updateTransactionTransactionsTransactionIdPutBodyAmountRegExpTwo),
+        zod.null(),
+      ])
+      .optional(),
+    currency: zod
+      .union([
+        zod
+          .string()
+          .min(updateTransactionTransactionsTransactionIdPutBodyCurrencyMinOne)
+          .max(updateTransactionTransactionsTransactionIdPutBodyCurrencyMaxOne),
+        zod.null(),
+      ])
+      .optional(),
+    entry_kind: zod.union([zod.string(), zod.null()]).optional(),
+    original_amount: zod
+      .union([
+        zod.number(),
+        zod
+          .string()
+          .regex(updateTransactionTransactionsTransactionIdPutBodyOriginalAmountRegExpTwo),
+        zod.null(),
+      ])
+      .optional(),
+    original_currency: zod
+      .union([
+        zod
+          .string()
+          .min(updateTransactionTransactionsTransactionIdPutBodyOriginalCurrencyMinOne)
+          .max(updateTransactionTransactionsTransactionIdPutBodyOriginalCurrencyMaxOne),
+        zod.null(),
+      ])
+      .optional(),
+    settled_amount: zod
+      .union([
+        zod.number(),
+        zod.string().regex(updateTransactionTransactionsTransactionIdPutBodySettledAmountRegExpTwo),
+        zod.null(),
+      ])
+      .optional(),
+    settled_currency: zod
+      .union([
+        zod
+          .string()
+          .min(updateTransactionTransactionsTransactionIdPutBodySettledCurrencyMinOne)
+          .max(updateTransactionTransactionsTransactionIdPutBodySettledCurrencyMaxOne),
+        zod.null(),
+      ])
+      .optional(),
+    executed_fx_rate: zod
+      .union([
+        zod.number(),
+        zod
+          .string()
+          .regex(updateTransactionTransactionsTransactionIdPutBodyExecutedFxRateRegExpTwo),
+        zod.null(),
+      ])
+      .optional(),
+    fx_fee_amount: zod
+      .union([
+        zod.number().min(updateTransactionTransactionsTransactionIdPutBodyFxFeeAmountMinOne),
+        zod.string().regex(updateTransactionTransactionsTransactionIdPutBodyFxFeeAmountRegExpTwo),
+        zod.null(),
+      ])
+      .optional(),
+    fx_fee_currency: zod
+      .union([
+        zod
+          .string()
+          .min(updateTransactionTransactionsTransactionIdPutBodyFxFeeCurrencyMinOne)
+          .max(updateTransactionTransactionsTransactionIdPutBodyFxFeeCurrencyMaxOne),
+        zod.null(),
+      ])
+      .optional(),
+    fx_rate_source: zod
+      .union([
+        zod.string().max(updateTransactionTransactionsTransactionIdPutBodyFxRateSourceMaxOne),
         zod.null(),
       ])
       .optional(),
@@ -492,9 +732,19 @@ export const updateTransactionTransactionsTransactionIdPutResponse = zod
         zod
           .object({
             id: zod.string(),
+            journal_entry_id: zod.union([zod.string(), zod.null()]).optional(),
             type: zod.string(),
             amount: zod.number(),
             currency: zod.string(),
+            entry_kind: zod.union([zod.string(), zod.null()]).optional(),
+            original_amount: zod.union([zod.number(), zod.null()]).optional(),
+            original_currency: zod.union([zod.string(), zod.null()]).optional(),
+            settled_amount: zod.union([zod.number(), zod.null()]).optional(),
+            settled_currency: zod.union([zod.string(), zod.null()]).optional(),
+            executed_fx_rate: zod.union([zod.number(), zod.null()]).optional(),
+            fx_fee_amount: zod.union([zod.number(), zod.null()]).optional(),
+            fx_fee_currency: zod.union([zod.string(), zod.null()]).optional(),
+            fx_rate_source: zod.union([zod.string(), zod.null()]).optional(),
             description: zod.string(),
             date: zod.string().date(),
             source_account: zod.string(),
@@ -975,6 +1225,7 @@ export const listPiggyBanksPiggyBanksListGetResponse = zod
           account_id: zod.string(),
           account_name: zod.string(),
           currency_code: zod.string(),
+          target_currency: zod.union([zod.string(), zod.null()]).optional(),
           current_amount: zod.number(),
           target_amount: zod.union([zod.number(), zod.null()]).optional(),
           percentage: zod.union([zod.number(), zod.null()]).optional().describe('Progress 0-100%'),
@@ -1018,6 +1269,7 @@ export const getPiggyBankPiggyBanksPiggyBankIdGetResponse = zod
     account_id: zod.string(),
     account_name: zod.string(),
     currency_code: zod.string(),
+    target_currency: zod.union([zod.string(), zod.null()]).optional(),
     current_amount: zod.number(),
     target_amount: zod.union([zod.number(), zod.null()]).optional(),
     percentage: zod.union([zod.number(), zod.null()]).optional().describe('Progress 0-100%'),
@@ -1054,6 +1306,9 @@ export const updatePiggyBankPiggyBanksPiggyBankIdPutBodyTargetAmountMinOne = 0
 export const updatePiggyBankPiggyBanksPiggyBankIdPutBodyTargetAmountRegExpTwo = new RegExp(
   '^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$'
 )
+export const updatePiggyBankPiggyBanksPiggyBankIdPutBodyTargetCurrencyMinOne = 3
+export const updatePiggyBankPiggyBanksPiggyBankIdPutBodyTargetCurrencyMaxOne = 3
+
 export const updatePiggyBankPiggyBanksPiggyBankIdPutBodyCurrentAmountMinOne = 0
 
 export const updatePiggyBankPiggyBanksPiggyBankIdPutBodyCurrentAmountRegExpTwo = new RegExp(
@@ -1072,6 +1327,15 @@ export const updatePiggyBankPiggyBanksPiggyBankIdPutBody = zod
       .union([
         zod.number().min(updatePiggyBankPiggyBanksPiggyBankIdPutBodyTargetAmountMinOne),
         zod.string().regex(updatePiggyBankPiggyBanksPiggyBankIdPutBodyTargetAmountRegExpTwo),
+        zod.null(),
+      ])
+      .optional(),
+    target_currency: zod
+      .union([
+        zod
+          .string()
+          .min(updatePiggyBankPiggyBanksPiggyBankIdPutBodyTargetCurrencyMinOne)
+          .max(updatePiggyBankPiggyBanksPiggyBankIdPutBodyTargetCurrencyMaxOne),
         zod.null(),
       ])
       .optional(),
@@ -1105,6 +1369,7 @@ export const updatePiggyBankPiggyBanksPiggyBankIdPutResponse = zod
             account_id: zod.string(),
             account_name: zod.string(),
             currency_code: zod.string(),
+            target_currency: zod.union([zod.string(), zod.null()]).optional(),
             current_amount: zod.number(),
             target_amount: zod.union([zod.number(), zod.null()]).optional(),
             percentage: zod
@@ -1178,6 +1443,7 @@ export const getPiggyBanksForAccountPiggyBanksAccountAccountIdGetResponse = zod
           account_id: zod.string(),
           account_name: zod.string(),
           currency_code: zod.string(),
+          target_currency: zod.union([zod.string(), zod.null()]).optional(),
           current_amount: zod.number(),
           target_amount: zod.union([zod.number(), zod.null()]).optional(),
           percentage: zod.union([zod.number(), zod.null()]).optional().describe('Progress 0-100%'),
@@ -1252,6 +1518,9 @@ export const createPiggyBankPiggyBanksPostBodyTargetAmountMinOne = 0
 export const createPiggyBankPiggyBanksPostBodyTargetAmountRegExpTwo = new RegExp(
   '^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$'
 )
+export const createPiggyBankPiggyBanksPostBodyTargetCurrencyMinOne = 3
+export const createPiggyBankPiggyBanksPostBodyTargetCurrencyMaxOne = 3
+
 export const createPiggyBankPiggyBanksPostBodyCurrentAmountMinOne = 0
 
 export const createPiggyBankPiggyBanksPostBodyCurrentAmountRegExpTwo = new RegExp(
@@ -1277,6 +1546,16 @@ export const createPiggyBankPiggyBanksPostBody = zod
       ])
       .optional()
       .describe('Target amount to save (optional)'),
+    target_currency: zod
+      .union([
+        zod
+          .string()
+          .min(createPiggyBankPiggyBanksPostBodyTargetCurrencyMinOne)
+          .max(createPiggyBankPiggyBanksPostBodyTargetCurrencyMaxOne),
+        zod.null(),
+      ])
+      .optional()
+      .describe('Target currency; must match the funding account currency in v1'),
     current_amount: zod
       .union([
         zod.number().min(createPiggyBankPiggyBanksPostBodyCurrentAmountMinOne),
@@ -1322,6 +1601,7 @@ export const createPiggyBankPiggyBanksPostResponse = zod
             account_id: zod.string(),
             account_name: zod.string(),
             currency_code: zod.string(),
+            target_currency: zod.union([zod.string(), zod.null()]).optional(),
             current_amount: zod.number(),
             target_amount: zod.union([zod.number(), zod.null()]).optional(),
             percentage: zod
@@ -1393,6 +1673,7 @@ export const addMoneyToPiggyBankPiggyBanksPiggyBankIdAddPostResponse = zod
             account_id: zod.string(),
             account_name: zod.string(),
             currency_code: zod.string(),
+            target_currency: zod.union([zod.string(), zod.null()]).optional(),
             current_amount: zod.number(),
             target_amount: zod.union([zod.number(), zod.null()]).optional(),
             percentage: zod
@@ -1467,6 +1748,7 @@ export const removeMoneyFromPiggyBankPiggyBanksPiggyBankIdRemovePostResponse = z
             account_id: zod.string(),
             account_name: zod.string(),
             currency_code: zod.string(),
+            target_currency: zod.union([zod.string(), zod.null()]).optional(),
             current_amount: zod.number(),
             target_amount: zod.union([zod.number(), zod.null()]).optional(),
             percentage: zod
@@ -1734,6 +2016,11 @@ export const listBudgetsBudgetsGetResponse = zod
           category_id: zod.union([zod.string(), zod.null()]).optional(),
           amount: zod.number(),
           currency: zod.string(),
+          budget_amount_original: zod.number(),
+          budget_currency_original: zod.string(),
+          comparison_amount_base: zod.number(),
+          comparison_currency: zod.string(),
+          comparison_policy: zod.string(),
         })
         .describe('Budget entry response.')
     ),
@@ -1755,6 +2042,11 @@ export const upsertBudgetBudgetsPutBodyCurrencyDefault = 'HKD'
 export const upsertBudgetBudgetsPutBodyCurrencyMin = 3
 export const upsertBudgetBudgetsPutBodyCurrencyMax = 3
 
+export const upsertBudgetBudgetsPutBodyComparisonCurrencyMinOne = 3
+export const upsertBudgetBudgetsPutBodyComparisonCurrencyMaxOne = 3
+
+export const upsertBudgetBudgetsPutBodyComparisonPolicyDefault = 'fixed_at_create'
+
 export const upsertBudgetBudgetsPutBody = zod
   .object({
     period_type: zod.enum(['week', 'month', 'year']),
@@ -1768,6 +2060,23 @@ export const upsertBudgetBudgetsPutBody = zod
       .min(upsertBudgetBudgetsPutBodyCurrencyMin)
       .max(upsertBudgetBudgetsPutBodyCurrencyMax)
       .default(upsertBudgetBudgetsPutBodyCurrencyDefault),
+    comparison_amount_base: zod
+      .union([zod.number(), zod.null()])
+      .optional()
+      .describe('Optional explicit comparison amount in ledger base currency'),
+    comparison_currency: zod
+      .union([
+        zod
+          .string()
+          .min(upsertBudgetBudgetsPutBodyComparisonCurrencyMinOne)
+          .max(upsertBudgetBudgetsPutBodyComparisonCurrencyMaxOne),
+        zod.null(),
+      ])
+      .optional()
+      .describe('Comparison/reporting currency. Must equal ledger.base_currency when provided.'),
+    comparison_policy: zod
+      .literal('fixed_at_create')
+      .default(upsertBudgetBudgetsPutBodyComparisonPolicyDefault),
     category_id: zod
       .union([zod.string(), zod.null()])
       .optional()
@@ -1783,6 +2092,11 @@ export const upsertBudgetBudgetsPutResponse = zod
     category_id: zod.union([zod.string(), zod.null()]).optional(),
     amount: zod.number(),
     currency: zod.string(),
+    budget_amount_original: zod.number(),
+    budget_currency_original: zod.string(),
+    comparison_amount_base: zod.number(),
+    comparison_currency: zod.string(),
+    comparison_policy: zod.string(),
   })
   .describe('Budget entry response.')
 
@@ -2721,6 +3035,7 @@ export const quantDeepscanQuantDeepscanPostResponseMetricsBurnRateMadDefault = 0
 export const quantDeepscanQuantDeepscanPostResponseMetricsBurnRateVolatilityDefault = 'Unknown'
 export const quantDeepscanQuantDeepscanPostResponseMetricsSurvivalRunwayRecommendationDefault = ''
 export const quantDeepscanQuantDeepscanPostResponseMetricsShockCaseRecoveryMonthsDefault = 0
+export const quantDeepscanQuantDeepscanPostResponseMetricsNetWorthBaseCurrencyDefault = 'HKD'
 export const quantDeepscanQuantDeepscanPostResponseMetricsNetWorthFinancialStructureFinancialProfileKeyCharacteristicsDefault =
   []
 export const quantDeepscanQuantDeepscanPostResponseMetricsNetWorthFinancialStructureFinancialProfileOptimizationFocusDefault =
@@ -2792,6 +3107,9 @@ export const quantDeepscanQuantDeepscanPostResponse = zod
               total_assets: zod.number(),
               total_liabilities: zod.number(),
               net_worth: zod.number(),
+              base_currency: zod
+                .string()
+                .default(quantDeepscanQuantDeepscanPostResponseMetricsNetWorthBaseCurrencyDefault),
               mom_change: zod.union([zod.number(), zod.null()]).optional(),
               assets_breakdown: zod.array(
                 zod.object({

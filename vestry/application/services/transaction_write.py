@@ -138,6 +138,8 @@ class TransactionWriteService(LedgerRepositoryBase):
             tx_row.description = normalized["description"]
             tx_row.tags = normalized["tags"]
             tx_row.external_ref = normalized["external_ref"]
+            tx_row.exclude_from_budget = normalized["exclude_from_budget"]
+            tx_row.exclude_from_ei = normalized["exclude_from_ei"]
             await session.flush()
 
             return await self._build_response(session, tx_row)
@@ -224,6 +226,8 @@ class TransactionWriteService(LedgerRepositoryBase):
             description=normalized["description"],
             tags=normalized["tags"],
             external_ref=normalized["external_ref"],
+            exclude_from_budget=normalized["exclude_from_budget"],
+            exclude_from_ei=normalized["exclude_from_ei"],
         )
         session.add(transaction_row)
         await session.flush()
@@ -304,6 +308,8 @@ class TransactionWriteService(LedgerRepositoryBase):
             "description": command.description,
             "tags": list(payload.get("tags") or []),
             "external_ref": payload.get("external_ref"),
+            "exclude_from_budget": bool(payload.get("exclude_from_budget", False)),
+            "exclude_from_ei": bool(payload.get("exclude_from_ei", False)),
             "projection_amount": projection_money.amount,
             "projection_currency": projection_money.currency,
             "journal_spec": journal_spec,
@@ -520,6 +526,8 @@ class TransactionWriteService(LedgerRepositoryBase):
             "destination_account_id": self._uuid_str(tx_row.counter_account_id),
             "tags": list(tx_row.tags or []),
             "external_ref": tx_row.external_ref,
+            "exclude_from_budget": bool(tx_row.exclude_from_budget),
+            "exclude_from_ei": bool(tx_row.exclude_from_ei),
         }
         if tx_row.category_id is not None:
             category = await session.get(CategoryModel, tx_row.category_id)
@@ -595,6 +603,8 @@ class TransactionWriteService(LedgerRepositoryBase):
             "destination_account": destination_account.name if destination_account is not None else "",
             "category": category.name if category is not None else None,
             "tags": list(tx_row.tags or []),
+            "exclude_from_budget": bool(tx_row.exclude_from_budget),
+            "exclude_from_ei": bool(tx_row.exclude_from_ei),
         }
         return {
             "success": True,

@@ -14,4 +14,5 @@ export interface TransactionSummaryResponse {
   expense: number
   balance: number
   entries: number
+  currency?: string
 }

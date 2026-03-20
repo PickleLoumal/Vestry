@@ -82,6 +82,14 @@ class TransactionCreateRequest(BaseModel):
         default=None, max_length=100, description="Category name (optional)"
     )
     tags: list[str] = Field(default_factory=list, description="Optional tags")
+    exclude_from_budget: bool = Field(
+        default=False,
+        description="Exclude this transaction from budget calculations",
+    )
+    exclude_from_ei: bool = Field(
+        default=False,
+        description="Exclude this transaction from expense/income analytics",
+    )
     notes: str | None = Field(
         default=None, max_length=1000, description="Optional notes"
     )
@@ -139,6 +147,8 @@ class TransactionUpdateRequest(BaseModel):
     destination_account_id: str | None = None
     category_name: str | None = None
     tags: list[str] | None = None
+    exclude_from_budget: bool | None = None
+    exclude_from_ei: bool | None = None
 
 
 # =============================================================================
@@ -173,6 +183,8 @@ class TransactionResponse(BaseModel):
     destination_account_id: str | None = None
     category: str | None = None
     tags: list[str] = Field(default_factory=list)
+    exclude_from_budget: bool = False
+    exclude_from_ei: bool = False
 
 
 class TransactionListResponse(BaseModel):

@@ -24,6 +24,11 @@ export interface TransactionResponse {
   type: string
   amount: number
   currency: string
+  original_amount?: number | null
+  original_currency?: string | null
+  settled_amount?: number | null
+  settled_currency?: string | null
+  executed_fx_rate?: number | null
   description: string
   date: string  // ISO date string
   source_account: string

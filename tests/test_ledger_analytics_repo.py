@@ -37,6 +37,24 @@ async def test_connect_initializes_engine():
 @pytest.mark.asyncio
 async def test_transaction_summary_uses_reporting_currency_and_hybrid_flow_rows(monkeypatch):
     repo = LedgerAnalyticsRepository()
+    flow_rows_mock = AsyncMock(
+        return_value=[
+            {
+                "type": "income",
+                "amount_base": 120.0,
+                "transaction_date": None,
+                "category": "Salary",
+                "description": "Salary",
+            },
+            {
+                "type": "expense",
+                "amount_base": 45.5,
+                "transaction_date": None,
+                "category": "Travel",
+                "description": "Hotel",
+            },
+        ]
+    )
 
     class _DummySession:
         async def scalar(self, _stmt):
@@ -49,28 +67,7 @@ async def test_transaction_summary_uses_reporting_currency_and_hybrid_flow_rows(
     monkeypatch.setattr("vestry.ledger.repositories.analytics.session_scope", _fake_session_scope)
     monkeypatch.setattr(repo, "_analytics_ledger_id", AsyncMock(return_value="ledger-1"))
     monkeypatch.setattr(repo, "_base_currency", AsyncMock(return_value="USD"))
-    monkeypatch.setattr(
-        repo,
-        "_flow_rows",
-        AsyncMock(
-            return_value=[
-                {
-                    "type": "income",
-                    "amount_base": 120.0,
-                    "transaction_date": None,
-                    "category": "Salary",
-                    "description": "Salary",
-                },
-                {
-                    "type": "expense",
-                    "amount_base": 45.5,
-                    "transaction_date": None,
-                    "category": "Travel",
-                    "description": "Hotel",
-                },
-            ]
-        ),
-    )
+    monkeypatch.setattr(repo, "_flow_rows", flow_rows_mock)
 
     summary = await repo.get_transaction_summary()
 
@@ -79,11 +76,37 @@ async def test_transaction_summary_uses_reporting_currency_and_hybrid_flow_rows(
     assert summary["balance"] == 74.5
     assert summary["entries"] == 3
     assert summary["currency"] == "USD"
+    assert flow_rows_mock.await_args.kwargs["respect_ei_exclusion"] is True
 
 
 @pytest.mark.asyncio
 async def test_transaction_category_breakdown_uses_reporting_currency(monkeypatch):
     repo = LedgerAnalyticsRepository()
+    flow_rows_mock = AsyncMock(
+        return_value=[
+            {
+                "type": "expense",
+                "amount_base": 88.2,
+                "transaction_date": None,
+                "category": "Travel",
+                "description": "Tokyo hotel",
+            },
+            {
+                "type": "expense",
+                "amount_base": 12.8,
+                "transaction_date": None,
+                "category": "Travel",
+                "description": "Airport train",
+            },
+            {
+                "type": "expense",
+                "amount_base": 25.0,
+                "transaction_date": None,
+                "category": "Food",
+                "description": "Lunch",
+            },
+        ]
+    )
 
     class _DummySession:
         async def scalar(self, _stmt):
@@ -96,35 +119,7 @@ async def test_transaction_category_breakdown_uses_reporting_currency(monkeypatc
     monkeypatch.setattr("vestry.ledger.repositories.analytics.session_scope", _fake_session_scope)
     monkeypatch.setattr(repo, "_analytics_ledger_id", AsyncMock(return_value="ledger-1"))
     monkeypatch.setattr(repo, "_base_currency", AsyncMock(return_value="HKD"))
-    monkeypatch.setattr(
-        repo,
-        "_flow_rows",
-        AsyncMock(
-            return_value=[
-                {
-                    "type": "expense",
-                    "amount_base": 88.2,
-                    "transaction_date": None,
-                    "category": "Travel",
-                    "description": "Tokyo hotel",
-                },
-                {
-                    "type": "expense",
-                    "amount_base": 12.8,
-                    "transaction_date": None,
-                    "category": "Travel",
-                    "description": "Airport train",
-                },
-                {
-                    "type": "expense",
-                    "amount_base": 25.0,
-                    "transaction_date": None,
-                    "category": "Food",
-                    "description": "Lunch",
-                },
-            ]
-        ),
-    )
+    monkeypatch.setattr(repo, "_flow_rows", flow_rows_mock)
 
     breakdown = await repo.get_transaction_category_breakdown()
 
@@ -135,6 +130,102 @@ async def test_transaction_category_breakdown_uses_reporting_currency(monkeypatc
         "amount": 101.0,
         "entries": 2,
     }
+    assert flow_rows_mock.await_args.kwargs["respect_ei_exclusion"] is True
+
+
+@pytest.mark.asyncio
+async def test_flow_rows_can_exclude_budget_and_ei_flagged_rows(monkeypatch):
+    repo = LedgerAnalyticsRepository()
+
+    class _Result:
+        def __init__(self, rows):
+            self._rows = rows
+
+        def all(self):
+            return self._rows
+
+    class _DummySession:
+        def __init__(self):
+            self._results = iter(
+                [
+                    _Result(
+                        [
+                            SimpleNamespace(
+                                id=uuid4(),
+                                date=None,
+                                description="Budget excluded",
+                                amount=Decimal("35.5"),
+                                currency="HKD",
+                                type="expense",
+                                tags=[],
+                                category_id=None,
+                                category_name="Food",
+                                exclude_from_budget=True,
+                                exclude_from_ei=False,
+                            ),
+                            SimpleNamespace(
+                                id=uuid4(),
+                                date=None,
+                                description="EI excluded",
+                                amount=Decimal("12.0"),
+                                currency="HKD",
+                                type="expense",
+                                tags=[],
+                                category_id=None,
+                                category_name="Travel",
+                                exclude_from_budget=False,
+                                exclude_from_ei=True,
+                            ),
+                        ]
+                    ),
+                    _Result(
+                        [
+                            SimpleNamespace(
+                                journal_id=uuid4(),
+                                occurred_at=None,
+                                description="Visible",
+                                amount_signed=Decimal("-20.0"),
+                                currency="HKD",
+                                category_id=None,
+                                primary_category_id=None,
+                                posting_category_name=None,
+                                primary_category_name="Travel",
+                                projection_tags=[],
+                                exclude_from_budget=False,
+                                exclude_from_ei=False,
+                                entry_kind="expense",
+                            )
+                        ]
+                    ),
+                ]
+            )
+
+        async def execute(self, _stmt):
+            return next(self._results)
+
+    monkeypatch.setattr(
+        repo,
+        "_convert_to_base",
+        AsyncMock(side_effect=lambda **kwargs: Decimal(str(kwargs["amount"]))),
+    )
+
+    budget_rows = await repo._flow_rows(
+        session=_DummySession(),
+        ledger_id="ledger-1",
+        base_currency="HKD",
+        tx_type="expense",
+        respect_budget_exclusion=True,
+    )
+    ei_rows = await repo._flow_rows(
+        session=_DummySession(),
+        ledger_id="ledger-1",
+        base_currency="HKD",
+        tx_type="expense",
+        respect_ei_exclusion=True,
+    )
+
+    assert [row["description"] for row in budget_rows] == ["EI excluded", "Visible"]
+    assert [row["description"] for row in ei_rows] == ["Budget excluded", "Visible"]
 
 
 @pytest.mark.asyncio

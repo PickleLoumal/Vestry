@@ -7,6 +7,16 @@
  */
 import type { TransactionUpdateRequestType } from './transactionUpdateRequestType'
 import type { TransactionUpdateRequestAmount } from './transactionUpdateRequestAmount'
+import type { TransactionUpdateRequestCurrency } from './transactionUpdateRequestCurrency'
+import type { TransactionUpdateRequestEntryKind } from './transactionUpdateRequestEntryKind'
+import type { TransactionUpdateRequestOriginalAmount } from './transactionUpdateRequestOriginalAmount'
+import type { TransactionUpdateRequestOriginalCurrency } from './transactionUpdateRequestOriginalCurrency'
+import type { TransactionUpdateRequestSettledAmount } from './transactionUpdateRequestSettledAmount'
+import type { TransactionUpdateRequestSettledCurrency } from './transactionUpdateRequestSettledCurrency'
+import type { TransactionUpdateRequestExecutedFxRate } from './transactionUpdateRequestExecutedFxRate'
+import type { TransactionUpdateRequestFxFeeAmount } from './transactionUpdateRequestFxFeeAmount'
+import type { TransactionUpdateRequestFxFeeCurrency } from './transactionUpdateRequestFxFeeCurrency'
+import type { TransactionUpdateRequestFxRateSource } from './transactionUpdateRequestFxRateSource'
 import type { TransactionUpdateRequestDescription } from './transactionUpdateRequestDescription'
 import type { TransactionUpdateRequestDate } from './transactionUpdateRequestDate'
 import type { TransactionUpdateRequestSourceAccountId } from './transactionUpdateRequestSourceAccountId'
@@ -20,6 +30,16 @@ import type { TransactionUpdateRequestTags } from './transactionUpdateRequestTag
 export interface TransactionUpdateRequest {
   type?: TransactionUpdateRequestType
   amount?: TransactionUpdateRequestAmount
+  currency?: TransactionUpdateRequestCurrency
+  entry_kind?: TransactionUpdateRequestEntryKind
+  original_amount?: TransactionUpdateRequestOriginalAmount
+  original_currency?: TransactionUpdateRequestOriginalCurrency
+  settled_amount?: TransactionUpdateRequestSettledAmount
+  settled_currency?: TransactionUpdateRequestSettledCurrency
+  executed_fx_rate?: TransactionUpdateRequestExecutedFxRate
+  fx_fee_amount?: TransactionUpdateRequestFxFeeAmount
+  fx_fee_currency?: TransactionUpdateRequestFxFeeCurrency
+  fx_rate_source?: TransactionUpdateRequestFxRateSource
   description?: TransactionUpdateRequestDescription
   date?: TransactionUpdateRequestDate
   source_account_id?: TransactionUpdateRequestSourceAccountId

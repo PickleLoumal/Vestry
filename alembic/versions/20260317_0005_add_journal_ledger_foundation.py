@@ -21,186 +21,391 @@ branch_labels = None
 depends_on = None
 
 
-def upgrade() -> None:
-    op.create_table(
+def _table_names(inspector) -> set[str]:
+    candidate_tables = {
         "journal_entries",
-        sa.Column("id", postgresql.UUID(as_uuid=True), nullable=False),
-        sa.Column("ledger_id", postgresql.UUID(as_uuid=True), nullable=False),
-        sa.Column("entry_kind", sa.String(length=32), nullable=False),
-        sa.Column("occurred_at", sa.Date(), nullable=False),
-        sa.Column("description", sa.Text(), nullable=False, server_default=sa.text("''")),
-        sa.Column("primary_category_id", postgresql.UUID(as_uuid=True), nullable=True),
-        sa.Column("source_type", sa.String(length=64), nullable=True),
-        sa.Column("source_id", sa.String(length=255), nullable=True),
-        sa.Column("external_ref", sa.String(length=255), nullable=True),
-        sa.Column("status", sa.String(length=32), nullable=False, server_default="posted"),
-        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.text("now()")),
-        sa.ForeignKeyConstraint(["ledger_id"], ["ledgers.id"], ondelete="CASCADE"),
-        sa.ForeignKeyConstraint(["primary_category_id"], ["categories.id"], ondelete="SET NULL"),
-        sa.PrimaryKeyConstraint("id"),
-    )
-    op.create_index("ix_journal_entries_ledger_id", "journal_entries", ["ledger_id"], unique=False)
-    op.create_index("ix_journal_entries_entry_kind", "journal_entries", ["entry_kind"], unique=False)
-    op.create_index("ix_journal_entries_occurred_at", "journal_entries", ["occurred_at"], unique=False)
-    op.create_index(
-        "ix_journal_entries_primary_category_id",
-        "journal_entries",
-        ["primary_category_id"],
-        unique=False,
-    )
-    op.create_index(
-        "ix_journal_entries_external_ref",
-        "journal_entries",
-        ["external_ref"],
-        unique=False,
-    )
-
-    op.create_table(
         "postings",
-        sa.Column("id", postgresql.UUID(as_uuid=True), nullable=False),
-        sa.Column("journal_entry_id", postgresql.UUID(as_uuid=True), nullable=False),
-        sa.Column("account_id", postgresql.UUID(as_uuid=True), nullable=False),
-        sa.Column("posting_role", sa.String(length=32), nullable=False),
-        sa.Column("amount_signed", sa.Numeric(precision=18, scale=2), nullable=False),
-        sa.Column("currency", sa.String(length=3), nullable=False),
-        sa.Column("category_id", postgresql.UUID(as_uuid=True), nullable=True),
-        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.text("now()")),
-        sa.ForeignKeyConstraint(["journal_entry_id"], ["journal_entries.id"], ondelete="CASCADE"),
-        sa.ForeignKeyConstraint(["account_id"], ["accounts.id"], ondelete="CASCADE"),
-        sa.ForeignKeyConstraint(["category_id"], ["categories.id"], ondelete="SET NULL"),
-        sa.PrimaryKeyConstraint("id"),
-    )
-    op.create_index("ix_postings_journal_entry_id", "postings", ["journal_entry_id"], unique=False)
-    op.create_index("ix_postings_account_id", "postings", ["account_id"], unique=False)
-    op.create_index("ix_postings_category_id", "postings", ["category_id"], unique=False)
-
-    op.create_table(
         "fx_execution_contexts",
-        sa.Column("id", postgresql.UUID(as_uuid=True), nullable=False),
-        sa.Column("journal_entry_id", postgresql.UUID(as_uuid=True), nullable=False),
-        sa.Column("original_amount", sa.Numeric(precision=18, scale=6), nullable=False),
-        sa.Column("original_currency", sa.String(length=3), nullable=False),
-        sa.Column("settled_amount", sa.Numeric(precision=18, scale=6), nullable=False),
-        sa.Column("settled_currency", sa.String(length=3), nullable=False),
-        sa.Column("executed_rate", sa.Numeric(precision=18, scale=10), nullable=False),
-        sa.Column("rate_direction", sa.String(length=32), nullable=False, server_default="settled_per_original"),
-        sa.Column("fee_amount", sa.Numeric(precision=18, scale=6), nullable=True),
-        sa.Column("fee_currency", sa.String(length=3), nullable=True),
-        sa.Column("source", sa.String(length=64), nullable=True),
-        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.text("now()")),
-        sa.ForeignKeyConstraint(["journal_entry_id"], ["journal_entries.id"], ondelete="CASCADE"),
-        sa.PrimaryKeyConstraint("id"),
-        sa.UniqueConstraint("journal_entry_id"),
-    )
-    op.create_index(
-        "ix_fx_execution_contexts_journal_entry_id",
-        "fx_execution_contexts",
-        ["journal_entry_id"],
-        unique=True,
-    )
-
-    op.create_table(
         "fx_rates",
-        sa.Column("id", postgresql.UUID(as_uuid=True), nullable=False),
-        sa.Column("ledger_id", postgresql.UUID(as_uuid=True), nullable=False),
-        sa.Column("base_currency", sa.String(length=3), nullable=False),
-        sa.Column("quote_currency", sa.String(length=3), nullable=False),
-        sa.Column("rate", sa.Numeric(precision=18, scale=10), nullable=False),
-        sa.Column("as_of", sa.DateTime(timezone=True), nullable=False),
-        sa.Column("source", sa.String(length=64), nullable=False, server_default="seed"),
-        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.text("now()")),
-        sa.ForeignKeyConstraint(["ledger_id"], ["ledgers.id"], ondelete="CASCADE"),
-        sa.PrimaryKeyConstraint("id"),
-    )
-    op.create_index("ix_fx_rates_ledger_id", "fx_rates", ["ledger_id"], unique=False)
-    op.create_index("ix_fx_rates_base_currency", "fx_rates", ["base_currency"], unique=False)
-    op.create_index("ix_fx_rates_quote_currency", "fx_rates", ["quote_currency"], unique=False)
-    op.create_index("ix_fx_rates_as_of", "fx_rates", ["as_of"], unique=False)
-
-    op.add_column(
         "transactions",
-        sa.Column("journal_entry_id", postgresql.UUID(as_uuid=True), nullable=True),
-    )
-    op.create_foreign_key(
-        "fk_transactions_journal_entry_id_journal_entries",
-        "transactions",
-        "journal_entries",
-        ["journal_entry_id"],
-        ["id"],
-        ondelete="SET NULL",
-    )
-    op.create_index("ix_transactions_journal_entry_id", "transactions", ["journal_entry_id"], unique=False)
-
-    op.add_column(
         "budgets",
-        sa.Column(
-            "budget_amount_original",
-            sa.Numeric(precision=18, scale=2),
-            nullable=False,
-            server_default=sa.text("0"),
-        ),
-    )
-    op.add_column(
-        "budgets",
-        sa.Column(
-            "budget_currency_original",
-            sa.String(length=3),
-            nullable=False,
-            server_default="HKD",
-        ),
-    )
-    op.add_column(
-        "budgets",
-        sa.Column(
-            "comparison_amount_base",
-            sa.Numeric(precision=18, scale=2),
-            nullable=False,
-            server_default=sa.text("0"),
-        ),
-    )
-    op.add_column(
-        "budgets",
-        sa.Column(
-            "comparison_currency",
-            sa.String(length=3),
-            nullable=False,
-            server_default="HKD",
-        ),
-    )
-    op.add_column(
-        "budgets",
-        sa.Column("comparison_fx_rate_id", postgresql.UUID(as_uuid=True), nullable=True),
-    )
-    op.add_column(
-        "budgets",
-        sa.Column(
-            "comparison_policy",
-            sa.String(length=32),
-            nullable=False,
-            server_default="fixed_at_create",
-        ),
-    )
-    op.create_foreign_key(
-        "fk_budgets_comparison_fx_rate_id_fx_rates",
-        "budgets",
-        "fx_rates",
-        ["comparison_fx_rate_id"],
-        ["id"],
-        ondelete="SET NULL",
-    )
-    op.create_index("ix_budgets_comparison_fx_rate_id", "budgets", ["comparison_fx_rate_id"], unique=False)
-
-    op.add_column(
         "piggy_banks",
-        sa.Column(
-            "target_currency",
-            sa.String(length=3),
-            nullable=False,
-            server_default="HKD",
+    }
+    return {table_name for table_name in candidate_tables if inspector.has_table(table_name)}
+
+
+def _column_names(inspector, table_name: str) -> set[str]:
+    return {str(column["name"]) for column in inspector.get_columns(table_name)}
+
+
+def _index_names(inspector, table_name: str) -> set[str]:
+    return {str(index["name"]) for index in inspector.get_indexes(table_name)}
+
+
+def _foreign_key_signatures(inspector, table_name: str) -> set[tuple[tuple[str, ...], str, tuple[str, ...]]]:
+    signatures: set[tuple[tuple[str, ...], str, tuple[str, ...]]] = set()
+    for foreign_key in inspector.get_foreign_keys(table_name):
+        constrained_columns = tuple(str(column) for column in foreign_key.get("constrained_columns") or [])
+        referred_table = str(foreign_key.get("referred_table") or "")
+        referred_columns = tuple(str(column) for column in foreign_key.get("referred_columns") or [])
+        signatures.add((constrained_columns, referred_table, referred_columns))
+    return signatures
+
+
+def _apply_schema_upgrade(operations, bind, *, inspector=None) -> None:
+    inspector = inspector or sa.inspect(bind)
+    tables = _table_names(inspector)
+    columns = {table_name: _column_names(inspector, table_name) for table_name in tables}
+    indexes = {table_name: _index_names(inspector, table_name) for table_name in tables}
+    foreign_keys = {
+        table_name: _foreign_key_signatures(inspector, table_name) for table_name in tables
+    }
+
+    def has_table(table_name: str) -> bool:
+        return table_name in tables
+
+    def has_column(table_name: str, column_name: str) -> bool:
+        return column_name in columns.get(table_name, set())
+
+    def has_index(table_name: str, index_name: str) -> bool:
+        return index_name in indexes.get(table_name, set())
+
+    def has_foreign_key(
+        table_name: str,
+        *,
+        constrained_columns: tuple[str, ...],
+        referred_table: str,
+        referred_columns: tuple[str, ...],
+    ) -> bool:
+        return (
+            constrained_columns,
+            referred_table,
+            referred_columns,
+        ) in foreign_keys.get(table_name, set())
+
+    def record_table(table_name: str, *, column_names: tuple[str, ...]) -> None:
+        tables.add(table_name)
+        columns[table_name] = set(column_names)
+        indexes.setdefault(table_name, set())
+        foreign_keys.setdefault(table_name, set())
+
+    def record_column(table_name: str, column_name: str) -> None:
+        columns.setdefault(table_name, set()).add(column_name)
+
+    def record_index(table_name: str, index_name: str) -> None:
+        indexes.setdefault(table_name, set()).add(index_name)
+
+    def record_foreign_key(
+        table_name: str,
+        *,
+        constrained_columns: tuple[str, ...],
+        referred_table: str,
+        referred_columns: tuple[str, ...],
+    ) -> None:
+        foreign_keys.setdefault(table_name, set()).add(
+            (constrained_columns, referred_table, referred_columns)
+        )
+
+    if not has_table("journal_entries"):
+        operations.create_table(
+            "journal_entries",
+            sa.Column("id", postgresql.UUID(as_uuid=True), nullable=False),
+            sa.Column("ledger_id", postgresql.UUID(as_uuid=True), nullable=False),
+            sa.Column("entry_kind", sa.String(length=32), nullable=False),
+            sa.Column("occurred_at", sa.Date(), nullable=False),
+            sa.Column("description", sa.Text(), nullable=False, server_default=sa.text("''")),
+            sa.Column("primary_category_id", postgresql.UUID(as_uuid=True), nullable=True),
+            sa.Column("source_type", sa.String(length=64), nullable=True),
+            sa.Column("source_id", sa.String(length=255), nullable=True),
+            sa.Column("external_ref", sa.String(length=255), nullable=True),
+            sa.Column("status", sa.String(length=32), nullable=False, server_default="posted"),
+            sa.Column("created_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.text("now()")),
+            sa.ForeignKeyConstraint(["ledger_id"], ["ledgers.id"], ondelete="CASCADE"),
+            sa.ForeignKeyConstraint(["primary_category_id"], ["categories.id"], ondelete="SET NULL"),
+            sa.PrimaryKeyConstraint("id"),
+        )
+        record_table(
+            "journal_entries",
+            column_names=(
+                "id",
+                "ledger_id",
+                "entry_kind",
+                "occurred_at",
+                "description",
+                "primary_category_id",
+                "source_type",
+                "source_id",
+                "external_ref",
+                "status",
+                "created_at",
+            ),
+        )
+    for index_name, column_names in (
+        ("ix_journal_entries_ledger_id", ["ledger_id"]),
+        ("ix_journal_entries_entry_kind", ["entry_kind"]),
+        ("ix_journal_entries_occurred_at", ["occurred_at"]),
+        ("ix_journal_entries_primary_category_id", ["primary_category_id"]),
+        ("ix_journal_entries_external_ref", ["external_ref"]),
+    ):
+        if not has_index("journal_entries", index_name):
+            operations.create_index(index_name, "journal_entries", column_names, unique=False)
+            record_index("journal_entries", index_name)
+
+    if not has_table("postings"):
+        operations.create_table(
+            "postings",
+            sa.Column("id", postgresql.UUID(as_uuid=True), nullable=False),
+            sa.Column("journal_entry_id", postgresql.UUID(as_uuid=True), nullable=False),
+            sa.Column("account_id", postgresql.UUID(as_uuid=True), nullable=False),
+            sa.Column("posting_role", sa.String(length=32), nullable=False),
+            sa.Column("amount_signed", sa.Numeric(precision=18, scale=2), nullable=False),
+            sa.Column("currency", sa.String(length=3), nullable=False),
+            sa.Column("category_id", postgresql.UUID(as_uuid=True), nullable=True),
+            sa.Column("created_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.text("now()")),
+            sa.ForeignKeyConstraint(["journal_entry_id"], ["journal_entries.id"], ondelete="CASCADE"),
+            sa.ForeignKeyConstraint(["account_id"], ["accounts.id"], ondelete="CASCADE"),
+            sa.ForeignKeyConstraint(["category_id"], ["categories.id"], ondelete="SET NULL"),
+            sa.PrimaryKeyConstraint("id"),
+        )
+        record_table(
+            "postings",
+            column_names=(
+                "id",
+                "journal_entry_id",
+                "account_id",
+                "posting_role",
+                "amount_signed",
+                "currency",
+                "category_id",
+                "created_at",
+            ),
+        )
+    for index_name, column_names in (
+        ("ix_postings_journal_entry_id", ["journal_entry_id"]),
+        ("ix_postings_account_id", ["account_id"]),
+        ("ix_postings_category_id", ["category_id"]),
+    ):
+        if not has_index("postings", index_name):
+            operations.create_index(index_name, "postings", column_names, unique=False)
+            record_index("postings", index_name)
+
+    if not has_table("fx_execution_contexts"):
+        operations.create_table(
+            "fx_execution_contexts",
+            sa.Column("id", postgresql.UUID(as_uuid=True), nullable=False),
+            sa.Column("journal_entry_id", postgresql.UUID(as_uuid=True), nullable=False),
+            sa.Column("original_amount", sa.Numeric(precision=18, scale=6), nullable=False),
+            sa.Column("original_currency", sa.String(length=3), nullable=False),
+            sa.Column("settled_amount", sa.Numeric(precision=18, scale=6), nullable=False),
+            sa.Column("settled_currency", sa.String(length=3), nullable=False),
+            sa.Column("executed_rate", sa.Numeric(precision=18, scale=10), nullable=False),
+            sa.Column("rate_direction", sa.String(length=32), nullable=False, server_default="settled_per_original"),
+            sa.Column("fee_amount", sa.Numeric(precision=18, scale=6), nullable=True),
+            sa.Column("fee_currency", sa.String(length=3), nullable=True),
+            sa.Column("source", sa.String(length=64), nullable=True),
+            sa.Column("created_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.text("now()")),
+            sa.ForeignKeyConstraint(["journal_entry_id"], ["journal_entries.id"], ondelete="CASCADE"),
+            sa.PrimaryKeyConstraint("id"),
+            sa.UniqueConstraint("journal_entry_id"),
+        )
+        record_table(
+            "fx_execution_contexts",
+            column_names=(
+                "id",
+                "journal_entry_id",
+                "original_amount",
+                "original_currency",
+                "settled_amount",
+                "settled_currency",
+                "executed_rate",
+                "rate_direction",
+                "fee_amount",
+                "fee_currency",
+                "source",
+                "created_at",
+            ),
+        )
+    if not has_index("fx_execution_contexts", "ix_fx_execution_contexts_journal_entry_id"):
+        operations.create_index(
+            "ix_fx_execution_contexts_journal_entry_id",
+            "fx_execution_contexts",
+            ["journal_entry_id"],
+            unique=True,
+        )
+        record_index("fx_execution_contexts", "ix_fx_execution_contexts_journal_entry_id")
+
+    if not has_table("fx_rates"):
+        operations.create_table(
+            "fx_rates",
+            sa.Column("id", postgresql.UUID(as_uuid=True), nullable=False),
+            sa.Column("ledger_id", postgresql.UUID(as_uuid=True), nullable=False),
+            sa.Column("base_currency", sa.String(length=3), nullable=False),
+            sa.Column("quote_currency", sa.String(length=3), nullable=False),
+            sa.Column("rate", sa.Numeric(precision=18, scale=10), nullable=False),
+            sa.Column("as_of", sa.DateTime(timezone=True), nullable=False),
+            sa.Column("source", sa.String(length=64), nullable=False, server_default="seed"),
+            sa.Column("created_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.text("now()")),
+            sa.ForeignKeyConstraint(["ledger_id"], ["ledgers.id"], ondelete="CASCADE"),
+            sa.PrimaryKeyConstraint("id"),
+        )
+        record_table(
+            "fx_rates",
+            column_names=(
+                "id",
+                "ledger_id",
+                "base_currency",
+                "quote_currency",
+                "rate",
+                "as_of",
+                "source",
+                "created_at",
+            ),
+        )
+    for index_name, column_names in (
+        ("ix_fx_rates_ledger_id", ["ledger_id"]),
+        ("ix_fx_rates_base_currency", ["base_currency"]),
+        ("ix_fx_rates_quote_currency", ["quote_currency"]),
+        ("ix_fx_rates_as_of", ["as_of"]),
+    ):
+        if not has_index("fx_rates", index_name):
+            operations.create_index(index_name, "fx_rates", column_names, unique=False)
+            record_index("fx_rates", index_name)
+
+    if not has_column("transactions", "journal_entry_id"):
+        operations.add_column(
+            "transactions",
+            sa.Column("journal_entry_id", postgresql.UUID(as_uuid=True), nullable=True),
+        )
+        record_column("transactions", "journal_entry_id")
+    if not has_foreign_key(
+        "transactions",
+        constrained_columns=("journal_entry_id",),
+        referred_table="journal_entries",
+        referred_columns=("id",),
+    ):
+        operations.create_foreign_key(
+            "fk_transactions_journal_entry_id_journal_entries",
+            "transactions",
+            "journal_entries",
+            ["journal_entry_id"],
+            ["id"],
+            ondelete="SET NULL",
+        )
+        record_foreign_key(
+            "transactions",
+            constrained_columns=("journal_entry_id",),
+            referred_table="journal_entries",
+            referred_columns=("id",),
+        )
+    if not has_index("transactions", "ix_transactions_journal_entry_id"):
+        operations.create_index(
+            "ix_transactions_journal_entry_id",
+            "transactions",
+            ["journal_entry_id"],
+            unique=False,
+        )
+        record_index("transactions", "ix_transactions_journal_entry_id")
+
+    budget_columns = (
+        (
+            "budget_amount_original",
+            sa.Column(
+                "budget_amount_original",
+                sa.Numeric(precision=18, scale=2),
+                nullable=False,
+                server_default=sa.text("0"),
+            ),
+        ),
+        (
+            "budget_currency_original",
+            sa.Column(
+                "budget_currency_original",
+                sa.String(length=3),
+                nullable=False,
+                server_default="HKD",
+            ),
+        ),
+        (
+            "comparison_amount_base",
+            sa.Column(
+                "comparison_amount_base",
+                sa.Numeric(precision=18, scale=2),
+                nullable=False,
+                server_default=sa.text("0"),
+            ),
+        ),
+        (
+            "comparison_currency",
+            sa.Column(
+                "comparison_currency",
+                sa.String(length=3),
+                nullable=False,
+                server_default="HKD",
+            ),
+        ),
+        (
+            "comparison_fx_rate_id",
+            sa.Column("comparison_fx_rate_id", postgresql.UUID(as_uuid=True), nullable=True),
+        ),
+        (
+            "comparison_policy",
+            sa.Column(
+                "comparison_policy",
+                sa.String(length=32),
+                nullable=False,
+                server_default="fixed_at_create",
+            ),
         ),
     )
+    for column_name, column in budget_columns:
+        if not has_column("budgets", column_name):
+            operations.add_column("budgets", column)
+            record_column("budgets", column_name)
+    if not has_foreign_key(
+        "budgets",
+        constrained_columns=("comparison_fx_rate_id",),
+        referred_table="fx_rates",
+        referred_columns=("id",),
+    ):
+        operations.create_foreign_key(
+            "fk_budgets_comparison_fx_rate_id_fx_rates",
+            "budgets",
+            "fx_rates",
+            ["comparison_fx_rate_id"],
+            ["id"],
+            ondelete="SET NULL",
+        )
+        record_foreign_key(
+            "budgets",
+            constrained_columns=("comparison_fx_rate_id",),
+            referred_table="fx_rates",
+            referred_columns=("id",),
+        )
+    if not has_index("budgets", "ix_budgets_comparison_fx_rate_id"):
+        operations.create_index(
+            "ix_budgets_comparison_fx_rate_id",
+            "budgets",
+            ["comparison_fx_rate_id"],
+            unique=False,
+        )
+        record_index("budgets", "ix_budgets_comparison_fx_rate_id")
 
+    if not has_column("piggy_banks", "target_currency"):
+        operations.add_column(
+            "piggy_banks",
+            sa.Column(
+                "target_currency",
+                sa.String(length=3),
+                nullable=False,
+                server_default="HKD",
+            ),
+        )
+        record_column("piggy_banks", "target_currency")
+
+
+def upgrade() -> None:
     bind = op.get_bind()
+    _apply_schema_upgrade(op, bind)
     _seed_initial_fx_rates(bind)
     bind.execute(
         sa.text(

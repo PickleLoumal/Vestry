@@ -1531,6 +1531,16 @@ export interface components {
             amount: number;
             /** Currency */
             currency: string;
+            /** Budget Amount Original */
+            budget_amount_original: number;
+            /** Budget Currency Original */
+            budget_currency_original: string;
+            /** Comparison Amount Base */
+            comparison_amount_base: number;
+            /** Comparison Currency */
+            comparison_currency: string;
+            /** Comparison Policy */
+            comparison_policy: string;
         };
         /**
          * BudgetUpsertRequest
@@ -1551,6 +1561,22 @@ export interface components {
              * @default HKD
              */
             currency: string;
+            /**
+             * Comparison Amount Base
+             * @description Optional explicit comparison amount in ledger base currency
+             */
+            comparison_amount_base?: number | null;
+            /**
+             * Comparison Currency
+             * @description Comparison/reporting currency. Must equal ledger.base_currency when provided.
+             */
+            comparison_currency?: string | null;
+            /**
+             * Comparison Policy
+             * @default fixed_at_create
+             * @constant
+             */
+            comparison_policy: "fixed_at_create";
             /**
              * Category Id
              * @description Optional category scope
@@ -2537,6 +2563,11 @@ export interface components {
             total_liabilities: number;
             /** Net Worth */
             net_worth: number;
+            /**
+             * Base Currency
+             * @default HKD
+             */
+            base_currency: string;
             /** Mom Change */
             mom_change?: number | null;
             /** Assets Breakdown */
@@ -2563,6 +2594,11 @@ export interface components {
              * @description Target amount to save (optional)
              */
             target_amount?: number | string | null;
+            /**
+             * Target Currency
+             * @description Target currency; must match the funding account currency in v1
+             */
+            target_currency?: string | null;
             /**
              * Current Amount
              * @description Initial amount (default 0)
@@ -2679,6 +2715,8 @@ export interface components {
             account_name: string;
             /** Currency Code */
             currency_code: string;
+            /** Target Currency */
+            target_currency?: string | null;
             /** Current Amount */
             current_amount: number;
             /** Target Amount */
@@ -2722,6 +2760,8 @@ export interface components {
             name?: string | null;
             /** Target Amount */
             target_amount?: number | string | null;
+            /** Target Currency */
+            target_currency?: string | null;
             /** Current Amount */
             current_amount?: number | string | null;
             /** Start Date */
@@ -3146,6 +3186,11 @@ export interface components {
             items: components["schemas"]["TransactionCategoryBreakdownItem"][];
             /** Total */
             total: number;
+            /**
+             * Currency
+             * @default HKD
+             */
+            currency: string;
         };
         /**
          * TransactionCreateRequest
@@ -3163,6 +3208,47 @@ export interface components {
              * @description Transaction amount (positive)
              */
             amount: number | string;
+            /**
+             * Currency
+             * @description Compatibility settlement currency for same-currency writes
+             */
+            currency?: string | null;
+            /**
+             * Entry Kind
+             * @description Journal entry kind for journal-backed writes
+             */
+            entry_kind?: string | null;
+            /**
+             * Original Amount
+             * @description Original foreign/billing amount before settlement
+             */
+            original_amount?: number | string | null;
+            /** Original Currency */
+            original_currency?: string | null;
+            /**
+             * Settled Amount
+             * @description Settled account-currency amount recorded on postings
+             */
+            settled_amount?: number | string | null;
+            /** Settled Currency */
+            settled_currency?: string | null;
+            /**
+             * Executed Fx Rate
+             * @description Executed settlement FX rate
+             */
+            executed_fx_rate?: number | string | null;
+            /**
+             * Fx Fee Amount
+             * @description Optional FX fee/spread amount in account currency
+             */
+            fx_fee_amount?: number | string | null;
+            /** Fx Fee Currency */
+            fx_fee_currency?: string | null;
+            /**
+             * Fx Rate Source
+             * @description Source used for executed FX settlement
+             */
+            fx_rate_source?: string | null;
             /** Description */
             description: string;
             /**
@@ -3273,12 +3359,32 @@ export interface components {
         TransactionResponse: {
             /** Id */
             id: string;
+            /** Journal Entry Id */
+            journal_entry_id?: string | null;
             /** Type */
             type: string;
             /** Amount */
             amount: number;
             /** Currency */
             currency: string;
+            /** Entry Kind */
+            entry_kind?: string | null;
+            /** Original Amount */
+            original_amount?: number | null;
+            /** Original Currency */
+            original_currency?: string | null;
+            /** Settled Amount */
+            settled_amount?: number | null;
+            /** Settled Currency */
+            settled_currency?: string | null;
+            /** Executed Fx Rate */
+            executed_fx_rate?: number | null;
+            /** Fx Fee Amount */
+            fx_fee_amount?: number | null;
+            /** Fx Fee Currency */
+            fx_fee_currency?: string | null;
+            /** Fx Rate Source */
+            fx_rate_source?: string | null;
             /** Description */
             description: string;
             /**
@@ -3312,6 +3418,11 @@ export interface components {
             balance: number;
             /** Entries */
             entries: number;
+            /**
+             * Currency
+             * @default HKD
+             */
+            currency: string;
         };
         /**
          * TransactionUpdateRequest
@@ -3322,6 +3433,26 @@ export interface components {
             type?: ("expense" | "income" | "transfer") | null;
             /** Amount */
             amount?: number | string | null;
+            /** Currency */
+            currency?: string | null;
+            /** Entry Kind */
+            entry_kind?: string | null;
+            /** Original Amount */
+            original_amount?: number | string | null;
+            /** Original Currency */
+            original_currency?: string | null;
+            /** Settled Amount */
+            settled_amount?: number | string | null;
+            /** Settled Currency */
+            settled_currency?: string | null;
+            /** Executed Fx Rate */
+            executed_fx_rate?: number | string | null;
+            /** Fx Fee Amount */
+            fx_fee_amount?: number | string | null;
+            /** Fx Fee Currency */
+            fx_fee_currency?: string | null;
+            /** Fx Rate Source */
+            fx_rate_source?: string | null;
             /** Description */
             description?: string | null;
             /** Date */

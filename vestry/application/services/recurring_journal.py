@@ -24,6 +24,8 @@ def build_subscription_charge_payload(
     fx_fee_currency: str | None = None,
     fx_rate_source: str | None = None,
     tags: list[str] | None = None,
+    exclude_from_budget: bool = False,
+    exclude_from_ei: bool = False,
 ) -> dict[str, object]:
     payload = _base_expense_payload(
         source_type="subscription",
@@ -43,6 +45,8 @@ def build_subscription_charge_payload(
         fx_fee_currency=fx_fee_currency,
         fx_rate_source=fx_rate_source,
         tags=tags or ["subscription"],
+        exclude_from_budget=exclude_from_budget,
+        exclude_from_ei=exclude_from_ei,
     )
     return payload
 
@@ -65,6 +69,8 @@ def build_installment_charge_payload(
     fx_fee_currency: str | None = None,
     fx_rate_source: str | None = None,
     tags: list[str] | None = None,
+    exclude_from_budget: bool = False,
+    exclude_from_ei: bool = False,
 ) -> dict[str, object]:
     payload = _base_expense_payload(
         source_type="installment",
@@ -84,6 +90,8 @@ def build_installment_charge_payload(
         fx_fee_currency=fx_fee_currency,
         fx_rate_source=fx_rate_source,
         tags=tags or ["installment"],
+        exclude_from_budget=exclude_from_budget,
+        exclude_from_ei=exclude_from_ei,
     )
     return payload
 def _base_expense_payload(
@@ -105,6 +113,8 @@ def _base_expense_payload(
     fx_fee_currency: str | None,
     fx_rate_source: str | None,
     tags: list[str],
+    exclude_from_budget: bool,
+    exclude_from_ei: bool,
 ) -> dict[str, object]:
     normalized_original_currency = original_currency.upper()
     normalized_settlement_currency = settlement_currency.upper()
@@ -122,6 +132,8 @@ def _base_expense_payload(
         "source_type": source_type,
         "source_id": source_id,
         "external_ref": external_ref,
+        "exclude_from_budget": exclude_from_budget,
+        "exclude_from_ei": exclude_from_ei,
     }
 
     if normalized_original_currency != normalized_settlement_currency or settled_amount is not None:

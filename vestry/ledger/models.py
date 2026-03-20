@@ -285,6 +285,16 @@ class TransactionModel(Base):
     description: Mapped[str] = mapped_column(Text, nullable=False, default="")
     tags: Mapped[list[str]] = mapped_column(JSONB, nullable=False, default=list)
     external_ref: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    exclude_from_budget: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=False,
+    )
+    exclude_from_ei: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=False,
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,
@@ -425,6 +435,16 @@ class InstallmentModel(Base):
     )
     status: Mapped[str] = mapped_column(String(16), nullable=False, default="active")
     auto_post: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    exclude_from_budget: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=False,
+    )
+    exclude_from_ei: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=False,
+    )
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),

@@ -192,6 +192,7 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
                 start_bound=start_date,
                 end_bound=end_date,
                 tx_type="expense",
+                respect_budget_exclusion=True,
             )
 
             spent_by_category_base: dict[str | None, float] = {}

@@ -5,6 +5,16 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
+import type { TransactionResponseJournalEntryId } from './transactionResponseJournalEntryId'
+import type { TransactionResponseEntryKind } from './transactionResponseEntryKind'
+import type { TransactionResponseOriginalAmount } from './transactionResponseOriginalAmount'
+import type { TransactionResponseOriginalCurrency } from './transactionResponseOriginalCurrency'
+import type { TransactionResponseSettledAmount } from './transactionResponseSettledAmount'
+import type { TransactionResponseSettledCurrency } from './transactionResponseSettledCurrency'
+import type { TransactionResponseExecutedFxRate } from './transactionResponseExecutedFxRate'
+import type { TransactionResponseFxFeeAmount } from './transactionResponseFxFeeAmount'
+import type { TransactionResponseFxFeeCurrency } from './transactionResponseFxFeeCurrency'
+import type { TransactionResponseFxRateSource } from './transactionResponseFxRateSource'
 import type { TransactionResponseSourceAccountId } from './transactionResponseSourceAccountId'
 import type { TransactionResponseDestinationAccountId } from './transactionResponseDestinationAccountId'
 import type { TransactionResponseCategory } from './transactionResponseCategory'
@@ -14,9 +24,19 @@ import type { TransactionResponseCategory } from './transactionResponseCategory'
  */
 export interface TransactionResponse {
   id: string
+  journal_entry_id?: TransactionResponseJournalEntryId
   type: string
   amount: number
   currency: string
+  entry_kind?: TransactionResponseEntryKind
+  original_amount?: TransactionResponseOriginalAmount
+  original_currency?: TransactionResponseOriginalCurrency
+  settled_amount?: TransactionResponseSettledAmount
+  settled_currency?: TransactionResponseSettledCurrency
+  executed_fx_rate?: TransactionResponseExecutedFxRate
+  fx_fee_amount?: TransactionResponseFxFeeAmount
+  fx_fee_currency?: TransactionResponseFxFeeCurrency
+  fx_rate_source?: TransactionResponseFxRateSource
   description: string
   date: string
   source_account: string

@@ -6,6 +6,8 @@
  * OpenAPI spec version: 0.2.0
  */
 import type { BudgetUpsertRequestPeriodType } from './budgetUpsertRequestPeriodType'
+import type { BudgetUpsertRequestComparisonAmountBase } from './budgetUpsertRequestComparisonAmountBase'
+import type { BudgetUpsertRequestComparisonCurrency } from './budgetUpsertRequestComparisonCurrency'
 import type { BudgetUpsertRequestCategoryId } from './budgetUpsertRequestCategoryId'
 
 /**
@@ -25,6 +27,11 @@ export interface BudgetUpsertRequest {
    * @maxLength 3
    */
   currency?: string
+  /** Optional explicit comparison amount in ledger base currency */
+  comparison_amount_base?: BudgetUpsertRequestComparisonAmountBase
+  /** Comparison/reporting currency. Must equal ledger.base_currency when provided. */
+  comparison_currency?: BudgetUpsertRequestComparisonCurrency
+  comparison_policy?: 'fixed_at_create'
   /** Optional category scope */
   category_id?: BudgetUpsertRequestCategoryId
 }

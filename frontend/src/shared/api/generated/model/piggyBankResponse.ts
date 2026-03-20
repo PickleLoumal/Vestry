@@ -5,6 +5,7 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
+import type { PiggyBankResponseTargetCurrency } from './piggyBankResponseTargetCurrency'
 import type { PiggyBankResponseTargetAmount } from './piggyBankResponseTargetAmount'
 import type { PiggyBankResponsePercentage } from './piggyBankResponsePercentage'
 import type { PiggyBankResponseLeftToSave } from './piggyBankResponseLeftToSave'
@@ -24,6 +25,7 @@ export interface PiggyBankResponse {
   account_id: string
   account_name: string
   currency_code: string
+  target_currency?: PiggyBankResponseTargetCurrency
   current_amount: number
   target_amount?: PiggyBankResponseTargetAmount
   /** Progress 0-100% */

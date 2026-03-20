@@ -55,6 +55,8 @@ class Transaction:
     fx_fee_amount: Decimal | None = None
     fx_fee_currency: str | None = None
     fx_rate_source: str | None = None
+    exclude_from_budget: bool = False
+    exclude_from_ei: bool = False
     created_at: datetime | None = None
 
     def is_expense(self) -> bool:
@@ -99,6 +101,8 @@ class Transaction:
             fx_fee_amount=self.fx_fee_amount,
             fx_fee_currency=self.fx_fee_currency,
             fx_rate_source=self.fx_rate_source,
+            exclude_from_budget=self.exclude_from_budget,
+            exclude_from_ei=self.exclude_from_ei,
             created_at=self.created_at,
         )
 

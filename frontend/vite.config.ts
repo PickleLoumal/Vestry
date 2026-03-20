@@ -1,8 +1,9 @@
 import path from 'path'
-import { defineConfig } from 'vitest/config'
+import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 
 // https://vite.dev/config/
+// Test options live in vitest.config.ts so `vite` / `vite build` do not resolve `vitest`.
 export default defineConfig({
   plugins: [react()],
   resolve: {
@@ -17,11 +18,5 @@ export default defineConfig({
   optimizeDeps: {
     // Force Vite to pre-bundle these dependencies together
     include: ['react', 'react-dom', '@assistant-ui/react'],
-  },
-  test: {
-    environment: 'jsdom',
-    setupFiles: './src/test/setup.ts',
-    clearMocks: true,
-    restoreMocks: true,
   },
 })

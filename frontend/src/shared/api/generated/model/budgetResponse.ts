@@ -17,4 +17,9 @@ export interface BudgetResponse {
   category_id?: BudgetResponseCategoryId
   amount: number
   currency: string
+  budget_amount_original: number
+  budget_currency_original: string
+  comparison_amount_base: number
+  comparison_currency: string
+  comparison_policy: string
 }
