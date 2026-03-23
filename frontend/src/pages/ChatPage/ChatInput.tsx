@@ -19,7 +19,7 @@ const GeminiIcon = ({ size = 16 }: { size?: number }) => (
 
 // ── Model definitions ──
 const MODELS: { id: string; model: string; label: string; icon: (size?: number) => ReactNode }[] = [
-  { id: 'xai',    model: 'grok-4-1-fast',         label: 'Grok 4.1 Fast',   icon: (s) => <GrokIcon size={s} /> },
+  { id: 'xai',    model: 'grok-4.20-0309-non-reasoning',         label: 'Grok 4.2 Fast',   icon: (s) => <GrokIcon size={s} /> },
   { id: 'gemini', model: 'gemini-3-flash-preview', label: 'Gemini 3 Flash',  icon: (s) => <GeminiIcon size={s} /> },
 ];
 

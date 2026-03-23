@@ -29,5 +29,7 @@ export interface InstallmentSettleSummary {
   record_first_payment: boolean
   next_due_date?: InstallmentSettleSummaryNextDueDate
   auto_post?: boolean
+  exclude_from_budget?: boolean
+  exclude_from_ei?: boolean
   notes?: InstallmentSettleSummaryNotes
 }

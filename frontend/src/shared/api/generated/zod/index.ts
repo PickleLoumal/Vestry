@@ -217,6 +217,9 @@ export const listTransactionsTransactionsListGetHeader = zod.object({
   authorization: zod.string().describe('Bearer token for authentication'),
 })
 
+export const listTransactionsTransactionsListGetResponseTransactionsItemExcludeFromBudgetDefault = false
+export const listTransactionsTransactionsListGetResponseTransactionsItemExcludeFromEiDefault = false
+
 export const listTransactionsTransactionsListGetResponse = zod
   .object({
     transactions: zod.array(
@@ -244,6 +247,8 @@ export const listTransactionsTransactionsListGetResponse = zod
           destination_account_id: zod.union([zod.string(), zod.null()]).optional(),
           category: zod.union([zod.string(), zod.null()]).optional(),
           tags: zod.array(zod.string()).optional(),
+          exclude_from_budget: zod.boolean().optional(),
+          exclude_from_ei: zod.boolean().optional(),
         })
         .describe('Response schema for a single transaction.')
     ),
@@ -420,6 +425,8 @@ export const createTransactionTransactionsPostBodyDescriptionMax = 500
 
 export const createTransactionTransactionsPostBodyCategoryNameMaxOne = 100
 
+export const createTransactionTransactionsPostBodyExcludeFromBudgetDefault = false
+export const createTransactionTransactionsPostBodyExcludeFromEiDefault = false
 export const createTransactionTransactionsPostBodyNotesMaxOne = 1000
 
 export const createTransactionTransactionsPostBody = zod
@@ -528,12 +535,23 @@ export const createTransactionTransactionsPostBody = zod
       .optional()
       .describe('Category name (optional)'),
     tags: zod.array(zod.string()).optional().describe('Optional tags'),
+    exclude_from_budget: zod
+      .boolean()
+      .optional()
+      .describe('Exclude this transaction from budget calculations'),
+    exclude_from_ei: zod
+      .boolean()
+      .optional()
+      .describe('Exclude this transaction from expense/income analytics'),
     notes: zod
       .union([zod.string().max(createTransactionTransactionsPostBodyNotesMaxOne), zod.null()])
       .optional()
       .describe('Optional notes'),
   })
   .describe('Request schema for creating a transaction.')
+
+export const createTransactionTransactionsPostResponseTransactionExcludeFromBudgetDefault = false
+export const createTransactionTransactionsPostResponseTransactionExcludeFromEiDefault = false
 
 export const createTransactionTransactionsPostResponse = zod
   .object({
@@ -564,6 +582,8 @@ export const createTransactionTransactionsPostResponse = zod
             destination_account_id: zod.union([zod.string(), zod.null()]).optional(),
             category: zod.union([zod.string(), zod.null()]).optional(),
             tags: zod.array(zod.string()).optional(),
+            exclude_from_budget: zod.boolean().optional(),
+            exclude_from_ei: zod.boolean().optional(),
           })
           .describe('Response schema for a single transaction.'),
         zod.null(),
@@ -721,8 +741,13 @@ export const updateTransactionTransactionsTransactionIdPutBody = zod
     destination_account_id: zod.union([zod.string(), zod.null()]).optional(),
     category_name: zod.union([zod.string(), zod.null()]).optional(),
     tags: zod.union([zod.array(zod.string()), zod.null()]).optional(),
+    exclude_from_budget: zod.union([zod.boolean(), zod.null()]).optional(),
+    exclude_from_ei: zod.union([zod.boolean(), zod.null()]).optional(),
   })
   .describe('Request schema for updating a transaction.')
+
+export const updateTransactionTransactionsTransactionIdPutResponseTransactionExcludeFromBudgetDefault = false
+export const updateTransactionTransactionsTransactionIdPutResponseTransactionExcludeFromEiDefault = false
 
 export const updateTransactionTransactionsTransactionIdPutResponse = zod
   .object({
@@ -753,6 +778,8 @@ export const updateTransactionTransactionsTransactionIdPutResponse = zod
             destination_account_id: zod.union([zod.string(), zod.null()]).optional(),
             category: zod.union([zod.string(), zod.null()]).optional(),
             tags: zod.array(zod.string()).optional(),
+            exclude_from_budget: zod.boolean().optional(),
+            exclude_from_ei: zod.boolean().optional(),
           })
           .describe('Response schema for a single transaction.'),
         zod.null(),
@@ -2372,6 +2399,8 @@ export const listInstallmentsInstallmentsGetResponseItemsItemFeeTotalDefault = 0
 export const listInstallmentsInstallmentsGetResponseItemsItemFeePerPeriodDefault = 0
 export const listInstallmentsInstallmentsGetResponseItemsItemStatusDefault = 'active'
 export const listInstallmentsInstallmentsGetResponseItemsItemAutoPostDefault = false
+export const listInstallmentsInstallmentsGetResponseItemsItemExcludeFromBudgetDefault = false
+export const listInstallmentsInstallmentsGetResponseItemsItemExcludeFromEiDefault = false
 
 export const listInstallmentsInstallmentsGetResponse = zod
   .object({
@@ -2400,6 +2429,8 @@ export const listInstallmentsInstallmentsGetResponse = zod
             .string()
             .default(listInstallmentsInstallmentsGetResponseItemsItemStatusDefault),
           auto_post: zod.boolean().optional(),
+          exclude_from_budget: zod.boolean().optional(),
+          exclude_from_ei: zod.boolean().optional(),
           notes: zod.union([zod.string(), zod.null()]).optional(),
           transaction_id: zod.union([zod.string(), zod.null()]).optional(),
           payment_date: zod.union([zod.string(), zod.null()]).optional(),
@@ -2431,6 +2462,8 @@ export const createInstallmentInstallmentsPostBodyFeeTotalMinOne = 0
 export const createInstallmentInstallmentsPostBodyFeePerPeriodMinOne = 0
 
 export const createInstallmentInstallmentsPostBodyAutoPostDefault = false
+export const createInstallmentInstallmentsPostBodyExcludeFromBudgetDefault = false
+export const createInstallmentInstallmentsPostBodyExcludeFromEiDefault = false
 
 export const createInstallmentInstallmentsPostBody = zod
   .object({
@@ -2470,6 +2503,8 @@ export const createInstallmentInstallmentsPostBody = zod
       .optional()
       .describe('Original transaction that triggered conversion'),
     auto_post: zod.boolean().optional().describe('Auto-post expense on due date'),
+    exclude_from_budget: zod.boolean().optional(),
+    exclude_from_ei: zod.boolean().optional(),
     notes: zod.union([zod.string(), zod.null()]).optional(),
   })
   .describe('Request payload for creating an installment plan.')
@@ -2479,6 +2514,8 @@ export const createInstallmentInstallmentsPostResponseFeeTotalDefault = 0
 export const createInstallmentInstallmentsPostResponseFeePerPeriodDefault = 0
 export const createInstallmentInstallmentsPostResponseStatusDefault = 'active'
 export const createInstallmentInstallmentsPostResponseAutoPostDefault = false
+export const createInstallmentInstallmentsPostResponseExcludeFromBudgetDefault = false
+export const createInstallmentInstallmentsPostResponseExcludeFromEiDefault = false
 
 export const createInstallmentInstallmentsPostResponse = zod
   .object({
@@ -2502,6 +2539,8 @@ export const createInstallmentInstallmentsPostResponse = zod
     source_transaction_id: zod.union([zod.string(), zod.null()]).optional(),
     status: zod.string().default(createInstallmentInstallmentsPostResponseStatusDefault),
     auto_post: zod.boolean().optional(),
+    exclude_from_budget: zod.boolean().optional(),
+    exclude_from_ei: zod.boolean().optional(),
     notes: zod.union([zod.string(), zod.null()]).optional(),
     transaction_id: zod.union([zod.string(), zod.null()]).optional(),
     payment_date: zod.union([zod.string(), zod.null()]).optional(),
@@ -2529,6 +2568,8 @@ export const previewInstallmentSettleInstallmentsSettlePreviewPostBodyFeeTotalMi
 export const previewInstallmentSettleInstallmentsSettlePreviewPostBodyFeePerPeriodMinOne = 0
 
 export const previewInstallmentSettleInstallmentsSettlePreviewPostBodyAutoPostDefault = false
+export const previewInstallmentSettleInstallmentsSettlePreviewPostBodyExcludeFromBudgetDefault = false
+export const previewInstallmentSettleInstallmentsSettlePreviewPostBodyExcludeFromEiDefault = false
 
 export const previewInstallmentSettleInstallmentsSettlePreviewPostBody = zod
   .object({
@@ -2568,11 +2609,15 @@ export const previewInstallmentSettleInstallmentsSettlePreviewPostBody = zod
     category_id: zod.union([zod.string(), zod.null()]).optional(),
     source_transaction_id: zod.union([zod.string(), zod.null()]).optional(),
     auto_post: zod.boolean().optional(),
+    exclude_from_budget: zod.boolean().optional(),
+    exclude_from_ei: zod.boolean().optional(),
     notes: zod.union([zod.string(), zod.null()]).optional(),
   })
   .describe('Request payload for previewing an installment setup.')
 
 export const previewInstallmentSettleInstallmentsSettlePreviewPostResponseSummaryAutoPostDefault = false
+export const previewInstallmentSettleInstallmentsSettlePreviewPostResponseSummaryExcludeFromBudgetDefault = false
+export const previewInstallmentSettleInstallmentsSettlePreviewPostResponseSummaryExcludeFromEiDefault = false
 export const previewInstallmentSettleInstallmentsSettlePreviewPostResponseTimelineItemRecordedAtSettleDefault = false
 
 export const previewInstallmentSettleInstallmentsSettlePreviewPostResponse = zod
@@ -2593,6 +2638,8 @@ export const previewInstallmentSettleInstallmentsSettlePreviewPostResponse = zod
         record_first_payment: zod.boolean(),
         next_due_date: zod.union([zod.string(), zod.null()]).optional(),
         auto_post: zod.boolean().optional(),
+        exclude_from_budget: zod.boolean().optional(),
+        exclude_from_ei: zod.boolean().optional(),
         notes: zod.union([zod.string(), zod.null()]).optional(),
       })
       .describe('Display-friendly summary for preview and confirmation.'),
@@ -2634,6 +2681,8 @@ export const settleInstallmentInstallmentsSettlePostBodyFeeTotalMinOne = 0
 export const settleInstallmentInstallmentsSettlePostBodyFeePerPeriodMinOne = 0
 
 export const settleInstallmentInstallmentsSettlePostBodyAutoPostDefault = false
+export const settleInstallmentInstallmentsSettlePostBodyExcludeFromBudgetDefault = false
+export const settleInstallmentInstallmentsSettlePostBodyExcludeFromEiDefault = false
 
 export const settleInstallmentInstallmentsSettlePostBody = zod
   .object({
@@ -2671,6 +2720,8 @@ export const settleInstallmentInstallmentsSettlePostBody = zod
     category_id: zod.union([zod.string(), zod.null()]).optional(),
     source_transaction_id: zod.union([zod.string(), zod.null()]).optional(),
     auto_post: zod.boolean().optional(),
+    exclude_from_budget: zod.boolean().optional(),
+    exclude_from_ei: zod.boolean().optional(),
     notes: zod.union([zod.string(), zod.null()]).optional(),
   })
   .describe('Request payload for confirming an installment setup.')
@@ -2680,6 +2731,8 @@ export const settleInstallmentInstallmentsSettlePostResponseInstallmentFeeTotalD
 export const settleInstallmentInstallmentsSettlePostResponseInstallmentFeePerPeriodDefault = 0
 export const settleInstallmentInstallmentsSettlePostResponseInstallmentStatusDefault = 'active'
 export const settleInstallmentInstallmentsSettlePostResponseInstallmentAutoPostDefault = false
+export const settleInstallmentInstallmentsSettlePostResponseInstallmentExcludeFromBudgetDefault = false
+export const settleInstallmentInstallmentsSettlePostResponseInstallmentExcludeFromEiDefault = false
 
 export const settleInstallmentInstallmentsSettlePostResponse = zod
   .object({
@@ -2707,6 +2760,8 @@ export const settleInstallmentInstallmentsSettlePostResponse = zod
           .string()
           .default(settleInstallmentInstallmentsSettlePostResponseInstallmentStatusDefault),
         auto_post: zod.boolean().optional(),
+        exclude_from_budget: zod.boolean().optional(),
+        exclude_from_ei: zod.boolean().optional(),
         notes: zod.union([zod.string(), zod.null()]).optional(),
         transaction_id: zod.union([zod.string(), zod.null()]).optional(),
         payment_date: zod.union([zod.string(), zod.null()]).optional(),
@@ -2794,6 +2849,8 @@ export const updateInstallmentInstallmentsInstallmentIdPatchBody = zod
     source_transaction_id: zod.union([zod.string(), zod.null()]).optional(),
     status: zod.union([zod.enum(['active', 'completed', 'cancelled']), zod.null()]).optional(),
     auto_post: zod.union([zod.boolean(), zod.null()]).optional(),
+    exclude_from_budget: zod.union([zod.boolean(), zod.null()]).optional(),
+    exclude_from_ei: zod.union([zod.boolean(), zod.null()]).optional(),
     notes: zod.union([zod.string(), zod.null()]).optional(),
   })
   .describe('Request payload for updating an installment plan.')
@@ -2803,6 +2860,8 @@ export const updateInstallmentInstallmentsInstallmentIdPatchResponseFeeTotalDefa
 export const updateInstallmentInstallmentsInstallmentIdPatchResponseFeePerPeriodDefault = 0
 export const updateInstallmentInstallmentsInstallmentIdPatchResponseStatusDefault = 'active'
 export const updateInstallmentInstallmentsInstallmentIdPatchResponseAutoPostDefault = false
+export const updateInstallmentInstallmentsInstallmentIdPatchResponseExcludeFromBudgetDefault = false
+export const updateInstallmentInstallmentsInstallmentIdPatchResponseExcludeFromEiDefault = false
 
 export const updateInstallmentInstallmentsInstallmentIdPatchResponse = zod
   .object({
@@ -2828,6 +2887,8 @@ export const updateInstallmentInstallmentsInstallmentIdPatchResponse = zod
       .string()
       .default(updateInstallmentInstallmentsInstallmentIdPatchResponseStatusDefault),
     auto_post: zod.boolean().optional(),
+    exclude_from_budget: zod.boolean().optional(),
+    exclude_from_ei: zod.boolean().optional(),
     notes: zod.union([zod.string(), zod.null()]).optional(),
     transaction_id: zod.union([zod.string(), zod.null()]).optional(),
     payment_date: zod.union([zod.string(), zod.null()]).optional(),
@@ -2877,6 +2938,8 @@ export const payInstallmentInstallmentsInstallmentIdPayPostResponseInstallmentFe
 export const payInstallmentInstallmentsInstallmentIdPayPostResponseInstallmentStatusDefault =
   'active'
 export const payInstallmentInstallmentsInstallmentIdPayPostResponseInstallmentAutoPostDefault = false
+export const payInstallmentInstallmentsInstallmentIdPayPostResponseInstallmentExcludeFromBudgetDefault = false
+export const payInstallmentInstallmentsInstallmentIdPayPostResponseInstallmentExcludeFromEiDefault = false
 
 export const payInstallmentInstallmentsInstallmentIdPayPostResponse = zod
   .object({
@@ -2911,6 +2974,8 @@ export const payInstallmentInstallmentsInstallmentIdPayPostResponse = zod
                 payInstallmentInstallmentsInstallmentIdPayPostResponseInstallmentStatusDefault
               ),
             auto_post: zod.boolean().optional(),
+            exclude_from_budget: zod.boolean().optional(),
+            exclude_from_ei: zod.boolean().optional(),
             notes: zod.union([zod.string(), zod.null()]).optional(),
             transaction_id: zod.union([zod.string(), zod.null()]).optional(),
             payment_date: zod.union([zod.string(), zod.null()]).optional(),

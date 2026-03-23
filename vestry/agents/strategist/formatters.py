@@ -56,7 +56,7 @@ def format_quant_data(quant: dict[str, Any], base_currency: str = "HKD") -> tupl
         parts.append(_format_simulation(quant, base_currency))
     else:
         parts.append(_format_general_metrics(metrics, base_currency))
-    
+
     return "\n".join(filter(None, parts)), base_currency
 
 
@@ -322,6 +322,26 @@ def _format_general_metrics(metrics: dict, currency: str) -> str:
         if savings_rate is not None:
             lines.append(f"- Savings Rate: {savings_rate:.1f}%")
     
+    # Expense category breakdown — critical for spending analysis
+    if top_expenses := metrics.get("top_expenses"):
+        if isinstance(top_expenses, list) and top_expenses:
+            lines.append("\n### Expense Categories (by amount)")
+            for item in top_expenses:
+                if isinstance(item, (list, tuple)) and len(item) >= 2:
+                    lines.append(f"- {item[0]}: {item[1]}")
+                elif isinstance(item, dict):
+                    lines.append(f"- {item.get('name', '?')}: {item.get('amount', '?')}")
+
+    # Income sources
+    if income_summary := metrics.get("income_summary"):
+        if isinstance(income_summary, list) and income_summary:
+            lines.append("\n### Income Sources (by amount)")
+            for item in income_summary:
+                if isinstance(item, (list, tuple)) and len(item) >= 2:
+                    lines.append(f"- {item[0]}: {item[1]}")
+                elif isinstance(item, dict):
+                    lines.append(f"- {item.get('name', '?')}: {item.get('amount', '?')}")
+
     # Runway — clarify semantics: this is EMERGENCY runway (income stops)
     if runway := metrics.get("survival_runway"):
         if isinstance(runway, dict):

@@ -47,5 +47,7 @@ export interface InstallmentSettleRequest {
   category_id?: InstallmentSettleRequestCategoryId
   source_transaction_id?: InstallmentSettleRequestSourceTransactionId
   auto_post?: boolean
+  exclude_from_budget?: boolean
+  exclude_from_ei?: boolean
   notes?: InstallmentSettleRequestNotes
 }

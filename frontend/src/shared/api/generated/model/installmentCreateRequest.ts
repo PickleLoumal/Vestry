@@ -55,5 +55,7 @@ export interface InstallmentCreateRequest {
   source_transaction_id?: InstallmentCreateRequestSourceTransactionId
   /** Auto-post expense on due date */
   auto_post?: boolean
+  exclude_from_budget?: boolean
+  exclude_from_ei?: boolean
   notes?: InstallmentCreateRequestNotes
 }

@@ -299,6 +299,7 @@ class PipelineService:
             )
             scout_payload = result.scout_payload
 
+
             # Extract scout citations (independent of streaming)
             source_urls: list[str] = []
             if scout_payload:

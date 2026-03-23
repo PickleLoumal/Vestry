@@ -93,8 +93,8 @@ class Settings(BaseSettings):
         description="x.ai API Key (XAI_API_KEY) for Agent Tools",
     )
     xai_model: str = Field(
-        default="grok-4-1-fast",
-        description="x.ai agent model (grok-4-1-fast recommended for agent tools)",
+        default="grok-4.20-0309-non-reasoning",
+        description="x.ai agent model (grok-4.20-0309-non-reasoning recommended for agent tools)",
     )
     xai_search_enabled: bool = Field(
         default=True,

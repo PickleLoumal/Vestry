@@ -45,4 +45,6 @@ export interface TransactionResponse {
   destination_account_id?: TransactionResponseDestinationAccountId
   category?: TransactionResponseCategory
   tags?: string[]
+  exclude_from_budget?: boolean
+  exclude_from_ei?: boolean
 }

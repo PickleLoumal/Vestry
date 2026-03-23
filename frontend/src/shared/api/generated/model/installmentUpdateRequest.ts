@@ -20,6 +20,8 @@ import type { InstallmentUpdateRequestCategoryId } from './installmentUpdateRequ
 import type { InstallmentUpdateRequestSourceTransactionId } from './installmentUpdateRequestSourceTransactionId'
 import type { InstallmentUpdateRequestStatus } from './installmentUpdateRequestStatus'
 import type { InstallmentUpdateRequestAutoPost } from './installmentUpdateRequestAutoPost'
+import type { InstallmentUpdateRequestExcludeFromBudget } from './installmentUpdateRequestExcludeFromBudget'
+import type { InstallmentUpdateRequestExcludeFromEi } from './installmentUpdateRequestExcludeFromEi'
 import type { InstallmentUpdateRequestNotes } from './installmentUpdateRequestNotes'
 
 /**
@@ -41,5 +43,7 @@ export interface InstallmentUpdateRequest {
   source_transaction_id?: InstallmentUpdateRequestSourceTransactionId
   status?: InstallmentUpdateRequestStatus
   auto_post?: InstallmentUpdateRequestAutoPost
+  exclude_from_budget?: InstallmentUpdateRequestExcludeFromBudget
+  exclude_from_ei?: InstallmentUpdateRequestExcludeFromEi
   notes?: InstallmentUpdateRequestNotes
 }

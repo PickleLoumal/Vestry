@@ -2091,6 +2091,16 @@ export interface components {
              * @default false
              */
             auto_post: boolean;
+            /**
+             * Exclude From Budget
+             * @default false
+             */
+            exclude_from_budget: boolean;
+            /**
+             * Exclude From Ei
+             * @default false
+             */
+            exclude_from_ei: boolean;
             /** Notes */
             notes?: string | null;
         };
@@ -2192,6 +2202,16 @@ export interface components {
              * @default false
              */
             auto_post: boolean;
+            /**
+             * Exclude From Budget
+             * @default false
+             */
+            exclude_from_budget: boolean;
+            /**
+             * Exclude From Ei
+             * @default false
+             */
+            exclude_from_ei: boolean;
             /** Notes */
             notes?: string | null;
             /** Transaction Id */
@@ -2252,6 +2272,16 @@ export interface components {
              * @default false
              */
             auto_post: boolean;
+            /**
+             * Exclude From Budget
+             * @default false
+             */
+            exclude_from_budget: boolean;
+            /**
+             * Exclude From Ei
+             * @default false
+             */
+            exclude_from_ei: boolean;
             /** Notes */
             notes?: string | null;
         };
@@ -2323,6 +2353,16 @@ export interface components {
              * @default false
              */
             auto_post: boolean;
+            /**
+             * Exclude From Budget
+             * @default false
+             */
+            exclude_from_budget: boolean;
+            /**
+             * Exclude From Ei
+             * @default false
+             */
+            exclude_from_ei: boolean;
             /** Notes */
             notes?: string | null;
         };
@@ -2377,6 +2417,16 @@ export interface components {
              * @default false
              */
             auto_post: boolean;
+            /**
+             * Exclude From Budget
+             * @default false
+             */
+            exclude_from_budget: boolean;
+            /**
+             * Exclude From Ei
+             * @default false
+             */
+            exclude_from_ei: boolean;
             /** Notes */
             notes?: string | null;
         };
@@ -2434,6 +2484,10 @@ export interface components {
             status?: ("active" | "completed" | "cancelled") | null;
             /** Auto Post */
             auto_post?: boolean | null;
+            /** Exclude From Budget */
+            exclude_from_budget?: boolean | null;
+            /** Exclude From Ei */
+            exclude_from_ei?: boolean | null;
             /** Notes */
             notes?: string | null;
         };
@@ -3278,6 +3332,18 @@ export interface components {
              */
             tags?: string[];
             /**
+             * Exclude From Budget
+             * @description Exclude this transaction from budget calculations
+             * @default false
+             */
+            exclude_from_budget: boolean;
+            /**
+             * Exclude From Ei
+             * @description Exclude this transaction from expense/income analytics
+             * @default false
+             */
+            exclude_from_ei: boolean;
+            /**
              * Notes
              * @description Optional notes
              */
@@ -3404,6 +3470,16 @@ export interface components {
             category?: string | null;
             /** Tags */
             tags?: string[];
+            /**
+             * Exclude From Budget
+             * @default false
+             */
+            exclude_from_budget: boolean;
+            /**
+             * Exclude From Ei
+             * @default false
+             */
+            exclude_from_ei: boolean;
         };
         /**
          * TransactionSummaryResponse
@@ -3465,6 +3541,10 @@ export interface components {
             category_name?: string | null;
             /** Tags */
             tags?: string[] | null;
+            /** Exclude From Budget */
+            exclude_from_budget?: boolean | null;
+            /** Exclude From Ei */
+            exclude_from_ei?: boolean | null;
         };
         /** ValidationError */
         ValidationError: {

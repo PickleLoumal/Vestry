@@ -61,6 +61,10 @@ export interface TransactionCreateRequest {
   category_name?: TransactionCreateRequestCategoryName
   /** Optional tags */
   tags?: string[]
+  /** Exclude this transaction from budget calculations */
+  exclude_from_budget?: boolean
+  /** Exclude this transaction from expense/income analytics */
+  exclude_from_ei?: boolean
   /** Optional notes */
   notes?: TransactionCreateRequestNotes
 }

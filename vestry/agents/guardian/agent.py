@@ -37,7 +37,7 @@ _EXACT_TOL = 0.001   # 0.1% — exact match
 _FUZZY_TOL = 0.05    # 5%   — fuzzy (for rounded values)
 
 # LLM model for fast claim extraction (non-reasoning = no CoT overhead)
-_L2_MODEL = "grok-4-1-fast-non-reasoning"
+_L2_MODEL = "grok-4.20-0309-non-reasoning"
 
 
 class GuardianAgent:

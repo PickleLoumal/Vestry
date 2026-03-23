@@ -36,6 +36,8 @@ export interface InstallmentResponse {
   source_transaction_id?: InstallmentResponseSourceTransactionId
   status?: string
   auto_post?: boolean
+  exclude_from_budget?: boolean
+  exclude_from_ei?: boolean
   notes?: InstallmentResponseNotes
   transaction_id?: InstallmentResponseTransactionId
   payment_date?: InstallmentResponsePaymentDate

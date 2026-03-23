@@ -23,6 +23,8 @@ import type { TransactionUpdateRequestSourceAccountId } from './transactionUpdat
 import type { TransactionUpdateRequestDestinationAccountId } from './transactionUpdateRequestDestinationAccountId'
 import type { TransactionUpdateRequestCategoryName } from './transactionUpdateRequestCategoryName'
 import type { TransactionUpdateRequestTags } from './transactionUpdateRequestTags'
+import type { TransactionUpdateRequestExcludeFromBudget } from './transactionUpdateRequestExcludeFromBudget'
+import type { TransactionUpdateRequestExcludeFromEi } from './transactionUpdateRequestExcludeFromEi'
 
 /**
  * Request schema for updating a transaction.
@@ -46,4 +48,6 @@ export interface TransactionUpdateRequest {
   destination_account_id?: TransactionUpdateRequestDestinationAccountId
   category_name?: TransactionUpdateRequestCategoryName
   tags?: TransactionUpdateRequestTags
+  exclude_from_budget?: TransactionUpdateRequestExcludeFromBudget
+  exclude_from_ei?: TransactionUpdateRequestExcludeFromEi
 }
