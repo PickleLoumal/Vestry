@@ -15,26 +15,48 @@ v6.2 Success-Case Learning:
 from __future__ import annotations
 
 import asyncio
+import json
 import time
 import uuid
 from collections.abc import AsyncGenerator
 from typing import TYPE_CHECKING, Any, Literal
 
-from vestry.application.services.references import ReferenceCollector
+from pydantic import BaseModel
+
+from vestry.agents.quant.facts import extract_quant_facts
+from vestry.agents.scout.facts import extract_scout_facts
+from vestry.agents.strategist.formatters import render_document_markdown_compat
+from vestry.agents.strategist.opcodes import (
+    OpcodeProtocolError,
+    OpcodeValidationError,
+    OpcodeNarrativeTranslator,
+    TranslatedNarrativeEvent,
+    parse_opcode_line,
+)
+from vestry.application.services.facts import FactCollector
+from vestry.application.services.references import data_references_from_facts
 from vestry.config import settings
 from vestry.domain.health import DataHealthReport, DataHealthStatus
 from vestry.domain.interfaces import IGuardianAgent, IOrchestrator, IStrategistAgent
 from vestry.ledger.repositories.analytics import LedgerAnalyticsRepository
 from vestry.logging import get_logger
 from vestry.presentation.schemas.streaming import (
-    DataReference,
     LogChunk,
+    NarrativeBlock,
+    NarrativeDocument,
     ResultChunk,
+    SseDocumentCommitPayload,
+    SseErrorPayload,
+    SseFactUpsertPayload,
+    SseLogPayload,
+    SseNarrativeClosePayload,
+    SseNarrativeFactPayload,
+    SseNarrativeOpenPayload,
+    SseNarrativeTextPayload,
     TextStreamChunk,
 )
 
 if TYPE_CHECKING:
-    from vestry.agents.quant.models import QuantReport, SpendingSimulationReport
     from vestry.infrastructure.rag import (
         MemoryContext,
         MemoryService,
@@ -44,6 +66,151 @@ if TYPE_CHECKING:
     from vestry.infrastructure.rag.entity_extractor import EntityExtractor
 
 logger = get_logger(__name__)
+
+
+class SseProtocolOrderError(ValueError):
+    """Raised when `narrative_fact` references a `fact_id` before `fact_upsert`."""
+
+
+def to_sse(event: str, payload: BaseModel | dict[str, Any]) -> str:
+    """Serialize one SSE event with compact JSON on a single `data:` line."""
+    if isinstance(payload, BaseModel):
+        data = payload.model_dump(mode="json", exclude_none=True)
+    else:
+        data = payload
+    line = json.dumps(data, separators=(",", ":"), ensure_ascii=False)
+    return f"event: {event}\ndata: {line}\n\n"
+
+
+def ensure_fact_emitted_before_narrative_reference(
+    seen_fact_ids: set[str],
+    fact_id: str,
+) -> None:
+    if fact_id not in seen_fact_ids:
+        raise SseProtocolOrderError(
+            f"narrative_fact references fact_id {fact_id!r} before fact_upsert",
+        )
+
+
+def build_document_commit_event(
+    *,
+    document: NarrativeDocument | None,
+    facts: list[Any],
+    formulas: dict[str, str],
+    formula_fact_ids: dict[str, list[str]],
+    stream_version: str,
+    markdown_compat: str | None = None,
+) -> SseDocumentCommitPayload:
+    """Build terminal `document_commit` payload (facts + structured document)."""
+    return SseDocumentCommitPayload(
+        document=document if document is not None else NarrativeDocument(),
+        facts=list(facts),
+        formulas=dict(formulas),
+        formula_fact_ids=dict(formula_fact_ids),
+        stream_version=stream_version,
+        markdown_compat=markdown_compat,
+    )
+
+
+def _build_formula_fact_ids(
+    formulas: dict[str, str],
+    facts: list[Any],
+) -> dict[str, list[str]]:
+    """Map Quant formula keys to fact ids using field_path / group / label heuristics."""
+    if not formulas:
+        return {}
+    out: dict[str, list[str]] = {}
+    for key in formulas:
+        key_norm = key.lower().replace("-", "_")
+        ids: list[str] = []
+        for f in facts:
+            fp = (getattr(f, "field_path", None) or "").lower()
+            grp = (getattr(f, "group", None) or "").lower().replace("-", "_")
+            lbl = (getattr(f, "label", None) or "").lower().replace(" ", "_")
+            fid = getattr(f, "id", None)
+            if fid is None:
+                continue
+            if grp == key_norm or key_norm in fp or key_norm in lbl:
+                ids.append(str(fid))
+        out[key] = ids
+    return out
+
+
+def _terminal_result_chunk_ndjson(
+    markdown: str,
+    *,
+    source_urls: list[str] | None = None,
+    formulas: dict[str, str] | None = None,
+    references: list[Any] | None = None,
+    facts: list[Any] | None = None,
+    formula_fact_ids: dict[str, list[str]] | None = None,
+    document: Any | None = None,
+) -> str:
+    """One NDJSON line for every terminal ResultChunk (aligned stream contract)."""
+    return (
+        ResultChunk(
+            markdown=markdown,
+            markdown_compat=markdown,
+            source_urls=list(source_urls or []),
+            formulas=dict(formulas or {}),
+            references=list(references or []),
+            facts=list(facts or []),
+            formula_fact_ids=dict(formula_fact_ids or {}),
+            document=document,
+            stream_version="ndjson_v1",
+        ).model_dump_json(exclude_none=True)
+        + "\n"
+    )
+
+
+def _narrative_event_to_sse(event: TranslatedNarrativeEvent) -> str:
+    if event.name == "narrative_open":
+        return to_sse(
+            "narrative_open",
+            SseNarrativeOpenPayload(
+                block_id=event.payload["block_id"],
+                block_type=event.payload["block_type"],  # type: ignore[arg-type]
+            ),
+        )
+    if event.name == "narrative_text":
+        return to_sse(
+            "narrative_text",
+            SseNarrativeTextPayload(
+                block_id=event.payload["block_id"],
+                text=event.payload["text"],
+            ),
+        )
+    if event.name == "narrative_fact":
+        return to_sse(
+            "narrative_fact",
+            SseNarrativeFactPayload(
+                block_id=event.payload["block_id"],
+                fact_id=event.payload["fact_id"],
+            ),
+        )
+    if event.name == "narrative_close":
+        return to_sse(
+            "narrative_close",
+            SseNarrativeClosePayload(block_id=event.payload["block_id"]),
+        )
+    raise ValueError(f"unsupported narrative event {event.name!r}")
+
+
+def _prepend_warning_block(
+    document: NarrativeDocument | None,
+    warning: str | None,
+) -> NarrativeDocument | None:
+    if document is None or not warning:
+        return document
+    document.blocks.insert(
+        0,
+        NarrativeBlock(
+            id="warning_0000",
+            type="paragraph",
+            parts=[{"kind": "text", "text": warning}],
+        ),
+    )
+    return document
 
 
 class PipelineService:
@@ -98,6 +265,7 @@ class PipelineService:
         query: str = "Portfolio and macro watch",
         session_id: str | None = None,
         provider: Literal["xai", "gemini"] | None = None,
+        transport: Literal["ndjson", "sse"] = "ndjson",
     ) -> AsyncGenerator[str, None]:
         """
         Stream analysis pipeline with standard LogChunk events.
@@ -144,6 +312,8 @@ class PipelineService:
                 metadata=metadata,
             )
             record_thinking_step(chunk)
+            if transport == "sse":
+                return to_sse("log", SseLogPayload.model_validate(chunk.model_dump()))
             return chunk.model_dump_json(exclude_none=True) + "\n"
 
         try:
@@ -265,10 +435,23 @@ class PipelineService:
                     action="Data unavailable - rendering error state",
                     phase="complete",
                 )
-                yield ResultChunk(
-                    markdown=self._render_health_error(health),
-                    source_urls=[],
-                ).model_dump_json(exclude_none=True) + "\n"
+                if transport == "sse":
+                    yield to_sse(
+                        "document_commit",
+                        build_document_commit_event(
+                            document=None,
+                            facts=[],
+                            formulas={},
+                            formula_fact_ids={},
+                            stream_version="sse_v1",
+                            markdown_compat=self._render_health_error(health),
+                        ),
+                    )
+                else:
+                    yield _terminal_result_chunk_ndjson(
+                        self._render_health_error(health),
+                        source_urls=[],
+                    )
                 return
 
             if health.needs_onboarding():
@@ -277,10 +460,23 @@ class PipelineService:
                     action="New user detected - rendering onboarding",
                     phase="complete",
                 )
-                yield ResultChunk(
-                    markdown=self._render_onboarding(health),
-                    source_urls=[],
-                ).model_dump_json(exclude_none=True) + "\n"
+                if transport == "sse":
+                    yield to_sse(
+                        "document_commit",
+                        build_document_commit_event(
+                            document=None,
+                            facts=[],
+                            formulas={},
+                            formula_fact_ids={},
+                            stream_version="sse_v1",
+                            markdown_compat=self._render_onboarding(health),
+                        ),
+                    )
+                else:
+                    yield _terminal_result_chunk_ndjson(
+                        self._render_onboarding(health),
+                        source_urls=[],
+                    )
                 return
 
             # ═══════════════════════════════════════════════════════════
@@ -306,31 +502,131 @@ class PipelineService:
                 raw_urls = scout_payload.get("source_urls", [])
                 source_urls = raw_urls if isinstance(raw_urls, list) else []
 
-            # Stream Strategist output token-by-token
-            # Use provider-specific strategist if specified
+            fact_collector = FactCollector()
+            quant_facts_input: dict[str, Any] = (
+                dict(quant_payload) if quant_payload else {}
+            )
+            if scout_payload:
+                smd = scout_payload.get("market_data") or {}
+                if isinstance(smd, dict) and smd:
+                    qmd = quant_facts_input.get("market_data")
+                    if isinstance(qmd, dict):
+                        quant_facts_input["market_data"] = {**qmd, **smd}
+                    else:
+                        quant_facts_input["market_data"] = dict(smd)
+            for _fact_kw in extract_quant_facts(quant_facts_input):
+                fact_collector.add(**_fact_kw)
+            for _fact_kw in extract_scout_facts(scout_payload or {}):
+                fact_collector.add(**_fact_kw)
+
+            fact_rows = fact_collector.get_facts()
+
+            # Stream Strategist output.
+            # - NDJSON keeps legacy markdown token deltas.
+            # - Native SSE prefers compact opcode lines + translator-driven narrative events.
             strategist_to_use = self._strategist
             if provider:
                 from vestry.agents.strategist import StrategistAgent
                 strategist_to_use = StrategistAgent(provider=provider)
 
-            full_markdown = ""
             token_count = 0
+            markdown = "Analysis complete."
+            committed_document: NarrativeDocument | None = None
+            structured_stream_succeeded = False
 
-            async for token in strategist_to_use.synthesize_stream(
-                scout=scout_payload,
-                quant=quant_payload,
-                issues=quant_payload.get("issues", []),
-                user_query=query,
-                memory_context=memory_context,
-                cfo_knowledge=result.cfo_knowledge or None,
-            ):
-                full_markdown += token
-                token_count += 1
-                yield TextStreamChunk(content=token).model_dump_json() + "\n"
+            if transport == "sse":
+                seen_fact_ids: set[str] = set()
+                for fact_row in fact_rows:
+                    yield to_sse("fact_upsert", SseFactUpsertPayload(fact=fact_row))
+                    seen_fact_ids.add(fact_row.id)
 
-            markdown = full_markdown.strip() or "Analysis complete."
+                translator = OpcodeNarrativeTranslator(fact_ids=seen_fact_ids)
+                try:
+                    async for opcode_line in strategist_to_use.synthesize_stream(
+                        scout=scout_payload,
+                        quant=quant_payload,
+                        issues=quant_payload.get("issues", []),
+                        user_query=query,
+                        memory_context=memory_context,
+                        cfo_knowledge=result.cfo_knowledge or None,
+                        facts=fact_rows,
+                    ):
+                        token_count += 1
+                        opcode = parse_opcode_line(opcode_line)
+                        for event in translator.push(opcode):
+                            if event.name == "narrative_fact":
+                                ensure_fact_emitted_before_narrative_reference(
+                                    seen_fact_ids,
+                                    event.payload["fact_id"],
+                                )
+                            yield _narrative_event_to_sse(event)
+
+                    for event in translator.flush():
+                        if event.name == "narrative_fact":
+                            ensure_fact_emitted_before_narrative_reference(
+                                seen_fact_ids,
+                                event.payload["fact_id"],
+                            )
+                        yield _narrative_event_to_sse(event)
+
+                    committed_document = translator.document
+                    markdown = (
+                        render_document_markdown_compat(committed_document, fact_rows)
+                        or "Analysis complete."
+                    )
+                    structured_stream_succeeded = True
+                except (
+                    OpcodeValidationError,
+                    OpcodeProtocolError,
+                    SseProtocolOrderError,
+                    ValueError,
+                ) as err:
+                    logger.warning(
+                        "strategist_opcode_stream_fallback",
+                        error=str(err),
+                        error_type=type(err).__name__,
+                    )
+                    yield emit_log(
+                        agent="strategist",
+                        action="Structured opcode stream invalid; using markdown fallback",
+                        phase="synthesis",
+                        metadata={"error": str(err), "error_type": type(err).__name__},
+                    )
+                    full_markdown = ""
+                    async for token in strategist_to_use.synthesize_stream(
+                        scout=scout_payload,
+                        quant=quant_payload,
+                        issues=quant_payload.get("issues", []),
+                        user_query=query,
+                        memory_context=memory_context,
+                        cfo_knowledge=result.cfo_knowledge or None,
+                        facts=fact_rows,
+                        markdown_compat=True,
+                    ):
+                        full_markdown += token
+                        token_count += 1
+                    markdown = full_markdown.strip() or "Analysis complete."
+                    committed_document = NarrativeDocument()
+            else:
+                full_markdown = ""
+                async for token in strategist_to_use.synthesize_stream(
+                    scout=scout_payload,
+                    quant=quant_payload,
+                    issues=quant_payload.get("issues", []),
+                    user_query=query,
+                    memory_context=memory_context,
+                    cfo_knowledge=result.cfo_knowledge or None,
+                    facts=fact_rows,
+                    markdown_compat=True,
+                ):
+                    full_markdown += token
+                    token_count += 1
+                    yield TextStreamChunk(content=token).model_dump_json() + "\n"
+                markdown = full_markdown.strip() or "Analysis complete."
 
             warning = health.get_warning_message()
+            if structured_stream_succeeded:
+                committed_document = _prepend_warning_block(committed_document, warning)
             if warning:
                 markdown = f"> {warning}\n\n{markdown}"
 
@@ -346,14 +642,19 @@ class PipelineService:
 
             total_duration = time.perf_counter() - start_time
 
-            # Build references for citation provenance tracking
-            references = self._build_references(
-                quant_report=result.quant_report,
-                scout_payload=result.scout_payload,
-            )
+            # Legacy citation references: derived only from structured facts
+            references = data_references_from_facts(fact_rows)
 
             # Serialize references to dicts for storage
             references_dicts = [ref.model_dump() for ref in references]
+            facts_payload = [f.model_dump(mode="json") for f in fact_rows]
+            formula_fact_ids = _build_formula_fact_ids(formulas, fact_rows)
+            stream_version = "sse_v1" if transport == "sse" else "ndjson_v1"
+            stored_document = (
+                committed_document.model_dump(mode="json")
+                if committed_document is not None
+                else None
+            )
 
             # Include "Analysis complete" in persisted thinking steps
             complete_line = emit_log(
@@ -371,9 +672,11 @@ class PipelineService:
                 },
             )
 
-            # Store interaction to memory
+            # Store interaction to memory (same id as entity extraction provenance)
+            interaction_id = str(uuid.uuid4())
             if self._memory:
                 await self._store_interaction(
+                    interaction_id=interaction_id,
                     session_id=session_id,
                     query=query,
                     output_schema=output_schema,
@@ -384,23 +687,15 @@ class PipelineService:
                     thinking_start_ms=thinking_start_ms,
                     references=references_dicts,
                     formulas=formulas if formulas else None,
+                    document=stored_document,
+                    facts=facts_payload if facts_payload else None,
+                    formula_fact_ids=formula_fact_ids if formula_fact_ids else None,
+                    markdown_compat=markdown,
+                    stream_version=stream_version,
                     success=True,
                 )
 
-                # Store verification context for later /agents/verify calls
-                try:
-                    await self._memory.store_verification_context(
-                        session_id=session_id,
-                        quant_data=quant_payload,
-                        scout_data=scout_payload,
-                        references=references_dicts,
-                        markdown=markdown,
-                    )
-                except Exception as vc_err:
-                    logger.warning("verification_context_store_failed", error=str(vc_err))
-
             # Extract entities from pipeline results (Dual-Core aware)
-            interaction_id = str(uuid.uuid4())
             if self._entity_extractor and self._memory:
                 try:
                     entities = await self._entity_extractor.extract_from_pipeline_result(  # noqa: E501
@@ -445,12 +740,28 @@ class PipelineService:
 
             # Final ResultChunk with complete markdown + citations + formulas
             # Frontend replaces streamed text with this authoritative version
-            yield ResultChunk(
-                markdown=markdown,
-                source_urls=source_urls,
-                formulas=formulas,
-                references=references,
-            ).model_dump_json(exclude_none=True) + "\n"
+            if transport == "sse":
+                yield to_sse(
+                    "document_commit",
+                    build_document_commit_event(
+                        document=committed_document,
+                        facts=fact_rows,
+                        formulas=formulas,
+                        formula_fact_ids=formula_fact_ids,
+                        stream_version=stream_version,
+                        markdown_compat=markdown,
+                    ),
+                )
+            else:
+                yield _terminal_result_chunk_ndjson(
+                    markdown,
+                    source_urls=source_urls,
+                    formulas=formulas,
+                    references=references,
+                    facts=fact_rows,
+                    formula_fact_ids=formula_fact_ids,
+                    document=None,
+                )
 
         except Exception as e:
             logger.exception("pipeline_critical_failure", error=str(e))
@@ -464,10 +775,35 @@ class PipelineService:
                 failed_sources=["pipeline"],
                 error=str(e),
             )
-            yield ResultChunk(
-                markdown=self._render_health_error(health),
-                source_urls=[],
-            ).model_dump_json(exclude_none=True) + "\n"
+            if transport == "sse":
+                yield to_sse(
+                    "error",
+                    SseErrorPayload(
+                        detail=self._render_health_error(health),
+                        code="PIPELINE_FAILURE",
+                        recoverable=True,
+                    ),
+                )
+            else:
+                yield _terminal_result_chunk_ndjson(
+                    self._render_health_error(health),
+                    source_urls=[],
+                )
+
+    async def deep_scan_sse(
+        self,
+        query: str = "Portfolio and macro watch",
+        session_id: str | None = None,
+        provider: Literal["xai", "gemini"] | None = None,
+    ) -> AsyncGenerator[str, None]:
+        """Run pipeline with native SSE frames (`text/event-stream` transport)."""
+        async for line in self.deep_scan_stream(
+            query=query,
+            session_id=session_id,
+            provider=provider,
+            transport="sse",
+        ):
+            yield line
 
     async def get_sessions(self, limit: int = 100) -> list[str]:
         """
@@ -525,6 +861,11 @@ class PipelineService:
                     "thinking_start_ms": i.thinking_start_ms,
                     "references": i.references,
                     "formulas": i.formulas,
+                    "document": i.document,
+                    "facts": i.facts,
+                    "formula_fact_ids": i.formula_fact_ids,
+                    "stream_version": i.stream_version,
+                    "markdown_compat": i.markdown_compat,
                     "created_at": i.created_at.isoformat(),
                 }
                 for i in reversed(interactions)
@@ -535,6 +876,7 @@ class PipelineService:
 
     async def _store_interaction(
         self,
+        interaction_id: str,
         session_id: str,
         query: str,
         output_schema: str,
@@ -545,12 +887,18 @@ class PipelineService:
         thinking_start_ms: int | None = None,
         references: list[dict[str, Any]] | None = None,
         formulas: dict[str, str] | None = None,
+        document: dict[str, Any] | None = None,
+        facts: list[dict[str, Any]] | None = None,
+        formula_fact_ids: dict[str, list[str]] | None = None,
+        markdown_compat: str | None = None,
+        stream_version: str | None = None,
         success: bool = True,
     ) -> None:
         """
         Store an interaction to memory for future context.
 
         Args:
+            interaction_id: Same id as entity extraction uses for provenance
             session_id: The session identifier
             query: Original user query
             output_schema: The output schema used
@@ -559,8 +907,13 @@ class PipelineService:
             source_urls: Reference URLs for the response
             thinking_steps: Serialized LogChunk list for session history
             thinking_start_ms: Unix timestamp in milliseconds for thinking start
-            references: DataReference list for citation provenance tracking
+            references: Legacy DataReference dicts (from structured facts)
             formulas: LaTeX formulas from Quant calculations
+            document: Optional structured narrative artifact
+            facts: Serialized FactRow dicts
+            formula_fact_ids: Maps formula keys to fact ids
+            markdown_compat: Final markdown mirror for structured clients
+            stream_version: Persistence / stream contract version
             success: Whether the pipeline completed successfully
         """
         if not self._memory:
@@ -579,7 +932,7 @@ class PipelineService:
                 summary_text = summary_text[:297] + "..."
 
             interaction = Interaction(
-                interaction_id=str(uuid.uuid4()),
+                interaction_id=interaction_id,
                 session_id=session_id,
                 query=query,
                 response_summary=summary_text,
@@ -591,6 +944,11 @@ class PipelineService:
                 thinking_start_ms=thinking_start_ms,
                 references=references,
                 formulas=formulas,
+                document=document,
+                facts=facts,
+                formula_fact_ids=formula_fact_ids,
+                markdown_compat=markdown_compat,
+                stream_version=stream_version,
                 success=success,
             )
 
@@ -676,126 +1034,6 @@ class PipelineService:
         except Exception as e:
             # Don't let success case storage failures break the pipeline
             logger.warning("success_case_storage_failed", error=str(e))
-
-    def _build_references(
-        self,
-        quant_report: QuantReport | SpendingSimulationReport | None,
-        scout_payload: dict[str, Any] | None,
-    ) -> list[DataReference]:
-        """
-        Build data references from orchestration result for citation provenance.
-        
-        Extracts key financial metrics from Quant reports and market data from Scout
-        to enable frontend citation matching by (label, value, source) tuple.
-        """
-        collector = ReferenceCollector()
-
-        # Import here to avoid circular imports at module level
-        from vestry.agents.quant.models import QuantReport, SpendingSimulationReport
-
-        if isinstance(quant_report, SpendingSimulationReport):
-            sim = quant_report.simulation
-
-            # Simulation results
-            if sim.liquid_assets_pre:
-                collector.add_quant(
-                    label="Liquid Assets",
-                    value=f"HKD {sim.liquid_assets_pre:,.0f}",
-                    api_endpoint="quant_simulate_spending",
-                    raw_fields=["liquid_assets_pre"],
-                )
-
-            if sim.runway_pre_months != "Inf" and isinstance(sim.runway_pre_months, (int, float)):
-                collector.add_calc(
-                    label="Runway",
-                    value=f"{sim.runway_pre_months:.1f} months",
-                    calculation_method="Cashflow projection",
-                )
-
-            # Risk assessment metrics
-            risk = quant_report.risk_assessment
-            if risk:
-                if risk.opportunity_cost_10yr:
-                    collector.add_calc(
-                        label="Opportunity Cost",
-                        value=f"HKD {risk.opportunity_cost_10yr:,.0f}",
-                        calculation_method="10-year compound growth at 7% annual return",
-                    )
-                if risk.concentration_ratio:
-                    collector.add_calc(
-                        label="Concentration Ratio",
-                        value=f"{risk.concentration_ratio:.1%}",
-                        calculation_method="Single expense / liquid assets",
-                    )
-
-        elif isinstance(quant_report, QuantReport):
-            metrics = quant_report.metrics
-
-            # Net worth data
-            if metrics.net_worth:
-                nw = metrics.net_worth
-                collector.add_quant(
-                    label="Net Worth",
-                    value=f"HKD {nw.net_worth:,.0f}",
-                    api_endpoint="ledger_sql/get_net_worth",
-                    raw_fields=["total_assets", "total_liabilities"],
-                )
-                collector.add_quant(
-                    label="Total Assets",
-                    value=f"HKD {nw.total_assets:,.0f}",
-                    api_endpoint="ledger_sql/get_net_worth",
-                    raw_fields=["total_assets"],
-                )
-                collector.add_quant(
-                    label="Total Liabilities",
-                    value=f"HKD {nw.total_liabilities:,.0f}",
-                    api_endpoint="ledger_sql/get_net_worth",
-                    raw_fields=["total_liabilities"],
-                )
-
-            # Runway
-            if metrics.survival_runway:
-                runway = metrics.survival_runway
-                collector.add_calc(
-                    label="Runway",
-                    value=f"{runway.months:.1f} months",
-                    calculation_method="Liquid assets / average monthly burn rate",
-                )
-
-            # Burn rate
-            if metrics.burn_rate:
-                burn = metrics.burn_rate
-                collector.add_quant(
-                    label="Burn Rate",
-                    value=f"HKD {burn.mean:,.0f}/mo",
-                    api_endpoint="ledger_sql/get_monthly_cashflow",
-                    raw_fields=["avg_monthly_expense"],
-                )
-
-        # Scout market data
-        if scout_payload:
-            market_data = scout_payload.get("market_data") or {}
-            for ticker, data in market_data.items():
-                if isinstance(data, dict):
-                    price = data.get("price") or data.get("current_price")
-                    if price:
-                        currency = data.get("currency", "USD")
-                        collector.add_scout(
-                            label=f"{ticker} Price",
-                            value=f"{currency} {price:,.2f}" if isinstance(price, (int, float)) else str(price),
-                            url=data.get("source_url") or f"https://finance.yahoo.com/quote/{ticker}",
-                        )
-
-            # Extracted price from web search
-            extracted_price = scout_payload.get("extracted_price")
-            if extracted_price:
-                collector.add_scout(
-                    label="Extracted Price",
-                    value=str(extracted_price),
-                    url=scout_payload.get("source_urls", [""])[0] if scout_payload.get("source_urls") else "",
-                )
-
-        return collector.get_references()
 
     async def _cleanup(self) -> None:
         """Clean up agent resources with error handling."""

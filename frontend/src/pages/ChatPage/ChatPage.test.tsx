@@ -2,8 +2,6 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-import type { ResultChunk } from '@/shared/api/streaming'
-
 const apiMocks = vi.hoisted(() => ({
   customFetch: vi.fn(),
   streamAgentChat: vi.fn(),
@@ -73,12 +71,83 @@ vi.mock('./TranscriptRow', () => ({
   }) => <div data-testid={`message-${msg.id}`}>{msg.content}</div>,
 }))
 
+vi.mock('./ThinkingBlock', () => ({
+  ThinkingBlock: ({
+    steps,
+    isComplete,
+  }: {
+    steps: Array<unknown>
+    isComplete: boolean
+  }) => (
+    <div data-testid="thinking-block">
+      {steps.length}:{String(isComplete)}
+    </div>
+  ),
+}))
+
 vi.mock('./WealthSidebar', () => ({
   WealthSidebar: () => <div data-testid="wealth-sidebar" />,
 }))
 
 vi.mock('@/components/ui/GradualBlur', () => ({
   default: () => <div data-testid="gradual-blur" />,
+}))
+
+vi.mock('@/components/widgets', () => ({
+  NarrativeRenderer: ({
+    document,
+    facts,
+    onFactSelect,
+  }: {
+    document: Record<string, unknown>
+    facts: Array<{ id: string; display_value: string }>
+    onFactSelect?: (factId: string) => void
+  }) => (
+    <div data-testid="narrative-renderer">
+      <div data-testid="narrative-document">{JSON.stringify(document)}</div>
+      <div data-testid="narrative-facts">{facts.map((fact) => fact.display_value).join(',')}</div>
+      <button
+        type="button"
+        aria-label="select-first-fact"
+        onClick={() => {
+          if (facts[0]) {
+            onFactSelect?.(facts[0].id)
+          }
+        }}
+      >
+        select fact
+      </button>
+    </div>
+  ),
+  ReferenceList: ({
+    facts = [],
+    selectedFactId,
+    scopeId,
+  }: {
+    facts?: Array<{ id: string }>
+    selectedFactId?: string | null
+    scopeId?: string
+  }) => (
+    <div data-testid="evidence-panel">
+      scope:{scopeId ?? 'none'}|{selectedFactId ?? 'none'}|{facts.map((fact) => fact.id).join(',')}
+    </div>
+  ),
+  Markdown: ({
+    content,
+    compatibilityMode,
+    scopeId,
+  }: {
+    content: string
+    compatibilityMode?: boolean
+    scopeId?: string
+  }) => (
+    <div data-testid="markdown-fallback">
+      compat:{String(compatibilityMode)}|scope:{scopeId ?? 'none'}|{content}
+    </div>
+  ),
+  FormulaAccordion: ({ formulas }: { formulas: Record<string, string> }) => (
+    <div data-testid="formula-accordion">{Object.keys(formulas).join(',')}</div>
+  ),
 }))
 
 vi.mock('framer-motion', () => {
@@ -100,18 +169,70 @@ vi.mock('framer-motion', () => {
 import ChatPage from './ChatPage'
 
 type StreamCall = {
+  endpoint?: string
+  body?: Record<string, unknown>
   signal?: AbortSignal
-  onResult?: (chunk: ResultChunk) => void
+  onLog?: (chunk: Record<string, unknown>) => void
+  onFactUpsert?: (payload: { fact: Record<string, unknown> }) => void
+  onNarrativeOpen?: (payload: { block_id: string; block_type: string }) => void
+  onNarrativeText?: (payload: { block_id: string; text: string }) => void
+  onNarrativeFact?: (payload: { block_id: string; fact_id: string }) => void
+  onNarrativeClose?: (payload: { block_id: string }) => void
+  onDocumentCommit?: (payload: Record<string, unknown>) => void
+  onResult?: (chunk: Record<string, unknown>) => void
+  resolve?: () => void
 }
 
 const streamCalls: StreamCall[] = []
 
-const buildResultChunk = (markdown: string): ResultChunk => ({
-  type: 'result',
-  markdown,
-  source_urls: [],
+const buildFact = (
+  overrides: Partial<{
+    id: string
+    source: 'quant' | 'calc' | 'scout'
+    kind: 'metric' | 'price' | 'ratio' | 'cashflow' | 'simulation' | 'derived'
+    label: string
+    display_value: string
+    query_timestamp: string
+    fact_scope: 'user_financial' | 'external_market' | 'derived'
+    url: string
+  }> = {}
+) => ({
+  id: 'fact_0001',
+  source: 'quant' as const,
+  kind: 'metric' as const,
+  label: 'Runway',
+  display_value: 'USD 100',
+  query_timestamp: '2026-03-23T00:00:00Z',
+  fact_scope: 'user_financial' as const,
+  ...overrides,
+})
+
+const buildStructuredDocument = (text: string) => ({
+  blocks: [
+    {
+      id: 'block_0001',
+      type: 'paragraph' as const,
+      parts: [{ kind: 'text', text }],
+    },
+  ],
+})
+
+const buildDocumentCommit = (
+  text: string,
+  overrides: Partial<{
+    document: { blocks: Array<Record<string, unknown>> }
+    facts: Array<ReturnType<typeof buildFact>>
+    formulas: Record<string, string>
+    markdown_compat: string | null
+  }> = {}
+) => ({
+  document: buildStructuredDocument(text),
+  facts: [buildFact()],
   formulas: {},
-  references: [],
+  formula_fact_ids: {},
+  stream_version: 'sse_v1',
+  markdown_compat: text,
+  ...overrides,
 })
 
 const sendMessage = (message: string) => {
@@ -151,7 +272,7 @@ describe('ChatPage stream cancellation', () => {
     apiMocks.streamAgentChat.mockImplementation((options: StreamCall) => {
       streamCalls.push(options)
 
-      return new Promise<void>((_, reject) => {
+      return new Promise<void>((resolve, reject) => {
         if (!options.signal) {
           reject(new Error('Missing abort signal'))
           return
@@ -165,6 +286,11 @@ describe('ChatPage stream cancellation', () => {
         const handleAbort = () => {
           options.signal?.removeEventListener('abort', handleAbort)
           reject(new DOMException('Aborted', 'AbortError'))
+        }
+
+        options.resolve = () => {
+          options.signal?.removeEventListener('abort', handleAbort)
+          resolve()
         }
 
         options.signal.addEventListener('abort', handleAbort, { once: true })
@@ -215,7 +341,7 @@ describe('ChatPage stream cancellation', () => {
     })
 
     act(() => {
-      firstCall.onResult?.(buildResultChunk('stale result'))
+      firstCall.onDocumentCommit?.(buildDocumentCommit('stale result'))
     })
 
     expect(screen.queryByText('stale result')).not.toBeInTheDocument()
@@ -237,6 +363,109 @@ describe('ChatPage stream cancellation', () => {
 
     await waitFor(() => {
       expect(firstSignal?.aborted).toBe(true)
+    })
+  })
+
+  it('consumes the SSE analysis path and stores structured narrative state', async () => {
+    render(<ChatPage />)
+
+    sendMessage('show me my runway')
+
+    await waitFor(() => {
+      expect(streamCalls).toHaveLength(1)
+    })
+
+    const firstCall = streamCalls[0]
+
+    expect(firstCall.endpoint).toBe('/agents/analyze/sse')
+
+    act(() => {
+      firstCall.onLog?.({
+        type: 'log',
+        agent: 'strategist',
+        action: 'Synthesizing response',
+        elapsed_ms: 12,
+      })
+      firstCall.onFactUpsert?.({
+        fact: buildFact({ url: 'https://example.com/runway-report' }),
+      })
+      firstCall.onNarrativeOpen?.({
+        block_id: 'block_0001',
+        block_type: 'paragraph',
+      })
+      firstCall.onNarrativeText?.({
+        block_id: 'block_0001',
+        text: 'draft narrative',
+      })
+      firstCall.onDocumentCommit?.(
+        buildDocumentCommit('committed narrative', {
+          facts: [buildFact({ url: 'https://example.com/runway-report' })],
+          formulas: {
+            runway_math: '100-20',
+          },
+        })
+      )
+    })
+
+    await waitFor(() => {
+      expect(screen.getByTestId('thinking-block')).toHaveTextContent('1:true')
+      expect(screen.getByTestId('narrative-renderer')).toHaveTextContent('USD 100')
+    })
+
+    expect(screen.getByTestId('narrative-document')).toHaveTextContent('committed narrative')
+    expect(screen.getByTestId('narrative-document')).not.toHaveTextContent('draft narrative')
+    expect(screen.getByTestId('evidence-panel')).toHaveTextContent(/^scope:message-\d+\|none\|fact_0001$/)
+    expect(screen.queryByText('Verify numbers')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('markdown-fallback')).not.toBeInTheDocument()
+    expect(screen.getByTestId('formula-accordion')).toHaveTextContent('runway_math')
+    expect(screen.getByText('1 source')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'select-first-fact' }))
+
+    expect(screen.getByTestId('evidence-panel')).toHaveTextContent(/^scope:message-\d+\|fact_0001\|fact_0001$/)
+    expect(
+      apiMocks.customFetch.mock.calls.some(([url]) => url === '/agents/verify')
+    ).toBe(false)
+
+    await act(async () => {
+      firstCall.resolve?.()
+    })
+  })
+
+  it('keeps compatibility-mode replies on local evidence without /agents/verify', async () => {
+    render(<ChatPage />)
+
+    sendMessage('show me the fallback')
+
+    await waitFor(() => {
+      expect(streamCalls).toHaveLength(1)
+    })
+
+    const firstCall = streamCalls[0]
+
+    act(() => {
+      firstCall.onDocumentCommit?.(
+        buildDocumentCommit('legacy markdown fallback', {
+          document: { blocks: [] },
+          facts: [buildFact({ url: 'https://example.com/fallback-evidence' })],
+        })
+      )
+    })
+
+    await waitFor(() => {
+      expect(screen.getByTestId('markdown-fallback')).toHaveTextContent(
+        /^compat:true\|scope:message-\d+\|legacy markdown fallback$/
+      )
+    })
+
+    expect(screen.getByTestId('evidence-panel')).toHaveTextContent(/^scope:message-\d+\|none\|fact_0001$/)
+    expect(screen.queryByText('Verify numbers')).not.toBeInTheDocument()
+    expect(
+      apiMocks.customFetch.mock.calls.some(([url]) => url === '/agents/verify')
+    ).toBe(false)
+
+    await act(async () => {
+      firstCall.resolve?.()
     })
   })
 })

@@ -326,6 +326,8 @@ interface CitationTextProps {
   references?: DataReference[]
   /** Callback when user clicks a matched citation (scroll to reference list) */
   onCitationClick?: (refId: number) => void
+  /** Enables legacy citation parsing for markdown compatibility surfaces */
+  compatibilityMode?: boolean
   /** Verified claims from Guardian for number annotation */
   verifiedClaims?: VerifiedClaim[]
   /** Whether claim annotations are revealed (staggered animation) */
@@ -343,6 +345,7 @@ export const CitationText: React.FC<CitationTextProps> = ({
   children,
   references = [],
   onCitationClick,
+  compatibilityMode = false,
   verifiedClaims,
   claimsRevealed = false,
 }) => {
@@ -351,13 +354,13 @@ export const CitationText: React.FC<CitationTextProps> = ({
 
   /**
    * Two-pass pipeline:
-   * 1. parseCitations() → resolves [[citations]] and [N] references
+   * 1. parseCitations() → resolves [[citations]] and [N] references (compat mode)
    * 2. annotateVerifiedClaims() → wraps verified numbers with <mark>
    * 
    * Pass 2 only runs on plain-text segments left by pass 1.
    */
   const processText = (text: string): React.ReactNode => {
-    const citationResult = parseCitations(text, options)
+    const citationResult = compatibilityMode ? parseCitations(text, options) : text
 
     if (!hasClaims) return citationResult
 

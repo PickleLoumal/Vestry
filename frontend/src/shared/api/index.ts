@@ -90,6 +90,13 @@ export type {
 
 export {
   // Zod Schemas
+  FactRowSchema,
+  NarrativeTextPartSchema,
+  NarrativeFactRefPartSchema,
+  NarrativePartSchema,
+  NarrativeBlockSchema,
+  NarrativeDocumentSchema,
+  FormulaFactIdsSchema,
   LogChunkSchema,
   ProgressChunkSchema,
   ErrorChunkSchema,
@@ -101,12 +108,20 @@ export {
   VerifiedClaimSchema,
   VerificationMapSchema,
   // Parser
+  parseSseResponse,
   parseStreamingResponse,
   createStreamRequest,
   streamAgentChat,
 } from './streaming'
 
 export type {
+  FactRow,
+  NarrativeTextPart,
+  NarrativeFactRefPart,
+  NarrativePart,
+  NarrativeBlock,
+  NarrativeDocument,
+  FormulaFactIds,
   // Streaming types (inferred from Zod)
   LogChunk as StreamLogChunk, // Aliased to avoid conflict with generated LogChunk
   ProgressChunk as StreamProgressChunk,
@@ -117,6 +132,16 @@ export type {
   StreamParserOptions,
   UseAgentStreamOptions,
   DataReference,
+  AnalysisSseEvent,
+  SseDocumentCommitPayload,
+  SseErrorChunk,
+  SseErrorPayload,
+  SseFactUpsertPayload,
+  SseNarrativeClosePayload,
+  SseNarrativeFactPayload,
+  SseNarrativeOpenPayload,
+  SseNarrativeTextPayload,
+  SseParserOptions,
   // Verification types (Guardian Phase 2)
   VerifiedClaim,
   VerificationMap,

@@ -11,6 +11,12 @@ import type { DataReference, VerifiedClaim } from '@/shared/api/streaming'
 
 interface MarkdownProps {
   content: string
+  /** Enables legacy citation parsing + reference UI for transitional markdown fallback */
+  compatibilityMode?: boolean
+  /** Message-scoped namespace for reference anchors */
+  scopeId?: string
+  /** Whether to render the formula accordion inline */
+  showFormulaAccordion?: boolean
   /** LaTeX formulas for calculation transparency (from Quant engine) */
   formulas?: Record<string, string>
   /** Data source references for citation provenance tracking */
@@ -29,22 +35,35 @@ const humanizeFormulaName = (name: string): string => {
     .replace(/\b\w/g, c => c.toUpperCase())
 }
 
-export const Markdown: React.FC<MarkdownProps> = ({ content, formulas, references = [], verifiedClaims, claimsRevealed }) => {
+export const Markdown: React.FC<MarkdownProps> = ({
+  content,
+  compatibilityMode = false,
+  scopeId,
+  showFormulaAccordion = true,
+  formulas,
+  references = [],
+  verifiedClaims,
+  claimsRevealed,
+}) => {
   /** Scroll to reference when citation is clicked */
   const scrollToRef = useCallback((refId: number) => {
-    document.getElementById(`ref-${refId}`)?.scrollIntoView({
+    const targetId = scopeId ? `ref-${scopeId}-${refId}` : `ref-${refId}`
+    document.getElementById(targetId)?.scrollIntoView({
       behavior: 'smooth',
       block: 'center',
     })
-  }, [])
+  }, [scopeId])
 
   // Pre-process content to fix common formatting issues from LLM output
   const processedContent = content
     // CRITICAL: Convert literal \n (backslash-n) to actual newlines
     // This happens when JSON contains \\n which becomes \n in the string
     .replace(/\\n/g, '\n')
-    // Clean Grok XML citations: convert to simple [N] format before Markdown parsing
-    .replace(/<grok:render\s+type="render_inline_citation">\s*<argument\s+name="citation_id">(\d+)<\/argument>\s*<\/grok:render>/gi, '[$1]')
+    // Legacy Grok citations are only normalized on compatibility markdown surfaces.
+    .replace(
+      /<grok:render\s+type="render_inline_citation">\s*<argument\s+name="citation_id">(\d+)<\/argument>\s*<\/grok:render>/gi,
+      compatibilityMode ? '[$1]' : '$&'
+    )
     // CRITICAL: Escape $ signs used for currency BEFORE remarkMath processes them.
     // Without this, "$1 trillion" opens an unclosed LaTeX scope that corrupts all subsequent
     // content including [[citations]]. remarkMath treats $...$ as inline math.
@@ -70,7 +89,7 @@ export const Markdown: React.FC<MarkdownProps> = ({ content, formulas, reference
           components={{
             p: ({ children }) => (
               <p className="mb-4 last:mb-0 text-[16px] font-normal text-brown-900 leading-7">
-                <CitationText references={references} onCitationClick={scrollToRef} verifiedClaims={verifiedClaims} claimsRevealed={claimsRevealed}>{children}</CitationText>
+                <CitationText compatibilityMode={compatibilityMode} references={references} onCitationClick={scrollToRef} verifiedClaims={verifiedClaims} claimsRevealed={claimsRevealed}>{children}</CitationText>
               </p>
             ),
             strong: ({ children }) => {
@@ -97,7 +116,7 @@ export const Markdown: React.FC<MarkdownProps> = ({ content, formulas, reference
               if (isSectionHeader) {
                 return (
                   <span className="block font-semibold text-brown-900 text-[15px] mt-7 first:mt-0 mb-2 tracking-tight">
-                    <CitationText references={references} onCitationClick={scrollToRef} verifiedClaims={verifiedClaims} claimsRevealed={claimsRevealed}>{children}</CitationText>
+                    <CitationText compatibilityMode={compatibilityMode} references={references} onCitationClick={scrollToRef} verifiedClaims={verifiedClaims} claimsRevealed={claimsRevealed}>{children}</CitationText>
                   </span>
                 );
               }
@@ -105,7 +124,7 @@ export const Markdown: React.FC<MarkdownProps> = ({ content, formulas, reference
               if (isSubsectionLabel) {
                 return (
                   <span className="font-semibold text-brown-900">
-                    <CitationText references={references} onCitationClick={scrollToRef} verifiedClaims={verifiedClaims} claimsRevealed={claimsRevealed}>{children}</CitationText>
+                    <CitationText compatibilityMode={compatibilityMode} references={references} onCitationClick={scrollToRef} verifiedClaims={verifiedClaims} claimsRevealed={claimsRevealed}>{children}</CitationText>
                   </span>
                 );
               }
@@ -113,7 +132,7 @@ export const Markdown: React.FC<MarkdownProps> = ({ content, formulas, reference
               // All other bold: render with actual font-weight emphasis
               return (
                 <span className="font-semibold text-brown-900">
-                  <CitationText references={references} onCitationClick={scrollToRef} verifiedClaims={verifiedClaims} claimsRevealed={claimsRevealed}>{children}</CitationText>
+                  <CitationText compatibilityMode={compatibilityMode} references={references} onCitationClick={scrollToRef} verifiedClaims={verifiedClaims} claimsRevealed={claimsRevealed}>{children}</CitationText>
                 </span>
               );
             },
@@ -121,7 +140,7 @@ export const Markdown: React.FC<MarkdownProps> = ({ content, formulas, reference
             ol: ({ children }) => <ol className="list-outside list-decimal pl-6 mb-4 space-y-3">{children}</ol>,
             li: ({ children }) => (
               <li className="text-[16px] font-normal text-brown-900 leading-7">
-                <CitationText references={references} onCitationClick={scrollToRef} verifiedClaims={verifiedClaims} claimsRevealed={claimsRevealed}>{children}</CitationText>
+                <CitationText compatibilityMode={compatibilityMode} references={references} onCitationClick={scrollToRef} verifiedClaims={verifiedClaims} claimsRevealed={claimsRevealed}>{children}</CitationText>
               </li>
             ),
             h1: ({ children }) => (
@@ -163,7 +182,7 @@ export const Markdown: React.FC<MarkdownProps> = ({ content, formulas, reference
                   ? children[0] : '';
               const isCitation = /^\[\d+\]$/.test(text);
               
-              if (isCitation && href) {
+              if (compatibilityMode && isCitation && href) {
                 // Determine source type from URL for styling
                 const isXTwitter = href.includes('twitter.com') || href.includes('x.com');
                 const textColor = isXTwitter ? 'text-[#7c3aed]' : 'text-brown-600';
@@ -232,12 +251,12 @@ export const Markdown: React.FC<MarkdownProps> = ({ content, formulas, reference
             ),
             th: ({ children }) => (
               <th className="px-4 py-2.5 text-left text-[12px] font-medium text-brown-900 tracking-tight">
-                <CitationText references={references} onCitationClick={scrollToRef} verifiedClaims={verifiedClaims} claimsRevealed={claimsRevealed}>{children}</CitationText>
+                <CitationText compatibilityMode={compatibilityMode} references={references} onCitationClick={scrollToRef} verifiedClaims={verifiedClaims} claimsRevealed={claimsRevealed}>{children}</CitationText>
               </th>
             ),
             td: ({ children }) => (
               <td className="px-4 py-2.5 text-[14px] font-normal text-brown-900">
-                <CitationText references={references} onCitationClick={scrollToRef} verifiedClaims={verifiedClaims} claimsRevealed={claimsRevealed}>{children}</CitationText>
+                <CitationText compatibilityMode={compatibilityMode} references={references} onCitationClick={scrollToRef} verifiedClaims={verifiedClaims} claimsRevealed={claimsRevealed}>{children}</CitationText>
               </td>
             ),
           }}
@@ -247,18 +266,18 @@ export const Markdown: React.FC<MarkdownProps> = ({ content, formulas, reference
       </div>
 
       {/* Calculation Transparency - Collapsible formula display */}
-      {formulas && Object.keys(formulas).length > 0 && (
+      {showFormulaAccordion && formulas && Object.keys(formulas).length > 0 && (
         <FormulaAccordion formulas={formulas} />
       )}
 
       {/* Reference List - Citation provenance tracking */}
-      <ReferenceList references={references} />
+      <ReferenceList scopeId={scopeId} references={compatibilityMode ? references : []} />
     </div>
   )
 }
 
 /** Collapsible accordion for displaying calculation formulas */
-const FormulaAccordion: React.FC<{ formulas: Record<string, string> }> = ({ formulas }) => {
+export const FormulaAccordion: React.FC<{ formulas: Record<string, string> }> = ({ formulas }) => {
   const [isOpen, setIsOpen] = useState(false)
   
   return (

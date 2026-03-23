@@ -14,10 +14,82 @@
 import { z } from 'zod'
 
 import { getApiBaseUrl, getAuthToken } from './runtime'
+import type {
+  AnalysisSseEvent,
+  SseDocumentCommitPayload,
+  SseErrorChunk,
+  SseFactUpsertPayload,
+  SseNarrativeClosePayload,
+  SseNarrativeFactPayload,
+  SseNarrativeOpenPayload,
+  SseNarrativeTextPayload,
+} from './sse'
 
 // =============================================================================
 // Zod Schemas (Single Source of Truth for Runtime Validation)
 // =============================================================================
+
+export const FactSourceSchema = z.enum(['quant', 'calc', 'scout'])
+export const FactKindSchema = z.enum([
+  'metric',
+  'price',
+  'ratio',
+  'cashflow',
+  'simulation',
+  'derived',
+])
+export const FactScopeSchema = z.enum(['user_financial', 'external_market', 'derived'])
+
+export const FactRowSchema = z.object({
+  id: z.string().min(1),
+  source: FactSourceSchema,
+  kind: FactKindSchema,
+  label: z.string().min(1),
+  numeric_value: z.number().nullable().optional(),
+  display_value: z.string().min(1),
+  unit: z.string().nullable().optional(),
+  currency: z.string().nullable().optional(),
+  query_timestamp: z.string().min(1),
+  tool_name: z.string().nullable().optional(),
+  api_endpoint: z.string().nullable().optional(),
+  field_path: z.string().nullable().optional(),
+  raw_fields: z.array(z.string()).nullable().optional(),
+  url: z.string().nullable().optional(),
+  calculation_method: z.string().nullable().optional(),
+  confidence: z.number().nullable().optional(),
+  fact_scope: FactScopeSchema,
+  group: z.string().nullable().optional(),
+  display_order: z.number().nullable().optional(),
+})
+
+export const NarrativeTextPartSchema = z.object({
+  kind: z.literal('text'),
+  text: z.string(),
+})
+
+export const NarrativeFactRefPartSchema = z.object({
+  kind: z.literal('fact_ref'),
+  fact_id: z.string().min(1),
+})
+
+export const NarrativePartSchema = z.union([
+  NarrativeTextPartSchema,
+  NarrativeFactRefPartSchema,
+])
+
+export const NarrativeBlockTypeSchema = z.enum(['paragraph', 'heading', 'bullet_item'])
+
+export const NarrativeBlockSchema = z.object({
+  id: z.string().min(1),
+  type: NarrativeBlockTypeSchema,
+  parts: z.array(NarrativePartSchema).default([]),
+})
+
+export const NarrativeDocumentSchema = z.object({
+  blocks: z.array(NarrativeBlockSchema).default([]),
+})
+
+export const FormulaFactIdsSchema = z.record(z.array(z.string())).default({})
 
 /**
  * Log chunk schema for agent activity logs.
@@ -92,11 +164,20 @@ export type DataReference = z.infer<typeof DataReferenceSchema>
 export const ResultChunkSchema = z.object({
   type: z.literal('result'),
   markdown: z.string(),
+  markdown_compat: z.string().nullable().optional(),
   source_urls: z.array(z.string()).default([]),
   /** LaTeX formulas from Quant calculations (e.g., opportunity_cost, concentration_ratio) */
   formulas: z.record(z.string()).default({}),
+  /** Maps formula keys to FactRow ids used in their derivation */
+  formula_fact_ids: FormulaFactIdsSchema,
   /** Data source references for citation provenance tracking */
   references: z.array(DataReferenceSchema).default([]),
+  /** Structured facts backing the response */
+  facts: z.array(FactRowSchema).default([]),
+  /** Structured narrative artifact for native SSE / NDJSON compatibility */
+  document: NarrativeDocumentSchema.nullable().optional(),
+  /** Optional stream version for compatibility routing */
+  stream_version: z.string().nullable().optional(),
 })
 
 /**
@@ -171,6 +252,13 @@ export type TextStreamChunk = z.infer<typeof TextStreamChunkSchema>
 export type StreamChunk = z.infer<typeof StreamChunkSchema>
 export type VerifiedClaim = z.infer<typeof VerifiedClaimSchema>
 export type VerificationMap = z.infer<typeof VerificationMapSchema>
+export type FactRow = z.infer<typeof FactRowSchema>
+export type NarrativeTextPart = z.infer<typeof NarrativeTextPartSchema>
+export type NarrativeFactRefPart = z.infer<typeof NarrativeFactRefPartSchema>
+export type NarrativePart = z.infer<typeof NarrativePartSchema>
+export type NarrativeBlock = z.infer<typeof NarrativeBlockSchema>
+export type NarrativeDocument = z.infer<typeof NarrativeDocumentSchema>
+export type FormulaFactIds = z.infer<typeof FormulaFactIdsSchema>
 
 // =============================================================================
 // Stream Parser
@@ -201,12 +289,47 @@ export interface StreamParserOptions {
   /**
    * Called when an error chunk is received.
    */
-  onError?: (chunk: ErrorChunk) => void
+  onError?: (chunk: ErrorChunk | SseErrorChunk) => void
 
   /**
    * Called for any chunk (useful for logging).
    */
   onChunk?: (chunk: StreamChunk) => void
+
+  /**
+   * SSE-only: one structured fact available to the client.
+   */
+  onFactUpsert?: (payload: SseFactUpsertPayload) => void
+
+  /**
+   * SSE-only: opens a structured narrative block.
+   */
+  onNarrativeOpen?: (payload: SseNarrativeOpenPayload) => void
+
+  /**
+   * SSE-only: appends prose to a structured narrative block.
+   */
+  onNarrativeText?: (payload: SseNarrativeTextPayload) => void
+
+  /**
+   * SSE-only: appends a fact reference to a structured narrative block.
+   */
+  onNarrativeFact?: (payload: SseNarrativeFactPayload) => void
+
+  /**
+   * SSE-only: closes a structured narrative block.
+   */
+  onNarrativeClose?: (payload: SseNarrativeClosePayload) => void
+
+  /**
+   * SSE-only: authoritative terminal document artifact.
+   */
+  onDocumentCommit?: (payload: SseDocumentCommitPayload) => void
+
+  /**
+   * SSE-only: low-level event hook for debugging / advanced consumers.
+   */
+  onEvent?: (event: AnalysisSseEvent) => void
 
   /**
    * Called when a line fails Zod validation.
@@ -259,6 +382,7 @@ export async function parseStreamingResponse(
       const { done, value } = await reader.read()
 
       if (done) {
+        buffer += decoder.decode()
         // Process any remaining data in buffer
         if (buffer.trim()) {
           processLine(buffer.trim(), options, throwOnValidationError, onValidationError)
@@ -350,6 +474,14 @@ function processLine(
   }
 }
 
+export async function parseSseResponse(
+  response: Response,
+  options: StreamParserOptions
+): Promise<void> {
+  const { parseSseResponse: parseSse } = await import('./sse')
+  await parseSse(response, options)
+}
+
 // =============================================================================
 // Helper: Create Streaming Request
 // =============================================================================
@@ -358,6 +490,7 @@ export interface StreamRequestOptions {
   baseUrl?: string
   headers?: Record<string, string>
   signal?: AbortSignal
+  accept?: string
 }
 
 /**
@@ -378,13 +511,13 @@ export async function createStreamRequest(
   body: Record<string, unknown>,
   options: StreamRequestOptions = {}
 ): Promise<Response> {
-  const { baseUrl = '', headers = {}, signal } = options
+  const { baseUrl = '', headers = {}, signal, accept = 'application/x-ndjson' } = options
 
   const response = await fetch(`${baseUrl}${endpoint}`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      Accept: 'application/x-ndjson',
+      Accept: accept,
       ...headers,
     },
     body: JSON.stringify(body),
@@ -438,6 +571,7 @@ export async function streamAgentChat(options: {
   const { endpoint, body, token, baseUrl, signal, ...parserOptions } = options
   const resolvedToken = token ?? getAuthToken()
   const resolvedBaseUrl = baseUrl ?? getApiBaseUrl()
+  const wantsSse = endpoint.endsWith('/sse')
 
   const headers: Record<string, string> = {}
   if (resolvedToken) {
@@ -450,8 +584,30 @@ export async function streamAgentChat(options: {
     baseUrl: resolvedBaseUrl,
     headers,
     signal,
+    accept: wantsSse ? 'text/event-stream' : 'application/x-ndjson',
   })
+
+  const contentType = response.headers.get('content-type') ?? ''
+  const isSseResponse = wantsSse || contentType.includes('text/event-stream')
+
+  if (isSseResponse) {
+    await parseSseResponse(response, parserOptions)
+    return
+  }
 
   await parseStreamingResponse(response, parserOptions)
 }
+
+export type {
+  AnalysisSseEvent,
+  SseDocumentCommitPayload,
+  SseErrorChunk,
+  SseErrorPayload,
+  SseFactUpsertPayload,
+  SseNarrativeClosePayload,
+  SseNarrativeFactPayload,
+  SseNarrativeOpenPayload,
+  SseNarrativeTextPayload,
+  SseParserOptions,
+} from './sse'
 

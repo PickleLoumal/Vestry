@@ -4,7 +4,14 @@
 import type { ChatResponse } from '@/shared/api';
 
 // Import streaming types for thinking chain + verification
-import type { LogChunk, DataReference, VerificationMap } from '@/shared/api/streaming';
+import type {
+  LogChunk,
+  DataReference,
+  FactRow,
+  FormulaFactIds,
+  NarrativeDocument,
+  VerificationMap,
+} from '@/shared/api/streaming';
 
 // Re-export for convenience
 export type { MarketQuote, MarketDataResponse } from '@/shared/api/generated/model';
@@ -30,11 +37,23 @@ export interface ChatMessage {
   sourceUrls?: string[];
   /** LaTeX formulas from Quant engine (for transparent calculations) */
   formulas?: Record<string, string>;
+  /** Structured document artifact from SSE/native result chunks */
+  document?: NarrativeDocument | null;
+  /** Structured facts backing the narrative */
+  facts?: FactRow[];
+  /** Formula-to-fact linkage for evidence tracing */
+  formulaFactIds?: FormulaFactIds;
+  /** Structured stream version for compatibility routing */
+  streamVersion?: string | null;
+  /** Transitional markdown fallback used when no structured document is available */
+  markdownCompat?: string | null;
+  /** Currently selected fact in the evidence panel */
+  selectedFactId?: string | null;
   /** Data source references for citation provenance tracking */
   references?: DataReference[];
-  /** Verification result from Guardian (null = not verified, undefined = not requested) */
+  /** Offline/manual verification result (not used by primary structured evidence UX) */
   verificationMap?: VerificationMap | null;
-  /** Whether verification is currently in progress */
+  /** Offline/manual verification loading state */
   isVerifying?: boolean;
 }
 

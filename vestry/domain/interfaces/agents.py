@@ -12,6 +12,12 @@ v6.2 Update:
 - Strategist supports both blocking and streaming markdown synthesis
 - Pipeline interface is streaming-first (NDJSON events + final result payload)
 - Legacy non-stream `deep_scan()` contract removed from IPipelineService
+
+v6.3 Contract note:
+- Pipelines may emit native SSE (when wired at the presentation layer) using the same
+  logical chunk shapes as NDJSON; final `ResultChunk` may carry structured fields
+  (`facts`, `document`, `formulas`, `formula_fact_ids`, `stream_version`, etc.)
+  alongside `markdown` without changing these interface method names.
 """
 
 from __future__ import annotations
@@ -267,8 +273,10 @@ class IStrategistAgent(Protocol):
     v5.1 Memory Integration:
     - memory_context provides conversation history for contextual responses
 
-    v6.1 Streaming:
-    - synthesize_stream() yields tokens for real-time display
+    v6.4 Streaming:
+    - default stream is compact structured opcode lines for native SSE translation
+    - `markdown_compat=True` switches to legacy markdown delta streaming
+    - `facts` exposes the finite fact catalog available for `fact` opcodes
     """
 
     @abstractmethod
@@ -306,12 +314,19 @@ class IStrategistAgent(Protocol):
         user_query: str = "",
         memory_context: Any | None = None,
         cfo_knowledge: list[KnowledgeEntry] | None = None,
+        facts: list[Any] | None = None,
+        markdown_compat: bool = False,
     ) -> AsyncGenerator[str, None]:
         """
-        Stream markdown CFO analysis token-by-token.
+        Stream Strategist output for either structured SSE translation or markdown fallback.
 
-        Same inputs as synthesize(), but yields individual text tokens
-        for real-time display (typewriter effect).
+        Default mode:
+            yields newline-delimited compact opcode JSON lines (`open`, `txt`, `fact`,
+            `close`) for backend validation / translation into native SSE events.
+
+        Compatibility mode:
+            when `markdown_compat=True`, yields legacy markdown deltas for NDJSON
+            clients or safe fallback behavior.
 
         Args:
             scout: Scout agent output (may be None if scout not required).
@@ -320,9 +335,11 @@ class IStrategistAgent(Protocol):
             user_query: Original user query.
             memory_context: MemoryContext with conversation history (optional).
             cfo_knowledge: Retrieved CFO knowledge entries (optional).
+            facts: Structured fact catalog available for `fact` opcode references.
+            markdown_compat: Switch to legacy markdown delta streaming.
 
         Yields:
-            str: Individual markdown text tokens.
+            str: Compact opcode lines by default, or markdown deltas in compat mode.
         """
         ...
 
@@ -340,6 +357,18 @@ class IPipelineService(Protocol):
     - deep_scan_stream() emits NDJSON progress + final result chunk
     - Session-based conversation memory for context continuity
     - Provider override supported for orchestrator + strategist
+
+    Streaming contract:
+    - Event lines serialize presentation-layer chunk models (e.g. LogChunk,
+      TextStreamChunk, ResultChunk). A native Server-Sent Events transport is
+      allowed to carry the same payloads; the final result may include structured
+      artifacts (facts, narrative document, formula maps) as defined on
+      `ResultChunk` in presentation schemas, in addition to markdown.
+    - In Task 5+, native SSE may additionally emit incremental narrative events
+      (`narrative_open`, `narrative_text`, `narrative_fact`, `narrative_close`)
+      before the terminal `document_commit`.
+    - `deep_scan_sse()` exposes the native SSE transport directly for routes that
+      need `text/event-stream` without dropping to `Any`.
     """
 
     @abstractmethod
@@ -358,7 +387,33 @@ class IPipelineService(Protocol):
             provider: Optional LLM provider override for orchestrator + strategist.
 
         Returns:
-            AsyncGenerator yielding NDJSON events and final result.
+            AsyncGenerator yielding newline-delimited JSON chunk strings (and, when
+            the HTTP layer uses SSE, the same serialized objects as event data).
+            The terminal chunk is a `ResultChunk` that may include structured fields
+            beyond `markdown` (facts, document, formulas, stream_version, etc.).
+        """
+        ...
+
+    @abstractmethod
+    def deep_scan_sse(
+        self,
+        query: str = "Portfolio and macro watch",
+        session_id: str | None = None,
+        provider: Literal["xai", "gemini"] | None = None,
+    ) -> AsyncGenerator[str, None]:
+        """
+        Execute the analysis pipeline using native SSE framing.
+
+        Args:
+            query: User query for analysis.
+            session_id: Optional session identifier for conversation memory.
+            provider: Optional LLM provider override for orchestrator + strategist.
+
+        Returns:
+            AsyncGenerator yielding `text/event-stream` frames. Event types may
+            include `log`, `fact_upsert`, `narrative_open`, `narrative_text`,
+            `narrative_fact`, `narrative_close`, terminal `document_commit`, and
+            `error`.
         """
         ...
 

@@ -904,6 +904,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/agents/analyze/sse": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Analyze Sse
+         * @description Native SSE analysis stream (`text/event-stream`).
+
+         *     Event types: `log`, `fact_upsert`, terminal `document_commit`, or `error`.
+         *     Live `narrative_*` events are reserved for a later migration phase.
+         */
+        post: operations["analyze_sse_agents_analyze_sse_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/agents/verify": {
         parameters: {
             query?: never;
@@ -3186,10 +3209,15 @@ export interface components {
          *     This is the last chunk emitted in a streaming response.
          *     Frontend should render markdown and optional source URLs.
          *
-         *     Citation Reference System:
-         *         The `references` field contains DataReference objects that provide
-         *         provenance metadata for [[label:value:source]] citations in markdown.
-         *         Frontend matches citations to references by (label, value, source) tuple.
+         *     Native SSE / structured artifacts:
+         *         Prefer `facts` and `document` for structured clients; `markdown_compat` may
+         *         mirror legacy markdown when migrating.
+         *
+         *     Citation Reference System (legacy):
+         *         The `references` field is a deprecated compatibility surface for
+         *         [[label:value:source]] citations; new emitters should prefer `facts` where
+         *         possible. Frontend may still match citations to `references` by
+         *         (label, value, source) tuple.
          */
         ResultChunk: {
             /**
@@ -3203,22 +3231,77 @@ export interface components {
              */
             markdown: string;
             /**
+             * Markdown Compat
+             * @description Optional markdown mirror for clients expecting a legacy-only shape
+             */
+            markdown_compat?: string | null;
+            /**
              * Source Urls
              * @description Reference links collected from Scout/web search
              */
             source_urls?: string[];
             /**
              * Formulas
-             * @description LaTeX formulas from Quant calculations (e.g., opportunity_cost, concentration_ratio)
+             * @description LaTeX formulas from Quant (e.g. opportunity_cost, concentration_ratio)
              */
             formulas?: {
                 [key: string]: string;
             };
             /**
+             * Formula Fact Ids
+             * @description Maps formula keys to FactRow.id values used in their derivation
+             */
+            formula_fact_ids?: {
+                [key: string]: string[];
+            };
+            /**
              * References
-             * @description Data source references for citation provenance tracking
+             * @description Deprecated compatibility: DataReference list for legacy citation UI; prefer structured `facts` when emitting native SSE.
              */
             references?: components["schemas"]["DataReference"][];
+            /**
+             * Facts
+             * @description Structured facts backing numeric claims in markdown or `document`
+             */
+            facts?: {
+                id: string;
+                source: "quant" | "calc" | "scout";
+                kind: "metric" | "price" | "ratio" | "cashflow" | "simulation" | "derived";
+                label: string;
+                numeric_value?: number | null;
+                display_value: string;
+                unit?: string | null;
+                currency?: string | null;
+                query_timestamp: string;
+                tool_name?: string | null;
+                api_endpoint?: string | null;
+                field_path?: string | null;
+                raw_fields?: string[] | null;
+                url?: string | null;
+                calculation_method?: string | null;
+                confidence?: number | null;
+                fact_scope: "user_financial" | "external_market" | "derived";
+                group?: string | null;
+                display_order?: number | null;
+            }[];
+            /**
+             * Document
+             * @description Structured narrative artifact when using schema-guided native SSE
+             */
+            document?: {
+                blocks?: {
+                    id: string;
+                    type: "paragraph" | "heading" | "bullet_item";
+                    parts?: {
+                        [key: string]: unknown;
+                    }[];
+                }[];
+            } | null;
+            /**
+             * Stream Version
+             * @description Optional stream or contract version for client feature detection
+             */
+            stream_version?: string | null;
             $defs: {
                 /**
                  * DataReference
@@ -3621,10 +3704,15 @@ export interface components {
                  *     This is the last chunk emitted in a streaming response.
                  *     Frontend should render markdown and optional source URLs.
                  *
-                 *     Citation Reference System:
-                 *         The `references` field contains DataReference objects that provide
-                 *         provenance metadata for [[label:value:source]] citations in markdown.
-                 *         Frontend matches citations to references by (label, value, source) tuple.
+                 *     Native SSE / structured artifacts:
+                 *         Prefer `facts` and `document` for structured clients; `markdown_compat` may
+                 *         mirror legacy markdown when migrating.
+                 *
+                 *     Citation Reference System (legacy):
+                 *         The `references` field is a deprecated compatibility surface for
+                 *         [[label:value:source]] citations; new emitters should prefer `facts` where
+                 *         possible. Frontend may still match citations to `references` by
+                 *         (label, value, source) tuple.
                  */
                 ResultChunk: {
                     /**
@@ -3640,22 +3728,77 @@ export interface components {
                      */
                     markdown: string;
                     /**
+                     * Markdown Compat
+                     * @description Optional markdown mirror for clients expecting a legacy-only shape
+                     */
+                    markdown_compat?: string | null;
+                    /**
                      * Source Urls
                      * @description Reference links collected from Scout/web search
                      */
                     source_urls?: string[];
                     /**
                      * Formulas
-                     * @description LaTeX formulas from Quant calculations (e.g., opportunity_cost, concentration_ratio)
+                     * @description LaTeX formulas from Quant (e.g. opportunity_cost, concentration_ratio)
                      */
                     formulas?: {
                         [key: string]: string;
                     };
                     /**
+                     * Formula Fact Ids
+                     * @description Maps formula keys to FactRow.id values used in their derivation
+                     */
+                    formula_fact_ids?: {
+                        [key: string]: string[];
+                    };
+                    /**
                      * References
-                     * @description Data source references for citation provenance tracking
+                     * @description Deprecated compatibility: DataReference list for legacy citation UI; prefer structured `facts` when emitting native SSE.
                      */
                     references?: components["schemas"]["DataReference"][];
+                    /**
+                     * Facts
+                     * @description Structured facts backing numeric claims in markdown or `document`
+                     */
+                    facts?: {
+                        id: string;
+                        source: "quant" | "calc" | "scout";
+                        kind: "metric" | "price" | "ratio" | "cashflow" | "simulation" | "derived";
+                        label: string;
+                        numeric_value?: number | null;
+                        display_value: string;
+                        unit?: string | null;
+                        currency?: string | null;
+                        query_timestamp: string;
+                        tool_name?: string | null;
+                        api_endpoint?: string | null;
+                        field_path?: string | null;
+                        raw_fields?: string[] | null;
+                        url?: string | null;
+                        calculation_method?: string | null;
+                        confidence?: number | null;
+                        fact_scope: "user_financial" | "external_market" | "derived";
+                        group?: string | null;
+                        display_order?: number | null;
+                    }[];
+                    /**
+                     * Document
+                     * @description Structured narrative artifact when using schema-guided native SSE
+                     */
+                    document?: {
+                        blocks?: {
+                            id: string;
+                            type: "paragraph" | "heading" | "bullet_item";
+                            parts?: {
+                                [key: string]: unknown;
+                            }[];
+                        }[];
+                    } | null;
+                    /**
+                     * Stream Version
+                     * @description Optional stream or contract version for client feature detection
+                     */
+                    stream_version?: string | null;
                 };
                 /**
                  * TextStreamChunk
@@ -5758,6 +5901,42 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    analyze_sse_agents_analyze_sse_post: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Bearer token for authentication */
+                authorization: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChatStreamRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": unknown;
                 };
             };
             /** @description Validation Error */

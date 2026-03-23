@@ -76,6 +76,26 @@ class Interaction(BaseModel):
         default=None,
         description="LaTeX formulas from Quant calculations",
     )
+    document: dict[str, Any] | None = Field(
+        default=None,
+        description="Structured narrative artifact (JSON), when available",
+    )
+    facts: list[dict[str, Any]] | None = Field(
+        default=None,
+        description="Serialized FactRow payloads for structured replay",
+    )
+    formula_fact_ids: dict[str, list[str]] | None = Field(
+        default=None,
+        description="Maps Quant formula keys to fact ids used in their derivation",
+    )
+    stream_version: str | None = Field(
+        default=None,
+        description="Stream or persistence contract version (e.g. ndjson_v1)",
+    )
+    markdown_compat: str | None = Field(
+        default=None,
+        description="Final markdown mirror for clients on structured rows",
+    )
     created_at: datetime = Field(
         default_factory=lambda: datetime.now(timezone.utc),
         description="Timestamp when the interaction was created (timezone-aware UTC)",

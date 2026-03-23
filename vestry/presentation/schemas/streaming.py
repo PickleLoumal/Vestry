@@ -105,6 +105,248 @@ class DataReference(BaseModel):
 
 
 # =============================================================================
+# Structured facts & narrative (schema-guided SSE contract)
+# =============================================================================
+
+
+@agent_event
+class FactRow(BaseModel):
+    """
+    Single fact row for structured provenance alongside markdown.
+
+    Identifiers link to `ResultChunk.formula_fact_ids` and client-side rendering.
+    """
+
+    model_config = STRICT_CONFIG
+
+    id: str = Field(
+        description=(
+            "Stable fact identifier for cross-references (e.g. formula_fact_ids)"
+        ),
+    )
+
+    source: Literal["quant", "calc", "scout"] = Field(
+        description=(
+            "Data source: quant (ledger), calc (computed), scout (market/external)"
+        ),
+    )
+
+    kind: Literal["metric", "price", "ratio", "cashflow", "simulation", "derived"] = (
+        Field(
+            description="Fact category for structured rendering and grouping",
+        )
+    )
+
+    label: str = Field(
+        description="Human-readable label (e.g., 'Net Worth', 'Runway')",
+    )
+
+    numeric_value: float | None = Field(
+        default=None,
+        description="Numeric value when the fact has machine-readable magnitude",
+    )
+
+    display_value: str = Field(
+        description="Formatted value string for display surfaces",
+    )
+
+    unit: str | None = Field(
+        default=None,
+        description="Unit label such as percent, months, shares, or currency",
+    )
+
+    currency: str | None = Field(
+        default=None,
+        description="Currency code when the fact is currency-denominated",
+    )
+
+    query_timestamp: str = Field(
+        description="ISO timestamp when the underlying data was fetched or derived",
+    )
+
+    tool_name: str | None = Field(
+        default=None,
+        description="Tool or workflow name that produced this fact",
+    )
+
+    api_endpoint: str | None = Field(
+        default=None,
+        description="Endpoint or internal query identifier for provenance",
+    )
+
+    field_path: str | None = Field(
+        default=None,
+        description="Path to the originating field in the source payload",
+    )
+
+    raw_fields: list[str] | None = Field(
+        default=None,
+        description="Raw source fields used to construct this fact",
+    )
+
+    url: str | None = Field(
+        default=None,
+        description="External URL for scout facts when applicable",
+    )
+
+    calculation_method: str | None = Field(
+        default=None,
+        description="Human-readable derivation note for calculated facts",
+    )
+
+    confidence: float | None = Field(
+        default=None,
+        description="Optional confidence score for non-deterministic facts",
+    )
+
+    fact_scope: Literal["user_financial", "external_market", "derived"] = Field(
+        description="Scope of the fact for downstream display and trust semantics",
+    )
+
+    group: str | None = Field(
+        default=None,
+        description="Optional UI grouping key",
+    )
+
+    display_order: int | None = Field(
+        default=None,
+        description="Optional stable ordering within a group or section",
+    )
+
+
+@agent_event
+class NarrativeBlock(BaseModel):
+    """One unit of structured narrative content for native SSE clients."""
+
+    model_config = STRICT_CONFIG
+
+    id: str = Field(
+        description="Stable block identifier for client-side reconciliation",
+    )
+
+    type: Literal["paragraph", "heading", "bullet_item"] = Field(
+        description="Semantic block type for layout",
+    )
+
+    parts: list[dict[str, Any]] = Field(
+        default_factory=list,
+        description="Ordered inline parts for the block body",
+    )
+
+
+@agent_event
+class NarrativeDocument(BaseModel):
+    """Ordered narrative blocks composing a structured final artifact."""
+
+    model_config = STRICT_CONFIG
+
+    blocks: list[NarrativeBlock] = Field(
+        default_factory=list,
+        description="Sequential blocks for structured rendering",
+    )
+
+
+# =============================================================================
+# Native SSE event payloads (parallel to NDJSON chunks; event name = SSE `event:`)
+# =============================================================================
+# Note: `SseLogPayload` is defined after `LogChunk` (subclass).
+
+
+@agent_event
+class SseFactUpsertPayload(BaseModel):
+    """SSE `fact_upsert`: one structured fact available to the client."""
+
+    model_config = STRICT_CONFIG
+
+    fact: FactRow = Field(description="Upserted fact row for client-side fact map")
+
+
+@agent_event
+class SseNarrativeOpenPayload(BaseModel):
+    """SSE `narrative_open`: opens a renderable block (Task 5+ live streaming)."""
+
+    model_config = STRICT_CONFIG
+
+    block_id: str = Field(description="Stable block id for reconciliation")
+    block_type: Literal["paragraph", "heading", "bullet_item"] = Field(
+        description="Semantic block type",
+    )
+
+
+@agent_event
+class SseNarrativeTextPayload(BaseModel):
+    """SSE `narrative_text`: append prose to a block."""
+
+    model_config = STRICT_CONFIG
+
+    block_id: str = Field(description="Target block id")
+    text: str = Field(description="Text fragment (JSON-escaped in the wire frame)")
+
+
+@agent_event
+class SseNarrativeFactPayload(BaseModel):
+    """SSE `narrative_fact`: clickable fact span (needs prior `fact_upsert`)."""
+
+    model_config = STRICT_CONFIG
+
+    block_id: str = Field(description="Target block id")
+    fact_id: str = Field(
+        description="Fact id already emitted via fact_upsert",
+    )
+
+
+@agent_event
+class SseNarrativeClosePayload(BaseModel):
+    """SSE `narrative_close`: closes a block."""
+
+    model_config = STRICT_CONFIG
+
+    block_id: str = Field(description="Block id to close")
+
+
+@agent_event
+class SseDocumentCommitPayload(BaseModel):
+    """SSE `document_commit`: terminal structured artifact for the stream."""
+
+    model_config = STRICT_CONFIG
+
+    document: NarrativeDocument = Field(
+        default_factory=NarrativeDocument,
+        description="Structured narrative artifact; Task 4 emits an empty skeleton",
+    )
+    facts: list[FactRow] = Field(
+        default_factory=list,
+        description="Full fact table snapshot aligned with document / markdown_compat",
+    )
+    formulas: dict[str, str] = Field(
+        default_factory=dict,
+        description="LaTeX keyed formulas from Quant",
+    )
+    formula_fact_ids: dict[str, list[str]] = Field(
+        default_factory=dict,
+        description="Maps formula keys to FactRow ids",
+    )
+    stream_version: str = Field(
+        description="Contract version for client feature detection",
+    )
+    markdown_compat: str | None = Field(
+        default=None,
+        description="Optional legacy markdown mirror for migration",
+    )
+
+
+@agent_event
+class SseErrorPayload(BaseModel):
+    """SSE `error`: terminal or inline failure envelope."""
+
+    model_config = STRICT_CONFIG
+
+    detail: str = Field(description="Human-readable error message")
+    code: str | None = Field(default=None, description="Machine-readable error code")
+    recoverable: bool = Field(default=True, description="Whether the client may retry")
+
+
+# =============================================================================
 # Base Chunk (Abstract)
 # =============================================================================
 
@@ -175,7 +417,7 @@ class LogChunk(BaseStreamChunk):
 
     elapsed_ms: int | None = Field(
         default=None,
-        description="Elapsed time since stream start in milliseconds",
+        description="Elapsed time in milliseconds since stream start",
     )
 
     phase: Literal["init", "memory", "tools", "synthesis", "complete"] | None = Field(
@@ -183,15 +425,12 @@ class LogChunk(BaseStreamChunk):
         description="Pipeline phase for UI grouping",
     )
 
-    elapsed_ms: int | None = Field(
-        default=None,
-        description="Elapsed time in milliseconds since stream start, for UI timing display",
-    )
 
-    phase: Literal["init", "memory", "tools", "synthesis", "complete"] | None = Field(
-        default=None,
-        description="Pipeline phase for UI grouping in collapsible thinking chain",
-    )
+@agent_event
+class SseLogPayload(LogChunk):
+    """JSON body for SSE event `log` (thinking-chain parity with NDJSON `LogChunk`)."""
+
+    pass
 
 
 # =============================================================================
@@ -251,11 +490,16 @@ class ResultChunk(BaseStreamChunk):
 
     This is the last chunk emitted in a streaming response.
     Frontend should render markdown and optional source URLs.
-    
-    Citation Reference System:
-        The `references` field contains DataReference objects that provide
-        provenance metadata for [[label:value:source]] citations in markdown.
-        Frontend matches citations to references by (label, value, source) tuple.
+
+    Native SSE / structured artifacts:
+        Prefer `facts` and `document` for structured clients; `markdown_compat` may
+        mirror legacy markdown when migrating.
+
+    Citation Reference System (legacy):
+        The `references` field is a deprecated compatibility surface for
+        [[label:value:source]] citations; new emitters should prefer `facts` where
+        possible. Frontend may still match citations to `references` by
+        (label, value, source) tuple.
     """
 
     type: Literal["result"] = Field(
@@ -267,6 +511,13 @@ class ResultChunk(BaseStreamChunk):
         description="Full markdown response with inline [[citations]]",
     )
 
+    markdown_compat: str | None = Field(
+        default=None,
+        description=(
+            "Optional markdown mirror for clients expecting a legacy-only shape"
+        ),
+    )
+
     source_urls: list[str] = Field(
         default_factory=list,
         description="Reference links collected from Scout/web search",
@@ -274,12 +525,37 @@ class ResultChunk(BaseStreamChunk):
 
     formulas: dict[str, str] = Field(
         default_factory=dict,
-        description="LaTeX formulas from Quant calculations (e.g., opportunity_cost, concentration_ratio)",
+        description=(
+            "LaTeX formulas from Quant (e.g. opportunity_cost, concentration_ratio)"
+        ),
+    )
+
+    formula_fact_ids: dict[str, list[str]] = Field(
+        default_factory=dict,
+        description="Maps formula keys to FactRow.id values used in their derivation",
     )
 
     references: list[DataReference] = Field(
         default_factory=list,
-        description="Data source references for citation provenance tracking",
+        description=(
+            "Deprecated compatibility: DataReference list for legacy citation UI; "
+            "prefer structured `facts` when emitting native SSE."
+        ),
+    )
+
+    facts: list[FactRow] = Field(
+        default_factory=list,
+        description="Structured facts backing numeric claims in markdown or `document`",
+    )
+
+    document: NarrativeDocument | None = Field(
+        default=None,
+        description="Structured narrative artifact when using schema-guided native SSE",
+    )
+
+    stream_version: str | None = Field(
+        default=None,
+        description="Optional stream or contract version for client feature detection",
     )
 
 

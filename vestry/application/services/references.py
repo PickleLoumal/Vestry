@@ -1,43 +1,52 @@
 """
-Reference Collector Service.
+Compatibility layer for legacy [[label:value:source]] `DataReference` citations.
 
-Collects data references during pipeline execution for provenance tracking.
-Backend tracks data sources; frontend matches citations by (label, value, source) tuple.
+**Single source of truth:** collect `FactRow` via `FactCollector` + family
+extractors, then call `data_references_from_facts()` for `ResultChunk.references`.
 
-Usage:
-    collector = ReferenceCollector()
-    
-    # When fetching data from Quant
-    collector.add_quant(
-        label="Net Worth",
-        value="HKD 3.48M",
-        api_endpoint="ledger_sql/get_net_worth",
-        raw_fields=["total_assets", "total_liabilities"],
-    )
-    
-    # When computing derived values
-    collector.add_calc(
-        label="Runway",
-        value="6.2 months",
-        calculation_method="Cashflow DAG projection with inflation",
-    )
-    
-    # When fetching market data
-    collector.add_scout(
-        label="AAPL Price",
-        value="USD 182.52",
-        url="https://finance.yahoo.com/quote/AAPL",
-    )
-    
-    # Get all references for ResultChunk
-    references = collector.get_references()
+`ReferenceCollector` is a legacy mutable helper (e.g. Quant agent hooks); prefer
+the facts pipeline for new code.
 """
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from datetime import datetime
 
-from vestry.presentation.schemas.streaming import DataReference
+from vestry.application.services.facts import FactCollector
+from vestry.presentation.schemas.streaming import DataReference, FactRow
+
+__all__ = [
+    "ReferenceCollector",
+    "FactCollector",
+    "DataReference",
+    "data_references_from_facts",
+]
+
+
+def data_references_from_facts(facts: Sequence[FactRow]) -> list[DataReference]:
+    """
+    Map structured facts to legacy `DataReference` rows (order and 1-based ids preserved).
+
+    Does not re-parse tool payloads; use only after `FactCollector.get_facts()`.
+    """
+    out: list[DataReference] = []
+    for i, fact in enumerate(facts, start=1):
+        out.append(
+            DataReference(
+                id=i,
+                source=fact.source,
+                label=fact.label,
+                value=fact.display_value,
+                api_endpoint=fact.api_endpoint,
+                query_timestamp=fact.query_timestamp,
+                calculation_method=fact.calculation_method,
+                raw_fields=fact.raw_fields,
+                url=fact.url,
+                confidence=fact.confidence,
+            )
+        )
+    return out
 
 
 class ReferenceCollector:

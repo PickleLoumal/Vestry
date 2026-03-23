@@ -9,9 +9,31 @@ Orchestrates multi-agent analysis pipelines with Dependency Injection.
 
 from __future__ import annotations
 
-from typing import AsyncGenerator, Literal
+from typing import Any, AsyncGenerator, Literal
 
 from vestry.domain.interfaces import IPipelineService
+
+
+def _normalize_session_history_item(item: dict[str, Any]) -> dict[str, Any]:
+    """
+    Stable API shape for mixed legacy (markdown + references) and structured rows.
+
+    Ensures list/dict defaults and a single display markdown fallback.
+    """
+    facts = item.get("facts")
+    formula_fact_ids = item.get("formula_fact_ids")
+    markdown_compat = item.get("markdown_compat")
+    markdown = item.get("markdown")
+    display = markdown_compat if markdown_compat else (markdown or "")
+    return {
+        **item,
+        "document": item.get("document"),
+        "facts": facts if facts is not None else [],
+        "formula_fact_ids": formula_fact_ids if formula_fact_ids is not None else {},
+        "stream_version": item.get("stream_version"),
+        "markdown_compat": markdown_compat,
+        "display_markdown": display,
+    }
 
 
 class AnalysisService:
@@ -86,10 +108,11 @@ class AnalysisService:
         Returns:
             List of interaction dicts with query and response_summary.
         """
-        return await self._pipeline.get_session_history(
+        raw = await self._pipeline.get_session_history(
             session_id=session_id,
             limit=limit,
         )
+        return [_normalize_session_history_item(dict(row)) for row in raw]
 
 
 # =====================================================

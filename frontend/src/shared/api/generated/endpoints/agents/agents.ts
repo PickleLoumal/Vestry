@@ -98,6 +98,123 @@ export const analyzeStreamAgentsAnalyzeStreamPost = async (
   )
 }
 
+/**
+ * Native SSE analysis stream (`text/event-stream`).
+
+Event types: `log`, `fact_upsert`, terminal `document_commit`, or `error`.
+SSE frame parsing is hand-maintained (see streaming migration spec).
+ * @summary Analyze Sse
+ */
+export type analyzeSseAgentsAnalyzeSsePostResponse200 = {
+  data: unknown
+  status: 200
+}
+
+export type analyzeSseAgentsAnalyzeSsePostResponse422 = {
+  data: HTTPValidationError
+  status: 422
+}
+
+export type analyzeSseAgentsAnalyzeSsePostResponseSuccess =
+  analyzeSseAgentsAnalyzeSsePostResponse200 & {
+    headers: Headers
+  }
+export type analyzeSseAgentsAnalyzeSsePostResponseError =
+  analyzeSseAgentsAnalyzeSsePostResponse422 & {
+    headers: Headers
+  }
+
+export type analyzeSseAgentsAnalyzeSsePostResponse =
+  | analyzeSseAgentsAnalyzeSsePostResponseSuccess
+  | analyzeSseAgentsAnalyzeSsePostResponseError
+
+export const getAnalyzeSseAgentsAnalyzeSsePostUrl = () => {
+  return `/agents/analyze/sse`
+}
+
+export const analyzeSseAgentsAnalyzeSsePost = async (
+  chatStreamRequest: ChatStreamRequest,
+  options?: RequestInit
+): Promise<analyzeSseAgentsAnalyzeSsePostResponse> => {
+  return customFetch<analyzeSseAgentsAnalyzeSsePostResponse>(
+    getAnalyzeSseAgentsAnalyzeSsePostUrl(),
+    {
+      ...options,
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...options?.headers },
+      body: JSON.stringify(chatStreamRequest),
+    }
+  )
+}
+
+export const getAnalyzeSseAgentsAnalyzeSsePostMutationOptions = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof analyzeSseAgentsAnalyzeSsePost>>,
+    TError,
+    { data: ChatStreamRequest },
+    TContext
+  >
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof analyzeSseAgentsAnalyzeSsePost>>,
+  TError,
+  { data: ChatStreamRequest },
+  TContext
+> => {
+  const mutationKey = ['analyzeSseAgentsAnalyzeSsePost']
+  const { mutation: mutationOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey } }
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof analyzeSseAgentsAnalyzeSsePost>>,
+    { data: ChatStreamRequest }
+  > = (props) => {
+    const { data } = props ?? {}
+
+    return analyzeSseAgentsAnalyzeSsePost(data)
+  }
+
+  return { mutationFn, ...mutationOptions }
+}
+
+export type AnalyzeSseAgentsAnalyzeSsePostMutationResult = NonNullable<
+  Awaited<ReturnType<typeof analyzeSseAgentsAnalyzeSsePost>>
+>
+export type AnalyzeSseAgentsAnalyzeSsePostMutationBody = ChatStreamRequest
+export type AnalyzeSseAgentsAnalyzeSsePostMutationError = HTTPValidationError
+
+/**
+ * @summary Analyze Sse
+ */
+export const useAnalyzeSseAgentsAnalyzeSsePost = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof analyzeSseAgentsAnalyzeSsePost>>,
+      TError,
+      { data: ChatStreamRequest },
+      TContext
+    >
+  },
+  queryClient?: QueryClient
+): UseMutationResult<
+  Awaited<ReturnType<typeof analyzeSseAgentsAnalyzeSsePost>>,
+  TError,
+  { data: ChatStreamRequest },
+  TContext
+> => {
+  const mutationOptions = getAnalyzeSseAgentsAnalyzeSsePostMutationOptions(options)
+
+  return useMutation(mutationOptions, queryClient)
+}
+
 export const getAnalyzeStreamAgentsAnalyzeStreamPostMutationOptions = <
   TError = HTTPValidationError,
   TContext = unknown,

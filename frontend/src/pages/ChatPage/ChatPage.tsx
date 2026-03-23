@@ -1,15 +1,17 @@
 import GradualBlur from '@/components/ui/GradualBlur'
+import { FormulaAccordion, Markdown, NarrativeRenderer, ReferenceList } from '@/components/widgets'
 import { customFetch, streamAgentChat } from '@/shared/api'
 import {
+  type FactRow,
   type LogChunk,
-  type ResultChunk,
-  type TextStreamChunk,
-  VerificationMapSchema,
+  type NarrativeBlock,
+  type NarrativeDocument,
 } from '@/shared/api/streaming'
 import { AnimatePresence, motion } from 'framer-motion'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ChatInput } from './ChatInput'
 import { ChatSessionSidebar } from './ChatSessionSidebar'
+import { ThinkingBlock } from './ThinkingBlock'
 import { TranscriptRow } from './TranscriptRow'
 import { WealthSidebar } from './WealthSidebar'
 import type { ChatMessage } from './types'
@@ -40,9 +42,15 @@ interface SessionHistoryItem {
   thinking_steps?: LogChunk[]
   thinking_start_ms?: number
   markdown?: string | null
+  markdown_compat?: string | null
   response_summary?: string | null
   source_urls?: string[] | null
   references?: ChatMessage['references'] | null
+  formulas?: ChatMessage['formulas'] | null
+  document?: NarrativeDocument | null
+  facts?: FactRow[] | null
+  formula_fact_ids?: ChatMessage['formulaFactIds'] | null
+  stream_version?: string | null
 }
 
 interface ActiveStreamRequest {
@@ -124,6 +132,220 @@ function createBatchedThrottle<T>(
   }
 
   return { add, flush: flushBatch }
+}
+
+const EMPTY_DOCUMENT: NarrativeDocument = { blocks: [] }
+
+const hasNarrativeBlocks = (
+  document: NarrativeDocument | null | undefined
+): document is NarrativeDocument => {
+  return Array.isArray(document?.blocks) && document.blocks.length > 0
+}
+
+const ensureNarrativeDocument = (
+  document: NarrativeDocument | null | undefined
+): NarrativeDocument => {
+  return document ? { blocks: [...document.blocks] } : { ...EMPTY_DOCUMENT }
+}
+
+const upsertFactRows = (existing: FactRow[] | undefined, nextFact: FactRow): FactRow[] => {
+  const current = existing ?? []
+  const nextIndex = current.findIndex((fact) => fact.id === nextFact.id)
+
+  if (nextIndex < 0) {
+    return [...current, nextFact]
+  }
+
+  return current.map((fact, index) => (index === nextIndex ? nextFact : fact))
+}
+
+const openNarrativeBlock = (
+  document: NarrativeDocument | null | undefined,
+  blockId: string,
+  blockType: NarrativeBlock['type']
+): NarrativeDocument => {
+  const nextDocument = ensureNarrativeDocument(document)
+  const nextBlocks = nextDocument.blocks.filter((block) => block.id !== blockId)
+  nextBlocks.push({
+    id: blockId,
+    type: blockType,
+    parts: [],
+  })
+  return { blocks: nextBlocks }
+}
+
+const appendNarrativePart = (
+  document: NarrativeDocument | null | undefined,
+  blockId: string,
+  part: NarrativeBlock['parts'][number]
+): NarrativeDocument => {
+  const nextDocument = ensureNarrativeDocument(document)
+  let foundBlock = false
+
+  const blocks = nextDocument.blocks.map((block) => {
+    if (block.id !== blockId) {
+      return block
+    }
+
+    foundBlock = true
+    return {
+      ...block,
+      parts: [...block.parts, part],
+    }
+  })
+
+  if (!foundBlock) {
+    blocks.push({
+      id: blockId,
+      type: 'paragraph',
+      parts: [part],
+    })
+  }
+
+  return { blocks }
+}
+
+const deriveSourceUrlsFromFacts = (facts: FactRow[] | undefined, existing: string[] | undefined): string[] => {
+  if (existing && existing.length > 0) {
+    return existing
+  }
+
+  if (!facts?.length) {
+    return []
+  }
+
+  return Array.from(
+    new Set(
+      facts
+        .map((fact) => fact.url)
+        .filter((url): url is string => typeof url === 'string' && url.trim().length > 0)
+    )
+  )
+}
+
+interface StructuredStrategistRowProps {
+  msg: ChatMessage
+  onFactSelect: (messageId: number, factId: string) => void
+}
+
+const StructuredStrategistRow = ({ msg, onFactSelect }: StructuredStrategistRowProps) => {
+  const thinkingSteps = msg.thinkingSteps ?? []
+  const structuredDocument = msg.document ?? EMPTY_DOCUMENT
+  const facts = msg.facts ?? []
+  const messageScopeId = `message-${msg.id}`
+  const sourceUrls = deriveSourceUrlsFromFacts(facts, msg.sourceUrls)
+  const hasStructuredNarrative = hasNarrativeBlocks(structuredDocument)
+  const fallbackMarkdown = msg.markdownCompat ?? msg.markdown ?? msg.content
+  const shouldRenderFallbackMarkdown = !msg.isLoading && !hasStructuredNarrative && !!fallbackMarkdown
+  const hasSourceUrls = sourceUrls.length > 0
+  const hasFormulas = !!msg.formulas && Object.keys(msg.formulas).length > 0
+
+  const getDomain = (url: string): string => {
+    try {
+      return new URL(url).hostname.replace('www.', '')
+    } catch {
+      return url.slice(0, 30)
+    }
+  }
+
+  return (
+    <div className="py-1">
+      {msg.isLoading ? (
+        <ThinkingBlock
+          steps={thinkingSteps}
+          startTime={msg.thinkingStartTime ?? Date.now()}
+          isComplete={false}
+          placeholderText={fallbackMarkdown || 'Initiating analysis…'}
+        />
+      ) : thinkingSteps.length > 0 ? (
+        <div className="mb-6">
+          <ThinkingBlock
+            steps={thinkingSteps}
+            startTime={msg.thinkingStartTime ?? Date.now()}
+            isComplete={true}
+          />
+        </div>
+      ) : null}
+
+      {(hasStructuredNarrative || shouldRenderFallbackMarkdown) && (
+        <div className={msg.isLoading ? 'mt-4 max-w-5xl' : 'max-w-5xl'}>
+          {hasStructuredNarrative ? (
+            <NarrativeRenderer
+              document={structuredDocument}
+              facts={facts}
+              selectedFactId={msg.selectedFactId ?? null}
+              onFactSelect={(factId) => onFactSelect(msg.id, factId)}
+            />
+          ) : (
+            <Markdown
+              content={fallbackMarkdown}
+              compatibilityMode={true}
+              scopeId={messageScopeId}
+              showFormulaAccordion={false}
+              formulas={msg.formulas}
+              references={msg.references}
+            />
+          )}
+        </div>
+      )}
+
+      {!msg.isLoading && hasFormulas && msg.formulas && (
+        <div className="max-w-5xl">
+          <FormulaAccordion formulas={msg.formulas} />
+        </div>
+      )}
+
+      {facts.length > 0 && (
+        <ReferenceList
+          scopeId={messageScopeId}
+          facts={facts}
+          references={msg.references}
+          selectedFactId={msg.selectedFactId ?? null}
+        />
+      )}
+
+      {hasSourceUrls && (
+        <div className="mt-8 flex items-center gap-4">
+          <div className="flex items-center gap-2">
+            <div className="flex items-center -space-x-1.5">
+              {sourceUrls.slice(0, 5).map((url, index) => {
+                const domain = getDomain(url)
+                const faviconUrl = `https://www.google.com/s2/favicons?domain=${domain}&sz=16`
+
+                return (
+                  <a
+                    key={index}
+                    href={url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    title={domain}
+                    className="relative w-4 h-4 rounded-full bg-white border border-zinc-200 flex items-center justify-center overflow-hidden hover:z-10 hover:scale-125 transition-transform"
+                    style={{ zIndex: 10 - index }}
+                  >
+                    <img
+                      src={faviconUrl}
+                      alt={domain}
+                      className="w-2.5 h-2.5"
+                      onError={(event) => {
+                        ;(event.target as HTMLImageElement).style.display = 'none'
+                        ;(event.target as HTMLImageElement).nextElementSibling?.classList.remove('hidden')
+                      }}
+                    />
+                    <span className="hidden text-[7px] font-medium text-zinc-500">
+                      {domain.charAt(0)}
+                    </span>
+                  </a>
+                )
+              })}
+            </div>
+            <span className="text-[11px] text-zinc-400">
+              {sourceUrls.length} source{sourceUrls.length > 1 ? 's' : ''}
+            </span>
+          </div>
+        </div>
+      )}
+    </div>
+  )
 }
 
 /**
@@ -237,6 +459,14 @@ export default function ChatPage() {
     }
   }, [])
 
+  const handleFactSelect = useCallback((messageId: number, factId: string) => {
+    setChatHistory((prev) =>
+      prev.map((message) =>
+        message.id === messageId ? { ...message, selectedFactId: factId } : message
+      )
+    )
+  }, [])
+
   useEffect(() => {
     const shouldScroll = scrollToUserMessage.current || (isProcessing && isNearBottom.current)
     if (shouldScroll) {
@@ -296,19 +526,35 @@ export default function ChatPage() {
           timestamp,
         })
 
+        const markdownCompat =
+          typeof item.markdown_compat === 'string' && item.markdown_compat.trim().length > 0
+            ? item.markdown_compat
+            : null
         const markdown =
-          typeof item.markdown === 'string' && item.markdown.trim().length > 0
+          markdownCompat ??
+          (typeof item.markdown === 'string' && item.markdown.trim().length > 0
             ? item.markdown
-            : (item.response_summary ?? 'Analysis complete.')
+            : (item.response_summary ?? 'Analysis complete.'))
         const sourceUrls = Array.isArray(item.source_urls) ? item.source_urls : []
         const references = Array.isArray(item.references) ? item.references : []
+        const formulas = item.formulas ?? {}
+        const document = item.document ?? EMPTY_DOCUMENT
+        const facts = Array.isArray(item.facts) ? item.facts : []
+        const formulaFactIds = item.formula_fact_ids ?? {}
 
         messages.push({
           id: msgId++,
           role: 'strategist',
           content: markdown,
           markdown,
+          markdownCompat,
           sourceUrls,
+          formulas,
+          document,
+          facts,
+          formulaFactIds,
+          streamVersion: item.stream_version ?? null,
+          selectedFactId: null,
           references,
           timestamp,
           ref: `HIST-${item.id.slice(0, 4).toUpperCase()}`,
@@ -389,6 +635,10 @@ export default function ChatPage() {
       isLoading: true,
       thinkingSteps: [],
       thinkingStartTime,
+      document: EMPTY_DOCUMENT,
+      facts: [],
+      formulaFactIds: {},
+      selectedFactId: null,
     }
     setChatHistory((prev) => [...prev, loadingMsg])
 
@@ -416,73 +666,102 @@ export default function ChatPage() {
       THROTTLE_INTERVAL_MS
     )
 
-    let hasResult = false
+    let hasCommittedDocument = false
 
-    // ── Throttled token streaming (ChatGPT/Claude pattern) ──
-    // Accumulate tokens in a local buffer, flush to React state at ~20fps.
-    // This prevents 100s of setChatHistory calls per second.
-    let streamBuffer = ''
-    let streamFlushTimer: ReturnType<typeof setTimeout> | null = null
-
-    const flushStreamBuffer = () => {
-      if (streamFlushTimer) {
-        clearTimeout(streamFlushTimer)
-        streamFlushTimer = null
+    const updateLoadingMessage = (updater: (message: ChatMessage) => ChatMessage) => {
+      if (!isCurrentRequest()) {
+        return
       }
-      if (!isCurrentRequest() || !streamBuffer) return
-      const current = streamBuffer
+
       setChatHistory((prev) =>
-        prev.map((m) => {
-          if (m.id !== loadingMessageId) return m
-          return {
-            ...m,
-            streamingMarkdown: current,
-            content: current,
+        prev.map((message) => {
+          if (message.id !== loadingMessageId) {
+            return message
           }
+
+          return updater(message)
         })
       )
     }
 
-    const handleTextStream = (chunk: TextStreamChunk) => {
-      streamBuffer += chunk.content
-      // Throttle: flush at most every 50ms (20fps) for smooth rendering
-      if (!streamFlushTimer) {
-        streamFlushTimer = setTimeout(flushStreamBuffer, 50)
-      }
+    const handleFactUpsert = (fact: FactRow) => {
+      updateLoadingMessage((message) => ({
+        ...message,
+        facts: upsertFactRows(message.facts, fact),
+      }))
     }
 
-    // ── In-place result transition (no DOM replacement) ──
-    // Same message element transitions: loading → complete.
-    // ThinkingBlock goes from isComplete=false to true, streaming
-    // markdown is replaced by authoritative final version with citations.
-    const handleResult = (chunk: ResultChunk) => {
-      if (hasResult || !isCurrentRequest()) return
-      hasResult = true
+    const handleNarrativeOpen = (blockId: string, blockType: NarrativeBlock['type']) => {
+      updateLoadingMessage((message) => ({
+        ...message,
+        document: openNarrativeBlock(message.document, blockId, blockType),
+      }))
+    }
 
-      // Flush any remaining buffered tokens before final transition
-      if (streamFlushTimer) {
-        clearTimeout(streamFlushTimer)
-        streamFlushTimer = null
+    const handleNarrativeText = (blockId: string, text: string) => {
+      updateLoadingMessage((message) => ({
+        ...message,
+        document: appendNarrativePart(message.document, blockId, {
+          kind: 'text',
+          text,
+        }),
+      }))
+    }
+
+    const handleNarrativeFact = (blockId: string, factId: string) => {
+      updateLoadingMessage((message) => ({
+        ...message,
+        document: appendNarrativePart(message.document, blockId, {
+          kind: 'fact_ref',
+          fact_id: factId,
+        }),
+      }))
+    }
+
+    const handleDocumentCommit = (payload: {
+      document: NarrativeDocument
+      facts: FactRow[]
+      formulas: Record<string, string>
+      formula_fact_ids: Record<string, string[]>
+      stream_version: string
+      markdown_compat?: string | null
+    }) => {
+      if (hasCommittedDocument || !isCurrentRequest()) {
+        return
       }
 
-      const markdown = typeof chunk.markdown === 'string' ? chunk.markdown : ''
+      hasCommittedDocument = true
 
-      // In-place update: same message ID, same DOM position, no flash
+      const nextFacts = payload.facts ?? []
+
       setChatHistory((prev) =>
-        prev.map((m) => {
-          if (m.id !== loadingMessageId) return m
+        prev.map((message) => {
+          if (message.id !== loadingMessageId) {
+            return message
+          }
+
+          const markdownCompat =
+            payload.markdown_compat ?? message.markdownCompat ?? message.markdown ?? ''
+
+          const nextSelectedFactId =
+            message.selectedFactId && nextFacts.some((fact) => fact.id === message.selectedFactId)
+              ? message.selectedFactId
+              : null
+
           return {
-            ...m,
+            ...message,
             isLoading: false,
-            content: markdown,
-            markdown,
-            streamingMarkdown: undefined, // Clear streaming buffer
-            sourceUrls: chunk.source_urls ?? [],
-            formulas: chunk.formulas ?? {},
-            references: chunk.references ?? [],
+            content: markdownCompat,
+            markdown: markdownCompat,
+            markdownCompat,
+            document: payload.document ?? EMPTY_DOCUMENT,
+            facts: nextFacts,
+            formulas: payload.formulas ?? {},
+            formulaFactIds: payload.formula_fact_ids ?? {},
+            streamVersion: payload.stream_version,
+            selectedFactId: nextSelectedFactId,
             timestamp: getTimeCode(),
             ref: `REC-${Math.floor(Math.random() * 900) + 100}`,
-            // thinkingSteps & thinkingStartTime preserved from loading state
           }
         })
       )
@@ -490,18 +769,27 @@ export default function ChatPage() {
 
     try {
       await streamAgentChat({
-        endpoint: '/agents/analyze/stream',
+        endpoint: '/agents/analyze/sse',
         body: { query, session_id: sessionId, provider },
         signal: controller.signal,
         onLog: (chunk) => {
           addThinkingStep(chunk)
         },
-        onTextStream: (chunk) => {
-          handleTextStream(chunk)
+        onFactUpsert: (payload) => {
+          handleFactUpsert(payload.fact)
         },
-        onResult: (chunk) => {
+        onNarrativeOpen: (payload) => {
+          handleNarrativeOpen(payload.block_id, payload.block_type)
+        },
+        onNarrativeText: (payload) => {
+          handleNarrativeText(payload.block_id, payload.text)
+        },
+        onNarrativeFact: (payload) => {
+          handleNarrativeFact(payload.block_id, payload.fact_id)
+        },
+        onDocumentCommit: (payload) => {
           flushThinkingSteps()
-          handleResult(chunk)
+          handleDocumentCommit(payload)
         },
         onError: (chunk) => {
           throw new Error(chunk.detail || 'Unknown error')
@@ -523,11 +811,7 @@ export default function ChatPage() {
 
       console.error('Analysis failed', error)
       const errorMessage = error instanceof Error ? error.message : String(error)
-      // Clean up stream timer on error
-      if (streamFlushTimer) {
-        clearTimeout(streamFlushTimer)
-        streamFlushTimer = null
-      }
+
       // In-place transition to error state (same message, no flash)
       setChatHistory((prev) =>
         prev.map((m) => {
@@ -537,16 +821,15 @@ export default function ChatPage() {
             isLoading: false,
             role: 'system' as const,
             content: `Error: ${errorMessage}`,
-            streamingMarkdown: undefined,
+            markdown: undefined,
+            markdownCompat: undefined,
+            document: EMPTY_DOCUMENT,
+            facts: [],
           }
         })
       )
     } finally {
       flushThinkingSteps()
-      // Final cleanup of stream timer (safety net)
-      if (streamFlushTimer) {
-        clearTimeout(streamFlushTimer)
-      }
       if (isCurrentRequest()) {
         activeStreamRef.current = null
         setIsProcessing(false)
@@ -571,41 +854,6 @@ export default function ChatPage() {
     // Empty chat history for new session - shows centered greeting
     setChatHistory([])
   }
-
-  // ── Guardian Verification (Phase 2) ──
-  const handleVerify = useCallback(
-    async (msg: ChatMessage) => {
-      // Set loading state on the message
-      setChatHistory((prev) => prev.map((m) => (m.id === msg.id ? { ...m, isVerifying: true } : m)))
-
-      try {
-        const raw = await customFetch<unknown>('/agents/verify', {
-          method: 'POST',
-          body: {
-            session_id: sessionId,
-            markdown: msg.markdown ?? msg.content,
-          },
-        })
-        const parsed = VerificationMapSchema.safeParse(raw)
-        if (!parsed.success) {
-          throw new Error('Invalid verification response')
-        }
-        const map = parsed.data
-
-        setChatHistory((prev) =>
-          prev.map((m) =>
-            m.id === msg.id ? { ...m, verificationMap: map, isVerifying: false } : m
-          )
-        )
-      } catch (error) {
-        console.error('Verification failed:', error)
-        setChatHistory((prev) =>
-          prev.map((m) => (m.id === msg.id ? { ...m, isVerifying: false } : m))
-        )
-      }
-    },
-    [sessionId]
-  )
 
   // Detect if this is a fresh/empty session (no real conversation yet)
   const isEmptySession =
@@ -698,7 +946,14 @@ export default function ChatPage() {
                             delay: index === chatHistory.length - 1 ? 0 : 0.1,
                           }}
                         >
-                          <TranscriptRow msg={msg} onVerify={handleVerify} />
+                          {msg.role === 'strategist' ? (
+                            <StructuredStrategistRow
+                              msg={msg}
+                              onFactSelect={handleFactSelect}
+                            />
+                          ) : (
+                            <TranscriptRow msg={msg} />
+                          )}
                         </motion.div>
                       ))}
                     </AnimatePresence>

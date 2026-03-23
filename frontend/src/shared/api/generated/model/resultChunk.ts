@@ -14,20 +14,61 @@ import type { DataReference } from './dataReference'
 This is the last chunk emitted in a streaming response.
 Frontend should render markdown and optional source URLs.
 
-Citation Reference System:
-    The `references` field contains DataReference objects that provide
-    provenance metadata for [[label:value:source]] citations in markdown.
-    Frontend matches citations to references by (label, value, source) tuple.
+Native SSE / structured artifacts:
+    Prefer `facts` and `document` for structured clients; `markdown_compat` may
+    mirror legacy markdown when migrating.
+
+Citation Reference System (legacy):
+    The `references` field is a deprecated compatibility surface for
+    [[label:value:source]] citations; new emitters should prefer `facts` where
+    possible. Frontend may still match citations to `references` by
+    (label, value, source) tuple.
  */
 export interface ResultChunk {
   /** Chunk type discriminator */
   type?: 'result'
   /** Full markdown response with inline [[citations]] */
   markdown: string
+  /** Optional markdown mirror for clients expecting a legacy-only shape */
+  markdown_compat?: string | null
   /** Reference links collected from Scout/web search */
   source_urls?: string[]
-  /** LaTeX formulas from Quant calculations (e.g., opportunity_cost, concentration_ratio) */
+  /** LaTeX formulas from Quant (e.g. opportunity_cost, concentration_ratio) */
   formulas?: ResultChunkFormulas
-  /** Data source references for citation provenance tracking */
+  /** Maps formula keys to FactRow.id values used in their derivation */
+  formula_fact_ids?: { [key: string]: string[] }
+  /** Deprecated compatibility: DataReference list for legacy citation UI; prefer structured `facts` when emitting native SSE. */
   references?: DataReference[]
+  /** Structured facts backing numeric claims in markdown or `document` */
+  facts?: {
+    id: string
+    source: 'quant' | 'calc' | 'scout'
+    kind: 'metric' | 'price' | 'ratio' | 'cashflow' | 'simulation' | 'derived'
+    label: string
+    numeric_value?: number | null
+    display_value: string
+    unit?: string | null
+    currency?: string | null
+    query_timestamp: string
+    tool_name?: string | null
+    api_endpoint?: string | null
+    field_path?: string | null
+    raw_fields?: string[] | null
+    url?: string | null
+    calculation_method?: string | null
+    confidence?: number | null
+    fact_scope: 'user_financial' | 'external_market' | 'derived'
+    group?: string | null
+    display_order?: number | null
+  }[]
+  /** Structured narrative artifact when using schema-guided native SSE */
+  document?: {
+    blocks?: {
+      id: string
+      type: 'paragraph' | 'heading' | 'bullet_item'
+      parts?: { [key: string]: unknown }[]
+    }[]
+  } | null
+  /** Optional stream or contract version for client feature detection */
+  stream_version?: string | null
 }

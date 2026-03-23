@@ -6,8 +6,8 @@ Handles AI agent pipeline endpoints with Dependency Injection.
 v4.0 Architecture:
 - /analyze/stream: Streaming analysis with progress events
 
-v7.0 Verification:
-- /verify: Post-hoc number verification against ground truth
+Offline/manual verification:
+- /verify: Deterministic Guardian check against cached/manual ground truth
 """
 
 from __future__ import annotations
@@ -21,13 +21,18 @@ from vestry.application.services.analysis import AnalysisService
 from vestry.config import settings
 from vestry.logging import get_logger
 from vestry.presentation.dependencies import (
+    PipelineServiceDep,
     get_analysis_service,
     get_guardian_agent,
     get_memory_service,
     verify_bearer_token,
 )
-from vestry.presentation.schemas.agents import ChatStreamRequest, VerifyRequest, VerifyResponse
-from vestry.presentation.schemas.streaming import DataReference
+from vestry.presentation.schemas.agents import (
+    ChatStreamRequest,
+    VerifyRequest,
+    VerifyResponse,
+)
+from vestry.presentation.schemas.streaming import DataReference, SseErrorPayload
 
 logger = get_logger(__name__)
 router = APIRouter()
@@ -96,6 +101,60 @@ async def analyze_stream(
     )
 
 
+@router.post(
+    "/analyze/sse",
+    dependencies=[Depends(verify_bearer_token)],
+)
+async def analyze_sse(
+    pipeline: PipelineServiceDep,
+    body: ChatStreamRequest,
+) -> StreamingResponse:
+    """
+    Native SSE analysis stream (parallel to `/analyze/stream` NDJSON).
+
+    Emits `text/event-stream` with event types: `log`, `fact_upsert`,
+    terminal `document_commit`, or `error`. Live `narrative_*` opcodes are not
+    emitted until Task 5.
+    """
+    provider = body.provider or settings.llm_provider
+    model = settings.gemini_model if provider == "gemini" else settings.xai_model
+    logger.info(
+        "sse_request_received",
+        provider=provider,
+        model=model,
+        query_preview=body.query[:50],
+    )
+
+    async def generate():
+        from vestry.application.services.pipeline import to_sse
+
+        try:
+            async for chunk in pipeline.deep_scan_sse(
+                query=body.query,
+                session_id=body.session_id,
+                provider=body.provider,
+            ):
+                yield chunk
+        except Exception as e:
+            import traceback
+
+            traceback.print_exc()
+            yield to_sse(
+                "error",
+                SseErrorPayload(detail=str(e), code="STREAM_HANDLER", recoverable=True),
+            )
+
+    return StreamingResponse(
+        generate(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache, no-store, must-revalidate",
+            "X-Accel-Buffering": "no",
+            "Connection": "keep-alive",
+        },
+    )
+
+
 # =============================================================================
 # v7.0 Verification Endpoint
 # =============================================================================
@@ -122,8 +181,11 @@ async def verify_response(
     """
     Verify numbers in a markdown response against ground truth data.
 
-    Requires that the session's analysis has already completed (context is cached).
-    The frontend calls this after receiving a ResultChunk to annotate verified numbers.
+    Manual/offline verification endpoint for deterministic Guardian checks.
+
+    This is no longer part of the primary ChatPage SSE UX. It remains available
+    for offline evaluation, regression coverage, or explicit operator workflows
+    that seed verification context separately.
 
     Flow:
     1. Look up cached verification context by session_id

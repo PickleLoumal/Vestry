@@ -4,9 +4,10 @@ Memory Service for conversation history.
 Provides conversation memory backed by the rag_conversations table,
 enabling both session-based and semantic retrieval of past interactions.
 
-Verification Context Cache:
-    In-memory TTL cache keyed by session_id for storing quant/scout data
-    between pipeline completion and later /agents/verify calls.
+Offline Verification Context Cache:
+    Optional in-memory TTL cache keyed by session_id for deterministic
+    Guardian eval/manual verification workflows. The primary chat path
+    does not depend on this cache.
 """
 
 from __future__ import annotations
@@ -35,7 +36,7 @@ if TYPE_CHECKING:
 logger = get_logger(__name__)
 
 # ---------------------------------------------------------------------------
-# Verification Context (in-memory TTL cache)
+# Offline Verification Context (in-memory TTL cache)
 # ---------------------------------------------------------------------------
 
 _VERIFICATION_TTL_SECONDS = 3600  # 1 hour
@@ -43,7 +44,7 @@ _VERIFICATION_TTL_SECONDS = 3600  # 1 hour
 
 @dataclass
 class VerificationContext:
-    """Cached context for post-hoc verification via /agents/verify."""
+    """Cached context for offline/manual verification via `/agents/verify`."""
 
     quant_data: dict[str, Any] | None = None
     scout_data: dict[str, Any] | None = None
@@ -104,7 +105,7 @@ class MemoryService:
         self._pool: asyncpg.Pool | None = None
         self._table_ensured: bool = False
         self._tiered_tables_ensured: bool = False
-        # In-memory verification context cache (session_id → VerificationContext)
+        # Optional offline verification cache (session_id → VerificationContext)
         self._verification_cache: dict[str, VerificationContext] = {}
 
     async def initialize(self) -> None:
@@ -176,6 +177,27 @@ class MemoryService:
         await conn.execute("""
             ALTER TABLE rag_conversations 
             ADD COLUMN IF NOT EXISTS formulas JSONB
+        """)
+
+        await conn.execute("""
+            ALTER TABLE rag_conversations
+            ADD COLUMN IF NOT EXISTS document JSONB
+        """)
+        await conn.execute("""
+            ALTER TABLE rag_conversations
+            ADD COLUMN IF NOT EXISTS facts JSONB
+        """)
+        await conn.execute("""
+            ALTER TABLE rag_conversations
+            ADD COLUMN IF NOT EXISTS formula_fact_ids JSONB
+        """)
+        await conn.execute("""
+            ALTER TABLE rag_conversations
+            ADD COLUMN IF NOT EXISTS stream_version TEXT
+        """)
+        await conn.execute("""
+            ALTER TABLE rag_conversations
+            ADD COLUMN IF NOT EXISTS markdown_compat TEXT
         """)
 
         # Create indexes
@@ -321,6 +343,27 @@ class MemoryService:
             ON rag_memory_entity USING GIN (tags)
         """)
 
+        await conn.execute("""
+            ALTER TABLE rag_memory_short
+            ADD COLUMN IF NOT EXISTS document JSONB
+        """)
+        await conn.execute("""
+            ALTER TABLE rag_memory_short
+            ADD COLUMN IF NOT EXISTS facts JSONB
+        """)
+        await conn.execute("""
+            ALTER TABLE rag_memory_short
+            ADD COLUMN IF NOT EXISTS formula_fact_ids JSONB
+        """)
+        await conn.execute("""
+            ALTER TABLE rag_memory_short
+            ADD COLUMN IF NOT EXISTS stream_version TEXT
+        """)
+        await conn.execute("""
+            ALTER TABLE rag_memory_short
+            ADD COLUMN IF NOT EXISTS markdown_compat TEXT
+        """)
+
         logger.debug("rag_tiered_tables_ensured")
 
     # ------------------------------------------------------------------
@@ -336,7 +379,7 @@ class MemoryService:
         markdown: str | None = None,
     ) -> None:
         """
-        Cache quant/scout data for later verification via /agents/verify.
+        Cache quant/scout data for offline/manual verification via `/agents/verify`.
 
         Stored in-memory with a 1-hour TTL. Evicts stale entries on write.
 
@@ -440,6 +483,69 @@ class MemoryService:
                 return None
         return None
 
+    @staticmethod
+    def _document_from_jsonb(value: Any) -> dict[str, Any] | None:
+        raw = MemoryService._parse_jsonb(value)
+        return raw if isinstance(raw, dict) else None
+
+    @staticmethod
+    def _facts_list_from_jsonb(value: Any) -> list[dict[str, Any]] | None:
+        raw = MemoryService._parse_jsonb(value)
+        if raw is None:
+            return None
+        if not isinstance(raw, list):
+            return None
+        out = [x for x in raw if isinstance(x, dict)]
+        return out
+
+    @staticmethod
+    def _formula_fact_ids_from_jsonb(value: Any) -> dict[str, list[str]] | None:
+        raw = MemoryService._parse_jsonb(value)
+        if raw is None or not isinstance(raw, dict):
+            return None
+        out: dict[str, list[str]] = {}
+        for k, v in raw.items():
+            if isinstance(v, list):
+                out[str(k)] = [str(x) for x in v]
+            else:
+                out[str(k)] = []
+        return out
+
+    def _interaction_from_rag_conversation_row(
+        self,
+        row: Any,
+        *,
+        similarity: float | None = None,
+    ) -> Interaction:
+        """Build Interaction from a rag_conversations row (shared read shape)."""
+        thinking_steps = self._parse_jsonb(row["thinking_steps"])
+        references = self._parse_jsonb(row["references"])
+        formulas = self._parse_jsonb(row["formulas"])
+        return Interaction(
+            interaction_id=row["id"],
+            session_id=row["session_id"],
+            query=row["query"],
+            response_summary=row["response_summary"],
+            tools_used=row["tools_used"] or [],
+            output_schema=row["output_schema"],
+            markdown=row.get("markdown"),
+            source_urls=row.get("source_urls") or [],
+            thinking_steps=thinking_steps,
+            thinking_start_ms=row.get("thinking_start_ms"),
+            references=references,
+            formulas=formulas,
+            document=self._document_from_jsonb(row.get("document")),
+            facts=self._facts_list_from_jsonb(row.get("facts")),
+            formula_fact_ids=self._formula_fact_ids_from_jsonb(
+                row.get("formula_fact_ids")
+            ),
+            stream_version=row.get("stream_version"),
+            markdown_compat=row.get("markdown_compat"),
+            success=row["success"],
+            created_at=row["created_at"],
+            similarity=similarity,
+        )
+
     async def _generate_embedding(self, text: str) -> str | None:
         """Generate embedding string for a text, or None if no embedder."""
         import asyncio
@@ -479,13 +585,32 @@ class MemoryService:
             if interaction.formulas
             else None
         )
+        document_json = (
+            json_lib.dumps(interaction.document)
+            if interaction.document
+            else None
+        )
+        facts_json = (
+            json_lib.dumps(interaction.facts)
+            if interaction.facts
+            else None
+        )
+        formula_fact_ids_json = (
+            json_lib.dumps(interaction.formula_fact_ids)
+            if interaction.formula_fact_ids
+            else None
+        )
 
         async with self._connection() as conn:
             await conn.execute(
                 """
                 INSERT INTO rag_conversations
-                (id, session_id, query, response_summary, tools_used, output_schema, markdown, source_urls, thinking_steps, thinking_start_ms, "references", formulas, embedding, success, created_at)
-                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10, $11::jsonb, $12::jsonb, $13::vector, $14, $15)
+                (id, session_id, query, response_summary, tools_used, output_schema,
+                 markdown, source_urls, thinking_steps, thinking_start_ms,
+                 "references", formulas, document, facts, formula_fact_ids,
+                 stream_version, markdown_compat, embedding, success, created_at)
+                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10, $11::jsonb, $12::jsonb,
+                        $13::jsonb, $14::jsonb, $15::jsonb, $16, $17, $18::vector, $19, $20)
                 ON CONFLICT (id) DO UPDATE SET
                     response_summary = EXCLUDED.response_summary,
                     tools_used = EXCLUDED.tools_used,
@@ -496,6 +621,11 @@ class MemoryService:
                     thinking_start_ms = EXCLUDED.thinking_start_ms,
                     "references" = EXCLUDED."references",
                     formulas = EXCLUDED.formulas,
+                    document = EXCLUDED.document,
+                    facts = EXCLUDED.facts,
+                    formula_fact_ids = EXCLUDED.formula_fact_ids,
+                    stream_version = EXCLUDED.stream_version,
+                    markdown_compat = EXCLUDED.markdown_compat,
                     success = EXCLUDED.success
                 """,
                 interaction.interaction_id,
@@ -510,6 +640,11 @@ class MemoryService:
                 interaction.thinking_start_ms,
                 references_json,
                 formulas_json,
+                document_json,
+                facts_json,
+                formula_fact_ids_json,
+                interaction.stream_version,
+                interaction.markdown_compat,
                 emb_str,
                 interaction.success,
                 interaction.created_at,
@@ -548,6 +683,21 @@ class MemoryService:
             if interaction.formulas
             else None
         )
+        document_json = (
+            json_lib.dumps(interaction.document)
+            if interaction.document
+            else None
+        )
+        facts_json = (
+            json_lib.dumps(interaction.facts)
+            if interaction.facts
+            else None
+        )
+        formula_fact_ids_json = (
+            json_lib.dumps(interaction.formula_fact_ids)
+            if interaction.formula_fact_ids
+            else None
+        )
 
         async with self._connection() as conn:
             await conn.execute(
@@ -555,15 +705,28 @@ class MemoryService:
                 INSERT INTO rag_memory_short
                 (id, session_id, query, response_summary, tools_used, output_schema,
                  markdown, source_urls, thinking_steps, thinking_start_ms,
-                 "references", formulas, embedding, success, importance_weight,
+                 "references", formulas, document, facts, formula_fact_ids,
+                 stream_version, markdown_compat, embedding, success, importance_weight,
                  created_at, expires_at)
                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10,
-                        $11::jsonb, $12::jsonb, $13::vector, $14, $15, $16,
-                        $16 + INTERVAL '7 days')
+                        $11::jsonb, $12::jsonb, $13::jsonb, $14::jsonb, $15::jsonb,
+                        $16, $17, $18::vector, $19, $20, $21,
+                        $21 + INTERVAL '7 days')
                 ON CONFLICT (id) DO UPDATE SET
                     response_summary = EXCLUDED.response_summary,
                     tools_used = EXCLUDED.tools_used,
+                    output_schema = EXCLUDED.output_schema,
                     markdown = EXCLUDED.markdown,
+                    source_urls = EXCLUDED.source_urls,
+                    thinking_steps = EXCLUDED.thinking_steps,
+                    thinking_start_ms = EXCLUDED.thinking_start_ms,
+                    "references" = EXCLUDED."references",
+                    formulas = EXCLUDED.formulas,
+                    document = EXCLUDED.document,
+                    facts = EXCLUDED.facts,
+                    formula_fact_ids = EXCLUDED.formula_fact_ids,
+                    stream_version = EXCLUDED.stream_version,
+                    markdown_compat = EXCLUDED.markdown_compat,
                     success = EXCLUDED.success
                 """,
                 interaction.interaction_id,
@@ -578,6 +741,11 @@ class MemoryService:
                 interaction.thinking_start_ms,
                 references_json,
                 formulas_json,
+                document_json,
+                facts_json,
+                formula_fact_ids_json,
+                interaction.stream_version,
+                interaction.markdown_compat,
                 emb_str,
                 interaction.success,
                 1.0,
@@ -778,7 +946,9 @@ class MemoryService:
                 """
                 SELECT id, session_id, query, response_summary, tools_used,
                        output_schema, markdown, source_urls, thinking_steps,
-                       thinking_start_ms, "references", formulas, success, created_at
+                       thinking_start_ms, "references", formulas,
+                       document, facts, formula_fact_ids, stream_version,
+                       markdown_compat, success, created_at
                 FROM rag_conversations
                 WHERE session_id = $1
                 ORDER BY created_at DESC
@@ -790,28 +960,7 @@ class MemoryService:
 
         interactions = []
         for row in rows:
-            thinking_steps = self._parse_jsonb(row["thinking_steps"])
-            references = self._parse_jsonb(row["references"])
-            formulas = self._parse_jsonb(row["formulas"])
-
-            interactions.append(
-                Interaction(
-                    interaction_id=row["id"],
-                    session_id=row["session_id"],
-                    query=row["query"],
-                    response_summary=row["response_summary"],
-                    tools_used=row["tools_used"] or [],
-                    output_schema=row["output_schema"],
-                    markdown=row.get("markdown"),
-                    source_urls=row.get("source_urls") or [],
-                    thinking_steps=thinking_steps,
-                    thinking_start_ms=row.get("thinking_start_ms"),
-                    references=references,
-                    formulas=formulas,
-                    success=row["success"],
-                    created_at=row["created_at"],
-                )
-            )
+            interactions.append(self._interaction_from_rag_conversation_row(row))
 
         logger.debug(
             "session_history_retrieved",
@@ -854,7 +1003,10 @@ class MemoryService:
                 rows = await conn.fetch(
                     """
                     SELECT id, session_id, query, response_summary, tools_used,
-                           output_schema, markdown, source_urls, success, created_at,
+                           output_schema, markdown, source_urls, thinking_steps,
+                           thinking_start_ms, "references", formulas,
+                           document, facts, formula_fact_ids, stream_version,
+                           markdown_compat, success, created_at,
                            1 - (embedding <=> $1::vector) AS similarity
                     FROM rag_conversations
                     WHERE session_id != $3
@@ -869,7 +1021,10 @@ class MemoryService:
                 rows = await conn.fetch(
                     """
                     SELECT id, session_id, query, response_summary, tools_used,
-                           output_schema, markdown, source_urls, success, created_at,
+                           output_schema, markdown, source_urls, thinking_steps,
+                           thinking_start_ms, "references", formulas,
+                           document, facts, formula_fact_ids, stream_version,
+                           markdown_compat, success, created_at,
                            1 - (embedding <=> $1::vector) AS similarity
                     FROM rag_conversations
                     ORDER BY embedding <=> $1::vector
@@ -882,17 +1037,8 @@ class MemoryService:
         interactions = []
         for row in rows:
             interactions.append(
-                Interaction(
-                    interaction_id=row["id"],
-                    session_id=row["session_id"],
-                    query=row["query"],
-                    response_summary=row["response_summary"],
-                    tools_used=row["tools_used"] or [],
-                    output_schema=row["output_schema"],
-                    markdown=row.get("markdown"),
-                    source_urls=row.get("source_urls") or [],
-                    success=row["success"],
-                    created_at=row["created_at"],
+                self._interaction_from_rag_conversation_row(
+                    row,
                     similarity=float(row["similarity"]),
                 )
             )
@@ -990,7 +1136,9 @@ class MemoryService:
                 """
                 SELECT id, session_id, query, response_summary, tools_used,
                        output_schema, markdown, source_urls, thinking_steps,
-                       thinking_start_ms, "references", formulas, success, created_at
+                       thinking_start_ms, "references", formulas,
+                       document, facts, formula_fact_ids, stream_version,
+                       markdown_compat, success, created_at
                 FROM rag_memory_short
                 WHERE session_id = $1 AND expires_at > NOW()
                 ORDER BY created_at DESC
@@ -1016,6 +1164,13 @@ class MemoryService:
                     thinking_start_ms=row.get("thinking_start_ms"),
                     references=self._parse_jsonb(row["references"]),
                     formulas=self._parse_jsonb(row["formulas"]),
+                    document=self._document_from_jsonb(row.get("document")),
+                    facts=self._facts_list_from_jsonb(row.get("facts")),
+                    formula_fact_ids=self._formula_fact_ids_from_jsonb(
+                        row.get("formula_fact_ids")
+                    ),
+                    stream_version=row.get("stream_version"),
+                    markdown_compat=row.get("markdown_compat"),
                     success=row["success"],
                     created_at=row["created_at"],
                 )
