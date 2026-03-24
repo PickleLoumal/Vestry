@@ -5,11 +5,11 @@ import type { ChatResponse } from '@/shared/api';
 
 // Import streaming types for thinking chain + verification
 import type {
+  AnalysisPart,
   LogChunk,
   DataReference,
   FactRow,
   FormulaFactIds,
-  NarrativeDocument,
   VerificationMap,
 } from '@/shared/api/streaming';
 
@@ -24,6 +24,8 @@ export interface ChatMessage {
   ref?: string;
   response?: ChatResponse;
   isLoading?: boolean;
+  /** False until the analyze SSE HTTP stream closes; omit/undefined = already complete (history). */
+  sseComplete?: boolean;
   progress?: number; // Progress percentage (0.0 - 1.0) for loading messages
   /** Thinking chain steps using standard LogChunk format */
   thinkingSteps?: LogChunk[];
@@ -37,8 +39,8 @@ export interface ChatMessage {
   sourceUrls?: string[];
   /** LaTeX formulas from Quant engine (for transparent calculations) */
   formulas?: Record<string, string>;
-  /** Structured document artifact from SSE/native result chunks */
-  document?: NarrativeDocument | null;
+  /** Flat analysis parts from the simplified SSE/native result chunks */
+  parts?: AnalysisPart[] | null;
   /** Structured facts backing the narrative */
   facts?: FactRow[];
   /** Formula-to-fact linkage for evidence tracing */

@@ -7,10 +7,30 @@ Keeps agent.py clean by extracting data formatting logic.
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+import re
+from collections.abc import Sequence
 from typing import Any
 
-from vestry.presentation.schemas.streaming import FactRow, NarrativeDocument
+from vestry.presentation.schemas.streaming import FactRow
+
+
+def normalize_prompt_feed(text: str) -> str:
+    """Strip markdown scaffolding so prompt data is less likely to be mirrored."""
+    lines: list[str] = []
+    for raw_line in text.splitlines():
+        line = raw_line.strip()
+        if not line:
+            lines.append("")
+            continue
+        line = re.sub(r"^#{1,6}\s+", "", line)
+        line = re.sub(r"^\s*[-*+]\s+", "", line)
+        line = re.sub(r"\*\*(.*?)\*\*", r"\1", line)
+        line = re.sub(r"__(.*?)__", r"\1", line)
+        lines.append(line)
+
+    normalized = "\n".join(lines)
+    normalized = re.sub(r"\n{3,}", "\n\n", normalized)
+    return normalized.strip()
 
 
 def format_quant_data(quant: dict[str, Any], base_currency: str = "HKD") -> tuple[str, str]:
@@ -60,7 +80,8 @@ def format_quant_data(quant: dict[str, Any], base_currency: str = "HKD") -> tupl
     else:
         parts.append(_format_general_metrics(metrics, base_currency))
 
-    return "\n".join(filter(None, parts)), base_currency
+    body = "\n".join(filter(None, parts))
+    return body, base_currency
 
 
 def format_scout_data(scout: dict[str, Any]) -> str:
@@ -140,20 +161,19 @@ def format_memory_context(memory_context: Any) -> str:
 
 def format_fact_catalog(facts: Sequence[FactRow]) -> str:
     """
-    Format the finite fact map that structured opcode generation may reference.
-
-    This keeps fact ids enumerable so the Strategist can emit `{"o":"fact","id":"..."}`
-    instead of re-stating numeric literals already present in `FactRow[]`.
+    Format the finite fact map available to the Strategist tool-calling flow.
     """
     if not facts:
         return (
-            "## Structured Fact Catalog\n"
-            "No fact ids are available for this response. Use only `txt` opcodes."
+            "## Fact Catalog\n"
+            "No fact ids are available. If you need a precise numeric anchor, "
+            "state that the data is unavailable."
         )
 
     lines = [
-        "## Structured Fact Catalog",
-        "Use only these ids in `fact` opcodes. Do not invent new ids.",
+        "## Fact Catalog",
+        "When you mention one of these numeric facts, call `cite_fact` with its id.",
+        "Do not invent ids or restate catalog values as uncited numeric claims.",
     ]
     for fact in facts:
         descriptor = f"- {fact.id}: {fact.label} = {fact.display_value}"
@@ -161,28 +181,6 @@ def format_fact_catalog(facts: Sequence[FactRow]) -> str:
             descriptor += f" [{fact.group}]"
         lines.append(descriptor)
     return "\n".join(lines)
-
-
-def render_document_markdown_compat(
-    document: NarrativeDocument,
-    facts: Sequence[FactRow],
-) -> str:
-    """Render a best-effort legacy markdown mirror from a structured document."""
-    fact_map = {fact.id: fact for fact in facts}
-    blocks: list[str] = []
-    for block in document.blocks:
-        inline = _render_block_inline_text(block.parts, fact_map)
-        if not inline:
-            continue
-        if block.type == "heading":
-            blocks.append(f"## {inline}")
-        elif block.type == "bullet_item":
-            blocks.append(f"- {inline}")
-        else:
-            blocks.append(inline)
-    return "\n\n".join(blocks).strip()
-
-
 # =============================================================================
 # Private Formatters
 # =============================================================================
@@ -412,24 +410,3 @@ def _format_general_metrics(metrics: dict, currency: str) -> str:
                 )
     
     return "\n".join(lines) if len(lines) > 1 else ""
-
-
-def _render_block_inline_text(
-    parts: Sequence[Mapping[str, Any]],
-    fact_map: Mapping[str, FactRow],
-) -> str:
-    out: list[str] = []
-    for part in parts:
-        kind = part.get("kind")
-        if kind == "text":
-            text = part.get("text")
-            if isinstance(text, str):
-                out.append(text)
-        elif kind == "fact_ref":
-            fact_id = part.get("fact_id")
-            if isinstance(fact_id, str):
-                fact = fact_map.get(fact_id)
-                out.append(fact.display_value if fact is not None else f"[{fact_id}]")
-        elif kind == "line_break":
-            out.append("\n")
-    return "".join(out)

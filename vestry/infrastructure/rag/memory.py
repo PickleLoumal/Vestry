@@ -484,9 +484,14 @@ class MemoryService:
         return None
 
     @staticmethod
-    def _document_from_jsonb(value: Any) -> dict[str, Any] | None:
+    def _document_from_jsonb(value: Any) -> dict[str, Any] | list[dict[str, Any]] | None:
         raw = MemoryService._parse_jsonb(value)
-        return raw if isinstance(raw, dict) else None
+        if isinstance(raw, dict):
+            return raw
+        if isinstance(raw, list):
+            out = [x for x in raw if isinstance(x, dict)]
+            return out
+        return None
 
     @staticmethod
     def _facts_list_from_jsonb(value: Any) -> list[dict[str, Any]] | None:

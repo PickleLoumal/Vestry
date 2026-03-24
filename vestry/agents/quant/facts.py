@@ -4,7 +4,12 @@ Quant-family fact extraction from normalized tool / report dicts (field paths on
 
 from __future__ import annotations
 
+import re
 from typing import Any
+
+# Cap category rows so the fact catalog stays usable in the UI and LLM context.
+_MAX_TOP_EXPENSE_FACTS = 24
+_MAX_INCOME_SOURCE_FACTS = 16
 
 
 def _coerce_float(value: Any) -> float | None:
@@ -18,19 +23,42 @@ def _coerce_float(value: Any) -> float | None:
         return None
 
 
+def _parse_amount_from_formatted_string(s: str) -> float | None:
+    """Parse a numeric amount from strings like '19,594.82 HKD' or 'HKD 32,156'."""
+    if not s or not isinstance(s, str):
+        return None
+    m = re.search(r"([\d]{1,3}(?:,\d{3})*(?:\.\d+)?|\d+(?:\.\d+)?)", s)
+    if not m:
+        return None
+    return _coerce_float(m.group(1).replace(",", ""))
+
+
+def _display_months_cn(months: float) -> str:
+    """Chinese UI: underlined fact chip matches prose like 2.7个月, not only 2.7 months."""
+    return f"{months:.1f}个月"
+
+
+def _display_currency_per_month_cn(base: str, amount: float) -> str:
+    """e.g. HKD 32,156/月 — aligns with 平均月收入…元/月 style copy."""
+    return f"{base} {amount:,.0f}/月"
+
+
 def extract_quant_facts(payload: dict[str, Any]) -> list[dict[str, Any]]:
     """
     Map quant-shaped payloads (e.g. `QuantReport.model_dump()`) to `FactCollector.add` kwargs.
 
     v1: market ticks under `market_data` are attributed to the quant family (engine lives in quant).
+    v2: monthly cashflow aggregates, category expenses, income sources, financial_structure.
     """
     rows: list[dict[str, Any]] = []
     metrics = payload.get("metrics")
+    base_currency_hint = "HKD"
 
     if isinstance(metrics, dict):
         nw = metrics.get("net_worth")
         if isinstance(nw, dict):
             base = str(nw.get("base_currency") or "HKD")
+            base_currency_hint = base
             nwv = _coerce_float(nw.get("net_worth"))
             if nwv is not None:
                 rows.append(
@@ -83,6 +111,41 @@ def extract_quant_facts(payload: dict[str, Any]) -> list[dict[str, Any]]:
                     }
                 )
 
+            fs = nw.get("financial_structure")
+            if isinstance(fs, dict):
+                lq = _coerce_float(fs.get("liquidity_coverage_months"))
+                if lq is not None:
+                    rows.append(
+                        {
+                            "source": "calc",
+                            "kind": "ratio",
+                            "label": "Liquidity Coverage",
+                            "numeric_value": lq,
+                            "display_value": _display_months_cn(lq),
+                            "unit": "months",
+                            "fact_scope": "derived",
+                            "field_path": "metrics.net_worth.financial_structure.liquidity_coverage_months",
+                            "calculation_method": "Liquid assets / monthly expenses (from ledger structure)",
+                            "group": "liquidity",
+                        }
+                    )
+                dqs = _coerce_float(fs.get("debt_quality_score"))
+                if dqs is not None:
+                    rows.append(
+                        {
+                            "source": "calc",
+                            "kind": "metric",
+                            "label": "Debt Quality Score",
+                            "numeric_value": dqs,
+                            "display_value": f"{dqs:.0f}/100",
+                            "unit": None,
+                            "fact_scope": "derived",
+                            "field_path": "metrics.net_worth.financial_structure.debt_quality_score",
+                            "calculation_method": "Mortgage vs high-interest debt mix (ledger)",
+                            "group": "risk",
+                        }
+                    )
+
         sr = metrics.get("survival_runway")
         if isinstance(sr, dict):
             months = _coerce_float(sr.get("months"))
@@ -93,7 +156,7 @@ def extract_quant_facts(payload: dict[str, Any]) -> list[dict[str, Any]]:
                         "kind": "ratio",
                         "label": "Runway",
                         "numeric_value": months,
-                        "display_value": f"{months:.1f} months",
+                        "display_value": _display_months_cn(months),
                         "unit": "months",
                         "fact_scope": "derived",
                         "field_path": "metrics.survival_runway.months",
@@ -113,13 +176,176 @@ def extract_quant_facts(payload: dict[str, Any]) -> list[dict[str, Any]]:
                         "kind": "metric",
                         "label": "Burn Rate",
                         "numeric_value": mean,
-                        "display_value": f"HKD {mean:,.0f}/mo",
+                        "display_value": _display_currency_per_month_cn("HKD", mean),
                         "unit": "currency",
                         "currency": "HKD",
                         "fact_scope": "user_financial",
                         "field_path": "metrics.burn_rate.mean",
                         "raw_fields": ["avg_monthly_expense"],
                         "api_endpoint": "ledger_sql/get_monthly_cashflow",
+                    }
+                )
+
+        ami = _coerce_float(metrics.get("avg_monthly_income"))
+        if ami is not None:
+            rows.append(
+                {
+                    "source": "quant",
+                    "kind": "metric",
+                    "label": "Avg Monthly Income",
+                    "numeric_value": ami,
+                    "display_value": _display_currency_per_month_cn(
+                        base_currency_hint,
+                        ami,
+                    ),
+                    "unit": "currency",
+                    "currency": base_currency_hint,
+                    "fact_scope": "user_financial",
+                    "field_path": "metrics.avg_monthly_income",
+                    "api_endpoint": "ledger_sql/get_monthly_cashflow",
+                    "group": "cashflow",
+                }
+            )
+        ame = _coerce_float(metrics.get("avg_monthly_expense"))
+        if ame is not None:
+            rows.append(
+                {
+                    "source": "quant",
+                    "kind": "metric",
+                    "label": "Avg Monthly Expense",
+                    "numeric_value": ame,
+                    "display_value": _display_currency_per_month_cn(
+                        base_currency_hint,
+                        ame,
+                    ),
+                    "unit": "currency",
+                    "currency": base_currency_hint,
+                    "fact_scope": "user_financial",
+                    "field_path": "metrics.avg_monthly_expense",
+                    "api_endpoint": "ledger_sql/get_monthly_cashflow",
+                    "group": "cashflow",
+                }
+            )
+        amnf = _coerce_float(metrics.get("avg_monthly_net_flow"))
+        if amnf is not None:
+            rows.append(
+                {
+                    "source": "quant",
+                    "kind": "metric",
+                    "label": "Avg Monthly Net Flow",
+                    "numeric_value": amnf,
+                    "display_value": _display_currency_per_month_cn(
+                        base_currency_hint,
+                        amnf,
+                    ),
+                    "unit": "currency",
+                    "currency": base_currency_hint,
+                    "fact_scope": "user_financial",
+                    "field_path": "metrics.avg_monthly_net_flow",
+                    "api_endpoint": "ledger_sql/get_monthly_cashflow",
+                    "group": "cashflow",
+                }
+            )
+        sav = _coerce_float(metrics.get("savings_rate"))
+        if sav is not None:
+            rows.append(
+                {
+                    "source": "calc",
+                    "kind": "ratio",
+                    "label": "Savings Rate",
+                    "numeric_value": sav,
+                    "display_value": f"{sav:.1f}%",
+                    "unit": "percent",
+                    "fact_scope": "derived",
+                    "field_path": "metrics.savings_rate",
+                    "calculation_method": "avg net flow / avg income (ledger)",
+                    "group": "cashflow",
+                }
+            )
+
+        top_exp = metrics.get("top_expenses") or []
+        if isinstance(top_exp, list):
+            for i, item in enumerate(top_exp[:_MAX_TOP_EXPENSE_FACTS]):
+                cat_name = ""
+                amount_str = ""
+                if isinstance(item, (list, tuple)) and len(item) >= 2:
+                    cat_name = str(item[0]).strip()
+                    amount_str = str(item[1])
+                elif isinstance(item, dict):
+                    cat_name = str(
+                        item.get("name")
+                        or item.get("category")
+                        or item.get("label")
+                        or "Category",
+                    ).strip()
+                    raw_amt = item.get("amount")
+                    if raw_amt is not None:
+                        amount_str = str(raw_amt)
+                    else:
+                        amount_str = str(item.get("display", ""))
+                else:
+                    continue
+                amt = _parse_amount_from_formatted_string(amount_str)
+                if amt is None:
+                    continue
+                display = amount_str.strip() if amount_str else f"{base_currency_hint} {amt:,.2f}"
+                rows.append(
+                    {
+                        "source": "quant",
+                        "kind": "metric",
+                        "label": f"Expense: {cat_name}" if cat_name else "Expense category",
+                        "numeric_value": amt,
+                        "display_value": display,
+                        "unit": "currency",
+                        "currency": base_currency_hint,
+                        "fact_scope": "user_financial",
+                        "field_path": f"metrics.top_expenses.{i}",
+                        "raw_fields": [cat_name] if cat_name else [],
+                        "api_endpoint": "ledger_sql/get_expenses_by_period",
+                        "group": "expense_category",
+                    }
+                )
+
+        inc_sum = metrics.get("income_summary") or []
+        if isinstance(inc_sum, list):
+            for i, item in enumerate(inc_sum[:_MAX_INCOME_SOURCE_FACTS]):
+                src_name = ""
+                amount_str = ""
+                if isinstance(item, (list, tuple)) and len(item) >= 2:
+                    src_name = str(item[0]).strip()
+                    amount_str = str(item[1])
+                elif isinstance(item, dict):
+                    src_name = str(
+                        item.get("name")
+                        or item.get("source")
+                        or item.get("label")
+                        or "Source",
+                    ).strip()
+                    raw_amt = item.get("amount")
+                    if raw_amt is not None:
+                        amount_str = str(raw_amt)
+                    else:
+                        amount_str = str(item.get("display", ""))
+                else:
+                    continue
+                amt = _parse_amount_from_formatted_string(amount_str)
+                if amt is None:
+                    continue
+                display = amount_str.strip() if amount_str else f"{base_currency_hint} {amt:,.2f}"
+                rows.append(
+                    {
+                        "source": "quant",
+                        "kind": "metric",
+                        "label": f"Income: {src_name}" if src_name else "Income source",
+                        "numeric_value": amt,
+                        "display_value": display,
+                        "unit": "currency",
+                        "currency": base_currency_hint,
+                        "fact_scope": "user_financial",
+                        "field_path": f"metrics.income_summary.{i}",
+                        "raw_fields": [src_name] if src_name else [],
+                        "api_endpoint": "ledger_sql/get_income_by_period",
+                        "group": "income_source",
                     }
                 )
 
@@ -154,7 +380,7 @@ def extract_quant_facts(payload: dict[str, Any]) -> list[dict[str, Any]]:
                         "kind": "simulation",
                         "label": "Runway",
                         "numeric_value": months,
-                        "display_value": f"{months:.1f} months",
+                        "display_value": _display_months_cn(months),
                         "unit": "months",
                         "fact_scope": "derived",
                         "field_path": "simulation.runway_pre_months",

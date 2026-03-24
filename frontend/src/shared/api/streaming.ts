@@ -16,13 +16,11 @@ import { z } from 'zod'
 import { getApiBaseUrl, getAuthToken } from './runtime'
 import type {
   AnalysisSseEvent,
-  SseDocumentCommitPayload,
+  SseDonePayload,
+  SseDeltaPayload,
   SseErrorChunk,
-  SseFactUpsertPayload,
-  SseNarrativeClosePayload,
-  SseNarrativeFactPayload,
-  SseNarrativeOpenPayload,
-  SseNarrativeTextPayload,
+  SseFactPayload,
+  SseRefPayload,
 } from './sse'
 
 // =============================================================================
@@ -62,32 +60,20 @@ export const FactRowSchema = z.object({
   display_order: z.number().nullable().optional(),
 })
 
-export const NarrativeTextPartSchema = z.object({
-  kind: z.literal('text'),
+export const AnalysisTextPartSchema = z.object({
+  type: z.literal('text'),
   text: z.string(),
 })
 
-export const NarrativeFactRefPartSchema = z.object({
-  kind: z.literal('fact_ref'),
+export const AnalysisRefPartSchema = z.object({
+  type: z.literal('ref'),
   fact_id: z.string().min(1),
 })
 
-export const NarrativePartSchema = z.union([
-  NarrativeTextPartSchema,
-  NarrativeFactRefPartSchema,
+export const AnalysisPartSchema = z.discriminatedUnion('type', [
+  AnalysisTextPartSchema,
+  AnalysisRefPartSchema,
 ])
-
-export const NarrativeBlockTypeSchema = z.enum(['paragraph', 'heading', 'bullet_item'])
-
-export const NarrativeBlockSchema = z.object({
-  id: z.string().min(1),
-  type: NarrativeBlockTypeSchema,
-  parts: z.array(NarrativePartSchema).default([]),
-})
-
-export const NarrativeDocumentSchema = z.object({
-  blocks: z.array(NarrativeBlockSchema).default([]),
-})
 
 export const FormulaFactIdsSchema = z.record(z.array(z.string())).default({})
 
@@ -174,8 +160,8 @@ export const ResultChunkSchema = z.object({
   references: z.array(DataReferenceSchema).default([]),
   /** Structured facts backing the response */
   facts: z.array(FactRowSchema).default([]),
-  /** Structured narrative artifact for native SSE / NDJSON compatibility */
-  document: NarrativeDocumentSchema.nullable().optional(),
+  /** Flat structured analysis parts for the new SSE contract */
+  parts: z.array(AnalysisPartSchema).nullable().optional(),
   /** Optional stream version for compatibility routing */
   stream_version: z.string().nullable().optional(),
 })
@@ -253,11 +239,9 @@ export type StreamChunk = z.infer<typeof StreamChunkSchema>
 export type VerifiedClaim = z.infer<typeof VerifiedClaimSchema>
 export type VerificationMap = z.infer<typeof VerificationMapSchema>
 export type FactRow = z.infer<typeof FactRowSchema>
-export type NarrativeTextPart = z.infer<typeof NarrativeTextPartSchema>
-export type NarrativeFactRefPart = z.infer<typeof NarrativeFactRefPartSchema>
-export type NarrativePart = z.infer<typeof NarrativePartSchema>
-export type NarrativeBlock = z.infer<typeof NarrativeBlockSchema>
-export type NarrativeDocument = z.infer<typeof NarrativeDocumentSchema>
+export type AnalysisTextPart = z.infer<typeof AnalysisTextPartSchema>
+export type AnalysisRefPart = z.infer<typeof AnalysisRefPartSchema>
+export type AnalysisPart = z.infer<typeof AnalysisPartSchema>
 export type FormulaFactIds = z.infer<typeof FormulaFactIdsSchema>
 
 // =============================================================================
@@ -299,32 +283,22 @@ export interface StreamParserOptions {
   /**
    * SSE-only: one structured fact available to the client.
    */
-  onFactUpsert?: (payload: SseFactUpsertPayload) => void
+  onFact?: (payload: SseFactPayload) => void
 
   /**
-   * SSE-only: opens a structured narrative block.
+   * SSE-only: append a streamed text fragment.
    */
-  onNarrativeOpen?: (payload: SseNarrativeOpenPayload) => void
+  onDelta?: (payload: SseDeltaPayload) => void
 
   /**
-   * SSE-only: appends prose to a structured narrative block.
+   * SSE-only: append a streamed fact reference.
    */
-  onNarrativeText?: (payload: SseNarrativeTextPayload) => void
+  onRef?: (payload: SseRefPayload) => void
 
   /**
-   * SSE-only: appends a fact reference to a structured narrative block.
+   * SSE-only: authoritative terminal flat-parts artifact.
    */
-  onNarrativeFact?: (payload: SseNarrativeFactPayload) => void
-
-  /**
-   * SSE-only: closes a structured narrative block.
-   */
-  onNarrativeClose?: (payload: SseNarrativeClosePayload) => void
-
-  /**
-   * SSE-only: authoritative terminal document artifact.
-   */
-  onDocumentCommit?: (payload: SseDocumentCommitPayload) => void
+  onDone?: (payload: SseDonePayload) => void
 
   /**
    * SSE-only: low-level event hook for debugging / advanced consumers.
@@ -600,14 +574,12 @@ export async function streamAgentChat(options: {
 
 export type {
   AnalysisSseEvent,
-  SseDocumentCommitPayload,
+  SseDeltaPayload,
+  SseDonePayload,
   SseErrorChunk,
   SseErrorPayload,
-  SseFactUpsertPayload,
-  SseNarrativeClosePayload,
-  SseNarrativeFactPayload,
-  SseNarrativeOpenPayload,
-  SseNarrativeTextPayload,
+  SseFactPayload,
+  SseRefPayload,
   SseParserOptions,
 } from './sse'
 

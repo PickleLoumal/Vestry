@@ -1,37 +1,21 @@
 import { z } from 'zod'
 
-import {
-  FactRowSchema,
-  LogChunkSchema,
-  NarrativeBlockTypeSchema,
-  NarrativeDocumentSchema,
-} from './streaming'
+import { AnalysisPartSchema, FactRowSchema, LogChunkSchema } from './streaming'
 
-export const SseFactUpsertPayloadSchema = z.object({
+export const SseFactPayloadSchema = z.object({
   fact: FactRowSchema,
 })
 
-export const SseNarrativeOpenPayloadSchema = z.object({
-  block_id: z.string().min(1),
-  block_type: NarrativeBlockTypeSchema,
-})
-
-export const SseNarrativeTextPayloadSchema = z.object({
-  block_id: z.string().min(1),
+export const SseDeltaPayloadSchema = z.object({
   text: z.string(),
 })
 
-export const SseNarrativeFactPayloadSchema = z.object({
-  block_id: z.string().min(1),
+export const SseRefPayloadSchema = z.object({
   fact_id: z.string().min(1),
 })
 
-export const SseNarrativeClosePayloadSchema = z.object({
-  block_id: z.string().min(1),
-})
-
-export const SseDocumentCommitPayloadSchema = z.object({
-  document: NarrativeDocumentSchema.default({ blocks: [] }),
+export const SseDonePayloadSchema = z.object({
+  parts: z.array(AnalysisPartSchema).default([]),
   facts: z.array(FactRowSchema).default([]),
   formulas: z.record(z.string()).default({}),
   formula_fact_ids: z.record(z.array(z.string())).default({}),
@@ -52,33 +36,27 @@ export const SseErrorChunkSchema = z.object({
   recoverable: z.boolean().default(true),
 })
 
-export type SseFactUpsertPayload = z.infer<typeof SseFactUpsertPayloadSchema>
-export type SseNarrativeOpenPayload = z.infer<typeof SseNarrativeOpenPayloadSchema>
-export type SseNarrativeTextPayload = z.infer<typeof SseNarrativeTextPayloadSchema>
-export type SseNarrativeFactPayload = z.infer<typeof SseNarrativeFactPayloadSchema>
-export type SseNarrativeClosePayload = z.infer<typeof SseNarrativeClosePayloadSchema>
-export type SseDocumentCommitPayload = z.infer<typeof SseDocumentCommitPayloadSchema>
+export type SseFactPayload = z.infer<typeof SseFactPayloadSchema>
+export type SseDeltaPayload = z.infer<typeof SseDeltaPayloadSchema>
+export type SseRefPayload = z.infer<typeof SseRefPayloadSchema>
+export type SseDonePayload = z.infer<typeof SseDonePayloadSchema>
 export type SseErrorPayload = z.infer<typeof SseErrorPayloadSchema>
 export type SseErrorChunk = z.infer<typeof SseErrorChunkSchema>
 
 export type AnalysisSseEvent =
   | { event: 'log'; data: z.infer<typeof LogChunkSchema> }
-  | { event: 'fact_upsert'; data: SseFactUpsertPayload }
-  | { event: 'narrative_open'; data: SseNarrativeOpenPayload }
-  | { event: 'narrative_text'; data: SseNarrativeTextPayload }
-  | { event: 'narrative_fact'; data: SseNarrativeFactPayload }
-  | { event: 'narrative_close'; data: SseNarrativeClosePayload }
-  | { event: 'document_commit'; data: SseDocumentCommitPayload }
+  | { event: 'fact'; data: SseFactPayload }
+  | { event: 'delta'; data: SseDeltaPayload }
+  | { event: 'ref'; data: SseRefPayload }
+  | { event: 'done'; data: SseDonePayload }
   | { event: 'error'; data: SseErrorChunk }
 
 export interface SseParserOptions {
   onLog?: (chunk: z.infer<typeof LogChunkSchema>) => void
-  onFactUpsert?: (payload: SseFactUpsertPayload) => void
-  onNarrativeOpen?: (payload: SseNarrativeOpenPayload) => void
-  onNarrativeText?: (payload: SseNarrativeTextPayload) => void
-  onNarrativeFact?: (payload: SseNarrativeFactPayload) => void
-  onNarrativeClose?: (payload: SseNarrativeClosePayload) => void
-  onDocumentCommit?: (payload: SseDocumentCommitPayload) => void
+  onFact?: (payload: SseFactPayload) => void
+  onDelta?: (payload: SseDeltaPayload) => void
+  onRef?: (payload: SseRefPayload) => void
+  onDone?: (payload: SseDonePayload) => void
   onError?: (chunk: SseErrorChunk) => void
   onEvent?: (event: AnalysisSseEvent) => void
   onValidationError?: (error: z.ZodError, rawFrame: string) => void
@@ -143,35 +121,25 @@ const validateSseEvent = (event: string, payload: unknown): AnalysisSseEvent | n
         event: 'log',
         data: LogChunkSchema.parse(payload),
       }
-    case 'fact_upsert':
+    case 'fact':
       return {
-        event: 'fact_upsert',
-        data: SseFactUpsertPayloadSchema.parse(payload),
+        event: 'fact',
+        data: SseFactPayloadSchema.parse(payload),
       }
-    case 'narrative_open':
+    case 'delta':
       return {
-        event: 'narrative_open',
-        data: SseNarrativeOpenPayloadSchema.parse(payload),
+        event: 'delta',
+        data: SseDeltaPayloadSchema.parse(payload),
       }
-    case 'narrative_text':
+    case 'ref':
       return {
-        event: 'narrative_text',
-        data: SseNarrativeTextPayloadSchema.parse(payload),
+        event: 'ref',
+        data: SseRefPayloadSchema.parse(payload),
       }
-    case 'narrative_fact':
+    case 'done':
       return {
-        event: 'narrative_fact',
-        data: SseNarrativeFactPayloadSchema.parse(payload),
-      }
-    case 'narrative_close':
-      return {
-        event: 'narrative_close',
-        data: SseNarrativeClosePayloadSchema.parse(payload),
-      }
-    case 'document_commit':
-      return {
-        event: 'document_commit',
-        data: SseDocumentCommitPayloadSchema.parse(payload),
+        event: 'done',
+        data: SseDonePayloadSchema.parse(payload),
       }
     case 'error': {
       const parsed = SseErrorPayloadSchema.parse(payload)
@@ -219,23 +187,17 @@ function processFrame(
       case 'log':
         options.onLog?.(parsedEvent.data)
         break
-      case 'fact_upsert':
-        options.onFactUpsert?.(parsedEvent.data)
+      case 'fact':
+        options.onFact?.(parsedEvent.data)
         break
-      case 'narrative_open':
-        options.onNarrativeOpen?.(parsedEvent.data)
+      case 'delta':
+        options.onDelta?.(parsedEvent.data)
         break
-      case 'narrative_text':
-        options.onNarrativeText?.(parsedEvent.data)
+      case 'ref':
+        options.onRef?.(parsedEvent.data)
         break
-      case 'narrative_fact':
-        options.onNarrativeFact?.(parsedEvent.data)
-        break
-      case 'narrative_close':
-        options.onNarrativeClose?.(parsedEvent.data)
-        break
-      case 'document_commit':
-        options.onDocumentCommit?.(parsedEvent.data)
+      case 'done':
+        options.onDone?.(parsedEvent.data)
         break
       case 'error':
         options.onError?.(parsedEvent.data)

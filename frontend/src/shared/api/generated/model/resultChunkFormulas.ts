@@ -7,6 +7,6 @@
  */
 
 /**
- * LaTeX formulas from Quant calculations (e.g., opportunity_cost, concentration_ratio)
+ * LaTeX formulas from Quant (e.g. opportunity_cost, concentration_ratio)
  */
 export type ResultChunkFormulas = { [key: string]: string }

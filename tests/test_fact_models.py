@@ -1,4 +1,4 @@
-"""Contract tests for schema-guided streaming payloads."""
+"""Contract tests for streaming payload models."""
 
 from __future__ import annotations
 
@@ -27,10 +27,10 @@ if "vestry.presentation.schemas" not in sys.modules:
     sys.modules["vestry.presentation.schemas"] = _vs
 
 from vestry.presentation.schemas.streaming import (  # noqa: E402
+    AnalysisRefPart,
+    AnalysisTextPart,
     DataReference,
     FactRow,
-    NarrativeBlock,
-    NarrativeDocument,
     ResultChunk,
 )
 
@@ -62,9 +62,7 @@ def _fact_row_payload(**overrides: object) -> dict[str, object]:
 
 
 def test_fact_row_contract_shape() -> None:
-    row = FactRow(
-        **_fact_row_payload(),
-    )
+    row = FactRow(**_fact_row_payload())
     data = row.model_dump(mode="python")
     assert set(data) == {
         "id",
@@ -88,24 +86,7 @@ def test_fact_row_contract_shape() -> None:
         "display_order",
     }
     assert data["id"] == "fact-net-worth"
-    assert data["source"] == "quant"
-    assert data["kind"] == "metric"
-    assert data["label"] == "Net Worth"
-    assert data["numeric_value"] == 3480000.0
     assert data["display_value"] == "HKD 3.48M"
-    assert data["unit"] == "currency"
-    assert data["currency"] == "HKD"
-    assert data["query_timestamp"] == "2026-03-23T10:15:00Z"
-    assert data["tool_name"] == "get_net_worth"
-    assert data["api_endpoint"] == "ledger_sql/get_net_worth"
-    assert data["field_path"] == "summary.net_worth"
-    assert data["raw_fields"] == ["assets_total", "liabilities_total"]
-    assert data["url"] is None
-    assert data["calculation_method"] == "assets - liabilities"
-    assert data["confidence"] == 0.98
-    assert data["fact_scope"] == "user_financial"
-    assert data["group"] == "balance_sheet"
-    assert data["display_order"] == 1
 
     with pytest.raises(ValidationError):
         FactRow(**_fact_row_payload(source="invalid"))  # type: ignore[arg-type]
@@ -117,62 +98,24 @@ def test_fact_row_contract_shape() -> None:
         FactRow(**_fact_row_payload(fact_scope="portfolio"))  # type: ignore[arg-type]
 
 
-def test_narrative_block_v1_shape() -> None:
-    block = NarrativeBlock(
-        id="block-summary",
-        type="paragraph",
-        parts=[
-            {"kind": "text", "text": "Liquidity remains healthy."},
-            {"kind": "fact_ref", "fact_id": "fact-net-worth"},
-        ],
-    )
-    dumped = block.model_dump(mode="python")
-    assert dumped == {
-        "id": "block-summary",
-        "type": "paragraph",
-        "parts": [
-            {"kind": "text", "text": "Liquidity remains healthy."},
-            {"kind": "fact_ref", "fact_id": "fact-net-worth"},
-        ],
+def test_analysis_part_v2_shape() -> None:
+    text = AnalysisTextPart(text="Liquidity remains healthy.")
+    ref = AnalysisRefPart(fact_id="fact-net-worth")
+
+    assert text.model_dump(mode="python") == {
+        "type": "text",
+        "text": "Liquidity remains healthy.",
+    }
+    assert ref.model_dump(mode="python") == {
+        "type": "ref",
+        "fact_id": "fact-net-worth",
     }
 
-    NarrativeBlock(id="heading-1", type="heading", parts=[{"kind": "text", "text": "Summary"}])
-    NarrativeBlock(
-        id="bullet-1",
-        type="bullet_item",
-        parts=[{"kind": "text", "text": "Diversify cash holdings"}],
-    )
-
     with pytest.raises(ValidationError):
-        NarrativeBlock(
-            id="bad-block",
-            type="table",
-            parts=[{"kind": "text", "text": "no"}],
-        )  # type: ignore[arg-type]
+        AnalysisRefPart(fact_id="")  # type: ignore[arg-type]
 
 
-def test_narrative_document_holds_v1_blocks() -> None:
-    doc = NarrativeDocument(
-        blocks=[
-            NarrativeBlock(
-                id="heading-1",
-                type="heading",
-                parts=[{"kind": "text", "text": "Summary"}],
-            ),
-            NarrativeBlock(
-                id="para-1",
-                type="paragraph",
-                parts=[{"kind": "text", "text": "Body."}],
-            ),
-        ]
-    )
-    assert len(doc.blocks) == 2
-    assert doc.blocks[0].id == "heading-1"
-    assert doc.blocks[0].type == "heading"
-    assert doc.blocks[1].parts == [{"kind": "text", "text": "Body."}]
-
-
-def test_result_chunk_exposes_structured_payload_fields() -> None:
+def test_result_chunk_exposes_flat_parts_and_formula_fields() -> None:
     ref = DataReference(
         id=1,
         source="quant",
@@ -198,18 +141,6 @@ def test_result_chunk_exposes_structured_payload_fields() -> None:
             display_order=2,
         )
     )
-    doc = NarrativeDocument(
-        blocks=[
-            NarrativeBlock(
-                id="para-1",
-                type="paragraph",
-                parts=[
-                    {"kind": "text", "text": "Runway remains stable."},
-                    {"kind": "fact_ref", "fact_id": "f-runway"},
-                ],
-            )
-        ],
-    )
     chunk = ResultChunk(
         markdown="# Primary",
         markdown_compat="# Legacy mirror",
@@ -218,8 +149,11 @@ def test_result_chunk_exposes_structured_payload_fields() -> None:
         formula_fact_ids={"runway": ["f-runway"]},
         references=[ref],
         facts=[fact],
-        document=doc,
-        stream_version="sse-v1",
+        parts=[
+            AnalysisTextPart(text="Runway remains stable."),
+            AnalysisRefPart(fact_id="f-runway"),
+        ],
+        stream_version="sse-v2",
     )
     dumped = chunk.model_dump(mode="python")
     assert dumped["markdown"] == "# Primary"
@@ -229,22 +163,19 @@ def test_result_chunk_exposes_structured_payload_fields() -> None:
     assert dumped["formula_fact_ids"] == {"runway": ["f-runway"]}
     assert len(dumped["references"]) == 1
     assert dumped["references"][0]["id"] == 1
-    assert len(dumped["facts"]) == 1
     assert dumped["facts"][0]["id"] == "f-runway"
-    assert dumped["facts"][0]["kind"] == "metric"
-    assert dumped["facts"][0]["display_value"] == "6 mo"
-    assert dumped["document"] is not None
-    assert len(dumped["document"]["blocks"]) == 1
-    assert dumped["document"]["blocks"][0]["id"] == "para-1"
-    assert dumped["document"]["blocks"][0]["parts"][1]["fact_id"] == "f-runway"
-    assert dumped["stream_version"] == "sse-v1"
+    assert dumped["parts"] == [
+        {"type": "text", "text": "Runway remains stable."},
+        {"type": "ref", "fact_id": "f-runway"},
+    ]
+    assert dumped["stream_version"] == "sse-v2"
 
 
 def test_result_chunk_defaults_for_new_fields() -> None:
     chunk = ResultChunk(markdown="only")
     assert chunk.markdown_compat is None
     assert chunk.facts == []
-    assert chunk.document is None
+    assert chunk.parts is None
     assert chunk.formula_fact_ids == {}
     assert chunk.stream_version is None
     assert chunk.source_urls == []

@@ -1,4 +1,4 @@
-"""Pipeline resilience regressions for the offline-only Guardian split."""
+"""Pipeline resilience regressions for the flat parts + done-event stream."""
 
 from __future__ import annotations
 
@@ -10,6 +10,7 @@ import pytest
 
 from vestry.application.services.pipeline import PipelineService
 from vestry.domain.health import DataHealthReport
+from vestry.infrastructure.clients.llm import TextDelta, ToolCallDelta
 from vestry.orchestrator.models import OrchestrationResult, ToolCallRecord
 
 
@@ -22,8 +23,16 @@ def _parse_sse_frame(frame: str) -> tuple[str, dict[str, object]]:
 
 
 class _MarkdownFallbackStrategist:
-    async def synthesize_stream(self, **_kwargs):
-        yield "Local evidence only."
+    async def synthesize_stream(self, **kwargs):
+        if kwargs.get("markdown_compat"):
+            yield "Local evidence only."
+            return
+        yield TextDelta(text="Runway is ")
+        yield ToolCallDelta(
+            id="call_missing",
+            name="cite_fact",
+            arguments='{"fact_id":"fact_missing"}',
+        )
 
     async def close(self) -> None:
         return None
@@ -75,7 +84,7 @@ def _stub_fact_extractors(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.mark.asyncio
-async def test_deep_scan_sse_emits_document_commit_without_storing_verification_context() -> None:
+async def test_deep_scan_sse_emits_done_without_storing_verification_context() -> None:
     orchestrator = SimpleNamespace(run=AsyncMock(return_value=_healthy_result()))
     memory = MagicMock()
     memory.retrieve_context = AsyncMock(return_value=_empty_memory_context())
@@ -87,7 +96,7 @@ async def test_deep_scan_sse_emits_document_commit_without_storing_verification_
     frames = [frame async for frame in service.deep_scan_sse(query="q", session_id="offline-only")]
     parsed = [_parse_sse_frame(frame) for frame in frames]
 
-    assert parsed[-1][0] == "document_commit"
+    assert parsed[-1][0] == "done"
     assert parsed[-1][1]["markdown_compat"] == "Local evidence only."
     memory.store_interaction.assert_awaited_once()
     memory.store_verification_context.assert_not_awaited()
@@ -107,9 +116,9 @@ async def test_deep_scan_sse_succeeds_when_memory_has_no_verification_cache_api(
     parsed = [_parse_sse_frame(frame) for frame in frames]
     event_names = [event for event, _payload in parsed]
 
-    assert event_names[-1] == "document_commit"
+    assert event_names[-1] == "done"
     assert "error" not in event_names
-    assert parsed[-1][1]["document"] == {"blocks": []}
+    assert parsed[-1][1]["parts"] == []
     memory.store_interaction.assert_awaited_once()
 
 

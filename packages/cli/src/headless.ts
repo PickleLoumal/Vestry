@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import type { AnalysisSseEvent, ApiClient, SseDocumentCommitPayload } from "./api/client";
+import type { AnalysisSseEvent, ApiClient, SseDonePayload } from "./api/client";
 import { printJson, printText } from "./output";
 
 export interface HeadlessOptions {
@@ -14,8 +14,8 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
 }
 
-function renderDocumentFallback(commit: SseDocumentCommitPayload | null): string {
-  if (!commit?.document?.blocks?.length) {
+function renderPartsFallback(commit: SseDonePayload | null): string {
+  if (!commit?.parts?.length) {
     return "";
   }
 
@@ -23,57 +23,31 @@ function renderDocumentFallback(commit: SseDocumentCommitPayload | null): string
     (commit.facts ?? []).map((fact) => [fact.id, fact.display_value])
   );
 
-  const blocks = commit.document.blocks
-    .map((block) => {
-      const parts = Array.isArray(block.parts) ? block.parts : [];
-      const text = parts
-        .map((part) => {
-          if (!isRecord(part)) {
-            return "";
-          }
-
-          if (typeof part.text === "string") {
-            return part.text;
-          }
-
-          const factId =
-            typeof part.fact_id === "string"
-              ? part.fact_id
-              : typeof part.factId === "string"
-                ? part.factId
-                : null;
-          if (factId) {
-            return factsById.get(factId) ?? "";
-          }
-
-          if (typeof part.display_value === "string") {
-            return part.display_value;
-          }
-          if (typeof part.displayValue === "string") {
-            return part.displayValue;
-          }
-          if (typeof part.label === "string") {
-            return part.label;
-          }
-          return "";
-        })
-        .join("")
-        .trim();
-
-      if (!text) {
+  return commit.parts
+    .map((part) => {
+      if (!isRecord(part)) {
         return "";
       }
 
-      return block.type === "bullet_item" ? `- ${text}` : text;
-    })
-    .filter((block) => block.length > 0);
+      if (typeof part.text === "string") {
+        return part.text;
+      }
 
-  return blocks.join("\n\n");
+      const factId =
+        typeof part.fact_id === "string"
+          ? part.fact_id
+          : typeof part.factId === "string"
+            ? part.factId
+            : null;
+      return factId ? (factsById.get(factId) ?? `[${factId}]`) : "";
+    })
+    .join("")
+    .trim();
 }
 
 export async function runHeadless(api: ApiClient, opts: HeadlessOptions): Promise<void> {
   const sessionId = opts.sessionId || randomUUID();
-  let committedDocument: SseDocumentCommitPayload | null = null;
+  let committedResult: SseDonePayload | null = null;
   const allEvents: AnalysisSseEvent[] = [];
   let streamError: { detail: string; recoverable: boolean } | null = null;
 
@@ -90,8 +64,8 @@ export async function runHeadless(api: ApiClient, opts: HeadlessOptions): Promis
         printJson(event);
       }
 
-      if (event.event === "document_commit") {
-        committedDocument = event.data;
+      if (event.event === "done") {
+        committedResult = event.data;
       }
 
       if (event.event === "error") {
@@ -104,11 +78,11 @@ export async function runHeadless(api: ApiClient, opts: HeadlessOptions): Promis
   );
 
   if (opts.outputFormat === "text") {
-    const markdownCompat = committedDocument?.markdown_compat;
+    const markdownCompat = committedResult?.markdown_compat;
     const markdownFallback =
       markdownCompat && markdownCompat.trim().length > 0
         ? markdownCompat
-        : renderDocumentFallback(committedDocument);
+        : renderPartsFallback(committedResult);
     if (markdownFallback) {
       if (!streamError || streamError.recoverable) {
         printText(markdownFallback);
@@ -125,13 +99,13 @@ export async function runHeadless(api: ApiClient, opts: HeadlessOptions): Promis
       return;
     }
 
-    const tail = committedDocument ?? allEvents.at(-1);
+    const tail = committedResult ?? allEvents.at(-1);
     printText(JSON.stringify(tail ?? {}, null, 2));
     return;
   }
 
   if (streamError) {
-    if (streamError.recoverable && committedDocument) {
+    if (streamError.recoverable && committedResult) {
       return;
     }
     throw new Error(streamError.detail);

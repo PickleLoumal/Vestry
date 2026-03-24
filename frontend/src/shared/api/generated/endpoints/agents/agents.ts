@@ -98,11 +98,78 @@ export const analyzeStreamAgentsAnalyzeStreamPost = async (
   )
 }
 
-/**
- * Native SSE analysis stream (`text/event-stream`).
+export const getAnalyzeStreamAgentsAnalyzeStreamPostMutationOptions = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof analyzeStreamAgentsAnalyzeStreamPost>>,
+    TError,
+    { data: ChatStreamRequest },
+    TContext
+  >
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof analyzeStreamAgentsAnalyzeStreamPost>>,
+  TError,
+  { data: ChatStreamRequest },
+  TContext
+> => {
+  const mutationKey = ['analyzeStreamAgentsAnalyzeStreamPost']
+  const { mutation: mutationOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey } }
 
-Event types: `log`, `fact_upsert`, terminal `document_commit`, or `error`.
-SSE frame parsing is hand-maintained (see streaming migration spec).
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof analyzeStreamAgentsAnalyzeStreamPost>>,
+    { data: ChatStreamRequest }
+  > = (props) => {
+    const { data } = props ?? {}
+
+    return analyzeStreamAgentsAnalyzeStreamPost(data)
+  }
+
+  return { mutationFn, ...mutationOptions }
+}
+
+export type AnalyzeStreamAgentsAnalyzeStreamPostMutationResult = NonNullable<
+  Awaited<ReturnType<typeof analyzeStreamAgentsAnalyzeStreamPost>>
+>
+export type AnalyzeStreamAgentsAnalyzeStreamPostMutationBody = ChatStreamRequest
+export type AnalyzeStreamAgentsAnalyzeStreamPostMutationError = HTTPValidationError
+
+/**
+ * @summary Analyze Stream
+ */
+export const useAnalyzeStreamAgentsAnalyzeStreamPost = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof analyzeStreamAgentsAnalyzeStreamPost>>,
+      TError,
+      { data: ChatStreamRequest },
+      TContext
+    >
+  },
+  queryClient?: QueryClient
+): UseMutationResult<
+  Awaited<ReturnType<typeof analyzeStreamAgentsAnalyzeStreamPost>>,
+  TError,
+  { data: ChatStreamRequest },
+  TContext
+> => {
+  const mutationOptions = getAnalyzeStreamAgentsAnalyzeStreamPostMutationOptions(options)
+
+  return useMutation(mutationOptions, queryClient)
+}
+/**
+ * Native SSE analysis stream (parallel to `/analyze/stream` NDJSON).
+
+Emits `text/event-stream` with event types: `log`, `fact`, `delta`, `ref`,
+terminal `done`, or `error`.
  * @summary Analyze Sse
  */
 export type analyzeSseAgentsAnalyzeSsePostResponse200 = {
@@ -191,10 +258,7 @@ export type AnalyzeSseAgentsAnalyzeSsePostMutationError = HTTPValidationError
 /**
  * @summary Analyze Sse
  */
-export const useAnalyzeSseAgentsAnalyzeSsePost = <
-  TError = HTTPValidationError,
-  TContext = unknown,
->(
+export const useAnalyzeSseAgentsAnalyzeSsePost = <TError = HTTPValidationError, TContext = unknown>(
   options?: {
     mutation?: UseMutationOptions<
       Awaited<ReturnType<typeof analyzeSseAgentsAnalyzeSsePost>>,
@@ -214,79 +278,14 @@ export const useAnalyzeSseAgentsAnalyzeSsePost = <
 
   return useMutation(mutationOptions, queryClient)
 }
-
-export const getAnalyzeStreamAgentsAnalyzeStreamPostMutationOptions = <
-  TError = HTTPValidationError,
-  TContext = unknown,
->(options?: {
-  mutation?: UseMutationOptions<
-    Awaited<ReturnType<typeof analyzeStreamAgentsAnalyzeStreamPost>>,
-    TError,
-    { data: ChatStreamRequest },
-    TContext
-  >
-}): UseMutationOptions<
-  Awaited<ReturnType<typeof analyzeStreamAgentsAnalyzeStreamPost>>,
-  TError,
-  { data: ChatStreamRequest },
-  TContext
-> => {
-  const mutationKey = ['analyzeStreamAgentsAnalyzeStreamPost']
-  const { mutation: mutationOptions } = options
-    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
-      ? options
-      : { ...options, mutation: { ...options.mutation, mutationKey } }
-    : { mutation: { mutationKey } }
-
-  const mutationFn: MutationFunction<
-    Awaited<ReturnType<typeof analyzeStreamAgentsAnalyzeStreamPost>>,
-    { data: ChatStreamRequest }
-  > = (props) => {
-    const { data } = props ?? {}
-
-    return analyzeStreamAgentsAnalyzeStreamPost(data)
-  }
-
-  return { mutationFn, ...mutationOptions }
-}
-
-export type AnalyzeStreamAgentsAnalyzeStreamPostMutationResult = NonNullable<
-  Awaited<ReturnType<typeof analyzeStreamAgentsAnalyzeStreamPost>>
->
-export type AnalyzeStreamAgentsAnalyzeStreamPostMutationBody = ChatStreamRequest
-export type AnalyzeStreamAgentsAnalyzeStreamPostMutationError = HTTPValidationError
-
-/**
- * @summary Analyze Stream
- */
-export const useAnalyzeStreamAgentsAnalyzeStreamPost = <
-  TError = HTTPValidationError,
-  TContext = unknown,
->(
-  options?: {
-    mutation?: UseMutationOptions<
-      Awaited<ReturnType<typeof analyzeStreamAgentsAnalyzeStreamPost>>,
-      TError,
-      { data: ChatStreamRequest },
-      TContext
-    >
-  },
-  queryClient?: QueryClient
-): UseMutationResult<
-  Awaited<ReturnType<typeof analyzeStreamAgentsAnalyzeStreamPost>>,
-  TError,
-  { data: ChatStreamRequest },
-  TContext
-> => {
-  const mutationOptions = getAnalyzeStreamAgentsAnalyzeStreamPostMutationOptions(options)
-
-  return useMutation(mutationOptions, queryClient)
-}
 /**
  * Verify numbers in a markdown response against ground truth data.
 
-Requires that the session's analysis has already completed (context is cached).
-The frontend calls this after receiving a ResultChunk to annotate verified numbers.
+Manual/offline verification endpoint for deterministic Guardian checks.
+
+This is no longer part of the primary ChatPage SSE UX. It remains available
+for offline evaluation, regression coverage, or explicit operator workflows
+that seed verification context separately.
 
 Flow:
 1. Look up cached verification context by session_id

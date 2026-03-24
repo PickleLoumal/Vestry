@@ -9,6 +9,7 @@ import types
 from datetime import datetime
 from pathlib import Path
 
+import pytest
 import vestry
 
 _root = Path(vestry.__file__).resolve().parent
@@ -72,7 +73,7 @@ def test_fact_collector_assigns_opaque_ids_and_display_order() -> None:
         source="calc",
         kind="ratio",
         label="Runway",
-        display_value="6.0 months",
+        display_value="6.0个月",
         fact_scope="derived",
         field_path="metrics.survival_runway.months",
     )
@@ -117,6 +118,7 @@ def test_extract_quant_facts_emits_runway_and_net_worth() -> None:
     assert rw["source"] == "calc"
     assert rw["numeric_value"] == 6.2
     assert rw["unit"] == "months"
+    assert rw["display_value"] == "6.2个月"
 
 
 def test_extract_quant_facts_normalizes_market_under_quant_payload() -> None:
@@ -150,6 +152,58 @@ def test_extract_quant_facts_handles_string_price() -> None:
     rows = extract_quant_facts(payload)
     btc = next(r for r in rows if "BTC" in r["label"])
     assert btc["numeric_value"] == 98000.0
+
+
+def test_extract_quant_facts_emits_cashflow_aggregates_and_category_expenses() -> None:
+    payload = {
+        "metrics": {
+            "net_worth": {
+                "total_assets": 86_385.0,
+                "total_liabilities": 5_214.0,
+                "net_worth": 81_171.0,
+                "base_currency": "HKD",
+                "assets_breakdown": [],
+                "financial_structure": {
+                    "operational_net_worth": 80_000.0,
+                    "liquidity_coverage_months": 2.7,
+                    "debt_quality_score": 0.0,
+                    "mortgage_debt": 0.0,
+                    "other_debt": 5_214.0,
+                    "liquid_assets": 20_000.0,
+                    "diagnosis_tags": [],
+                },
+            },
+            "avg_monthly_income": 32_156.0,
+            "avg_monthly_expense": 31_786.0,
+            "avg_monthly_net_flow": 370.0,
+            "savings_rate": 1.1,
+            "top_expenses": [
+                ("购物", "19,594.82 HKD"),
+                ("旅行", "18,122.81 HKD"),
+                ("住房", "15,600.00 HKD"),
+            ],
+            "income_summary": [
+                ("工资", "83,850.00 HKD"),
+                ("红包", "11,341.99 HKD"),
+            ],
+        },
+    }
+    rows = extract_quant_facts(payload)
+    labels = {r["label"] for r in rows}
+    assert "Avg Monthly Income" in labels
+    assert "Savings Rate" in labels
+    assert "Expense: 购物" in labels
+    assert "Expense: 旅行" in labels
+    assert "Income: 工资" in labels
+    assert "Liquidity Coverage" in labels
+    assert "Debt Quality Score" in labels
+    shop = next(r for r in rows if r["label"] == "Expense: 购物")
+    assert shop["numeric_value"] == pytest.approx(19594.82)
+    assert shop["group"] == "expense_category"
+    inc = next(r for r in rows if r["label"] == "Avg Monthly Income")
+    assert inc["display_value"].endswith("/月")
+    liq = next(r for r in rows if r["label"] == "Liquidity Coverage")
+    assert "个月" in liq["display_value"]
 
 
 def test_extract_quant_facts_market_field_path_uses_current_price_when_price_absent() -> None:

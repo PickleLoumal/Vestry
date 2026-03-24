@@ -215,35 +215,41 @@ class FactRow(BaseModel):
 
 
 @agent_event
-class NarrativeBlock(BaseModel):
-    """One unit of structured narrative content for native SSE clients."""
+class AnalysisTextPart(BaseModel):
+    """Flat text fragment for the simplified analysis stream."""
 
-    model_config = STRICT_CONFIG
-
-    id: str = Field(
-        description="Stable block identifier for client-side reconciliation",
+    model_config = ConfigDict(
+        **{k: v for k, v in STRICT_CONFIG.items() if k != "str_strip_whitespace"},
+        str_strip_whitespace=False,
     )
 
-    type: Literal["paragraph", "heading", "bullet_item"] = Field(
-        description="Semantic block type for layout",
+    type: Literal["text"] = Field(
+        default="text",
+        description="Inline analysis part discriminator",
     )
-
-    parts: list[dict[str, Any]] = Field(
-        default_factory=list,
-        description="Ordered inline parts for the block body",
-    )
+    text: str = Field(description="Natural-language text fragment")
 
 
 @agent_event
-class NarrativeDocument(BaseModel):
-    """Ordered narrative blocks composing a structured final artifact."""
+class AnalysisRefPart(BaseModel):
+    """Structured fact reference for the simplified analysis stream."""
 
     model_config = STRICT_CONFIG
 
-    blocks: list[NarrativeBlock] = Field(
-        default_factory=list,
-        description="Sequential blocks for structured rendering",
+    type: Literal["ref"] = Field(
+        default="ref",
+        description="Inline analysis part discriminator",
     )
+    fact_id: str = Field(
+        min_length=1,
+        description="FactRow.id already emitted to the client",
+    )
+
+
+AnalysisPart = Annotated[
+    Union[AnalysisTextPart, AnalysisRefPart],
+    Field(discriminator="type"),
+]
 
 
 # =============================================================================
@@ -253,70 +259,48 @@ class NarrativeDocument(BaseModel):
 
 
 @agent_event
-class SseFactUpsertPayload(BaseModel):
-    """SSE `fact_upsert`: one structured fact available to the client."""
+class SseFactPayload(BaseModel):
+    """SSE `fact`: one structured fact available to the client."""
 
     model_config = STRICT_CONFIG
 
-    fact: FactRow = Field(description="Upserted fact row for client-side fact map")
+    fact: FactRow = Field(description="Fact row for client-side fact map")
 
 
 @agent_event
-class SseNarrativeOpenPayload(BaseModel):
-    """SSE `narrative_open`: opens a renderable block (Task 5+ live streaming)."""
+class SseDeltaPayload(BaseModel):
+    """SSE `delta`: one streamed prose fragment."""
 
     model_config = STRICT_CONFIG
 
-    block_id: str = Field(description="Stable block id for reconciliation")
-    block_type: Literal["paragraph", "heading", "bullet_item"] = Field(
-        description="Semantic block type",
-    )
+    text: str = Field(description="Text fragment to append to the flat parts buffer")
 
 
 @agent_event
-class SseNarrativeTextPayload(BaseModel):
-    """SSE `narrative_text`: append prose to a block."""
+class SseRefPayload(BaseModel):
+    """SSE `ref`: one streamed fact reference."""
 
     model_config = STRICT_CONFIG
 
-    block_id: str = Field(description="Target block id")
-    text: str = Field(description="Text fragment (JSON-escaped in the wire frame)")
-
-
-@agent_event
-class SseNarrativeFactPayload(BaseModel):
-    """SSE `narrative_fact`: clickable fact span (needs prior `fact_upsert`)."""
-
-    model_config = STRICT_CONFIG
-
-    block_id: str = Field(description="Target block id")
     fact_id: str = Field(
-        description="Fact id already emitted via fact_upsert",
+        min_length=1,
+        description="FactRow.id already emitted via `fact`",
     )
 
 
 @agent_event
-class SseNarrativeClosePayload(BaseModel):
-    """SSE `narrative_close`: closes a block."""
+class SseDonePayload(BaseModel):
+    """SSE `done`: terminal flat artifact for the tool-calling stream."""
 
     model_config = STRICT_CONFIG
 
-    block_id: str = Field(description="Block id to close")
-
-
-@agent_event
-class SseDocumentCommitPayload(BaseModel):
-    """SSE `document_commit`: terminal structured artifact for the stream."""
-
-    model_config = STRICT_CONFIG
-
-    document: NarrativeDocument = Field(
-        default_factory=NarrativeDocument,
-        description="Structured narrative artifact; Task 4 emits an empty skeleton",
+    parts: list[AnalysisPart] = Field(
+        default_factory=list,
+        description="Ordered flat parts composing the final analysis",
     )
     facts: list[FactRow] = Field(
         default_factory=list,
-        description="Full fact table snapshot aligned with document / markdown_compat",
+        description="Full fact table snapshot aligned with `parts`",
     )
     formulas: dict[str, str] = Field(
         default_factory=dict,
@@ -331,7 +315,7 @@ class SseDocumentCommitPayload(BaseModel):
     )
     markdown_compat: str | None = Field(
         default=None,
-        description="Optional legacy markdown mirror for migration",
+        description="Optional markdown mirror for fallback / legacy clients",
     )
 
 
@@ -492,7 +476,7 @@ class ResultChunk(BaseStreamChunk):
     Frontend should render markdown and optional source URLs.
 
     Native SSE / structured artifacts:
-        Prefer `facts` and `document` for structured clients; `markdown_compat` may
+        Prefer `facts` and `parts` for structured clients; `markdown_compat` may
         mirror legacy markdown when migrating.
 
     Citation Reference System (legacy):
@@ -545,12 +529,12 @@ class ResultChunk(BaseStreamChunk):
 
     facts: list[FactRow] = Field(
         default_factory=list,
-        description="Structured facts backing numeric claims in markdown or `document`",
+        description="Structured facts backing numeric claims in markdown or `parts`",
     )
 
-    document: NarrativeDocument | None = Field(
+    parts: list[AnalysisPart] | None = Field(
         default=None,
-        description="Structured narrative artifact when using schema-guided native SSE",
+        description="Flat structured analysis parts for tool-calling/native SSE clients",
     )
 
     stream_version: str | None = Field(

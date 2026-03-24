@@ -1,12 +1,7 @@
 import GradualBlur from '@/components/ui/GradualBlur'
-import { FormulaAccordion, Markdown, NarrativeRenderer, ReferenceList } from '@/components/widgets'
+import { AnalysisRenderer, FormulaAccordion, Markdown, ReferenceList } from '@/components/widgets'
 import { customFetch, streamAgentChat } from '@/shared/api'
-import {
-  type FactRow,
-  type LogChunk,
-  type NarrativeBlock,
-  type NarrativeDocument,
-} from '@/shared/api/streaming'
+import type { AnalysisPart, FactRow, LogChunk } from '@/shared/api/streaming'
 import { AnimatePresence, motion } from 'framer-motion'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ChatInput } from './ChatInput'
@@ -47,7 +42,8 @@ interface SessionHistoryItem {
   source_urls?: string[] | null
   references?: ChatMessage['references'] | null
   formulas?: ChatMessage['formulas'] | null
-  document?: NarrativeDocument | null
+  document?: unknown | null
+  parts?: AnalysisPart[] | null
   facts?: FactRow[] | null
   formula_fact_ids?: ChatMessage['formulaFactIds'] | null
   stream_version?: string | null
@@ -134,18 +130,123 @@ function createBatchedThrottle<T>(
   return { add, flush: flushBatch }
 }
 
-const EMPTY_DOCUMENT: NarrativeDocument = { blocks: [] }
+const EMPTY_PARTS: AnalysisPart[] = []
 
-const hasNarrativeBlocks = (
-  document: NarrativeDocument | null | undefined
-): document is NarrativeDocument => {
-  return Array.isArray(document?.blocks) && document.blocks.length > 0
+const cloneAnalysisPart = (part: AnalysisPart): AnalysisPart =>
+  part.type === 'text'
+    ? { type: 'text', text: part.text }
+    : { type: 'ref', fact_id: part.fact_id }
+
+const normalizeStoredAnalysisParts = (value: unknown): AnalysisPart[] => {
+  if (!Array.isArray(value)) {
+    return [...EMPTY_PARTS]
+  }
+
+  const normalized: AnalysisPart[] = []
+
+  for (const part of value) {
+    if (!part || typeof part !== 'object') {
+      continue
+    }
+
+    if ((part as { type?: unknown }).type === 'text' && typeof (part as { text?: unknown }).text === 'string') {
+      normalized.push({
+        type: 'text',
+        text: (part as { text: string }).text,
+      })
+      continue
+    }
+
+    if (
+      (part as { type?: unknown }).type === 'ref' &&
+      typeof (part as { fact_id?: unknown }).fact_id === 'string' &&
+      (part as { fact_id: string }).fact_id.length > 0
+    ) {
+      normalized.push({
+        type: 'ref',
+        fact_id: (part as { fact_id: string }).fact_id,
+      })
+    }
+  }
+
+  return normalized
 }
 
-const ensureNarrativeDocument = (
-  document: NarrativeDocument | null | undefined
-): NarrativeDocument => {
-  return document ? { blocks: [...document.blocks] } : { ...EMPTY_DOCUMENT }
+const hasAnalysisParts = (
+  parts: AnalysisPart[] | null | undefined
+): parts is AnalysisPart[] => Array.isArray(parts) && parts.length > 0
+
+const ensureAnalysisParts = (parts: AnalysisPart[] | null | undefined): AnalysisPart[] =>
+  normalizeStoredAnalysisParts(parts).map(cloneAnalysisPart)
+
+const legacyDocumentToParts = (document: unknown): AnalysisPart[] => {
+  if (
+    !document ||
+    typeof document !== 'object' ||
+    !Array.isArray((document as { blocks?: unknown }).blocks)
+  ) {
+    return [...EMPTY_PARTS]
+  }
+
+  const blocks = (document as { blocks: unknown[] }).blocks
+  const parts: AnalysisPart[] = []
+  let previousBlockType: unknown = null
+
+  for (const block of blocks) {
+    if (!block || typeof block !== 'object' || !Array.isArray((block as { parts?: unknown }).parts)) {
+      continue
+    }
+
+    const blockParts = (block as { parts: unknown[] }).parts
+    const blockType = (block as { type?: unknown }).type
+    const nextBlockParts: AnalysisPart[] = []
+
+    if (blockType === 'heading') {
+      nextBlockParts.push({ type: 'text', text: '## ' })
+    }
+
+    if (blockType === 'bullet_item') {
+      nextBlockParts.push({ type: 'text', text: '- ' })
+    }
+
+    for (const part of blockParts) {
+      if (!part || typeof part !== 'object') {
+        continue
+      }
+
+      if ((part as { kind?: unknown }).kind === 'text' && typeof (part as { text?: unknown }).text === 'string') {
+        nextBlockParts.push({
+          type: 'text',
+          text: (part as { text: string }).text,
+        })
+      }
+
+      if (
+        (part as { kind?: unknown }).kind === 'fact_ref' &&
+        typeof (part as { fact_id?: unknown }).fact_id === 'string'
+      ) {
+        nextBlockParts.push({
+          type: 'ref',
+          fact_id: (part as { fact_id: string }).fact_id,
+        })
+      }
+    }
+
+    if (!nextBlockParts.length) {
+      continue
+    }
+
+    if (parts.length) {
+      const separator =
+        blockType === 'bullet_item' && previousBlockType === 'bullet_item' ? '\n' : '\n\n'
+      parts.push({ type: 'text', text: separator })
+    }
+
+    parts.push(...nextBlockParts)
+    previousBlockType = blockType
+  }
+
+  return parts
 }
 
 const upsertFactRows = (existing: FactRow[] | undefined, nextFact: FactRow): FactRow[] => {
@@ -159,53 +260,34 @@ const upsertFactRows = (existing: FactRow[] | undefined, nextFact: FactRow): Fac
   return current.map((fact, index) => (index === nextIndex ? nextFact : fact))
 }
 
-const openNarrativeBlock = (
-  document: NarrativeDocument | null | undefined,
-  blockId: string,
-  blockType: NarrativeBlock['type']
-): NarrativeDocument => {
-  const nextDocument = ensureNarrativeDocument(document)
-  const nextBlocks = nextDocument.blocks.filter((block) => block.id !== blockId)
-  nextBlocks.push({
-    id: blockId,
-    type: blockType,
-    parts: [],
-  })
-  return { blocks: nextBlocks }
-}
+const appendAnalysisPart = (
+  parts: AnalysisPart[] | null | undefined,
+  part: AnalysisPart
+): AnalysisPart[] => [...ensureAnalysisParts(parts), cloneAnalysisPart(part)]
 
-const appendNarrativePart = (
-  document: NarrativeDocument | null | undefined,
-  blockId: string,
-  part: NarrativeBlock['parts'][number]
-): NarrativeDocument => {
-  const nextDocument = ensureNarrativeDocument(document)
-  let foundBlock = false
-
-  const blocks = nextDocument.blocks.map((block) => {
-    if (block.id !== blockId) {
-      return block
-    }
-
-    foundBlock = true
-    return {
-      ...block,
-      parts: [...block.parts, part],
-    }
-  })
-
-  if (!foundBlock) {
-    blocks.push({
-      id: blockId,
-      type: 'paragraph',
-      parts: [part],
-    })
+const deriveMarkdownFromParts = (
+  parts: AnalysisPart[] | null | undefined,
+  facts: FactRow[] | undefined
+): string => {
+  if (!parts?.length) {
+    return ''
   }
 
-  return { blocks }
+  const factLookup = new Map((facts ?? []).map((fact) => [fact.id, fact.display_value]))
+  return parts
+    .map((part) => {
+      if (part.type === 'text') {
+        return part.text
+      }
+      return factLookup.get(part.fact_id) ?? `[${part.fact_id}]`
+    })
+    .join('')
 }
 
-const deriveSourceUrlsFromFacts = (facts: FactRow[] | undefined, existing: string[] | undefined): string[] => {
+const deriveSourceUrlsFromFacts = (
+  facts: FactRow[] | undefined,
+  existing: string[] | undefined
+): string[] => {
   if (existing && existing.length > 0) {
     return existing
   }
@@ -230,13 +312,14 @@ interface StructuredStrategistRowProps {
 
 const StructuredStrategistRow = ({ msg, onFactSelect }: StructuredStrategistRowProps) => {
   const thinkingSteps = msg.thinkingSteps ?? []
-  const structuredDocument = msg.document ?? EMPTY_DOCUMENT
+  const parts = msg.parts ?? EMPTY_PARTS
   const facts = msg.facts ?? []
   const messageScopeId = `message-${msg.id}`
   const sourceUrls = deriveSourceUrlsFromFacts(facts, msg.sourceUrls)
-  const hasStructuredNarrative = hasNarrativeBlocks(structuredDocument)
+  const hasStructuredNarrative = hasAnalysisParts(parts)
   const fallbackMarkdown = msg.markdownCompat ?? msg.markdown ?? msg.content
-  const shouldRenderFallbackMarkdown = !msg.isLoading && !hasStructuredNarrative && !!fallbackMarkdown
+  const shouldRenderFallbackMarkdown =
+    !msg.isLoading && !hasStructuredNarrative && !!fallbackMarkdown
   const hasSourceUrls = sourceUrls.length > 0
   const hasFormulas = !!msg.formulas && Object.keys(msg.formulas).length > 0
 
@@ -270,8 +353,8 @@ const StructuredStrategistRow = ({ msg, onFactSelect }: StructuredStrategistRowP
       {(hasStructuredNarrative || shouldRenderFallbackMarkdown) && (
         <div className={msg.isLoading ? 'mt-4 max-w-5xl' : 'max-w-5xl'}>
           {hasStructuredNarrative ? (
-            <NarrativeRenderer
-              document={structuredDocument}
+            <AnalysisRenderer
+              parts={parts}
               facts={facts}
               selectedFactId={msg.selectedFactId ?? null}
               onFactSelect={(factId) => onFactSelect(msg.id, factId)}
@@ -295,7 +378,7 @@ const StructuredStrategistRow = ({ msg, onFactSelect }: StructuredStrategistRowP
         </div>
       )}
 
-      {facts.length > 0 && (
+      {!msg.isLoading && msg.sseComplete !== false && facts.length > 0 && (
         <ReferenceList
           scopeId={messageScopeId}
           facts={facts}
@@ -328,7 +411,9 @@ const StructuredStrategistRow = ({ msg, onFactSelect }: StructuredStrategistRowP
                       className="w-2.5 h-2.5"
                       onError={(event) => {
                         ;(event.target as HTMLImageElement).style.display = 'none'
-                        ;(event.target as HTMLImageElement).nextElementSibling?.classList.remove('hidden')
+                        ;(event.target as HTMLImageElement).nextElementSibling?.classList.remove(
+                          'hidden'
+                        )
                       }}
                     />
                     <span className="hidden text-[7px] font-medium text-zinc-500">
@@ -538,19 +623,31 @@ export default function ChatPage() {
         const sourceUrls = Array.isArray(item.source_urls) ? item.source_urls : []
         const references = Array.isArray(item.references) ? item.references : []
         const formulas = item.formulas ?? {}
-        const document = item.document ?? EMPTY_DOCUMENT
+        const storedParts = normalizeStoredAnalysisParts(item.parts)
+        const flatDocumentParts = normalizeStoredAnalysisParts(item.document)
+        const parts =
+          storedParts.length > 0
+            ? storedParts
+            : flatDocumentParts.length > 0
+              ? flatDocumentParts
+              : legacyDocumentToParts(item.document)
         const facts = Array.isArray(item.facts) ? item.facts : []
         const formulaFactIds = item.formula_fact_ids ?? {}
+        const content =
+          markdown ||
+          deriveMarkdownFromParts(parts, facts) ||
+          item.response_summary ||
+          'Analysis complete.'
 
         messages.push({
           id: msgId++,
           role: 'strategist',
-          content: markdown,
+          content,
           markdown,
           markdownCompat,
           sourceUrls,
           formulas,
-          document,
+          parts,
           facts,
           formulaFactIds,
           streamVersion: item.stream_version ?? null,
@@ -633,9 +730,10 @@ export default function ChatPage() {
       content: 'Initiating secure analysis pipeline…',
       timestamp: getTimeCode(),
       isLoading: true,
+      sseComplete: false,
       thinkingSteps: [],
       thinkingStartTime,
-      document: EMPTY_DOCUMENT,
+      parts: EMPTY_PARTS,
       facts: [],
       formulaFactIds: {},
       selectedFactId: null,
@@ -666,7 +764,7 @@ export default function ChatPage() {
       THROTTLE_INTERVAL_MS
     )
 
-    let hasCommittedDocument = false
+    let hasCommittedParts = false
 
     const updateLoadingMessage = (updater: (message: ChatMessage) => ChatMessage) => {
       if (!isCurrentRequest()) {
@@ -684,53 +782,46 @@ export default function ChatPage() {
       )
     }
 
-    const handleFactUpsert = (fact: FactRow) => {
+    const handleFact = (fact: FactRow) => {
       updateLoadingMessage((message) => ({
         ...message,
         facts: upsertFactRows(message.facts, fact),
       }))
     }
 
-    const handleNarrativeOpen = (blockId: string, blockType: NarrativeBlock['type']) => {
+    const handleDelta = (text: string) => {
       updateLoadingMessage((message) => ({
         ...message,
-        document: openNarrativeBlock(message.document, blockId, blockType),
-      }))
-    }
-
-    const handleNarrativeText = (blockId: string, text: string) => {
-      updateLoadingMessage((message) => ({
-        ...message,
-        document: appendNarrativePart(message.document, blockId, {
-          kind: 'text',
+        parts: appendAnalysisPart(message.parts, {
+          type: 'text',
           text,
         }),
       }))
     }
 
-    const handleNarrativeFact = (blockId: string, factId: string) => {
+    const handleRef = (factId: string) => {
       updateLoadingMessage((message) => ({
         ...message,
-        document: appendNarrativePart(message.document, blockId, {
-          kind: 'fact_ref',
+        parts: appendAnalysisPart(message.parts, {
+          type: 'ref',
           fact_id: factId,
         }),
       }))
     }
 
-    const handleDocumentCommit = (payload: {
-      document: NarrativeDocument
+    const handleDone = (payload: {
+      parts: AnalysisPart[]
       facts: FactRow[]
       formulas: Record<string, string>
       formula_fact_ids: Record<string, string[]>
       stream_version: string
       markdown_compat?: string | null
     }) => {
-      if (hasCommittedDocument || !isCurrentRequest()) {
+      if (hasCommittedParts || !isCurrentRequest()) {
         return
       }
 
-      hasCommittedDocument = true
+      hasCommittedParts = true
 
       const nextFacts = payload.facts ?? []
 
@@ -740,8 +831,13 @@ export default function ChatPage() {
             return message
           }
 
+          const nextParts = ensureAnalysisParts(payload.parts)
           const markdownCompat =
-            payload.markdown_compat ?? message.markdownCompat ?? message.markdown ?? ''
+            payload.markdown_compat ??
+            deriveMarkdownFromParts(nextParts, nextFacts) ??
+            message.markdownCompat ??
+            message.markdown ??
+            ''
 
           const nextSelectedFactId =
             message.selectedFactId && nextFacts.some((fact) => fact.id === message.selectedFactId)
@@ -754,7 +850,7 @@ export default function ChatPage() {
             content: markdownCompat,
             markdown: markdownCompat,
             markdownCompat,
-            document: payload.document ?? EMPTY_DOCUMENT,
+            parts: nextParts,
             facts: nextFacts,
             formulas: payload.formulas ?? {},
             formulaFactIds: payload.formula_fact_ids ?? {},
@@ -775,21 +871,18 @@ export default function ChatPage() {
         onLog: (chunk) => {
           addThinkingStep(chunk)
         },
-        onFactUpsert: (payload) => {
-          handleFactUpsert(payload.fact)
+        onFact: (payload) => {
+          handleFact(payload.fact)
         },
-        onNarrativeOpen: (payload) => {
-          handleNarrativeOpen(payload.block_id, payload.block_type)
+        onDelta: (payload) => {
+          handleDelta(payload.text)
         },
-        onNarrativeText: (payload) => {
-          handleNarrativeText(payload.block_id, payload.text)
+        onRef: (payload) => {
+          handleRef(payload.fact_id)
         },
-        onNarrativeFact: (payload) => {
-          handleNarrativeFact(payload.block_id, payload.fact_id)
-        },
-        onDocumentCommit: (payload) => {
+        onDone: (payload) => {
           flushThinkingSteps()
-          handleDocumentCommit(payload)
+          handleDone(payload)
         },
         onError: (chunk) => {
           throw new Error(chunk.detail || 'Unknown error')
@@ -823,13 +916,16 @@ export default function ChatPage() {
             content: `Error: ${errorMessage}`,
             markdown: undefined,
             markdownCompat: undefined,
-            document: EMPTY_DOCUMENT,
+            parts: EMPTY_PARTS,
             facts: [],
           }
         })
       )
     } finally {
       flushThinkingSteps()
+      setChatHistory((prev) =>
+        prev.map((m) => (m.id === loadingMessageId ? { ...m, sseComplete: true } : m))
+      )
       if (isCurrentRequest()) {
         activeStreamRef.current = null
         setIsProcessing(false)
@@ -947,10 +1043,7 @@ export default function ChatPage() {
                           }}
                         >
                           {msg.role === 'strategist' ? (
-                            <StructuredStrategistRow
-                              msg={msg}
-                              onFactSelect={handleFactSelect}
-                            />
+                            <StructuredStrategistRow msg={msg} onFactSelect={handleFactSelect} />
                           ) : (
                             <TranscriptRow msg={msg} />
                           )}

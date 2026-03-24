@@ -94,18 +94,18 @@ vi.mock('@/components/ui/GradualBlur', () => ({
 }))
 
 vi.mock('@/components/widgets', () => ({
-  NarrativeRenderer: ({
-    document,
+  AnalysisRenderer: ({
+    parts,
     facts,
     onFactSelect,
   }: {
-    document: Record<string, unknown>
+    parts: Array<Record<string, unknown>>
     facts: Array<{ id: string; display_value: string }>
     onFactSelect?: (factId: string) => void
   }) => (
-    <div data-testid="narrative-renderer">
-      <div data-testid="narrative-document">{JSON.stringify(document)}</div>
-      <div data-testid="narrative-facts">{facts.map((fact) => fact.display_value).join(',')}</div>
+    <div data-testid="analysis-renderer">
+      <div data-testid="analysis-parts">{JSON.stringify(parts)}</div>
+      <div data-testid="analysis-facts">{facts.map((fact) => fact.display_value).join(',')}</div>
       <button
         type="button"
         aria-label="select-first-fact"
@@ -173,12 +173,10 @@ type StreamCall = {
   body?: Record<string, unknown>
   signal?: AbortSignal
   onLog?: (chunk: Record<string, unknown>) => void
-  onFactUpsert?: (payload: { fact: Record<string, unknown> }) => void
-  onNarrativeOpen?: (payload: { block_id: string; block_type: string }) => void
-  onNarrativeText?: (payload: { block_id: string; text: string }) => void
-  onNarrativeFact?: (payload: { block_id: string; fact_id: string }) => void
-  onNarrativeClose?: (payload: { block_id: string }) => void
-  onDocumentCommit?: (payload: Record<string, unknown>) => void
+  onFact?: (payload: { fact: Record<string, unknown> }) => void
+  onDelta?: (payload: { text: string }) => void
+  onRef?: (payload: { fact_id: string }) => void
+  onDone?: (payload: Record<string, unknown>) => void
   onResult?: (chunk: Record<string, unknown>) => void
   resolve?: () => void
 }
@@ -207,30 +205,22 @@ const buildFact = (
   ...overrides,
 })
 
-const buildStructuredDocument = (text: string) => ({
-  blocks: [
-    {
-      id: 'block_0001',
-      type: 'paragraph' as const,
-      parts: [{ kind: 'text', text }],
-    },
-  ],
-})
+const buildParts = (text: string) => [{ type: 'text' as const, text }]
 
-const buildDocumentCommit = (
+const buildDone = (
   text: string,
   overrides: Partial<{
-    document: { blocks: Array<Record<string, unknown>> }
+    parts: Array<Record<string, unknown>>
     facts: Array<ReturnType<typeof buildFact>>
     formulas: Record<string, string>
     markdown_compat: string | null
   }> = {}
 ) => ({
-  document: buildStructuredDocument(text),
+  parts: buildParts(text),
   facts: [buildFact()],
   formulas: {},
   formula_fact_ids: {},
-  stream_version: 'sse_v1',
+  stream_version: 'sse_v2',
   markdown_compat: text,
   ...overrides,
 })
@@ -341,11 +331,80 @@ describe('ChatPage stream cancellation', () => {
     })
 
     act(() => {
-      firstCall.onDocumentCommit?.(buildDocumentCommit('stale result'))
+      firstCall.onDone?.(buildDone('stale result'))
     })
 
     expect(screen.queryByText('stale result')).not.toBeInTheDocument()
     expect(screen.queryByText(/Error:/)).not.toBeInTheDocument()
+  })
+
+  it('replays legacy block-based session history as flat analysis parts', async () => {
+    apiMocks.customFetch.mockImplementation((url: string) => {
+      if (url === '/agents/provider') {
+        return Promise.resolve({ provider: 'xai', model: 'test-model' })
+      }
+
+      if (url === '/quant/deepscan') {
+        return Promise.resolve({})
+      }
+
+      if (url === '/agents/sessions/session-b/history') {
+        return Promise.resolve([
+          {
+            id: 'hist-1',
+            query: 'legacy question',
+            created_at: '2026-03-24T00:00:00Z',
+            markdown: null,
+            markdown_compat: null,
+            response_summary: 'Legacy answer',
+            source_urls: [],
+            references: [],
+            formulas: {},
+            parts: [],
+            facts: [buildFact()],
+            formula_fact_ids: {},
+            stream_version: 'sse_v1',
+            document: {
+              blocks: [
+                {
+                  id: 'block_0001',
+                  type: 'heading',
+                  parts: [
+                    { kind: 'text', text: 'Legacy heading' },
+                  ],
+                },
+                {
+                  id: 'block_0002',
+                  type: 'bullet_item',
+                  parts: [
+                    { kind: 'text', text: 'Legacy answer ' },
+                    { kind: 'fact_ref', fact_id: 'fact_0001' },
+                  ],
+                },
+              ],
+            },
+          },
+        ])
+      }
+
+      if (url.startsWith('/agents/sessions/') && url.endsWith('/history')) {
+        return Promise.resolve([])
+      }
+
+      return Promise.resolve([])
+    })
+
+    render(<ChatPage />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'switch-session' }))
+
+    await waitFor(() => {
+      expect(screen.getByTestId('analysis-renderer')).toBeInTheDocument()
+    })
+
+    expect(screen.getByTestId('analysis-parts')).toHaveTextContent('## Legacy heading')
+    expect(screen.getByTestId('analysis-parts')).toHaveTextContent('- Legacy answer')
+    expect(screen.getByTestId('analysis-parts')).toHaveTextContent('fact_0001')
   })
 
   it('aborts the active stream when the component unmounts', async () => {
@@ -366,7 +425,7 @@ describe('ChatPage stream cancellation', () => {
     })
   })
 
-  it('consumes the SSE analysis path and stores structured narrative state', async () => {
+  it('consumes the SSE analysis path and stores flat analysis parts', async () => {
     render(<ChatPage />)
 
     sendMessage('show me my runway')
@@ -386,19 +445,18 @@ describe('ChatPage stream cancellation', () => {
         action: 'Synthesizing response',
         elapsed_ms: 12,
       })
-      firstCall.onFactUpsert?.({
+      firstCall.onFact?.({
         fact: buildFact({ url: 'https://example.com/runway-report' }),
       })
-      firstCall.onNarrativeOpen?.({
-        block_id: 'block_0001',
-        block_type: 'paragraph',
-      })
-      firstCall.onNarrativeText?.({
-        block_id: 'block_0001',
+      firstCall.onDelta?.({
         text: 'draft narrative',
       })
-      firstCall.onDocumentCommit?.(
-        buildDocumentCommit('committed narrative', {
+      firstCall.onDone?.(
+        buildDone('committed narrative', {
+          parts: [
+            { type: 'text', text: 'committed narrative ' },
+            { type: 'ref', fact_id: 'fact_0001' },
+          ],
           facts: [buildFact({ url: 'https://example.com/runway-report' })],
           formulas: {
             runway_math: '100-20',
@@ -409,11 +467,15 @@ describe('ChatPage stream cancellation', () => {
 
     await waitFor(() => {
       expect(screen.getByTestId('thinking-block')).toHaveTextContent('1:true')
-      expect(screen.getByTestId('narrative-renderer')).toHaveTextContent('USD 100')
+      expect(screen.getByTestId('analysis-renderer')).toHaveTextContent('USD 100')
     })
 
-    expect(screen.getByTestId('narrative-document')).toHaveTextContent('committed narrative')
-    expect(screen.getByTestId('narrative-document')).not.toHaveTextContent('draft narrative')
+    await act(async () => {
+      firstCall.resolve?.()
+    })
+
+    expect(screen.getByTestId('analysis-parts')).toHaveTextContent('committed narrative')
+    expect(screen.getByTestId('analysis-parts')).not.toHaveTextContent('draft narrative')
     expect(screen.getByTestId('evidence-panel')).toHaveTextContent(/^scope:message-\d+\|none\|fact_0001$/)
     expect(screen.queryByText('Verify numbers')).not.toBeInTheDocument()
     expect(screen.queryByTestId('markdown-fallback')).not.toBeInTheDocument()
@@ -426,10 +488,6 @@ describe('ChatPage stream cancellation', () => {
     expect(
       apiMocks.customFetch.mock.calls.some(([url]) => url === '/agents/verify')
     ).toBe(false)
-
-    await act(async () => {
-      firstCall.resolve?.()
-    })
   })
 
   it('keeps compatibility-mode replies on local evidence without /agents/verify', async () => {
@@ -444,9 +502,9 @@ describe('ChatPage stream cancellation', () => {
     const firstCall = streamCalls[0]
 
     act(() => {
-      firstCall.onDocumentCommit?.(
-        buildDocumentCommit('legacy markdown fallback', {
-          document: { blocks: [] },
+      firstCall.onDone?.(
+        buildDone('legacy markdown fallback', {
+          parts: [],
           facts: [buildFact({ url: 'https://example.com/fallback-evidence' })],
         })
       )
@@ -458,14 +516,14 @@ describe('ChatPage stream cancellation', () => {
       )
     })
 
+    await act(async () => {
+      firstCall.resolve?.()
+    })
+
     expect(screen.getByTestId('evidence-panel')).toHaveTextContent(/^scope:message-\d+\|none\|fact_0001$/)
     expect(screen.queryByText('Verify numbers')).not.toBeInTheDocument()
     expect(
       apiMocks.customFetch.mock.calls.some(([url]) => url === '/agents/verify')
     ).toBe(false)
-
-    await act(async () => {
-      firstCall.resolve?.()
-    })
   })
 })

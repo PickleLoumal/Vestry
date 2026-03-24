@@ -3441,10 +3441,48 @@ export const analyzeStreamAgentsAnalyzeStreamPostBody = zod
 export const analyzeStreamAgentsAnalyzeStreamPostResponse = zod.unknown()
 
 /**
+ * Native SSE analysis stream (parallel to `/analyze/stream` NDJSON).
+
+Emits `text/event-stream` with event types: `log`, `fact`, `delta`, `ref`,
+terminal `done`, or `error`.
+ * @summary Analyze Sse
+ */
+export const analyzeSseAgentsAnalyzeSsePostHeader = zod.object({
+  authorization: zod.string().describe('Bearer token for authentication'),
+})
+
+export const analyzeSseAgentsAnalyzeSsePostBodyQueryMax = 4000
+
+export const analyzeSseAgentsAnalyzeSsePostBody = zod
+  .object({
+    query: zod
+      .string()
+      .min(1)
+      .max(analyzeSseAgentsAnalyzeSsePostBodyQueryMax)
+      .describe("User's question or command"),
+    session_id: zod
+      .string()
+      .optional()
+      .describe('Session identifier for conversation memory. Auto-generated if not provided.'),
+    provider: zod
+      .union([zod.enum(['xai', 'gemini']), zod.null()])
+      .optional()
+      .describe(
+        "LLM provider to use: 'xai' for xAI/Grok, 'gemini' for Google Gemini. Defaults to config.llm_provider."
+      ),
+  })
+  .describe('Request schema for SDUI chat streaming.')
+
+export const analyzeSseAgentsAnalyzeSsePostResponse = zod.unknown()
+
+/**
  * Verify numbers in a markdown response against ground truth data.
 
-Requires that the session's analysis has already completed (context is cached).
-The frontend calls this after receiving a ResultChunk to annotate verified numbers.
+Manual/offline verification endpoint for deterministic Guardian checks.
+
+This is no longer part of the primary ChatPage SSE UX. It remains available
+for offline evaluation, regression coverage, or explicit operator workflows
+that seed verification context separately.
 
 Flow:
 1. Look up cached verification context by session_id

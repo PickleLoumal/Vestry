@@ -11,7 +11,9 @@ xAI-specific features (agentic tools, web_search) still use xai-sdk directly.
 
 from __future__ import annotations
 
+import json
 from collections.abc import AsyncGenerator
+from dataclasses import dataclass
 from functools import lru_cache
 from typing import Any, Literal
 
@@ -25,6 +27,26 @@ _PROVIDER_BASE_URLS: dict[str, str] = {
     "xai": "https://api.x.ai/v1",
     "gemini": "https://generativelanguage.googleapis.com/v1beta/openai/",
 }
+
+
+@dataclass(frozen=True, slots=True)
+class TextDelta:
+    text: str
+
+
+@dataclass(frozen=True, slots=True)
+class ToolCallDelta:
+    id: str
+    name: str
+    arguments: str
+
+
+@dataclass(slots=True)
+class _ToolCallBuffer:
+    id: str = ""
+    name: str = ""
+    arguments: str = ""
+    last_emitted_arguments: str = ""
 
 
 # =============================================================================
@@ -125,6 +147,63 @@ class AsyncLLMClient:
         """Get current provider."""
         return self._provider
 
+    def _require_enabled(self) -> None:
+        if not self.enabled:
+            provider_name = self._provider.upper()
+            raise RuntimeError(
+                f"LLM endpoint not configured. Set {provider_name}_API_KEY in config/.env.local"
+            )
+
+    def _create_openai_client(self):
+        import openai
+
+        return openai.AsyncOpenAI(
+            api_key=self._api_key,
+            base_url=self._base_url,
+        )
+
+    @staticmethod
+    def _maybe_complete_tool_call(
+        buffers: dict[int, _ToolCallBuffer],
+        raw_tool_call: Any,
+    ) -> ToolCallDelta | None:
+        index = int(getattr(raw_tool_call, "index", 0))
+        buffer = buffers.setdefault(index, _ToolCallBuffer())
+
+        tool_call_id = getattr(raw_tool_call, "id", None)
+        if isinstance(tool_call_id, str) and tool_call_id:
+            buffer.id = tool_call_id
+
+        function = getattr(raw_tool_call, "function", None)
+        function_name = getattr(function, "name", None)
+        if isinstance(function_name, str) and function_name:
+            buffer.name = function_name
+
+        function_arguments = getattr(function, "arguments", None)
+        if isinstance(function_arguments, str) and function_arguments:
+            buffer.arguments += function_arguments
+
+        if not buffer.id or not buffer.name or not buffer.arguments:
+            return None
+
+        if buffer.arguments == buffer.last_emitted_arguments:
+            return None
+
+        try:
+            parsed = json.loads(buffer.arguments)
+        except json.JSONDecodeError:
+            return None
+
+        if not isinstance(parsed, dict):
+            return None
+
+        buffer.last_emitted_arguments = buffer.arguments
+        return ToolCallDelta(
+            id=buffer.id,
+            name=buffer.name,
+            arguments=buffer.arguments,
+        )
+
     async def chat_stream(
         self,
         messages: list[dict[str, str]],
@@ -147,22 +226,13 @@ class AsyncLLMClient:
         Raises:
             RuntimeError: If no LLM is configured.
         """
-        if not self.enabled:
-            provider_name = self._provider.upper()
-            raise RuntimeError(
-                f"LLM endpoint not configured. Set {provider_name}_API_KEY in config/.env.local"
-            )
+        self._require_enabled()
 
         effective_model = model or self._model
 
         # Unified OpenAI-compatible streaming for all providers
         try:
-            import openai
-
-            client = openai.AsyncOpenAI(
-                api_key=self._api_key,
-                base_url=self._base_url,
-            )
+            client = self._create_openai_client()
 
             stream = await client.chat.completions.create(
                 model=effective_model,
@@ -195,6 +265,89 @@ class AsyncLLMClient:
         except Exception as e:
             logger.exception(
                 "llm_chat_stream_error",
+                provider=self._provider,
+                model=effective_model,
+                error=str(e),
+            )
+            raise
+
+    async def chat_stream_with_tools(
+        self,
+        messages: list[dict[str, str]],
+        tools: list[dict[str, Any]],
+        max_tokens: int = 4096,
+        temperature: float = 0.2,
+        model: str | None = None,
+    ) -> AsyncGenerator[TextDelta | ToolCallDelta, None]:
+        """
+        Stream chat completion with OpenAI-compatible text and tool-call deltas.
+        """
+        self._require_enabled()
+
+        effective_model = model or self._model
+
+        try:
+            client = self._create_openai_client()
+            stream = await client.chat.completions.create(
+                model=effective_model,
+                messages=messages,  # type: ignore[arg-type]
+                tools=tools,
+                max_tokens=max_tokens,
+                temperature=temperature,
+                stream=True,
+            )
+
+            text_delta_count = 0
+            tool_delta_count = 0
+            tool_call_buffers: dict[int, _ToolCallBuffer] = {}
+
+            async for chunk in stream:
+                delta = chunk.choices[0].delta
+                if delta.content:
+                    text_delta_count += 1
+                    yield TextDelta(text=delta.content)
+
+                for raw_tool_call in getattr(delta, "tool_calls", []) or []:
+                    completed = self._maybe_complete_tool_call(tool_call_buffers, raw_tool_call)
+                    if completed is None:
+                        continue
+                    tool_delta_count += 1
+                    yield completed
+
+            for buffer in tool_call_buffers.values():
+                if not buffer.id or not buffer.name or not buffer.arguments:
+                    continue
+                if buffer.arguments == buffer.last_emitted_arguments:
+                    continue
+                try:
+                    parsed = json.loads(buffer.arguments)
+                except json.JSONDecodeError:
+                    continue
+                if not isinstance(parsed, dict):
+                    continue
+                tool_delta_count += 1
+                yield ToolCallDelta(
+                    id=buffer.id,
+                    name=buffer.name,
+                    arguments=buffer.arguments,
+                )
+
+            logger.debug(
+                "llm_chat_stream_with_tools_complete",
+                provider=self._provider,
+                model=effective_model,
+                text_delta_count=text_delta_count,
+                tool_delta_count=tool_delta_count,
+            )
+
+        except ImportError:
+            raise RuntimeError(
+                "openai library not available. "
+                "It should be installed via langchain-openai dependency."
+            )
+        except Exception as e:
+            logger.exception(
+                "llm_chat_stream_with_tools_error",
                 provider=self._provider,
                 model=effective_model,
                 error=str(e),

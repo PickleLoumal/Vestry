@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 
 import { cn } from '../../lib/utils'
 import type { DataReference, FactRow } from '@/shared/api/streaming'
@@ -8,6 +8,8 @@ interface ReferenceListProps {
   references?: DataReference[]
   selectedFactId?: string | null
   scopeId?: string
+  /** When false, list body is expanded on mount (e.g. tests). Default: collapsed. */
+  defaultOpen?: boolean
 }
 
 /** Source type styles - grayscale only for evidence surfaces */
@@ -53,7 +55,16 @@ export const ReferenceList = ({
   references = [],
   selectedFactId = null,
   scopeId,
+  defaultOpen = false,
 }: ReferenceListProps) => {
+  const [isOpen, setIsOpen] = useState(defaultOpen)
+
+  useEffect(() => {
+    if (selectedFactId) {
+      setIsOpen(true)
+    }
+  }, [selectedFactId])
+
   useEffect(() => {
     if (!selectedFactId) {
       return
@@ -63,162 +74,172 @@ export const ReferenceList = ({
       behavior: 'smooth',
       block: 'nearest',
     })
-  }, [scopeId, selectedFactId])
+  }, [scopeId, selectedFactId, isOpen])
 
   if (!facts.length && !references.length) {
     return null
   }
 
+  const toggleButton = (label: string, count: number) => (
+    <button
+      type="button"
+      data-testid="evidence-toggle"
+      aria-expanded={isOpen}
+      onClick={() => setIsOpen((open) => !open)}
+      className="flex items-center gap-2 text-[11px] text-zinc-400 hover:text-zinc-600 transition-colors select-none"
+    >
+      <svg
+        className={cn('w-3 h-3 transition-transform', isOpen && 'rotate-90')}
+        fill="none"
+        stroke="currentColor"
+        viewBox="0 0 24 24"
+        aria-hidden
+      >
+        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
+      </svg>
+      <span className="font-medium">{label}</span>
+      <span className="text-zinc-300">({count})</span>
+    </button>
+  )
+
   if (facts.length) {
     return (
-      <div className="mt-8 pt-6 border-t border-zinc-100">
-        <div className="mb-4 text-[11px] font-medium text-zinc-500 select-none">evidence</div>
-        <div className="space-y-3">
-          {facts.map((fact) => {
-            const isSelected = selectedFactId === fact.id
+      <div className="mt-8 pt-6 border-t border-zinc-100" data-testid="evidence-panel">
+        {toggleButton('evidence', facts.length)}
+        {isOpen && (
+          <div className="mt-4 space-y-3">
+            {facts.map((fact) => {
+              const isSelected = selectedFactId === fact.id
 
-            return (
-              <div
-                key={fact.id}
-                id={getScopedPanelId('fact', fact.id, scopeId)}
-                className={cn('flex gap-3 text-[12px] leading-relaxed scroll-mt-24', isSelected && 'text-zinc-900')}
-              >
-                <span className="w-20 shrink-0 font-mono text-[11px] text-zinc-400 tracking-tight">
-                  {fact.id}
-                </span>
+              return (
+                <div
+                  key={fact.id}
+                  id={getScopedPanelId('fact', fact.id, scopeId)}
+                  className={cn('flex gap-3 text-[12px] leading-relaxed scroll-mt-24', isSelected && 'text-zinc-900')}
+                >
+                  <span className="w-20 shrink-0 font-mono text-[11px] text-zinc-400 tracking-tight">
+                    {fact.id}
+                  </span>
 
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
-                    <span className="text-zinc-700">{fact.label}</span>
-                    <span className="text-zinc-900 tabular-nums">{fact.display_value}</span>
-                    <span
-                      className={cn(
-                        'font-mono text-[11px] tracking-tight',
-                        sourceStyles[fact.source] ?? 'text-zinc-500'
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+                      <span className="text-zinc-700">{fact.label}</span>
+                      <span className="text-zinc-900 tabular-nums">{fact.display_value}</span>
+                      <span
+                        className={cn(
+                          'font-mono text-[11px] tracking-tight',
+                          sourceStyles[fact.source] ?? 'text-zinc-500'
+                        )}
+                      >
+                        {fact.source}
+                      </span>
+                    </div>
+
+                    <div className="mt-1 flex flex-wrap gap-x-2 gap-y-1 text-[11px] text-zinc-500">
+                      {fact.tool_name && (
+                        <span className="font-mono tracking-tight">{fact.tool_name}</span>
                       )}
-                    >
-                      {fact.source}
-                    </span>
-                  </div>
-
-                  <div className="mt-1 flex flex-wrap gap-x-2 gap-y-1 text-[11px] text-zinc-500">
-                    {fact.tool_name && (
-                      <span className="font-mono tracking-tight">{fact.tool_name}</span>
-                    )}
-                    {fact.api_endpoint && (
-                      <>
-                        <span className="text-zinc-300">·</span>
-                        <span className="font-mono tracking-tight">{fact.api_endpoint}</span>
-                      </>
-                    )}
-                    {fact.calculation_method && (
-                      <>
-                        <span className="text-zinc-300">·</span>
-                        <span>{fact.calculation_method}</span>
-                      </>
-                    )}
-                    {fact.url && (
-                      <>
-                        <span className="text-zinc-300">·</span>
-                        <a
-                          href={fact.url}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="hover:text-zinc-700 hover:underline"
-                        >
-                          {extractDomain(fact.url)}
-                        </a>
-                      </>
-                    )}
-                    {fact.query_timestamp && (
-                      <>
-                        <span className="text-zinc-300">·</span>
-                        <span>{formatTimestamp(fact.query_timestamp)}</span>
-                      </>
-                    )}
+                      {fact.api_endpoint && (
+                        <>
+                          <span className="text-zinc-300">·</span>
+                          <span className="font-mono tracking-tight">{fact.api_endpoint}</span>
+                        </>
+                      )}
+                      {fact.calculation_method && (
+                        <>
+                          <span className="text-zinc-300">·</span>
+                          <span>{fact.calculation_method}</span>
+                        </>
+                      )}
+                      {fact.url && (
+                        <>
+                          <span className="text-zinc-300">·</span>
+                          <a
+                            href={fact.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="hover:text-zinc-700 hover:underline"
+                          >
+                            {extractDomain(fact.url)}
+                          </a>
+                        </>
+                      )}
+                      {fact.query_timestamp && (
+                        <>
+                          <span className="text-zinc-300">·</span>
+                          <span>{formatTimestamp(fact.query_timestamp)}</span>
+                        </>
+                      )}
+                    </div>
                   </div>
                 </div>
-              </div>
-            )
-          })}
-        </div>
+              )
+            })}
+          </div>
+        )}
       </div>
     )
   }
 
   return (
-    <div className="mt-8 pt-6 border-t border-zinc-100">
-      <div className="mb-4 text-[11px] font-medium text-zinc-500 select-none">
-        references
-      </div>
-      <div className="space-y-2">
-        {references.map((ref) => (
-          <div
-            key={ref.id}
-            id={getScopedPanelId('ref', String(ref.id), scopeId)}
-            className="flex gap-2 text-[12px] leading-relaxed"
-          >
-            {/* Reference number */}
-            <span className="text-zinc-400 tabular-nums w-6 shrink-0">
-              [{ref.id}]
-            </span>
-            
-            {/* Reference details */}
-            <div className="flex-1 text-zinc-600 flex flex-wrap items-baseline gap-x-1">
-              {/* Label */}
-              <span className="text-zinc-700">{ref.label}</span>
-              
-              {/* Separator */}
-              <span className="text-zinc-300">·</span>
-              
-              {/* Source type */}
-              <span
-                className={cn(
-                  'font-mono text-[11px] tracking-tight',
-                  sourceStyles[ref.source] || 'text-zinc-500'
+    <div className="mt-8 pt-6 border-t border-zinc-100" data-testid="evidence-panel">
+      {toggleButton('references', references.length)}
+      {isOpen && (
+        <div className="mt-4 space-y-2">
+          {references.map((ref) => (
+            <div
+              key={ref.id}
+              id={getScopedPanelId('ref', String(ref.id), scopeId)}
+              className="flex gap-2 text-[12px] leading-relaxed"
+            >
+              <span className="text-zinc-400 tabular-nums w-6 shrink-0">[{ref.id}]</span>
+
+              <div className="flex-1 text-zinc-600 flex flex-wrap items-baseline gap-x-1">
+                <span className="text-zinc-700">{ref.label}</span>
+
+                <span className="text-zinc-300">·</span>
+
+                <span
+                  className={cn(
+                    'font-mono text-[11px] tracking-tight',
+                    sourceStyles[ref.source] || 'text-zinc-500'
+                  )}
+                >
+                  {ref.source}
+                </span>
+
+                {ref.api_endpoint && (
+                  <>
+                    <span className="text-zinc-300">·</span>
+                    <span className="text-zinc-400 font-mono text-[11px]">{ref.api_endpoint}</span>
+                  </>
                 )}
-              >
-                {ref.source}
-              </span>
 
-              {/* API endpoint (for quant sources) */}
-              {ref.api_endpoint && (
-                <>
-                  <span className="text-zinc-300">·</span>
-                  <span className="text-zinc-400 font-mono text-[11px]">
-                    {ref.api_endpoint}
-                  </span>
-                </>
-              )}
+                {ref.calculation_method && (
+                  <>
+                    <span className="text-zinc-300">·</span>
+                    <span className="text-zinc-400 text-[11px]">{ref.calculation_method}</span>
+                  </>
+                )}
 
-              {/* Calculation method (for calc sources) */}
-              {ref.calculation_method && (
-                <>
-                  <span className="text-zinc-300">·</span>
-                  <span className="text-zinc-400 text-[11px]">
-                    {ref.calculation_method}
-                  </span>
-                </>
-              )}
-
-              {/* URL (for scout sources) */}
-              {ref.url && (
-                <>
-                  <span className="text-zinc-300">·</span>
-                  <a
-                    href={ref.url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="text-zinc-400 hover:text-zinc-600 hover:underline text-[11px]"
-                  >
-                    {extractDomain(ref.url)}
-                  </a>
-                </>
-              )}
+                {ref.url && (
+                  <>
+                    <span className="text-zinc-300">·</span>
+                    <a
+                      href={ref.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-zinc-400 hover:text-zinc-600 hover:underline text-[11px]"
+                    >
+                      {extractDomain(ref.url)}
+                    </a>
+                  </>
+                )}
+              </div>
             </div>
-          </div>
-        ))}
-      </div>
+          ))}
+        </div>
+      )}
     </div>
   )
 }

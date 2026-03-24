@@ -91,11 +91,9 @@ export type {
 export {
   // Zod Schemas
   FactRowSchema,
-  NarrativeTextPartSchema,
-  NarrativeFactRefPartSchema,
-  NarrativePartSchema,
-  NarrativeBlockSchema,
-  NarrativeDocumentSchema,
+  AnalysisTextPartSchema,
+  AnalysisRefPartSchema,
+  AnalysisPartSchema,
   FormulaFactIdsSchema,
   LogChunkSchema,
   ProgressChunkSchema,
@@ -116,11 +114,9 @@ export {
 
 export type {
   FactRow,
-  NarrativeTextPart,
-  NarrativeFactRefPart,
-  NarrativePart,
-  NarrativeBlock,
-  NarrativeDocument,
+  AnalysisTextPart,
+  AnalysisRefPart,
+  AnalysisPart,
   FormulaFactIds,
   // Streaming types (inferred from Zod)
   LogChunk as StreamLogChunk, // Aliased to avoid conflict with generated LogChunk
@@ -133,14 +129,12 @@ export type {
   UseAgentStreamOptions,
   DataReference,
   AnalysisSseEvent,
-  SseDocumentCommitPayload,
+  SseDonePayload,
   SseErrorChunk,
   SseErrorPayload,
-  SseFactUpsertPayload,
-  SseNarrativeClosePayload,
-  SseNarrativeFactPayload,
-  SseNarrativeOpenPayload,
-  SseNarrativeTextPayload,
+  SseFactPayload,
+  SseDeltaPayload,
+  SseRefPayload,
   SseParserOptions,
   // Verification types (Guardian Phase 2)
   VerifiedClaim,

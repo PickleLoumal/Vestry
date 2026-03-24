@@ -25,34 +25,23 @@ from pydantic import BaseModel
 
 from vestry.agents.quant.facts import extract_quant_facts
 from vestry.agents.scout.facts import extract_scout_facts
-from vestry.agents.strategist.formatters import render_document_markdown_compat
-from vestry.agents.strategist.opcodes import (
-    OpcodeProtocolError,
-    OpcodeValidationError,
-    OpcodeNarrativeTranslator,
-    TranslatedNarrativeEvent,
-    parse_opcode_line,
-)
 from vestry.application.services.facts import FactCollector
 from vestry.application.services.references import data_references_from_facts
 from vestry.config import settings
 from vestry.domain.health import DataHealthReport, DataHealthStatus
 from vestry.domain.interfaces import IGuardianAgent, IOrchestrator, IStrategistAgent
+from vestry.infrastructure.clients.llm import TextDelta, ToolCallDelta
 from vestry.ledger.repositories.analytics import LedgerAnalyticsRepository
 from vestry.logging import get_logger
 from vestry.presentation.schemas.streaming import (
     LogChunk,
-    NarrativeBlock,
-    NarrativeDocument,
     ResultChunk,
-    SseDocumentCommitPayload,
+    SseDeltaPayload,
+    SseDonePayload,
     SseErrorPayload,
-    SseFactUpsertPayload,
+    SseFactPayload,
     SseLogPayload,
-    SseNarrativeClosePayload,
-    SseNarrativeFactPayload,
-    SseNarrativeOpenPayload,
-    SseNarrativeTextPayload,
+    SseRefPayload,
     TextStreamChunk,
 )
 
@@ -69,7 +58,7 @@ logger = get_logger(__name__)
 
 
 class SseProtocolOrderError(ValueError):
-    """Raised when `narrative_fact` references a `fact_id` before `fact_upsert`."""
+    """Raised when a streamed `ref` references a fact before `fact`."""
 
 
 def to_sse(event: str, payload: BaseModel | dict[str, Any]) -> str:
@@ -81,29 +70,27 @@ def to_sse(event: str, payload: BaseModel | dict[str, Any]) -> str:
     line = json.dumps(data, separators=(",", ":"), ensure_ascii=False)
     return f"event: {event}\ndata: {line}\n\n"
 
-
-def ensure_fact_emitted_before_narrative_reference(
+def ensure_fact_emitted_before_reference(
     seen_fact_ids: set[str],
     fact_id: str,
 ) -> None:
     if fact_id not in seen_fact_ids:
         raise SseProtocolOrderError(
-            f"narrative_fact references fact_id {fact_id!r} before fact_upsert",
+            f"ref references fact_id {fact_id!r} before fact",
         )
 
-
-def build_document_commit_event(
+def build_done_event(
     *,
-    document: NarrativeDocument | None,
+    parts: list[dict[str, Any]],
     facts: list[Any],
     formulas: dict[str, str],
     formula_fact_ids: dict[str, list[str]],
     stream_version: str,
     markdown_compat: str | None = None,
-) -> SseDocumentCommitPayload:
-    """Build terminal `document_commit` payload (facts + structured document)."""
-    return SseDocumentCommitPayload(
-        document=document if document is not None else NarrativeDocument(),
+) -> SseDonePayload:
+    """Build terminal `done` payload (facts + flat parts)."""
+    return SseDonePayload(
+        parts=list(parts),
         facts=list(facts),
         formulas=dict(formulas),
         formula_fact_ids=dict(formula_fact_ids),
@@ -144,7 +131,7 @@ def _terminal_result_chunk_ndjson(
     references: list[Any] | None = None,
     facts: list[Any] | None = None,
     formula_fact_ids: dict[str, list[str]] | None = None,
-    document: Any | None = None,
+    parts: list[dict[str, Any]] | None = None,
 ) -> str:
     """One NDJSON line for every terminal ResultChunk (aligned stream contract)."""
     return (
@@ -156,62 +143,37 @@ def _terminal_result_chunk_ndjson(
             references=list(references or []),
             facts=list(facts or []),
             formula_fact_ids=dict(formula_fact_ids or {}),
-            document=document,
+            parts=list(parts) if parts is not None else None,
             stream_version="ndjson_v1",
         ).model_dump_json(exclude_none=True)
         + "\n"
     )
 
 
-def _narrative_event_to_sse(event: TranslatedNarrativeEvent) -> str:
-    if event.name == "narrative_open":
-        return to_sse(
-            "narrative_open",
-            SseNarrativeOpenPayload(
-                block_id=event.payload["block_id"],
-                block_type=event.payload["block_type"],  # type: ignore[arg-type]
-            ),
-        )
-    if event.name == "narrative_text":
-        return to_sse(
-            "narrative_text",
-            SseNarrativeTextPayload(
-                block_id=event.payload["block_id"],
-                text=event.payload["text"],
-            ),
-        )
-    if event.name == "narrative_fact":
-        return to_sse(
-            "narrative_fact",
-            SseNarrativeFactPayload(
-                block_id=event.payload["block_id"],
-                fact_id=event.payload["fact_id"],
-            ),
-        )
-    if event.name == "narrative_close":
-        return to_sse(
-            "narrative_close",
-            SseNarrativeClosePayload(block_id=event.payload["block_id"]),
-        )
-    raise ValueError(f"unsupported narrative event {event.name!r}")
+def _render_parts_markdown_compat(
+    parts: list[dict[str, Any]],
+    facts: list[Any],
+) -> str:
+    fact_map = {getattr(fact, "id", ""): fact for fact in facts}
+    rendered: list[str] = []
+    for part in parts:
+        if part.get("type") == "text":
+            text = part.get("text")
+            if isinstance(text, str):
+                rendered.append(text)
+            continue
 
+        if part.get("type") == "ref":
+            fact_id = part.get("fact_id")
+            if not isinstance(fact_id, str):
+                continue
+            fact = fact_map.get(fact_id)
+            if fact is not None:
+                rendered.append(getattr(fact, "display_value", fact_id))
+            else:
+                rendered.append(f"[{fact_id}]")
 
-def _prepend_warning_block(
-    document: NarrativeDocument | None,
-    warning: str | None,
-) -> NarrativeDocument | None:
-    if document is None or not warning:
-        return document
-    document.blocks.insert(
-        0,
-        NarrativeBlock(
-            id="warning_0000",
-            type="paragraph",
-            parts=[{"kind": "text", "text": warning}],
-        ),
-    )
-    return document
-
+    return "".join(rendered).strip()
 
 class PipelineService:
     """Tool-driven analysis pipeline with Dependency Injection and Memory."""
@@ -437,13 +399,13 @@ class PipelineService:
                 )
                 if transport == "sse":
                     yield to_sse(
-                        "document_commit",
-                        build_document_commit_event(
-                            document=None,
+                        "done",
+                        build_done_event(
+                            parts=[],
                             facts=[],
                             formulas={},
                             formula_fact_ids={},
-                            stream_version="sse_v1",
+                            stream_version="sse_v2",
                             markdown_compat=self._render_health_error(health),
                         ),
                     )
@@ -462,13 +424,13 @@ class PipelineService:
                 )
                 if transport == "sse":
                     yield to_sse(
-                        "document_commit",
-                        build_document_commit_event(
-                            document=None,
+                        "done",
+                        build_done_event(
+                            parts=[],
                             facts=[],
                             formulas={},
                             formula_fact_ids={},
-                            stream_version="sse_v1",
+                            stream_version="sse_v2",
                             markdown_compat=self._render_onboarding(health),
                         ),
                     )
@@ -523,7 +485,7 @@ class PipelineService:
 
             # Stream Strategist output.
             # - NDJSON keeps legacy markdown token deltas.
-            # - Native SSE prefers compact opcode lines + translator-driven narrative events.
+            # - Native SSE prefers flat parts via text/tool-call deltas.
             strategist_to_use = self._strategist
             if provider:
                 from vestry.agents.strategist import StrategistAgent
@@ -531,18 +493,17 @@ class PipelineService:
 
             token_count = 0
             markdown = "Analysis complete."
-            committed_document: NarrativeDocument | None = None
+            committed_parts: list[dict[str, Any]] = []
             structured_stream_succeeded = False
 
             if transport == "sse":
                 seen_fact_ids: set[str] = set()
                 for fact_row in fact_rows:
-                    yield to_sse("fact_upsert", SseFactUpsertPayload(fact=fact_row))
+                    yield to_sse("fact", SseFactPayload(fact=fact_row))
                     seen_fact_ids.add(fact_row.id)
 
-                translator = OpcodeNarrativeTranslator(fact_ids=seen_fact_ids)
                 try:
-                    async for opcode_line in strategist_to_use.synthesize_stream(
+                    async for item in strategist_to_use.synthesize_stream(
                         scout=scout_payload,
                         quant=quant_payload,
                         issues=quant_payload.get("issues", []),
@@ -552,43 +513,54 @@ class PipelineService:
                         facts=fact_rows,
                     ):
                         token_count += 1
-                        opcode = parse_opcode_line(opcode_line)
-                        for event in translator.push(opcode):
-                            if event.name == "narrative_fact":
-                                ensure_fact_emitted_before_narrative_reference(
-                                    seen_fact_ids,
-                                    event.payload["fact_id"],
-                                )
-                            yield _narrative_event_to_sse(event)
+                        if isinstance(item, TextDelta):
+                            if not item.text:
+                                continue
+                            committed_parts.append({"type": "text", "text": item.text})
+                            yield to_sse("delta", SseDeltaPayload(text=item.text))
+                            continue
 
-                    for event in translator.flush():
-                        if event.name == "narrative_fact":
-                            ensure_fact_emitted_before_narrative_reference(
-                                seen_fact_ids,
-                                event.payload["fact_id"],
+                        if isinstance(item, ToolCallDelta):
+                            if item.name != "cite_fact":
+                                raise ValueError(f"unsupported tool call {item.name!r}")
+                            try:
+                                arguments = json.loads(item.arguments)
+                            except json.JSONDecodeError as exc:
+                                raise ValueError("cite_fact arguments must be valid JSON") from exc
+                            if not isinstance(arguments, dict):
+                                raise ValueError("cite_fact arguments must be a JSON object")
+                            fact_id = arguments.get("fact_id")
+                            if not isinstance(fact_id, str) or not fact_id:
+                                raise ValueError("cite_fact requires non-empty fact_id")
+                            ensure_fact_emitted_before_reference(seen_fact_ids, fact_id)
+                            committed_parts.append({"type": "ref", "fact_id": fact_id})
+                            yield to_sse("ref", SseRefPayload(fact_id=fact_id))
+                            continue
+
+                        if isinstance(item, str):
+                            raise TypeError(
+                                "structured strategist stream must yield TextDelta or ToolCallDelta"
                             )
-                        yield _narrative_event_to_sse(event)
 
-                    committed_document = translator.document
-                    markdown = (
-                        render_document_markdown_compat(committed_document, fact_rows)
-                        or "Analysis complete."
-                    )
+                        raise TypeError(
+                            f"unsupported strategist stream item {type(item).__name__}"
+                        )
+
+                    markdown = _render_parts_markdown_compat(committed_parts, fact_rows)
                     structured_stream_succeeded = True
                 except (
-                    OpcodeValidationError,
-                    OpcodeProtocolError,
                     SseProtocolOrderError,
                     ValueError,
+                    TypeError,
                 ) as err:
                     logger.warning(
-                        "strategist_opcode_stream_fallback",
+                        "strategist_tool_stream_fallback",
                         error=str(err),
                         error_type=type(err).__name__,
                     )
                     yield emit_log(
                         agent="strategist",
-                        action="Structured opcode stream invalid; using markdown fallback",
+                        action="Structured tool stream invalid; using markdown fallback",
                         phase="synthesis",
                         metadata={"error": str(err), "error_type": type(err).__name__},
                     )
@@ -603,10 +575,14 @@ class PipelineService:
                         facts=fact_rows,
                         markdown_compat=True,
                     ):
+                        if not isinstance(token, str):
+                            raise TypeError(
+                                "markdown_compat strategist stream must yield raw strings"
+                            )
                         full_markdown += token
                         token_count += 1
                     markdown = full_markdown.strip() or "Analysis complete."
-                    committed_document = NarrativeDocument()
+                    committed_parts = []
             else:
                 full_markdown = ""
                 async for token in strategist_to_use.synthesize_stream(
@@ -619,6 +595,10 @@ class PipelineService:
                     facts=fact_rows,
                     markdown_compat=True,
                 ):
+                    if not isinstance(token, str):
+                        raise TypeError(
+                            "markdown_compat strategist stream must yield raw strings"
+                        )
                     full_markdown += token
                     token_count += 1
                     yield TextStreamChunk(content=token).model_dump_json() + "\n"
@@ -626,8 +606,13 @@ class PipelineService:
 
             warning = health.get_warning_message()
             if structured_stream_succeeded:
-                committed_document = _prepend_warning_block(committed_document, warning)
-            if warning:
+                if warning:
+                    committed_parts = [
+                        {"type": "text", "text": f"{warning} "},
+                        *committed_parts,
+                    ]
+                    markdown = _render_parts_markdown_compat(committed_parts, fact_rows)
+            elif warning:
                 markdown = f"> {warning}\n\n{markdown}"
 
             yield emit_log(
@@ -649,12 +634,8 @@ class PipelineService:
             references_dicts = [ref.model_dump() for ref in references]
             facts_payload = [f.model_dump(mode="json") for f in fact_rows]
             formula_fact_ids = _build_formula_fact_ids(formulas, fact_rows)
-            stream_version = "sse_v1" if transport == "sse" else "ndjson_v1"
-            stored_document = (
-                committed_document.model_dump(mode="json")
-                if committed_document is not None
-                else None
-            )
+            stream_version = "sse_v2" if transport == "sse" else "ndjson_v1"
+            stored_document = list(committed_parts) if transport == "sse" else None
 
             # Include "Analysis complete" in persisted thinking steps
             complete_line = emit_log(
@@ -690,7 +671,9 @@ class PipelineService:
                     document=stored_document,
                     facts=facts_payload if facts_payload else None,
                     formula_fact_ids=formula_fact_ids if formula_fact_ids else None,
-                    markdown_compat=markdown,
+                    markdown_compat=(
+                        None if structured_stream_succeeded else markdown
+                    ),
                     stream_version=stream_version,
                     success=True,
                 )
@@ -742,14 +725,16 @@ class PipelineService:
             # Frontend replaces streamed text with this authoritative version
             if transport == "sse":
                 yield to_sse(
-                    "document_commit",
-                    build_document_commit_event(
-                        document=committed_document,
+                    "done",
+                    build_done_event(
+                        parts=committed_parts,
                         facts=fact_rows,
                         formulas=formulas,
                         formula_fact_ids=formula_fact_ids,
                         stream_version=stream_version,
-                        markdown_compat=markdown,
+                        markdown_compat=(
+                            None if structured_stream_succeeded else markdown
+                        ),
                     ),
                 )
             else:
@@ -760,7 +745,7 @@ class PipelineService:
                     references=references,
                     facts=fact_rows,
                     formula_fact_ids=formula_fact_ids,
-                    document=None,
+                    parts=None,
                 )
 
         except Exception as e:

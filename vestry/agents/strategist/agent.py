@@ -11,7 +11,6 @@ v6.0 Architecture (Citation-Free):
 
 from __future__ import annotations
 
-import json
 import re
 import time
 from collections.abc import AsyncGenerator
@@ -19,21 +18,27 @@ from typing import Any, Literal
 
 from langfuse import observe
 
-from vestry.infrastructure.clients.llm import AsyncLLMClient
+from vestry.infrastructure.clients.llm import AsyncLLMClient, TextDelta, ToolCallDelta
 from vestry.infrastructure.rag.models import KnowledgeEntry
 from vestry.logging import get_logger
-from vestry.prompts.strategist.system import build_system_prompt
 from vestry.presentation.schemas.streaming import FactRow
+from vestry.prompts.strategist.system import build_system_prompt
 
 from .formatters import (
     format_fact_catalog,
     format_memory_context,
     format_quant_data,
     format_scout_data,
+    normalize_prompt_feed,
 )
 from .models import Citation, StrategistOutput
 
 logger = get_logger(__name__)
+
+# Completion budget for Strategist streaming and blocking calls. OpenAI-compatible APIs
+# often cap output (commonly 8k–16k); very large values may be ignored or truncated server-side.
+# Increase only if your provider documents a higher limit.
+STRATEGIST_MAX_COMPLETION_TOKENS = 16_384
 
 
 class StrategistAgent:
@@ -125,7 +130,7 @@ class StrategistAgent:
                     {"role": "system", "content": system_prompt},
                     {"role": "user", "content": user_prompt},
                 ],
-                max_tokens=4096,
+                max_tokens=STRATEGIST_MAX_COMPLETION_TOKENS,
                 temperature=1.0,
                 enable_web_search=True,
             )
@@ -167,13 +172,13 @@ class StrategistAgent:
         cfo_knowledge: list[KnowledgeEntry] | None = None,
         facts: list[FactRow] | None = None,
         markdown_compat: bool = False,
-    ) -> AsyncGenerator[str, None]:
+    ) -> AsyncGenerator[str | TextDelta | ToolCallDelta, None]:
         """
-        Stream Strategist output either as compact opcode lines or markdown tokens.
+        Stream Strategist output either as tool-call deltas or markdown tokens.
 
         Structured mode (default):
-        - yields one compact opcode JSON line at a time
-        - opcode lines are newline-delimited in the LLM stream and re-buffered here
+        - yields `TextDelta` and `ToolCallDelta` items
+        - numeric facts are referenced via the `cite_fact` tool
 
         Compatibility mode:
         - set `markdown_compat=True`
@@ -191,7 +196,7 @@ class StrategistAgent:
             cfo_knowledge: RAG-retrieved CFO principles (optional)
 
         Yields:
-            str: Compact opcode lines or markdown deltas depending on `markdown_compat`
+            Tool-call deltas by default, or markdown deltas in compat mode
         """
         start_time = time.time()
         logger.info(
@@ -210,8 +215,7 @@ class StrategistAgent:
             if markdown_compat:
                 yield fallback.markdown
             else:
-                for line in self._encode_fallback_markdown_as_opcodes(fallback.markdown):
-                    yield line
+                yield TextDelta(text=self._fallback_markdown_to_plain_text(fallback.markdown))
             return
 
         try:
@@ -235,15 +239,20 @@ class StrategistAgent:
             if markdown_compat:
                 async for token in self.llm.chat_stream(
                     messages=messages,
-                    max_tokens=4096,
+                    max_tokens=STRATEGIST_MAX_COMPLETION_TOKENS,
                     temperature=1.0,
                 ):
                     token_count += 1
                     yield token
             else:
-                async for line in self._stream_compact_opcode_lines(messages):
+                async for chunk in self.llm.chat_stream_with_tools(
+                    messages=messages,
+                    tools=[self._build_citation_tool_definition()],
+                    max_tokens=STRATEGIST_MAX_COMPLETION_TOKENS,
+                    temperature=1.0,
+                ):
                     token_count += 1
-                    yield line
+                    yield chunk
 
             duration_ms = int((time.time() - start_time) * 1000)
             logger.info(
@@ -259,8 +268,7 @@ class StrategistAgent:
             if markdown_compat:
                 yield fallback.markdown
             else:
-                for line in self._encode_fallback_markdown_as_opcodes(fallback.markdown):
-                    yield line
+                yield TextDelta(text=self._fallback_markdown_to_plain_text(fallback.markdown))
 
     async def close(self):
         await self.llm.close()
@@ -293,32 +301,50 @@ class StrategistAgent:
         parts: list[str] = []
 
         # 0. Data availability header (critical anti-hallucination signal)
-        parts.append(self._build_data_availability_header(quant, scout))
+        parts.append(normalize_prompt_feed(self._build_data_availability_header(quant, scout)))
 
         # 1. Memory context
         if memory_section := format_memory_context(memory_context):
-            parts.append(memory_section)
+            parts.append(normalize_prompt_feed(memory_section))
 
         # 2. User query
-        parts.append(f"## User Query\n{user_query or 'General financial overview'}")
+        parts.append(f"User query:\n{user_query or 'General financial overview'}")
 
         # 3. Quant data
         quant_section, _ = format_quant_data(quant)
         if quant_section:
-            parts.append(quant_section)
+            parts.append(normalize_prompt_feed(quant_section))
 
         # 4. Scout data
         if scout_section := format_scout_data(scout):
-            parts.append(scout_section)
+            parts.append(normalize_prompt_feed(scout_section))
 
         # 5. Issues
         if issues:
-            parts.append(f"## Data Issues\n- " + "\n- ".join(issues[:3]))
+            parts.append("Data issues:\n" + "\n".join(issues[:3]))
 
         if structured:
-            parts.append(self._build_opcode_output_contract(facts or []))
+            parts.append(format_fact_catalog(facts or []))
 
         return "\n\n".join(parts)
+
+    @staticmethod
+    def _build_citation_tool_definition() -> dict[str, Any]:
+        return {
+            "type": "function",
+            "function": {
+                "name": "cite_fact",
+                "description": "Reference one fact row by id.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "fact_id": {"type": "string"},
+                    },
+                    "required": ["fact_id"],
+                    "additionalProperties": False,
+                },
+            },
+        }
 
     @staticmethod
     def _build_data_availability_header(
@@ -450,64 +476,6 @@ class StrategistAgent:
 
         urls = scout.get("source_urls", [])
         return citations, urls
-
-    @staticmethod
-    def _build_opcode_output_contract(facts: list[FactRow]) -> str:
-        return "\n\n".join(
-            [
-                "## Output Contract",
-                "Return ONLY newline-delimited compact JSON opcodes. Emit exactly one JSON object per line.",
-                (
-                    "Allowed opcodes (v1 only):\n"
-                    '{"o":"open","k":"p"}\n'
-                    '{"o":"open","k":"h"}\n'
-                    '{"o":"open","k":"b"}\n'
-                    '{"o":"txt","v":"Your runway is "}\n'
-                    '{"o":"fact","id":"fact_0001"}\n'
-                    '{"o":"close"}'
-                ),
-                (
-                    "Rules:\n"
-                    "- Use only `open`, `close`, `txt`, and `fact`\n"
-                    "- `k` maps to: `p` paragraph, `h` heading, `b` bullet_item\n"
-                    "- Never emit markdown, code fences, prose outside JSON, arrays, or comments\n"
-                    "- Never emit `br` or `bullet` in v1\n"
-                    "- Use `fact` for any numeric value already present in the fact catalog\n"
-                    "- Use `txt` for plain prose only"
-                ),
-                format_fact_catalog(facts),
-            ]
-        )
-
-    async def _stream_compact_opcode_lines(
-        self,
-        messages: list[dict[str, str]],
-    ) -> AsyncGenerator[str, None]:
-        buffer = ""
-        async for token in self.llm.chat_stream(
-            messages=messages,
-            max_tokens=4096,
-            temperature=0.2,
-        ):
-            buffer += token
-            while "\n" in buffer:
-                line, buffer = buffer.split("\n", 1)
-                stripped = line.strip()
-                if stripped:
-                    yield stripped
-
-        tail = buffer.strip()
-        if tail:
-            yield tail
-
-    @staticmethod
-    def _encode_fallback_markdown_as_opcodes(markdown: str) -> list[str]:
-        text = StrategistAgent._fallback_markdown_to_plain_text(markdown)
-        return [
-            json.dumps({"o": "open", "k": "p"}, separators=(",", ":")),
-            json.dumps({"o": "txt", "v": text}, separators=(",", ":"), ensure_ascii=False),
-            json.dumps({"o": "close"}, separators=(",", ":")),
-        ]
 
     @staticmethod
     def _fallback_markdown_to_plain_text(markdown: str) -> str:

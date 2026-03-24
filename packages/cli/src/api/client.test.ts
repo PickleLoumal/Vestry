@@ -27,21 +27,16 @@ const runwayFact = {
   display_order: 0
 } as const;
 
-test("parseAnalysisSseFrames parses chunked SSE frames and preserves document_commit payload", () => {
+test("parseAnalysisSseFrames parses chunked SSE frames and preserves done payload", () => {
   const chunks = [
     'event: log\ndata: {"type":"log","agent":"strategist","action":"Synth',
     'esizing response","timestamp":1,"metadata":null,"elapsed_ms":12,"phase":"synthesis"}\n\n',
-    `event: fact_upsert\ndata: ${JSON.stringify({ fact: runwayFact })}\n\n`,
-    `event: document_commit\ndata: ${JSON.stringify({
-      document: {
-        blocks: [
-          {
-            id: "block_0001",
-            type: "paragraph",
-            parts: [{ kind: "text", text: "Runway is stable." }]
-          }
-        ]
-      },
+    `event: fact\ndata: ${JSON.stringify({ fact: runwayFact })}\n\n`,
+    `event: done\ndata: ${JSON.stringify({
+      parts: [
+        { type: "text", text: "Runway is stable. " },
+        { type: "ref", fact_id: "fact_0001" }
+      ],
       facts: [runwayFact],
       formulas: {
         runway_months: "\\\\frac{cash}{burn}"
@@ -49,7 +44,7 @@ test("parseAnalysisSseFrames parses chunked SSE frames and preserves document_co
       formula_fact_ids: {
         runway_months: ["fact_0001"]
       },
-      stream_version: "sse_v1",
+      stream_version: "sse_v2",
       markdown_compat: "# Runway\n\n7.5 months"
     })}\n\n`
   ];
@@ -66,13 +61,13 @@ test("parseAnalysisSseFrames parses chunked SSE frames and preserves document_co
   assert.equal(remaining, "");
   assert.deepEqual(
     events.map((event) => event.event),
-    ["log", "fact_upsert", "document_commit"]
+    ["log", "fact", "done"]
   );
 
   const commit = events.at(-1);
   assert.ok(commit);
-  assert.equal(commit.event, "document_commit");
-  assert.equal(commit.data.stream_version, "sse_v1");
+  assert.equal(commit.event, "done");
+  assert.equal(commit.data.stream_version, "sse_v2");
   assert.equal(commit.data.markdown_compat, "# Runway\n\n7.5 months");
   assert.deepEqual(commit.data.formulas, {
     runway_months: "\\\\frac{cash}{burn}"
@@ -100,13 +95,13 @@ test("runHeadless uses analyze SSE and prints markdown_compat in text mode", asy
       }
     },
     {
-      event: "document_commit",
+      event: "done",
       data: {
-        document: { blocks: [] },
+        parts: [],
         facts: [],
         formulas: {},
         formula_fact_ids: {},
-        stream_version: "sse_v1",
+        stream_version: "sse_v2",
         markdown_compat: "# Final\n\nStable runway"
       }
     }
@@ -159,30 +154,17 @@ test("runHeadless derives text fallback from structured document when markdown_c
   const api = {
     async streamSse(_path: string, _body: unknown, onEvent: (event: AnalysisSseEvent) => void) {
       onEvent({
-        event: "document_commit",
+        event: "done",
         data: {
-          document: {
-            blocks: [
-              {
-                id: "block_0001",
-                type: "heading",
-                parts: [{ kind: "text", text: "Runway" }]
-              },
-              {
-                id: "block_0002",
-                type: "paragraph",
-                parts: [
-                  { kind: "text", text: "Your runway is " },
-                  { kind: "fact", fact_id: "fact_0001" },
-                  { kind: "text", text: " remaining." }
-                ]
-              }
-            ]
-          },
+          parts: [
+            { type: "text", text: "Runway\n\nYour runway is " },
+            { type: "ref", fact_id: "fact_0001" },
+            { type: "text", text: " remaining." }
+          ],
           facts: [runwayFact],
           formulas: {},
           formula_fact_ids: {},
-          stream_version: "sse_v1"
+          stream_version: "sse_v2"
         }
       });
     }
@@ -212,30 +194,17 @@ test("runHeadless ignores whitespace-only markdown_compat and falls back to stru
   const api = {
     async streamSse(_path: string, _body: unknown, onEvent: (event: AnalysisSseEvent) => void) {
       onEvent({
-        event: "document_commit",
+        event: "done",
         data: {
-          document: {
-            blocks: [
-              {
-                id: "block_0001",
-                type: "heading",
-                parts: [{ kind: "text", text: "Runway" }]
-              },
-              {
-                id: "block_0002",
-                type: "paragraph",
-                parts: [
-                  { kind: "text", text: "Your runway is " },
-                  { kind: "fact", fact_id: "fact_0001" },
-                  { kind: "text", text: " remaining." }
-                ]
-              }
-            ]
-          },
+          parts: [
+            { type: "text", text: "Runway\n\nYour runway is " },
+            { type: "ref", fact_id: "fact_0001" },
+            { type: "text", text: " remaining." }
+          ],
           facts: [runwayFact],
           formulas: {},
           formula_fact_ids: {},
-          stream_version: "sse_v1",
+          stream_version: "sse_v2",
           markdown_compat: "   \n\t"
         }
       });
@@ -254,7 +223,7 @@ test("runHeadless ignores whitespace-only markdown_compat and falls back to stru
   assert.equal(writes.join(""), "Runway\n\nYour runway is 7.5 months remaining.\n");
 });
 
-test("runHeadless prefers terminal document_commit after recoverable error", async () => {
+test("runHeadless prefers terminal done after recoverable error", async () => {
   const writes: string[] = [];
   const originalWrite = process.stdout.write;
 
@@ -269,27 +238,19 @@ test("runHeadless prefers terminal document_commit after recoverable error", asy
         event: "error",
         data: {
           type: "error",
-          detail: "Temporary narrative opcode mismatch",
+          detail: "Temporary structured stream mismatch",
           code: "ROLLOUT_RECOVERABLE",
           recoverable: true
         }
       });
       onEvent({
-        event: "document_commit",
+        event: "done",
         data: {
-          document: {
-            blocks: [
-              {
-                id: "block_0001",
-                type: "paragraph",
-                parts: [{ kind: "text", text: "Recovered final output." }]
-              }
-            ]
-          },
+          parts: [{ type: "text", text: "Recovered final output." }],
           facts: [],
           formulas: {},
           formula_fact_ids: {},
-          stream_version: "sse_v1"
+          stream_version: "sse_v2"
         }
       });
     }
@@ -307,7 +268,7 @@ test("runHeadless prefers terminal document_commit after recoverable error", asy
   assert.equal(writes.join(""), "Recovered final output.\n");
 });
 
-test("runHeadless does not throw in json mode when recoverable error is followed by document_commit", async () => {
+test("runHeadless does not throw in json mode when recoverable error is followed by done", async () => {
   const writes: string[] = [];
   const originalWrite = process.stdout.write;
 
@@ -322,27 +283,19 @@ test("runHeadless does not throw in json mode when recoverable error is followed
         event: "error",
         data: {
           type: "error",
-          detail: "Temporary narrative opcode mismatch",
+          detail: "Temporary structured stream mismatch",
           code: "ROLLOUT_RECOVERABLE",
           recoverable: true
         }
       });
       onEvent({
-        event: "document_commit",
+        event: "done",
         data: {
-          document: {
-            blocks: [
-              {
-                id: "block_0001",
-                type: "paragraph",
-                parts: [{ kind: "text", text: "Recovered final output." }]
-              }
-            ]
-          },
+          parts: [{ type: "text", text: "Recovered final output." }],
           facts: [],
           formulas: {},
           formula_fact_ids: {},
-          stream_version: "sse_v1"
+          stream_version: "sse_v2"
         }
       });
     }
@@ -359,5 +312,5 @@ test("runHeadless does not throw in json mode when recoverable error is followed
 
   const output = writes.join("");
   assert.match(output, /"event": "error"/);
-  assert.match(output, /"event": "document_commit"/);
+  assert.match(output, /"event": "done"/);
 });

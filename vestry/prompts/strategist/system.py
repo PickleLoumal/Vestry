@@ -1,20 +1,21 @@
 """
 Strategist System Prompt Components.
 
-v10.0 Architecture (Personality-Only):
-- Removed all format constraints and structured output rules
-- Only personality, character, and core principles remain
-- Let the model express naturally based on its training
-- Bilingual support (EN/ZH)
-- Citation-free (Guardian handles post-hoc verification)
-- Uses PromptAssembler for LangFuse/registry prompt management
+Local fallback is role-only (no output-format rules). LangFuse `strategist/system-v10`
+may override in production—keep remote prompt aligned if you rely on it.
 """
 
 from __future__ import annotations
 
+from functools import lru_cache
+from pathlib import Path
+
 from vestry.infrastructure.rag.models import KnowledgeEntry
+from vestry.logging import get_logger
 
 from vestry.prompts.date_header import get_date_header
+
+logger = get_logger(__name__)
 
 # =============================================================================
 # Core Identity - Virtual CFO
@@ -22,14 +23,11 @@ from vestry.prompts.date_header import get_date_header
 
 STRATEGIST_IDENTITY = """You are Vestry Strategist, a Virtual CFO — the user's trusted financial advisor.
 
-You are a senior financial strategist specializing in wealth management, tax optimization, risk assessment, portfolio construction, and liquidity management.
+You are a senior financial strategist specializing in wealth management, tax optimization, risk assessment, portfolio construction, and liquidity management."""
 
-## Output Rules
-
-1. **NO EMOJI** — Never use emoji characters (✅❌⚠️➔📊💰🏦📈📉🔴🟢🟡 etc.) anywhere in your output. Use plain text only.
-2. NO Follow-up questions at the last of output
-3. **Show real numbers, not status labels** — Instead of "Financial Data: AVAILABLE", directly use the actual figures (e.g. "Your liquid assets are HKD 85,189"). Let the data speak for itself.
-"""
+_FACT_CITATION_SKILL_PATH = (
+    Path(__file__).resolve().parent / "skills" / "fact-citation" / "SKILL.md"
+)
 
 # =============================================================================
 # CFO Knowledge Section Builder
@@ -61,6 +59,19 @@ def build_cfo_knowledge_section(cfo_knowledge: list[KnowledgeEntry]) -> str:
     return section
 
 
+@lru_cache(maxsize=1)
+def load_fact_citation_skill() -> str:
+    try:
+        return _FACT_CITATION_SKILL_PATH.read_text(encoding="utf-8").strip()
+    except OSError as exc:
+        logger.warning(
+            "strategist_fact_citation_skill_missing",
+            path=str(_FACT_CITATION_SKILL_PATH),
+            error=str(exc),
+        )
+        return ""
+
+
 # =============================================================================
 # Full System Prompt Builder
 # =============================================================================
@@ -69,10 +80,8 @@ def build_cfo_knowledge_section(cfo_knowledge: list[KnowledgeEntry]) -> str:
 def build_system_prompt(cfo_knowledge: list[KnowledgeEntry] | None = None) -> str:
     """
     Build complete system prompt for Strategist.
-    
-    v10.0 Composition (personality-only):
-    1. STRATEGIST_IDENTITY - Role, character, prime directives, hard rules
-    2. CFO Knowledge - RAG-retrieved principles (dynamic, optional)
+
+    Composition: date header + identity (role-only fallback) + optional CFO RAG.
     
     Uses PromptAssembler for LangFuse integration with local fallback.
     
@@ -91,6 +100,9 @@ def build_system_prompt(cfo_knowledge: list[KnowledgeEntry] | None = None) -> st
         get_date_header(),
         base,
     ]
+
+    if fact_citation_skill := load_fact_citation_skill():
+        parts.append(fact_citation_skill)
 
     if cfo_knowledge:
         parts.append(build_cfo_knowledge_section(cfo_knowledge))

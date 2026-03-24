@@ -112,9 +112,8 @@ async def analyze_sse(
     """
     Native SSE analysis stream (parallel to `/analyze/stream` NDJSON).
 
-    Emits `text/event-stream` with event types: `log`, `fact_upsert`,
-    terminal `document_commit`, or `error`. Live `narrative_*` opcodes are not
-    emitted until Task 5.
+    Emits `text/event-stream` with event types: `log`, `fact`, `delta`, `ref`,
+    terminal `done`, or `error`.
     """
     provider = body.provider or settings.llm_provider
     model = settings.gemini_model if provider == "gemini" else settings.xai_model

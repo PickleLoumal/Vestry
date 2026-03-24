@@ -996,6 +996,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/agents/analyze/sse": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Analyze Sse
+         * @description Native SSE analysis stream (parallel to `/analyze/stream` NDJSON).
+         *
+         *     Emits `text/event-stream` with event types: `log`, `fact`, `delta`, `ref`,
+         *     terminal `done`, or `error`.
+         */
+        post: operations["analyze_sse_agents_analyze_sse_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/agents/verify": {
         parameters: {
             query?: never;
@@ -1009,8 +1032,11 @@ export interface paths {
          * Verify Response
          * @description Verify numbers in a markdown response against ground truth data.
          *
-         *     Requires that the session's analysis has already completed (context is cached).
-         *     The frontend calls this after receiving a ResultChunk to annotate verified numbers.
+         *     Manual/offline verification endpoint for deterministic Guardian checks.
+         *
+         *     This is no longer part of the primary ChatPage SSE UX. It remains available
+         *     for offline evaluation, regression coverage, or explicit operator workflows
+         *     that seed verification context separately.
          *
          *     Flow:
          *     1. Look up cached verification context by session_id
@@ -3730,6 +3756,589 @@ export interface components {
             confidence: number | null;
         };
         /**
+         * FactRow
+         * @description Single fact row for structured provenance alongside markdown.
+         *
+         *     Identifiers link to `ResultChunk.formula_fact_ids` and client-side rendering.
+         */
+        FactRow: {
+            /**
+             * Id
+             * @description Stable fact identifier for cross-references (e.g. formula_fact_ids)
+             */
+            id: string;
+            /**
+             * Source
+             * @description Data source: quant (ledger), calc (computed), scout (market/external)
+             * @enum {string}
+             */
+            source: "quant" | "calc" | "scout";
+            /**
+             * Kind
+             * @description Fact category for structured rendering and grouping
+             * @enum {string}
+             */
+            kind: "metric" | "price" | "ratio" | "cashflow" | "simulation" | "derived";
+            /**
+             * Label
+             * @description Human-readable label (e.g., 'Net Worth', 'Runway')
+             */
+            label: string;
+            /**
+             * Numeric Value
+             * @description Numeric value when the fact has machine-readable magnitude
+             * @default null
+             */
+            numeric_value: number | null;
+            /**
+             * Display Value
+             * @description Formatted value string for display surfaces
+             */
+            display_value: string;
+            /**
+             * Unit
+             * @description Unit label such as percent, months, shares, or currency
+             * @default null
+             */
+            unit: string | null;
+            /**
+             * Currency
+             * @description Currency code when the fact is currency-denominated
+             * @default null
+             */
+            currency: string | null;
+            /**
+             * Query Timestamp
+             * @description ISO timestamp when the underlying data was fetched or derived
+             */
+            query_timestamp: string;
+            /**
+             * Tool Name
+             * @description Tool or workflow name that produced this fact
+             * @default null
+             */
+            tool_name: string | null;
+            /**
+             * Api Endpoint
+             * @description Endpoint or internal query identifier for provenance
+             * @default null
+             */
+            api_endpoint: string | null;
+            /**
+             * Field Path
+             * @description Path to the originating field in the source payload
+             * @default null
+             */
+            field_path: string | null;
+            /**
+             * Raw Fields
+             * @description Raw source fields used to construct this fact
+             * @default null
+             */
+            raw_fields: string[] | null;
+            /**
+             * Url
+             * @description External URL for scout facts when applicable
+             * @default null
+             */
+            url: string | null;
+            /**
+             * Calculation Method
+             * @description Human-readable derivation note for calculated facts
+             * @default null
+             */
+            calculation_method: string | null;
+            /**
+             * Confidence
+             * @description Optional confidence score for non-deterministic facts
+             * @default null
+             */
+            confidence: number | null;
+            /**
+             * Fact Scope
+             * @description Scope of the fact for downstream display and trust semantics
+             * @enum {string}
+             */
+            fact_scope: "user_financial" | "external_market" | "derived";
+            /**
+             * Group
+             * @description Optional UI grouping key
+             * @default null
+             */
+            group: string | null;
+            /**
+             * Display Order
+             * @description Optional stable ordering within a group or section
+             * @default null
+             */
+            display_order: number | null;
+        };
+        /**
+         * NarrativeBlock
+         * @description One unit of structured narrative content for native SSE clients.
+         */
+        NarrativeBlock: {
+            /**
+             * Id
+             * @description Stable block identifier for client-side reconciliation
+             */
+            id: string;
+            /**
+             * Type
+             * @description Semantic block type for layout
+             * @enum {string}
+             */
+            type: "paragraph" | "heading" | "bullet_item";
+            /**
+             * Parts
+             * @description Ordered inline parts for the block body
+             */
+            parts?: {
+                [key: string]: unknown;
+            }[];
+        };
+        /**
+         * NarrativeDocument
+         * @description Ordered narrative blocks composing a structured final artifact.
+         */
+        NarrativeDocument: {
+            /**
+             * Blocks
+             * @description Sequential blocks for structured rendering
+             */
+            blocks?: components["schemas"]["NarrativeBlock"][];
+            $defs: {
+                /**
+                 * NarrativeBlock
+                 * @description One unit of structured narrative content for native SSE clients.
+                 */
+                NarrativeBlock: {
+                    /**
+                     * Id
+                     * @description Stable block identifier for client-side reconciliation
+                     */
+                    id: string;
+                    /**
+                     * Type
+                     * @description Semantic block type for layout
+                     * @enum {string}
+                     */
+                    type: "paragraph" | "heading" | "bullet_item";
+                    /**
+                     * Parts
+                     * @description Ordered inline parts for the block body
+                     */
+                    parts?: {
+                        [key: string]: unknown;
+                    }[];
+                };
+            };
+        };
+        /**
+         * SseFactUpsertPayload
+         * @description SSE `fact_upsert`: one structured fact available to the client.
+         */
+        SseFactUpsertPayload: {
+            /** @description Upserted fact row for client-side fact map */
+            fact: components["schemas"]["FactRow"];
+            $defs: {
+                /**
+                 * FactRow
+                 * @description Single fact row for structured provenance alongside markdown.
+                 *
+                 *     Identifiers link to `ResultChunk.formula_fact_ids` and client-side rendering.
+                 */
+                FactRow: {
+                    /**
+                     * Id
+                     * @description Stable fact identifier for cross-references (e.g. formula_fact_ids)
+                     */
+                    id: string;
+                    /**
+                     * Source
+                     * @description Data source: quant (ledger), calc (computed), scout (market/external)
+                     * @enum {string}
+                     */
+                    source: "quant" | "calc" | "scout";
+                    /**
+                     * Kind
+                     * @description Fact category for structured rendering and grouping
+                     * @enum {string}
+                     */
+                    kind: "metric" | "price" | "ratio" | "cashflow" | "simulation" | "derived";
+                    /**
+                     * Label
+                     * @description Human-readable label (e.g., 'Net Worth', 'Runway')
+                     */
+                    label: string;
+                    /**
+                     * Numeric Value
+                     * @description Numeric value when the fact has machine-readable magnitude
+                     * @default null
+                     */
+                    numeric_value: number | null;
+                    /**
+                     * Display Value
+                     * @description Formatted value string for display surfaces
+                     */
+                    display_value: string;
+                    /**
+                     * Unit
+                     * @description Unit label such as percent, months, shares, or currency
+                     * @default null
+                     */
+                    unit: string | null;
+                    /**
+                     * Currency
+                     * @description Currency code when the fact is currency-denominated
+                     * @default null
+                     */
+                    currency: string | null;
+                    /**
+                     * Query Timestamp
+                     * @description ISO timestamp when the underlying data was fetched or derived
+                     */
+                    query_timestamp: string;
+                    /**
+                     * Tool Name
+                     * @description Tool or workflow name that produced this fact
+                     * @default null
+                     */
+                    tool_name: string | null;
+                    /**
+                     * Api Endpoint
+                     * @description Endpoint or internal query identifier for provenance
+                     * @default null
+                     */
+                    api_endpoint: string | null;
+                    /**
+                     * Field Path
+                     * @description Path to the originating field in the source payload
+                     * @default null
+                     */
+                    field_path: string | null;
+                    /**
+                     * Raw Fields
+                     * @description Raw source fields used to construct this fact
+                     * @default null
+                     */
+                    raw_fields: string[] | null;
+                    /**
+                     * Url
+                     * @description External URL for scout facts when applicable
+                     * @default null
+                     */
+                    url: string | null;
+                    /**
+                     * Calculation Method
+                     * @description Human-readable derivation note for calculated facts
+                     * @default null
+                     */
+                    calculation_method: string | null;
+                    /**
+                     * Confidence
+                     * @description Optional confidence score for non-deterministic facts
+                     * @default null
+                     */
+                    confidence: number | null;
+                    /**
+                     * Fact Scope
+                     * @description Scope of the fact for downstream display and trust semantics
+                     * @enum {string}
+                     */
+                    fact_scope: "user_financial" | "external_market" | "derived";
+                    /**
+                     * Group
+                     * @description Optional UI grouping key
+                     * @default null
+                     */
+                    group: string | null;
+                    /**
+                     * Display Order
+                     * @description Optional stable ordering within a group or section
+                     * @default null
+                     */
+                    display_order: number | null;
+                };
+            };
+        };
+        /**
+         * SseNarrativeOpenPayload
+         * @description SSE `narrative_open`: opens a renderable block (Task 5+ live streaming).
+         */
+        SseNarrativeOpenPayload: {
+            /**
+             * Block Id
+             * @description Stable block id for reconciliation
+             */
+            block_id: string;
+            /**
+             * Block Type
+             * @description Semantic block type
+             * @enum {string}
+             */
+            block_type: "paragraph" | "heading" | "bullet_item";
+        };
+        /**
+         * SseNarrativeTextPayload
+         * @description SSE `narrative_text`: append prose to a block.
+         */
+        SseNarrativeTextPayload: {
+            /**
+             * Block Id
+             * @description Target block id
+             */
+            block_id: string;
+            /**
+             * Text
+             * @description Text fragment (JSON-escaped in the wire frame)
+             */
+            text: string;
+        };
+        /**
+         * SseNarrativeFactPayload
+         * @description SSE `narrative_fact`: clickable fact span (needs prior `fact_upsert`).
+         */
+        SseNarrativeFactPayload: {
+            /**
+             * Block Id
+             * @description Target block id
+             */
+            block_id: string;
+            /**
+             * Fact Id
+             * @description Fact id already emitted via fact_upsert
+             */
+            fact_id: string;
+        };
+        /**
+         * SseNarrativeClosePayload
+         * @description SSE `narrative_close`: closes a block.
+         */
+        SseNarrativeClosePayload: {
+            /**
+             * Block Id
+             * @description Block id to close
+             */
+            block_id: string;
+        };
+        /**
+         * SseDocumentCommitPayload
+         * @description SSE `document_commit`: terminal structured artifact for the stream.
+         */
+        SseDocumentCommitPayload: {
+            /** @description Structured narrative artifact; Task 4 emits an empty skeleton */
+            document?: components["schemas"]["NarrativeDocument"];
+            /**
+             * Facts
+             * @description Full fact table snapshot aligned with document
+             */
+            facts?: components["schemas"]["FactRow"][];
+            /**
+             * Formulas
+             * @description LaTeX keyed formulas from Quant
+             */
+            formulas?: {
+                [key: string]: string;
+            };
+            /**
+             * Formula Fact Ids
+             * @description Maps formula keys to FactRow ids
+             */
+            formula_fact_ids?: {
+                [key: string]: string[];
+            };
+            /**
+             * Stream Version
+             * @description Contract version for client feature detection
+             */
+            stream_version: string;
+            /**
+             * Markdown Compat
+             * @description Optional markdown mirror (e.g. NDJSON/fallback paths). Omitted when `document` is authoritative for native SSE.
+             * @default null
+             */
+            markdown_compat: string | null;
+            $defs: {
+                /**
+                 * FactRow
+                 * @description Single fact row for structured provenance alongside markdown.
+                 *
+                 *     Identifiers link to `ResultChunk.formula_fact_ids` and client-side rendering.
+                 */
+                FactRow: {
+                    /**
+                     * Id
+                     * @description Stable fact identifier for cross-references (e.g. formula_fact_ids)
+                     */
+                    id: string;
+                    /**
+                     * Source
+                     * @description Data source: quant (ledger), calc (computed), scout (market/external)
+                     * @enum {string}
+                     */
+                    source: "quant" | "calc" | "scout";
+                    /**
+                     * Kind
+                     * @description Fact category for structured rendering and grouping
+                     * @enum {string}
+                     */
+                    kind: "metric" | "price" | "ratio" | "cashflow" | "simulation" | "derived";
+                    /**
+                     * Label
+                     * @description Human-readable label (e.g., 'Net Worth', 'Runway')
+                     */
+                    label: string;
+                    /**
+                     * Numeric Value
+                     * @description Numeric value when the fact has machine-readable magnitude
+                     * @default null
+                     */
+                    numeric_value: number | null;
+                    /**
+                     * Display Value
+                     * @description Formatted value string for display surfaces
+                     */
+                    display_value: string;
+                    /**
+                     * Unit
+                     * @description Unit label such as percent, months, shares, or currency
+                     * @default null
+                     */
+                    unit: string | null;
+                    /**
+                     * Currency
+                     * @description Currency code when the fact is currency-denominated
+                     * @default null
+                     */
+                    currency: string | null;
+                    /**
+                     * Query Timestamp
+                     * @description ISO timestamp when the underlying data was fetched or derived
+                     */
+                    query_timestamp: string;
+                    /**
+                     * Tool Name
+                     * @description Tool or workflow name that produced this fact
+                     * @default null
+                     */
+                    tool_name: string | null;
+                    /**
+                     * Api Endpoint
+                     * @description Endpoint or internal query identifier for provenance
+                     * @default null
+                     */
+                    api_endpoint: string | null;
+                    /**
+                     * Field Path
+                     * @description Path to the originating field in the source payload
+                     * @default null
+                     */
+                    field_path: string | null;
+                    /**
+                     * Raw Fields
+                     * @description Raw source fields used to construct this fact
+                     * @default null
+                     */
+                    raw_fields: string[] | null;
+                    /**
+                     * Url
+                     * @description External URL for scout facts when applicable
+                     * @default null
+                     */
+                    url: string | null;
+                    /**
+                     * Calculation Method
+                     * @description Human-readable derivation note for calculated facts
+                     * @default null
+                     */
+                    calculation_method: string | null;
+                    /**
+                     * Confidence
+                     * @description Optional confidence score for non-deterministic facts
+                     * @default null
+                     */
+                    confidence: number | null;
+                    /**
+                     * Fact Scope
+                     * @description Scope of the fact for downstream display and trust semantics
+                     * @enum {string}
+                     */
+                    fact_scope: "user_financial" | "external_market" | "derived";
+                    /**
+                     * Group
+                     * @description Optional UI grouping key
+                     * @default null
+                     */
+                    group: string | null;
+                    /**
+                     * Display Order
+                     * @description Optional stable ordering within a group or section
+                     * @default null
+                     */
+                    display_order: number | null;
+                };
+                /**
+                 * NarrativeBlock
+                 * @description One unit of structured narrative content for native SSE clients.
+                 */
+                NarrativeBlock: {
+                    /**
+                     * Id
+                     * @description Stable block identifier for client-side reconciliation
+                     */
+                    id: string;
+                    /**
+                     * Type
+                     * @description Semantic block type for layout
+                     * @enum {string}
+                     */
+                    type: "paragraph" | "heading" | "bullet_item";
+                    /**
+                     * Parts
+                     * @description Ordered inline parts for the block body
+                     */
+                    parts?: {
+                        [key: string]: unknown;
+                    }[];
+                };
+                /**
+                 * NarrativeDocument
+                 * @description Ordered narrative blocks composing a structured final artifact.
+                 */
+                NarrativeDocument: {
+                    /**
+                     * Blocks
+                     * @description Sequential blocks for structured rendering
+                     */
+                    blocks?: components["schemas"]["NarrativeBlock"][];
+                };
+            };
+        };
+        /**
+         * SseErrorPayload
+         * @description SSE `error`: terminal or inline failure envelope.
+         */
+        SseErrorPayload: {
+            /**
+             * Detail
+             * @description Human-readable error message
+             */
+            detail: string;
+            /**
+             * Code
+             * @description Machine-readable error code
+             * @default null
+             */
+            code: string | null;
+            /**
+             * Recoverable
+             * @description Whether the client may retry
+             * @default true
+             */
+            recoverable: boolean;
+        };
+        /**
          * LogChunk
          * @description Agent execution log entry for real-time UI updates.
          *
@@ -3782,13 +4391,67 @@ export interface components {
             } | null;
             /**
              * Elapsed Ms
-             * @description Elapsed time in milliseconds since stream start, for UI timing display
+             * @description Elapsed time in milliseconds since stream start
              * @default null
              */
             elapsed_ms: number | null;
             /**
              * Phase
-             * @description Pipeline phase for UI grouping in collapsible thinking chain
+             * @description Pipeline phase for UI grouping
+             * @default null
+             */
+            phase: ("init" | "memory" | "tools" | "synthesis" | "complete") | null;
+        };
+        /**
+         * SseLogPayload
+         * @description JSON body for SSE event `log` (thinking-chain parity with NDJSON `LogChunk`).
+         */
+        SseLogPayload: {
+            /**
+             * Type
+             * @description Chunk type discriminator for frontend routing
+             * @default log
+             * @constant
+             */
+            type: "log";
+            /**
+             * Agent
+             * @description Agent emitting this log entry
+             * @enum {string}
+             */
+            agent: "orchestrator" | "scout" | "quant" | "guardian" | "strategist";
+            /**
+             * Action
+             * @description Human-readable action description
+             * @example Classifying user intent
+             * @example Fetching AAPL market data
+             * @example Analyzing 12-month cash flow
+             * @example Verifying compliance rules
+             */
+            action: string;
+            /**
+             * Timestamp
+             * @description Unix timestamp in milliseconds (optional)
+             * @default null
+             */
+            timestamp: number | null;
+            /**
+             * Metadata
+             * @description Optional structured metadata for debugging
+             * @default null
+             */
+            metadata: {
+                [key: string]: unknown;
+            } | null;
+            /**
+             * Elapsed Ms
+             * @description Elapsed time in milliseconds since stream start
+             * @default null
+             */
+            elapsed_ms: number | null;
+            /**
+             * Phase
+             * @description Pipeline phase for UI grouping
              * @default null
              */
             phase: ("init" | "memory" | "tools" | "synthesis" | "complete") | null;
@@ -3839,10 +4502,15 @@ export interface components {
          *     This is the last chunk emitted in a streaming response.
          *     Frontend should render markdown and optional source URLs.
          *
-         *     Citation Reference System:
-         *         The `references` field contains DataReference objects that provide
-         *         provenance metadata for [[label:value:source]] citations in markdown.
-         *         Frontend matches citations to references by (label, value, source) tuple.
+         *     Native SSE / structured artifacts:
+         *         Prefer `facts` and `document` for structured clients; `markdown_compat` may
+         *         mirror legacy markdown when migrating.
+         *
+         *     Citation Reference System (legacy):
+         *         The `references` field is a deprecated compatibility surface for
+         *         [[label:value:source]] citations; new emitters should prefer `facts` where
+         *         possible. Frontend may still match citations to `references` by
+         *         (label, value, source) tuple.
          */
         ResultChunk: {
             /**
@@ -3856,22 +4524,51 @@ export interface components {
              */
             markdown: string;
             /**
+             * Markdown Compat
+             * @description Optional markdown mirror for clients expecting a legacy-only shape
+             * @default null
+             */
+            markdown_compat: string | null;
+            /**
              * Source Urls
              * @description Reference links collected from Scout/web search
              */
             source_urls?: string[];
             /**
              * Formulas
-             * @description LaTeX formulas from Quant calculations (e.g., opportunity_cost, concentration_ratio)
+             * @description LaTeX formulas from Quant (e.g. opportunity_cost, concentration_ratio)
              */
             formulas?: {
                 [key: string]: string;
             };
             /**
+             * Formula Fact Ids
+             * @description Maps formula keys to FactRow.id values used in their derivation
+             */
+            formula_fact_ids?: {
+                [key: string]: string[];
+            };
+            /**
              * References
-             * @description Data source references for citation provenance tracking
+             * @description Deprecated compatibility: DataReference list for legacy citation UI; prefer structured `facts` when emitting native SSE.
              */
             references?: components["schemas"]["DataReference"][];
+            /**
+             * Facts
+             * @description Structured facts backing numeric claims in markdown or `document`
+             */
+            facts?: components["schemas"]["FactRow"][];
+            /**
+             * @description Structured narrative artifact when using schema-guided native SSE
+             * @default null
+             */
+            document: components["schemas"]["NarrativeDocument"] | null;
+            /**
+             * Stream Version
+             * @description Optional stream or contract version for client feature detection
+             * @default null
+             */
+            stream_version: string | null;
             $defs: {
                 /**
                  * DataReference
@@ -3946,6 +4643,159 @@ export interface components {
                      * @default null
                      */
                     confidence: number | null;
+                };
+                /**
+                 * FactRow
+                 * @description Single fact row for structured provenance alongside markdown.
+                 *
+                 *     Identifiers link to `ResultChunk.formula_fact_ids` and client-side rendering.
+                 */
+                FactRow: {
+                    /**
+                     * Id
+                     * @description Stable fact identifier for cross-references (e.g. formula_fact_ids)
+                     */
+                    id: string;
+                    /**
+                     * Source
+                     * @description Data source: quant (ledger), calc (computed), scout (market/external)
+                     * @enum {string}
+                     */
+                    source: "quant" | "calc" | "scout";
+                    /**
+                     * Kind
+                     * @description Fact category for structured rendering and grouping
+                     * @enum {string}
+                     */
+                    kind: "metric" | "price" | "ratio" | "cashflow" | "simulation" | "derived";
+                    /**
+                     * Label
+                     * @description Human-readable label (e.g., 'Net Worth', 'Runway')
+                     */
+                    label: string;
+                    /**
+                     * Numeric Value
+                     * @description Numeric value when the fact has machine-readable magnitude
+                     * @default null
+                     */
+                    numeric_value: number | null;
+                    /**
+                     * Display Value
+                     * @description Formatted value string for display surfaces
+                     */
+                    display_value: string;
+                    /**
+                     * Unit
+                     * @description Unit label such as percent, months, shares, or currency
+                     * @default null
+                     */
+                    unit: string | null;
+                    /**
+                     * Currency
+                     * @description Currency code when the fact is currency-denominated
+                     * @default null
+                     */
+                    currency: string | null;
+                    /**
+                     * Query Timestamp
+                     * @description ISO timestamp when the underlying data was fetched or derived
+                     */
+                    query_timestamp: string;
+                    /**
+                     * Tool Name
+                     * @description Tool or workflow name that produced this fact
+                     * @default null
+                     */
+                    tool_name: string | null;
+                    /**
+                     * Api Endpoint
+                     * @description Endpoint or internal query identifier for provenance
+                     * @default null
+                     */
+                    api_endpoint: string | null;
+                    /**
+                     * Field Path
+                     * @description Path to the originating field in the source payload
+                     * @default null
+                     */
+                    field_path: string | null;
+                    /**
+                     * Raw Fields
+                     * @description Raw source fields used to construct this fact
+                     * @default null
+                     */
+                    raw_fields: string[] | null;
+                    /**
+                     * Url
+                     * @description External URL for scout facts when applicable
+                     * @default null
+                     */
+                    url: string | null;
+                    /**
+                     * Calculation Method
+                     * @description Human-readable derivation note for calculated facts
+                     * @default null
+                     */
+                    calculation_method: string | null;
+                    /**
+                     * Confidence
+                     * @description Optional confidence score for non-deterministic facts
+                     * @default null
+                     */
+                    confidence: number | null;
+                    /**
+                     * Fact Scope
+                     * @description Scope of the fact for downstream display and trust semantics
+                     * @enum {string}
+                     */
+                    fact_scope: "user_financial" | "external_market" | "derived";
+                    /**
+                     * Group
+                     * @description Optional UI grouping key
+                     * @default null
+                     */
+                    group: string | null;
+                    /**
+                     * Display Order
+                     * @description Optional stable ordering within a group or section
+                     * @default null
+                     */
+                    display_order: number | null;
+                };
+                /**
+                 * NarrativeBlock
+                 * @description One unit of structured narrative content for native SSE clients.
+                 */
+                NarrativeBlock: {
+                    /**
+                     * Id
+                     * @description Stable block identifier for client-side reconciliation
+                     */
+                    id: string;
+                    /**
+                     * Type
+                     * @description Semantic block type for layout
+                     * @enum {string}
+                     */
+                    type: "paragraph" | "heading" | "bullet_item";
+                    /**
+                     * Parts
+                     * @description Ordered inline parts for the block body
+                     */
+                    parts?: {
+                        [key: string]: unknown;
+                    }[];
+                };
+                /**
+                 * NarrativeDocument
+                 * @description Ordered narrative blocks composing a structured final artifact.
+                 */
+                NarrativeDocument: {
+                    /**
+                     * Blocks
+                     * @description Sequential blocks for structured rendering
+                     */
+                    blocks?: components["schemas"]["NarrativeBlock"][];
                 };
             };
         };
@@ -4161,6 +5011,124 @@ export interface components {
                     recoverable: boolean;
                 };
                 /**
+                 * FactRow
+                 * @description Single fact row for structured provenance alongside markdown.
+                 *
+                 *     Identifiers link to `ResultChunk.formula_fact_ids` and client-side rendering.
+                 */
+                FactRow: {
+                    /**
+                     * Id
+                     * @description Stable fact identifier for cross-references (e.g. formula_fact_ids)
+                     */
+                    id: string;
+                    /**
+                     * Source
+                     * @description Data source: quant (ledger), calc (computed), scout (market/external)
+                     * @enum {string}
+                     */
+                    source: "quant" | "calc" | "scout";
+                    /**
+                     * Kind
+                     * @description Fact category for structured rendering and grouping
+                     * @enum {string}
+                     */
+                    kind: "metric" | "price" | "ratio" | "cashflow" | "simulation" | "derived";
+                    /**
+                     * Label
+                     * @description Human-readable label (e.g., 'Net Worth', 'Runway')
+                     */
+                    label: string;
+                    /**
+                     * Numeric Value
+                     * @description Numeric value when the fact has machine-readable magnitude
+                     * @default null
+                     */
+                    numeric_value: number | null;
+                    /**
+                     * Display Value
+                     * @description Formatted value string for display surfaces
+                     */
+                    display_value: string;
+                    /**
+                     * Unit
+                     * @description Unit label such as percent, months, shares, or currency
+                     * @default null
+                     */
+                    unit: string | null;
+                    /**
+                     * Currency
+                     * @description Currency code when the fact is currency-denominated
+                     * @default null
+                     */
+                    currency: string | null;
+                    /**
+                     * Query Timestamp
+                     * @description ISO timestamp when the underlying data was fetched or derived
+                     */
+                    query_timestamp: string;
+                    /**
+                     * Tool Name
+                     * @description Tool or workflow name that produced this fact
+                     * @default null
+                     */
+                    tool_name: string | null;
+                    /**
+                     * Api Endpoint
+                     * @description Endpoint or internal query identifier for provenance
+                     * @default null
+                     */
+                    api_endpoint: string | null;
+                    /**
+                     * Field Path
+                     * @description Path to the originating field in the source payload
+                     * @default null
+                     */
+                    field_path: string | null;
+                    /**
+                     * Raw Fields
+                     * @description Raw source fields used to construct this fact
+                     * @default null
+                     */
+                    raw_fields: string[] | null;
+                    /**
+                     * Url
+                     * @description External URL for scout facts when applicable
+                     * @default null
+                     */
+                    url: string | null;
+                    /**
+                     * Calculation Method
+                     * @description Human-readable derivation note for calculated facts
+                     * @default null
+                     */
+                    calculation_method: string | null;
+                    /**
+                     * Confidence
+                     * @description Optional confidence score for non-deterministic facts
+                     * @default null
+                     */
+                    confidence: number | null;
+                    /**
+                     * Fact Scope
+                     * @description Scope of the fact for downstream display and trust semantics
+                     * @enum {string}
+                     */
+                    fact_scope: "user_financial" | "external_market" | "derived";
+                    /**
+                     * Group
+                     * @description Optional UI grouping key
+                     * @default null
+                     */
+                    group: string | null;
+                    /**
+                     * Display Order
+                     * @description Optional stable ordering within a group or section
+                     * @default null
+                     */
+                    display_order: number | null;
+                };
+                /**
                  * LogChunk
                  * @description Agent execution log entry for real-time UI updates.
                  *
@@ -4215,16 +5183,51 @@ export interface components {
                     } | null;
                     /**
                      * Elapsed Ms
-                     * @description Elapsed time in milliseconds since stream start, for UI timing display
+                     * @description Elapsed time in milliseconds since stream start
                      * @default null
                      */
                     elapsed_ms: number | null;
                     /**
                      * Phase
-                     * @description Pipeline phase for UI grouping in collapsible thinking chain
+                     * @description Pipeline phase for UI grouping
                      * @default null
                      */
                     phase: ("init" | "memory" | "tools" | "synthesis" | "complete") | null;
+                };
+                /**
+                 * NarrativeBlock
+                 * @description One unit of structured narrative content for native SSE clients.
+                 */
+                NarrativeBlock: {
+                    /**
+                     * Id
+                     * @description Stable block identifier for client-side reconciliation
+                     */
+                    id: string;
+                    /**
+                     * Type
+                     * @description Semantic block type for layout
+                     * @enum {string}
+                     */
+                    type: "paragraph" | "heading" | "bullet_item";
+                    /**
+                     * Parts
+                     * @description Ordered inline parts for the block body
+                     */
+                    parts?: {
+                        [key: string]: unknown;
+                    }[];
+                };
+                /**
+                 * NarrativeDocument
+                 * @description Ordered narrative blocks composing a structured final artifact.
+                 */
+                NarrativeDocument: {
+                    /**
+                     * Blocks
+                     * @description Sequential blocks for structured rendering
+                     */
+                    blocks?: components["schemas"]["NarrativeBlock"][];
                 };
                 /**
                  * ProgressChunk
@@ -4274,10 +5277,15 @@ export interface components {
                  *     This is the last chunk emitted in a streaming response.
                  *     Frontend should render markdown and optional source URLs.
                  *
-                 *     Citation Reference System:
-                 *         The `references` field contains DataReference objects that provide
-                 *         provenance metadata for [[label:value:source]] citations in markdown.
-                 *         Frontend matches citations to references by (label, value, source) tuple.
+                 *     Native SSE / structured artifacts:
+                 *         Prefer `facts` and `document` for structured clients; `markdown_compat` may
+                 *         mirror legacy markdown when migrating.
+                 *
+                 *     Citation Reference System (legacy):
+                 *         The `references` field is a deprecated compatibility surface for
+                 *         [[label:value:source]] citations; new emitters should prefer `facts` where
+                 *         possible. Frontend may still match citations to `references` by
+                 *         (label, value, source) tuple.
                  */
                 ResultChunk: {
                     /**
@@ -4293,22 +5301,51 @@ export interface components {
                      */
                     markdown: string;
                     /**
+                     * Markdown Compat
+                     * @description Optional markdown mirror for clients expecting a legacy-only shape
+                     * @default null
+                     */
+                    markdown_compat: string | null;
+                    /**
                      * Source Urls
                      * @description Reference links collected from Scout/web search
                      */
                     source_urls?: string[];
                     /**
                      * Formulas
-                     * @description LaTeX formulas from Quant calculations (e.g., opportunity_cost, concentration_ratio)
+                     * @description LaTeX formulas from Quant (e.g. opportunity_cost, concentration_ratio)
                      */
                     formulas?: {
                         [key: string]: string;
                     };
                     /**
+                     * Formula Fact Ids
+                     * @description Maps formula keys to FactRow.id values used in their derivation
+                     */
+                    formula_fact_ids?: {
+                        [key: string]: string[];
+                    };
+                    /**
                      * References
-                     * @description Data source references for citation provenance tracking
+                     * @description Deprecated compatibility: DataReference list for legacy citation UI; prefer structured `facts` when emitting native SSE.
                      */
                     references?: components["schemas"]["DataReference"][];
+                    /**
+                     * Facts
+                     * @description Structured facts backing numeric claims in markdown or `document`
+                     */
+                    facts?: components["schemas"]["FactRow"][];
+                    /**
+                     * @description Structured narrative artifact when using schema-guided native SSE
+                     * @default null
+                     */
+                    document: components["schemas"]["NarrativeDocument"] | null;
+                    /**
+                     * Stream Version
+                     * @description Optional stream or contract version for client feature detection
+                     * @default null
+                     */
+                    stream_version: string | null;
                 };
                 /**
                  * TextStreamChunk
@@ -6520,6 +7557,42 @@ export interface operations {
         };
     };
     analyze_stream_agents_analyze_stream_post: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Bearer token for authentication */
+                authorization: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChatStreamRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    analyze_sse_agents_analyze_sse_post: {
         parameters: {
             query?: never;
             header: {

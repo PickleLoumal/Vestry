@@ -14,35 +14,13 @@ const buildFact = () => ({
   fact_scope: 'user_financial' as const,
 })
 
-const buildDocument = () => ({
-  blocks: [
-    {
-      id: 'block_heading',
-      type: 'heading' as const,
-      parts: [{ kind: 'text', text: 'Runway update' }],
-    },
-    {
-      id: 'block_paragraph',
-      type: 'paragraph' as const,
-      parts: [
-        { kind: 'text', text: 'Your runway is ' },
-        { kind: 'fact_ref', fact_id: 'fact_0001' },
-        { kind: 'text', text: ' after this purchase.' },
-      ],
-    },
-    {
-      id: 'block_bullet',
-      type: 'bullet_item' as const,
-      parts: [
-        { kind: 'text', text: 'Keep at least ' },
-        { kind: 'fact_ref', fact_id: 'fact_0001' },
-        { kind: 'text', text: ' in reserve.' },
-      ],
-    },
-  ],
-})
+const buildParts = () => [
+  { type: 'text' as const, text: 'Your runway is ' },
+  { type: 'ref' as const, fact_id: 'fact_0001' },
+  { type: 'text' as const, text: ' after this purchase.' },
+]
 
-describe('Narrative widgets', () => {
+describe('Analysis widgets', () => {
   it('renders FactSpan using display_value and preserves fact_id', () => {
     const FactSpan = (widgets as { FactSpan?: ComponentType<Record<string, unknown>> }).FactSpan
 
@@ -60,29 +38,28 @@ describe('Narrative widgets', () => {
     expect(handleSelect).toHaveBeenCalledWith('fact_0001')
   })
 
-  it('renders structured narrative blocks and maps fact_ref parts to FactSpan', () => {
-    const NarrativeRenderer = (
-      widgets as { NarrativeRenderer?: ComponentType<Record<string, unknown>> }
-    ).NarrativeRenderer
+  it('renders flat analysis parts and maps ref parts to FactSpan', () => {
+    const AnalysisRenderer = (
+      widgets as { AnalysisRenderer?: ComponentType<Record<string, unknown>> }
+    ).AnalysisRenderer
 
-    expect(NarrativeRenderer).toBeTypeOf('function')
+    expect(AnalysisRenderer).toBeTypeOf('function')
 
     const handleSelect = vi.fn()
 
     render(
-      <NarrativeRenderer
-        document={buildDocument()}
+      <AnalysisRenderer
+        parts={buildParts()}
         facts={[buildFact()]}
         onFactSelect={handleSelect}
       />
     )
 
-    expect(screen.getByRole('heading', { name: 'Runway update' })).toBeInTheDocument()
     expect(screen.getByText(/Your runway is/)).toBeInTheDocument()
-    expect(screen.getAllByRole('button', { name: 'USD 100' })).toHaveLength(2)
-    expect(screen.getByRole('listitem')).toHaveTextContent('Keep at least USD 100 in reserve.')
+    expect(screen.getByRole('button', { name: 'USD 100' })).toBeInTheDocument()
+    expect(screen.getByText(/after this purchase\./)).toBeInTheDocument()
 
-    fireEvent.click(screen.getAllByRole('button', { name: 'USD 100' })[0])
+    fireEvent.click(screen.getByRole('button', { name: 'USD 100' }))
 
     expect(handleSelect).toHaveBeenCalledWith('fact_0001')
   })

@@ -5,8 +5,13 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
+import type { ResultChunkMarkdownCompat } from './resultChunkMarkdownCompat'
 import type { ResultChunkFormulas } from './resultChunkFormulas'
+import type { ResultChunkFormulaFactIds } from './resultChunkFormulaFactIds'
 import type { DataReference } from './dataReference'
+import type { FactRow } from './factRow'
+import type { ResultChunkDocument } from './resultChunkDocument'
+import type { ResultChunkStreamVersion } from './resultChunkStreamVersion'
 
 /**
  * Final result chunk containing the markdown response.
@@ -30,45 +35,19 @@ export interface ResultChunk {
   /** Full markdown response with inline [[citations]] */
   markdown: string
   /** Optional markdown mirror for clients expecting a legacy-only shape */
-  markdown_compat?: string | null
+  markdown_compat?: ResultChunkMarkdownCompat
   /** Reference links collected from Scout/web search */
   source_urls?: string[]
   /** LaTeX formulas from Quant (e.g. opportunity_cost, concentration_ratio) */
   formulas?: ResultChunkFormulas
   /** Maps formula keys to FactRow.id values used in their derivation */
-  formula_fact_ids?: { [key: string]: string[] }
+  formula_fact_ids?: ResultChunkFormulaFactIds
   /** Deprecated compatibility: DataReference list for legacy citation UI; prefer structured `facts` when emitting native SSE. */
   references?: DataReference[]
   /** Structured facts backing numeric claims in markdown or `document` */
-  facts?: {
-    id: string
-    source: 'quant' | 'calc' | 'scout'
-    kind: 'metric' | 'price' | 'ratio' | 'cashflow' | 'simulation' | 'derived'
-    label: string
-    numeric_value?: number | null
-    display_value: string
-    unit?: string | null
-    currency?: string | null
-    query_timestamp: string
-    tool_name?: string | null
-    api_endpoint?: string | null
-    field_path?: string | null
-    raw_fields?: string[] | null
-    url?: string | null
-    calculation_method?: string | null
-    confidence?: number | null
-    fact_scope: 'user_financial' | 'external_market' | 'derived'
-    group?: string | null
-    display_order?: number | null
-  }[]
+  facts?: FactRow[]
   /** Structured narrative artifact when using schema-guided native SSE */
-  document?: {
-    blocks?: {
-      id: string
-      type: 'paragraph' | 'heading' | 'bullet_item'
-      parts?: { [key: string]: unknown }[]
-    }[]
-  } | null
+  document?: ResultChunkDocument
   /** Optional stream or contract version for client feature detection */
-  stream_version?: string | null
+  stream_version?: ResultChunkStreamVersion
 }

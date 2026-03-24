@@ -1,5 +1,17 @@
-import { cn } from '../../lib/utils'
+import {
+  type CSSProperties,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react'
+import { createPortal } from 'react-dom'
+
 import type { FactRow } from '@/shared/api/streaming'
+import { cn } from '../../lib/utils'
+
+import { briefFactNoteEn, formatFactHoverTime, sourceLabelEn } from './factHoverCopy'
 
 interface FactSpanProps {
   fact: FactRow
@@ -8,21 +20,128 @@ interface FactSpanProps {
   className?: string
 }
 
+const HOVER_HIDE_MS = 200
+
 export const FactSpan = ({ fact, onSelect, selected = false, className }: FactSpanProps) => {
+  const triggerRef = useRef<HTMLButtonElement>(null)
+  const [open, setOpen] = useState(false)
+  const [cardStyle, setCardStyle] = useState<CSSProperties>({})
+  const hideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  const clearHideTimer = useCallback(() => {
+    if (hideTimerRef.current) {
+      clearTimeout(hideTimerRef.current)
+      hideTimerRef.current = null
+    }
+  }, [])
+
+  const showCard = useCallback(() => {
+    clearHideTimer()
+    setOpen(true)
+  }, [clearHideTimer])
+
+  const scheduleHide = useCallback(() => {
+    clearHideTimer()
+    hideTimerRef.current = setTimeout(() => setOpen(false), HOVER_HIDE_MS)
+  }, [clearHideTimer])
+
+  useEffect(() => () => clearHideTimer(), [clearHideTimer])
+
+  useLayoutEffect(() => {
+    if (!open || !triggerRef.current) {
+      return
+    }
+
+    const rect = triggerRef.current.getBoundingClientRect()
+    const gap = 8
+    const estimatedH = 140
+    const spaceBelow = window.innerHeight - rect.bottom - gap
+    const placeBelow = spaceBelow >= estimatedH * 0.45 || rect.top < estimatedH
+    const maxW = 'min(18rem, calc(100vw - 1.5rem))'
+    const left = Math.min(Math.max(12, rect.left), window.innerWidth - 12 - 288)
+
+    if (placeBelow) {
+      setCardStyle({
+        position: 'fixed',
+        top: rect.bottom + gap,
+        left,
+        maxWidth: maxW,
+        zIndex: 100,
+      })
+    } else {
+      setCardStyle({
+        position: 'fixed',
+        top: rect.top - gap,
+        left,
+        maxWidth: maxW,
+        zIndex: 100,
+        transform: 'translateY(-100%)',
+      })
+    }
+  }, [open])
+
+  useEffect(() => {
+    if (!open) {
+      return
+    }
+    const close = () => setOpen(false)
+    window.addEventListener('scroll', close, true)
+    window.addEventListener('resize', close)
+    return () => {
+      window.removeEventListener('scroll', close, true)
+      window.removeEventListener('resize', close)
+    }
+  }, [open])
+
+  const hoverId = `fact-hover-${fact.id}`
+  const timeStr = formatFactHoverTime(fact.query_timestamp)
+  const sourceStr = sourceLabelEn(fact)
+  const note = briefFactNoteEn(fact)
+  const metaLine = [timeStr, sourceStr].filter(Boolean).join(' · ')
+
   return (
-    <button
-      type="button"
-      data-fact-id={fact.id}
-      onClick={() => onSelect?.(fact.id)}
-      title={`${fact.label} · ${fact.source}`}
-      className={cn(
-        'inline rounded-sm text-zinc-900 tabular-nums underline decoration-zinc-300 underline-offset-2 transition-colors',
-        'hover:decoration-zinc-700 focus-visible:outline-none focus-visible:decoration-zinc-900',
-        selected && 'decoration-zinc-900',
-        className
-      )}
-    >
-      {fact.display_value}
-    </button>
+    <>
+      <button
+        ref={triggerRef}
+        type="button"
+        data-fact-id={fact.id}
+        aria-describedby={open ? hoverId : undefined}
+        onClick={() => onSelect?.(fact.id)}
+        onMouseEnter={showCard}
+        onMouseLeave={scheduleHide}
+        className={cn(
+          'inline rounded-sm text-zinc-900 tabular-nums underline decoration-zinc-300 underline-offset-2 transition-colors',
+          'hover:decoration-zinc-700 focus-visible:outline-none focus-visible:decoration-zinc-900',
+          selected && 'decoration-zinc-900',
+          className
+        )}
+      >
+        {fact.display_value}
+      </button>
+      {open &&
+        createPortal(
+          <div
+            id={hoverId}
+            role="tooltip"
+            style={cardStyle}
+            onMouseEnter={clearHideTimer}
+            onMouseLeave={scheduleHide}
+            className={cn(
+              'pointer-events-auto rounded-sm border border-zinc-200 bg-white px-2.5 py-2',
+              'text-left max-w-[16rem]'
+            )}
+          >
+            <div className="text-[11px] font-medium text-zinc-500 select-none">{fact.label}</div>
+            <div className="mt-0.5 text-[13px] text-zinc-900 tabular-nums">
+              {fact.display_value}
+            </div>
+            <p className="mt-1.5 text-[12px] font-normal leading-snug text-zinc-600">{note}</p>
+            {metaLine ? (
+              <div className="mt-1.5 text-[11px] text-zinc-400 tabular-nums">{metaLine}</div>
+            ) : null}
+          </div>,
+          document.body
+        )}
+    </>
   )
 }

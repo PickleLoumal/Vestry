@@ -76,9 +76,9 @@ class Interaction(BaseModel):
         default=None,
         description="LaTeX formulas from Quant calculations",
     )
-    document: dict[str, Any] | None = Field(
+    document: dict[str, Any] | list[dict[str, Any]] | None = Field(
         default=None,
-        description="Structured narrative artifact (JSON), when available",
+        description="Structured analysis artifact (JSON object or flat parts list), when available",
     )
     facts: list[dict[str, Any]] | None = Field(
         default=None,

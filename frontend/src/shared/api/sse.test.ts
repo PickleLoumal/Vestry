@@ -28,9 +28,9 @@ const splitEncoded = (input: string, splitAt: number): Uint8Array[] => {
 }
 
 describe('stream parsers', () => {
-  it('parses multiple SSE frames including log and narrative_fact', async () => {
+  it('parses multiple SSE frames including log and ref', async () => {
     const seenLogs: Array<{ agent: string; action: string }> = []
-    const seenFacts: Array<{ block_id: string; fact_id: string }> = []
+    const seenRefs: string[] = []
 
     await parseSseResponse(
       new Response(
@@ -38,8 +38,8 @@ describe('stream parsers', () => {
           'event: log',
           'data: {"type":"log","agent":"strategist","action":"Synthesizing response","elapsed_ms":12}',
           '',
-          'event: narrative_fact',
-          'data: {"block_id":"block_0001","fact_id":"fact_0001"}',
+          'event: ref',
+          'data: {"fact_id":"fact_0001"}',
           '',
         ].join('\n'),
         {
@@ -53,8 +53,8 @@ describe('stream parsers', () => {
         onLog: (payload) => {
           seenLogs.push({ agent: payload.agent, action: payload.action })
         },
-        onNarrativeFact: (payload) => {
-          seenFacts.push(payload)
+        onRef: (payload) => {
+          seenRefs.push(payload.fact_id)
         },
       }
     )
@@ -65,18 +65,18 @@ describe('stream parsers', () => {
         action: 'Synthesizing response',
       },
     ])
-    expect(seenFacts).toEqual([{ block_id: 'block_0001', fact_id: 'fact_0001' }])
+    expect(seenRefs).toEqual(['fact_0001'])
   })
 
   it('processes an unterminated final SSE frame at EOF without losing utf-8 text', async () => {
     const payloadText = 'tail €'
-    const frame = `event: narrative_text\ndata: {"block_id":"block_0001","text":"${payloadText}"}`
-    const prefix = `event: narrative_text\ndata: {"block_id":"block_0001","text":"tail `
+    const frame = `event: delta\ndata: {"text":"${payloadText}"}`
+    const prefix = 'event: delta\ndata: {"text":"tail '
     const chunks = splitEncoded(frame, encoder.encode(prefix).length + 1)
     const seen: string[] = []
 
     await parseSseResponse(buildResponseFromChunks(chunks, 'text/event-stream'), {
-      onNarrativeText: (payload) => {
+      onDelta: (payload) => {
         seen.push(payload.text)
       },
     })

@@ -14,33 +14,32 @@ type LogChunk = components["schemas"]["LogChunk"];
 type ErrorChunk = components["schemas"]["ErrorChunk"];
 type ResultChunk = components["schemas"]["ResultChunk"];
 type FactRow = NonNullable<ResultChunk["facts"]>[number];
-type NarrativeDocument = NonNullable<ResultChunk["document"]>;
+type AnalysisTextPart = {
+  type: "text";
+  text: string;
+};
 
-export interface SseFactUpsertPayload {
+type AnalysisRefPart = {
+  type: "ref";
+  fact_id: string;
+};
+
+type AnalysisPart = AnalysisTextPart | AnalysisRefPart;
+
+export interface SseFactPayload {
   fact: FactRow;
 }
 
-export interface SseNarrativeOpenPayload {
-  block_id: string;
-  block_type: "paragraph" | "heading" | "bullet_item";
-}
-
-export interface SseNarrativeTextPayload {
-  block_id: string;
+export interface SseDeltaPayload {
   text: string;
 }
 
-export interface SseNarrativeFactPayload {
-  block_id: string;
+export interface SseRefPayload {
   fact_id: string;
 }
 
-export interface SseNarrativeClosePayload {
-  block_id: string;
-}
-
-export interface SseDocumentCommitPayload {
-  document: NarrativeDocument;
+export interface SseDonePayload {
+  parts: AnalysisPart[];
   facts: FactRow[];
   formulas: NonNullable<ResultChunk["formulas"]>;
   formula_fact_ids: NonNullable<ResultChunk["formula_fact_ids"]>;
@@ -50,12 +49,10 @@ export interface SseDocumentCommitPayload {
 
 export type AnalysisSseEvent =
   | { event: "log"; data: LogChunk }
-  | { event: "fact_upsert"; data: SseFactUpsertPayload }
-  | { event: "narrative_open"; data: SseNarrativeOpenPayload }
-  | { event: "narrative_text"; data: SseNarrativeTextPayload }
-  | { event: "narrative_fact"; data: SseNarrativeFactPayload }
-  | { event: "narrative_close"; data: SseNarrativeClosePayload }
-  | { event: "document_commit"; data: SseDocumentCommitPayload }
+  | { event: "fact"; data: SseFactPayload }
+  | { event: "delta"; data: SseDeltaPayload }
+  | { event: "ref"; data: SseRefPayload }
+  | { event: "done"; data: SseDonePayload }
   | { event: "error"; data: ErrorChunk };
 
 interface ParsedSseFrame {
@@ -146,65 +143,42 @@ const toAnalysisSseEvent = (event: string, payload: unknown): AnalysisSseEvent |
         event: "log",
         data: requireRecord(payload, event) as LogChunk
       };
-    case "fact_upsert": {
+    case "fact": {
       const record = requireRecord(payload, event);
       if (!isRecord(record.fact)) {
-        throw new Error("SSE fact_upsert payload missing fact");
+        throw new Error("SSE fact payload missing fact");
       }
       return {
-        event: "fact_upsert",
+        event: "fact",
         data: {
           fact: record.fact as FactRow
         }
       };
     }
-    case "narrative_open": {
+    case "delta": {
       const record = requireRecord(payload, event);
       return {
-        event: "narrative_open",
+        event: "delta",
         data: {
-          block_id: requireString(record.block_id, "block_id", event),
-          block_type: requireString(record.block_type, "block_type", event) as SseNarrativeOpenPayload["block_type"]
-        }
-      };
-    }
-    case "narrative_text": {
-      const record = requireRecord(payload, event);
-      return {
-        event: "narrative_text",
-        data: {
-          block_id: requireString(record.block_id, "block_id", event),
           text: typeof record.text === "string" ? record.text : ""
         }
       };
     }
-    case "narrative_fact": {
+    case "ref": {
       const record = requireRecord(payload, event);
       return {
-        event: "narrative_fact",
+        event: "ref",
         data: {
-          block_id: requireString(record.block_id, "block_id", event),
           fact_id: requireString(record.fact_id, "fact_id", event)
         }
       };
     }
-    case "narrative_close": {
+    case "done": {
       const record = requireRecord(payload, event);
       return {
-        event: "narrative_close",
+        event: "done",
         data: {
-          block_id: requireString(record.block_id, "block_id", event)
-        }
-      };
-    }
-    case "document_commit": {
-      const record = requireRecord(payload, event);
-      return {
-        event: "document_commit",
-        data: {
-          document: (isRecord(record.document)
-            ? record.document
-            : { blocks: [] }) as NarrativeDocument,
+          parts: Array.isArray(record.parts) ? (record.parts as AnalysisPart[]) : [],
           facts: Array.isArray(record.facts) ? (record.facts as FactRow[]) : [],
           formulas: isRecord(record.formulas)
             ? (record.formulas as NonNullable<ResultChunk["formulas"]>)

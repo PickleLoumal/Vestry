@@ -917,7 +917,7 @@ export interface paths {
          * Analyze Sse
          * @description Native SSE analysis stream (`text/event-stream`).
 
-         *     Event types: `log`, `fact_upsert`, terminal `document_commit`, or `error`.
+         *     Event types: `log`, `fact`, `delta`, `ref`, terminal `done`, or `error`.
          *     Live `narrative_*` events are reserved for a later migration phase.
          */
         post: operations["analyze_sse_agents_analyze_sse_post"];

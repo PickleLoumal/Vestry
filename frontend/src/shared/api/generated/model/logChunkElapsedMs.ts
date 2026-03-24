@@ -7,6 +7,6 @@
  */
 
 /**
- * Elapsed time in milliseconds since stream start, for UI timing display
+ * Elapsed time in milliseconds since stream start
  */
 export type LogChunkElapsedMs = number | null
