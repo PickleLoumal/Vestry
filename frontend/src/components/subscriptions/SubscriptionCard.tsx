@@ -1,5 +1,4 @@
 import { Button } from '@/components/ui/Button'
-import { Card, CardContent } from '@/components/ui/Card'
 import { cn } from '@/lib/utils'
 import type { SubscriptionResponse } from '@/shared/api/generated/model'
 import { motion, useReducedMotion } from 'framer-motion'
@@ -37,12 +36,18 @@ export function SubscriptionCard({
     (new Date(sub.next_billing_date).getTime() - Date.now()) / (1000 * 60 * 60 * 24)
   )
 
-  const dueStateClass =
+  const dueClass =
     daysUntilBilling < 0
-      ? 'text-red-600'
+      ? 'text-destructive'
       : daysUntilBilling <= 3
-        ? 'text-amber-600'
-        : 'text-zinc-500'
+        ? 'font-medium text-foreground'
+        : 'text-muted-foreground'
+
+  const metaParts = [
+    FREQUENCY_LABEL[sub.frequency] ?? sub.frequency,
+    sub.auto_post ? 'Auto-post' : null,
+    !sub.active ? 'Inactive' : null,
+  ].filter(Boolean)
 
   return (
     <motion.article
@@ -55,52 +60,47 @@ export function SubscriptionCard({
           : { delay: index * 0.04, type: 'spring', stiffness: 240, damping: 24 }
       }
     >
-      <Card
+      <div
         className={cn(
-          'group border-0 bg-white shadow-none outline-none ring-0 transition-colors duration-300 hover:bg-white',
+          'group rounded-xl px-5 py-4 transition-colors duration-200 hover:bg-muted/50',
           !sub.active && 'opacity-55'
         )}
       >
-        <CardContent className="space-y-7 p-7 font-sans tracking-[-0.01em]">
-          <div className="flex items-start justify-between gap-4">
-            <div className="min-w-0 space-y-2">
-              <h3 className="truncate text-xl font-medium leading-tight text-zinc-900">
-                {sub.name}
-              </h3>
-              <div className="flex flex-wrap items-center gap-2 text-sm text-zinc-500">
-                <span>{FREQUENCY_LABEL[sub.frequency] ?? sub.frequency}</span>
-                {sub.auto_post && <span>· auto</span>}
-                {!sub.active && <span>· inactive</span>}
-              </div>
-            </div>
-
-            <div className="shrink-0 text-right">
-              <p className="text-xs text-zinc-500">{currencySymbol}</p>
-              <p className="text-3xl font-semibold tracking-tight text-zinc-900 tabular-nums">
-                {sub.amount.toLocaleString()}
-              </p>
-            </div>
+        <div className="flex items-start justify-between gap-4">
+          <div className="flex min-w-0 flex-col gap-1">
+            <h3 className="truncate text-[15px] font-medium leading-tight text-foreground">
+              {sub.name}
+            </h3>
+            <p className="text-xs text-muted-foreground">{metaParts.join(' · ')}</p>
           </div>
-
-          <p className={cn('text-sm', dueStateClass)}>
+          <p className="shrink-0 text-xl font-semibold tracking-tight tabular-nums text-foreground">
+            {currencySymbol} {sub.amount.toLocaleString()}
+          </p>
+        </div>
+        <div className="mt-3 flex items-center justify-between">
+          <p className={cn('text-xs', dueClass)}>
             {getDueText(daysUntilBilling, sub.next_billing_date)}
           </p>
-
-          <div className="flex items-center justify-end gap-2 opacity-100 transition-all duration-300 md:translate-y-1 md:opacity-0 md:group-hover:translate-y-0 md:group-hover:opacity-100">
-            <Button variant="ghost" size="sm" onClick={() => onEdit(sub)}>
+          <div className="flex gap-1">
+            <Button
+              variant="ghost"
+              size="sm"
+              className="h-7 px-2 text-xs text-muted-foreground"
+              onClick={() => onEdit(sub)}
+            >
               Edit
             </Button>
             <Button
               variant="ghost"
               size="sm"
-              className="text-red-600 hover:bg-red-50 hover:text-red-700"
+              className="h-7 px-2 text-xs text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
               onClick={() => onDelete(sub)}
             >
               Delete
             </Button>
           </div>
-        </CardContent>
-      </Card>
+        </div>
+      </div>
     </motion.article>
   )
 }

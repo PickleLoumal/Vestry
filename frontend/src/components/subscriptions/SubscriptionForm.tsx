@@ -1,11 +1,11 @@
 import { useAccountsForType } from '@/components/transactions/api'
 import { Button } from '@/components/ui/Button'
-import { Card, CardContent, CardFooter, CardHeader, CardTitle } from '@/components/ui/Card'
 import { Combobox } from '@/components/ui/Combobox'
 import { Input } from '@/components/ui/Input'
 import {
   Select,
   SelectContent,
+  SelectGroup,
   SelectItem,
   SelectTrigger,
   SelectValue,
@@ -15,13 +15,24 @@ import {
   Dialog,
   DialogContent,
   DialogDescription,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
-import { Label } from '@/components/ui/label'
+import {
+  Field,
+  FieldContent,
+  FieldDescription,
+  FieldError,
+  FieldGroup,
+  FieldLabel,
+  FieldLegend,
+  FieldSet,
+} from '@/components/ui/field'
 import { Separator } from '@/components/ui/separator'
 import { Switch } from '@/components/ui/switch'
 import type { SubscriptionResponse } from '@/shared/api/generated/model'
+import { Loader2 } from 'lucide-react'
 import { type FormEvent, useEffect, useMemo, useState } from 'react'
 import { useCreateSubscription, useUpdateSubscription } from './api'
 
@@ -40,7 +51,11 @@ const CURRENCIES = [
   { value: 'GBP', label: '£' },
 ] as const
 
-const FIELD_LABEL_CLASS = 'text-[11px] font-medium text-zinc-500 tracking-tight'
+type FieldErrors = {
+  name?: string
+  amount?: string
+  account?: string
+}
 
 function getNextMonthISO(): string {
   const now = new Date()
@@ -55,12 +70,7 @@ interface SubscriptionFormProps {
   onSuccess?: () => void
 }
 
-export function SubscriptionForm({
-  open,
-  editing,
-  onClose,
-  onSuccess,
-}: SubscriptionFormProps) {
+export function SubscriptionForm({ open, editing, onClose, onSuccess }: SubscriptionFormProps) {
   const isEdit = Boolean(editing)
 
   const [name, setName] = useState(editing?.name ?? '')
@@ -73,7 +83,8 @@ export function SubscriptionForm({
   const [accountId, setAccountId] = useState(editing?.account_id ?? '')
   const [autoPost, setAutoPost] = useState(editing?.auto_post ?? true)
   const [active, setActive] = useState(editing?.active ?? true)
-  const [submitError, setSubmitError] = useState<string | null>(null)
+  const [serverError, setServerError] = useState<string | null>(null)
+  const [fieldErrors, setFieldErrors] = useState<FieldErrors>({})
 
   const { data: accountsData } = useAccountsForType('expense')
   const accounts = accountsData?.source_accounts ?? []
@@ -106,7 +117,8 @@ export function SubscriptionForm({
       setAccountId(editing?.account_id ?? '')
       setAutoPost(editing?.auto_post ?? true)
       setActive(editing?.active ?? true)
-      setSubmitError(null)
+      setServerError(null)
+      setFieldErrors({})
     }
   }, [open, editing])
 
@@ -114,14 +126,28 @@ export function SubscriptionForm({
   const updateSubscription = useUpdateSubscription()
   const isPending = createSubscription.isPending || updateSubscription.isPending
 
+  const clearFieldError = (key: keyof FieldErrors) => {
+    setFieldErrors((prev) => {
+      const next = { ...prev }
+      delete next[key]
+      return next
+    })
+  }
+
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault()
-    setSubmitError(null)
+    setServerError(null)
 
-    if (!name || !amount || !effectiveAccountId) {
-      setSubmitError('Please fill all required fields before saving.')
+    const nextErrors: FieldErrors = {}
+    if (!name.trim()) nextErrors.name = 'Name is required.'
+    if (!amount.trim()) nextErrors.amount = 'Amount is required.'
+    if (!effectiveAccountId) nextErrors.account = 'Select an expense account.'
+
+    if (Object.keys(nextErrors).length > 0) {
+      setFieldErrors(nextErrors)
       return
     }
+    setFieldErrors({})
 
     try {
       if (isEdit && editing) {
@@ -152,7 +178,7 @@ export function SubscriptionForm({
       onSuccess?.()
       onClose()
     } catch {
-      setSubmitError('Failed to save subscription. Please try again.')
+      setServerError('Failed to save subscription. Please try again.')
     }
   }
 
@@ -163,69 +189,73 @@ export function SubscriptionForm({
         if (!isOpen) onClose()
       }}
     >
-      <DialogContent className="max-h-[92vh] max-w-2xl overflow-y-auto border-0 bg-transparent p-0 shadow-none font-sans tracking-[-0.01em]">
-        <DialogHeader className="sr-only">
-          <DialogTitle>{isEdit ? 'Edit Subscription' : 'Create Subscription'}</DialogTitle>
-          <DialogDescription>Subscription form</DialogDescription>
+      <DialogContent className="max-h-[92vh] max-w-2xl overflow-y-auto border-0 shadow-xl sm:max-w-2xl">
+        <DialogHeader className="flex flex-col gap-1.5 text-left">
+          <DialogTitle>{isEdit ? 'Edit subscription' : 'Create subscription'}</DialogTitle>
+          <DialogDescription>
+            Configure recurring charges and optional automatic posting.
+          </DialogDescription>
         </DialogHeader>
 
-        <form onSubmit={handleSubmit}>
-          <Card className="bg-white shadow-none">
-            <CardHeader className="space-y-3 pb-8">
-              <CardTitle className="text-2xl font-semibold tracking-tight text-zinc-900">
-                {isEdit ? 'Edit Subscription' : 'Create Subscription'}
-              </CardTitle>
-              <p className="text-sm text-zinc-500">
-                Configure recurring charges and optional automatic posting.
-              </p>
-            </CardHeader>
+        <form onSubmit={handleSubmit} className="flex flex-col gap-6">
+          <FieldGroup>
+            {serverError ? (
+              <Alert variant="destructive">
+                <AlertTitle>Unable to save</AlertTitle>
+                <AlertDescription>{serverError}</AlertDescription>
+              </Alert>
+            ) : null}
 
-            <CardContent className="space-y-10">
-              {submitError && (
-                <Alert variant="destructive" className="border-red-200 bg-red-50 text-red-700">
-                  <AlertTitle>Unable to save</AlertTitle>
-                  <AlertDescription>{submitError}</AlertDescription>
-                </Alert>
-              )}
-
-              <div className="space-y-3">
-                <Label htmlFor="subscription-name" className={FIELD_LABEL_CLASS}>
-                  Name
-                </Label>
+            <Field data-invalid={fieldErrors.name ? 'true' : undefined}>
+              <FieldLabel htmlFor="subscription-name">
+                Name <span className="text-destructive">*</span>
+              </FieldLabel>
+              <FieldContent>
                 <Input
                   id="subscription-name"
                   value={name}
-                  onChange={(event) => setName(event.target.value)}
+                  onChange={(event) => {
+                    setName(event.target.value)
+                    clearFieldError('name')
+                  }}
                   name="subscriptionName"
                   autoComplete="off"
                   placeholder="Netflix, Figma, AWS…"
                   required
+                  aria-required={true}
+                  aria-invalid={fieldErrors.name ? true : undefined}
                   autoFocus
-                  className="border-0 bg-white shadow-none focus-visible:bg-white"
                 />
-              </div>
+                <FieldError>{fieldErrors.name}</FieldError>
+              </FieldContent>
+            </Field>
 
-              <div className="grid grid-cols-1 gap-5 md:grid-cols-[140px_1fr]">
-                <div className="space-y-3">
-                  <Label className={FIELD_LABEL_CLASS}>Currency</Label>
+            <div className="grid grid-cols-1 gap-5 md:grid-cols-[minmax(0,140px)_1fr]">
+              <Field>
+                <FieldLabel htmlFor="subscription-currency">Currency</FieldLabel>
+                <FieldContent>
                   <Select value={currency} onValueChange={setCurrency}>
-                    <SelectTrigger className="border-0 bg-white shadow-none focus:ring-zinc-300">
+                    <SelectTrigger id="subscription-currency" className="w-full">
                       <SelectValue placeholder="Currency" />
                     </SelectTrigger>
                     <SelectContent>
-                      {CURRENCIES.map((item) => (
-                        <SelectItem key={item.value} value={item.value}>
-                          {item.label}
-                        </SelectItem>
-                      ))}
+                      <SelectGroup>
+                        {CURRENCIES.map((item) => (
+                          <SelectItem key={item.value} value={item.value}>
+                            {item.label}
+                          </SelectItem>
+                        ))}
+                      </SelectGroup>
                     </SelectContent>
                   </Select>
-                </div>
+                </FieldContent>
+              </Field>
 
-                <div className="space-y-3">
-                  <Label htmlFor="subscription-amount" className={FIELD_LABEL_CLASS}>
-                    Amount
-                  </Label>
+              <Field data-invalid={fieldErrors.amount ? 'true' : undefined}>
+                <FieldLabel htmlFor="subscription-amount">
+                  Amount <span className="text-destructive">*</span>
+                </FieldLabel>
+                <FieldContent>
                   <Input
                     id="subscription-amount"
                     type="text"
@@ -233,35 +263,47 @@ export function SubscriptionForm({
                     name="amount"
                     autoComplete="off"
                     value={amount}
-                    onChange={(event) => setAmount(event.target.value.replace(/[^0-9.]/g, ''))}
-                    placeholder="0.00…"
+                    onChange={(event) => {
+                      setAmount(event.target.value.replace(/[^0-9.]/g, ''))
+                      clearFieldError('amount')
+                    }}
+                    placeholder="0.00"
                     required
-                    className="border-0 bg-white shadow-none focus-visible:bg-white"
+                    aria-required={true}
+                    aria-invalid={fieldErrors.amount ? true : undefined}
+                    className="tabular-nums"
                   />
-                </div>
-              </div>
+                  <FieldError>{fieldErrors.amount}</FieldError>
+                </FieldContent>
+              </Field>
+            </div>
 
-              <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
-                <div className="space-y-3">
-                  <Label className={FIELD_LABEL_CLASS}>Frequency</Label>
+            <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
+              <Field>
+                <FieldLabel htmlFor="subscription-frequency">Frequency</FieldLabel>
+                <FieldContent>
                   <Select value={frequency} onValueChange={setFrequency}>
-                    <SelectTrigger className="border-0 bg-white shadow-none focus:ring-zinc-300">
+                    <SelectTrigger id="subscription-frequency" className="w-full">
                       <SelectValue placeholder="Select frequency" />
                     </SelectTrigger>
                     <SelectContent>
-                      {FREQUENCIES.map((item) => (
-                        <SelectItem key={item.value} value={item.value}>
-                          {item.label}
-                        </SelectItem>
-                      ))}
+                      <SelectGroup>
+                        {FREQUENCIES.map((item) => (
+                          <SelectItem key={item.value} value={item.value}>
+                            {item.label}
+                          </SelectItem>
+                        ))}
+                      </SelectGroup>
                     </SelectContent>
                   </Select>
-                </div>
+                </FieldContent>
+              </Field>
 
-                <div className="space-y-3">
-                  <Label htmlFor="subscription-next-billing-date" className={FIELD_LABEL_CLASS}>
-                    Next billing date
-                  </Label>
+              <Field>
+                <FieldLabel htmlFor="subscription-next-billing-date">
+                  Next billing date <span className="text-destructive">*</span>
+                </FieldLabel>
+                <FieldContent>
                   <Input
                     id="subscription-next-billing-date"
                     type="date"
@@ -269,64 +311,86 @@ export function SubscriptionForm({
                     value={nextBillingDate}
                     onChange={(event) => setNextBillingDate(event.target.value)}
                     required
-                    className="border-0 bg-white shadow-none focus-visible:bg-white"
+                    aria-required={true}
+                    className="tabular-nums"
                   />
-                </div>
-              </div>
+                </FieldContent>
+              </Field>
+            </div>
 
-              <div className="space-y-3">
-                <Label className={FIELD_LABEL_CLASS}>Account</Label>
+            <Field data-invalid={fieldErrors.account ? 'true' : undefined}>
+              <FieldLabel htmlFor="subscription-account">
+                Account <span className="text-destructive">*</span>
+              </FieldLabel>
+              <FieldContent>
                 <Combobox
+                  id="subscription-account"
                   value={effectiveAccountId || undefined}
-                  onValueChange={setAccountId}
+                  onValueChange={(value) => {
+                    setAccountId(value)
+                    clearFieldError('account')
+                  }}
                   options={accountOptions}
                   disabled={accountOptions.length === 0}
                   placeholder="Select account"
                   searchPlaceholder="Search accounts"
                   emptyText="No account found"
-                  triggerClassName="border-0 bg-white shadow-none hover:bg-white"
+                  triggerClassName={fieldErrors.account ? 'border-destructive' : undefined}
                 />
-              </div>
+                <FieldError>{fieldErrors.account}</FieldError>
+              </FieldContent>
+            </Field>
 
-              <Separator className="bg-zinc-100" />
+            <Separator />
 
-              <div className="flex flex-wrap items-center gap-8 text-sm text-zinc-700">
-                <div className="flex items-center gap-3">
+            <FieldSet>
+              <FieldLegend variant="label">Behavior</FieldLegend>
+              <div className="flex flex-col gap-4 sm:flex-row sm:flex-wrap sm:gap-8">
+                <Field orientation="horizontal" className="w-fit">
                   <Switch
                     id="subscription-auto-post"
                     checked={autoPost}
                     onCheckedChange={setAutoPost}
                   />
-                  <Label htmlFor="subscription-auto-post" className="cursor-pointer">
+                  <FieldLabel
+                    htmlFor="subscription-auto-post"
+                    className="cursor-pointer font-normal"
+                  >
                     Auto post
-                  </Label>
-                </div>
-
-                {isEdit && (
-                  <div className="flex items-center gap-3">
+                  </FieldLabel>
+                </Field>
+                {isEdit ? (
+                  <Field orientation="horizontal" className="w-fit">
                     <Switch id="subscription-active" checked={active} onCheckedChange={setActive} />
-                    <Label htmlFor="subscription-active" className="cursor-pointer">
+                    <FieldLabel
+                      htmlFor="subscription-active"
+                      className="cursor-pointer font-normal"
+                    >
                       Active
-                    </Label>
-                  </div>
-                )}
+                    </FieldLabel>
+                  </Field>
+                ) : null}
               </div>
-            </CardContent>
+            </FieldSet>
+          </FieldGroup>
 
-            <CardFooter className="justify-end gap-3 pt-2">
-              <Button type="button" variant="ghost" onClick={onClose} className="shadow-none">
-                Cancel
-              </Button>
-              <Button
-                type="submit"
-                loading={isPending}
-                disabled={!name || !amount || !effectiveAccountId || isPending}
-                className="shadow-none"
-              >
-                {isEdit ? 'Save changes' : 'Create subscription'}
-              </Button>
-            </CardFooter>
-          </Card>
+          <DialogFooter className="flex w-full flex-row justify-end gap-3 sm:space-x-0">
+            <Button type="button" variant="ghost" onClick={onClose}>
+              Cancel
+            </Button>
+            <Button type="submit" disabled={isPending} aria-busy={isPending}>
+              {isPending ? (
+                <>
+                  <Loader2 data-icon="inline-start" className="animate-spin" />
+                  Saving…
+                </>
+              ) : isEdit ? (
+                'Save changes'
+              ) : (
+                'Create subscription'
+              )}
+            </Button>
+          </DialogFooter>
         </form>
       </DialogContent>
     </Dialog>

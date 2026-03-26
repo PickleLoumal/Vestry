@@ -32,6 +32,7 @@ interface ComboboxProps {
   disabled?: boolean
   className?: string
   triggerClassName?: string
+  id?: string
 }
 
 export function Combobox({
@@ -44,6 +45,7 @@ export function Combobox({
   disabled,
   className,
   triggerClassName,
+  id,
 }: ComboboxProps) {
   const [open, setOpen] = useState(false)
 
@@ -61,18 +63,19 @@ export function Combobox({
           role="combobox"
           aria-expanded={open}
           disabled={disabled}
+          id={id}
           className={cn(
-            'h-9 w-full justify-between rounded-xl border-0 bg-white px-3 font-normal text-zinc-800 shadow-none hover:bg-white',
+            'h-10 w-full justify-between rounded-lg bg-muted/50 font-normal hover:bg-muted/80',
             triggerClassName
           )}
         >
           <span className="truncate">{selectedOption ? selectedOption.label : placeholder}</span>
-          <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
+          <ChevronsUpDown className="opacity-40" />
         </Button>
       </PopoverTrigger>
       <PopoverContent
         className={cn(
-          'w-[var(--radix-popover-trigger-width)] rounded-xl border-0 bg-white p-0 shadow-[0_12px_36px_-24px_rgba(0,0,0,0.25)]',
+          'w-[var(--radix-popover-trigger-width)] rounded-lg border-0 bg-popover p-0 text-popover-foreground shadow-lg',
           className
         )}
         align="start"
