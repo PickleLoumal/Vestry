@@ -72,26 +72,11 @@ export type Scenario = components['schemas']['Scenario']
 export type EligibilityItem = components['schemas']['EligibilityItem']
 
 // ============================================================================
-// Streaming Types (auto-generated from @agent_event decorated models)
+// Legacy note
 // ============================================================================
-
-/** Agent execution log entry for real-time UI updates (Anti-Dopamine UX) */
-export type LogChunk = components['schemas']['LogChunk']
-
-/** Progress update for long-running operations */
-export type ProgressChunk = components['schemas']['ProgressChunk']
-
-/** Final result chunk containing the response payload */
-export type ResultChunk = components['schemas']['ResultChunk']
-
-/** Error chunk for graceful error handling in streams */
-export type ErrorChunk = components['schemas']['ErrorChunk']
-
-/** Discriminated union of all streaming chunk types */
-export type StreamChunk = components['schemas']['StreamChunk']
-
-/** Union type for runtime discrimination */
-export type StreamChunkUnion = LogChunk | ProgressChunk | ResultChunk | ErrorChunk
+//
+// Streaming runtime types now live in `shared/api/streaming.ts`.
+// This file keeps only REST/OpenAPI-derived types.
 
 // Enums (defined locally if not in codegen schema)
 export type UrgencyLevel = 'low' | 'medium' | 'high' | 'critical'

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Mic, ArrowUp, ChevronDown, Plus, Wrench, X, ReceiptText } from 'lucide-react';
+import { Mic, ArrowUp, ChevronDown, Plus, Wrench, X, ReceiptText, Sparkles } from 'lucide-react';
 
 // ── Brand icons (inline SVG, monochrome) ──
 
@@ -10,11 +10,16 @@ const GrokIcon = ({ size = 16 }: { size?: number }) => (
   </svg>
 );
 
+export type ModelSelection = { id: string; provider: 'xai' | 'gemini'; model: string; label: string };
+
 // ── Model definitions ──
-const MODELS: { id: string; model: string; label: string; icon: (size?: number) => ReactNode }[] = [
-  { id: 'reasoning', model: 'grok-4.20-reasoning', label: 'Grok Reasoning', icon: (s) => <GrokIcon size={s} /> },
-  { id: 'fast', model: 'grok-4.20-0309-non-reasoning', label: 'Grok Fast', icon: (s) => <GrokIcon size={s} /> },
+const MODELS: (ModelSelection & { icon: (size?: number) => ReactNode })[] = [
+  { id: 'reasoning', provider: 'xai', model: 'grok-4.20-reasoning', label: 'Grok Reasoning', icon: (s) => <GrokIcon size={s} /> },
+  { id: 'fast', provider: 'xai', model: 'grok-4.20-0309-non-reasoning', label: 'Grok Fast', icon: (s) => <GrokIcon size={s} /> },
+  { id: 'gemini', provider: 'gemini', model: 'gemini-3-flash-preview', label: 'Gemini 3 Flash', icon: (s) => <Sparkles size={s} strokeWidth={2} /> },
 ];
+
+export const getModelById = (id: string) => MODELS.find((m) => m.id === id) ?? MODELS[0];
 
 // ── Tool definitions ──
 const TOOLS = [

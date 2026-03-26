@@ -12,7 +12,6 @@ import type { SseApprovalPayload } from './sseApprovalPayload'
 import type { UsageSummary } from './usageSummary'
 import type { SseDonePayloadFormulas } from './sseDonePayloadFormulas'
 import type { SseDonePayloadFormulaFactIds } from './sseDonePayloadFormulaFactIds'
-import type { SseDonePayloadMarkdownCompat } from './sseDonePayloadMarkdownCompat'
 
 /**
  * SSE `done`: terminal flat artifact for the Responses-native stream.
@@ -39,8 +38,4 @@ export interface SseDonePayload {
   formulas?: SseDonePayloadFormulas
   /** Optional formula-to-fact linkage for structured replay */
   formula_fact_ids?: SseDonePayloadFormulaFactIds
-  /** Contract version for client feature detection */
-  stream_version: string
-  /** Optional markdown mirror for fallback / legacy clients */
-  markdown_compat?: SseDonePayloadMarkdownCompat
 }

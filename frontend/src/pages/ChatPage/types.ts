@@ -13,7 +13,6 @@ import type {
   ApprovalRow,
   SourceRow,
   UsageSummary,
-  VerificationMap,
   SseApprovalPayload,
   SseSourcePayload,
   SseThinkingPayload,
@@ -51,10 +50,6 @@ export interface ChatMessage {
   thinkingSteps?: ThinkingTimelineEvent[];
   /** Timestamp when thinking started (for "Thought for Xs" display) */
   thinkingStartTime?: number;
-  /** Markdown response for strategist outputs */
-  markdown?: string;
-  /** Accumulated streaming markdown (token-by-token, replaced by final ResultChunk) */
-  streamingMarkdown?: string;
   /** Streaming reasoning summary text from the model's thinking phase */
   reasoningText?: string;
   /** Source URLs from Scout web search */
@@ -75,17 +70,9 @@ export interface ChatMessage {
   durationMs?: number | null;
   /** Formula-to-fact linkage for evidence tracing */
   formulaFactIds?: FormulaFactIds;
-  /** Structured stream version for compatibility routing */
-  streamVersion?: string | null;
-  /** Transitional markdown fallback used when no structured document is available */
-  markdownCompat?: string | null;
   /** Currently selected fact in the evidence panel */
   selectedFactId?: string | null;
   /** Data source references for citation provenance tracking */
   references?: DataReference[];
-  /** Offline/manual verification result (not used by primary structured evidence UX) */
-  verificationMap?: VerificationMap | null;
-  /** Offline/manual verification loading state */
-  isVerifying?: boolean;
 }
 

@@ -5,9 +5,5 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
-import type { UsageSummary } from './usageSummary'
 
-/**
- * Optional final token usage summary
- */
-export type ResultChunkUsage = UsageSummary | null
+export type TransactionParseResponseDestinationAccountId = string | null

@@ -7,6 +7,7 @@
  */
 import type { TransactionParseResponseType } from './transactionParseResponseType'
 import type { TransactionParseResponseSourceAccountId } from './transactionParseResponseSourceAccountId'
+import type { TransactionParseResponseDestinationAccountId } from './transactionParseResponseDestinationAccountId'
 import type { TransactionParseResponseCategoryName } from './transactionParseResponseCategoryName'
 
 /**
@@ -18,8 +19,7 @@ export interface TransactionParseResponse {
   description: string
   date: string
   source_account_id?: TransactionParseResponseSourceAccountId
-  /** transfer: receiving account; else null */
-  destination_account_id?: string | null
+  destination_account_id?: TransactionParseResponseDestinationAccountId
   category_name?: TransactionParseResponseCategoryName
   /**
    * @minimum 0

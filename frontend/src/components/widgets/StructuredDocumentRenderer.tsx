@@ -1,0 +1,235 @@
+import 'katex/dist/katex.min.css'
+
+import { cloneElement, isValidElement, useMemo, type ReactNode } from 'react'
+import ReactMarkdown from 'react-markdown'
+import rehypeKatex from 'rehype-katex'
+import remarkGfm from 'remark-gfm'
+import remarkMath from 'remark-math'
+
+import type { AnalysisPart, FactRow } from '@/shared/api/streaming'
+
+import { FactSpan } from './FactSpan'
+
+interface StructuredDocumentRendererProps {
+  parts?: AnalysisPart[] | null
+  facts?: FactRow[]
+  selectedFactId?: string | null
+  onFactSelect?: (factId: string) => void
+}
+
+interface FactRenderContext {
+  factLookup: Map<string, FactRow>
+  onFactSelect?: (factId: string) => void
+  selectedFactId?: string | null
+}
+
+const FACT_TOKEN_REGEX = /\{\{FACT:([^}]+)\}\}/g
+
+const buildTokenizedMarkdown = (parts: AnalysisPart[] | null | undefined): string => {
+  if (!parts?.length) {
+    return ''
+  }
+
+  return parts
+    .map((part) => (part.type === 'text' ? part.text : `{{FACT:${part.fact_id}}}`))
+    .join('')
+}
+
+const renderFactString = (
+  text: string,
+  context: FactRenderContext,
+  keyPrefix: string
+): ReactNode => {
+  FACT_TOKEN_REGEX.lastIndex = 0
+
+  const matches = Array.from(text.matchAll(FACT_TOKEN_REGEX))
+  if (matches.length === 0) {
+    return text
+  }
+
+  const nodes: ReactNode[] = []
+  let cursor = 0
+
+  for (const [index, match] of matches.entries()) {
+    const factId = match[1]?.trim()
+    const tokenIndex = match.index ?? 0
+
+    if (tokenIndex > cursor) {
+      nodes.push(text.slice(cursor, tokenIndex))
+    }
+
+    if (factId) {
+      const fact = context.factLookup.get(factId)
+      if (fact) {
+        nodes.push(
+          <FactSpan
+            key={`${keyPrefix}-fact-${index}-${factId}`}
+            fact={fact}
+            selected={context.selectedFactId === fact.id}
+            onSelect={context.onFactSelect}
+          />
+        )
+      } else {
+        nodes.push(
+          <span
+            key={`${keyPrefix}-missing-${index}-${factId}`}
+            data-fact-id={factId}
+            className="text-zinc-400"
+          >
+            [{factId}]
+          </span>
+        )
+      }
+    }
+
+    cursor = tokenIndex + match[0].length
+  }
+
+  if (cursor < text.length) {
+    nodes.push(text.slice(cursor))
+  }
+
+  return nodes
+}
+
+const replaceFactTokens = (
+  value: ReactNode,
+  context: FactRenderContext,
+  keyPrefix: string
+): ReactNode => {
+  if (typeof value === 'string') {
+    return renderFactString(value, context, keyPrefix)
+  }
+
+  if (Array.isArray(value)) {
+    return value.flatMap((child, index) => replaceFactTokens(child, context, `${keyPrefix}-${index}`))
+  }
+
+  if (isValidElement<{ children?: ReactNode }>(value)) {
+    const currentChildren = value.props.children
+    if (currentChildren === undefined) {
+      return value
+    }
+
+    return cloneElement(
+      value,
+      undefined,
+      replaceFactTokens(currentChildren, context, `${keyPrefix}-child`)
+    )
+  }
+
+  return value
+}
+
+export const StructuredDocumentRenderer = ({
+  parts,
+  facts = [],
+  selectedFactId,
+  onFactSelect,
+}: StructuredDocumentRendererProps) => {
+  const document = useMemo(() => buildTokenizedMarkdown(parts), [parts])
+  const factLookup = useMemo(() => new Map(facts.map((fact) => [fact.id, fact])), [facts])
+
+  if (!document) {
+    return null
+  }
+
+  const context: FactRenderContext = {
+    factLookup,
+    onFactSelect,
+    selectedFactId,
+  }
+
+  const withFactTokens = (children: ReactNode, key: string): ReactNode =>
+    replaceFactTokens(children, context, key)
+
+  return (
+    <div className="w-full">
+      <div className="max-w-none text-[16px] font-normal text-zinc-900 leading-7">
+        <ReactMarkdown
+          remarkPlugins={[remarkMath, remarkGfm]}
+          rehypePlugins={[rehypeKatex]}
+          components={{
+            p: ({ children }) => (
+              <p className="mb-4 last:mb-0 text-[16px] font-normal text-zinc-900 leading-7">
+                {withFactTokens(children, 'p')}
+              </p>
+            ),
+            strong: ({ children }) => (
+              <strong className="font-semibold text-zinc-900">
+                {withFactTokens(children, 'strong')}
+              </strong>
+            ),
+            em: ({ children }) => <em>{withFactTokens(children, 'em')}</em>,
+            h1: ({ children }) => (
+              <h1 className="mt-10 mb-6 text-[24px] font-medium text-zinc-900 tracking-tight first:mt-0">
+                {withFactTokens(children, 'h1')}
+              </h1>
+            ),
+            h2: ({ children }) => (
+              <h2 className="mt-8 mb-4 text-[20px] font-medium text-zinc-900 tracking-tight first:mt-0">
+                {withFactTokens(children, 'h2')}
+              </h2>
+            ),
+            h3: ({ children }) => (
+              <h3 className="mt-6 mb-3 text-[16px] font-medium text-zinc-900 tracking-tight first:mt-0">
+                {withFactTokens(children, 'h3')}
+              </h3>
+            ),
+            ul: ({ children }) => <ul className="mb-4 list-disc space-y-2 pl-6">{children}</ul>,
+            ol: ({ children }) => <ol className="mb-4 list-decimal space-y-2 pl-6">{children}</ol>,
+            li: ({ children }) => (
+              <li className="text-[16px] font-normal text-zinc-900 leading-7">
+                {withFactTokens(children, 'li')}
+              </li>
+            ),
+            blockquote: ({ children }) => (
+              <blockquote className="my-6 border-l border-zinc-200 pl-4 text-zinc-700">
+                {withFactTokens(children, 'blockquote')}
+              </blockquote>
+            ),
+            hr: () => <div className="my-8 border-t border-zinc-100" />,
+            a: ({ href, children }) =>
+              href ? (
+                <a
+                  href={href}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-zinc-700 underline underline-offset-2 hover:text-zinc-900"
+                >
+                  {withFactTokens(children, 'a')}
+                </a>
+              ) : (
+                <>{withFactTokens(children, 'a')}</>
+              ),
+            code: ({ children }) => (
+              <code className="rounded-sm bg-zinc-100 px-1 py-0.5 font-mono text-[12px] text-zinc-900">
+                {children}
+              </code>
+            ),
+            table: ({ children }) => (
+              <div className="my-6 overflow-x-auto">
+                <table className="min-w-full">{children}</table>
+              </div>
+            ),
+            thead: ({ children }) => <thead className="border-b border-zinc-200">{children}</thead>,
+            tbody: ({ children }) => <tbody>{children}</tbody>,
+            tr: ({ children }) => <tr className="border-b border-zinc-100 last:border-b-0">{children}</tr>,
+            th: ({ children }) => (
+              <th className="px-4 py-2.5 text-left text-[12px] font-medium text-zinc-500 tracking-tight">
+                {withFactTokens(children, 'th')}
+              </th>
+            ),
+            td: ({ children }) => (
+              <td className="px-4 py-2.5 text-[14px] font-normal text-zinc-900">
+                {withFactTokens(children, 'td')}
+              </td>
+            ),
+          }}
+        >
+          {document}
+        </ReactMarkdown>
+      </div>
+    </div>
+  )
+}

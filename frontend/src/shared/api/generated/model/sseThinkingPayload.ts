@@ -5,14 +5,17 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
+import type { SseThinkingPayloadText } from './sseThinkingPayloadText'
 
 /**
- * SSE `thinking`: reasoning-token progress update.
+ * SSE `thinking`: reasoning-token progress or reasoning text delta.
  */
 export interface SseThinkingPayload {
   /**
    * Reasoning tokens used so far
    * @minimum 0
    */
-  reasoning_tokens: number
+  reasoning_tokens?: number
+  /** Streaming reasoning summary text delta */
+  text?: SseThinkingPayloadText
 }

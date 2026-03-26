@@ -491,6 +491,7 @@ export const ThinkingBlock = ({
     });
   }, [steps]);
 
+  const hasTimelineSteps = groupedSteps.some((group) => group.steps.length > 0);
   const elapsedSeconds = formatNumber(elapsed / 1000, { maximumFractionDigits: 1 });
   
   if (steps.length === 0 && !isComplete && !reasoningText) {
@@ -500,6 +501,22 @@ export const ThinkingBlock = ({
         <span className="text-sm text-zinc-500">
           {placeholderText}
         </span>
+      </div>
+    );
+  }
+
+  if (!hasTimelineSteps && reasoningText) {
+    return (
+      <div className="my-4">
+        <div className="text-sm text-zinc-500">
+          {isComplete ? `Thought for ${elapsedSeconds}s` : (
+            <>Thinking <span className="text-zinc-400 ml-1 font-normal">{elapsedSeconds}s</span></>
+          )}
+        </div>
+        <div className="pt-3 text-[13px] leading-[1.7] text-zinc-500 whitespace-pre-wrap">
+          {reasoningText}
+          {!isComplete && <span className="inline-block w-1 h-3.5 bg-zinc-400 animate-pulse ml-0.5 align-text-bottom" />}
+        </div>
       </div>
     );
   }

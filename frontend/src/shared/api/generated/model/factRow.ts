@@ -24,7 +24,7 @@ import type { FactRowDisplayOrder } from './factRowDisplayOrder'
 /**
  * Single fact row for structured provenance alongside markdown.
 
-Identifiers link to `ResultChunk.formula_fact_ids` and client-side rendering.
+Identifiers link to formula-to-fact mappings and client-side rendering.
  */
 export interface FactRow {
   /** Stable fact identifier for cross-references (e.g. formula_fact_ids) */

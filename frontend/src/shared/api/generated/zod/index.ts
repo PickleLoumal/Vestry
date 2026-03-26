@@ -230,6 +230,11 @@ export const listTransactionsTransactionsListGetResponse = zod
           type: zod.string(),
           amount: zod.number(),
           currency: zod.string(),
+          amount_base: zod
+            .number()
+            .describe(
+              'Absolute flow magnitude in ledger base currency (for consistent E/I aggregates)'
+            ),
           entry_kind: zod.union([zod.string(), zod.null()]).optional(),
           original_amount: zod.union([zod.number(), zod.null()]).optional(),
           original_currency: zod.union([zod.string(), zod.null()]).optional(),
@@ -362,6 +367,7 @@ export const parseTransactionTransactionsParsePostResponse = zod
     description: zod.string(),
     date: zod.string(),
     source_account_id: zod.union([zod.string(), zod.null()]).optional(),
+    destination_account_id: zod.union([zod.string(), zod.null()]).optional(),
     category_name: zod.union([zod.string(), zod.null()]).optional(),
     confidence: zod
       .number()
@@ -565,6 +571,11 @@ export const createTransactionTransactionsPostResponse = zod
             type: zod.string(),
             amount: zod.number(),
             currency: zod.string(),
+            amount_base: zod
+              .number()
+              .describe(
+                'Absolute flow magnitude in ledger base currency (for consistent E/I aggregates)'
+              ),
             entry_kind: zod.union([zod.string(), zod.null()]).optional(),
             original_amount: zod.union([zod.number(), zod.null()]).optional(),
             original_currency: zod.union([zod.string(), zod.null()]).optional(),
@@ -761,6 +772,11 @@ export const updateTransactionTransactionsTransactionIdPutResponse = zod
             type: zod.string(),
             amount: zod.number(),
             currency: zod.string(),
+            amount_base: zod
+              .number()
+              .describe(
+                'Absolute flow magnitude in ledger base currency (for consistent E/I aggregates)'
+              ),
             entry_kind: zod.union([zod.string(), zod.null()]).optional(),
             original_amount: zod.union([zod.number(), zod.null()]).optional(),
             original_currency: zod.union([zod.string(), zod.null()]).optional(),
@@ -3394,62 +3410,7 @@ export const quantDeepscanQuantDeepscanPostResponse = zod
   )
 
 /**
- * v4.0: Analyze query with streaming progress events.
-
-Returns NDJSON stream with:
-- type: "event" for progress updates (with event, agent, timestamp, duration_ms, progress, message)
-- type: "result" for final ResultChunk (markdown payload)
-
-Example event:
-{
-    "type": "event",
-    "event": "pipeline_quant_complete",
-    "agent": "Quant",
-    "timestamp": "2025-12-21T04:42:30.123456Z",
-    "duration_ms": 1250,
-    "elapsed_ms": 3500,
-    "message": "Ledger analysis complete: HEALTHY",
-    "progress": 0.5,
-    "metadata": {"health_status": "HEALTHY", "has_data": true}
-}
- * @summary Analyze Stream
- */
-export const analyzeStreamAgentsAnalyzeStreamPostHeader = zod.object({
-  authorization: zod.string().describe('Bearer token for authentication'),
-})
-
-export const analyzeStreamAgentsAnalyzeStreamPostBodyQueryMax = 4000
-
-export const analyzeStreamAgentsAnalyzeStreamPostBody = zod
-  .object({
-    query: zod
-      .string()
-      .min(1)
-      .max(analyzeStreamAgentsAnalyzeStreamPostBodyQueryMax)
-      .describe("User's question or command"),
-    session_id: zod
-      .string()
-      .optional()
-      .describe('Session identifier for conversation memory. Auto-generated if not provided.'),
-    provider: zod
-      .union([zod.enum(['xai', 'gemini']), zod.null()])
-      .optional()
-      .describe(
-        'Deprecated provider override kept for backward compatibility. Non-xAI values are ignored by the Responses-native pipeline.'
-      ),
-    model: zod
-      .union([zod.enum(['fast', 'reasoning']), zod.null()])
-      .optional()
-      .describe(
-        'Preferred Grok lane. `fast` uses the standard xAI chat model; `reasoning` uses the Responses-native reasoning model.'
-      ),
-  })
-  .describe('Request schema for SDUI chat streaming.')
-
-export const analyzeStreamAgentsAnalyzeStreamPostResponse = zod.unknown()
-
-/**
- * Native SSE analysis stream (parallel to `/analyze/stream` NDJSON).
+ * Native SSE analysis stream.
 
 Emits `text/event-stream` with event types: `thinking`, `tool_start`,
 `tool_end`, `text`, `ref`, `source`, terminal `done`, or `error`.

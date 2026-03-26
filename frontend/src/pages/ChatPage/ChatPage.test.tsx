@@ -75,12 +75,14 @@ vi.mock('./ThinkingBlock', () => ({
   ThinkingBlock: ({
     steps,
     isComplete,
+    reasoningText,
   }: {
     steps: Array<unknown>
     isComplete: boolean
+    reasoningText?: string
   }) => (
     <div data-testid="thinking-block">
-      {steps.length}:{String(isComplete)}
+      {steps.length}:{String(isComplete)}|{reasoningText ?? ''}
     </div>
   ),
 }))
@@ -94,7 +96,7 @@ vi.mock('@/components/ui/GradualBlur', () => ({
 }))
 
 vi.mock('@/components/widgets', () => ({
-  AnalysisRenderer: ({
+  StructuredDocumentRenderer: ({
     parts,
     facts,
     onFactSelect,
@@ -103,9 +105,9 @@ vi.mock('@/components/widgets', () => ({
     facts: Array<{ id: string; display_value: string }>
     onFactSelect?: (factId: string) => void
   }) => (
-    <div data-testid="analysis-renderer">
-      <div data-testid="analysis-parts">{JSON.stringify(parts)}</div>
-      <div data-testid="analysis-facts">{facts.map((fact) => fact.display_value).join(',')}</div>
+    <div data-testid="structured-document-renderer">
+      <div data-testid="structured-document-parts">{JSON.stringify(parts)}</div>
+      <div data-testid="structured-document-facts">{facts.map((fact) => fact.display_value).join(',')}</div>
       <button
         type="button"
         aria-label="select-first-fact"
@@ -134,15 +136,13 @@ vi.mock('@/components/widgets', () => ({
   ),
   Markdown: ({
     content,
-    compatibilityMode,
     scopeId,
   }: {
     content: string
-    compatibilityMode?: boolean
     scopeId?: string
   }) => (
     <div data-testid="markdown-fallback">
-      compat:{String(compatibilityMode)}|scope:{scopeId ?? 'none'}|{content}
+      scope:{scopeId ?? 'none'}|{content}
     </div>
   ),
   FormulaAccordion: ({ formulas }: { formulas: Record<string, string> }) => (
@@ -172,7 +172,7 @@ type StreamCall = {
   endpoint?: string
   body?: Record<string, unknown>
   signal?: AbortSignal
-  onThinking?: (payload: { reasoning_tokens: number }) => void
+  onThinking?: (payload: { reasoning_tokens: number; text?: string }) => void
   onToolStart?: (payload: { call_id: string; tool_name: string; is_native: boolean }) => void
   onToolEnd?: (payload: {
     call_id: string
@@ -239,7 +239,7 @@ const buildDone = (
     usage: { input_tokens: number; output_tokens: number; reasoning_tokens: number }
     duration_ms: number
     formulas: Record<string, string>
-    markdown_compat: string | null
+    formula_fact_ids: Record<string, string[]>
   }> = {}
 ) => ({
   response_id: 'resp_123',
@@ -255,8 +255,6 @@ const buildDone = (
   duration_ms: 1200,
   formulas: {},
   formula_fact_ids: {},
-  stream_version: 'sse_v2',
-  markdown_compat: text,
   ...overrides,
 })
 
@@ -383,7 +381,7 @@ describe('ChatPage stream cancellation', () => {
     expect(screen.queryByText(/Error:/)).not.toBeInTheDocument()
   })
 
-  it('replays legacy block-based session history as flat analysis parts', async () => {
+  it('replays session history from canonical parts without legacy document fallbacks', async () => {
     apiMocks.customFetch.mockImplementation((url: string) => {
       if (url === '/agents/provider') {
         return Promise.resolve({ provider: 'xai', model: 'test-model' })
@@ -399,16 +397,16 @@ describe('ChatPage stream cancellation', () => {
             id: 'hist-1',
             query: 'legacy question',
             created_at: '2026-03-24T00:00:00Z',
-            markdown: null,
-            markdown_compat: null,
             response_summary: 'Legacy answer',
             source_urls: [],
             references: [],
             formulas: {},
-            parts: [],
+            parts: [
+              { type: 'text', text: '## Canonical heading\n\n- Canonical answer ' },
+              { type: 'ref', fact_id: 'fact_0001' },
+            ],
             facts: [buildFact()],
             formula_fact_ids: {},
-            stream_version: 'sse_v1',
             document: {
               blocks: [
                 {
@@ -444,12 +442,12 @@ describe('ChatPage stream cancellation', () => {
     fireEvent.click(screen.getByRole('button', { name: 'switch-session' }))
 
     await waitFor(() => {
-      expect(screen.getByTestId('analysis-renderer')).toBeInTheDocument()
+      expect(screen.getByTestId('structured-document-renderer')).toBeInTheDocument()
     })
 
-    expect(screen.getByTestId('analysis-parts')).toHaveTextContent('## Legacy heading')
-    expect(screen.getByTestId('analysis-parts')).toHaveTextContent('- Legacy answer')
-    expect(screen.getByTestId('analysis-parts')).toHaveTextContent('fact_0001')
+    expect(screen.getByTestId('structured-document-parts')).toHaveTextContent('## Canonical heading')
+    expect(screen.getByTestId('structured-document-parts')).toHaveTextContent('- Canonical answer')
+    expect(screen.getByTestId('structured-document-parts')).toHaveTextContent('fact_0001')
   })
 
   it('aborts the active stream when the component unmounts', async () => {
@@ -544,64 +542,41 @@ describe('ChatPage stream cancellation', () => {
     })
 
     await waitFor(() => {
-      expect(screen.getByTestId('thinking-block')).toHaveTextContent('3:true')
-      expect(screen.getByTestId('analysis-renderer')).toHaveTextContent('USD 100')
+      expect(screen.getByTestId('thinking-block')).toHaveTextContent('3:true|Used 30 reasoning tokens.')
+      expect(screen.getByTestId('structured-document-renderer')).toHaveTextContent('USD 100')
     })
 
     await act(async () => {
       firstCall.resolve?.()
     })
 
-    expect(screen.getByTestId('analysis-parts')).toHaveTextContent('committed narrative')
-    expect(screen.getByTestId('analysis-parts')).not.toHaveTextContent('draft narrative')
+    expect(screen.getByTestId('structured-document-parts')).toHaveTextContent('committed narrative')
+    expect(screen.getByTestId('structured-document-parts')).not.toHaveTextContent('draft narrative')
     expect(screen.getByTestId('evidence-panel')).toHaveTextContent(/^scope:message-\d+\|none\|fact_0001$/)
     expect(screen.queryByText('Verify numbers')).not.toBeInTheDocument()
     expect(screen.queryByTestId('markdown-fallback')).not.toBeInTheDocument()
     expect(screen.getByTestId('formula-accordion')).toHaveTextContent('runway_math')
     expect(screen.getByText('1 source')).toBeInTheDocument()
+    expect(screen.getByText('Record runway adjustment')).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: 'select-first-fact' }))
 
     expect(screen.getByTestId('evidence-panel')).toHaveTextContent(/^scope:message-\d+\|fact_0001\|fact_0001$/)
-    expect(
-      apiMocks.customFetch.mock.calls.some(([url]) => url === '/agents/verify')
-    ).toBe(false)
-  })
 
-  it('keeps compatibility-mode replies on local evidence without /agents/verify', async () => {
-    render(<ChatPage />)
-
-    sendMessage('show me the fallback')
+    fireEvent.click(screen.getByRole('button', { name: 'Approve' }))
 
     await waitFor(() => {
-      expect(streamCalls).toHaveLength(1)
-    })
-
-    const firstCall = streamCalls[0]
-
-    act(() => {
-      firstCall.onDone?.(
-        buildDone('legacy markdown fallback', {
-          parts: [],
-          facts: [buildFact({ url: 'https://example.com/fallback-evidence' })],
-        })
-      )
+      expect(
+        apiMocks.customFetch.mock.calls.some((call: [string, ...unknown[]]) => call[0] === '/agents/approve')
+      ).toBe(true)
     })
 
     await waitFor(() => {
-      expect(screen.getByTestId('markdown-fallback')).toHaveTextContent(
-        /^compat:true\|scope:message-\d+\|legacy markdown fallback$/
-      )
+      expect(screen.getByText('Approved')).toBeInTheDocument()
     })
 
-    await act(async () => {
-      firstCall.resolve?.()
-    })
-
-    expect(screen.getByTestId('evidence-panel')).toHaveTextContent(/^scope:message-\d+\|none\|fact_0001$/)
-    expect(screen.queryByText('Verify numbers')).not.toBeInTheDocument()
     expect(
-      apiMocks.customFetch.mock.calls.some(([url]) => url === '/agents/verify')
+      apiMocks.customFetch.mock.calls.some((call: [string, ...unknown[]]) => call[0] === '/agents/verify')
     ).toBe(false)
   })
 })

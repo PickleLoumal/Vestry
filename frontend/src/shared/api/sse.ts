@@ -3,14 +3,9 @@ import { z } from 'zod'
 import {
   AnalysisPartSchema,
   FactRowSchema,
-  LogChunkSchema,
   SourceRowSchema,
   UsageSummarySchema,
 } from './streaming'
-
-export const SseFactPayloadSchema = z.object({
-  fact: FactRowSchema,
-})
 
 export const SseThinkingPayloadSchema = z.object({
   reasoning_tokens: z.number().min(0).default(0),
@@ -59,8 +54,6 @@ export const SseDonePayloadSchema = z.object({
   duration_ms: z.number().min(0),
   formulas: z.record(z.string()).default({}),
   formula_fact_ids: z.record(z.array(z.string())).default({}),
-  stream_version: z.string().min(1),
-  markdown_compat: z.string().nullable().optional(),
 })
 
 export const SseErrorPayloadSchema = z.object({
@@ -76,7 +69,6 @@ export const SseErrorChunkSchema = z.object({
   recoverable: z.boolean().default(true),
 })
 
-export type SseFactPayload = z.infer<typeof SseFactPayloadSchema>
 export type SseThinkingPayload = z.infer<typeof SseThinkingPayloadSchema>
 export type SseToolStartPayload = z.infer<typeof SseToolStartPayloadSchema>
 export type SseToolEndPayload = z.infer<typeof SseToolEndPayloadSchema>
@@ -89,8 +81,6 @@ export type SseErrorPayload = z.infer<typeof SseErrorPayloadSchema>
 export type SseErrorChunk = z.infer<typeof SseErrorChunkSchema>
 
 export type AnalysisSseEvent =
-  | { event: 'log'; data: z.infer<typeof LogChunkSchema> }
-  | { event: 'fact'; data: SseFactPayload }
   | { event: 'thinking'; data: SseThinkingPayload }
   | { event: 'tool_start'; data: SseToolStartPayload }
   | { event: 'tool_end'; data: SseToolEndPayload }
@@ -102,8 +92,6 @@ export type AnalysisSseEvent =
   | { event: 'error'; data: SseErrorChunk }
 
 export interface SseParserOptions {
-  onLog?: (chunk: z.infer<typeof LogChunkSchema>) => void
-  onFact?: (payload: SseFactPayload) => void
   onThinking?: (payload: SseThinkingPayload) => void
   onToolStart?: (payload: SseToolStartPayload) => void
   onToolEnd?: (payload: SseToolEndPayload) => void
@@ -171,16 +159,6 @@ const parseFrame = (rawFrame: string): { event: string; data: string } | null =>
 
 const validateSseEvent = (event: string, payload: unknown): AnalysisSseEvent | null => {
   switch (event) {
-    case 'log':
-      return {
-        event: 'log',
-        data: LogChunkSchema.parse(payload),
-      }
-    case 'fact':
-      return {
-        event: 'fact',
-        data: SseFactPayloadSchema.parse(payload),
-      }
     case 'thinking':
       return {
         event: 'thinking',
@@ -264,12 +242,6 @@ function processFrame(
     options.onEvent?.(parsedEvent)
 
     switch (parsedEvent.event) {
-      case 'log':
-        options.onLog?.(parsedEvent.data)
-        break
-      case 'fact':
-        options.onFact?.(parsedEvent.data)
-        break
       case 'thinking':
         options.onThinking?.(parsedEvent.data)
         break

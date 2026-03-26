@@ -7,7 +7,7 @@
  * - Types: Auto-generated from OpenAPI via Orval
  * - Hooks: Auto-generated React Query hooks via Orval
  * - Fetcher: Custom fetch wrapper with auth (fetcher.ts)
- * - Streaming: Hand-written SSE/NDJSON parsers (streaming.ts)
+ * - Streaming: Hand-written SSE parser (streaming.ts)
  *
  * Usage:
  *   // Orval-generated hooks (preferred)
@@ -99,18 +99,12 @@ export {
   UsageSummarySchema,
   ApprovalRowSchema,
   LogChunkSchema,
-  ProgressChunkSchema,
-  ErrorChunkSchema,
-  ResultChunkSchema,
-  TextStreamChunkSchema,
-  StreamChunkSchema,
   DataReferenceSchema,
   // Verification Schemas (Guardian Phase 2)
   VerifiedClaimSchema,
   VerificationMapSchema,
   // Parser
   parseSseResponse,
-  parseStreamingResponse,
   createStreamRequest,
   streamAgentChat,
 } from './streaming'
@@ -124,13 +118,8 @@ export type {
   SourceRow,
   UsageSummary,
   ApprovalRow,
-  // Streaming types (inferred from Zod)
+  // Streaming types
   LogChunk as StreamLogChunk, // Aliased to avoid conflict with generated LogChunk
-  ProgressChunk as StreamProgressChunk,
-  ErrorChunk as StreamErrorChunk,
-  ResultChunk as StreamResultChunk,
-  TextStreamChunk as StreamTextStreamChunk,
-  StreamChunk,
   StreamParserOptions,
   UseAgentStreamOptions,
   DataReference,
@@ -138,7 +127,6 @@ export type {
   SseDonePayload,
   SseErrorChunk,
   SseErrorPayload,
-  SseFactPayload,
   SseRefPayload,
   SseApprovalPayload,
   SseSourcePayload,

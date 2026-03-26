@@ -7,6 +7,6 @@
  */
 
 /**
- * Machine-readable error code for frontend handling
+ * Streaming reasoning summary text delta
  */
-export type ErrorChunkCode = string | null
+export type SseThinkingPayloadText = string | null
