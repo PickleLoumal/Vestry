@@ -5,7 +5,13 @@ debug.log
 # Second Brain Documentation Site
 second_brain_site/
 second_brain/
+
+# Local docs, agent configs, vector/data artifacts (not versioned)
 docs/
+.agent/
+.agents/
+.claude/
+data/
 
 .cursorignore
 .cursor/
@@ -14,6 +20,7 @@ docs/
 .worktrees/
 pytest_cache/
 .pytest_cache/
+.ruff_cache/
 __pycache__/
 *.pyc
 node_modules
