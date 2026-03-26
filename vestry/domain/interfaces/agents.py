@@ -8,9 +8,9 @@ Define abstract contracts for all agents to enable:
 
 Following Clean Architecture: Domain layer knows nothing about Infrastructure.
 
-v6.2 Update:
-- Strategist supports both blocking and streaming markdown synthesis
-- Pipeline interface is streaming-first (NDJSON events + final result payload)
+v7.0 Update:
+- Unified Responses-native orchestrator streams directly to the pipeline
+- Pipeline interface is streaming-first (NDJSON/SSE events + final result payload)
 - Legacy non-stream `deep_scan()` contract removed from IPipelineService
 
 v6.3 Contract note:
@@ -32,9 +32,9 @@ if TYPE_CHECKING:
         SpendingSimulationReport,
     )
     from vestry.agents.scout.models import IntelligencePayload, ScoutTask
-    from vestry.agents.strategist.models import StrategistOutput
-    from vestry.infrastructure.rag.models import KnowledgeEntry, MemoryContext
+    from vestry.infrastructure.rag.models import MemoryContext
     from vestry.orchestrator.models import OrchestrationResult, QuantDirectives, ScoutDirectives
+    from vestry.orchestrator.responses_loop import RuntimeEvent
 
 
 class IOrchestrator(Protocol):
@@ -43,36 +43,28 @@ class IOrchestrator(Protocol):
 
     Responsibilities:
     - Select tools dynamically
-    - Return OrchestrationResult for downstream rendering
+    - Execute the unified Responses-native analysis loop
     """
 
     @abstractmethod
-    async def run(
+    def run(
         self,
         user_query: str,
-        on_event: Callable[
-            [
-                Literal["orchestrator", "scout", "quant", "guardian", "strategist"],
-                str,
-                Literal["init", "memory", "tools", "synthesis", "complete"],
-                dict[str, Any] | None,
-            ],
-            None,
-        ],
         account_schema: list[str] | None = None,
         memory_context: MemoryContext | None = None,
-    ) -> OrchestrationResult:
+        model: str | None = None,
+    ) -> AsyncGenerator[RuntimeEvent, None]:
         """
-        Execute tool-driven orchestration from user query.
+        Execute unified analysis from the user query.
 
         Args:
             user_query: Natural language query from user.
-            on_event: Callback for streaming events to the presentation layer.
             account_schema: Top-2 level account names from the ledger.
             memory_context: Optional conversation history context for follow-up handling.
+            model: Optional model override.
 
         Returns:
-            OrchestrationResult with tool outputs and routing metadata.
+            Async generator of runtime events for the pipeline.
         """
         ...
 
@@ -262,94 +254,6 @@ class IGuardianAgent(Protocol):
         ...
 
 
-class IStrategistAgent(Protocol):
-    """
-    Interface for the Strategist Agent.
-
-    v5.0 Architecture:
-    - synthesize() returns markdown-first content
-    - Generates content only, no UI routing decisions
-
-    v5.1 Memory Integration:
-    - memory_context provides conversation history for contextual responses
-
-    v6.4 Streaming:
-    - default stream yields tool-call aware structured deltas for native SSE translation
-    - `markdown_compat=True` switches to legacy markdown delta streaming
-    - `facts` exposes the finite fact catalog available for `cite_fact`
-    """
-
-    @abstractmethod
-    async def synthesize(
-        self,
-        scout: dict[str, Any] | None,
-        quant: dict[str, Any],
-        issues: list[str],
-        user_query: str = "",
-        memory_context: Any | None = None,
-        cfo_knowledge: list[KnowledgeEntry] | None = None,
-    ) -> StrategistOutput:
-        """
-        Generate markdown CFO analysis (blocking, returns complete output).
-
-        Args:
-            scout: Scout agent output (may be None if scout not required).
-            quant: Quant agent output.
-            issues: Data integrity issues detected.
-            user_query: Original user query.
-            memory_context: MemoryContext with conversation history (optional).
-            cfo_knowledge: Retrieved CFO knowledge entries (optional).
-
-        Returns:
-            StrategistOutput: Markdown response for frontend rendering.
-        """
-        ...
-
-    @abstractmethod
-    def synthesize_stream(
-        self,
-        scout: dict[str, Any] | None,
-        quant: dict[str, Any],
-        issues: list[str],
-        user_query: str = "",
-        memory_context: Any | None = None,
-        cfo_knowledge: list[KnowledgeEntry] | None = None,
-        facts: list[Any] | None = None,
-        markdown_compat: bool = False,
-    ) -> AsyncGenerator[str | Any, None]:
-        """
-        Stream Strategist output for either structured SSE translation or markdown fallback.
-
-        Default mode:
-            yields structured deltas for backend translation into native SSE events.
-            Text fragments are emitted as text deltas and fact anchors are emitted
-            as tool-call deltas.
-
-        Compatibility mode:
-            when `markdown_compat=True`, yields legacy markdown deltas for NDJSON
-            clients or safe fallback behavior.
-
-        Args:
-            scout: Scout agent output (may be None if scout not required).
-            quant: Quant agent output.
-            issues: Data integrity issues detected.
-            user_query: Original user query.
-            memory_context: MemoryContext with conversation history (optional).
-            cfo_knowledge: Retrieved CFO knowledge entries (optional).
-            facts: Structured fact catalog available for fact citation tool calls.
-            markdown_compat: Switch to legacy markdown delta streaming.
-
-        Yields:
-            Structured deltas by default, or markdown deltas in compat mode.
-        """
-        ...
-
-    @abstractmethod
-    async def close(self) -> None:
-        """Clean up resources (LLM clients, etc.)."""
-        ...
-
-
 class IPipelineService(Protocol):
     """
     Interface for the Analysis Pipeline.
@@ -357,7 +261,7 @@ class IPipelineService(Protocol):
     v6.2 Architecture:
     - deep_scan_stream() emits NDJSON progress + final result chunk
     - Session-based conversation memory for context continuity
-    - Provider override supported for orchestrator + strategist
+    - Grok model selection supported for the unified Responses pipeline
 
     Streaming contract:
     - Event lines serialize presentation-layer chunk models (e.g. LogChunk,
@@ -365,8 +269,8 @@ class IPipelineService(Protocol):
       allowed to carry the same payloads; the final result may include structured
       artifacts (facts, flat parts, formula maps) as defined on
       `ResultChunk` in presentation schemas, in addition to markdown.
-    - Native SSE emits incremental `fact`, `delta`, and `ref` events before the
-      terminal `done`.
+    - Native SSE emits incremental `thinking`, `tool_start`, `tool_end`, `text`,
+      `ref`, and `source` events before the terminal `done`.
     - `deep_scan_sse()` exposes the native SSE transport directly for routes that
       need `text/event-stream` without dropping to `Any`.
     """
@@ -377,6 +281,7 @@ class IPipelineService(Protocol):
         query: str = "Portfolio and macro watch",
         session_id: str | None = None,
         provider: Literal["xai", "gemini"] | None = None,
+        model: Literal["fast", "reasoning"] | None = None,
     ) -> AsyncGenerator[str, None]:
         """
         Execute the analysis pipeline with streaming events.
@@ -384,7 +289,9 @@ class IPipelineService(Protocol):
         Args:
             query: User query for analysis.
             session_id: Optional session identifier for conversation memory.
-            provider: Optional LLM provider override for orchestrator + strategist.
+            provider: Deprecated provider override kept for backward compatibility.
+            model: Optional Grok model lane. `fast` uses `xai_model`; `reasoning`
+                uses `xai_reasoning_model`.
 
         Returns:
             AsyncGenerator yielding newline-delimited JSON chunk strings (and, when
@@ -400,6 +307,7 @@ class IPipelineService(Protocol):
         query: str = "Portfolio and macro watch",
         session_id: str | None = None,
         provider: Literal["xai", "gemini"] | None = None,
+        model: Literal["fast", "reasoning"] | None = None,
     ) -> AsyncGenerator[str, None]:
         """
         Execute the analysis pipeline using native SSE framing.
@@ -407,11 +315,14 @@ class IPipelineService(Protocol):
         Args:
             query: User query for analysis.
             session_id: Optional session identifier for conversation memory.
-            provider: Optional LLM provider override for orchestrator + strategist.
+            provider: Deprecated provider override kept for backward compatibility.
+            model: Optional Grok model lane. `fast` uses `xai_model`; `reasoning`
+                uses `xai_reasoning_model`.
 
         Returns:
             AsyncGenerator yielding `text/event-stream` frames. Event types may
-            include `log`, `fact`, `delta`, `ref`, terminal `done`, and `error`.
+            include `thinking`, `tool_start`, `tool_end`, `text`, `ref`, `source`,
+            terminal `done`, and `error`.
         """
         ...
 

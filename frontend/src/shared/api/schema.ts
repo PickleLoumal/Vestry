@@ -1009,8 +1009,8 @@ export interface paths {
          * Analyze Sse
          * @description Native SSE analysis stream (parallel to `/analyze/stream` NDJSON).
          *
-         *     Emits `text/event-stream` with event types: `log`, `fact`, `delta`, `ref`,
-         *     terminal `done`, or `error`.
+         *     Emits `text/event-stream` with event types: `thinking`, `tool_start`,
+         *     `tool_end`, `text`, `ref`, `source`, terminal `done`, or `error`.
          */
         post: operations["analyze_sse_agents_analyze_sse_post"];
         delete?: never;
@@ -1050,6 +1050,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/agents/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Approve Proposal
+         * @description Approve or reject a pending ledger proposal.
+         */
+        post: operations["approve_proposal_agents_approve_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/agents/provider": {
         parameters: {
             query?: never;
@@ -1061,9 +1081,9 @@ export interface paths {
         put?: never;
         /**
          * Switch Provider
-         * @description Lightweight endpoint: frontend notifies backend of provider switch.
+         * @description Lightweight endpoint: frontend notifies backend of model lane switch.
          *
-         *     Logs the switch and returns the resolved model name so the frontend
+         *     Logs the switch and returns the resolved Grok model so the frontend
          *     gets instant confirmation that the backend acknowledged the change.
          */
         post: operations["switch_provider_agents_provider_post"];
@@ -1740,7 +1760,7 @@ export interface components {
          * ChatStreamRequest
          * @description Request schema for SDUI chat streaming.
          * @example {
-         *       "provider": "xai",
+         *       "model": "reasoning",
          *       "query": "How is my portfolio doing compared to inflation?",
          *       "session_id": "550e8400-e29b-41d4-a716-446655440000"
          *     }
@@ -1758,9 +1778,14 @@ export interface components {
             session_id?: string;
             /**
              * Provider
-             * @description LLM provider to use: 'xai' for xAI/Grok, 'gemini' for Google Gemini. Defaults to config.llm_provider.
+             * @description Deprecated provider override kept for backward compatibility. Non-xAI values are ignored by the Responses-native pipeline.
              */
             provider?: ("xai" | "gemini") | null;
+            /**
+             * Model
+             * @description Preferred Grok lane. `fast` uses the standard xAI chat model; `reasoning` uses the Responses-native reasoning model.
+             */
+            model?: ("fast" | "reasoning") | null;
         };
         /**
          * DiagMonthResponse
@@ -2856,6 +2881,63 @@ export interface components {
             object_group_title?: string | null;
         };
         /**
+         * ProposalDecisionRequest
+         * @description Request schema for POST /agents/approve.
+         */
+        ProposalDecisionRequest: {
+            /** Proposal Id */
+            proposal_id: string;
+            /** Approved */
+            approved: boolean;
+        };
+        /**
+         * ProposalDecisionResponse
+         * @description Response schema for proposal approve/reject endpoint.
+         */
+        ProposalDecisionResponse: {
+            proposal: components["schemas"]["ProposalResponse"];
+        };
+        /**
+         * ProposalResponse
+         * @description API-safe projection of a proposal record.
+         */
+        ProposalResponse: {
+            /** Proposal Id */
+            proposal_id: string;
+            /** Session Id */
+            session_id: string;
+            /** Actor */
+            actor: string;
+            /** Action Type */
+            action_type: string;
+            /** Summary */
+            summary: string;
+            /** Details */
+            details?: {
+                [key: string]: unknown;
+            };
+            /** Impact Snapshot */
+            impact_snapshot?: {
+                [key: string]: unknown;
+            };
+            /** Payload */
+            payload?: {
+                [key: string]: unknown;
+            };
+            /** Status */
+            status: string;
+            /** Created At */
+            created_at: string;
+            /** Approved At */
+            approved_at?: string | null;
+            /** Executed At */
+            executed_at?: string | null;
+            /** Execution Result */
+            execution_result?: {
+                [key: string]: unknown;
+            } | null;
+        };
+        /**
          * QuantDeepScanRequest
          * @description Request parameters for Quant deep scan.
          */
@@ -3874,72 +3956,43 @@ export interface components {
             display_order: number | null;
         };
         /**
-         * NarrativeBlock
-         * @description One unit of structured narrative content for native SSE clients.
+         * AnalysisTextPart
+         * @description Flat text fragment for the simplified analysis stream.
          */
-        NarrativeBlock: {
+        AnalysisTextPart: {
             /**
-             * Id
-             * @description Stable block identifier for client-side reconciliation
-             */
-            id: string;
-            /**
-             * Type
-             * @description Semantic block type for layout
+             * @description Inline analysis part discriminator (enum property replaced by openapi-typescript)
              * @enum {string}
              */
-            type: "paragraph" | "heading" | "bullet_item";
+            type: "text";
             /**
-             * Parts
-             * @description Ordered inline parts for the block body
+             * Text
+             * @description Natural-language text fragment
              */
-            parts?: {
-                [key: string]: unknown;
-            }[];
+            text: string;
         };
         /**
-         * NarrativeDocument
-         * @description Ordered narrative blocks composing a structured final artifact.
+         * AnalysisRefPart
+         * @description Structured fact reference for the simplified analysis stream.
          */
-        NarrativeDocument: {
+        AnalysisRefPart: {
             /**
-             * Blocks
-             * @description Sequential blocks for structured rendering
+             * @description Inline analysis part discriminator (enum property replaced by openapi-typescript)
+             * @enum {string}
              */
-            blocks?: components["schemas"]["NarrativeBlock"][];
-            $defs: {
-                /**
-                 * NarrativeBlock
-                 * @description One unit of structured narrative content for native SSE clients.
-                 */
-                NarrativeBlock: {
-                    /**
-                     * Id
-                     * @description Stable block identifier for client-side reconciliation
-                     */
-                    id: string;
-                    /**
-                     * Type
-                     * @description Semantic block type for layout
-                     * @enum {string}
-                     */
-                    type: "paragraph" | "heading" | "bullet_item";
-                    /**
-                     * Parts
-                     * @description Ordered inline parts for the block body
-                     */
-                    parts?: {
-                        [key: string]: unknown;
-                    }[];
-                };
-            };
+            type: "ref";
+            /**
+             * Fact Id
+             * @description FactRow.id already emitted to the client
+             */
+            fact_id: string;
         };
         /**
-         * SseFactUpsertPayload
-         * @description SSE `fact_upsert`: one structured fact available to the client.
+         * SseFactPayload
+         * @description SSE `fact`: one structured fact available to the client.
          */
-        SseFactUpsertPayload: {
-            /** @description Upserted fact row for client-side fact map */
+        SseFactPayload: {
+            /** @description Fact row for client-side fact map */
             fact: components["schemas"]["FactRow"];
             $defs: {
                 /**
@@ -4063,102 +4116,100 @@ export interface components {
             };
         };
         /**
-         * SseNarrativeOpenPayload
-         * @description SSE `narrative_open`: opens a renderable block (Task 5+ live streaming).
+         * SourceRow
+         * @description Structured external source surfaced by native xAI tools.
          */
-        SseNarrativeOpenPayload: {
+        SourceRow: {
             /**
-             * Block Id
-             * @description Stable block id for reconciliation
+             * Url
+             * @description Canonical source URL
              */
-            block_id: string;
+            url: string;
             /**
-             * Block Type
-             * @description Semantic block type
-             * @enum {string}
-             */
-            block_type: "paragraph" | "heading" | "bullet_item";
-        };
-        /**
-         * SseNarrativeTextPayload
-         * @description SSE `narrative_text`: append prose to a block.
-         */
-        SseNarrativeTextPayload: {
-            /**
-             * Block Id
-             * @description Target block id
-             */
-            block_id: string;
-            /**
-             * Text
-             * @description Text fragment (JSON-escaped in the wire frame)
-             */
-            text: string;
-        };
-        /**
-         * SseNarrativeFactPayload
-         * @description SSE `narrative_fact`: clickable fact span (needs prior `fact_upsert`).
-         */
-        SseNarrativeFactPayload: {
-            /**
-             * Block Id
-             * @description Target block id
-             */
-            block_id: string;
-            /**
-             * Fact Id
-             * @description Fact id already emitted via fact_upsert
-             */
-            fact_id: string;
-        };
-        /**
-         * SseNarrativeClosePayload
-         * @description SSE `narrative_close`: closes a block.
-         */
-        SseNarrativeClosePayload: {
-            /**
-             * Block Id
-             * @description Block id to close
-             */
-            block_id: string;
-        };
-        /**
-         * SseDocumentCommitPayload
-         * @description SSE `document_commit`: terminal structured artifact for the stream.
-         */
-        SseDocumentCommitPayload: {
-            /** @description Structured narrative artifact; Task 4 emits an empty skeleton */
-            document?: components["schemas"]["NarrativeDocument"];
-            /**
-             * Facts
-             * @description Full fact table snapshot aligned with document
-             */
-            facts?: components["schemas"]["FactRow"][];
-            /**
-             * Formulas
-             * @description LaTeX keyed formulas from Quant
-             */
-            formulas?: {
-                [key: string]: string;
-            };
-            /**
-             * Formula Fact Ids
-             * @description Maps formula keys to FactRow ids
-             */
-            formula_fact_ids?: {
-                [key: string]: string[];
-            };
-            /**
-             * Stream Version
-             * @description Contract version for client feature detection
-             */
-            stream_version: string;
-            /**
-             * Markdown Compat
-             * @description Optional markdown mirror (e.g. NDJSON/fallback paths). Omitted when `document` is authoritative for native SSE.
+             * Title
+             * @description Optional source title
              * @default null
              */
-            markdown_compat: string | null;
+            title: string | null;
+            /**
+             * Source Type
+             * @description Source family such as web or x
+             * @default web
+             */
+            source_type: string;
+        };
+        /**
+         * UsageSummary
+         * @description Compact token accounting for the final Responses turn.
+         */
+        UsageSummary: {
+            /**
+             * Input Tokens
+             * @default 0
+             */
+            input_tokens: number;
+            /**
+             * Output Tokens
+             * @default 0
+             */
+            output_tokens: number;
+            /**
+             * Reasoning Tokens
+             * @default 0
+             */
+            reasoning_tokens: number;
+        };
+        /**
+         * SseThinkingPayload
+         * @description SSE `thinking`: reasoning-token progress update.
+         */
+        SseThinkingPayload: {
+            /**
+             * Reasoning Tokens
+             * @description Reasoning tokens used so far
+             */
+            reasoning_tokens: number;
+        };
+        /**
+         * SseToolStartPayload
+         * @description SSE `tool_start`: local or native tool invocation started.
+         */
+        SseToolStartPayload: {
+            /** Call Id */
+            call_id: string;
+            /** Tool Name */
+            tool_name: string;
+            /**
+             * Is Native
+             * @description Whether xAI executed the tool server-side
+             */
+            is_native: boolean;
+        };
+        /**
+         * SseToolEndPayload
+         * @description SSE `tool_end`: tool finished with optional structured evidence.
+         */
+        SseToolEndPayload: {
+            /** Call Id */
+            call_id: string;
+            /** Tool Name */
+            tool_name: string;
+            /**
+             * Summary
+             * @description One-line summary of tool result
+             */
+            summary: string;
+            /**
+             * Duration Ms
+             * @description Tool runtime in milliseconds
+             */
+            duration_ms: number;
+            /**
+             * Evidence
+             * @description Optional fact rows emitted by this tool invocation
+             * @default null
+             */
+            evidence: components["schemas"]["FactRow"][] | null;
             $defs: {
                 /**
                  * FactRow
@@ -4278,40 +4329,336 @@ export interface components {
                      */
                     display_order: number | null;
                 };
+            };
+        };
+        /**
+         * SseTextPayload
+         * @description SSE `text`: one streamed prose fragment.
+         */
+        SseTextPayload: {
+            /**
+             * Text
+             * @description Text fragment to append to the flat parts buffer
+             */
+            text: string;
+        };
+        /**
+         * SseRefPayload
+         * @description SSE `ref`: one streamed fact reference.
+         */
+        SseRefPayload: {
+            /**
+             * Fact Id
+             * @description FactRow.id already emitted via `fact`
+             */
+            fact_id: string;
+        };
+        /**
+         * SseApprovalPayload
+         * @description SSE `approval`: a pending ledger mutation awaiting user confirmation.
+         */
+        SseApprovalPayload: {
+            /** Proposal Id */
+            proposal_id: string;
+            /** Action Type */
+            action_type: string;
+            /** Summary */
+            summary: string;
+            /** Details */
+            details?: {
+                [key: string]: unknown;
+            };
+            /**
+             * Impact
+             * @default null
+             */
+            impact: {
+                [key: string]: unknown;
+            } | null;
+        };
+        /**
+         * SseDonePayload
+         * @description SSE `done`: terminal flat artifact for the Responses-native stream.
+         */
+        SseDonePayload: {
+            /**
+             * Response Id
+             * @description Final xAI response id
+             */
+            response_id: string;
+            /**
+             * Parts
+             * @description Ordered flat parts composing the final analysis
+             */
+            parts?: (components["schemas"]["AnalysisTextPart"] | components["schemas"]["AnalysisRefPart"])[];
+            /**
+             * Facts
+             * @description Full fact table snapshot aligned with `parts`
+             */
+            facts?: components["schemas"]["FactRow"][];
+            /**
+             * Sources
+             * @description External sources gathered during native tool execution
+             */
+            sources?: components["schemas"]["SourceRow"][];
+            /**
+             * Approvals
+             * @description Pending approval cards surfaced during the turn
+             */
+            approvals?: components["schemas"]["SseApprovalPayload"][];
+            /** @description Final token usage summary */
+            usage?: components["schemas"]["UsageSummary"];
+            /**
+             * Duration Ms
+             * @description End-to-end pipeline duration in milliseconds
+             */
+            duration_ms: number;
+            /**
+             * Formulas
+             * @description Optional LaTeX keyed formulas from Quant
+             */
+            formulas?: {
+                [key: string]: string;
+            };
+            /**
+             * Formula Fact Ids
+             * @description Optional formula-to-fact linkage for structured replay
+             */
+            formula_fact_ids?: {
+                [key: string]: string[];
+            };
+            /**
+             * Stream Version
+             * @description Contract version for client feature detection
+             */
+            stream_version: string;
+            /**
+             * Markdown Compat
+             * @description Optional markdown mirror for fallback / legacy clients
+             * @default null
+             */
+            markdown_compat: string | null;
+            $defs: {
                 /**
-                 * NarrativeBlock
-                 * @description One unit of structured narrative content for native SSE clients.
+                 * AnalysisRefPart
+                 * @description Structured fact reference for the simplified analysis stream.
                  */
-                NarrativeBlock: {
+                AnalysisRefPart: {
+                    /**
+                     * Type
+                     * @description Inline analysis part discriminator
+                     * @default ref
+                     * @constant
+                     */
+                    type: "ref";
+                    /**
+                     * Fact Id
+                     * @description FactRow.id already emitted to the client
+                     */
+                    fact_id: string;
+                };
+                /**
+                 * AnalysisTextPart
+                 * @description Flat text fragment for the simplified analysis stream.
+                 */
+                AnalysisTextPart: {
+                    /**
+                     * Type
+                     * @description Inline analysis part discriminator
+                     * @default text
+                     * @constant
+                     */
+                    type: "text";
+                    /**
+                     * Text
+                     * @description Natural-language text fragment
+                     */
+                    text: string;
+                };
+                /**
+                 * FactRow
+                 * @description Single fact row for structured provenance alongside markdown.
+                 *
+                 *     Identifiers link to `ResultChunk.formula_fact_ids` and client-side rendering.
+                 */
+                FactRow: {
                     /**
                      * Id
-                     * @description Stable block identifier for client-side reconciliation
+                     * @description Stable fact identifier for cross-references (e.g. formula_fact_ids)
                      */
                     id: string;
                     /**
-                     * Type
-                     * @description Semantic block type for layout
+                     * Source
+                     * @description Data source: quant (ledger), calc (computed), scout (market/external)
                      * @enum {string}
                      */
-                    type: "paragraph" | "heading" | "bullet_item";
+                    source: "quant" | "calc" | "scout";
                     /**
-                     * Parts
-                     * @description Ordered inline parts for the block body
+                     * Kind
+                     * @description Fact category for structured rendering and grouping
+                     * @enum {string}
                      */
-                    parts?: {
-                        [key: string]: unknown;
-                    }[];
+                    kind: "metric" | "price" | "ratio" | "cashflow" | "simulation" | "derived";
+                    /**
+                     * Label
+                     * @description Human-readable label (e.g., 'Net Worth', 'Runway')
+                     */
+                    label: string;
+                    /**
+                     * Numeric Value
+                     * @description Numeric value when the fact has machine-readable magnitude
+                     * @default null
+                     */
+                    numeric_value: number | null;
+                    /**
+                     * Display Value
+                     * @description Formatted value string for display surfaces
+                     */
+                    display_value: string;
+                    /**
+                     * Unit
+                     * @description Unit label such as percent, months, shares, or currency
+                     * @default null
+                     */
+                    unit: string | null;
+                    /**
+                     * Currency
+                     * @description Currency code when the fact is currency-denominated
+                     * @default null
+                     */
+                    currency: string | null;
+                    /**
+                     * Query Timestamp
+                     * @description ISO timestamp when the underlying data was fetched or derived
+                     */
+                    query_timestamp: string;
+                    /**
+                     * Tool Name
+                     * @description Tool or workflow name that produced this fact
+                     * @default null
+                     */
+                    tool_name: string | null;
+                    /**
+                     * Api Endpoint
+                     * @description Endpoint or internal query identifier for provenance
+                     * @default null
+                     */
+                    api_endpoint: string | null;
+                    /**
+                     * Field Path
+                     * @description Path to the originating field in the source payload
+                     * @default null
+                     */
+                    field_path: string | null;
+                    /**
+                     * Raw Fields
+                     * @description Raw source fields used to construct this fact
+                     * @default null
+                     */
+                    raw_fields: string[] | null;
+                    /**
+                     * Url
+                     * @description External URL for scout facts when applicable
+                     * @default null
+                     */
+                    url: string | null;
+                    /**
+                     * Calculation Method
+                     * @description Human-readable derivation note for calculated facts
+                     * @default null
+                     */
+                    calculation_method: string | null;
+                    /**
+                     * Confidence
+                     * @description Optional confidence score for non-deterministic facts
+                     * @default null
+                     */
+                    confidence: number | null;
+                    /**
+                     * Fact Scope
+                     * @description Scope of the fact for downstream display and trust semantics
+                     * @enum {string}
+                     */
+                    fact_scope: "user_financial" | "external_market" | "derived";
+                    /**
+                     * Group
+                     * @description Optional UI grouping key
+                     * @default null
+                     */
+                    group: string | null;
+                    /**
+                     * Display Order
+                     * @description Optional stable ordering within a group or section
+                     * @default null
+                     */
+                    display_order: number | null;
                 };
                 /**
-                 * NarrativeDocument
-                 * @description Ordered narrative blocks composing a structured final artifact.
+                 * SourceRow
+                 * @description Structured external source surfaced by native xAI tools.
                  */
-                NarrativeDocument: {
+                SourceRow: {
                     /**
-                     * Blocks
-                     * @description Sequential blocks for structured rendering
+                     * Url
+                     * @description Canonical source URL
                      */
-                    blocks?: components["schemas"]["NarrativeBlock"][];
+                    url: string;
+                    /**
+                     * Title
+                     * @description Optional source title
+                     * @default null
+                     */
+                    title: string | null;
+                    /**
+                     * Source Type
+                     * @description Source family such as web or x
+                     * @default web
+                     */
+                    source_type: string;
+                };
+                /**
+                 * SseApprovalPayload
+                 * @description SSE `approval`: a pending ledger mutation awaiting user confirmation.
+                 */
+                SseApprovalPayload: {
+                    /** Proposal Id */
+                    proposal_id: string;
+                    /** Action Type */
+                    action_type: string;
+                    /** Summary */
+                    summary: string;
+                    /** Details */
+                    details?: {
+                        [key: string]: unknown;
+                    };
+                    /**
+                     * Impact
+                     * @default null
+                     */
+                    impact: {
+                        [key: string]: unknown;
+                    } | null;
+                };
+                /**
+                 * UsageSummary
+                 * @description Compact token accounting for the final Responses turn.
+                 */
+                UsageSummary: {
+                    /**
+                     * Input Tokens
+                     * @default 0
+                     */
+                    input_tokens: number;
+                    /**
+                     * Output Tokens
+                     * @default 0
+                     */
+                    output_tokens: number;
+                    /**
+                     * Reasoning Tokens
+                     * @default 0
+                     */
+                    reasoning_tokens: number;
                 };
             };
         };
@@ -4337,6 +4684,29 @@ export interface components {
              * @default true
              */
             recoverable: boolean;
+        };
+        /**
+         * SseSourcePayload
+         * @description SSE `source`: one external source surfaced during streaming.
+         */
+        SseSourcePayload: {
+            /**
+             * Url
+             * @description Canonical source URL
+             */
+            url: string;
+            /**
+             * Title
+             * @description Optional source title
+             * @default null
+             */
+            title: string | null;
+            /**
+             * Source Type
+             * @description Source family such as web or x
+             * @default web
+             */
+            source_type: string;
         };
         /**
          * LogChunk
@@ -4503,7 +4873,7 @@ export interface components {
          *     Frontend should render markdown and optional source URLs.
          *
          *     Native SSE / structured artifacts:
-         *         Prefer `facts` and `document` for structured clients; `markdown_compat` may
+         *         Prefer `facts` and `parts` for structured clients; `markdown_compat` may
          *         mirror legacy markdown when migrating.
          *
          *     Citation Reference System (legacy):
@@ -4555,14 +4925,36 @@ export interface components {
             references?: components["schemas"]["DataReference"][];
             /**
              * Facts
-             * @description Structured facts backing numeric claims in markdown or `document`
+             * @description Structured facts backing numeric claims in markdown or `parts`
              */
             facts?: components["schemas"]["FactRow"][];
             /**
-             * @description Structured narrative artifact when using schema-guided native SSE
+             * Sources
+             * @description External sources gathered during native tool execution
+             */
+            sources?: components["schemas"]["SourceRow"][];
+            /**
+             * Approvals
+             * @description Pending approval cards surfaced during the turn
+             */
+            approvals?: components["schemas"]["SseApprovalPayload"][];
+            /**
+             * @description Optional final token usage summary
              * @default null
              */
-            document: components["schemas"]["NarrativeDocument"] | null;
+            usage: components["schemas"]["UsageSummary"] | null;
+            /**
+             * Duration Ms
+             * @description Optional end-to-end pipeline duration in milliseconds
+             * @default null
+             */
+            duration_ms: number | null;
+            /**
+             * Parts
+             * @description Flat structured analysis parts for tool-calling/native SSE clients
+             * @default null
+             */
+            parts: (components["schemas"]["AnalysisTextPart"] | components["schemas"]["AnalysisRefPart"])[] | null;
             /**
              * Stream Version
              * @description Optional stream or contract version for client feature detection
@@ -4570,6 +4962,42 @@ export interface components {
              */
             stream_version: string | null;
             $defs: {
+                /**
+                 * AnalysisRefPart
+                 * @description Structured fact reference for the simplified analysis stream.
+                 */
+                AnalysisRefPart: {
+                    /**
+                     * Type
+                     * @description Inline analysis part discriminator
+                     * @default ref
+                     * @constant
+                     */
+                    type: "ref";
+                    /**
+                     * Fact Id
+                     * @description FactRow.id already emitted to the client
+                     */
+                    fact_id: string;
+                };
+                /**
+                 * AnalysisTextPart
+                 * @description Flat text fragment for the simplified analysis stream.
+                 */
+                AnalysisTextPart: {
+                    /**
+                     * Type
+                     * @description Inline analysis part discriminator
+                     * @default text
+                     * @constant
+                     */
+                    type: "text";
+                    /**
+                     * Text
+                     * @description Natural-language text fragment
+                     */
+                    text: string;
+                };
                 /**
                  * DataReference
                  * @description Individual data source reference with provenance metadata.
@@ -4763,39 +5191,71 @@ export interface components {
                     display_order: number | null;
                 };
                 /**
-                 * NarrativeBlock
-                 * @description One unit of structured narrative content for native SSE clients.
+                 * SourceRow
+                 * @description Structured external source surfaced by native xAI tools.
                  */
-                NarrativeBlock: {
+                SourceRow: {
                     /**
-                     * Id
-                     * @description Stable block identifier for client-side reconciliation
+                     * Url
+                     * @description Canonical source URL
                      */
-                    id: string;
+                    url: string;
                     /**
-                     * Type
-                     * @description Semantic block type for layout
-                     * @enum {string}
+                     * Title
+                     * @description Optional source title
+                     * @default null
                      */
-                    type: "paragraph" | "heading" | "bullet_item";
+                    title: string | null;
                     /**
-                     * Parts
-                     * @description Ordered inline parts for the block body
+                     * Source Type
+                     * @description Source family such as web or x
+                     * @default web
                      */
-                    parts?: {
-                        [key: string]: unknown;
-                    }[];
+                    source_type: string;
                 };
                 /**
-                 * NarrativeDocument
-                 * @description Ordered narrative blocks composing a structured final artifact.
+                 * SseApprovalPayload
+                 * @description SSE `approval`: a pending ledger mutation awaiting user confirmation.
                  */
-                NarrativeDocument: {
+                SseApprovalPayload: {
+                    /** Proposal Id */
+                    proposal_id: string;
+                    /** Action Type */
+                    action_type: string;
+                    /** Summary */
+                    summary: string;
+                    /** Details */
+                    details?: {
+                        [key: string]: unknown;
+                    };
                     /**
-                     * Blocks
-                     * @description Sequential blocks for structured rendering
+                     * Impact
+                     * @default null
                      */
-                    blocks?: components["schemas"]["NarrativeBlock"][];
+                    impact: {
+                        [key: string]: unknown;
+                    } | null;
+                };
+                /**
+                 * UsageSummary
+                 * @description Compact token accounting for the final Responses turn.
+                 */
+                UsageSummary: {
+                    /**
+                     * Input Tokens
+                     * @default 0
+                     */
+                    input_tokens: number;
+                    /**
+                     * Output Tokens
+                     * @default 0
+                     */
+                    output_tokens: number;
+                    /**
+                     * Reasoning Tokens
+                     * @default 0
+                     */
+                    reasoning_tokens: number;
                 };
             };
         };
@@ -4894,6 +5354,42 @@ export interface components {
             /** Chunk */
             chunk: components["schemas"]["LogChunk"] | components["schemas"]["ProgressChunk"] | components["schemas"]["ResultChunk"] | components["schemas"]["TextStreamChunk"] | components["schemas"]["ErrorChunk"];
             $defs: {
+                /**
+                 * AnalysisRefPart
+                 * @description Structured fact reference for the simplified analysis stream.
+                 */
+                AnalysisRefPart: {
+                    /**
+                     * Type
+                     * @description Inline analysis part discriminator
+                     * @default ref
+                     * @constant
+                     */
+                    type: "ref";
+                    /**
+                     * Fact Id
+                     * @description FactRow.id already emitted to the client
+                     */
+                    fact_id: string;
+                };
+                /**
+                 * AnalysisTextPart
+                 * @description Flat text fragment for the simplified analysis stream.
+                 */
+                AnalysisTextPart: {
+                    /**
+                     * Type
+                     * @description Inline analysis part discriminator
+                     * @default text
+                     * @constant
+                     */
+                    type: "text";
+                    /**
+                     * Text
+                     * @description Natural-language text fragment
+                     */
+                    text: string;
+                };
                 /**
                  * DataReference
                  * @description Individual data source reference with provenance metadata.
@@ -5195,41 +5691,6 @@ export interface components {
                     phase: ("init" | "memory" | "tools" | "synthesis" | "complete") | null;
                 };
                 /**
-                 * NarrativeBlock
-                 * @description One unit of structured narrative content for native SSE clients.
-                 */
-                NarrativeBlock: {
-                    /**
-                     * Id
-                     * @description Stable block identifier for client-side reconciliation
-                     */
-                    id: string;
-                    /**
-                     * Type
-                     * @description Semantic block type for layout
-                     * @enum {string}
-                     */
-                    type: "paragraph" | "heading" | "bullet_item";
-                    /**
-                     * Parts
-                     * @description Ordered inline parts for the block body
-                     */
-                    parts?: {
-                        [key: string]: unknown;
-                    }[];
-                };
-                /**
-                 * NarrativeDocument
-                 * @description Ordered narrative blocks composing a structured final artifact.
-                 */
-                NarrativeDocument: {
-                    /**
-                     * Blocks
-                     * @description Sequential blocks for structured rendering
-                     */
-                    blocks?: components["schemas"]["NarrativeBlock"][];
-                };
-                /**
                  * ProgressChunk
                  * @description Progress update for long-running operations.
                  *
@@ -5278,7 +5739,7 @@ export interface components {
                  *     Frontend should render markdown and optional source URLs.
                  *
                  *     Native SSE / structured artifacts:
-                 *         Prefer `facts` and `document` for structured clients; `markdown_compat` may
+                 *         Prefer `facts` and `parts` for structured clients; `markdown_compat` may
                  *         mirror legacy markdown when migrating.
                  *
                  *     Citation Reference System (legacy):
@@ -5332,20 +5793,88 @@ export interface components {
                     references?: components["schemas"]["DataReference"][];
                     /**
                      * Facts
-                     * @description Structured facts backing numeric claims in markdown or `document`
+                     * @description Structured facts backing numeric claims in markdown or `parts`
                      */
                     facts?: components["schemas"]["FactRow"][];
                     /**
-                     * @description Structured narrative artifact when using schema-guided native SSE
+                     * Sources
+                     * @description External sources gathered during native tool execution
+                     */
+                    sources?: components["schemas"]["SourceRow"][];
+                    /**
+                     * Approvals
+                     * @description Pending approval cards surfaced during the turn
+                     */
+                    approvals?: components["schemas"]["SseApprovalPayload"][];
+                    /**
+                     * @description Optional final token usage summary
                      * @default null
                      */
-                    document: components["schemas"]["NarrativeDocument"] | null;
+                    usage: components["schemas"]["UsageSummary"] | null;
+                    /**
+                     * Duration Ms
+                     * @description Optional end-to-end pipeline duration in milliseconds
+                     * @default null
+                     */
+                    duration_ms: number | null;
+                    /**
+                     * Parts
+                     * @description Flat structured analysis parts for tool-calling/native SSE clients
+                     * @default null
+                     */
+                    parts: (components["schemas"]["AnalysisTextPart"] | components["schemas"]["AnalysisRefPart"])[] | null;
                     /**
                      * Stream Version
                      * @description Optional stream or contract version for client feature detection
                      * @default null
                      */
                     stream_version: string | null;
+                };
+                /**
+                 * SourceRow
+                 * @description Structured external source surfaced by native xAI tools.
+                 */
+                SourceRow: {
+                    /**
+                     * Url
+                     * @description Canonical source URL
+                     */
+                    url: string;
+                    /**
+                     * Title
+                     * @description Optional source title
+                     * @default null
+                     */
+                    title: string | null;
+                    /**
+                     * Source Type
+                     * @description Source family such as web or x
+                     * @default web
+                     */
+                    source_type: string;
+                };
+                /**
+                 * SseApprovalPayload
+                 * @description SSE `approval`: a pending ledger mutation awaiting user confirmation.
+                 */
+                SseApprovalPayload: {
+                    /** Proposal Id */
+                    proposal_id: string;
+                    /** Action Type */
+                    action_type: string;
+                    /** Summary */
+                    summary: string;
+                    /** Details */
+                    details?: {
+                        [key: string]: unknown;
+                    };
+                    /**
+                     * Impact
+                     * @default null
+                     */
+                    impact: {
+                        [key: string]: unknown;
+                    } | null;
                 };
                 /**
                  * TextStreamChunk
@@ -5382,6 +5911,27 @@ export interface components {
                      * @description Markdown text fragment (one or more tokens)
                      */
                     content: string;
+                };
+                /**
+                 * UsageSummary
+                 * @description Compact token accounting for the final Responses turn.
+                 */
+                UsageSummary: {
+                    /**
+                     * Input Tokens
+                     * @default 0
+                     */
+                    input_tokens: number;
+                    /**
+                     * Output Tokens
+                     * @default 0
+                     */
+                    output_tokens: number;
+                    /**
+                     * Reasoning Tokens
+                     * @default 0
+                     */
+                    reasoning_tokens: number;
                 };
             };
         };
@@ -7659,6 +8209,42 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    approve_proposal_agents_approve_post: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Bearer token for authentication */
+                authorization: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProposalDecisionRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProposalDecisionResponse"];
+                };
             };
             /** @description Validation Error */
             422: {

@@ -4,6 +4,7 @@ Unit tests for success-case learning in PipelineService.
 
 from __future__ import annotations
 
+import dataclasses
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
@@ -11,22 +12,26 @@ import pytest
 
 from vestry.application.services.pipeline import PipelineService
 from vestry.domain.health import DataHealthReport
-from vestry.orchestrator.models import OrchestrationResult, ToolCallRecord
+from vestry.orchestrator.models import ToolCallRecord
+from vestry.orchestrator.responses_loop import RuntimeCompleted, RuntimeToolEnd, RuntimeToolStart
 
 
-class _MockStrategist:
-    async def synthesize_stream(self, **_kwargs):
-        yield "hello"
+class _EventOrchestrator:
+    def __init__(self, events: list[object]) -> None:
+        self._events = events
 
-    async def close(self):
+    async def close(self) -> None:
         return None
+
+    async def run(self, *args, **kwargs):
+        for event in self._events:
+            yield event
 
 
 def _make_service(*, rag_store=None) -> PipelineService:
     return PipelineService(
         orchestrator=MagicMock(),
         guardian_agent=MagicMock(),
-        strategist_agent=_MockStrategist(),
         memory_service=None,
         rag_store=rag_store,
     )
@@ -92,22 +97,29 @@ async def test_store_success_case_skips_when_no_successful_tools():
 
 @pytest.mark.asyncio
 async def test_deep_scan_stream_uses_full_confidence_when_health_is_healthy():
-    result = OrchestrationResult(
-        output_schema="general_advice",
-        quant_report=None,
-        scout_payload={"source_urls": []},
-        health=DataHealthReport.healthy(),
-        tool_calls=[ToolCallRecord(name="quant_get_balance", ok=True)],
-        reasoning="test",
-        cfo_knowledge=[],
+    orchestrator = _EventOrchestrator(
+        [
+            RuntimeToolStart(call_id="call_1", tool_name="quant_get_balance", is_native=False),
+            RuntimeToolEnd(
+                call_id="call_1",
+                tool_name="quant_get_balance",
+                is_native=False,
+                summary="Loaded current balance snapshot",
+                output={"health": dataclasses.asdict(DataHealthReport.healthy())},
+                duration_ms=12,
+                facts=[],
+            ),
+            RuntimeCompleted(
+                response_id="resp_1",
+                usage={"input_tokens": 1, "output_tokens": 1, "reasoning_tokens": 0},
+            ),
+        ]
     )
-    orchestrator = SimpleNamespace(run=AsyncMock(return_value=result))
     rag_store = SimpleNamespace(upsert=AsyncMock())
 
     service = PipelineService(
         orchestrator=orchestrator,
         guardian_agent=MagicMock(),
-        strategist_agent=_MockStrategist(),
         memory_service=None,
         rag_store=rag_store,
     )
@@ -123,22 +135,36 @@ async def test_deep_scan_stream_uses_full_confidence_when_health_is_healthy():
 
 @pytest.mark.asyncio
 async def test_deep_scan_stream_uses_partial_confidence_for_non_healthy_status():
-    result = OrchestrationResult(
-        output_schema="general_advice",
-        quant_report=None,
-        scout_payload={"source_urls": []},
-        health=DataHealthReport.partial(available=["ledger_db"], failed=["market_data"]),
-        tool_calls=[ToolCallRecord(name="quant_get_balance", ok=True)],
-        reasoning="test",
-        cfo_knowledge=[],
+    orchestrator = _EventOrchestrator(
+        [
+            RuntimeToolStart(call_id="call_1", tool_name="quant_get_balance", is_native=False),
+            RuntimeToolEnd(
+                call_id="call_1",
+                tool_name="quant_get_balance",
+                is_native=False,
+                summary="Loaded current balance snapshot",
+                output={
+                    "health": dataclasses.asdict(
+                        DataHealthReport.partial(
+                            available=["ledger_db"],
+                            failed=["market_data"],
+                        )
+                    )
+                },
+                duration_ms=12,
+                facts=[],
+            ),
+            RuntimeCompleted(
+                response_id="resp_2",
+                usage={"input_tokens": 1, "output_tokens": 1, "reasoning_tokens": 0},
+            ),
+        ]
     )
-    orchestrator = SimpleNamespace(run=AsyncMock(return_value=result))
     rag_store = SimpleNamespace(upsert=AsyncMock())
 
     service = PipelineService(
         orchestrator=orchestrator,
         guardian_agent=MagicMock(),
-        strategist_agent=_MockStrategist(),
         memory_service=None,
         rag_store=rag_store,
     )

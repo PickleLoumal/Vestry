@@ -1,22 +1,62 @@
 import { z } from 'zod'
 
-import { AnalysisPartSchema, FactRowSchema, LogChunkSchema } from './streaming'
+import {
+  AnalysisPartSchema,
+  FactRowSchema,
+  LogChunkSchema,
+  SourceRowSchema,
+  UsageSummarySchema,
+} from './streaming'
 
 export const SseFactPayloadSchema = z.object({
   fact: FactRowSchema,
 })
 
-export const SseDeltaPayloadSchema = z.object({
-  text: z.string(),
+export const SseThinkingPayloadSchema = z.object({
+  reasoning_tokens: z.number().min(0).default(0),
+  text: z.string().nullable().optional(),
+})
+
+export const SseToolStartPayloadSchema = z.object({
+  call_id: z.string().min(1),
+  tool_name: z.string().min(1),
+  is_native: z.boolean(),
+})
+
+export const SseToolEndPayloadSchema = z.object({
+  call_id: z.string().min(1),
+  tool_name: z.string().min(1),
+  summary: z.string().min(1),
+  duration_ms: z.number().min(0),
+  evidence: z.array(FactRowSchema).nullable().optional(),
 })
 
 export const SseRefPayloadSchema = z.object({
   fact_id: z.string().min(1),
 })
 
+export const SseApprovalPayloadSchema = z.object({
+  proposal_id: z.string().min(1),
+  action_type: z.string().min(1),
+  summary: z.string().min(1),
+  details: z.record(z.unknown()).default({}),
+  impact: z.record(z.unknown()).nullable().optional(),
+})
+
+export const SseTextPayloadSchema = z.object({
+  text: z.string(),
+})
+
+export const SseSourcePayloadSchema = SourceRowSchema
+
 export const SseDonePayloadSchema = z.object({
+  response_id: z.string().min(1),
   parts: z.array(AnalysisPartSchema).default([]),
   facts: z.array(FactRowSchema).default([]),
+  sources: z.array(SourceRowSchema).default([]),
+  approvals: z.array(SseApprovalPayloadSchema).default([]),
+  usage: UsageSummarySchema,
+  duration_ms: z.number().min(0),
   formulas: z.record(z.string()).default({}),
   formula_fact_ids: z.record(z.array(z.string())).default({}),
   stream_version: z.string().min(1),
@@ -37,8 +77,13 @@ export const SseErrorChunkSchema = z.object({
 })
 
 export type SseFactPayload = z.infer<typeof SseFactPayloadSchema>
-export type SseDeltaPayload = z.infer<typeof SseDeltaPayloadSchema>
+export type SseThinkingPayload = z.infer<typeof SseThinkingPayloadSchema>
+export type SseToolStartPayload = z.infer<typeof SseToolStartPayloadSchema>
+export type SseToolEndPayload = z.infer<typeof SseToolEndPayloadSchema>
 export type SseRefPayload = z.infer<typeof SseRefPayloadSchema>
+export type SseApprovalPayload = z.infer<typeof SseApprovalPayloadSchema>
+export type SseTextPayload = z.infer<typeof SseTextPayloadSchema>
+export type SseSourcePayload = z.infer<typeof SseSourcePayloadSchema>
 export type SseDonePayload = z.infer<typeof SseDonePayloadSchema>
 export type SseErrorPayload = z.infer<typeof SseErrorPayloadSchema>
 export type SseErrorChunk = z.infer<typeof SseErrorChunkSchema>
@@ -46,16 +91,26 @@ export type SseErrorChunk = z.infer<typeof SseErrorChunkSchema>
 export type AnalysisSseEvent =
   | { event: 'log'; data: z.infer<typeof LogChunkSchema> }
   | { event: 'fact'; data: SseFactPayload }
-  | { event: 'delta'; data: SseDeltaPayload }
+  | { event: 'thinking'; data: SseThinkingPayload }
+  | { event: 'tool_start'; data: SseToolStartPayload }
+  | { event: 'tool_end'; data: SseToolEndPayload }
+  | { event: 'text'; data: SseTextPayload }
   | { event: 'ref'; data: SseRefPayload }
+  | { event: 'approval'; data: SseApprovalPayload }
+  | { event: 'source'; data: SseSourcePayload }
   | { event: 'done'; data: SseDonePayload }
   | { event: 'error'; data: SseErrorChunk }
 
 export interface SseParserOptions {
   onLog?: (chunk: z.infer<typeof LogChunkSchema>) => void
   onFact?: (payload: SseFactPayload) => void
-  onDelta?: (payload: SseDeltaPayload) => void
+  onThinking?: (payload: SseThinkingPayload) => void
+  onToolStart?: (payload: SseToolStartPayload) => void
+  onToolEnd?: (payload: SseToolEndPayload) => void
+  onText?: (payload: SseTextPayload) => void
   onRef?: (payload: SseRefPayload) => void
+  onApproval?: (payload: SseApprovalPayload) => void
+  onSource?: (payload: SseSourcePayload) => void
   onDone?: (payload: SseDonePayload) => void
   onError?: (chunk: SseErrorChunk) => void
   onEvent?: (event: AnalysisSseEvent) => void
@@ -126,15 +181,40 @@ const validateSseEvent = (event: string, payload: unknown): AnalysisSseEvent | n
         event: 'fact',
         data: SseFactPayloadSchema.parse(payload),
       }
-    case 'delta':
+    case 'thinking':
       return {
-        event: 'delta',
-        data: SseDeltaPayloadSchema.parse(payload),
+        event: 'thinking',
+        data: SseThinkingPayloadSchema.parse(payload),
+      }
+    case 'tool_start':
+      return {
+        event: 'tool_start',
+        data: SseToolStartPayloadSchema.parse(payload),
+      }
+    case 'tool_end':
+      return {
+        event: 'tool_end',
+        data: SseToolEndPayloadSchema.parse(payload),
+      }
+    case 'text':
+      return {
+        event: 'text',
+        data: SseTextPayloadSchema.parse(payload),
       }
     case 'ref':
       return {
         event: 'ref',
         data: SseRefPayloadSchema.parse(payload),
+      }
+    case 'approval':
+      return {
+        event: 'approval',
+        data: SseApprovalPayloadSchema.parse(payload),
+      }
+    case 'source':
+      return {
+        event: 'source',
+        data: SseSourcePayloadSchema.parse(payload),
       }
     case 'done':
       return {
@@ -190,11 +270,26 @@ function processFrame(
       case 'fact':
         options.onFact?.(parsedEvent.data)
         break
-      case 'delta':
-        options.onDelta?.(parsedEvent.data)
+      case 'thinking':
+        options.onThinking?.(parsedEvent.data)
+        break
+      case 'tool_start':
+        options.onToolStart?.(parsedEvent.data)
+        break
+      case 'tool_end':
+        options.onToolEnd?.(parsedEvent.data)
+        break
+      case 'text':
+        options.onText?.(parsedEvent.data)
         break
       case 'ref':
         options.onRef?.(parsedEvent.data)
+        break
+      case 'approval':
+        options.onApproval?.(parsedEvent.data)
+        break
+      case 'source':
+        options.onSource?.(parsedEvent.data)
         break
       case 'done':
         options.onDone?.(parsedEvent.data)

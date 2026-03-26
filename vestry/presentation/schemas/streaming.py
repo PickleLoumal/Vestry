@@ -268,10 +268,72 @@ class SseFactPayload(BaseModel):
 
 
 @agent_event
-class SseDeltaPayload(BaseModel):
-    """SSE `delta`: one streamed prose fragment."""
+class SourceRow(BaseModel):
+    """Structured external source surfaced by native xAI tools."""
 
     model_config = STRICT_CONFIG
+
+    url: str = Field(description="Canonical source URL")
+    title: str | None = Field(default=None, description="Optional source title")
+    source_type: str = Field(default="web", description="Source family such as web or x")
+
+
+@agent_event
+class UsageSummary(BaseModel):
+    """Compact token accounting for the final Responses turn."""
+
+    model_config = STRICT_CONFIG
+
+    input_tokens: int = Field(default=0)
+    output_tokens: int = Field(default=0)
+    reasoning_tokens: int = Field(default=0)
+
+
+@agent_event
+class SseThinkingPayload(BaseModel):
+    """SSE `thinking`: reasoning-token progress or reasoning text delta."""
+
+    model_config = STRICT_CONFIG
+
+    reasoning_tokens: int = Field(default=0, ge=0, description="Reasoning tokens used so far")
+    text: str | None = Field(default=None, description="Streaming reasoning summary text delta")
+
+
+@agent_event
+class SseToolStartPayload(BaseModel):
+    """SSE `tool_start`: local or native tool invocation started."""
+
+    model_config = STRICT_CONFIG
+
+    call_id: str = Field(min_length=1)
+    tool_name: str = Field(min_length=1)
+    is_native: bool = Field(description="Whether xAI executed the tool server-side")
+
+
+@agent_event
+class SseToolEndPayload(BaseModel):
+    """SSE `tool_end`: tool finished with optional structured evidence."""
+
+    model_config = STRICT_CONFIG
+
+    call_id: str = Field(min_length=1)
+    tool_name: str = Field(min_length=1)
+    summary: str = Field(description="One-line summary of tool result")
+    duration_ms: int = Field(ge=0, description="Tool runtime in milliseconds")
+    evidence: list[FactRow] | None = Field(
+        default=None,
+        description="Optional fact rows emitted by this tool invocation",
+    )
+
+
+@agent_event
+class SseTextPayload(BaseModel):
+    """SSE `text`: one streamed prose fragment."""
+
+    model_config = ConfigDict(
+        **{k: v for k, v in STRICT_CONFIG.items() if k != "str_strip_whitespace"},
+        str_strip_whitespace=False,
+    )
 
     text: str = Field(description="Text fragment to append to the flat parts buffer")
 
@@ -289,11 +351,25 @@ class SseRefPayload(BaseModel):
 
 
 @agent_event
-class SseDonePayload(BaseModel):
-    """SSE `done`: terminal flat artifact for the tool-calling stream."""
+class SseApprovalPayload(BaseModel):
+    """SSE `approval`: a pending ledger mutation awaiting user confirmation."""
 
     model_config = STRICT_CONFIG
 
+    proposal_id: str = Field(min_length=1)
+    action_type: str = Field(min_length=1)
+    summary: str = Field(min_length=1)
+    details: dict[str, Any] = Field(default_factory=dict)
+    impact: dict[str, Any] | None = Field(default=None)
+
+
+@agent_event
+class SseDonePayload(BaseModel):
+    """SSE `done`: terminal flat artifact for the Responses-native stream."""
+
+    model_config = STRICT_CONFIG
+
+    response_id: str = Field(description="Final xAI response id")
     parts: list[AnalysisPart] = Field(
         default_factory=list,
         description="Ordered flat parts composing the final analysis",
@@ -302,13 +378,29 @@ class SseDonePayload(BaseModel):
         default_factory=list,
         description="Full fact table snapshot aligned with `parts`",
     )
+    sources: list[SourceRow] = Field(
+        default_factory=list,
+        description="External sources gathered during native tool execution",
+    )
+    approvals: list[SseApprovalPayload] = Field(
+        default_factory=list,
+        description="Pending approval cards surfaced during the turn",
+    )
+    usage: UsageSummary = Field(
+        default_factory=UsageSummary,
+        description="Final token usage summary",
+    )
+    duration_ms: int = Field(
+        ge=0,
+        description="End-to-end pipeline duration in milliseconds",
+    )
     formulas: dict[str, str] = Field(
         default_factory=dict,
-        description="LaTeX keyed formulas from Quant",
+        description="Optional LaTeX keyed formulas from Quant",
     )
     formula_fact_ids: dict[str, list[str]] = Field(
         default_factory=dict,
-        description="Maps formula keys to FactRow ids",
+        description="Optional formula-to-fact linkage for structured replay",
     )
     stream_version: str = Field(
         description="Contract version for client feature detection",
@@ -328,6 +420,11 @@ class SseErrorPayload(BaseModel):
     detail: str = Field(description="Human-readable error message")
     code: str | None = Field(default=None, description="Machine-readable error code")
     recoverable: bool = Field(default=True, description="Whether the client may retry")
+
+
+@agent_event
+class SseSourcePayload(SourceRow):
+    """SSE `source`: one external source surfaced during streaming."""
 
 
 # =============================================================================
@@ -530,6 +627,26 @@ class ResultChunk(BaseStreamChunk):
     facts: list[FactRow] = Field(
         default_factory=list,
         description="Structured facts backing numeric claims in markdown or `parts`",
+    )
+
+    sources: list[SourceRow] = Field(
+        default_factory=list,
+        description="External sources gathered during native tool execution",
+    )
+
+    approvals: list[SseApprovalPayload] = Field(
+        default_factory=list,
+        description="Pending approval cards surfaced during the turn",
+    )
+
+    usage: UsageSummary | None = Field(
+        default=None,
+        description="Optional final token usage summary",
+    )
+
+    duration_ms: int | None = Field(
+        default=None,
+        description="Optional end-to-end pipeline duration in milliseconds",
     )
 
     parts: list[AnalysisPart] | None = Field(

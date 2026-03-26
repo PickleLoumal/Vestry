@@ -17,7 +17,7 @@ Client Interfaces:
         Contract for market data fetching. Implemented by MarketDataClient (Yahoo/Alpha).
 
 Agent Interfaces:
-    IScoutAgent, IQuantAgent, IGuardianAgent, IStrategistAgent:
+    IScoutAgent, IQuantAgent, IGuardianAgent:
         Contracts for AI agent implementations.
 
     IOrchestrator:
@@ -51,7 +51,6 @@ from vestry.domain.interfaces.agents import (
     IPipelineService,
     IQuantAgent,
     IScoutAgent,
-    IStrategistAgent,
 )
 from vestry.domain.interfaces.clients import ILLMClient, IMarketDataClient
 from vestry.domain.interfaces.repositories import ITransactionRepository
@@ -68,5 +67,4 @@ __all__ = [
     "IPipelineService",
     "IQuantAgent",
     "IScoutAgent",
-    "IStrategistAgent",
 ]

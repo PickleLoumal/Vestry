@@ -172,10 +172,25 @@ type StreamCall = {
   endpoint?: string
   body?: Record<string, unknown>
   signal?: AbortSignal
-  onLog?: (chunk: Record<string, unknown>) => void
-  onFact?: (payload: { fact: Record<string, unknown> }) => void
-  onDelta?: (payload: { text: string }) => void
+  onThinking?: (payload: { reasoning_tokens: number }) => void
+  onToolStart?: (payload: { call_id: string; tool_name: string; is_native: boolean }) => void
+  onToolEnd?: (payload: {
+    call_id: string
+    tool_name: string
+    summary: string
+    duration_ms: number
+    evidence?: Array<Record<string, unknown>>
+  }) => void
+  onText?: (payload: { text: string }) => void
   onRef?: (payload: { fact_id: string }) => void
+  onApproval?: (payload: {
+    proposal_id: string
+    action_type: string
+    summary: string
+    details: Record<string, unknown>
+    impact?: Record<string, unknown>
+  }) => void
+  onSource?: (payload: { url: string; title?: string | null; source_type: string }) => void
   onDone?: (payload: Record<string, unknown>) => void
   onResult?: (chunk: Record<string, unknown>) => void
   resolve?: () => void
@@ -210,14 +225,34 @@ const buildParts = (text: string) => [{ type: 'text' as const, text }]
 const buildDone = (
   text: string,
   overrides: Partial<{
+    response_id: string
     parts: Array<Record<string, unknown>>
     facts: Array<ReturnType<typeof buildFact>>
+    sources: Array<{ url: string; title?: string | null; source_type: string }>
+    approvals: Array<{
+      proposal_id: string
+      action_type: string
+      summary: string
+      details: Record<string, unknown>
+      impact?: Record<string, unknown>
+    }>
+    usage: { input_tokens: number; output_tokens: number; reasoning_tokens: number }
+    duration_ms: number
     formulas: Record<string, string>
     markdown_compat: string | null
   }> = {}
 ) => ({
+  response_id: 'resp_123',
   parts: buildParts(text),
   facts: [buildFact()],
+  sources: [],
+  approvals: [],
+  usage: {
+    input_tokens: 10,
+    output_tokens: 20,
+    reasoning_tokens: 30,
+  },
+  duration_ms: 1200,
   formulas: {},
   formula_fact_ids: {},
   stream_version: 'sse_v2',
@@ -249,6 +284,16 @@ describe('ChatPage stream cancellation', () => {
 
       if (url === '/quant/deepscan') {
         return Promise.resolve({})
+      }
+
+      if (url === '/agents/approve') {
+        return Promise.resolve({
+          proposal: {
+            proposal_id: 'prop_123',
+            status: 'approved',
+            execution_result: { transaction_id: 'tx_123', success: true },
+          },
+        })
       }
 
       if (url.startsWith('/agents/sessions/') && url.endsWith('/history')) {
@@ -437,19 +482,36 @@ describe('ChatPage stream cancellation', () => {
     const firstCall = streamCalls[0]
 
     expect(firstCall.endpoint).toBe('/agents/analyze/sse')
+    expect(firstCall.body).toMatchObject({
+      query: 'show me my runway',
+      model: 'reasoning',
+    })
 
     act(() => {
-      firstCall.onLog?.({
-        type: 'log',
-        agent: 'strategist',
-        action: 'Synthesizing response',
-        elapsed_ms: 12,
+      firstCall.onThinking?.({
+        reasoning_tokens: 12,
       })
-      firstCall.onFact?.({
-        fact: buildFact({ url: 'https://example.com/runway-report' }),
+      firstCall.onToolStart?.({
+        call_id: 'call_1',
+        tool_name: 'quant_deep_scan',
+        is_native: false,
       })
-      firstCall.onDelta?.({
-        text: 'draft narrative',
+      firstCall.onToolEnd?.({
+        call_id: 'call_1',
+        tool_name: 'quant_deep_scan',
+        summary: 'Quant refreshed runway facts',
+        duration_ms: 42,
+        evidence: [buildFact({ url: 'https://example.com/runway-report' })],
+      })
+      firstCall.onText?.({
+        text: 'draft narrative ',
+      })
+      firstCall.onApproval?.({
+        proposal_id: 'prop_123',
+        action_type: 'create_transaction',
+        summary: 'Record runway adjustment',
+        details: { currency: 'HKD' },
+        impact: { cash_delta: -88.2 },
       })
       firstCall.onDone?.(
         buildDone('committed narrative', {
@@ -461,12 +523,28 @@ describe('ChatPage stream cancellation', () => {
           formulas: {
             runway_math: '100-20',
           },
+          sources: [
+            {
+              url: 'https://example.com/runway-report',
+              title: 'Runway report',
+              source_type: 'web',
+            },
+          ],
+          approvals: [
+            {
+              proposal_id: 'prop_123',
+              action_type: 'create_transaction',
+              summary: 'Record runway adjustment',
+              details: { currency: 'HKD' },
+              impact: { cash_delta: -88.2 },
+            },
+          ],
         })
       )
     })
 
     await waitFor(() => {
-      expect(screen.getByTestId('thinking-block')).toHaveTextContent('1:true')
+      expect(screen.getByTestId('thinking-block')).toHaveTextContent('3:true')
       expect(screen.getByTestId('analysis-renderer')).toHaveTextContent('USD 100')
     })
 

@@ -6,6 +6,7 @@
  * OpenAPI spec version: 0.2.0
  */
 import type { ChatStreamRequestProvider } from './chatStreamRequestProvider'
+import type { ChatStreamRequestModel } from './chatStreamRequestModel'
 
 /**
  * Request schema for SDUI chat streaming.
@@ -19,6 +20,8 @@ export interface ChatStreamRequest {
   query: string
   /** Session identifier for conversation memory. Auto-generated if not provided. */
   session_id?: string
-  /** LLM provider to use: 'xai' for xAI/Grok, 'gemini' for Google Gemini. Defaults to config.llm_provider. */
+  /** Deprecated provider override kept for backward compatibility. Non-xAI values are ignored by the Responses-native pipeline. */
   provider?: ChatStreamRequestProvider
+  /** Preferred Grok lane. `fast` uses the standard xAI chat model; `reasoning` uses the Responses-native reasoning model. */
+  model?: ChatStreamRequestModel
 }

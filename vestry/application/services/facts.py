@@ -19,9 +19,16 @@ def _utc_iso_timestamp() -> str:
 class FactCollector:
     """Accumulates `FactRow` instances for one pipeline / request."""
 
-    def __init__(self) -> None:
+    def __init__(
+        self,
+        *,
+        id_prefix: str = "fact",
+        pad_width: int = 4,
+    ) -> None:
         self._facts: list[FactRow] = []
         self._seq = 0
+        self._id_prefix = id_prefix
+        self._pad_width = pad_width
 
     def add(
         self,
@@ -45,7 +52,7 @@ class FactCollector:
         group: str | None = None,
     ) -> FactRow:
         self._seq += 1
-        fact_id = f"fact_{self._seq:04d}"
+        fact_id = f"{self._id_prefix}_{self._seq:0{self._pad_width}d}"
         row = FactRow(
             id=fact_id,
             source=source,

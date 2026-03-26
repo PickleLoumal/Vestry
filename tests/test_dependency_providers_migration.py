@@ -18,15 +18,26 @@ def _clear_provider_caches() -> None:
     providers.get_guardian_agent.cache_clear()
 
 
-def test_get_all_tools_aggregates_quant_and_scout_tools():
+def test_get_all_tools_builds_responses_tool_registry():
     _clear_provider_caches()
     try:
+        quant_agent = SimpleNamespace(name="quant-agent")
+        scout_agent = SimpleNamespace(name="scout-agent")
+        proposal_service = SimpleNamespace(name="proposal-service")
+        registry = SimpleNamespace(name="registry")
         with (
-            patch.object(providers, "get_quant_tools", return_value=("quant_a", "quant_b")),
-            patch.object(providers, "get_scout_tools", return_value=("scout_a",)),
+            patch.object(providers, "get_quant_agent", return_value=quant_agent),
+            patch.object(providers, "get_scout_agent", return_value=scout_agent),
+            patch.object(providers, "get_proposal_service", return_value=proposal_service),
+            patch("vestry.orchestrator.tools.create_all_tools", return_value=registry) as mock_create_all_tools,
         ):
             tools = providers.get_all_tools()
-        assert tools == ("quant_a", "quant_b", "scout_a")
+        assert tools is registry
+        mock_create_all_tools.assert_called_once_with(
+            quant_agent=quant_agent,
+            scout_agent=scout_agent,
+            proposal_service=proposal_service,
+        )
     finally:
         _clear_provider_caches()
 
@@ -39,7 +50,7 @@ def test_get_orchestrator_injects_aggregated_tools():
             patch("vestry.orchestrator.Orchestrator") as mock_orchestrator_cls,
         ):
             _ = providers.get_orchestrator()
-            mock_orchestrator_cls.assert_called_once_with(all_tools=["tool_1", "tool_2"])
+            mock_orchestrator_cls.assert_called_once_with(tool_registry=("tool_1", "tool_2"))
     finally:
         _clear_provider_caches()
 

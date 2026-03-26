@@ -17,7 +17,7 @@ Service Providers:
         Returns PipelineService with all agents wired up.
 
 Agent Providers:
-    get_scout_agent, get_quant_agent, get_guardian_agent, get_strategist_agent:
+    get_scout_agent, get_quant_agent, get_guardian_agent:
         Individual agent factory functions.
 
     get_orchestrator:
@@ -56,15 +56,14 @@ from vestry.presentation.dependencies.providers import (
     PipelineServiceDep,
     QuantAgentDep,
     ScoutAgentDep,
-    StrategistAgentDep,
     get_analysis_service,
     get_guardian_agent,
     get_memory_service,
     get_orchestrator,
     get_pipeline_service,
+    get_proposal_service,
     get_quant_agent,
     get_scout_agent,
-    get_strategist_agent,
 )
 
 __all__ = [
@@ -77,14 +76,13 @@ __all__ = [
     "get_memory_service",
     "get_orchestrator",
     "get_pipeline_service",
+    "get_proposal_service",
     "get_quant_agent",
     "get_scout_agent",
-    "get_strategist_agent",
     # Type aliases
     "GuardianAgentDep",
     "OrchestratorDep",
     "PipelineServiceDep",
     "QuantAgentDep",
     "ScoutAgentDep",
-    "StrategistAgentDep",
 ]

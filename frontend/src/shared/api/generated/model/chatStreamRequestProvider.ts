@@ -7,6 +7,6 @@
  */
 
 /**
- * LLM provider to use: 'xai' for xAI/Grok, 'gemini' for Google Gemini. Defaults to config.llm_provider.
+ * Deprecated provider override kept for backward compatibility. Non-xAI values are ignored by the Responses-native pipeline.
  */
 export type ChatStreamRequestProvider = 'xai' | 'gemini' | null

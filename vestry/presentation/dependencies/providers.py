@@ -26,7 +26,6 @@ from vestry.domain.interfaces import (
     IPipelineService,
     IQuantAgent,
     IScoutAgent,
-    IStrategistAgent,
 )
 from vestry.logging import get_logger
 
@@ -51,7 +50,7 @@ def get_orchestrator() -> IOrchestrator:
     """
     from vestry.orchestrator import Orchestrator
 
-    return Orchestrator(all_tools=list(get_all_tools()))
+    return Orchestrator(tool_registry=get_all_tools())
 
 
 @lru_cache(maxsize=1)
@@ -101,9 +100,25 @@ def get_scout_tools():
 @lru_cache(maxsize=1)
 def get_all_tools():
     """
-    Get aggregated Quant + Scout tools for orchestrator tool calling.
+    Get the Responses-native tool registry for the unified orchestrator.
     """
-    return tuple(get_quant_tools()) + tuple(get_scout_tools())
+    from vestry.orchestrator.tools import create_all_tools
+
+    return create_all_tools(
+        quant_agent=get_quant_agent(),
+        scout_agent=get_scout_agent(),
+        proposal_service=get_proposal_service(),
+    )
+
+
+@lru_cache(maxsize=1)
+def get_proposal_service():
+    """
+    Get the proposal lifecycle service singleton.
+    """
+    from vestry.agents.ledger.tools import create_default_proposal_service
+
+    return create_default_proposal_service()
 
 
 @lru_cache(maxsize=1)
@@ -125,18 +140,6 @@ def get_guardian_agent() -> IGuardianAgent:
         quant_agent=quant_agent,
         quant_tools=quant_tools,
     )
-
-
-@lru_cache(maxsize=1)
-def get_strategist_agent() -> IStrategistAgent:
-    """
-    Get the Strategist Agent singleton.
-
-    Strategist maintains LLM client state.
-    """
-    from vestry.agents.strategist import StrategistAgent
-
-    return StrategistAgent()
 
 
 @lru_cache(maxsize=1)
@@ -235,7 +238,6 @@ def get_rag_store() -> RagStore | None:
 def get_pipeline_service(
     orchestrator: Annotated[IOrchestrator, Depends(get_orchestrator)],
     guardian: Annotated[IGuardianAgent, Depends(get_guardian_agent)],
-    strategist: Annotated[IStrategistAgent, Depends(get_strategist_agent)],
 ) -> IPipelineService:
     """
     Get the PipelineService with all dependencies injected.
@@ -254,7 +256,6 @@ def get_pipeline_service(
     return PipelineService(
         orchestrator=orchestrator,
         guardian_agent=guardian,
-        strategist_agent=strategist,
         memory_service=memory_service,
         rag_store=rag_store,
         digest_service=digest_service,
@@ -291,5 +292,4 @@ OrchestratorDep = Annotated[IOrchestrator, Depends(get_orchestrator)]
 ScoutAgentDep = Annotated[IScoutAgent, Depends(get_scout_agent)]
 QuantAgentDep = Annotated[IQuantAgent, Depends(get_quant_agent)]
 GuardianAgentDep = Annotated[IGuardianAgent, Depends(get_guardian_agent)]
-StrategistAgentDep = Annotated[IStrategistAgent, Depends(get_strategist_agent)]
 PipelineServiceDep = Annotated[IPipelineService, Depends(get_pipeline_service)]

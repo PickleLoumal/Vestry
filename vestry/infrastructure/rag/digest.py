@@ -204,31 +204,19 @@ class SessionDigestService:
 
     async def _call_llm_for_digest(self, user_prompt: str) -> str:
         """Call the LLM to generate a structured digest."""
-        from langchain_openai import ChatOpenAI
-
         from vestry.config import settings
-        from vestry.infrastructure.clients.langchain_llm import _PROVIDER_BASE_URLS
+        from vestry.infrastructure.clients.llm import AsyncLLMClient
 
-        provider = settings.llm_provider
-        if provider == "gemini":
-            model = settings.gemini_model
-            api_key = settings.gemini_api_key
-        else:
-            model = settings.xai_model
-            api_key = settings.xai_api_key
-
-        llm = ChatOpenAI(
-            model=model,
-            api_key=api_key,
-            base_url=_PROVIDER_BASE_URLS.get(provider, _PROVIDER_BASE_URLS["xai"]),
-            temperature=0.1,
-            max_tokens=800,
-        )
-
-        messages = [
-            {"role": "system", "content": _DIGEST_SYSTEM_PROMPT},
-            {"role": "user", "content": user_prompt},
-        ]
-
-        response = await llm.ainvoke(messages)
-        return response.content
+        llm = AsyncLLMClient(provider=settings.llm_provider)
+        try:
+            return await llm.chat(
+                messages=[
+                    {"role": "system", "content": _DIGEST_SYSTEM_PROMPT},
+                    {"role": "user", "content": user_prompt},
+                ],
+                max_tokens=800,
+                temperature=0.1,
+                json_mode=True,
+            )
+        finally:
+            await llm.close()

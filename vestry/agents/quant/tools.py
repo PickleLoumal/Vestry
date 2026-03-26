@@ -1,9 +1,9 @@
 """
-Quant tools factory for LangGraph/LangChain tool calling.
+Quant tools factory for the Responses-native orchestrator.
 
-This module mirrors QuantMcpServer behavior with:
-- Explicit *_impl functions reusable by non-LLM callers
-- @tool closures that bind a QuantAgent instance via factory injection
+This module exposes:
+- Explicit `*_impl` helpers reusable by non-LLM callers
+- `BaseTool` wrappers that bind a `QuantAgent` via factory injection
 """
 
 from __future__ import annotations

@@ -40,7 +40,7 @@ class AnalysisService:
     """
     Service for orchestrating analysis operations.
 
-    Coordinates Scout, Quant, Guardian, and Strategist agents
+    Coordinates the unified orchestrator and guardian validation path
     via the injected PipelineService.
 
     Design Note:
@@ -73,7 +73,7 @@ class AnalysisService:
             provider: Optional LLM provider override ('xai' or 'gemini').
 
         Returns:
-            AsyncGenerator[str, None]: NDJSON stream of events and final result.
+            AsyncGenerator[str, None]: Stream of transport-ready events and final result.
         """
         return self._pipeline.deep_scan_stream(
             query=query or "Financial overview",
@@ -131,14 +131,12 @@ def create_analysis_service() -> AnalysisService:
         AnalysisService with concrete agent implementations.
     """
     from vestry.agents.guardian import GuardianAgent
-    from vestry.agents.strategist import StrategistAgent
     from vestry.application.services.pipeline import PipelineService
     from vestry.orchestrator import Orchestrator
 
     pipeline = PipelineService(
         orchestrator=Orchestrator(),
         guardian_agent=GuardianAgent(),
-        strategist_agent=StrategistAgent(),
     )
 
     return AnalysisService(pipeline_service=pipeline)

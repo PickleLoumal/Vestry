@@ -88,6 +88,10 @@ class Interaction(BaseModel):
         default=None,
         description="Maps Quant formula keys to fact ids used in their derivation",
     )
+    approvals: list[dict[str, Any]] | None = Field(
+        default=None,
+        description="Serialized approval cards emitted during the interaction",
+    )
     stream_version: str | None = Field(
         default=None,
         description="Stream or persistence contract version (e.g. ndjson_v1)",

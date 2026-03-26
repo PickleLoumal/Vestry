@@ -1,7 +1,8 @@
 """
-Tool-driven Orchestrator (v5.0).
+Responses-native orchestrator.
 
-The orchestrator selects tools dynamically using LangGraph tool calling.
+The orchestrator selects tools dynamically and streams runtime events to the
+pipeline without the legacy LangGraph wrapper layer.
 """
 
 from vestry.orchestrator.agent import Orchestrator

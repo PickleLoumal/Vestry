@@ -10,17 +10,10 @@ const GrokIcon = ({ size = 16 }: { size?: number }) => (
   </svg>
 );
 
-const GeminiIcon = ({ size = 16 }: { size?: number }) => (
-  <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor" xmlns="http://www.w3.org/2000/svg">
-    <path d="M12 2a9.96 9.96 0 0 1 6.29 2.226a1 1 0 0 1 .04 1.52l-1.51 1.362a1 1 0 0 1 -1.265 .06a6 6 0 1 0 2.103 6.836l.001 -.004h-3.66a1 1 0 0 1 -.992 -.883l-.007 -.117v-2a1 1 0 0 1 1 -1h6.945a1 1 0 0 1 .994 .89c.04 .367 .061 .737 .061 1.11c0 5.523 -4.477 10 -10 10s-10 -4.477 -10 -10s4.477 -10 10 -10z" />
-  </svg>
-);
-
-
 // ── Model definitions ──
 const MODELS: { id: string; model: string; label: string; icon: (size?: number) => ReactNode }[] = [
-  { id: 'xai',    model: 'grok-4.20-0309-non-reasoning',         label: 'Grok 4.2 Fast',   icon: (s) => <GrokIcon size={s} /> },
-  { id: 'gemini', model: 'gemini-3-flash-preview', label: 'Gemini 3 Flash',  icon: (s) => <GeminiIcon size={s} /> },
+  { id: 'reasoning', model: 'grok-4.20-reasoning', label: 'Grok Reasoning', icon: (s) => <GrokIcon size={s} /> },
+  { id: 'fast', model: 'grok-4.20-0309-non-reasoning', label: 'Grok Fast', icon: (s) => <GrokIcon size={s} /> },
 ];
 
 // ── Tool definitions ──
@@ -35,12 +28,12 @@ interface ChatInputProps {
   setInput: (value: string) => void;
   isProcessing: boolean;
   handleSend: () => void;
-  provider: string;
-  onProviderChange: (provider: string) => void;
+  model: string;
+  onModelChange: (model: string) => void;
   dropUp?: boolean;
 }
 
-export const ChatInput = ({ input, setInput, isProcessing, handleSend, provider, onProviderChange, dropUp = false }: ChatInputProps) => {
+export const ChatInput = ({ input, setInput, isProcessing, handleSend, model, onModelChange, dropUp = false }: ChatInputProps) => {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const [showModelMenu, setShowModelMenu] = useState(false);
   const [showToolMenu, setShowToolMenu] = useState(false);
@@ -104,7 +97,7 @@ export const ChatInput = ({ input, setInput, isProcessing, handleSend, provider,
     });
   };
 
-  const current = MODELS.find(m => m.id === provider) ?? MODELS[0];
+  const current = MODELS.find(m => m.id === model) ?? MODELS[0];
 
   return (
     <div className="w-full pointer-events-none flex flex-col items-center">
@@ -245,13 +238,13 @@ export const ChatInput = ({ input, setInput, isProcessing, handleSend, provider,
                         key={m.id}
                         type="button"
                         onClick={() => {
-                          onProviderChange(m.id);
+                          onModelChange(m.id);
                           setShowModelMenu(false);
                         }}
                         className={`
                           w-full flex items-center gap-2.5 px-3 py-2.5 text-left text-[13px]
                           transition-colors
-                          ${provider === m.id 
+                          ${model === m.id 
                             ? 'text-zinc-900 bg-zinc-50' 
                             : 'text-zinc-600 hover:bg-zinc-50'
                           }

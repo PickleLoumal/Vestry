@@ -1,9 +1,9 @@
 """
-Scout tools factory for LangGraph/LangChain tool calling.
+Scout tools factory for the Responses-native orchestrator.
 
-This module mirrors ScoutMcpServer behavior with:
-- Explicit *_impl functions reusable by non-LLM callers
-- @tool closures that bind a ScoutAgent instance via factory injection
+This module exposes:
+- Explicit `*_impl` helpers reusable by non-LLM callers
+- `BaseTool` wrappers that bind a `ScoutAgent` via factory injection
 """
 
 from __future__ import annotations

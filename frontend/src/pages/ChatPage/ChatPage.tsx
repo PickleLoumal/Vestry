@@ -1,7 +1,12 @@
 import GradualBlur from '@/components/ui/GradualBlur'
 import { AnalysisRenderer, FormulaAccordion, Markdown, ReferenceList } from '@/components/widgets'
 import { customFetch, streamAgentChat } from '@/shared/api'
-import type { AnalysisPart, FactRow, LogChunk } from '@/shared/api/streaming'
+import type {
+  AnalysisPart,
+  FactRow,
+  SourceRow,
+  UsageSummary,
+} from '@/shared/api/streaming'
 import { AnimatePresence, motion } from 'framer-motion'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ChatInput } from './ChatInput'
@@ -9,7 +14,7 @@ import { ChatSessionSidebar } from './ChatSessionSidebar'
 import { ThinkingBlock } from './ThinkingBlock'
 import { TranscriptRow } from './TranscriptRow'
 import { WealthSidebar } from './WealthSidebar'
-import type { ChatMessage } from './types'
+import type { ApprovalRequest, ChatMessage, ThinkingTimelineEvent } from './types'
 import { getTimeCode } from './utils'
 
 // =============================================================================
@@ -24,22 +29,22 @@ const THROTTLE_INTERVAL_MS = 50
 
 /** Persist last active session between refreshes */
 const SESSION_STORAGE_KEY = 'vestry_active_session'
-
-interface ProviderSwitchResponse {
-  provider?: string
-  model?: string
-}
+const GROK_MODEL_STORAGE_KEY = 'vestry_grok_model'
 
 interface SessionHistoryItem {
   id: string
   query: string
   created_at: string
-  thinking_steps?: LogChunk[]
+  thinking_steps?: ThinkingTimelineEvent[]
   thinking_start_ms?: number
   markdown?: string | null
   markdown_compat?: string | null
   response_summary?: string | null
   source_urls?: string[] | null
+  sources?: SourceRow[] | null
+  approvals?: ApprovalRequest[] | null
+  usage?: UsageSummary | null
+  duration_ms?: number | null
   references?: ChatMessage['references'] | null
   formulas?: ChatMessage['formulas'] | null
   document?: unknown | null
@@ -81,6 +86,112 @@ const setStorageItem = (key: string, value: string): void => {
   } catch {
     // Ignore storage errors (private mode, disabled storage).
   }
+}
+
+const normalizeThinkingTimeline = (value: unknown): ThinkingTimelineEvent[] => {
+  if (!Array.isArray(value)) {
+    return []
+  }
+
+  return value.flatMap((entry): ThinkingTimelineEvent[] => {
+    if (!entry || typeof entry !== 'object') {
+      return []
+    }
+
+    const raw = entry as Record<string, unknown>
+    const ts = typeof raw.timestamp === 'number' ? raw.timestamp : undefined
+
+    if (raw.type === 'log') {
+      return [raw as unknown as ThinkingTimelineEvent]
+    }
+
+    if (raw.type === 'thinking' && typeof raw.reasoning_tokens === 'number') {
+      return [{
+        type: 'log' as const,
+        agent: 'orchestrator' as const,
+        action: `Reasoning (${(raw.reasoning_tokens as number).toLocaleString()} tokens)`,
+        timestamp: ts,
+      }]
+    }
+
+    if (raw.type === 'tool_start' && typeof raw.tool_name === 'string') {
+      return [{
+        type: 'log' as const,
+        agent: 'orchestrator' as const,
+        action: `Calling ${raw.tool_name}`,
+        timestamp: ts,
+        metadata: { tool: raw.tool_name, call_id: raw.call_id },
+      }]
+    }
+
+    if (raw.type === 'tool_end' && typeof raw.tool_name === 'string') {
+      return [{
+        type: 'log' as const,
+        agent: 'orchestrator' as const,
+        action: `Completed ${raw.tool_name}`,
+        timestamp: ts,
+        metadata: {
+          tool: raw.tool_name,
+          call_id: raw.call_id,
+          duration_ms: raw.duration_ms,
+          evidence_count: Array.isArray(raw.evidence) ? raw.evidence.length : 0,
+        },
+      }]
+    }
+
+    if (raw.type === 'source' && typeof raw.url === 'string') {
+      return [{
+        type: 'log' as const,
+        agent: 'scout' as const,
+        action: `Found source: ${typeof raw.title === 'string' ? raw.title : raw.url}`,
+        timestamp: ts,
+        metadata: { source_urls: [raw.url], sources: [raw.url] },
+      }]
+    }
+
+    return [raw as unknown as ThinkingTimelineEvent]
+  })
+}
+
+const normalizeStoredApprovals = (value: unknown): ApprovalRequest[] => {
+  if (!Array.isArray(value)) {
+    return []
+  }
+
+  return value.flatMap((entry) => {
+    if (!entry || typeof entry !== 'object') {
+      return []
+    }
+
+    const candidate = entry as Record<string, unknown>
+    if (typeof candidate.proposal_id !== 'string' || typeof candidate.summary !== 'string') {
+      return []
+    }
+
+    return [
+      {
+        proposal_id: candidate.proposal_id,
+        action_type: typeof candidate.action_type === 'string' ? candidate.action_type : 'proposal',
+        summary: candidate.summary,
+        details:
+          candidate.details && typeof candidate.details === 'object'
+            ? (candidate.details as Record<string, unknown>)
+            : {},
+        impact:
+          candidate.impact && typeof candidate.impact === 'object'
+            ? (candidate.impact as Record<string, unknown>)
+            : undefined,
+        status:
+          candidate.status === 'approved' || candidate.status === 'rejected' || candidate.status === 'pending'
+            ? candidate.status
+            : 'pending',
+        executionResult:
+          candidate.executionResult && typeof candidate.executionResult === 'object'
+            ? (candidate.executionResult as Record<string, unknown>)
+            : null,
+      },
+    ]
+  })
 }
 
 // =============================================================================
@@ -286,10 +397,21 @@ const deriveMarkdownFromParts = (
 
 const deriveSourceUrlsFromFacts = (
   facts: FactRow[] | undefined,
-  existing: string[] | undefined
+  existing: string[] | undefined,
+  sources?: SourceRow[]
 ): string[] => {
   if (existing && existing.length > 0) {
     return existing
+  }
+
+  if (sources && sources.length > 0) {
+    return Array.from(
+      new Set(
+        sources
+          .map((source) => source.url)
+          .filter((url): url is string => typeof url === 'string' && url.trim().length > 0)
+      )
+    )
   }
 
   if (!facts?.length) {
@@ -315,7 +437,7 @@ const StructuredStrategistRow = ({ msg, onFactSelect }: StructuredStrategistRowP
   const parts = msg.parts ?? EMPTY_PARTS
   const facts = msg.facts ?? []
   const messageScopeId = `message-${msg.id}`
-  const sourceUrls = deriveSourceUrlsFromFacts(facts, msg.sourceUrls)
+  const sourceUrls = deriveSourceUrlsFromFacts(facts, msg.sourceUrls, msg.sources)
   const hasStructuredNarrative = hasAnalysisParts(parts)
   const fallbackMarkdown = msg.markdownCompat ?? msg.markdown ?? msg.content
   const shouldRenderFallbackMarkdown =
@@ -339,6 +461,7 @@ const StructuredStrategistRow = ({ msg, onFactSelect }: StructuredStrategistRowP
           startTime={msg.thinkingStartTime ?? Date.now()}
           isComplete={false}
           placeholderText={fallbackMarkdown || 'Initiating analysis…'}
+          reasoningText={msg.reasoningText}
         />
       ) : thinkingSteps.length > 0 ? (
         <div className="mb-6">
@@ -346,6 +469,7 @@ const StructuredStrategistRow = ({ msg, onFactSelect }: StructuredStrategistRowP
             steps={thinkingSteps}
             startTime={msg.thinkingStartTime ?? Date.now()}
             isComplete={true}
+            reasoningText={msg.reasoningText}
           />
         </div>
       ) : null}
@@ -444,10 +568,10 @@ export default function ChatPage() {
   const [input, setInput] = useState('')
   const [isProcessing, setIsProcessing] = useState(false)
 
-  // LLM Provider selection (persisted in localStorage)
-  const [provider, setProvider] = useState<'xai' | 'gemini'>(() => {
-    const stored = getStorageItem('vestry_llm_provider')
-    return (stored === 'gemini' ? 'gemini' : 'xai') as 'xai' | 'gemini'
+  // Grok lane selection (persisted in localStorage)
+  const [modelPreference, setModelPreference] = useState<'fast' | 'reasoning'>(() => {
+    const stored = getStorageItem(GROK_MODEL_STORAGE_KEY)
+    return stored === 'fast' ? 'fast' : 'reasoning'
   })
 
   // Session ID for conversation memory continuity
@@ -456,19 +580,10 @@ export default function ChatPage() {
   const hasRestoredSession = useRef(false)
   const activeStreamRef = useRef<ActiveStreamRequest | null>(null)
 
-  // Persist provider selection + notify backend
+  // Persist Grok lane selection locally
   useEffect(() => {
-    setStorageItem('vestry_llm_provider', provider)
-    // Ping backend so it logs the switch immediately
-    customFetch<ProviderSwitchResponse>('/agents/provider', {
-      method: 'POST',
-      body: { provider },
-    })
-      .then((data) => console.log(`[provider] switched → ${data.provider} (${data.model})`))
-      .catch(() => {
-        /* backend offline, ignore */
-      })
-  }, [provider])
+    setStorageItem(GROK_MODEL_STORAGE_KEY, modelPreference)
+  }, [modelPreference])
 
   // Real metrics from API response (SSOT: QuantReport.metrics)
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -592,11 +707,7 @@ export default function ChatPage() {
           second: '2-digit',
         })
 
-        const rawThinkingSteps = Array.isArray(item.thinking_steps) ? item.thinking_steps : []
-        const thinkingSteps = rawThinkingSteps.map((step: LogChunk) => ({
-          ...step,
-          timestamp: typeof step.timestamp === 'string' ? Number(step.timestamp) : step.timestamp,
-        }))
+        const thinkingSteps = normalizeThinkingTimeline(item.thinking_steps)
         const thinkingStartTime =
           typeof item.thinking_start_ms === 'number'
             ? item.thinking_start_ms
@@ -621,6 +732,8 @@ export default function ChatPage() {
             ? item.markdown
             : (item.response_summary ?? 'Analysis complete.'))
         const sourceUrls = Array.isArray(item.source_urls) ? item.source_urls : []
+        const sources = Array.isArray(item.sources) ? item.sources : []
+        const approvals = normalizeStoredApprovals(item.approvals)
         const references = Array.isArray(item.references) ? item.references : []
         const formulas = item.formulas ?? {}
         const storedParts = normalizeStoredAnalysisParts(item.parts)
@@ -646,6 +759,10 @@ export default function ChatPage() {
           markdown,
           markdownCompat,
           sourceUrls,
+          sources,
+          approvals,
+          usage: item.usage ?? null,
+          durationMs: item.duration_ms ?? null,
           formulas,
           parts,
           facts,
@@ -735,12 +852,16 @@ export default function ChatPage() {
       thinkingStartTime,
       parts: EMPTY_PARTS,
       facts: [],
+      sources: [],
+      approvals: [],
+      usage: null,
+      durationMs: null,
       formulaFactIds: {},
       selectedFactId: null,
     }
     setChatHistory((prev) => [...prev, loadingMsg])
 
-    const updateThinkingSteps = (chunks: LogChunk[]) => {
+    const updateThinkingSteps = (chunks: ThinkingTimelineEvent[]) => {
       if (!isCurrentRequest()) return
 
       setChatHistory((prev) =>
@@ -789,7 +910,33 @@ export default function ChatPage() {
       }))
     }
 
-    const handleDelta = (text: string) => {
+    const handleSource = (source: SourceRow) => {
+      updateLoadingMessage((message) => {
+        const nextSources = [
+          ...(message.sources ?? []).filter((existing) => existing.url !== source.url),
+          source,
+        ]
+        return {
+          ...message,
+          sources: nextSources,
+        }
+      })
+    }
+
+    const handleApproval = (approval: ApprovalRequest) => {
+      updateLoadingMessage((message) => {
+        const nextApprovals = [
+          ...(message.approvals ?? []).filter((existing) => existing.proposal_id !== approval.proposal_id),
+          approval,
+        ]
+        return {
+          ...message,
+          approvals: nextApprovals,
+        }
+      })
+    }
+
+    const handleText = (text: string) => {
       updateLoadingMessage((message) => ({
         ...message,
         parts: appendAnalysisPart(message.parts, {
@@ -810,8 +957,13 @@ export default function ChatPage() {
     }
 
     const handleDone = (payload: {
+      response_id: string
       parts: AnalysisPart[]
       facts: FactRow[]
+      sources: SourceRow[]
+      approvals: ApprovalRequest[]
+      usage: UsageSummary
+      duration_ms: number
       formulas: Record<string, string>
       formula_fact_ids: Record<string, string[]>
       stream_version: string
@@ -852,6 +1004,10 @@ export default function ChatPage() {
             markdownCompat,
             parts: nextParts,
             facts: nextFacts,
+            sources: payload.sources ?? [],
+            approvals: payload.approvals ?? [],
+            usage: payload.usage ?? null,
+            durationMs: payload.duration_ms ?? null,
             formulas: payload.formulas ?? {},
             formulaFactIds: payload.formula_fact_ids ?? {},
             streamVersion: payload.stream_version,
@@ -866,19 +1022,85 @@ export default function ChatPage() {
     try {
       await streamAgentChat({
         endpoint: '/agents/analyze/sse',
-        body: { query, session_id: sessionId, provider },
+        body: { query, session_id: sessionId, model: modelPreference },
         signal: controller.signal,
-        onLog: (chunk) => {
-          addThinkingStep(chunk)
+        onThinking: (payload) => {
+          if (payload.text) {
+            if (!isCurrentRequest()) return
+            setChatHistory((prev) =>
+              prev.map((m) =>
+                m.id === loadingMessageId
+                  ? { ...m, reasoningText: (m.reasoningText ?? '') + payload.text }
+                  : m
+              )
+            )
+            return
+          }
+          if (payload.reasoning_tokens > 0) {
+            addThinkingStep({
+              type: 'log' as const,
+              agent: 'orchestrator' as const,
+              action: `Reasoning (${payload.reasoning_tokens.toLocaleString()} tokens)`,
+              timestamp: Date.now(),
+              elapsed_ms: Date.now() - thinkingStartTime,
+            })
+          }
         },
-        onFact: (payload) => {
-          handleFact(payload.fact)
+        onToolStart: (payload) => {
+          addThinkingStep({
+            type: 'log' as const,
+            agent: 'orchestrator' as const,
+            action: `Calling ${payload.tool_name}`,
+            timestamp: Date.now(),
+            elapsed_ms: Date.now() - thinkingStartTime,
+            metadata: { tool: payload.tool_name, call_id: payload.call_id, is_native: payload.is_native },
+          })
         },
-        onDelta: (payload) => {
-          handleDelta(payload.text)
+        onToolEnd: (payload) => {
+          addThinkingStep({
+            type: 'log' as const,
+            agent: 'orchestrator' as const,
+            action: `Completed ${payload.tool_name}`,
+            timestamp: Date.now(),
+            elapsed_ms: Date.now() - thinkingStartTime,
+            metadata: {
+              tool: payload.tool_name,
+              call_id: payload.call_id,
+              duration_ms: payload.duration_ms,
+              evidence_count: payload.evidence?.length ?? 0,
+            },
+          })
+          for (const fact of payload.evidence ?? []) {
+            handleFact(fact)
+          }
+        },
+        onText: (payload) => {
+          handleText(payload.text)
         },
         onRef: (payload) => {
           handleRef(payload.fact_id)
+        },
+        onSource: (payload) => {
+          addThinkingStep({
+            type: 'log' as const,
+            agent: 'scout' as const,
+            action: `Found source: ${payload.title ?? payload.url}`,
+            timestamp: Date.now(),
+            elapsed_ms: Date.now() - thinkingStartTime,
+            metadata: { source_urls: [payload.url], sources: [payload.url] },
+          })
+          handleSource({
+            url: payload.url,
+            title: payload.title,
+            source_type: payload.source_type,
+          })
+        },
+        onApproval: (payload) => {
+          handleApproval({
+            ...payload,
+            status: 'pending',
+            executionResult: null,
+          })
         },
         onDone: (payload) => {
           flushThinkingSteps()
@@ -918,6 +1140,10 @@ export default function ChatPage() {
             markdownCompat: undefined,
             parts: EMPTY_PARTS,
             facts: [],
+            sources: [],
+            approvals: [],
+            usage: null,
+            durationMs: null,
           }
         })
       )
@@ -950,6 +1176,46 @@ export default function ChatPage() {
     // Empty chat history for new session - shows centered greeting
     setChatHistory([])
   }
+
+  const handleApprovalDecision = useCallback(
+    async (messageId: number, proposalId: string, approved: boolean) => {
+      const response = await customFetch<{
+        proposal: {
+          proposal_id: string
+          status: 'approved' | 'rejected' | 'pending'
+          execution_result?: Record<string, unknown> | null
+        }
+      }>('/agents/approve', {
+        method: 'POST',
+        body: {
+          proposal_id: proposalId,
+          approved,
+        },
+      })
+
+      setChatHistory((prev) =>
+        prev.map((message) => {
+          if (message.id !== messageId) {
+            return message
+          }
+
+          return {
+            ...message,
+            approvals: (message.approvals ?? []).map((approval) =>
+              approval.proposal_id === proposalId
+                ? {
+                    ...approval,
+                    status: response.proposal.status,
+                    executionResult: response.proposal.execution_result ?? null,
+                  }
+                : approval
+            ),
+          }
+        })
+      )
+    },
+    []
+  )
 
   // Detect if this is a fresh/empty session (no real conversation yet)
   const isEmptySession =
@@ -1000,8 +1266,8 @@ export default function ChatPage() {
                     setInput={setInput}
                     isProcessing={isProcessing}
                     handleSend={handleSend}
-                    provider={provider}
-                    onProviderChange={(v) => setProvider(v as 'xai' | 'gemini')}
+                    model={modelPreference}
+                    onModelChange={(v) => setModelPreference(v as 'fast' | 'reasoning')}
                   />
                 </div>
               </div>
@@ -1045,7 +1311,10 @@ export default function ChatPage() {
                           {msg.role === 'strategist' ? (
                             <StructuredStrategistRow msg={msg} onFactSelect={handleFactSelect} />
                           ) : (
-                            <TranscriptRow msg={msg} />
+                            <TranscriptRow
+                              msg={msg}
+                              onApprovalDecision={handleApprovalDecision}
+                            />
                           )}
                         </motion.div>
                       ))}
@@ -1064,8 +1333,8 @@ export default function ChatPage() {
                     setInput={setInput}
                     isProcessing={isProcessing}
                     handleSend={handleSend}
-                    provider={provider}
-                    onProviderChange={(v) => setProvider(v as 'xai' | 'gemini')}
+                    model={modelPreference}
+                    onModelChange={(v) => setModelPreference(v as 'fast' | 'reasoning')}
                     dropUp
                   />
                 </div>

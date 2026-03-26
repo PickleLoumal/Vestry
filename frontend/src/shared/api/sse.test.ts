@@ -28,18 +28,30 @@ const splitEncoded = (input: string, splitAt: number): Uint8Array[] => {
 }
 
 describe('stream parsers', () => {
-  it('parses multiple SSE frames including log and ref', async () => {
-    const seenLogs: Array<{ agent: string; action: string }> = []
+  it('parses multiple Responses-native SSE frames including reasoning, tools, approval, source, and ref', async () => {
+    const seenEvents: string[] = []
     const seenRefs: string[] = []
 
     await parseSseResponse(
       new Response(
         [
-          'event: log',
-          'data: {"type":"log","agent":"strategist","action":"Synthesizing response","elapsed_ms":12}',
+          'event: thinking',
+          'data: {"reasoning_tokens":12}',
+          '',
+          'event: tool_start',
+          'data: {"call_id":"call_1","tool_name":"quant_deep_scan","is_native":false}',
+          '',
+          'event: text',
+          'data: {"text":"Runway is "}',
+          '',
+          'event: approval',
+          'data: {"proposal_id":"prop_123","action_type":"create_transaction","summary":"Record hotel","details":{"currency":"HKD"},"impact":{"cash_delta":-88.2}}',
+          '',
+          'event: source',
+          'data: {"url":"https://example.com/report","title":"Runway report","source_type":"web"}',
           '',
           'event: ref',
-          'data: {"fact_id":"fact_0001"}',
+          'data: {"fact_id":"q_001"}',
           '',
         ].join('\n'),
         {
@@ -50,8 +62,8 @@ describe('stream parsers', () => {
         }
       ),
       {
-        onLog: (payload) => {
-          seenLogs.push({ agent: payload.agent, action: payload.action })
+        onEvent: (event) => {
+          seenEvents.push((event as { event: string }).event)
         },
         onRef: (payload) => {
           seenRefs.push(payload.fact_id)
@@ -59,29 +71,24 @@ describe('stream parsers', () => {
       }
     )
 
-    expect(seenLogs).toEqual([
-      {
-        agent: 'strategist',
-        action: 'Synthesizing response',
-      },
-    ])
-    expect(seenRefs).toEqual(['fact_0001'])
+    expect(seenEvents).toEqual(['thinking', 'tool_start', 'text', 'approval', 'source', 'ref'])
+    expect(seenRefs).toEqual(['q_001'])
   })
 
-  it('processes an unterminated final SSE frame at EOF without losing utf-8 text', async () => {
+  it('processes an unterminated final text SSE frame at EOF without losing utf-8 text', async () => {
     const payloadText = 'tail €'
-    const frame = `event: delta\ndata: {"text":"${payloadText}"}`
-    const prefix = 'event: delta\ndata: {"text":"tail '
+    const frame = `event: text\ndata: {"text":"${payloadText}"}`
+    const prefix = 'event: text\ndata: {"text":"tail '
     const chunks = splitEncoded(frame, encoder.encode(prefix).length + 1)
-    const seen: string[] = []
+    const seenEvents: string[] = []
 
     await parseSseResponse(buildResponseFromChunks(chunks, 'text/event-stream'), {
-      onDelta: (payload) => {
-        seen.push(payload.text)
+      onEvent: (event) => {
+        seenEvents.push((event as { event: string; data: { text?: string } }).data.text ?? '')
       },
     })
 
-    expect(seen).toEqual([payloadText])
+    expect(seenEvents).toEqual([payloadText])
   })
 
   it('processes an unterminated final NDJSON line at EOF without losing utf-8 text', async () => {

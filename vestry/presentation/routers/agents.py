@@ -17,6 +17,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import StreamingResponse
 
+from vestry.agents.ledger import proposal_runtime_context
 from vestry.application.services.analysis import AnalysisService
 from vestry.config import settings
 from vestry.logging import get_logger
@@ -25,10 +26,14 @@ from vestry.presentation.dependencies import (
     get_analysis_service,
     get_guardian_agent,
     get_memory_service,
+    get_proposal_service,
     verify_bearer_token,
 )
 from vestry.presentation.schemas.agents import (
     ChatStreamRequest,
+    ProposalDecisionRequest,
+    ProposalDecisionResponse,
+    ProposalResponse,
     VerifyRequest,
     VerifyResponse,
 )
@@ -36,6 +41,16 @@ from vestry.presentation.schemas.streaming import DataReference, SseErrorPayload
 
 logger = get_logger(__name__)
 router = APIRouter()
+
+
+def _proposal_response(record: object) -> ProposalResponse:
+    if hasattr(record, "model_dump"):
+        payload = record.model_dump(mode="json")
+    elif isinstance(record, dict):
+        payload = record
+    else:
+        raise TypeError("Unsupported proposal payload")
+    return ProposalResponse(**payload)
 
 
 # =============================================================================
@@ -50,6 +65,7 @@ router = APIRouter()
 async def analyze_stream(
     service: Annotated[AnalysisService, Depends(get_analysis_service)],
     body: ChatStreamRequest,
+    actor: Annotated[str, Depends(verify_bearer_token)],
 ) -> StreamingResponse:
     """
     v4.0: Analyze query with streaming progress events.
@@ -71,18 +87,29 @@ async def analyze_stream(
         "metadata": {"health_status": "HEALTHY", "has_data": true}
     }
     """
-    provider = body.provider or settings.llm_provider
-    model = settings.gemini_model if provider == "gemini" else settings.xai_model
-    logger.info("request_received", provider=provider, model=model, query_preview=body.query[:50])
+    requested_model = body.model or "reasoning"
+    resolved_model = settings.xai_model if requested_model == "fast" else settings.xai_reasoning_model
+    logger.info(
+        "request_received",
+        provider="xai",
+        model=resolved_model,
+        model_lane=requested_model,
+        query_preview=body.query[:50],
+    )
 
     async def generate():
         try:
-            async for chunk in service.deep_scan_stream(
-                query=body.query,
-                session_id=body.session_id,
-                provider=body.provider,
+            with proposal_runtime_context(
+                session_id=body.session_id or "analysis-stream",
+                actor=actor,
             ):
-                yield chunk
+                async for chunk in service.deep_scan_stream(
+                    query=body.query,
+                    session_id=body.session_id,
+                    provider=body.provider,
+                    model=body.model,
+                ):
+                    yield chunk
         except Exception as e:
             import json
             import traceback
@@ -108,19 +135,21 @@ async def analyze_stream(
 async def analyze_sse(
     pipeline: PipelineServiceDep,
     body: ChatStreamRequest,
+    actor: Annotated[str, Depends(verify_bearer_token)],
 ) -> StreamingResponse:
     """
     Native SSE analysis stream (parallel to `/analyze/stream` NDJSON).
 
-    Emits `text/event-stream` with event types: `log`, `fact`, `delta`, `ref`,
-    terminal `done`, or `error`.
+    Emits `text/event-stream` with event types: `thinking`, `tool_start`,
+    `tool_end`, `text`, `ref`, `source`, terminal `done`, or `error`.
     """
-    provider = body.provider or settings.llm_provider
-    model = settings.gemini_model if provider == "gemini" else settings.xai_model
+    requested_model = body.model or "reasoning"
+    resolved_model = settings.xai_model if requested_model == "fast" else settings.xai_reasoning_model
     logger.info(
         "sse_request_received",
-        provider=provider,
-        model=model,
+        provider="xai",
+        model=resolved_model,
+        model_lane=requested_model,
         query_preview=body.query[:50],
     )
 
@@ -128,12 +157,17 @@ async def analyze_sse(
         from vestry.application.services.pipeline import to_sse
 
         try:
-            async for chunk in pipeline.deep_scan_sse(
-                query=body.query,
-                session_id=body.session_id,
-                provider=body.provider,
+            with proposal_runtime_context(
+                session_id=body.session_id or "analysis-sse",
+                actor=actor,
             ):
-                yield chunk
+                async for chunk in pipeline.deep_scan_sse(
+                    query=body.query,
+                    session_id=body.session_id,
+                    provider=body.provider,
+                    model=body.model,
+                ):
+                    yield chunk
         except Exception as e:
             import traceback
 
@@ -226,6 +260,38 @@ async def verify_response(
 
 
 @router.post(
+    "/approve",
+    dependencies=[Depends(verify_bearer_token)],
+    response_model=ProposalDecisionResponse,
+)
+async def approve_proposal(
+    body: ProposalDecisionRequest,
+    actor: Annotated[str, Depends(verify_bearer_token)],
+    proposal_service: Annotated[object, Depends(get_proposal_service)],
+) -> ProposalDecisionResponse:
+    """
+    Approve or reject a pending ledger proposal.
+    """
+    try:
+        if body.approved:
+            proposal = await proposal_service.approve_proposal(
+                body.proposal_id,
+                actor=actor,
+            )
+        else:
+            proposal = await proposal_service.reject_proposal(
+                body.proposal_id,
+                actor=actor,
+            )
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+    return ProposalDecisionResponse(proposal=_proposal_response(proposal))
+
+
+@router.post(
     "/provider",
     dependencies=[Depends(verify_bearer_token)],
 )
@@ -233,21 +299,22 @@ async def switch_provider(
     body: dict,
 ) -> dict:
     """
-    Lightweight endpoint: frontend notifies backend of provider switch.
+    Lightweight endpoint: frontend notifies backend of model lane switch.
 
-    Logs the switch and returns the resolved model name so the frontend
+    Logs the switch and returns the resolved Grok model so the frontend
     gets instant confirmation that the backend acknowledged the change.
     """
-    provider = body.get("provider", "xai")
-    effective = provider if provider in ("xai", "gemini") else "xai"
-    model = settings.gemini_model if effective == "gemini" else settings.xai_model
+    requested_model = body.get("model", "reasoning")
+    effective_model = requested_model if requested_model in ("fast", "reasoning") else "reasoning"
+    model = settings.xai_model if effective_model == "fast" else settings.xai_reasoning_model
     logger.info(
-        "provider_switched",
-        provider=effective,
+        "model_switched",
+        provider="xai",
+        model_lane=effective_model,
         model=model,
         source="frontend_config_panel",
     )
-    return {"provider": effective, "model": model, "status": "ok"}
+    return {"provider": "xai", "model": model, "model_lane": effective_model, "status": "ok"}
 
 
 @router.get(

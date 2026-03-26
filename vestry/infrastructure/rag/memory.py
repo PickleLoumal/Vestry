@@ -136,6 +136,7 @@ class MemoryService:
                 source_urls TEXT[],
                 thinking_steps JSONB,
                 thinking_start_ms BIGINT,
+                approvals JSONB,
                 embedding vector({self._embedding_dim}),
                 success BOOLEAN DEFAULT TRUE,
                 created_at TIMESTAMPTZ DEFAULT NOW()
@@ -199,6 +200,10 @@ class MemoryService:
             ALTER TABLE rag_conversations
             ADD COLUMN IF NOT EXISTS markdown_compat TEXT
         """)
+        await conn.execute("""
+            ALTER TABLE rag_conversations
+            ADD COLUMN IF NOT EXISTS approvals JSONB
+        """)
 
         # Create indexes
         await conn.execute("""
@@ -235,6 +240,7 @@ class MemoryService:
                 source_urls TEXT[],
                 thinking_steps JSONB,
                 thinking_start_ms BIGINT,
+                approvals JSONB,
                 "references" JSONB,
                 formulas JSONB,
                 embedding vector({dim}),
@@ -259,6 +265,10 @@ class MemoryService:
         await conn.execute("""
             CREATE INDEX IF NOT EXISTS idx_short_expires
             ON rag_memory_short (expires_at)
+        """)
+        await conn.execute("""
+            ALTER TABLE rag_memory_short
+            ADD COLUMN IF NOT EXISTS approvals JSONB
         """)
 
         # ── rag_memory_long: LLM-compressed session digests ──
@@ -526,6 +536,7 @@ class MemoryService:
         thinking_steps = self._parse_jsonb(row["thinking_steps"])
         references = self._parse_jsonb(row["references"])
         formulas = self._parse_jsonb(row["formulas"])
+        approvals = self._parse_jsonb(row.get("approvals"))
         return Interaction(
             interaction_id=row["id"],
             session_id=row["session_id"],
@@ -537,6 +548,7 @@ class MemoryService:
             source_urls=row.get("source_urls") or [],
             thinking_steps=thinking_steps,
             thinking_start_ms=row.get("thinking_start_ms"),
+            approvals=approvals,
             references=references,
             formulas=formulas,
             document=self._document_from_jsonb(row.get("document")),
@@ -605,6 +617,11 @@ class MemoryService:
             if interaction.formula_fact_ids
             else None
         )
+        approvals_json = (
+            json_lib.dumps(interaction.approvals)
+            if interaction.approvals
+            else None
+        )
 
         async with self._connection() as conn:
             await conn.execute(
@@ -612,10 +629,10 @@ class MemoryService:
                 INSERT INTO rag_conversations
                 (id, session_id, query, response_summary, tools_used, output_schema,
                  markdown, source_urls, thinking_steps, thinking_start_ms,
-                 "references", formulas, document, facts, formula_fact_ids,
+                 approvals, "references", formulas, document, facts, formula_fact_ids,
                  stream_version, markdown_compat, embedding, success, created_at)
                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10, $11::jsonb, $12::jsonb,
-                        $13::jsonb, $14::jsonb, $15::jsonb, $16, $17, $18::vector, $19, $20)
+                        $13::jsonb, $14::jsonb, $15::jsonb, $16::jsonb, $17, $18, $19::vector, $20, $21)
                 ON CONFLICT (id) DO UPDATE SET
                     response_summary = EXCLUDED.response_summary,
                     tools_used = EXCLUDED.tools_used,
@@ -624,6 +641,7 @@ class MemoryService:
                     source_urls = EXCLUDED.source_urls,
                     thinking_steps = EXCLUDED.thinking_steps,
                     thinking_start_ms = EXCLUDED.thinking_start_ms,
+                    approvals = EXCLUDED.approvals,
                     "references" = EXCLUDED."references",
                     formulas = EXCLUDED.formulas,
                     document = EXCLUDED.document,
@@ -643,6 +661,7 @@ class MemoryService:
                 interaction.source_urls,
                 thinking_steps_json,
                 interaction.thinking_start_ms,
+                approvals_json,
                 references_json,
                 formulas_json,
                 document_json,
@@ -703,6 +722,11 @@ class MemoryService:
             if interaction.formula_fact_ids
             else None
         )
+        approvals_json = (
+            json_lib.dumps(interaction.approvals)
+            if interaction.approvals
+            else None
+        )
 
         async with self._connection() as conn:
             await conn.execute(
@@ -710,13 +734,13 @@ class MemoryService:
                 INSERT INTO rag_memory_short
                 (id, session_id, query, response_summary, tools_used, output_schema,
                  markdown, source_urls, thinking_steps, thinking_start_ms,
-                 "references", formulas, document, facts, formula_fact_ids,
+                 approvals, "references", formulas, document, facts, formula_fact_ids,
                  stream_version, markdown_compat, embedding, success, importance_weight,
                  created_at, expires_at)
                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10,
-                        $11::jsonb, $12::jsonb, $13::jsonb, $14::jsonb, $15::jsonb,
-                        $16, $17, $18::vector, $19, $20, $21,
-                        $21 + INTERVAL '7 days')
+                        $11::jsonb, $12::jsonb, $13::jsonb, $14::jsonb, $15::jsonb, $16::jsonb,
+                        $17, $18, $19::vector, $20, $21, $22,
+                        $22 + INTERVAL '7 days')
                 ON CONFLICT (id) DO UPDATE SET
                     response_summary = EXCLUDED.response_summary,
                     tools_used = EXCLUDED.tools_used,
@@ -725,6 +749,7 @@ class MemoryService:
                     source_urls = EXCLUDED.source_urls,
                     thinking_steps = EXCLUDED.thinking_steps,
                     thinking_start_ms = EXCLUDED.thinking_start_ms,
+                    approvals = EXCLUDED.approvals,
                     "references" = EXCLUDED."references",
                     formulas = EXCLUDED.formulas,
                     document = EXCLUDED.document,
@@ -744,6 +769,7 @@ class MemoryService:
                 interaction.source_urls,
                 thinking_steps_json,
                 interaction.thinking_start_ms,
+                approvals_json,
                 references_json,
                 formulas_json,
                 document_json,

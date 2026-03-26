@@ -418,6 +418,7 @@ interface ThinkingBlockProps {
   startTime: number;
   isComplete: boolean;
   placeholderText?: string;
+  reasoningText?: string;
 }
 
 export const ThinkingBlock = ({
@@ -425,6 +426,7 @@ export const ThinkingBlock = ({
   startTime,
   isComplete,
   placeholderText = 'Thinking...',
+  reasoningText,
 }: ThinkingBlockProps) => {
   const [isExpanded, setIsExpanded] = useState(false);
   const [elapsed, setElapsed] = useState(0);
@@ -491,7 +493,7 @@ export const ThinkingBlock = ({
 
   const elapsedSeconds = formatNumber(elapsed / 1000, { maximumFractionDigits: 1 });
   
-  if (steps.length === 0 && !isComplete) {
+  if (steps.length === 0 && !isComplete && !reasoningText) {
     return (
       <div className="flex items-center gap-2 py-2">
         <div className="h-1.5 w-1.5 rounded-full bg-zinc-400 animate-pulse" />
@@ -545,7 +547,15 @@ export const ThinkingBlock = ({
             transition={shouldReduceMotion ? { duration: 0 } : { duration: 0.2, ease: [0.23, 1, 0.32, 1] }}
             className="overflow-hidden"
           >
-            <div className="pt-10 pb-2">
+            {reasoningText && (
+              <div className="pt-6 pb-4 px-1">
+                <div className="text-[13px] leading-[1.7] text-zinc-500 whitespace-pre-wrap">
+                  {reasoningText}
+                  {!isComplete && <span className="inline-block w-1 h-3.5 bg-zinc-400 animate-pulse ml-0.5 align-text-bottom" />}
+                </div>
+              </div>
+            )}
+            <div className={reasoningText ? 'pb-2' : 'pt-10 pb-2'}>
               <div className="">
                 {groupedSteps.map((group, groupIndex) => {
                   const agentName = group.agent.charAt(0).toUpperCase() + group.agent.slice(1);

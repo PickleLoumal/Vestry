@@ -3625,13 +3625,66 @@
         }
       }
     },
+    "/agents/analyze/sse": {
+      "post": {
+        "tags": [
+          "Agents"
+        ],
+        "summary": "Analyze Sse",
+        "description": "Native SSE analysis stream (parallel to `/analyze/stream` NDJSON).\n\nEmits `text/event-stream` with event types: `thinking`, `tool_start`,\n`tool_end`, `text`, `ref`, `source`, terminal `done`, or `error`.",
+        "operationId": "analyze_sse_agents_analyze_sse_post",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Bearer token for authentication",
+              "title": "Authorization"
+            },
+            "description": "Bearer token for authentication"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChatStreamRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/agents/verify": {
       "post": {
         "tags": [
           "Agents"
         ],
         "summary": "Verify Response",
-        "description": "Verify numbers in a markdown response against ground truth data.\n\nRequires that the session's analysis has already completed (context is cached).\nThe frontend calls this after receiving a ResultChunk to annotate verified numbers.\n\nFlow:\n1. Look up cached verification context by session_id\n2. Run Guardian deterministic matcher against quant/scout ground truth\n3. Return VerificationMap for frontend annotation engine",
+        "description": "Verify numbers in a markdown response against ground truth data.\n\nManual/offline verification endpoint for deterministic Guardian checks.\n\nThis is no longer part of the primary ChatPage SSE UX. It remains available\nfor offline evaluation, regression coverage, or explicit operator workflows\nthat seed verification context separately.\n\nFlow:\n1. Look up cached verification context by session_id\n2. Run Guardian deterministic matcher against quant/scout ground truth\n3. Return VerificationMap for frontend annotation engine",
         "operationId": "verify_response_agents_verify_post",
         "parameters": [
           {
@@ -3683,13 +3736,68 @@
         }
       }
     },
+    "/agents/approve": {
+      "post": {
+        "tags": [
+          "Agents"
+        ],
+        "summary": "Approve Proposal",
+        "description": "Approve or reject a pending ledger proposal.",
+        "operationId": "approve_proposal_agents_approve_post",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Bearer token for authentication",
+              "title": "Authorization"
+            },
+            "description": "Bearer token for authentication"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProposalDecisionRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProposalDecisionResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/agents/provider": {
       "post": {
         "tags": [
           "Agents"
         ],
         "summary": "Switch Provider",
-        "description": "Lightweight endpoint: frontend notifies backend of provider switch.\n\nLogs the switch and returns the resolved model name so the frontend\ngets instant confirmation that the backend acknowledged the change.",
+        "description": "Lightweight endpoint: frontend notifies backend of model lane switch.\n\nLogs the switch and returns the resolved Grok model so the frontend\ngets instant confirmation that the backend acknowledged the change.",
         "operationId": "switch_provider_agents_provider_post",
         "parameters": [
           {
@@ -4701,6 +4809,26 @@
           "currency": {
             "type": "string",
             "title": "Currency"
+          },
+          "budget_amount_original": {
+            "type": "number",
+            "title": "Budget Amount Original"
+          },
+          "budget_currency_original": {
+            "type": "string",
+            "title": "Budget Currency Original"
+          },
+          "comparison_amount_base": {
+            "type": "number",
+            "title": "Comparison Amount Base"
+          },
+          "comparison_currency": {
+            "type": "string",
+            "title": "Comparison Currency"
+          },
+          "comparison_policy": {
+            "type": "string",
+            "title": "Comparison Policy"
           }
         },
         "type": "object",
@@ -4709,7 +4837,12 @@
           "period_type",
           "period_value",
           "amount",
-          "currency"
+          "currency",
+          "budget_amount_original",
+          "budget_currency_original",
+          "comparison_amount_base",
+          "comparison_currency",
+          "comparison_policy"
         ],
         "title": "BudgetResponse",
         "description": "Budget entry response."
@@ -4742,6 +4875,39 @@
             "minLength": 3,
             "title": "Currency",
             "default": "HKD"
+          },
+          "comparison_amount_base": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Comparison Amount Base",
+            "description": "Optional explicit comparison amount in ledger base currency"
+          },
+          "comparison_currency": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 3,
+                "minLength": 3
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Comparison Currency",
+            "description": "Comparison/reporting currency. Must equal ledger.base_currency when provided."
+          },
+          "comparison_policy": {
+            "type": "string",
+            "const": "fixed_at_create",
+            "title": "Comparison Policy",
+            "default": "fixed_at_create"
           },
           "category_id": {
             "anyOf": [
@@ -5056,7 +5222,23 @@
               }
             ],
             "title": "Provider",
-            "description": "LLM provider to use: 'xai' for xAI/Grok, 'gemini' for Google Gemini. Defaults to config.llm_provider."
+            "description": "Deprecated provider override kept for backward compatibility. Non-xAI values are ignored by the Responses-native pipeline."
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "fast",
+                  "reasoning"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model",
+            "description": "Preferred Grok lane. `fast` uses the standard xAI chat model; `reasoning` uses the Responses-native reasoning model."
           }
         },
         "additionalProperties": false,
@@ -5067,7 +5249,7 @@
         "title": "ChatStreamRequest",
         "description": "Request schema for SDUI chat streaming.",
         "example": {
-          "provider": "xai",
+          "model": "reasoning",
           "query": "How is my portfolio doing compared to inflation?",
           "session_id": "550e8400-e29b-41d4-a716-446655440000"
         }
@@ -5757,6 +5939,16 @@
             "description": "Auto-post expense on due date",
             "default": false
           },
+          "exclude_from_budget": {
+            "type": "boolean",
+            "title": "Exclude From Budget",
+            "default": false
+          },
+          "exclude_from_ei": {
+            "type": "boolean",
+            "title": "Exclude From Ei",
+            "default": false
+          },
           "notes": {
             "anyOf": [
               {
@@ -5994,6 +6186,16 @@
             "title": "Auto Post",
             "default": false
           },
+          "exclude_from_budget": {
+            "type": "boolean",
+            "title": "Exclude From Budget",
+            "default": false
+          },
+          "exclude_from_ei": {
+            "type": "boolean",
+            "title": "Exclude From Ei",
+            "default": false
+          },
           "notes": {
             "anyOf": [
               {
@@ -6171,6 +6373,16 @@
           "auto_post": {
             "type": "boolean",
             "title": "Auto Post",
+            "default": false
+          },
+          "exclude_from_budget": {
+            "type": "boolean",
+            "title": "Exclude From Budget",
+            "default": false
+          },
+          "exclude_from_ei": {
+            "type": "boolean",
+            "title": "Exclude From Ei",
             "default": false
           },
           "notes": {
@@ -6370,6 +6582,16 @@
             "title": "Auto Post",
             "default": false
           },
+          "exclude_from_budget": {
+            "type": "boolean",
+            "title": "Exclude From Budget",
+            "default": false
+          },
+          "exclude_from_ei": {
+            "type": "boolean",
+            "title": "Exclude From Ei",
+            "default": false
+          },
           "notes": {
             "anyOf": [
               {
@@ -6511,6 +6733,16 @@
           "auto_post": {
             "type": "boolean",
             "title": "Auto Post",
+            "default": false
+          },
+          "exclude_from_budget": {
+            "type": "boolean",
+            "title": "Exclude From Budget",
+            "default": false
+          },
+          "exclude_from_ei": {
+            "type": "boolean",
+            "title": "Exclude From Ei",
             "default": false
           },
           "notes": {
@@ -6763,6 +6995,28 @@
               }
             ],
             "title": "Auto Post"
+          },
+          "exclude_from_budget": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exclude From Budget"
+          },
+          "exclude_from_ei": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exclude From Ei"
           },
           "notes": {
             "anyOf": [
@@ -7077,6 +7331,11 @@
             "type": "number",
             "title": "Net Worth"
           },
+          "base_currency": {
+            "type": "string",
+            "title": "Base Currency",
+            "default": "HKD"
+          },
           "mom_change": {
             "anyOf": [
               {
@@ -7145,6 +7404,20 @@
             ],
             "title": "Target Amount",
             "description": "Target amount to save (optional)"
+          },
+          "target_currency": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 3,
+                "minLength": 3
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Currency",
+            "description": "Target currency; must match the funding account currency in v1"
           },
           "current_amount": {
             "anyOf": [
@@ -7413,6 +7686,17 @@
             "type": "string",
             "title": "Currency Code"
           },
+          "target_currency": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Currency"
+          },
           "current_amount": {
             "type": "number",
             "title": "Current Amount"
@@ -7573,6 +7857,19 @@
             ],
             "title": "Target Amount"
           },
+          "target_currency": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 3,
+                "minLength": 3
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Currency"
+          },
           "current_amount": {
             "anyOf": [
               {
@@ -7650,6 +7947,133 @@
         "type": "object",
         "title": "PiggyBankUpdateRequest",
         "description": "Request schema for updating a piggy bank."
+      },
+      "ProposalDecisionRequest": {
+        "properties": {
+          "proposal_id": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Proposal Id"
+          },
+          "approved": {
+            "type": "boolean",
+            "title": "Approved"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "proposal_id",
+          "approved"
+        ],
+        "title": "ProposalDecisionRequest",
+        "description": "Request schema for POST /agents/approve."
+      },
+      "ProposalDecisionResponse": {
+        "properties": {
+          "proposal": {
+            "$ref": "#/components/schemas/ProposalResponse"
+          }
+        },
+        "type": "object",
+        "required": [
+          "proposal"
+        ],
+        "title": "ProposalDecisionResponse",
+        "description": "Response schema for proposal approve/reject endpoint."
+      },
+      "ProposalResponse": {
+        "properties": {
+          "proposal_id": {
+            "type": "string",
+            "title": "Proposal Id"
+          },
+          "session_id": {
+            "type": "string",
+            "title": "Session Id"
+          },
+          "actor": {
+            "type": "string",
+            "title": "Actor"
+          },
+          "action_type": {
+            "type": "string",
+            "title": "Action Type"
+          },
+          "summary": {
+            "type": "string",
+            "title": "Summary"
+          },
+          "details": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Details"
+          },
+          "impact_snapshot": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Impact Snapshot"
+          },
+          "payload": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Payload"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "created_at": {
+            "type": "string",
+            "title": "Created At"
+          },
+          "approved_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approved At"
+          },
+          "executed_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Executed At"
+          },
+          "execution_result": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Execution Result"
+          }
+        },
+        "type": "object",
+        "required": [
+          "proposal_id",
+          "session_id",
+          "actor",
+          "action_type",
+          "summary",
+          "status",
+          "created_at"
+        ],
+        "title": "ProposalResponse",
+        "description": "API-safe projection of a proposal record."
       },
       "QuantDeepScanRequest": {
         "properties": {
@@ -8652,6 +9076,11 @@
           "total": {
             "type": "integer",
             "title": "Total"
+          },
+          "currency": {
+            "type": "string",
+            "title": "Currency",
+            "default": "HKD"
           }
         },
         "type": "object",
@@ -8687,6 +9116,152 @@
             ],
             "title": "Amount",
             "description": "Transaction amount (positive)"
+          },
+          "currency": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 3,
+                "minLength": 3
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Currency",
+            "description": "Compatibility settlement currency for same-currency writes"
+          },
+          "entry_kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entry Kind",
+            "description": "Journal entry kind for journal-backed writes"
+          },
+          "original_amount": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "string",
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Original Amount",
+            "description": "Original foreign/billing amount before settlement"
+          },
+          "original_currency": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 3,
+                "minLength": 3
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Original Currency"
+          },
+          "settled_amount": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "string",
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Settled Amount",
+            "description": "Settled account-currency amount recorded on postings"
+          },
+          "settled_currency": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 3,
+                "minLength": 3
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Settled Currency"
+          },
+          "executed_fx_rate": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "string",
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Executed Fx Rate",
+            "description": "Executed settlement FX rate"
+          },
+          "fx_fee_amount": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0
+              },
+              {
+                "type": "string",
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fx Fee Amount",
+            "description": "Optional FX fee/spread amount in account currency"
+          },
+          "fx_fee_currency": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 3,
+                "minLength": 3
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fx Fee Currency"
+          },
+          "fx_rate_source": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fx Rate Source",
+            "description": "Source used for executed FX settlement"
           },
           "description": {
             "type": "string",
@@ -8737,6 +9312,18 @@
             "type": "array",
             "title": "Tags",
             "description": "Optional tags"
+          },
+          "exclude_from_budget": {
+            "type": "boolean",
+            "title": "Exclude From Budget",
+            "description": "Exclude this transaction from budget calculations",
+            "default": false
+          },
+          "exclude_from_ei": {
+            "type": "boolean",
+            "title": "Exclude From Ei",
+            "description": "Exclude this transaction from expense/income analytics",
+            "default": false
           },
           "notes": {
             "anyOf": [
@@ -8928,6 +9515,17 @@
             "type": "string",
             "title": "Id"
           },
+          "journal_entry_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Journal Entry Id"
+          },
           "type": {
             "type": "string",
             "title": "Type"
@@ -8939,6 +9537,105 @@
           "currency": {
             "type": "string",
             "title": "Currency"
+          },
+          "entry_kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entry Kind"
+          },
+          "original_amount": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Original Amount"
+          },
+          "original_currency": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Original Currency"
+          },
+          "settled_amount": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Settled Amount"
+          },
+          "settled_currency": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Settled Currency"
+          },
+          "executed_fx_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Executed Fx Rate"
+          },
+          "fx_fee_amount": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fx Fee Amount"
+          },
+          "fx_fee_currency": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fx Fee Currency"
+          },
+          "fx_rate_source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fx Rate Source"
           },
           "description": {
             "type": "string",
@@ -8996,6 +9693,16 @@
             },
             "type": "array",
             "title": "Tags"
+          },
+          "exclude_from_budget": {
+            "type": "boolean",
+            "title": "Exclude From Budget",
+            "default": false
+          },
+          "exclude_from_ei": {
+            "type": "boolean",
+            "title": "Exclude From Ei",
+            "default": false
           }
         },
         "type": "object",
@@ -9029,6 +9736,11 @@
           "entries": {
             "type": "integer",
             "title": "Entries"
+          },
+          "currency": {
+            "type": "string",
+            "title": "Currency",
+            "default": "HKD"
           }
         },
         "type": "object",
@@ -9074,6 +9786,145 @@
               }
             ],
             "title": "Amount"
+          },
+          "currency": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 3,
+                "minLength": 3
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Currency"
+          },
+          "entry_kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entry Kind"
+          },
+          "original_amount": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "string",
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Original Amount"
+          },
+          "original_currency": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 3,
+                "minLength": 3
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Original Currency"
+          },
+          "settled_amount": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "string",
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Settled Amount"
+          },
+          "settled_currency": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 3,
+                "minLength": 3
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Settled Currency"
+          },
+          "executed_fx_rate": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "string",
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Executed Fx Rate"
+          },
+          "fx_fee_amount": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0
+              },
+              {
+                "type": "string",
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fx Fee Amount"
+          },
+          "fx_fee_currency": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 3,
+                "minLength": 3
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fx Fee Currency"
+          },
+          "fx_rate_source": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fx Rate Source"
           },
           "description": {
             "anyOf": [
@@ -9146,6 +9997,28 @@
               }
             ],
             "title": "Tags"
+          },
+          "exclude_from_budget": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exclude From Budget"
+          },
+          "exclude_from_ei": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exclude From Ei"
           }
         },
         "type": "object",
@@ -9464,6 +10337,1555 @@
         "title": "DataReference",
         "type": "object"
       },
+      "FactRow": {
+        "additionalProperties": false,
+        "description": "Single fact row for structured provenance alongside markdown.\n\nIdentifiers link to `ResultChunk.formula_fact_ids` and client-side rendering.",
+        "properties": {
+          "id": {
+            "description": "Stable fact identifier for cross-references (e.g. formula_fact_ids)",
+            "title": "Id",
+            "type": "string"
+          },
+          "source": {
+            "description": "Data source: quant (ledger), calc (computed), scout (market/external)",
+            "enum": [
+              "quant",
+              "calc",
+              "scout"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "kind": {
+            "description": "Fact category for structured rendering and grouping",
+            "enum": [
+              "metric",
+              "price",
+              "ratio",
+              "cashflow",
+              "simulation",
+              "derived"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "description": "Human-readable label (e.g., 'Net Worth', 'Runway')",
+            "title": "Label",
+            "type": "string"
+          },
+          "numeric_value": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Numeric value when the fact has machine-readable magnitude",
+            "title": "Numeric Value"
+          },
+          "display_value": {
+            "description": "Formatted value string for display surfaces",
+            "title": "Display Value",
+            "type": "string"
+          },
+          "unit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Unit label such as percent, months, shares, or currency",
+            "title": "Unit"
+          },
+          "currency": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Currency code when the fact is currency-denominated",
+            "title": "Currency"
+          },
+          "query_timestamp": {
+            "description": "ISO timestamp when the underlying data was fetched or derived",
+            "title": "Query Timestamp",
+            "type": "string"
+          },
+          "tool_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Tool or workflow name that produced this fact",
+            "title": "Tool Name"
+          },
+          "api_endpoint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Endpoint or internal query identifier for provenance",
+            "title": "Api Endpoint"
+          },
+          "field_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Path to the originating field in the source payload",
+            "title": "Field Path"
+          },
+          "raw_fields": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Raw source fields used to construct this fact",
+            "title": "Raw Fields"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "External URL for scout facts when applicable",
+            "title": "Url"
+          },
+          "calculation_method": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Human-readable derivation note for calculated facts",
+            "title": "Calculation Method"
+          },
+          "confidence": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Optional confidence score for non-deterministic facts",
+            "title": "Confidence"
+          },
+          "fact_scope": {
+            "description": "Scope of the fact for downstream display and trust semantics",
+            "enum": [
+              "user_financial",
+              "external_market",
+              "derived"
+            ],
+            "title": "Fact Scope",
+            "type": "string"
+          },
+          "group": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Optional UI grouping key",
+            "title": "Group"
+          },
+          "display_order": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Optional stable ordering within a group or section",
+            "title": "Display Order"
+          }
+        },
+        "required": [
+          "id",
+          "source",
+          "kind",
+          "label",
+          "display_value",
+          "query_timestamp",
+          "fact_scope"
+        ],
+        "title": "FactRow",
+        "type": "object"
+      },
+      "AnalysisTextPart": {
+        "additionalProperties": false,
+        "description": "Flat text fragment for the simplified analysis stream.",
+        "properties": {
+          "type": {
+            "const": "text",
+            "default": "text",
+            "description": "Inline analysis part discriminator",
+            "title": "Type",
+            "type": "string"
+          },
+          "text": {
+            "description": "Natural-language text fragment",
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "title": "AnalysisTextPart",
+        "type": "object"
+      },
+      "AnalysisRefPart": {
+        "additionalProperties": false,
+        "description": "Structured fact reference for the simplified analysis stream.",
+        "properties": {
+          "type": {
+            "const": "ref",
+            "default": "ref",
+            "description": "Inline analysis part discriminator",
+            "title": "Type",
+            "type": "string"
+          },
+          "fact_id": {
+            "description": "FactRow.id already emitted to the client",
+            "minLength": 1,
+            "title": "Fact Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "fact_id"
+        ],
+        "title": "AnalysisRefPart",
+        "type": "object"
+      },
+      "SseFactPayload": {
+        "$defs": {
+          "FactRow": {
+            "additionalProperties": false,
+            "description": "Single fact row for structured provenance alongside markdown.\n\nIdentifiers link to `ResultChunk.formula_fact_ids` and client-side rendering.",
+            "properties": {
+              "id": {
+                "description": "Stable fact identifier for cross-references (e.g. formula_fact_ids)",
+                "title": "Id",
+                "type": "string"
+              },
+              "source": {
+                "description": "Data source: quant (ledger), calc (computed), scout (market/external)",
+                "enum": [
+                  "quant",
+                  "calc",
+                  "scout"
+                ],
+                "title": "Source",
+                "type": "string"
+              },
+              "kind": {
+                "description": "Fact category for structured rendering and grouping",
+                "enum": [
+                  "metric",
+                  "price",
+                  "ratio",
+                  "cashflow",
+                  "simulation",
+                  "derived"
+                ],
+                "title": "Kind",
+                "type": "string"
+              },
+              "label": {
+                "description": "Human-readable label (e.g., 'Net Worth', 'Runway')",
+                "title": "Label",
+                "type": "string"
+              },
+              "numeric_value": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Numeric value when the fact has machine-readable magnitude",
+                "title": "Numeric Value"
+              },
+              "display_value": {
+                "description": "Formatted value string for display surfaces",
+                "title": "Display Value",
+                "type": "string"
+              },
+              "unit": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Unit label such as percent, months, shares, or currency",
+                "title": "Unit"
+              },
+              "currency": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Currency code when the fact is currency-denominated",
+                "title": "Currency"
+              },
+              "query_timestamp": {
+                "description": "ISO timestamp when the underlying data was fetched or derived",
+                "title": "Query Timestamp",
+                "type": "string"
+              },
+              "tool_name": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Tool or workflow name that produced this fact",
+                "title": "Tool Name"
+              },
+              "api_endpoint": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Endpoint or internal query identifier for provenance",
+                "title": "Api Endpoint"
+              },
+              "field_path": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Path to the originating field in the source payload",
+                "title": "Field Path"
+              },
+              "raw_fields": {
+                "anyOf": [
+                  {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Raw source fields used to construct this fact",
+                "title": "Raw Fields"
+              },
+              "url": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "External URL for scout facts when applicable",
+                "title": "Url"
+              },
+              "calculation_method": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Human-readable derivation note for calculated facts",
+                "title": "Calculation Method"
+              },
+              "confidence": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Optional confidence score for non-deterministic facts",
+                "title": "Confidence"
+              },
+              "fact_scope": {
+                "description": "Scope of the fact for downstream display and trust semantics",
+                "enum": [
+                  "user_financial",
+                  "external_market",
+                  "derived"
+                ],
+                "title": "Fact Scope",
+                "type": "string"
+              },
+              "group": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Optional UI grouping key",
+                "title": "Group"
+              },
+              "display_order": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Optional stable ordering within a group or section",
+                "title": "Display Order"
+              }
+            },
+            "required": [
+              "id",
+              "source",
+              "kind",
+              "label",
+              "display_value",
+              "query_timestamp",
+              "fact_scope"
+            ],
+            "title": "FactRow",
+            "type": "object"
+          }
+        },
+        "additionalProperties": false,
+        "description": "SSE `fact`: one structured fact available to the client.",
+        "properties": {
+          "fact": {
+            "$ref": "#/components/schemas/FactRow",
+            "description": "Fact row for client-side fact map"
+          }
+        },
+        "required": [
+          "fact"
+        ],
+        "title": "SseFactPayload",
+        "type": "object"
+      },
+      "SourceRow": {
+        "additionalProperties": false,
+        "description": "Structured external source surfaced by native xAI tools.",
+        "properties": {
+          "url": {
+            "description": "Canonical source URL",
+            "title": "Url",
+            "type": "string"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Optional source title",
+            "title": "Title"
+          },
+          "source_type": {
+            "default": "web",
+            "description": "Source family such as web or x",
+            "title": "Source Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "url"
+        ],
+        "title": "SourceRow",
+        "type": "object"
+      },
+      "UsageSummary": {
+        "additionalProperties": false,
+        "description": "Compact token accounting for the final Responses turn.",
+        "properties": {
+          "input_tokens": {
+            "default": 0,
+            "title": "Input Tokens",
+            "type": "integer"
+          },
+          "output_tokens": {
+            "default": 0,
+            "title": "Output Tokens",
+            "type": "integer"
+          },
+          "reasoning_tokens": {
+            "default": 0,
+            "title": "Reasoning Tokens",
+            "type": "integer"
+          }
+        },
+        "title": "UsageSummary",
+        "type": "object"
+      },
+      "SseThinkingPayload": {
+        "additionalProperties": false,
+        "description": "SSE `thinking`: reasoning-token progress update.",
+        "properties": {
+          "reasoning_tokens": {
+            "description": "Reasoning tokens used so far",
+            "minimum": 0,
+            "title": "Reasoning Tokens",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "reasoning_tokens"
+        ],
+        "title": "SseThinkingPayload",
+        "type": "object"
+      },
+      "SseToolStartPayload": {
+        "additionalProperties": false,
+        "description": "SSE `tool_start`: local or native tool invocation started.",
+        "properties": {
+          "call_id": {
+            "minLength": 1,
+            "title": "Call Id",
+            "type": "string"
+          },
+          "tool_name": {
+            "minLength": 1,
+            "title": "Tool Name",
+            "type": "string"
+          },
+          "is_native": {
+            "description": "Whether xAI executed the tool server-side",
+            "title": "Is Native",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "call_id",
+          "tool_name",
+          "is_native"
+        ],
+        "title": "SseToolStartPayload",
+        "type": "object"
+      },
+      "SseToolEndPayload": {
+        "$defs": {
+          "FactRow": {
+            "additionalProperties": false,
+            "description": "Single fact row for structured provenance alongside markdown.\n\nIdentifiers link to `ResultChunk.formula_fact_ids` and client-side rendering.",
+            "properties": {
+              "id": {
+                "description": "Stable fact identifier for cross-references (e.g. formula_fact_ids)",
+                "title": "Id",
+                "type": "string"
+              },
+              "source": {
+                "description": "Data source: quant (ledger), calc (computed), scout (market/external)",
+                "enum": [
+                  "quant",
+                  "calc",
+                  "scout"
+                ],
+                "title": "Source",
+                "type": "string"
+              },
+              "kind": {
+                "description": "Fact category for structured rendering and grouping",
+                "enum": [
+                  "metric",
+                  "price",
+                  "ratio",
+                  "cashflow",
+                  "simulation",
+                  "derived"
+                ],
+                "title": "Kind",
+                "type": "string"
+              },
+              "label": {
+                "description": "Human-readable label (e.g., 'Net Worth', 'Runway')",
+                "title": "Label",
+                "type": "string"
+              },
+              "numeric_value": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Numeric value when the fact has machine-readable magnitude",
+                "title": "Numeric Value"
+              },
+              "display_value": {
+                "description": "Formatted value string for display surfaces",
+                "title": "Display Value",
+                "type": "string"
+              },
+              "unit": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Unit label such as percent, months, shares, or currency",
+                "title": "Unit"
+              },
+              "currency": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Currency code when the fact is currency-denominated",
+                "title": "Currency"
+              },
+              "query_timestamp": {
+                "description": "ISO timestamp when the underlying data was fetched or derived",
+                "title": "Query Timestamp",
+                "type": "string"
+              },
+              "tool_name": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Tool or workflow name that produced this fact",
+                "title": "Tool Name"
+              },
+              "api_endpoint": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Endpoint or internal query identifier for provenance",
+                "title": "Api Endpoint"
+              },
+              "field_path": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Path to the originating field in the source payload",
+                "title": "Field Path"
+              },
+              "raw_fields": {
+                "anyOf": [
+                  {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Raw source fields used to construct this fact",
+                "title": "Raw Fields"
+              },
+              "url": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "External URL for scout facts when applicable",
+                "title": "Url"
+              },
+              "calculation_method": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Human-readable derivation note for calculated facts",
+                "title": "Calculation Method"
+              },
+              "confidence": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Optional confidence score for non-deterministic facts",
+                "title": "Confidence"
+              },
+              "fact_scope": {
+                "description": "Scope of the fact for downstream display and trust semantics",
+                "enum": [
+                  "user_financial",
+                  "external_market",
+                  "derived"
+                ],
+                "title": "Fact Scope",
+                "type": "string"
+              },
+              "group": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Optional UI grouping key",
+                "title": "Group"
+              },
+              "display_order": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Optional stable ordering within a group or section",
+                "title": "Display Order"
+              }
+            },
+            "required": [
+              "id",
+              "source",
+              "kind",
+              "label",
+              "display_value",
+              "query_timestamp",
+              "fact_scope"
+            ],
+            "title": "FactRow",
+            "type": "object"
+          }
+        },
+        "additionalProperties": false,
+        "description": "SSE `tool_end`: tool finished with optional structured evidence.",
+        "properties": {
+          "call_id": {
+            "minLength": 1,
+            "title": "Call Id",
+            "type": "string"
+          },
+          "tool_name": {
+            "minLength": 1,
+            "title": "Tool Name",
+            "type": "string"
+          },
+          "summary": {
+            "description": "One-line summary of tool result",
+            "title": "Summary",
+            "type": "string"
+          },
+          "duration_ms": {
+            "description": "Tool runtime in milliseconds",
+            "minimum": 0,
+            "title": "Duration Ms",
+            "type": "integer"
+          },
+          "evidence": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/FactRow"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Optional fact rows emitted by this tool invocation",
+            "title": "Evidence"
+          }
+        },
+        "required": [
+          "call_id",
+          "tool_name",
+          "summary",
+          "duration_ms"
+        ],
+        "title": "SseToolEndPayload",
+        "type": "object"
+      },
+      "SseTextPayload": {
+        "additionalProperties": false,
+        "description": "SSE `text`: one streamed prose fragment.",
+        "properties": {
+          "text": {
+            "description": "Text fragment to append to the flat parts buffer",
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "title": "SseTextPayload",
+        "type": "object"
+      },
+      "SseRefPayload": {
+        "additionalProperties": false,
+        "description": "SSE `ref`: one streamed fact reference.",
+        "properties": {
+          "fact_id": {
+            "description": "FactRow.id already emitted via `fact`",
+            "minLength": 1,
+            "title": "Fact Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "fact_id"
+        ],
+        "title": "SseRefPayload",
+        "type": "object"
+      },
+      "SseApprovalPayload": {
+        "additionalProperties": false,
+        "description": "SSE `approval`: a pending ledger mutation awaiting user confirmation.",
+        "properties": {
+          "proposal_id": {
+            "minLength": 1,
+            "title": "Proposal Id",
+            "type": "string"
+          },
+          "action_type": {
+            "minLength": 1,
+            "title": "Action Type",
+            "type": "string"
+          },
+          "summary": {
+            "minLength": 1,
+            "title": "Summary",
+            "type": "string"
+          },
+          "details": {
+            "additionalProperties": true,
+            "title": "Details",
+            "type": "object"
+          },
+          "impact": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Impact"
+          }
+        },
+        "required": [
+          "proposal_id",
+          "action_type",
+          "summary"
+        ],
+        "title": "SseApprovalPayload",
+        "type": "object"
+      },
+      "SseDonePayload": {
+        "$defs": {
+          "AnalysisRefPart": {
+            "additionalProperties": false,
+            "description": "Structured fact reference for the simplified analysis stream.",
+            "properties": {
+              "type": {
+                "const": "ref",
+                "default": "ref",
+                "description": "Inline analysis part discriminator",
+                "title": "Type",
+                "type": "string"
+              },
+              "fact_id": {
+                "description": "FactRow.id already emitted to the client",
+                "minLength": 1,
+                "title": "Fact Id",
+                "type": "string"
+              }
+            },
+            "required": [
+              "fact_id"
+            ],
+            "title": "AnalysisRefPart",
+            "type": "object"
+          },
+          "AnalysisTextPart": {
+            "additionalProperties": false,
+            "description": "Flat text fragment for the simplified analysis stream.",
+            "properties": {
+              "type": {
+                "const": "text",
+                "default": "text",
+                "description": "Inline analysis part discriminator",
+                "title": "Type",
+                "type": "string"
+              },
+              "text": {
+                "description": "Natural-language text fragment",
+                "title": "Text",
+                "type": "string"
+              }
+            },
+            "required": [
+              "text"
+            ],
+            "title": "AnalysisTextPart",
+            "type": "object"
+          },
+          "FactRow": {
+            "additionalProperties": false,
+            "description": "Single fact row for structured provenance alongside markdown.\n\nIdentifiers link to `ResultChunk.formula_fact_ids` and client-side rendering.",
+            "properties": {
+              "id": {
+                "description": "Stable fact identifier for cross-references (e.g. formula_fact_ids)",
+                "title": "Id",
+                "type": "string"
+              },
+              "source": {
+                "description": "Data source: quant (ledger), calc (computed), scout (market/external)",
+                "enum": [
+                  "quant",
+                  "calc",
+                  "scout"
+                ],
+                "title": "Source",
+                "type": "string"
+              },
+              "kind": {
+                "description": "Fact category for structured rendering and grouping",
+                "enum": [
+                  "metric",
+                  "price",
+                  "ratio",
+                  "cashflow",
+                  "simulation",
+                  "derived"
+                ],
+                "title": "Kind",
+                "type": "string"
+              },
+              "label": {
+                "description": "Human-readable label (e.g., 'Net Worth', 'Runway')",
+                "title": "Label",
+                "type": "string"
+              },
+              "numeric_value": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Numeric value when the fact has machine-readable magnitude",
+                "title": "Numeric Value"
+              },
+              "display_value": {
+                "description": "Formatted value string for display surfaces",
+                "title": "Display Value",
+                "type": "string"
+              },
+              "unit": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Unit label such as percent, months, shares, or currency",
+                "title": "Unit"
+              },
+              "currency": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Currency code when the fact is currency-denominated",
+                "title": "Currency"
+              },
+              "query_timestamp": {
+                "description": "ISO timestamp when the underlying data was fetched or derived",
+                "title": "Query Timestamp",
+                "type": "string"
+              },
+              "tool_name": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Tool or workflow name that produced this fact",
+                "title": "Tool Name"
+              },
+              "api_endpoint": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Endpoint or internal query identifier for provenance",
+                "title": "Api Endpoint"
+              },
+              "field_path": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Path to the originating field in the source payload",
+                "title": "Field Path"
+              },
+              "raw_fields": {
+                "anyOf": [
+                  {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Raw source fields used to construct this fact",
+                "title": "Raw Fields"
+              },
+              "url": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "External URL for scout facts when applicable",
+                "title": "Url"
+              },
+              "calculation_method": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Human-readable derivation note for calculated facts",
+                "title": "Calculation Method"
+              },
+              "confidence": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Optional confidence score for non-deterministic facts",
+                "title": "Confidence"
+              },
+              "fact_scope": {
+                "description": "Scope of the fact for downstream display and trust semantics",
+                "enum": [
+                  "user_financial",
+                  "external_market",
+                  "derived"
+                ],
+                "title": "Fact Scope",
+                "type": "string"
+              },
+              "group": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Optional UI grouping key",
+                "title": "Group"
+              },
+              "display_order": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Optional stable ordering within a group or section",
+                "title": "Display Order"
+              }
+            },
+            "required": [
+              "id",
+              "source",
+              "kind",
+              "label",
+              "display_value",
+              "query_timestamp",
+              "fact_scope"
+            ],
+            "title": "FactRow",
+            "type": "object"
+          },
+          "SourceRow": {
+            "additionalProperties": false,
+            "description": "Structured external source surfaced by native xAI tools.",
+            "properties": {
+              "url": {
+                "description": "Canonical source URL",
+                "title": "Url",
+                "type": "string"
+              },
+              "title": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Optional source title",
+                "title": "Title"
+              },
+              "source_type": {
+                "default": "web",
+                "description": "Source family such as web or x",
+                "title": "Source Type",
+                "type": "string"
+              }
+            },
+            "required": [
+              "url"
+            ],
+            "title": "SourceRow",
+            "type": "object"
+          },
+          "SseApprovalPayload": {
+            "additionalProperties": false,
+            "description": "SSE `approval`: a pending ledger mutation awaiting user confirmation.",
+            "properties": {
+              "proposal_id": {
+                "minLength": 1,
+                "title": "Proposal Id",
+                "type": "string"
+              },
+              "action_type": {
+                "minLength": 1,
+                "title": "Action Type",
+                "type": "string"
+              },
+              "summary": {
+                "minLength": 1,
+                "title": "Summary",
+                "type": "string"
+              },
+              "details": {
+                "additionalProperties": true,
+                "title": "Details",
+                "type": "object"
+              },
+              "impact": {
+                "anyOf": [
+                  {
+                    "additionalProperties": true,
+                    "type": "object"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Impact"
+              }
+            },
+            "required": [
+              "proposal_id",
+              "action_type",
+              "summary"
+            ],
+            "title": "SseApprovalPayload",
+            "type": "object"
+          },
+          "UsageSummary": {
+            "additionalProperties": false,
+            "description": "Compact token accounting for the final Responses turn.",
+            "properties": {
+              "input_tokens": {
+                "default": 0,
+                "title": "Input Tokens",
+                "type": "integer"
+              },
+              "output_tokens": {
+                "default": 0,
+                "title": "Output Tokens",
+                "type": "integer"
+              },
+              "reasoning_tokens": {
+                "default": 0,
+                "title": "Reasoning Tokens",
+                "type": "integer"
+              }
+            },
+            "title": "UsageSummary",
+            "type": "object"
+          }
+        },
+        "additionalProperties": false,
+        "description": "SSE `done`: terminal flat artifact for the Responses-native stream.",
+        "properties": {
+          "response_id": {
+            "description": "Final xAI response id",
+            "title": "Response Id",
+            "type": "string"
+          },
+          "parts": {
+            "description": "Ordered flat parts composing the final analysis",
+            "items": {
+              "discriminator": {
+                "mapping": {
+                  "ref": "#/components/schemas/AnalysisRefPart",
+                  "text": "#/components/schemas/AnalysisTextPart"
+                },
+                "propertyName": "type"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/AnalysisTextPart"
+                },
+                {
+                  "$ref": "#/components/schemas/AnalysisRefPart"
+                }
+              ]
+            },
+            "title": "Parts",
+            "type": "array"
+          },
+          "facts": {
+            "description": "Full fact table snapshot aligned with `parts`",
+            "items": {
+              "$ref": "#/components/schemas/FactRow"
+            },
+            "title": "Facts",
+            "type": "array"
+          },
+          "sources": {
+            "description": "External sources gathered during native tool execution",
+            "items": {
+              "$ref": "#/components/schemas/SourceRow"
+            },
+            "title": "Sources",
+            "type": "array"
+          },
+          "approvals": {
+            "description": "Pending approval cards surfaced during the turn",
+            "items": {
+              "$ref": "#/components/schemas/SseApprovalPayload"
+            },
+            "title": "Approvals",
+            "type": "array"
+          },
+          "usage": {
+            "$ref": "#/components/schemas/UsageSummary",
+            "description": "Final token usage summary"
+          },
+          "duration_ms": {
+            "description": "End-to-end pipeline duration in milliseconds",
+            "minimum": 0,
+            "title": "Duration Ms",
+            "type": "integer"
+          },
+          "formulas": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Optional LaTeX keyed formulas from Quant",
+            "title": "Formulas",
+            "type": "object"
+          },
+          "formula_fact_ids": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "description": "Optional formula-to-fact linkage for structured replay",
+            "title": "Formula Fact Ids",
+            "type": "object"
+          },
+          "stream_version": {
+            "description": "Contract version for client feature detection",
+            "title": "Stream Version",
+            "type": "string"
+          },
+          "markdown_compat": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Optional markdown mirror for fallback / legacy clients",
+            "title": "Markdown Compat"
+          }
+        },
+        "required": [
+          "response_id",
+          "duration_ms",
+          "stream_version"
+        ],
+        "title": "SseDonePayload",
+        "type": "object"
+      },
+      "SseErrorPayload": {
+        "additionalProperties": false,
+        "description": "SSE `error`: terminal or inline failure envelope.",
+        "properties": {
+          "detail": {
+            "description": "Human-readable error message",
+            "title": "Detail",
+            "type": "string"
+          },
+          "code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Machine-readable error code",
+            "title": "Code"
+          },
+          "recoverable": {
+            "default": true,
+            "description": "Whether the client may retry",
+            "title": "Recoverable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "SseErrorPayload",
+        "type": "object"
+      },
+      "SseSourcePayload": {
+        "additionalProperties": false,
+        "description": "SSE `source`: one external source surfaced during streaming.",
+        "properties": {
+          "url": {
+            "description": "Canonical source URL",
+            "title": "Url",
+            "type": "string"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Optional source title",
+            "title": "Title"
+          },
+          "source_type": {
+            "default": "web",
+            "description": "Source family such as web or x",
+            "title": "Source Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "url"
+        ],
+        "title": "SseSourcePayload",
+        "type": "object"
+      },
       "LogChunk": {
         "additionalProperties": false,
         "description": "Agent execution log entry for real-time UI updates.\n\nEmitted during agent pipeline execution to show users\nwhat the AI is currently doing (Anti-Dopamine UX).\n\nFrontend Rendering:\n    Display as a timestamped activity feed, e.g.:\n    \"[Scout] Fetching AAPL market data...\"\n    \"[Quant] Analyzing 12-month cash flow...\"\n\nOpenAI-style Thinking Chain:\n    Use elapsed_ms and phase fields to render a collapsible\n    \"Thought for Xs\" UI component that groups steps by phase.",
@@ -9535,7 +11957,7 @@
               }
             ],
             "default": null,
-            "description": "Elapsed time in milliseconds since stream start, for UI timing display",
+            "description": "Elapsed time in milliseconds since stream start",
             "title": "Elapsed Ms"
           },
           "phase": {
@@ -9555,7 +11977,7 @@
               }
             ],
             "default": null,
-            "description": "Pipeline phase for UI grouping in collapsible thinking chain",
+            "description": "Pipeline phase for UI grouping",
             "title": "Phase"
           }
         },
@@ -9564,6 +11986,108 @@
           "action"
         ],
         "title": "LogChunk",
+        "type": "object"
+      },
+      "SseLogPayload": {
+        "additionalProperties": false,
+        "description": "JSON body for SSE event `log` (thinking-chain parity with NDJSON `LogChunk`).",
+        "properties": {
+          "type": {
+            "const": "log",
+            "default": "log",
+            "description": "Chunk type discriminator for frontend routing",
+            "title": "Type",
+            "type": "string"
+          },
+          "agent": {
+            "description": "Agent emitting this log entry",
+            "enum": [
+              "orchestrator",
+              "scout",
+              "quant",
+              "guardian",
+              "strategist"
+            ],
+            "title": "Agent",
+            "type": "string"
+          },
+          "action": {
+            "description": "Human-readable action description",
+            "examples": [
+              "Classifying user intent",
+              "Fetching AAPL market data",
+              "Analyzing 12-month cash flow",
+              "Verifying compliance rules"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "timestamp": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Unix timestamp in milliseconds (optional)",
+            "title": "Timestamp"
+          },
+          "metadata": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Optional structured metadata for debugging",
+            "title": "Metadata"
+          },
+          "elapsed_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Elapsed time in milliseconds since stream start",
+            "title": "Elapsed Ms"
+          },
+          "phase": {
+            "anyOf": [
+              {
+                "enum": [
+                  "init",
+                  "memory",
+                  "tools",
+                  "synthesis",
+                  "complete"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Pipeline phase for UI grouping",
+            "title": "Phase"
+          }
+        },
+        "required": [
+          "agent",
+          "action"
+        ],
+        "title": "SseLogPayload",
         "type": "object"
       },
       "ProgressChunk": {
@@ -9615,6 +12139,53 @@
       },
       "ResultChunk": {
         "$defs": {
+          "AnalysisRefPart": {
+            "additionalProperties": false,
+            "description": "Structured fact reference for the simplified analysis stream.",
+            "properties": {
+              "type": {
+                "const": "ref",
+                "default": "ref",
+                "description": "Inline analysis part discriminator",
+                "title": "Type",
+                "type": "string"
+              },
+              "fact_id": {
+                "description": "FactRow.id already emitted to the client",
+                "minLength": 1,
+                "title": "Fact Id",
+                "type": "string"
+              }
+            },
+            "required": [
+              "fact_id"
+            ],
+            "title": "AnalysisRefPart",
+            "type": "object"
+          },
+          "AnalysisTextPart": {
+            "additionalProperties": false,
+            "description": "Flat text fragment for the simplified analysis stream.",
+            "properties": {
+              "type": {
+                "const": "text",
+                "default": "text",
+                "description": "Inline analysis part discriminator",
+                "title": "Type",
+                "type": "string"
+              },
+              "text": {
+                "description": "Natural-language text fragment",
+                "title": "Text",
+                "type": "string"
+              }
+            },
+            "required": [
+              "text"
+            ],
+            "title": "AnalysisTextPart",
+            "type": "object"
+          },
           "DataReference": {
             "additionalProperties": false,
             "description": "Individual data source reference with provenance metadata.\n\nUsed by the citation reference system to track the origin of \ndata points displayed in [[label:value:source]] citations.\nBackend injects these; frontend matches by (label, value, source) tuple.",
@@ -9747,10 +12318,343 @@
             ],
             "title": "DataReference",
             "type": "object"
+          },
+          "FactRow": {
+            "additionalProperties": false,
+            "description": "Single fact row for structured provenance alongside markdown.\n\nIdentifiers link to `ResultChunk.formula_fact_ids` and client-side rendering.",
+            "properties": {
+              "id": {
+                "description": "Stable fact identifier for cross-references (e.g. formula_fact_ids)",
+                "title": "Id",
+                "type": "string"
+              },
+              "source": {
+                "description": "Data source: quant (ledger), calc (computed), scout (market/external)",
+                "enum": [
+                  "quant",
+                  "calc",
+                  "scout"
+                ],
+                "title": "Source",
+                "type": "string"
+              },
+              "kind": {
+                "description": "Fact category for structured rendering and grouping",
+                "enum": [
+                  "metric",
+                  "price",
+                  "ratio",
+                  "cashflow",
+                  "simulation",
+                  "derived"
+                ],
+                "title": "Kind",
+                "type": "string"
+              },
+              "label": {
+                "description": "Human-readable label (e.g., 'Net Worth', 'Runway')",
+                "title": "Label",
+                "type": "string"
+              },
+              "numeric_value": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Numeric value when the fact has machine-readable magnitude",
+                "title": "Numeric Value"
+              },
+              "display_value": {
+                "description": "Formatted value string for display surfaces",
+                "title": "Display Value",
+                "type": "string"
+              },
+              "unit": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Unit label such as percent, months, shares, or currency",
+                "title": "Unit"
+              },
+              "currency": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Currency code when the fact is currency-denominated",
+                "title": "Currency"
+              },
+              "query_timestamp": {
+                "description": "ISO timestamp when the underlying data was fetched or derived",
+                "title": "Query Timestamp",
+                "type": "string"
+              },
+              "tool_name": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Tool or workflow name that produced this fact",
+                "title": "Tool Name"
+              },
+              "api_endpoint": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Endpoint or internal query identifier for provenance",
+                "title": "Api Endpoint"
+              },
+              "field_path": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Path to the originating field in the source payload",
+                "title": "Field Path"
+              },
+              "raw_fields": {
+                "anyOf": [
+                  {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Raw source fields used to construct this fact",
+                "title": "Raw Fields"
+              },
+              "url": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "External URL for scout facts when applicable",
+                "title": "Url"
+              },
+              "calculation_method": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Human-readable derivation note for calculated facts",
+                "title": "Calculation Method"
+              },
+              "confidence": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Optional confidence score for non-deterministic facts",
+                "title": "Confidence"
+              },
+              "fact_scope": {
+                "description": "Scope of the fact for downstream display and trust semantics",
+                "enum": [
+                  "user_financial",
+                  "external_market",
+                  "derived"
+                ],
+                "title": "Fact Scope",
+                "type": "string"
+              },
+              "group": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Optional UI grouping key",
+                "title": "Group"
+              },
+              "display_order": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Optional stable ordering within a group or section",
+                "title": "Display Order"
+              }
+            },
+            "required": [
+              "id",
+              "source",
+              "kind",
+              "label",
+              "display_value",
+              "query_timestamp",
+              "fact_scope"
+            ],
+            "title": "FactRow",
+            "type": "object"
+          },
+          "SourceRow": {
+            "additionalProperties": false,
+            "description": "Structured external source surfaced by native xAI tools.",
+            "properties": {
+              "url": {
+                "description": "Canonical source URL",
+                "title": "Url",
+                "type": "string"
+              },
+              "title": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Optional source title",
+                "title": "Title"
+              },
+              "source_type": {
+                "default": "web",
+                "description": "Source family such as web or x",
+                "title": "Source Type",
+                "type": "string"
+              }
+            },
+            "required": [
+              "url"
+            ],
+            "title": "SourceRow",
+            "type": "object"
+          },
+          "SseApprovalPayload": {
+            "additionalProperties": false,
+            "description": "SSE `approval`: a pending ledger mutation awaiting user confirmation.",
+            "properties": {
+              "proposal_id": {
+                "minLength": 1,
+                "title": "Proposal Id",
+                "type": "string"
+              },
+              "action_type": {
+                "minLength": 1,
+                "title": "Action Type",
+                "type": "string"
+              },
+              "summary": {
+                "minLength": 1,
+                "title": "Summary",
+                "type": "string"
+              },
+              "details": {
+                "additionalProperties": true,
+                "title": "Details",
+                "type": "object"
+              },
+              "impact": {
+                "anyOf": [
+                  {
+                    "additionalProperties": true,
+                    "type": "object"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Impact"
+              }
+            },
+            "required": [
+              "proposal_id",
+              "action_type",
+              "summary"
+            ],
+            "title": "SseApprovalPayload",
+            "type": "object"
+          },
+          "UsageSummary": {
+            "additionalProperties": false,
+            "description": "Compact token accounting for the final Responses turn.",
+            "properties": {
+              "input_tokens": {
+                "default": 0,
+                "title": "Input Tokens",
+                "type": "integer"
+              },
+              "output_tokens": {
+                "default": 0,
+                "title": "Output Tokens",
+                "type": "integer"
+              },
+              "reasoning_tokens": {
+                "default": 0,
+                "title": "Reasoning Tokens",
+                "type": "integer"
+              }
+            },
+            "title": "UsageSummary",
+            "type": "object"
           }
         },
         "additionalProperties": false,
-        "description": "Final result chunk containing the markdown response.\n\nThis is the last chunk emitted in a streaming response.\nFrontend should render markdown and optional source URLs.\n\nCitation Reference System:\n    The `references` field contains DataReference objects that provide\n    provenance metadata for [[label:value:source]] citations in markdown.\n    Frontend matches citations to references by (label, value, source) tuple.",
+        "description": "Final result chunk containing the markdown response.\n\nThis is the last chunk emitted in a streaming response.\nFrontend should render markdown and optional source URLs.\n\nNative SSE / structured artifacts:\n    Prefer `facts` and `parts` for structured clients; `markdown_compat` may\n    mirror legacy markdown when migrating.\n\nCitation Reference System (legacy):\n    The `references` field is a deprecated compatibility surface for\n    [[label:value:source]] citations; new emitters should prefer `facts` where\n    possible. Frontend may still match citations to `references` by\n    (label, value, source) tuple.",
         "properties": {
           "type": {
             "const": "result",
@@ -9764,6 +12668,19 @@
             "title": "Markdown",
             "type": "string"
           },
+          "markdown_compat": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Optional markdown mirror for clients expecting a legacy-only shape",
+            "title": "Markdown Compat"
+          },
           "source_urls": {
             "description": "Reference links collected from Scout/web search",
             "items": {
@@ -9776,17 +12693,120 @@
             "additionalProperties": {
               "type": "string"
             },
-            "description": "LaTeX formulas from Quant calculations (e.g., opportunity_cost, concentration_ratio)",
+            "description": "LaTeX formulas from Quant (e.g. opportunity_cost, concentration_ratio)",
             "title": "Formulas",
             "type": "object"
           },
+          "formula_fact_ids": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "description": "Maps formula keys to FactRow.id values used in their derivation",
+            "title": "Formula Fact Ids",
+            "type": "object"
+          },
           "references": {
-            "description": "Data source references for citation provenance tracking",
+            "description": "Deprecated compatibility: DataReference list for legacy citation UI; prefer structured `facts` when emitting native SSE.",
             "items": {
               "$ref": "#/components/schemas/DataReference"
             },
             "title": "References",
             "type": "array"
+          },
+          "facts": {
+            "description": "Structured facts backing numeric claims in markdown or `parts`",
+            "items": {
+              "$ref": "#/components/schemas/FactRow"
+            },
+            "title": "Facts",
+            "type": "array"
+          },
+          "sources": {
+            "description": "External sources gathered during native tool execution",
+            "items": {
+              "$ref": "#/components/schemas/SourceRow"
+            },
+            "title": "Sources",
+            "type": "array"
+          },
+          "approvals": {
+            "description": "Pending approval cards surfaced during the turn",
+            "items": {
+              "$ref": "#/components/schemas/SseApprovalPayload"
+            },
+            "title": "Approvals",
+            "type": "array"
+          },
+          "usage": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UsageSummary"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Optional final token usage summary"
+          },
+          "duration_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Optional end-to-end pipeline duration in milliseconds",
+            "title": "Duration Ms"
+          },
+          "parts": {
+            "anyOf": [
+              {
+                "items": {
+                  "discriminator": {
+                    "mapping": {
+                      "ref": "#/components/schemas/AnalysisRefPart",
+                      "text": "#/components/schemas/AnalysisTextPart"
+                    },
+                    "propertyName": "type"
+                  },
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/AnalysisTextPart"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AnalysisRefPart"
+                    }
+                  ]
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Flat structured analysis parts for tool-calling/native SSE clients",
+            "title": "Parts"
+          },
+          "stream_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Optional stream or contract version for client feature detection",
+            "title": "Stream Version"
           }
         },
         "required": [
@@ -9871,6 +12891,53 @@
       },
       "StreamChunk": {
         "$defs": {
+          "AnalysisRefPart": {
+            "additionalProperties": false,
+            "description": "Structured fact reference for the simplified analysis stream.",
+            "properties": {
+              "type": {
+                "const": "ref",
+                "default": "ref",
+                "description": "Inline analysis part discriminator",
+                "title": "Type",
+                "type": "string"
+              },
+              "fact_id": {
+                "description": "FactRow.id already emitted to the client",
+                "minLength": 1,
+                "title": "Fact Id",
+                "type": "string"
+              }
+            },
+            "required": [
+              "fact_id"
+            ],
+            "title": "AnalysisRefPart",
+            "type": "object"
+          },
+          "AnalysisTextPart": {
+            "additionalProperties": false,
+            "description": "Flat text fragment for the simplified analysis stream.",
+            "properties": {
+              "type": {
+                "const": "text",
+                "default": "text",
+                "description": "Inline analysis part discriminator",
+                "title": "Type",
+                "type": "string"
+              },
+              "text": {
+                "description": "Natural-language text fragment",
+                "title": "Text",
+                "type": "string"
+              }
+            },
+            "required": [
+              "text"
+            ],
+            "title": "AnalysisTextPart",
+            "type": "object"
+          },
           "DataReference": {
             "additionalProperties": false,
             "description": "Individual data source reference with provenance metadata.\n\nUsed by the citation reference system to track the origin of \ndata points displayed in [[label:value:source]] citations.\nBackend injects these; frontend matches by (label, value, source) tuple.",
@@ -10055,6 +13122,235 @@
             "title": "ErrorChunk",
             "type": "object"
           },
+          "FactRow": {
+            "additionalProperties": false,
+            "description": "Single fact row for structured provenance alongside markdown.\n\nIdentifiers link to `ResultChunk.formula_fact_ids` and client-side rendering.",
+            "properties": {
+              "id": {
+                "description": "Stable fact identifier for cross-references (e.g. formula_fact_ids)",
+                "title": "Id",
+                "type": "string"
+              },
+              "source": {
+                "description": "Data source: quant (ledger), calc (computed), scout (market/external)",
+                "enum": [
+                  "quant",
+                  "calc",
+                  "scout"
+                ],
+                "title": "Source",
+                "type": "string"
+              },
+              "kind": {
+                "description": "Fact category for structured rendering and grouping",
+                "enum": [
+                  "metric",
+                  "price",
+                  "ratio",
+                  "cashflow",
+                  "simulation",
+                  "derived"
+                ],
+                "title": "Kind",
+                "type": "string"
+              },
+              "label": {
+                "description": "Human-readable label (e.g., 'Net Worth', 'Runway')",
+                "title": "Label",
+                "type": "string"
+              },
+              "numeric_value": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Numeric value when the fact has machine-readable magnitude",
+                "title": "Numeric Value"
+              },
+              "display_value": {
+                "description": "Formatted value string for display surfaces",
+                "title": "Display Value",
+                "type": "string"
+              },
+              "unit": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Unit label such as percent, months, shares, or currency",
+                "title": "Unit"
+              },
+              "currency": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Currency code when the fact is currency-denominated",
+                "title": "Currency"
+              },
+              "query_timestamp": {
+                "description": "ISO timestamp when the underlying data was fetched or derived",
+                "title": "Query Timestamp",
+                "type": "string"
+              },
+              "tool_name": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Tool or workflow name that produced this fact",
+                "title": "Tool Name"
+              },
+              "api_endpoint": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Endpoint or internal query identifier for provenance",
+                "title": "Api Endpoint"
+              },
+              "field_path": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Path to the originating field in the source payload",
+                "title": "Field Path"
+              },
+              "raw_fields": {
+                "anyOf": [
+                  {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Raw source fields used to construct this fact",
+                "title": "Raw Fields"
+              },
+              "url": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "External URL for scout facts when applicable",
+                "title": "Url"
+              },
+              "calculation_method": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Human-readable derivation note for calculated facts",
+                "title": "Calculation Method"
+              },
+              "confidence": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Optional confidence score for non-deterministic facts",
+                "title": "Confidence"
+              },
+              "fact_scope": {
+                "description": "Scope of the fact for downstream display and trust semantics",
+                "enum": [
+                  "user_financial",
+                  "external_market",
+                  "derived"
+                ],
+                "title": "Fact Scope",
+                "type": "string"
+              },
+              "group": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Optional UI grouping key",
+                "title": "Group"
+              },
+              "display_order": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Optional stable ordering within a group or section",
+                "title": "Display Order"
+              }
+            },
+            "required": [
+              "id",
+              "source",
+              "kind",
+              "label",
+              "display_value",
+              "query_timestamp",
+              "fact_scope"
+            ],
+            "title": "FactRow",
+            "type": "object"
+          },
           "LogChunk": {
             "additionalProperties": false,
             "description": "Agent execution log entry for real-time UI updates.\n\nEmitted during agent pipeline execution to show users\nwhat the AI is currently doing (Anti-Dopamine UX).\n\nFrontend Rendering:\n    Display as a timestamped activity feed, e.g.:\n    \"[Scout] Fetching AAPL market data...\"\n    \"[Quant] Analyzing 12-month cash flow...\"\n\nOpenAI-style Thinking Chain:\n    Use elapsed_ms and phase fields to render a collapsible\n    \"Thought for Xs\" UI component that groups steps by phase.",
@@ -10126,7 +13422,7 @@
                   }
                 ],
                 "default": null,
-                "description": "Elapsed time in milliseconds since stream start, for UI timing display",
+                "description": "Elapsed time in milliseconds since stream start",
                 "title": "Elapsed Ms"
               },
               "phase": {
@@ -10146,7 +13442,7 @@
                   }
                 ],
                 "default": null,
-                "description": "Pipeline phase for UI grouping in collapsible thinking chain",
+                "description": "Pipeline phase for UI grouping",
                 "title": "Phase"
               }
             },
@@ -10206,7 +13502,7 @@
           },
           "ResultChunk": {
             "additionalProperties": false,
-            "description": "Final result chunk containing the markdown response.\n\nThis is the last chunk emitted in a streaming response.\nFrontend should render markdown and optional source URLs.\n\nCitation Reference System:\n    The `references` field contains DataReference objects that provide\n    provenance metadata for [[label:value:source]] citations in markdown.\n    Frontend matches citations to references by (label, value, source) tuple.",
+            "description": "Final result chunk containing the markdown response.\n\nThis is the last chunk emitted in a streaming response.\nFrontend should render markdown and optional source URLs.\n\nNative SSE / structured artifacts:\n    Prefer `facts` and `parts` for structured clients; `markdown_compat` may\n    mirror legacy markdown when migrating.\n\nCitation Reference System (legacy):\n    The `references` field is a deprecated compatibility surface for\n    [[label:value:source]] citations; new emitters should prefer `facts` where\n    possible. Frontend may still match citations to `references` by\n    (label, value, source) tuple.",
             "properties": {
               "type": {
                 "const": "result",
@@ -10220,6 +13516,19 @@
                 "title": "Markdown",
                 "type": "string"
               },
+              "markdown_compat": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Optional markdown mirror for clients expecting a legacy-only shape",
+                "title": "Markdown Compat"
+              },
               "source_urls": {
                 "description": "Reference links collected from Scout/web search",
                 "items": {
@@ -10232,23 +13541,207 @@
                 "additionalProperties": {
                   "type": "string"
                 },
-                "description": "LaTeX formulas from Quant calculations (e.g., opportunity_cost, concentration_ratio)",
+                "description": "LaTeX formulas from Quant (e.g. opportunity_cost, concentration_ratio)",
                 "title": "Formulas",
                 "type": "object"
               },
+              "formula_fact_ids": {
+                "additionalProperties": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "description": "Maps formula keys to FactRow.id values used in their derivation",
+                "title": "Formula Fact Ids",
+                "type": "object"
+              },
               "references": {
-                "description": "Data source references for citation provenance tracking",
+                "description": "Deprecated compatibility: DataReference list for legacy citation UI; prefer structured `facts` when emitting native SSE.",
                 "items": {
                   "$ref": "#/components/schemas/DataReference"
                 },
                 "title": "References",
                 "type": "array"
+              },
+              "facts": {
+                "description": "Structured facts backing numeric claims in markdown or `parts`",
+                "items": {
+                  "$ref": "#/components/schemas/FactRow"
+                },
+                "title": "Facts",
+                "type": "array"
+              },
+              "sources": {
+                "description": "External sources gathered during native tool execution",
+                "items": {
+                  "$ref": "#/components/schemas/SourceRow"
+                },
+                "title": "Sources",
+                "type": "array"
+              },
+              "approvals": {
+                "description": "Pending approval cards surfaced during the turn",
+                "items": {
+                  "$ref": "#/components/schemas/SseApprovalPayload"
+                },
+                "title": "Approvals",
+                "type": "array"
+              },
+              "usage": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/UsageSummary"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Optional final token usage summary"
+              },
+              "duration_ms": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Optional end-to-end pipeline duration in milliseconds",
+                "title": "Duration Ms"
+              },
+              "parts": {
+                "anyOf": [
+                  {
+                    "items": {
+                      "discriminator": {
+                        "mapping": {
+                          "ref": "#/components/schemas/AnalysisRefPart",
+                          "text": "#/components/schemas/AnalysisTextPart"
+                        },
+                        "propertyName": "type"
+                      },
+                      "oneOf": [
+                        {
+                          "$ref": "#/components/schemas/AnalysisTextPart"
+                        },
+                        {
+                          "$ref": "#/components/schemas/AnalysisRefPart"
+                        }
+                      ]
+                    },
+                    "type": "array"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Flat structured analysis parts for tool-calling/native SSE clients",
+                "title": "Parts"
+              },
+              "stream_version": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Optional stream or contract version for client feature detection",
+                "title": "Stream Version"
               }
             },
             "required": [
               "markdown"
             ],
             "title": "ResultChunk",
+            "type": "object"
+          },
+          "SourceRow": {
+            "additionalProperties": false,
+            "description": "Structured external source surfaced by native xAI tools.",
+            "properties": {
+              "url": {
+                "description": "Canonical source URL",
+                "title": "Url",
+                "type": "string"
+              },
+              "title": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Optional source title",
+                "title": "Title"
+              },
+              "source_type": {
+                "default": "web",
+                "description": "Source family such as web or x",
+                "title": "Source Type",
+                "type": "string"
+              }
+            },
+            "required": [
+              "url"
+            ],
+            "title": "SourceRow",
+            "type": "object"
+          },
+          "SseApprovalPayload": {
+            "additionalProperties": false,
+            "description": "SSE `approval`: a pending ledger mutation awaiting user confirmation.",
+            "properties": {
+              "proposal_id": {
+                "minLength": 1,
+                "title": "Proposal Id",
+                "type": "string"
+              },
+              "action_type": {
+                "minLength": 1,
+                "title": "Action Type",
+                "type": "string"
+              },
+              "summary": {
+                "minLength": 1,
+                "title": "Summary",
+                "type": "string"
+              },
+              "details": {
+                "additionalProperties": true,
+                "title": "Details",
+                "type": "object"
+              },
+              "impact": {
+                "anyOf": [
+                  {
+                    "additionalProperties": true,
+                    "type": "object"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Impact"
+              }
+            },
+            "required": [
+              "proposal_id",
+              "action_type",
+              "summary"
+            ],
+            "title": "SseApprovalPayload",
             "type": "object"
           },
           "TextStreamChunk": {
@@ -10272,6 +13765,29 @@
               "content"
             ],
             "title": "TextStreamChunk",
+            "type": "object"
+          },
+          "UsageSummary": {
+            "additionalProperties": false,
+            "description": "Compact token accounting for the final Responses turn.",
+            "properties": {
+              "input_tokens": {
+                "default": 0,
+                "title": "Input Tokens",
+                "type": "integer"
+              },
+              "output_tokens": {
+                "default": 0,
+                "title": "Output Tokens",
+                "type": "integer"
+              },
+              "reasoning_tokens": {
+                "default": 0,
+                "title": "Reasoning Tokens",
+                "type": "integer"
+              }
+            },
+            "title": "UsageSummary",
             "type": "object"
           }
         },

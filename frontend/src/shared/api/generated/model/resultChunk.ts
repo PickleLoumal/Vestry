@@ -10,7 +10,11 @@ import type { ResultChunkFormulas } from './resultChunkFormulas'
 import type { ResultChunkFormulaFactIds } from './resultChunkFormulaFactIds'
 import type { DataReference } from './dataReference'
 import type { FactRow } from './factRow'
-import type { ResultChunkDocument } from './resultChunkDocument'
+import type { SourceRow } from './sourceRow'
+import type { SseApprovalPayload } from './sseApprovalPayload'
+import type { ResultChunkUsage } from './resultChunkUsage'
+import type { ResultChunkDurationMs } from './resultChunkDurationMs'
+import type { ResultChunkParts } from './resultChunkParts'
 import type { ResultChunkStreamVersion } from './resultChunkStreamVersion'
 
 /**
@@ -20,7 +24,7 @@ This is the last chunk emitted in a streaming response.
 Frontend should render markdown and optional source URLs.
 
 Native SSE / structured artifacts:
-    Prefer `facts` and `document` for structured clients; `markdown_compat` may
+    Prefer `facts` and `parts` for structured clients; `markdown_compat` may
     mirror legacy markdown when migrating.
 
 Citation Reference System (legacy):
@@ -44,10 +48,18 @@ export interface ResultChunk {
   formula_fact_ids?: ResultChunkFormulaFactIds
   /** Deprecated compatibility: DataReference list for legacy citation UI; prefer structured `facts` when emitting native SSE. */
   references?: DataReference[]
-  /** Structured facts backing numeric claims in markdown or `document` */
+  /** Structured facts backing numeric claims in markdown or `parts` */
   facts?: FactRow[]
-  /** Structured narrative artifact when using schema-guided native SSE */
-  document?: ResultChunkDocument
+  /** External sources gathered during native tool execution */
+  sources?: SourceRow[]
+  /** Pending approval cards surfaced during the turn */
+  approvals?: SseApprovalPayload[]
+  /** Optional final token usage summary */
+  usage?: ResultChunkUsage
+  /** Optional end-to-end pipeline duration in milliseconds */
+  duration_ms?: ResultChunkDurationMs
+  /** Flat structured analysis parts for tool-calling/native SSE clients */
+  parts?: ResultChunkParts
   /** Optional stream or contract version for client feature detection */
   stream_version?: ResultChunkStreamVersion
 }

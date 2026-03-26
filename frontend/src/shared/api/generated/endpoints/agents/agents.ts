@@ -27,6 +27,8 @@ import type {
   GetSessionHistoryAgentsSessionsSessionIdHistoryGetParams,
   GetSessionsAgentsSessionsGetParams,
   HTTPValidationError,
+  ProposalDecisionRequest,
+  ProposalDecisionResponse,
   SwitchProviderAgentsProviderPost200,
   SwitchProviderAgentsProviderPostBody,
   VerifyRequest,
@@ -168,8 +170,8 @@ export const useAnalyzeStreamAgentsAnalyzeStreamPost = <
 /**
  * Native SSE analysis stream (parallel to `/analyze/stream` NDJSON).
 
-Emits `text/event-stream` with event types: `log`, `fact`, `delta`, `ref`,
-terminal `done`, or `error`.
+Emits `text/event-stream` with event types: `thinking`, `tool_start`,
+`tool_end`, `text`, `ref`, `source`, terminal `done`, or `error`.
  * @summary Analyze Sse
  */
 export type analyzeSseAgentsAnalyzeSsePostResponse200 = {
@@ -410,9 +412,122 @@ export const useVerifyResponseAgentsVerifyPost = <
   return useMutation(mutationOptions, queryClient)
 }
 /**
- * Lightweight endpoint: frontend notifies backend of provider switch.
+ * Approve or reject a pending ledger proposal.
+ * @summary Approve Proposal
+ */
+export type approveProposalAgentsApprovePostResponse200 = {
+  data: ProposalDecisionResponse
+  status: 200
+}
 
-Logs the switch and returns the resolved model name so the frontend
+export type approveProposalAgentsApprovePostResponse422 = {
+  data: HTTPValidationError
+  status: 422
+}
+
+export type approveProposalAgentsApprovePostResponseSuccess =
+  approveProposalAgentsApprovePostResponse200 & {
+    headers: Headers
+  }
+export type approveProposalAgentsApprovePostResponseError =
+  approveProposalAgentsApprovePostResponse422 & {
+    headers: Headers
+  }
+
+export type approveProposalAgentsApprovePostResponse =
+  | approveProposalAgentsApprovePostResponseSuccess
+  | approveProposalAgentsApprovePostResponseError
+
+export const getApproveProposalAgentsApprovePostUrl = () => {
+  return `/agents/approve`
+}
+
+export const approveProposalAgentsApprovePost = async (
+  proposalDecisionRequest: ProposalDecisionRequest,
+  options?: RequestInit
+): Promise<approveProposalAgentsApprovePostResponse> => {
+  return customFetch<approveProposalAgentsApprovePostResponse>(
+    getApproveProposalAgentsApprovePostUrl(),
+    {
+      ...options,
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...options?.headers },
+      body: JSON.stringify(proposalDecisionRequest),
+    }
+  )
+}
+
+export const getApproveProposalAgentsApprovePostMutationOptions = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof approveProposalAgentsApprovePost>>,
+    TError,
+    { data: ProposalDecisionRequest },
+    TContext
+  >
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof approveProposalAgentsApprovePost>>,
+  TError,
+  { data: ProposalDecisionRequest },
+  TContext
+> => {
+  const mutationKey = ['approveProposalAgentsApprovePost']
+  const { mutation: mutationOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey } }
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof approveProposalAgentsApprovePost>>,
+    { data: ProposalDecisionRequest }
+  > = (props) => {
+    const { data } = props ?? {}
+
+    return approveProposalAgentsApprovePost(data)
+  }
+
+  return { mutationFn, ...mutationOptions }
+}
+
+export type ApproveProposalAgentsApprovePostMutationResult = NonNullable<
+  Awaited<ReturnType<typeof approveProposalAgentsApprovePost>>
+>
+export type ApproveProposalAgentsApprovePostMutationBody = ProposalDecisionRequest
+export type ApproveProposalAgentsApprovePostMutationError = HTTPValidationError
+
+/**
+ * @summary Approve Proposal
+ */
+export const useApproveProposalAgentsApprovePost = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof approveProposalAgentsApprovePost>>,
+      TError,
+      { data: ProposalDecisionRequest },
+      TContext
+    >
+  },
+  queryClient?: QueryClient
+): UseMutationResult<
+  Awaited<ReturnType<typeof approveProposalAgentsApprovePost>>,
+  TError,
+  { data: ProposalDecisionRequest },
+  TContext
+> => {
+  const mutationOptions = getApproveProposalAgentsApprovePostMutationOptions(options)
+
+  return useMutation(mutationOptions, queryClient)
+}
+/**
+ * Lightweight endpoint: frontend notifies backend of model lane switch.
+
+Logs the switch and returns the resolved Grok model so the frontend
 gets instant confirmation that the backend acknowledged the change.
  * @summary Switch Provider
  */

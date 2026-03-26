@@ -30,12 +30,44 @@ export interface SseFactPayload {
   fact: FactRow;
 }
 
-export interface SseDeltaPayload {
+export interface SseThinkingPayload {
+  reasoning_tokens: number;
+}
+
+export interface SseToolStartPayload {
+  call_id: string;
+  tool_name: string;
+  is_native: boolean;
+}
+
+export interface SseToolEndPayload {
+  call_id: string;
+  tool_name: string;
+  summary: string;
+  duration_ms: number;
+  evidence?: FactRow[] | null;
+}
+
+export interface SseTextPayload {
   text: string;
 }
 
 export interface SseRefPayload {
   fact_id: string;
+}
+
+export interface SseApprovalPayload {
+  proposal_id: string;
+  action_type: string;
+  summary: string;
+  details: Record<string, unknown>;
+  impact?: Record<string, unknown> | null;
+}
+
+export interface SseSourcePayload {
+  url: string;
+  title?: string | null;
+  source_type: string;
 }
 
 export interface SseDonePayload {
@@ -50,8 +82,13 @@ export interface SseDonePayload {
 export type AnalysisSseEvent =
   | { event: "log"; data: LogChunk }
   | { event: "fact"; data: SseFactPayload }
-  | { event: "delta"; data: SseDeltaPayload }
+  | { event: "thinking"; data: SseThinkingPayload }
+  | { event: "tool_start"; data: SseToolStartPayload }
+  | { event: "tool_end"; data: SseToolEndPayload }
+  | { event: "text"; data: SseTextPayload }
   | { event: "ref"; data: SseRefPayload }
+  | { event: "approval"; data: SseApprovalPayload }
+  | { event: "source"; data: SseSourcePayload }
   | { event: "done"; data: SseDonePayload }
   | { event: "error"; data: ErrorChunk };
 
@@ -155,10 +192,44 @@ const toAnalysisSseEvent = (event: string, payload: unknown): AnalysisSseEvent |
         }
       };
     }
-    case "delta": {
+    case "thinking": {
       const record = requireRecord(payload, event);
       return {
-        event: "delta",
+        event: "thinking",
+        data: {
+          reasoning_tokens:
+            typeof record.reasoning_tokens === "number" ? record.reasoning_tokens : 0
+        }
+      };
+    }
+    case "tool_start": {
+      const record = requireRecord(payload, event);
+      return {
+        event: "tool_start",
+        data: {
+          call_id: requireString(record.call_id, "call_id", event),
+          tool_name: requireString(record.tool_name, "tool_name", event),
+          is_native: typeof record.is_native === "boolean" ? record.is_native : false
+        }
+      };
+    }
+    case "tool_end": {
+      const record = requireRecord(payload, event);
+      return {
+        event: "tool_end",
+        data: {
+          call_id: requireString(record.call_id, "call_id", event),
+          tool_name: requireString(record.tool_name, "tool_name", event),
+          summary: requireString(record.summary, "summary", event),
+          duration_ms: typeof record.duration_ms === "number" ? record.duration_ms : 0,
+          evidence: Array.isArray(record.evidence) ? (record.evidence as FactRow[]) : null
+        }
+      };
+    }
+    case "text": {
+      const record = requireRecord(payload, event);
+      return {
+        event: "text",
         data: {
           text: typeof record.text === "string" ? record.text : ""
         }
@@ -170,6 +241,30 @@ const toAnalysisSseEvent = (event: string, payload: unknown): AnalysisSseEvent |
         event: "ref",
         data: {
           fact_id: requireString(record.fact_id, "fact_id", event)
+        }
+      };
+    }
+    case "approval": {
+      const record = requireRecord(payload, event);
+      return {
+        event: "approval",
+        data: {
+          proposal_id: requireString(record.proposal_id, "proposal_id", event),
+          action_type: requireString(record.action_type, "action_type", event),
+          summary: requireString(record.summary, "summary", event),
+          details: isRecord(record.details) ? record.details : {},
+          impact: isRecord(record.impact) ? record.impact : null
+        }
+      };
+    }
+    case "source": {
+      const record = requireRecord(payload, event);
+      return {
+        event: "source",
+        data: {
+          url: requireString(record.url, "url", event),
+          title: typeof record.title === "string" ? record.title : null,
+          source_type: typeof record.source_type === "string" ? record.source_type : "web"
         }
       };
     }

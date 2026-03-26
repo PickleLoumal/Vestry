@@ -1,11 +1,12 @@
 /**
  * Streaming API Handler with Zod Runtime Validation
  *
- * This module handles NDJSON streaming responses from the backend's
- * agent pipeline, providing type-safe parsing and real-time validation.
+ * This module handles both Responses-native SSE and legacy NDJSON streams
+ * from the backend agent pipeline, providing type-safe parsing and
+ * real-time validation.
  *
  * Architecture:
- *   Backend (FastAPI) → NDJSON → StreamParser → Zod Validation → UI
+ *   Backend (FastAPI) → SSE / NDJSON → StreamParser → Zod Validation → UI
  *
  * @see vestry/presentation/schemas/streaming.py (backend definitions)
  * @see .cursor/rules/project-rules/schema-registry.mdc (type sync guide)
@@ -16,11 +17,16 @@ import { z } from 'zod'
 import { getApiBaseUrl, getAuthToken } from './runtime'
 import type {
   AnalysisSseEvent,
+  SseApprovalPayload,
   SseDonePayload,
-  SseDeltaPayload,
   SseErrorChunk,
   SseFactPayload,
   SseRefPayload,
+  SseSourcePayload,
+  SseTextPayload,
+  SseThinkingPayload,
+  SseToolEndPayload,
+  SseToolStartPayload,
 } from './sse'
 
 // =============================================================================
@@ -76,6 +82,26 @@ export const AnalysisPartSchema = z.discriminatedUnion('type', [
 ])
 
 export const FormulaFactIdsSchema = z.record(z.array(z.string())).default({})
+
+export const SourceRowSchema = z.object({
+  url: z.string().min(1),
+  title: z.string().nullable().optional(),
+  source_type: z.string().default('web'),
+})
+
+export const UsageSummarySchema = z.object({
+  input_tokens: z.number().default(0),
+  output_tokens: z.number().default(0),
+  reasoning_tokens: z.number().default(0),
+})
+
+export const ApprovalRowSchema = z.object({
+  proposal_id: z.string().min(1),
+  action_type: z.string().min(1),
+  summary: z.string().min(1),
+  details: z.record(z.unknown()).default({}),
+  impact: z.record(z.unknown()).nullable().optional(),
+})
 
 /**
  * Log chunk schema for agent activity logs.
@@ -160,6 +186,14 @@ export const ResultChunkSchema = z.object({
   references: z.array(DataReferenceSchema).default([]),
   /** Structured facts backing the response */
   facts: z.array(FactRowSchema).default([]),
+  /** External sources gathered during native tool execution */
+  sources: z.array(SourceRowSchema).default([]),
+  /** Approval cards for write-intent proposals */
+  approvals: z.array(ApprovalRowSchema).default([]),
+  /** Final token usage summary when available */
+  usage: UsageSummarySchema.nullable().optional(),
+  /** End-to-end pipeline duration in milliseconds */
+  duration_ms: z.number().nullable().optional(),
   /** Flat structured analysis parts for the new SSE contract */
   parts: z.array(AnalysisPartSchema).nullable().optional(),
   /** Optional stream version for compatibility routing */
@@ -243,6 +277,9 @@ export type AnalysisTextPart = z.infer<typeof AnalysisTextPartSchema>
 export type AnalysisRefPart = z.infer<typeof AnalysisRefPartSchema>
 export type AnalysisPart = z.infer<typeof AnalysisPartSchema>
 export type FormulaFactIds = z.infer<typeof FormulaFactIdsSchema>
+export type SourceRow = z.infer<typeof SourceRowSchema>
+export type UsageSummary = z.infer<typeof UsageSummarySchema>
+export type ApprovalRow = z.infer<typeof ApprovalRowSchema>
 
 // =============================================================================
 // Stream Parser
@@ -286,9 +323,24 @@ export interface StreamParserOptions {
   onFact?: (payload: SseFactPayload) => void
 
   /**
-   * SSE-only: append a streamed text fragment.
+   * SSE-only: reasoning progress update from the Responses API.
    */
-  onDelta?: (payload: SseDeltaPayload) => void
+  onThinking?: (payload: SseThinkingPayload) => void
+
+  /**
+   * SSE-only: tool execution started.
+   */
+  onToolStart?: (payload: SseToolStartPayload) => void
+
+  /**
+   * SSE-only: tool execution completed.
+   */
+  onToolEnd?: (payload: SseToolEndPayload) => void
+
+  /**
+   * SSE-only: append a streamed prose fragment.
+   */
+  onText?: (payload: SseTextPayload) => void
 
   /**
    * SSE-only: append a streamed fact reference.
@@ -296,9 +348,19 @@ export interface StreamParserOptions {
   onRef?: (payload: SseRefPayload) => void
 
   /**
+   * SSE-only: a write proposal is ready for approval.
+   */
+  onApproval?: (payload: SseApprovalPayload) => void
+
+  /**
    * SSE-only: authoritative terminal flat-parts artifact.
    */
   onDone?: (payload: SseDonePayload) => void
+
+  /**
+   * SSE-only: one external source surfaced during streaming.
+   */
+  onSource?: (payload: SseSourcePayload) => void
 
   /**
    * SSE-only: low-level event hook for debugging / advanced consumers.
@@ -319,7 +381,7 @@ export interface StreamParserOptions {
 }
 
 /**
- * Parse NDJSON streaming response with Zod runtime validation.
+ * Parse legacy NDJSON streaming response with Zod runtime validation.
  *
  * @example
  * ```typescript
@@ -574,12 +636,17 @@ export async function streamAgentChat(options: {
 
 export type {
   AnalysisSseEvent,
-  SseDeltaPayload,
   SseDonePayload,
   SseErrorChunk,
   SseErrorPayload,
   SseFactPayload,
   SseRefPayload,
+  SseApprovalPayload,
+  SseSourcePayload,
+  SseTextPayload,
+  SseThinkingPayload,
+  SseToolEndPayload,
+  SseToolStartPayload,
   SseParserOptions,
 } from './sse'
 

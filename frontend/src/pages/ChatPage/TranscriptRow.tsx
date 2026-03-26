@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
-import type { ChatMessage } from './types';
-import type { LogChunk } from '@/shared/api/streaming';
+import type { ChatMessage, ThinkingTimelineEvent } from './types';
+import { ApprovalCard } from './ApprovalCard';
 import { Markdown } from '@/components/widgets/Markdown';
 import { ThinkingBlock } from './ThinkingBlock';
 
@@ -8,9 +8,10 @@ interface TranscriptRowProps {
   msg: ChatMessage;
   /** Called when user clicks the Verify button */
   onVerify?: (msg: ChatMessage) => void;
+  onApprovalDecision?: (messageId: number, proposalId: string, approved: boolean) => Promise<void> | void;
 }
 
-export const TranscriptRow = ({ msg, onVerify }: TranscriptRowProps) => {
+export const TranscriptRow = ({ msg, onVerify, onApprovalDecision }: TranscriptRowProps) => {
   // Staggered reveal: after verificationMap arrives, delay one frame then reveal
   const [revealed, setRevealed] = useState(false);
 
@@ -39,7 +40,7 @@ export const TranscriptRow = ({ msg, onVerify }: TranscriptRowProps) => {
 
   // System/Loading message - Thinking block + streaming markdown
   if (msg.isLoading) {
-    const thinkingSteps: LogChunk[] = msg.thinkingSteps ?? [];
+    const thinkingSteps = (msg.thinkingSteps ?? []) as import('@/shared/api/streaming').LogChunk[];
 
     const hasStreamingContent = !!msg.streamingMarkdown;
     
@@ -50,6 +51,7 @@ export const TranscriptRow = ({ msg, onVerify }: TranscriptRowProps) => {
           startTime={msg.thinkingStartTime ?? Date.now()}
           isComplete={false}
           placeholderText={hasStreamingContent ? undefined : (msg.content || 'Initiating analysis…')}
+          reasoningText={msg.reasoningText}
         />
         {/* Token-by-token streaming content — renders as markdown arrives */}
         {hasStreamingContent && (
@@ -76,7 +78,11 @@ export const TranscriptRow = ({ msg, onVerify }: TranscriptRowProps) => {
   };
 
   // Check if we have sources to display
-  const hasSourceUrls = msg.sourceUrls && msg.sourceUrls.length > 0;
+  const sourceUrls =
+    msg.sourceUrls && msg.sourceUrls.length > 0
+      ? msg.sourceUrls
+      : (msg.sources ?? []).map((source) => source.url);
+  const hasSourceUrls = sourceUrls.length > 0;
 
   // Markdown response
   return (
@@ -85,9 +91,10 @@ export const TranscriptRow = ({ msg, onVerify }: TranscriptRowProps) => {
       {hasThinkingSteps && (
         <div className="mb-6">
           <ThinkingBlock 
-            steps={msg.thinkingSteps!}
+            steps={msg.thinkingSteps! as import('@/shared/api/streaming').LogChunk[]}
             startTime={msg.thinkingStartTime ?? Date.now()}
             isComplete={true}
+            reasoningText={msg.reasoningText}
           />
         </div>
       )}
@@ -101,6 +108,22 @@ export const TranscriptRow = ({ msg, onVerify }: TranscriptRowProps) => {
           claimsRevealed={revealed}
         />
       </div>
+
+      {msg.approvals && msg.approvals.length > 0 && (
+        <div className="mt-4 space-y-3 max-w-3xl">
+          {msg.approvals.map((approval) => (
+            <ApprovalCard
+              key={approval.proposal_id}
+              approval={approval}
+              onDecision={
+                onApprovalDecision
+                  ? async (proposalId, approved) => onApprovalDecision(msg.id, proposalId, approved)
+                  : undefined
+              }
+            />
+          ))}
+        </div>
+      )}
 
       {/* Footer: Verify Button + Source Stack */}
       {!msg.isLoading && msg.markdown && onVerify && (
@@ -134,7 +157,7 @@ export const TranscriptRow = ({ msg, onVerify }: TranscriptRowProps) => {
         <div className="mt-8 flex items-center gap-4">
           <div className="flex items-center gap-2">
             <div className="flex items-center -space-x-1.5">
-              {msg.sourceUrls!.slice(0, 5).map((url, idx) => {
+              {sourceUrls.slice(0, 5).map((url, idx) => {
                 const domain = getDomain(url);
                 const faviconUrl = `https://www.google.com/s2/favicons?domain=${domain}&sz=16`;
                 return (
@@ -164,7 +187,7 @@ export const TranscriptRow = ({ msg, onVerify }: TranscriptRowProps) => {
               })}
             </div>
             <span className="text-[11px] text-zinc-400">
-              {msg.sourceUrls!.length} source{msg.sourceUrls!.length > 1 ? 's' : ''}
+              {sourceUrls.length} source{sourceUrls.length > 1 ? 's' : ''}
             </span>
           </div>
         </div>

@@ -21,6 +21,7 @@ from vestry.application.services.analysis import AnalysisService
 from vestry.config import get_settings
 from vestry.infrastructure.rag.memory import MemoryService
 from vestry.infrastructure.rag.models import Interaction
+from vestry.orchestrator.responses_loop import RuntimeCompleted, RuntimeToolEnd, RuntimeToolStart
 
 
 def _deterministic_embedding(text: str, dim: int) -> list[float]:
@@ -266,7 +267,6 @@ async def test_pipeline_get_session_history_includes_structured_fields_from_inte
     pipe = PipelineService(
         orchestrator=AsyncMock(),
         guardian_agent=AsyncMock(),
-        strategist_agent=AsyncMock(),
         memory_service=mem,
     )
     out = await pipe.get_session_history("s1", limit=5)
@@ -300,29 +300,38 @@ def _last_result_chunk(lines: list[str]) -> dict[str, Any]:
 async def test_deep_scan_stream_terminal_result_chunk_contract_critical_health():
     from vestry.application.services.pipeline import PipelineService
     from vestry.domain.health import DataHealthReport
-    from vestry.orchestrator.models import OrchestrationResult
 
-    result = OrchestrationResult(
-        output_schema="general_advice",
-        quant_report=None,
-        scout_payload=None,
-        health=DataHealthReport.unavailable(failed_sources=["ledger_sql"]),
-        tool_calls=[],
-        reasoning="t",
-        cfo_knowledge=[],
-    )
-    orchestrator = SimpleNamespace(run=AsyncMock(return_value=result))
+    class _EventOrchestrator:
+        async def close(self) -> None:
+            return None
+
+        async def run(self, *args, **kwargs):
+            yield RuntimeToolStart(call_id="call_1", tool_name="quant_deep_scan", is_native=False)
+            yield RuntimeToolEnd(
+                call_id="call_1",
+                tool_name="quant_deep_scan",
+                is_native=False,
+                summary="No data available",
+                output={"health": DataHealthReport.unavailable(failed_sources=["ledger_sql"]).model_dump(mode="json")},
+                duration_ms=10,
+                facts=[],
+            )
+            yield RuntimeCompleted(
+                response_id="resp_health",
+                usage={"input_tokens": 1, "output_tokens": 1, "reasoning_tokens": 0},
+            )
+
+    orchestrator = _EventOrchestrator()
     service = PipelineService(
         orchestrator=orchestrator,
         guardian_agent=MagicMock(),
-        strategist_agent=MagicMock(),
         memory_service=None,
     )
     service._sql_repo = SimpleNamespace(get_expense_category_names=AsyncMock(return_value=[]))
 
     lines = [ln async for ln in service.deep_scan_stream(query="q", session_id="s-critical")]
     chunk = _last_result_chunk(lines)
-    assert chunk["stream_version"] == "ndjson_v1"
+    assert chunk["stream_version"] == "ndjson_v2"
     assert chunk["markdown_compat"] == chunk["markdown"]
     assert chunk["facts"] == []
     assert chunk["formulas"] == {}
@@ -334,29 +343,38 @@ async def test_deep_scan_stream_terminal_result_chunk_contract_critical_health()
 async def test_deep_scan_stream_terminal_result_chunk_contract_onboarding():
     from vestry.application.services.pipeline import PipelineService
     from vestry.domain.health import DataHealthReport
-    from vestry.orchestrator.models import OrchestrationResult
 
-    result = OrchestrationResult(
-        output_schema="general_advice",
-        quant_report=None,
-        scout_payload=None,
-        health=DataHealthReport.empty(),
-        tool_calls=[],
-        reasoning="t",
-        cfo_knowledge=[],
-    )
-    orchestrator = SimpleNamespace(run=AsyncMock(return_value=result))
+    class _EventOrchestrator:
+        async def close(self) -> None:
+            return None
+
+        async def run(self, *args, **kwargs):
+            yield RuntimeToolStart(call_id="call_1", tool_name="quant_deep_scan", is_native=False)
+            yield RuntimeToolEnd(
+                call_id="call_1",
+                tool_name="quant_deep_scan",
+                is_native=False,
+                summary="Onboarding required",
+                output={"health": DataHealthReport.empty().model_dump(mode="json")},
+                duration_ms=10,
+                facts=[],
+            )
+            yield RuntimeCompleted(
+                response_id="resp_onboard",
+                usage={"input_tokens": 1, "output_tokens": 1, "reasoning_tokens": 0},
+            )
+
+    orchestrator = _EventOrchestrator()
     service = PipelineService(
         orchestrator=orchestrator,
         guardian_agent=MagicMock(),
-        strategist_agent=MagicMock(),
         memory_service=None,
     )
     service._sql_repo = SimpleNamespace(get_expense_category_names=AsyncMock(return_value=[]))
 
     lines = [ln async for ln in service.deep_scan_stream(query="q", session_id="s-onboard")]
     chunk = _last_result_chunk(lines)
-    assert chunk["stream_version"] == "ndjson_v1"
+    assert chunk["stream_version"] == "ndjson_v2"
     assert chunk["markdown_compat"] == chunk["markdown"]
     assert chunk["facts"] == []
     assert chunk["formulas"] == {}
@@ -367,49 +385,57 @@ async def test_deep_scan_stream_terminal_result_chunk_contract_onboarding():
 async def test_deep_scan_stream_terminal_result_chunk_contract_pipeline_exception():
     from vestry.application.services.pipeline import PipelineService
 
-    orchestrator = SimpleNamespace(run=AsyncMock(side_effect=RuntimeError("boom")))
+    class _FailingOrchestrator:
+        async def close(self) -> None:
+            return None
+
+        async def run(self, *args, **kwargs):
+            raise RuntimeError("boom")
+            yield  # pragma: no cover
+
+    orchestrator = _FailingOrchestrator()
     service = PipelineService(
         orchestrator=orchestrator,
         guardian_agent=MagicMock(),
-        strategist_agent=MagicMock(),
         memory_service=None,
     )
     service._sql_repo = SimpleNamespace(get_expense_category_names=AsyncMock(return_value=[]))
 
     lines = [ln async for ln in service.deep_scan_stream(query="q", session_id="s-err")]
     chunk = _last_result_chunk(lines)
-    assert chunk["stream_version"] == "ndjson_v1"
+    assert chunk["stream_version"] == "ndjson_v2"
     assert chunk["markdown_compat"] == chunk["markdown"]
     assert chunk["facts"] == []
     assert chunk["formulas"] == {}
     assert chunk["formula_fact_ids"] == {}
 
 
-class _StreamStrategist:
-    async def synthesize_stream(self, **_kwargs):
-        yield "ok"
-
-    async def close(self):
-        return None
-
-
 @pytest.mark.asyncio
 async def test_deep_scan_stream_reuses_interaction_id_for_store_and_entity_extraction():
     from vestry.application.services.pipeline import PipelineService
-    from vestry.domain.health import DataHealthReport
     from vestry.infrastructure.rag.models import MemoryContext
-    from vestry.orchestrator.models import OrchestrationResult, ToolCallRecord
 
-    result = OrchestrationResult(
-        output_schema="general_advice",
-        quant_report=None,
-        scout_payload={"source_urls": []},
-        health=DataHealthReport.healthy(),
-        tool_calls=[ToolCallRecord(name="quant_get_balance", ok=True)],
-        reasoning="t",
-        cfo_knowledge=[],
-    )
-    orchestrator = SimpleNamespace(run=AsyncMock(return_value=result))
+    class _EventOrchestrator:
+        async def close(self) -> None:
+            return None
+
+        async def run(self, *args, **kwargs):
+            yield RuntimeToolStart(call_id="call_1", tool_name="quant_get_balance", is_native=False)
+            yield RuntimeToolEnd(
+                call_id="call_1",
+                tool_name="quant_get_balance",
+                is_native=False,
+                summary="Loaded current balance snapshot",
+                output={"balance": {"net_worth": 100}},
+                duration_ms=10,
+                facts=[],
+            )
+            yield RuntimeCompleted(
+                response_id="resp_ok",
+                usage={"input_tokens": 1, "output_tokens": 1, "reasoning_tokens": 0},
+            )
+
+    orchestrator = _EventOrchestrator()
     mem = MagicMock()
     mem.retrieve_context = AsyncMock(return_value=MemoryContext())
     mem.store_interaction = AsyncMock()
@@ -420,7 +446,6 @@ async def test_deep_scan_stream_reuses_interaction_id_for_store_and_entity_extra
     service = PipelineService(
         orchestrator=orchestrator,
         guardian_agent=MagicMock(),
-        strategist_agent=_StreamStrategist(),
         memory_service=mem,
         entity_extractor=entity_extractor,
     )

@@ -96,6 +96,10 @@ class Settings(BaseSettings):
         default="grok-4.20-0309-non-reasoning",
         description="x.ai agent model (grok-4.20-0309-non-reasoning recommended for agent tools)",
     )
+    xai_reasoning_model: str = Field(
+        default="grok-4.20-reasoning",
+        description="x.ai reasoning model for Responses-native deep analysis",
+    )
     xai_search_enabled: bool = Field(
         default=True,
         description="Enable x.ai agent search (requires xai_api_key)",

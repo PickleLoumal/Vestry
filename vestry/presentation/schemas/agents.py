@@ -26,7 +26,7 @@ class ChatStreamRequest(BaseModel):
             "example": {
                 "query": "How is my portfolio doing compared to inflation?",
                 "session_id": "550e8400-e29b-41d4-a716-446655440000",
-                "provider": "xai",
+                "model": "reasoning",
             }
         },
     )
@@ -45,7 +45,12 @@ class ChatStreamRequest(BaseModel):
 
     provider: Literal["xai", "gemini"] | None = Field(
         default=None,
-        description="LLM provider to use: 'xai' for xAI/Grok, 'gemini' for Google Gemini. Defaults to config.llm_provider.",
+        description="Deprecated provider override kept for backward compatibility. Non-xAI values are ignored by the Responses-native pipeline.",
+    )
+
+    model: Literal["fast", "reasoning"] | None = Field(
+        default=None,
+        description="Preferred Grok lane. `fast` uses the standard xAI chat model; `reasoning` uses the Responses-native reasoning model.",
     )
 
 
@@ -138,6 +143,46 @@ class VerifyResponse(BaseModel):
         default="deterministic",
         description="Which verification layers were invoked",
     )
+
+
+class ProposalDecisionRequest(BaseModel):
+    """Request schema for POST /agents/approve."""
+
+    model_config = ConfigDict(
+        strict=True,
+        extra="forbid",
+    )
+
+    proposal_id: str = Field(min_length=1)
+    approved: bool
+
+
+class ProposalResponse(BaseModel):
+    """API-safe projection of a proposal record."""
+
+    model_config = ConfigDict(strict=True)
+
+    proposal_id: str
+    session_id: str
+    actor: str
+    action_type: str
+    summary: str
+    details: dict[str, Any] = Field(default_factory=dict)
+    impact_snapshot: dict[str, Any] = Field(default_factory=dict)
+    payload: dict[str, Any] = Field(default_factory=dict)
+    status: str
+    created_at: str
+    approved_at: str | None = None
+    executed_at: str | None = None
+    execution_result: dict[str, Any] | None = None
+
+
+class ProposalDecisionResponse(BaseModel):
+    """Response schema for proposal approve/reject endpoint."""
+
+    model_config = ConfigDict(strict=True)
+
+    proposal: ProposalResponse
 
 
 class ChatStreamResponseV3(BaseModel):

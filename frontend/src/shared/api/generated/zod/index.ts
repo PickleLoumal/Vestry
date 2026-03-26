@@ -3433,7 +3433,13 @@ export const analyzeStreamAgentsAnalyzeStreamPostBody = zod
       .union([zod.enum(['xai', 'gemini']), zod.null()])
       .optional()
       .describe(
-        "LLM provider to use: 'xai' for xAI/Grok, 'gemini' for Google Gemini. Defaults to config.llm_provider."
+        'Deprecated provider override kept for backward compatibility. Non-xAI values are ignored by the Responses-native pipeline.'
+      ),
+    model: zod
+      .union([zod.enum(['fast', 'reasoning']), zod.null()])
+      .optional()
+      .describe(
+        'Preferred Grok lane. `fast` uses the standard xAI chat model; `reasoning` uses the Responses-native reasoning model.'
       ),
   })
   .describe('Request schema for SDUI chat streaming.')
@@ -3443,8 +3449,8 @@ export const analyzeStreamAgentsAnalyzeStreamPostResponse = zod.unknown()
 /**
  * Native SSE analysis stream (parallel to `/analyze/stream` NDJSON).
 
-Emits `text/event-stream` with event types: `log`, `fact`, `delta`, `ref`,
-terminal `done`, or `error`.
+Emits `text/event-stream` with event types: `thinking`, `tool_start`,
+`tool_end`, `text`, `ref`, `source`, terminal `done`, or `error`.
  * @summary Analyze Sse
  */
 export const analyzeSseAgentsAnalyzeSsePostHeader = zod.object({
@@ -3468,7 +3474,13 @@ export const analyzeSseAgentsAnalyzeSsePostBody = zod
       .union([zod.enum(['xai', 'gemini']), zod.null()])
       .optional()
       .describe(
-        "LLM provider to use: 'xai' for xAI/Grok, 'gemini' for Google Gemini. Defaults to config.llm_provider."
+        'Deprecated provider override kept for backward compatibility. Non-xAI values are ignored by the Responses-native pipeline.'
+      ),
+    model: zod
+      .union([zod.enum(['fast', 'reasoning']), zod.null()])
+      .optional()
+      .describe(
+        'Preferred Grok lane. `fast` uses the standard xAI chat model; `reasoning` uses the Responses-native reasoning model.'
       ),
   })
   .describe('Request schema for SDUI chat streaming.')
@@ -3548,9 +3560,48 @@ export const verifyResponseAgentsVerifyPostResponse = zod
   .describe('Response schema for POST /agents/verify.')
 
 /**
- * Lightweight endpoint: frontend notifies backend of provider switch.
+ * Approve or reject a pending ledger proposal.
+ * @summary Approve Proposal
+ */
+export const approveProposalAgentsApprovePostHeader = zod.object({
+  authorization: zod.string().describe('Bearer token for authentication'),
+})
 
-Logs the switch and returns the resolved model name so the frontend
+export const approveProposalAgentsApprovePostBody = zod
+  .object({
+    proposal_id: zod.string().min(1),
+    approved: zod.boolean(),
+  })
+  .describe('Request schema for POST /agents/approve.')
+
+export const approveProposalAgentsApprovePostResponse = zod
+  .object({
+    proposal: zod
+      .object({
+        proposal_id: zod.string(),
+        session_id: zod.string(),
+        actor: zod.string(),
+        action_type: zod.string(),
+        summary: zod.string(),
+        details: zod.record(zod.string(), zod.unknown()).optional(),
+        impact_snapshot: zod.record(zod.string(), zod.unknown()).optional(),
+        payload: zod.record(zod.string(), zod.unknown()).optional(),
+        status: zod.string(),
+        created_at: zod.string(),
+        approved_at: zod.union([zod.string(), zod.null()]).optional(),
+        executed_at: zod.union([zod.string(), zod.null()]).optional(),
+        execution_result: zod
+          .union([zod.record(zod.string(), zod.unknown()), zod.null()])
+          .optional(),
+      })
+      .describe('API-safe projection of a proposal record.'),
+  })
+  .describe('Response schema for proposal approve/reject endpoint.')
+
+/**
+ * Lightweight endpoint: frontend notifies backend of model lane switch.
+
+Logs the switch and returns the resolved Grok model so the frontend
 gets instant confirmation that the backend acknowledged the change.
  * @summary Switch Provider
  */
