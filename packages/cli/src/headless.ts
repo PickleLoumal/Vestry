@@ -78,11 +78,7 @@ export async function runHeadless(api: ApiClient, opts: HeadlessOptions): Promis
   );
 
   if (opts.outputFormat === "text") {
-    const markdownCompat = committedResult?.markdown_compat;
-    const markdownFallback =
-      markdownCompat && markdownCompat.trim().length > 0
-        ? markdownCompat
-        : renderPartsFallback(committedResult);
+    const markdownFallback = renderPartsFallback(committedResult);
     if (markdownFallback) {
       if (!streamError || streamError.recoverable) {
         printText(markdownFallback);

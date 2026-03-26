@@ -10,6 +10,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
+from vestry.application.services.analysis import AnalysisService
 from vestry.application.services.pipeline import PipelineService, build_done_event, to_sse
 from vestry.domain.interfaces.agents import IPipelineService
 from vestry.orchestrator.responses_loop import (
@@ -20,7 +21,8 @@ from vestry.orchestrator.responses_loop import (
     RuntimeToolEnd,
     RuntimeToolStart,
 )
-from vestry.presentation.routers.agents import analyze_sse
+from vestry.presentation.routers.agents import analyze_sse, router as agents_router
+from vestry.presentation.app import app
 from vestry.presentation.schemas.streaming import (
     FactRow,
     SourceRow,
@@ -96,8 +98,6 @@ def test_build_done_event_fields() -> None:
         approvals=[approval],
         usage={"input_tokens": 8, "output_tokens": 12, "reasoning_tokens": 5},
         duration_ms=4321,
-        stream_version="sse_v3",
-        markdown_compat="Runway is 7.5 months",
     )
     assert isinstance(ev, SseDonePayload)
     dumped = ev.model_dump(mode="json")
@@ -125,14 +125,25 @@ def test_build_done_event_fields() -> None:
         "reasoning_tokens": 5,
     }
     assert dumped["duration_ms"] == 4321
-    assert dumped["stream_version"] == "sse_v3"
-    assert dumped["markdown_compat"] == "Runway is 7.5 months"
+    assert "stream_version" not in dumped
+    assert "markdown_compat" not in dumped
 
 
 def test_pipeline_protocol_declares_deep_scan_sse() -> None:
     assert "deep_scan_sse" in IPipelineService.__dict__
+    assert "deep_scan_stream" not in IPipelineService.__dict__
     signature = inspect.signature(IPipelineService.__dict__["deep_scan_sse"])
     assert list(signature.parameters) == ["self", "query", "session_id", "provider", "model"]
+
+
+def test_analysis_service_is_history_only_surface() -> None:
+    assert not hasattr(AnalysisService, "deep_scan_stream")
+
+
+def test_agents_router_exposes_only_sse_chat_stream() -> None:
+    route_paths = {route.path for route in agents_router.routes}
+    assert "/analyze/sse" in route_paths
+    assert "/analyze/stream" not in route_paths
 
 
 def test_analyze_sse_route_uses_pipeline_protocol_dependency() -> None:
@@ -162,7 +173,7 @@ class _FakeOrchestrator:
 
 
 @pytest.mark.asyncio
-async def test_deep_scan_sse_wire_shape_uses_thinking_tool_text_ref_source_done() -> None:
+async def test_deep_scan_sse_wire_shape_includes_reasoning_token_updates() -> None:
     fact = _fact_row()
     approval = _approval_payload()
     orchestrator = _FakeOrchestrator(
@@ -213,6 +224,9 @@ async def test_deep_scan_sse_wire_shape_uses_thinking_tool_text_ref_source_done(
         "done",
     ]
 
+    thinking_payload = [payload for event, payload in parsed if event == "thinking"][0]
+    assert thinking_payload == {"reasoning_tokens": 12}
+
     tool_end_payload = [payload for event, payload in parsed if event == "tool_end"][0]
     assert tool_end_payload["tool_name"] == "quant_deep_scan"
     assert tool_end_payload["evidence"][0]["id"] == "q_001"
@@ -237,12 +251,23 @@ async def test_deep_scan_sse_wire_shape_uses_thinking_tool_text_ref_source_done(
         "output_tokens": 12,
         "reasoning_tokens": 5,
     }
-    assert done_payload["stream_version"] == "sse_v3"
-    assert done_payload["markdown_compat"] == "Runway is 7.5 months."
+    assert "stream_version" not in done_payload
+    assert "markdown_compat" not in done_payload
+
+
+def test_openapi_no_longer_advertises_dead_stream_models() -> None:
+    schema_names = set(app.openapi()["components"]["schemas"])
+    assert "SseFactPayload" not in schema_names
+    assert "SseLogPayload" not in schema_names
+    assert "LogChunk" not in schema_names
+    assert "ProgressChunk" not in schema_names
+    assert "ResultChunk" not in schema_names
+    assert "TextStreamChunk" not in schema_names
+    assert "StreamChunk" not in schema_names
 
 
 @pytest.mark.asyncio
-async def test_deep_scan_sse_persists_same_parts_shape_and_version_as_wire_done() -> None:
+async def test_deep_scan_sse_persists_same_parts_shape_as_wire_done() -> None:
     fact = _fact_row()
     approval = _approval_payload()
     orchestrator = _FakeOrchestrator(
@@ -293,8 +318,8 @@ async def test_deep_scan_sse_persists_same_parts_shape_and_version_as_wire_done(
 
     memory.store_interaction.assert_awaited_once()
     stored = memory.store_interaction.await_args.args[0]
-    assert stored.stream_version == done_payload["stream_version"] == "sse_v3"
     assert stored.document == done_payload["parts"]
     assert stored.facts == done_payload["facts"]
     assert stored.approvals == done_payload["approvals"]
-    assert stored.markdown_compat == done_payload["markdown_compat"]
+    assert stored.stream_version == "sse_v3"
+    assert stored.markdown_compat == "Runway is 7.5 months."

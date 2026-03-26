@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+import json
 from collections.abc import AsyncGenerator, Iterable
 from typing import Any
+
+import httpx
 
 from vestry.config import settings
 from vestry.infrastructure.clients.responses_types import (
@@ -18,42 +21,45 @@ from vestry.logging import get_logger
 logger = get_logger(__name__)
 
 _XAI_RESPONSES_BASE_URL = "https://api.x.ai/v1"
-_SDK_NATIVE_TOOL_TYPES = {
-    "function",
-    "web_search",
-    "code_interpreter",
-    "image_generation",
-    "mcp",
-    "computer_use_preview",
-    "local_shell",
-    "file_search",
-    "custom",
-    "apply_patch",
-}
+_UNSUPPORTED_XAI_RESPONSE_ARGS = {"metadata"}
 
 
-def _coerce_usage(usage: Any) -> dict[str, int]:
-    if usage is None:
-        return {
-            "input_tokens": 0,
-            "output_tokens": 0,
-            "reasoning_tokens": 0,
-        }
+def _coerce_usage(usage: dict[str, Any] | None) -> dict[str, int]:
+    if not usage:
+        return {"input_tokens": 0, "output_tokens": 0, "reasoning_tokens": 0}
 
-    output_details = getattr(usage, "output_tokens_details", None)
-    reasoning_tokens = getattr(output_details, "reasoning_tokens", 0) or 0
+    details = usage.get("output_tokens_details") or {}
     return {
-        "input_tokens": int(getattr(usage, "input_tokens", 0) or 0),
-        "output_tokens": int(getattr(usage, "output_tokens", 0) or 0),
-        "reasoning_tokens": int(reasoning_tokens),
+        "input_tokens": int(usage.get("input_tokens", 0) or 0),
+        "output_tokens": int(usage.get("output_tokens", 0) or 0),
+        "reasoning_tokens": int(details.get("reasoning_tokens", 0) or 0),
     }
 
 
-def _response_output_text(response: Any) -> str:
-    output = getattr(response, "output", None)
+def _response_output_text(response: dict[str, Any]) -> str:
+    output = response.get("output")
     if not isinstance(output, list):
         return ""
 
+    text_parts: list[str] = []
+    for item in output:
+        if item.get("type") != "message":
+            continue
+        for part in item.get("content") or []:
+            if part.get("type") != "output_text":
+                continue
+            text = part.get("text")
+            if isinstance(text, str) and text:
+                text_parts.append(text)
+    return "".join(text_parts)
+
+
+def extract_response_text(response: Any) -> str:
+    if isinstance(response, dict):
+        return _response_output_text(response).strip()
+    output = getattr(response, "output", None)
+    if not isinstance(output, list):
+        return ""
     text_parts: list[str] = []
     for item in output:
         if getattr(item, "type", None) != "message":
@@ -64,11 +70,7 @@ def _response_output_text(response: Any) -> str:
             text = getattr(part, "text", None)
             if isinstance(text, str) and text:
                 text_parts.append(text)
-    return "".join(text_parts)
-
-
-def extract_response_text(response: Any) -> str:
-    return _response_output_text(response).strip()
+    return "".join(text_parts).strip()
 
 
 def _add_source(
@@ -90,35 +92,49 @@ def _add_source(
     )
 
 
-def _collect_sources_from_web_search_item(
-    item: Any,
+def _collect_sources_from_item(
+    item: dict[str, Any],
     source_map: dict[str, ResponseSource],
 ) -> None:
-    if getattr(item, "type", None) != "web_search_call":
+    if item.get("type") != "web_search_call":
         return
-
-    action = getattr(item, "action", None)
-    sources = getattr(action, "sources", None)
+    action = item.get("action") or {}
+    sources = action.get("sources")
     if not isinstance(sources, list):
         return
-
     for source in sources:
         _add_source(
             source_map,
-            url=getattr(source, "url", None),
-            title=getattr(source, "title", None),
+            url=source.get("url") if isinstance(source, dict) else None,
+            title=source.get("title") if isinstance(source, dict) else None,
             source_type="web",
         )
 
 
 def extract_response_sources(response: Any) -> list[ResponseSource]:
-    output = getattr(response, "output", None)
+    if isinstance(response, dict):
+        output = response.get("output", [])
+    else:
+        output = getattr(response, "output", None)
     if not isinstance(output, list):
         return []
 
     source_map: dict[str, ResponseSource] = {}
     for item in output:
-        _collect_sources_from_web_search_item(item, source_map)
+        if isinstance(item, dict):
+            _collect_sources_from_item(item, source_map)
+        else:
+            _collect_sources_from_item(
+                {
+                    "type": getattr(item, "type", None),
+                    "action": {
+                        "sources": getattr(
+                            getattr(item, "action", None), "sources", None
+                        )
+                    },
+                },
+                source_map,
+            )
     return list(source_map.values())
 
 
@@ -128,11 +144,12 @@ class XAIResponsesClient:
         *,
         api_key: str | None = None,
         base_url: str | None = None,
-        timeout: int = 120,
+        timeout: int = 300,
     ) -> None:
         self._api_key = api_key or settings.xai_api_key or settings.grok_api_key
         self._base_url = (base_url or _XAI_RESPONSES_BASE_URL).rstrip("/")
         self._timeout = timeout
+        self._http: httpx.AsyncClient | None = None
 
     @property
     def enabled(self) -> bool:
@@ -141,40 +158,61 @@ class XAIResponsesClient:
     def _require_enabled(self) -> None:
         if not self.enabled:
             raise RuntimeError(
-                "xAI Responses API not configured. Set XAI_API_KEY or GROK_API_KEY in config/.env.local"
+                "xAI Responses API not configured. "
+                "Set XAI_API_KEY or GROK_API_KEY in config/.env.local"
             )
 
-    def _create_client(self) -> Any:
-        import openai
+    def _get_http(self) -> httpx.AsyncClient:
+        if self._http is None or self._http.is_closed:
+            self._http = httpx.AsyncClient(
+                base_url=self._base_url,
+                headers={
+                    "Authorization": f"Bearer {self._api_key}",
+                    "Content-Type": "application/json",
+                },
+                timeout=httpx.Timeout(self._timeout, connect=30),
+            )
+        return self._http
 
-        return openai.AsyncOpenAI(
-            api_key=self._api_key,
-            base_url=self._base_url,
-            timeout=self._timeout,
-        )
-
-    @staticmethod
-    def _prepare_tools(
-        tools: Iterable[dict[str, Any]] | None,
-    ) -> tuple[list[dict[str, Any]] | None, dict[str, Any] | None]:
-        if tools is None:
-            return None, None
-
-        raw_tools = list(tools)
-        if not raw_tools:
-            return [], None
-
-        if all(
-            isinstance(tool, dict)
-            and isinstance(tool.get("type"), str)
-            and tool["type"] in _SDK_NATIVE_TOOL_TYPES
-            for tool in raw_tools
-        ):
-            return raw_tools, None
-
-        # Some xAI-native tools (for example `x_search`) are not part of the
-        # OpenAI SDK union yet, so we pass the raw payload through `extra_body`.
-        return None, {"tools": raw_tools}
+    def _build_body(
+        self,
+        *,
+        model: str,
+        input: Any,
+        stream: bool,
+        tools: list[dict[str, Any]] | None,
+        previous_response_id: str | None,
+        include: list[str] | None,
+        reasoning: dict[str, Any] | None,
+        instructions: str | None,
+        temperature: float | None,
+        max_output_tokens: int | None,
+        text: dict[str, Any] | None,
+        tool_choice: Any | None,
+        parallel_tool_calls: bool | None,
+        max_tool_calls: int | None,
+        metadata: dict[str, str] | None,
+    ) -> dict[str, Any]:
+        body: dict[str, Any] = {
+            "model": model,
+            "input": input,
+            "stream": stream,
+        }
+        _optionals: dict[str, Any] = {
+            "tools": tools,
+            "previous_response_id": previous_response_id,
+            "include": include,
+            "reasoning": reasoning,
+            "instructions": instructions,
+            "temperature": temperature,
+            "max_output_tokens": max_output_tokens,
+            "text": text,
+            "tool_choice": tool_choice,
+            "parallel_tool_calls": parallel_tool_calls,
+            "max_tool_calls": max_tool_calls,
+        }
+        body.update({k: v for k, v in _optionals.items() if v is not None})
+        return body
 
     async def create(
         self,
@@ -198,144 +236,165 @@ class XAIResponsesClient:
     ) -> Any | AsyncGenerator[ResponseStreamEvent, None]:
         self._require_enabled()
 
-        sdk_tools, tool_extra_body = self._prepare_tools(tools)
-        merged_extra_body = {
-            **(extra_body or {}),
-            **(tool_extra_body or {}),
-        } or None
+        raw_tools = list(tools) if tools is not None else None
 
-        create_kwargs = {
-            "model": model,
-            "input": input,
-            "stream": stream,
-        }
-        optional_kwargs = {
-            "tools": sdk_tools,
-            "previous_response_id": previous_response_id,
-            "include": include,
-            "reasoning": reasoning,
-            "instructions": instructions,
-            "temperature": temperature,
-            "max_output_tokens": max_output_tokens,
-            "text": text,
-            "tool_choice": tool_choice,
-            "parallel_tool_calls": parallel_tool_calls,
-            "max_tool_calls": max_tool_calls,
-            "extra_body": merged_extra_body,
-        }
-        create_kwargs.update(
-            {
-                key: value
-                for key, value in optional_kwargs.items()
-                if value is not None
-            }
+        body = self._build_body(
+            model=model,
+            input=input,
+            stream=stream,
+            tools=raw_tools,
+            previous_response_id=previous_response_id,
+            include=include,
+            reasoning=reasoning,
+            instructions=instructions,
+            temperature=temperature,
+            max_output_tokens=max_output_tokens,
+            text=text,
+            tool_choice=tool_choice,
+            parallel_tool_calls=parallel_tool_calls,
+            max_tool_calls=max_tool_calls,
+            metadata=metadata,
         )
 
-        client = self._create_client()
-        result = await client.responses.create(**create_kwargs)
-        if not stream:
-            return result
-        return self._stream_events(result)
+        client = self._get_http()
 
-    async def _stream_events(
+        if not stream:
+            resp = await client.post("/responses", content=json.dumps(body))
+            resp.raise_for_status()
+            return resp.json()
+
+        return self._stream_sse(client, body)
+
+    async def _stream_sse(
         self,
-        stream: Any,
+        client: httpx.AsyncClient,
+        body: dict[str, Any],
     ) -> AsyncGenerator[ResponseStreamEvent, None]:
-        function_calls_by_item_id: dict[str, Any] = {}
+        function_calls: dict[str, dict[str, Any]] = {}
         source_map: dict[str, ResponseSource] = {}
 
-        async for raw_event in stream:
-            event_type = getattr(raw_event, "type", None)
+        async with client.stream(
+            "POST",
+            "/responses",
+            content=json.dumps(body),
+        ) as resp:
+            resp.raise_for_status()
+            buffer = ""
+            async for chunk in resp.aiter_text():
+                buffer += chunk
+                while "\n" in buffer:
+                    line, buffer = buffer.split("\n", 1)
+                    line = line.strip()
+                    if not line or line.startswith(":"):
+                        continue
+                    if not line.startswith("data: "):
+                        continue
+                    payload = line[6:]
+                    if payload == "[DONE]":
+                        continue
+                    try:
+                        data = json.loads(payload)
+                    except json.JSONDecodeError:
+                        continue
 
-            if event_type == "response.output_item.added":
-                item = getattr(raw_event, "item", None)
-                if getattr(item, "type", None) == "function_call":
-                    item_id = getattr(item, "id", None)
-                    if isinstance(item_id, str) and item_id:
-                        function_calls_by_item_id[item_id] = item
-                _collect_sources_from_web_search_item(item, source_map)
-                continue
+                    evt = data.get("type", "")
 
-            if event_type == "response.output_item.done":
-                item = getattr(raw_event, "item", None)
-                if getattr(item, "type", None) == "function_call":
-                    item_id = getattr(item, "id", None)
-                    if isinstance(item_id, str) and item_id:
-                        function_calls_by_item_id[item_id] = item
-                _collect_sources_from_web_search_item(item, source_map)
-                continue
+                    for result in self._process_event(
+                        evt, data, function_calls, source_map
+                    ):
+                        yield result
 
-            if event_type == "response.output_text.delta":
-                delta = getattr(raw_event, "delta", None)
-                if isinstance(delta, str) and delta:
-                    yield ResponseTextDelta(text=delta)
-                continue
+    def _process_event(
+        self,
+        evt: str,
+        data: dict[str, Any],
+        function_calls: dict[str, dict[str, Any]],
+        source_map: dict[str, ResponseSource],
+    ) -> list[ResponseStreamEvent]:
+        results: list[ResponseStreamEvent] = []
 
-            if event_type == "response.reasoning_summary_text.delta":
-                delta = getattr(raw_event, "delta", None)
-                if isinstance(delta, str) and delta:
-                    yield ResponseReasoningDelta(text=delta)
-                continue
+        if evt == "response.output_item.added":
+            item = data.get("item") or {}
+            if item.get("type") == "reasoning":
+                results.append(ResponseReasoningUpdate(reasoning_tokens=0))
+            if item.get("type") == "function_call":
+                item_id = item.get("id")
+                if isinstance(item_id, str) and item_id:
+                    function_calls[item_id] = item
+            if isinstance(item, dict):
+                _collect_sources_from_item(item, source_map)
 
-            if event_type == "response.function_call_arguments.done":
-                item_id = getattr(raw_event, "item_id", None)
-                stored_item = (
-                    function_calls_by_item_id.get(item_id)
-                    if isinstance(item_id, str)
-                    else None
-                )
-                call_id = getattr(stored_item, "call_id", None) or item_id
-                tool_name = getattr(stored_item, "name", None) or getattr(
-                    raw_event,
-                    "name",
-                    None,
-                )
-                arguments = getattr(raw_event, "arguments", None) or getattr(
-                    stored_item,
-                    "arguments",
-                    None,
-                )
-                if (
-                    isinstance(call_id, str)
-                    and call_id
-                    and isinstance(tool_name, str)
-                    and tool_name
-                    and isinstance(arguments, str)
-                ):
-                    yield ResponseToolCall(
+        elif evt == "response.output_item.done":
+            item = data.get("item") or {}
+            if item.get("type") == "function_call":
+                item_id = item.get("id")
+                if isinstance(item_id, str) and item_id:
+                    function_calls[item_id] = item
+            if isinstance(item, dict):
+                _collect_sources_from_item(item, source_map)
+
+        elif evt == "response.output_text.delta":
+            delta = data.get("delta")
+            if isinstance(delta, str) and delta:
+                results.append(ResponseTextDelta(text=delta))
+
+        elif evt in (
+            "response.reasoning_summary_text.delta",
+            "response.reasoning_text.delta",
+        ):
+            delta = data.get("delta")
+            if isinstance(delta, str) and delta:
+                results.append(ResponseReasoningDelta(text=delta))
+
+        elif evt == "response.function_call_arguments.done":
+            item_id = data.get("item_id")
+            stored = function_calls.get(item_id, {}) if isinstance(item_id, str) else {}
+            call_id = stored.get("call_id") or item_id
+            tool_name = stored.get("name") or data.get("name")
+            arguments = data.get("arguments") or stored.get("arguments")
+            if (
+                isinstance(call_id, str)
+                and call_id
+                and isinstance(tool_name, str)
+                and tool_name
+                and isinstance(arguments, str)
+            ):
+                results.append(
+                    ResponseToolCall(
                         call_id=call_id,
                         tool_name=tool_name,
                         arguments=arguments,
                     )
-                continue
+                )
 
-            if event_type == "response.completed":
-                response = getattr(raw_event, "response", None)
-                response_sources = extract_response_sources(response)
-                for source in response_sources:
-                    source_map.setdefault(source.url, source)
+        elif evt == "response.completed":
+            response = data.get("response") or {}
+            for item in response.get("output") or []:
+                if isinstance(item, dict):
+                    _collect_sources_from_item(item, source_map)
 
-                usage = _coerce_usage(getattr(response, "usage", None))
-                if usage["reasoning_tokens"] > 0:
-                    yield ResponseReasoningUpdate(
-                        reasoning_tokens=usage["reasoning_tokens"],
-                    )
+            usage = _coerce_usage(response.get("usage"))
 
-                yield ResponseCompleted(
-                    response_id=str(getattr(response, "id", "")),
+            results.append(
+                ResponseCompleted(
+                    response_id=str(response.get("id", "")),
                     usage=usage,
                     sources=list(source_map.values()),
                 )
-                continue
+            )
 
-            if event_type in {"response.failed", "response.error"}:
-                error = getattr(raw_event, "error", None) or getattr(
-                    getattr(raw_event, "response", None),
-                    "error",
-                    None,
-                )
-                message = getattr(error, "message", None) or str(error or "Responses request failed")
-                raise RuntimeError(message)
+        elif evt in {"response.failed", "response.error"}:
+            error = data.get("error") or (data.get("response") or {}).get("error")
+            message = "Responses request failed"
+            if isinstance(error, dict):
+                message = error.get("message", message)
+            elif isinstance(error, str):
+                message = error
+            raise RuntimeError(message)
+
+        return results
 
     async def close(self) -> None:
-        return None
+        if self._http and not self._http.is_closed:
+            await self._http.aclose()
+            self._http = None

@@ -7,6 +7,7 @@ import pytest
 
 from vestry.infrastructure.clients.responses_types import (
     ResponseCompleted,
+    ResponseReasoningUpdate,
     ResponseSource,
     ResponseTextDelta,
     ResponseToolCall,
@@ -48,6 +49,7 @@ async def test_responses_agent_loop_executes_tool_cycle_and_resumes_previous_res
                     tool_name="quant_get_balance",
                     arguments='{"include_breakdown":true}',
                 ),
+                ResponseReasoningUpdate(reasoning_tokens=2),
                 ResponseCompleted(
                     response_id="resp_1",
                     usage={
@@ -60,6 +62,7 @@ async def test_responses_agent_loop_executes_tool_cycle_and_resumes_previous_res
             ],
             [
                 ResponseTextDelta(text="Net worth is [ref:q_001]."),
+                ResponseReasoningUpdate(reasoning_tokens=1),
                 ResponseCompleted(
                     response_id="resp_2",
                     usage={

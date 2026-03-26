@@ -1,47 +1,131 @@
 """
 Analysis Service.
 
-Orchestrates multi-agent analysis pipelines with Dependency Injection.
-
-    Current architecture:
-    - deep_scan_stream(): Streaming analysis with progress events
+Conversation/session history facade over the chat pipeline.
 """
 
 from __future__ import annotations
 
-from typing import Any, AsyncGenerator, Literal
+from typing import Any
 
 from vestry.domain.interfaces import IPipelineService
 
 
+def _normalize_parts_list(value: Any) -> list[dict[str, Any]] | None:
+    if not isinstance(value, list):
+        return None
+
+    parts: list[dict[str, Any]] = []
+    for item in value:
+        if not isinstance(item, dict):
+            continue
+
+        if item.get("type") == "text" and isinstance(item.get("text"), str):
+            text = item["text"]
+            if parts and parts[-1].get("type") == "text":
+                parts[-1]["text"] += text
+            else:
+                parts.append({"type": "text", "text": text})
+            continue
+
+        if item.get("type") == "ref" and isinstance(item.get("fact_id"), str):
+            fact_id = item["fact_id"].strip()
+            if fact_id:
+                parts.append({"type": "ref", "fact_id": fact_id})
+
+    return parts
+
+
+def _legacy_document_to_parts(document: Any) -> list[dict[str, Any]] | None:
+    if not isinstance(document, dict) or not isinstance(document.get("blocks"), list):
+        return None
+
+    parts: list[dict[str, Any]] = []
+    previous_block_type: str | None = None
+    for block in document["blocks"]:
+        if not isinstance(block, dict) or not isinstance(block.get("parts"), list):
+            continue
+
+        block_type = block.get("type")
+        next_parts: list[dict[str, Any]] = []
+        if block_type == "heading":
+            next_parts.append({"type": "text", "text": "## "})
+        elif block_type == "bullet_item":
+            next_parts.append({"type": "text", "text": "- "})
+
+        for part in block["parts"]:
+            if not isinstance(part, dict):
+                continue
+            if part.get("kind") == "text" and isinstance(part.get("text"), str):
+                next_parts.append({"type": "text", "text": part["text"]})
+                continue
+            if part.get("kind") == "fact_ref" and isinstance(part.get("fact_id"), str):
+                fact_id = part["fact_id"].strip()
+                if fact_id:
+                    next_parts.append({"type": "ref", "fact_id": fact_id})
+
+        if not next_parts:
+            continue
+
+        if parts:
+            separator = "\n" if block_type == "bullet_item" and previous_block_type == "bullet_item" else "\n\n"
+            parts.append({"type": "text", "text": separator})
+
+        parts.extend(next_parts)
+        previous_block_type = block_type if isinstance(block_type, str) else None
+
+    return _normalize_parts_list(parts)
+
+
+def _canonical_parts(item: dict[str, Any]) -> list[dict[str, Any]]:
+    parts = _normalize_parts_list(item.get("parts"))
+    if parts is not None:
+        return parts
+
+    document = item.get("document")
+    document_parts = _normalize_parts_list(document)
+    if document_parts is not None:
+        return document_parts
+
+    legacy_parts = _legacy_document_to_parts(document)
+    if legacy_parts is not None:
+        return legacy_parts
+
+    text = item.get("markdown_compat") or item.get("markdown") or item.get("response_summary")
+    if isinstance(text, str) and text.strip():
+        return [{"type": "text", "text": text}]
+
+    return []
+
+
 def _normalize_session_history_item(item: dict[str, Any]) -> dict[str, Any]:
     """
-    Stable API shape for mixed legacy (markdown + references) and structured rows.
-
-    Ensures list/dict defaults and a single display markdown fallback.
+    Stable API shape for canonical structured session history.
     """
     facts = item.get("facts")
     formula_fact_ids = item.get("formula_fact_ids")
-    markdown_compat = item.get("markdown_compat")
-    markdown = item.get("markdown")
-    display = markdown_compat if markdown_compat else (markdown or "")
     return {
-        **item,
-        "document": item.get("document"),
+        "id": item.get("id"),
+        "query": item.get("query"),
+        "response_summary": item.get("response_summary"),
+        "tools_used": item.get("tools_used") or [],
+        "output_schema": item.get("output_schema"),
+        "source_urls": item.get("source_urls") or [],
+        "thinking_steps": item.get("thinking_steps"),
+        "thinking_start_ms": item.get("thinking_start_ms"),
+        "references": item.get("references") or [],
+        "formulas": item.get("formulas") or {},
+        "parts": _canonical_parts(item),
         "facts": facts if facts is not None else [],
         "formula_fact_ids": formula_fact_ids if formula_fact_ids is not None else {},
-        "stream_version": item.get("stream_version"),
-        "markdown_compat": markdown_compat,
-        "display_markdown": display,
+        "approvals": item.get("approvals") or [],
+        "created_at": item.get("created_at"),
     }
 
 
 class AnalysisService:
     """
-    Service for orchestrating analysis operations.
-
-    Coordinates the unified orchestrator and guardian validation path
-    via the injected PipelineService.
+    Service for session-oriented chat history reads.
 
     Design Note:
     - This service depends on the IPipelineService interface
@@ -57,29 +141,6 @@ class AnalysisService:
             pipeline_service: The analysis pipeline to use.
         """
         self._pipeline = pipeline_service
-
-    def deep_scan_stream(
-        self,
-        query: str | None = None,
-        session_id: str | None = None,
-        provider: Literal["xai", "gemini"] | None = None,
-    ) -> AsyncGenerator[str, None]:
-        """
-        Run deep scan with streaming events.
-
-        Args:
-            query: User query for analysis.
-            session_id: Optional session identifier for conversation memory.
-            provider: Optional LLM provider override ('xai' or 'gemini').
-
-        Returns:
-            AsyncGenerator[str, None]: Stream of transport-ready events and final result.
-        """
-        return self._pipeline.deep_scan_stream(
-            query=query or "Financial overview",
-            session_id=session_id,
-            provider=provider,
-        )
 
     async def get_sessions(self, limit: int = 100) -> list[str]:
         """

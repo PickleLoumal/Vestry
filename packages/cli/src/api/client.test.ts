@@ -27,25 +27,30 @@ const runwayFact = {
   display_order: 0
 } as const;
 
-test("parseAnalysisSseFrames parses chunked SSE frames and preserves done payload", () => {
+test("parseAnalysisSseFrames parses chunked SSE frames and preserves structured done payload", () => {
   const chunks = [
-    'event: log\ndata: {"type":"log","agent":"strategist","action":"Synth',
-    'esizing response","timestamp":1,"metadata":null,"elapsed_ms":12,"phase":"synthesis"}\n\n',
-    `event: fact\ndata: ${JSON.stringify({ fact: runwayFact })}\n\n`,
+    'event: thinking\ndata: {"reasoning_tokens":3}\n\n',
     `event: done\ndata: ${JSON.stringify({
+      response_id: "resp_123",
       parts: [
         { type: "text", text: "Runway is stable. " },
         { type: "ref", fact_id: "fact_0001" }
       ],
       facts: [runwayFact],
+      sources: [],
+      approvals: [],
+      usage: {
+        input_tokens: 10,
+        output_tokens: 20,
+        reasoning_tokens: 3
+      },
+      duration_ms: 1200,
       formulas: {
         runway_months: "\\\\frac{cash}{burn}"
       },
       formula_fact_ids: {
         runway_months: ["fact_0001"]
-      },
-      stream_version: "sse_v2",
-      markdown_compat: "# Runway\n\n7.5 months"
+      }
     })}\n\n`
   ];
 
@@ -61,21 +66,22 @@ test("parseAnalysisSseFrames parses chunked SSE frames and preserves done payloa
   assert.equal(remaining, "");
   assert.deepEqual(
     events.map((event) => event.event),
-    ["log", "fact", "done"]
+    ["thinking", "done"]
   );
 
   const commit = events.at(-1);
   assert.ok(commit);
   assert.equal(commit.event, "done");
-  assert.equal(commit.data.stream_version, "sse_v2");
-  assert.equal(commit.data.markdown_compat, "# Runway\n\n7.5 months");
+  assert.equal(commit.data.response_id, "resp_123");
+  assert.equal("stream_version" in commit.data, false);
+  assert.equal("markdown_compat" in commit.data, false);
   assert.deepEqual(commit.data.formulas, {
     runway_months: "\\\\frac{cash}{burn}"
   });
   assert.equal(commit.data.facts[0]?.id, "fact_0001");
 });
 
-test("runHeadless uses analyze SSE and prints markdown_compat in text mode", async () => {
+test("runHeadless uses analyze SSE and prints structured done output in text mode", async () => {
   const writes: string[] = [];
   const originalWrite = process.stdout.write;
   let seenPath = "";
@@ -83,26 +89,21 @@ test("runHeadless uses analyze SSE and prints markdown_compat in text mode", asy
 
   const events: AnalysisSseEvent[] = [
     {
-      event: "log",
-      data: {
-        type: "log",
-        agent: "strategist",
-        action: "Synthesizing response",
-        timestamp: 1,
-        metadata: null,
-        elapsed_ms: 12,
-        phase: "synthesis"
-      }
-    },
-    {
       event: "done",
       data: {
-        parts: [],
+        response_id: "resp_123",
+        parts: [{ type: "text", text: "# Final\n\nStable runway" }],
         facts: [],
+        sources: [],
+        approvals: [],
+        usage: {
+          input_tokens: 10,
+          output_tokens: 20,
+          reasoning_tokens: 3
+        },
+        duration_ms: 1200,
         formulas: {},
-        formula_fact_ids: {},
-        stream_version: "sse_v2",
-        markdown_compat: "# Final\n\nStable runway"
+        formula_fact_ids: {}
       }
     }
   ];
@@ -142,7 +143,7 @@ test("runHeadless uses analyze SSE and prints markdown_compat in text mode", asy
   assert.equal(writes.join(""), "# Final\n\nStable runway\n");
 });
 
-test("runHeadless derives text fallback from structured document when markdown_compat is missing", async () => {
+test("runHeadless derives text from structured refs in done payload", async () => {
   const writes: string[] = [];
   const originalWrite = process.stdout.write;
 
@@ -156,56 +157,23 @@ test("runHeadless derives text fallback from structured document when markdown_c
       onEvent({
         event: "done",
         data: {
+          response_id: "resp_123",
           parts: [
             { type: "text", text: "Runway\n\nYour runway is " },
             { type: "ref", fact_id: "fact_0001" },
             { type: "text", text: " remaining." }
           ],
           facts: [runwayFact],
+          sources: [],
+          approvals: [],
+          usage: {
+            input_tokens: 10,
+            output_tokens: 20,
+            reasoning_tokens: 3
+          },
+          duration_ms: 1200,
           formulas: {},
-          formula_fact_ids: {},
-          stream_version: "sse_v2"
-        }
-      });
-    }
-  } as unknown as ApiClient;
-
-  try {
-    await runHeadless(api, {
-      query: "How is my runway?",
-      outputFormat: "text"
-    });
-  } finally {
-    process.stdout.write = originalWrite;
-  }
-
-  assert.equal(writes.join(""), "Runway\n\nYour runway is 7.5 months remaining.\n");
-});
-
-test("runHeadless ignores whitespace-only markdown_compat and falls back to structured document", async () => {
-  const writes: string[] = [];
-  const originalWrite = process.stdout.write;
-
-  process.stdout.write = ((chunk: string | Uint8Array) => {
-    writes.push(typeof chunk === "string" ? chunk : Buffer.from(chunk).toString("utf8"));
-    return true;
-  }) as typeof process.stdout.write;
-
-  const api = {
-    async streamSse(_path: string, _body: unknown, onEvent: (event: AnalysisSseEvent) => void) {
-      onEvent({
-        event: "done",
-        data: {
-          parts: [
-            { type: "text", text: "Runway\n\nYour runway is " },
-            { type: "ref", fact_id: "fact_0001" },
-            { type: "text", text: " remaining." }
-          ],
-          facts: [runwayFact],
-          formulas: {},
-          formula_fact_ids: {},
-          stream_version: "sse_v2",
-          markdown_compat: "   \n\t"
+          formula_fact_ids: {}
         }
       });
     }
@@ -246,11 +214,19 @@ test("runHeadless prefers terminal done after recoverable error", async () => {
       onEvent({
         event: "done",
         data: {
+          response_id: "resp_123",
           parts: [{ type: "text", text: "Recovered final output." }],
           facts: [],
+          sources: [],
+          approvals: [],
+          usage: {
+            input_tokens: 10,
+            output_tokens: 20,
+            reasoning_tokens: 3
+          },
+          duration_ms: 1200,
           formulas: {},
-          formula_fact_ids: {},
-          stream_version: "sse_v2"
+          formula_fact_ids: {}
         }
       });
     }
@@ -291,11 +267,19 @@ test("runHeadless does not throw in json mode when recoverable error is followed
       onEvent({
         event: "done",
         data: {
+          response_id: "resp_123",
           parts: [{ type: "text", text: "Recovered final output." }],
           facts: [],
+          sources: [],
+          approvals: [],
+          usage: {
+            input_tokens: 10,
+            output_tokens: 20,
+            reasoning_tokens: 3
+          },
+          duration_ms: 1200,
           formulas: {},
-          formula_fact_ids: {},
-          stream_version: "sse_v2"
+          formula_fact_ids: {}
         }
       });
     }

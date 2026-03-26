@@ -151,6 +151,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/transactions/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Transaction Summary
+         * @description Get tag/date-filtered transaction summary for the journal header.
+         */
+        get: operations["transaction_summary_transactions_summary_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/transactions/category-breakdown": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Transaction Category Breakdown
+         * @description Get expense totals grouped by category for the selected tag/date range.
+         */
+        get: operations["transaction_category_breakdown_transactions_category_breakdown_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/transactions/parse": {
         parameters: {
             query?: never;
@@ -165,7 +205,7 @@ export interface paths {
          * @description Parse natural language into structured transaction data.
          *
          *     Uses LLM to extract type, amount, description, date, category.
-         *     Resolves account from available ledger accounts.
+         *     Resolves account from the canonical account list.
          *     Output is ready for create_transaction when source_account_id is set.
          */
         post: operations["parse_transaction_transactions_parse_post"];
@@ -799,7 +839,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/installments/{installment_id}/pay": {
+    "/installments/settle/preview": {
         parameters: {
             query?: never;
             header?: never;
@@ -808,8 +848,25 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Pay Installment */
-        post: operations["pay_installment_installments__installment_id__pay_post"];
+        /** Preview Installment Settle */
+        post: operations["preview_installment_settle_installments_settle_preview_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/installments/settle": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Settle Installment */
+        post: operations["settle_installment_installments_settle_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -828,6 +885,41 @@ export interface paths {
         post?: never;
         /** Delete Installment */
         delete: operations["delete_installment_installments__installment_id__delete"];
+        options?: never;
+        head?: never;
+        /** Update Installment */
+        patch: operations["update_installment_installments__installment_id__patch"];
+        trace?: never;
+    };
+    "/installments/{installment_id}/pay": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Pay Installment */
+        post: operations["pay_installment_installments__installment_id__pay_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/installments/auto-post": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Run Installment Auto Post */
+        post: operations["run_installment_auto_post_installments_auto_post_post"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -867,43 +959,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/agents/analyze/stream": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Analyze Stream
-         * @description v4.0: Analyze query with streaming progress events.
-         *
-         *     Returns NDJSON stream with:
-         *     - type: "event" for progress updates (with event, agent, timestamp, duration_ms, progress, message)
-         *     - type: "result" for final ResultChunk (markdown payload)
-         *
-         *     Example event:
-         *     {
-         *         "type": "event",
-         *         "event": "pipeline_quant_complete",
-         *         "agent": "Quant",
-         *         "timestamp": "2025-12-21T04:42:30.123456Z",
-         *         "duration_ms": 1250,
-         *         "elapsed_ms": 3500,
-         *         "message": "Ledger analysis complete: HEALTHY",
-         *         "progress": 0.5,
-         *         "metadata": {"health_status": "HEALTHY", "has_data": true}
-         *     }
-         */
-        post: operations["analyze_stream_agents_analyze_stream_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/agents/analyze/sse": {
         parameters: {
             query?: never;
@@ -915,10 +970,10 @@ export interface paths {
         put?: never;
         /**
          * Analyze Sse
-         * @description Native SSE analysis stream (`text/event-stream`).
-
-         *     Event types: `log`, `fact`, `delta`, `ref`, terminal `done`, or `error`.
-         *     Live `narrative_*` events are reserved for a later migration phase.
+         * @description Native SSE analysis stream.
+         *
+         *     Emits `text/event-stream` with event types: `thinking`, `tool_start`,
+         *     `tool_end`, `text`, `ref`, `source`, terminal `done`, or `error`.
          */
         post: operations["analyze_sse_agents_analyze_sse_post"];
         delete?: never;
@@ -940,8 +995,11 @@ export interface paths {
          * Verify Response
          * @description Verify numbers in a markdown response against ground truth data.
          *
-         *     Requires that the session's analysis has already completed (context is cached).
-         *     The frontend calls this after receiving a ResultChunk to annotate verified numbers.
+         *     Manual/offline verification endpoint for deterministic Guardian checks.
+         *
+         *     This is no longer part of the primary ChatPage SSE UX. It remains available
+         *     for offline evaluation, regression coverage, or explicit operator workflows
+         *     that seed verification context separately.
          *
          *     Flow:
          *     1. Look up cached verification context by session_id
@@ -949,6 +1007,26 @@ export interface paths {
          *     3. Return VerificationMap for frontend annotation engine
          */
         post: operations["verify_response_agents_verify_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/agents/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Approve Proposal
+         * @description Approve or reject a pending ledger proposal.
+         */
+        post: operations["approve_proposal_agents_approve_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -966,9 +1044,9 @@ export interface paths {
         put?: never;
         /**
          * Switch Provider
-         * @description Lightweight endpoint: frontend notifies backend of provider switch.
+         * @description Lightweight endpoint: frontend notifies backend of model lane switch.
          *
-         *     Logs the switch and returns the resolved model name so the frontend
+         *     Logs the switch and returns the resolved Grok model so the frontend
          *     gets instant confirmation that the backend acknowledged the change.
          */
         post: operations["switch_provider_agents_provider_post"];
@@ -1134,11 +1212,6 @@ export interface components {
          * @description Request schema for creating an account.
          */
         AccountCreateRequest: {
-            /**
-             * Ledger Id
-             * @description Ledger ID
-             */
-            ledger_id: string;
             /** Name */
             name: string;
             /**
@@ -1457,8 +1530,6 @@ export interface components {
         BudgetResponse: {
             /** Id */
             id: string;
-            /** Ledger Id */
-            ledger_id: string;
             /** Period Type */
             period_type: string;
             /** Period Value */
@@ -1469,17 +1540,22 @@ export interface components {
             amount: number;
             /** Currency */
             currency: string;
+            /** Budget Amount Original */
+            budget_amount_original: number;
+            /** Budget Currency Original */
+            budget_currency_original: string;
+            /** Comparison Amount Base */
+            comparison_amount_base: number;
+            /** Comparison Currency */
+            comparison_currency: string;
+            /** Comparison Policy */
+            comparison_policy: string;
         };
         /**
          * BudgetUpsertRequest
          * @description Request payload for creating/updating a budget target.
          */
         BudgetUpsertRequest: {
-            /**
-             * Ledger Id
-             * @description Target ledger ID
-             */
-            ledger_id: string;
             /**
              * Period Type
              * @enum {string}
@@ -1494,6 +1570,22 @@ export interface components {
              * @default HKD
              */
             currency: string;
+            /**
+             * Comparison Amount Base
+             * @description Optional explicit comparison amount in ledger base currency
+             */
+            comparison_amount_base?: number | null;
+            /**
+             * Comparison Currency
+             * @description Comparison/reporting currency. Must equal ledger.base_currency when provided.
+             */
+            comparison_currency?: string | null;
+            /**
+             * Comparison Policy
+             * @default fixed_at_create
+             * @constant
+             */
+            comparison_policy: "fixed_at_create";
             /**
              * Category Id
              * @description Optional category scope
@@ -1564,11 +1656,6 @@ export interface components {
          * @description Request payload for creating a category.
          */
         CategoryCreateRequest: {
-            /**
-             * Ledger Id
-             * @description Target ledger ID
-             */
-            ledger_id: string;
             /** Name */
             name: string;
             /**
@@ -1636,7 +1723,7 @@ export interface components {
          * ChatStreamRequest
          * @description Request schema for SDUI chat streaming.
          * @example {
-         *       "provider": "xai",
+         *       "model": "reasoning",
          *       "query": "How is my portfolio doing compared to inflation?",
          *       "session_id": "550e8400-e29b-41d4-a716-446655440000"
          *     }
@@ -1654,9 +1741,14 @@ export interface components {
             session_id?: string;
             /**
              * Provider
-             * @description LLM provider to use: 'xai' for xAI/Grok, 'gemini' for Google Gemini. Defaults to config.llm_provider.
+             * @description Deprecated provider override kept for backward compatibility. Non-xAI values are ignored by the Responses-native pipeline.
              */
             provider?: ("xai" | "gemini") | null;
+            /**
+             * Model
+             * @description Preferred Grok lane. `fast` uses the standard xAI chat model; `reasoning` uses the Responses-native reasoning model.
+             */
+            model?: ("fast" | "reasoning") | null;
         };
         /**
          * DiagMonthResponse
@@ -1895,28 +1987,102 @@ export interface components {
             error?: string | null;
         };
         /**
+         * InstallmentAutoPostItem
+         * @description Single posted installment event.
+         */
+        InstallmentAutoPostItem: {
+            /** Installment Id */
+            installment_id: string;
+            /** Transaction Id */
+            transaction_id: string;
+            /** Name */
+            name: string;
+            /** Amount */
+            amount: number;
+            /** Currency */
+            currency: string;
+            /** Payment Number */
+            payment_number: number;
+            /** Posted Date */
+            posted_date: string;
+            /** Next Due Date */
+            next_due_date?: string | null;
+            /** Status */
+            status: string;
+        };
+        /**
+         * InstallmentAutoPostResponse
+         * @description Result of installment auto-post run.
+         */
+        InstallmentAutoPostResponse: {
+            /** As Of */
+            as_of: string;
+            /** Posted Count */
+            posted_count: number;
+            /** Posted */
+            posted: components["schemas"]["InstallmentAutoPostItem"][];
+        };
+        /**
+         * InstallmentConfirmationSnapshotResponse
+         * @description Persisted immutable confirmation snapshot.
+         */
+        InstallmentConfirmationSnapshotResponse: {
+            /** Id */
+            id: string;
+            /** Installment Id */
+            installment_id: string;
+            /** Snapshot */
+            snapshot: {
+                [key: string]: unknown;
+            };
+            /** Created At */
+            created_at?: string | null;
+        };
+        /**
          * InstallmentCreateRequest
          * @description Request payload for creating an installment plan.
          */
         InstallmentCreateRequest: {
-            /**
-             * Ledger Id
-             * @description Target ledger ID
-             */
-            ledger_id: string;
             /** Name */
             name: string;
-            /** Total Amount */
+            /**
+             * Total Amount
+             * @description Total repayment amount (principal + fees)
+             */
             total_amount: number;
+            /**
+             * Original Amount
+             * @description Original consumption amount before fees
+             */
+            original_amount?: number | null;
             /**
              * Currency
              * @default HKD
              */
             currency: string;
+            /**
+             * Frequency
+             * @default monthly
+             * @enum {string}
+             */
+            frequency: "weekly" | "monthly" | "yearly";
             /** Installments Total */
             installments_total: number;
-            /** Installment Amount */
+            /**
+             * Installment Amount
+             * @description Amount charged per period (principal + fee)
+             */
             installment_amount: number;
+            /**
+             * Fee Total
+             * @description Total handling fee across all periods
+             */
+            fee_total?: number | null;
+            /**
+             * Fee Per Period
+             * @description Handling fee per period
+             */
+            fee_per_period?: number | null;
             /**
              * Start Date
              * Format: date
@@ -1928,6 +2094,29 @@ export interface components {
             account_id: string;
             /** Category Id */
             category_id?: string | null;
+            /**
+             * Source Transaction Id
+             * @description Original transaction that triggered conversion
+             */
+            source_transaction_id?: string | null;
+            /**
+             * Auto Post
+             * @description Auto-post expense on due date
+             * @default false
+             */
+            auto_post: boolean;
+            /**
+             * Exclude From Budget
+             * @default false
+             */
+            exclude_from_budget: boolean;
+            /**
+             * Exclude From Ei
+             * @default false
+             */
+            exclude_from_ei: boolean;
+            /** Notes */
+            notes?: string | null;
         };
         /**
          * InstallmentDeleteResponse
@@ -1977,20 +2166,36 @@ export interface components {
         InstallmentResponse: {
             /** Id */
             id: string;
-            /** Ledger Id */
-            ledger_id: string;
             /** Name */
             name: string;
             /** Total Amount */
             total_amount: number;
+            /** Original Amount */
+            original_amount?: number | null;
             /** Currency */
             currency: string;
+            /**
+             * Frequency
+             * @default monthly
+             * @enum {string}
+             */
+            frequency: "weekly" | "monthly" | "yearly";
             /** Installments Total */
             installments_total: number;
             /** Installments Paid */
             installments_paid: number;
             /** Installment Amount */
             installment_amount: number;
+            /**
+             * Fee Total
+             * @default 0
+             */
+            fee_total: number;
+            /**
+             * Fee Per Period
+             * @default 0
+             */
+            fee_per_period: number;
             /** Start Date */
             start_date: string;
             /** Next Due Date */
@@ -1999,10 +2204,306 @@ export interface components {
             account_id: string;
             /** Category Id */
             category_id?: string | null;
+            /** Source Transaction Id */
+            source_transaction_id?: string | null;
+            /**
+             * Status
+             * @default active
+             */
+            status: string;
+            /**
+             * Auto Post
+             * @default false
+             */
+            auto_post: boolean;
+            /**
+             * Exclude From Budget
+             * @default false
+             */
+            exclude_from_budget: boolean;
+            /**
+             * Exclude From Ei
+             * @default false
+             */
+            exclude_from_ei: boolean;
+            /** Notes */
+            notes?: string | null;
             /** Transaction Id */
             transaction_id?: string | null;
             /** Payment Date */
             payment_date?: string | null;
+        };
+        /**
+         * InstallmentSettlePreviewRequest
+         * @description Request payload for previewing an installment setup.
+         */
+        InstallmentSettlePreviewRequest: {
+            /** Name */
+            name: string;
+            /** Total Amount */
+            total_amount: number;
+            /** Original Amount */
+            original_amount?: number | null;
+            /**
+             * Currency
+             * @default HKD
+             */
+            currency: string;
+            /**
+             * Frequency
+             * @default monthly
+             * @enum {string}
+             */
+            frequency: "weekly" | "monthly" | "yearly";
+            /** Installments Total */
+            installments_total: number;
+            /** Installment Amount */
+            installment_amount: number;
+            /** Fee Total */
+            fee_total?: number | null;
+            /** Fee Per Period */
+            fee_per_period?: number | null;
+            /**
+             * Settle Date
+             * Format: date
+             */
+            settle_date: string;
+            /**
+             * First Due Date
+             * Format: date
+             */
+            first_due_date: string;
+            /** First Payment Date */
+            first_payment_date?: string | null;
+            /** Account Id */
+            account_id: string;
+            /** Category Id */
+            category_id?: string | null;
+            /** Source Transaction Id */
+            source_transaction_id?: string | null;
+            /**
+             * Auto Post
+             * @default false
+             */
+            auto_post: boolean;
+            /**
+             * Exclude From Budget
+             * @default false
+             */
+            exclude_from_budget: boolean;
+            /**
+             * Exclude From Ei
+             * @default false
+             */
+            exclude_from_ei: boolean;
+            /** Notes */
+            notes?: string | null;
+        };
+        /**
+         * InstallmentSettlePreviewResponse
+         * @description Preview payload returned before final installment creation.
+         */
+        InstallmentSettlePreviewResponse: {
+            summary: components["schemas"]["InstallmentSettleSummary"];
+            /** Timeline */
+            timeline: components["schemas"]["InstallmentTimelineItem"][];
+            /** Record First Payment */
+            record_first_payment: boolean;
+            /** Installments Paid After Settle */
+            installments_paid_after_settle: number;
+            /** Next Due Date */
+            next_due_date?: string | null;
+        };
+        /**
+         * InstallmentSettleRequest
+         * @description Request payload for confirming an installment setup.
+         */
+        InstallmentSettleRequest: {
+            /** Name */
+            name: string;
+            /** Total Amount */
+            total_amount: number;
+            /** Original Amount */
+            original_amount?: number | null;
+            /**
+             * Currency
+             * @default HKD
+             */
+            currency: string;
+            /**
+             * Frequency
+             * @default monthly
+             * @enum {string}
+             */
+            frequency: "weekly" | "monthly" | "yearly";
+            /** Installments Total */
+            installments_total: number;
+            /** Installment Amount */
+            installment_amount: number;
+            /** Fee Total */
+            fee_total?: number | null;
+            /** Fee Per Period */
+            fee_per_period?: number | null;
+            /**
+             * Settle Date
+             * Format: date
+             */
+            settle_date: string;
+            /**
+             * First Due Date
+             * Format: date
+             */
+            first_due_date: string;
+            /** First Payment Date */
+            first_payment_date?: string | null;
+            /** Account Id */
+            account_id: string;
+            /** Category Id */
+            category_id?: string | null;
+            /** Source Transaction Id */
+            source_transaction_id?: string | null;
+            /**
+             * Auto Post
+             * @default false
+             */
+            auto_post: boolean;
+            /**
+             * Exclude From Budget
+             * @default false
+             */
+            exclude_from_budget: boolean;
+            /**
+             * Exclude From Ei
+             * @default false
+             */
+            exclude_from_ei: boolean;
+            /** Notes */
+            notes?: string | null;
+        };
+        /**
+         * InstallmentSettleResponse
+         * @description Result of the confirmed installment settle flow.
+         */
+        InstallmentSettleResponse: {
+            installment: components["schemas"]["InstallmentResponse"];
+            /** Record First Payment */
+            record_first_payment: boolean;
+            /** First Payment Transaction Id */
+            first_payment_transaction_id?: string | null;
+            confirmation: components["schemas"]["InstallmentConfirmationSnapshotResponse"];
+        };
+        /**
+         * InstallmentSettleSummary
+         * @description Display-friendly summary for preview and confirmation.
+         */
+        InstallmentSettleSummary: {
+            /** Name */
+            name: string;
+            /** Account Id */
+            account_id: string;
+            /** Category Id */
+            category_id?: string | null;
+            /** Currency */
+            currency: string;
+            /** Total Amount */
+            total_amount: number;
+            /** Installments Total */
+            installments_total: number;
+            /** Installment Amount */
+            installment_amount: number;
+            /**
+             * Frequency
+             * @enum {string}
+             */
+            frequency: "weekly" | "monthly" | "yearly";
+            /** Settle Date */
+            settle_date: string;
+            /** First Due Date */
+            first_due_date: string;
+            /** First Payment Date */
+            first_payment_date?: string | null;
+            /** Record First Payment */
+            record_first_payment: boolean;
+            /** Next Due Date */
+            next_due_date?: string | null;
+            /**
+             * Auto Post
+             * @default false
+             */
+            auto_post: boolean;
+            /**
+             * Exclude From Budget
+             * @default false
+             */
+            exclude_from_budget: boolean;
+            /**
+             * Exclude From Ei
+             * @default false
+             */
+            exclude_from_ei: boolean;
+            /** Notes */
+            notes?: string | null;
+        };
+        /**
+         * InstallmentTimelineItem
+         * @description Single projected installment event for preview/confirmation.
+         */
+        InstallmentTimelineItem: {
+            /** Sequence */
+            sequence: number;
+            /** Due Date */
+            due_date: string;
+            /** Amount */
+            amount: number;
+            /** Currency */
+            currency: string;
+            /**
+             * Recorded At Settle
+             * @default false
+             */
+            recorded_at_settle: boolean;
+        };
+        /**
+         * InstallmentUpdateRequest
+         * @description Request payload for updating an installment plan.
+         */
+        InstallmentUpdateRequest: {
+            /** Name */
+            name?: string | null;
+            /** Total Amount */
+            total_amount?: number | null;
+            /** Original Amount */
+            original_amount?: number | null;
+            /** Currency */
+            currency?: string | null;
+            /** Frequency */
+            frequency?: ("weekly" | "monthly" | "yearly") | null;
+            /** Installments Total */
+            installments_total?: number | null;
+            /** Installment Amount */
+            installment_amount?: number | null;
+            /** Fee Total */
+            fee_total?: number | null;
+            /** Fee Per Period */
+            fee_per_period?: number | null;
+            /** Next Due Date */
+            next_due_date?: string | null;
+            /** Account Id */
+            account_id?: string | null;
+            /** Category Id */
+            category_id?: string | null;
+            /** Source Transaction Id */
+            source_transaction_id?: string | null;
+            /** Status */
+            status?: ("active" | "completed" | "cancelled") | null;
+            /** Auto Post */
+            auto_post?: boolean | null;
+            /** Exclude From Budget */
+            exclude_from_budget?: boolean | null;
+            /** Exclude From Ei */
+            exclude_from_ei?: boolean | null;
+            /** Notes */
+            notes?: string | null;
         };
         /**
          * LedgerCreateRequest
@@ -2130,6 +2631,11 @@ export interface components {
             total_liabilities: number;
             /** Net Worth */
             net_worth: number;
+            /**
+             * Base Currency
+             * @default HKD
+             */
+            base_currency: string;
             /** Mom Change */
             mom_change?: number | null;
             /** Assets Breakdown */
@@ -2156,6 +2662,11 @@ export interface components {
              * @description Target amount to save (optional)
              */
             target_amount?: number | string | null;
+            /**
+             * Target Currency
+             * @description Target currency; must match the funding account currency in v1
+             */
+            target_currency?: string | null;
             /**
              * Current Amount
              * @description Initial amount (default 0)
@@ -2272,6 +2783,8 @@ export interface components {
             account_name: string;
             /** Currency Code */
             currency_code: string;
+            /** Target Currency */
+            target_currency?: string | null;
             /** Current Amount */
             current_amount: number;
             /** Target Amount */
@@ -2315,6 +2828,8 @@ export interface components {
             name?: string | null;
             /** Target Amount */
             target_amount?: number | string | null;
+            /** Target Currency */
+            target_currency?: string | null;
             /** Current Amount */
             current_amount?: number | string | null;
             /** Start Date */
@@ -2327,6 +2842,63 @@ export interface components {
             active?: boolean | null;
             /** Object Group Title */
             object_group_title?: string | null;
+        };
+        /**
+         * ProposalDecisionRequest
+         * @description Request schema for POST /agents/approve.
+         */
+        ProposalDecisionRequest: {
+            /** Proposal Id */
+            proposal_id: string;
+            /** Approved */
+            approved: boolean;
+        };
+        /**
+         * ProposalDecisionResponse
+         * @description Response schema for proposal approve/reject endpoint.
+         */
+        ProposalDecisionResponse: {
+            proposal: components["schemas"]["ProposalResponse"];
+        };
+        /**
+         * ProposalResponse
+         * @description API-safe projection of a proposal record.
+         */
+        ProposalResponse: {
+            /** Proposal Id */
+            proposal_id: string;
+            /** Session Id */
+            session_id: string;
+            /** Actor */
+            actor: string;
+            /** Action Type */
+            action_type: string;
+            /** Summary */
+            summary: string;
+            /** Details */
+            details?: {
+                [key: string]: unknown;
+            };
+            /** Impact Snapshot */
+            impact_snapshot?: {
+                [key: string]: unknown;
+            };
+            /** Payload */
+            payload?: {
+                [key: string]: unknown;
+            };
+            /** Status */
+            status: string;
+            /** Created At */
+            created_at: string;
+            /** Approved At */
+            approved_at?: string | null;
+            /** Executed At */
+            executed_at?: string | null;
+            /** Execution Result */
+            execution_result?: {
+                [key: string]: unknown;
+            } | null;
         };
         /**
          * QuantDeepScanRequest
@@ -2370,11 +2942,6 @@ export interface components {
             fx_rates?: {
                 [key: string]: number;
             } | null;
-            /**
-             * Ledger Id
-             * @description Scope analysis to a single ledger (omit for all ledgers)
-             */
-            ledger_id?: string | null;
         };
         /**
          * QuantMetrics
@@ -2498,8 +3065,8 @@ export interface components {
             total_insert_rows: number;
             /** Categories Count */
             categories_count: number;
-            /** Ledger Tags */
-            ledger_tags: string[];
+            /** Source Ledger Tags */
+            source_ledger_tags: string[];
             /** Opening Balances */
             opening_balances: {
                 [key: string]: unknown;
@@ -2508,8 +3075,8 @@ export interface components {
             deleted_counts?: {
                 [key: string]: number;
             } | null;
-            /** Ledgers Created */
-            ledgers_created?: number | null;
+            /** Ledger Created */
+            ledger_created?: string | null;
             /** Accounts Created */
             accounts_created?: number | null;
             /** Categories Created */
@@ -2586,11 +3153,6 @@ export interface components {
          */
         SubscriptionAutoPostRunRequest: {
             /**
-             * Ledger Id
-             * @description Target ledger ID
-             */
-            ledger_id: string;
-            /**
              * As Of
              * @description Process due subscriptions up to this date
              */
@@ -2601,11 +3163,6 @@ export interface components {
          * @description Request payload for creating a subscription.
          */
         SubscriptionCreateRequest: {
-            /**
-             * Ledger Id
-             * @description Target ledger ID
-             */
-            ledger_id: string;
             /** Name */
             name: string;
             /** Amount */
@@ -2668,8 +3225,6 @@ export interface components {
         SubscriptionResponse: {
             /** Id */
             id: string;
-            /** Ledger Id */
-            ledger_id: string;
             /** Name */
             name: string;
             /** Amount */
@@ -2736,6 +3291,33 @@ export interface components {
             recommendation: string;
         };
         /**
+         * TransactionCategoryBreakdownItem
+         * @description Single category row for expense breakdown.
+         */
+        TransactionCategoryBreakdownItem: {
+            /** Category */
+            category: string;
+            /** Amount */
+            amount: number;
+            /** Entries */
+            entries: number;
+        };
+        /**
+         * TransactionCategoryBreakdownResponse
+         * @description Expense breakdown grouped by category.
+         */
+        TransactionCategoryBreakdownResponse: {
+            /** Items */
+            items: components["schemas"]["TransactionCategoryBreakdownItem"][];
+            /** Total */
+            total: number;
+            /**
+             * Currency
+             * @default HKD
+             */
+            currency: string;
+        };
+        /**
          * TransactionCreateRequest
          * @description Request schema for creating a transaction.
          */
@@ -2751,6 +3333,47 @@ export interface components {
              * @description Transaction amount (positive)
              */
             amount: number | string;
+            /**
+             * Currency
+             * @description Compatibility settlement currency for same-currency writes
+             */
+            currency?: string | null;
+            /**
+             * Entry Kind
+             * @description Journal entry kind for journal-backed writes
+             */
+            entry_kind?: string | null;
+            /**
+             * Original Amount
+             * @description Original foreign/billing amount before settlement
+             */
+            original_amount?: number | string | null;
+            /** Original Currency */
+            original_currency?: string | null;
+            /**
+             * Settled Amount
+             * @description Settled account-currency amount recorded on postings
+             */
+            settled_amount?: number | string | null;
+            /** Settled Currency */
+            settled_currency?: string | null;
+            /**
+             * Executed Fx Rate
+             * @description Executed settlement FX rate
+             */
+            executed_fx_rate?: number | string | null;
+            /**
+             * Fx Fee Amount
+             * @description Optional FX fee/spread amount in account currency
+             */
+            fx_fee_amount?: number | string | null;
+            /** Fx Fee Currency */
+            fx_fee_currency?: string | null;
+            /**
+             * Fx Rate Source
+             * @description Source used for executed FX settlement
+             */
+            fx_rate_source?: string | null;
             /** Description */
             description: string;
             /**
@@ -2779,6 +3402,18 @@ export interface components {
              * @description Optional tags
              */
             tags?: string[];
+            /**
+             * Exclude From Budget
+             * @description Exclude this transaction from budget calculations
+             * @default false
+             */
+            exclude_from_budget: boolean;
+            /**
+             * Exclude From Ei
+             * @description Exclude this transaction from expense/income analytics
+             * @default false
+             */
+            exclude_from_ei: boolean;
             /**
              * Notes
              * @description Optional notes
@@ -2827,11 +3462,6 @@ export interface components {
         TransactionParseRequest: {
             /** Text */
             text: string;
-            /**
-             * Ledger Id
-             * @description Optional ledger scope
-             */
-            ledger_id?: string | null;
         };
         /**
          * TransactionParseResponse
@@ -2851,6 +3481,8 @@ export interface components {
             date: string;
             /** Source Account Id */
             source_account_id?: string | null;
+            /** Destination Account Id */
+            destination_account_id?: string | null;
             /** Category Name */
             category_name?: string | null;
             /**
@@ -2866,12 +3498,37 @@ export interface components {
         TransactionResponse: {
             /** Id */
             id: string;
+            /** Journal Entry Id */
+            journal_entry_id?: string | null;
             /** Type */
             type: string;
             /** Amount */
             amount: number;
             /** Currency */
             currency: string;
+            /**
+             * Amount Base
+             * @description Absolute flow magnitude in ledger base currency (for consistent E/I aggregates)
+             */
+            amount_base: number;
+            /** Entry Kind */
+            entry_kind?: string | null;
+            /** Original Amount */
+            original_amount?: number | null;
+            /** Original Currency */
+            original_currency?: string | null;
+            /** Settled Amount */
+            settled_amount?: number | null;
+            /** Settled Currency */
+            settled_currency?: string | null;
+            /** Executed Fx Rate */
+            executed_fx_rate?: number | null;
+            /** Fx Fee Amount */
+            fx_fee_amount?: number | null;
+            /** Fx Fee Currency */
+            fx_fee_currency?: string | null;
+            /** Fx Rate Source */
+            fx_rate_source?: string | null;
             /** Description */
             description: string;
             /**
@@ -2879,8 +3536,6 @@ export interface components {
              * Format: date
              */
             date: string;
-            /** Ledger Id */
-            ledger_id?: string | null;
             /** Source Account */
             source_account: string;
             /** Source Account Id */
@@ -2893,6 +3548,35 @@ export interface components {
             category?: string | null;
             /** Tags */
             tags?: string[];
+            /**
+             * Exclude From Budget
+             * @default false
+             */
+            exclude_from_budget: boolean;
+            /**
+             * Exclude From Ei
+             * @default false
+             */
+            exclude_from_ei: boolean;
+        };
+        /**
+         * TransactionSummaryResponse
+         * @description Tag/date-filtered transaction summary for the journal header.
+         */
+        TransactionSummaryResponse: {
+            /** Income */
+            income: number;
+            /** Expense */
+            expense: number;
+            /** Balance */
+            balance: number;
+            /** Entries */
+            entries: number;
+            /**
+             * Currency
+             * @default HKD
+             */
+            currency: string;
         };
         /**
          * TransactionUpdateRequest
@@ -2903,6 +3587,26 @@ export interface components {
             type?: ("expense" | "income" | "transfer") | null;
             /** Amount */
             amount?: number | string | null;
+            /** Currency */
+            currency?: string | null;
+            /** Entry Kind */
+            entry_kind?: string | null;
+            /** Original Amount */
+            original_amount?: number | string | null;
+            /** Original Currency */
+            original_currency?: string | null;
+            /** Settled Amount */
+            settled_amount?: number | string | null;
+            /** Settled Currency */
+            settled_currency?: string | null;
+            /** Executed Fx Rate */
+            executed_fx_rate?: number | string | null;
+            /** Fx Fee Amount */
+            fx_fee_amount?: number | string | null;
+            /** Fx Fee Currency */
+            fx_fee_currency?: string | null;
+            /** Fx Rate Source */
+            fx_rate_source?: string | null;
             /** Description */
             description?: string | null;
             /** Date */
@@ -2915,6 +3619,10 @@ export interface components {
             category_name?: string | null;
             /** Tags */
             tags?: string[] | null;
+            /** Exclude From Budget */
+            exclude_from_budget?: boolean | null;
+            /** Exclude From Ei */
+            exclude_from_ei?: boolean | null;
         };
         /** ValidationError */
         ValidationError: {
@@ -3100,743 +3808,743 @@ export interface components {
             confidence: number | null;
         };
         /**
-         * LogChunk
-         * @description Agent execution log entry for real-time UI updates.
+         * FactRow
+         * @description Single fact row for structured provenance alongside markdown.
          *
-         *     Emitted during agent pipeline execution to show users
-         *     what the AI is currently doing (Anti-Dopamine UX).
-         *
-         *     Frontend Rendering:
-         *         Display as a timestamped activity feed, e.g.:
-         *         "[Scout] Fetching AAPL market data..."
-         *         "[Quant] Analyzing 12-month cash flow..."
-         *
-         *     OpenAI-style Thinking Chain:
-         *         Use elapsed_ms and phase fields to render a collapsible
-         *         "Thought for Xs" UI component that groups steps by phase.
+         *     Identifiers link to formula-to-fact mappings and client-side rendering.
          */
-        LogChunk: {
+        FactRow: {
             /**
-             * @description Chunk type discriminator for frontend routing (enum property replaced by openapi-typescript)
+             * Id
+             * @description Stable fact identifier for cross-references (e.g. formula_fact_ids)
+             */
+            id: string;
+            /**
+             * Source
+             * @description Data source: quant (ledger), calc (computed), scout (market/external)
              * @enum {string}
              */
-            type: "log";
+            source: "quant" | "calc" | "scout";
             /**
-             * Agent
-             * @description Agent emitting this log entry
+             * Kind
+             * @description Fact category for structured rendering and grouping
              * @enum {string}
              */
-            agent: "orchestrator" | "scout" | "quant" | "guardian" | "strategist";
+            kind: "metric" | "price" | "ratio" | "cashflow" | "simulation" | "derived";
             /**
-             * Action
-             * @description Human-readable action description
-             * @example Classifying user intent
-             * @example Fetching AAPL market data
-             * @example Analyzing 12-month cash flow
-             * @example Verifying compliance rules
+             * Label
+             * @description Human-readable label (e.g., 'Net Worth', 'Runway')
              */
-            action: string;
+            label: string;
             /**
-             * Timestamp
-             * @description Unix timestamp in milliseconds (optional)
+             * Numeric Value
+             * @description Numeric value when the fact has machine-readable magnitude
              * @default null
              */
-            timestamp: number | null;
+            numeric_value: number | null;
             /**
-             * Metadata
-             * @description Optional structured metadata for debugging
+             * Display Value
+             * @description Formatted value string for display surfaces
+             */
+            display_value: string;
+            /**
+             * Unit
+             * @description Unit label such as percent, months, shares, or currency
              * @default null
              */
-            metadata: {
+            unit: string | null;
+            /**
+             * Currency
+             * @description Currency code when the fact is currency-denominated
+             * @default null
+             */
+            currency: string | null;
+            /**
+             * Query Timestamp
+             * @description ISO timestamp when the underlying data was fetched or derived
+             */
+            query_timestamp: string;
+            /**
+             * Tool Name
+             * @description Tool or workflow name that produced this fact
+             * @default null
+             */
+            tool_name: string | null;
+            /**
+             * Api Endpoint
+             * @description Endpoint or internal query identifier for provenance
+             * @default null
+             */
+            api_endpoint: string | null;
+            /**
+             * Field Path
+             * @description Path to the originating field in the source payload
+             * @default null
+             */
+            field_path: string | null;
+            /**
+             * Raw Fields
+             * @description Raw source fields used to construct this fact
+             * @default null
+             */
+            raw_fields: string[] | null;
+            /**
+             * Url
+             * @description External URL for scout facts when applicable
+             * @default null
+             */
+            url: string | null;
+            /**
+             * Calculation Method
+             * @description Human-readable derivation note for calculated facts
+             * @default null
+             */
+            calculation_method: string | null;
+            /**
+             * Confidence
+             * @description Optional confidence score for non-deterministic facts
+             * @default null
+             */
+            confidence: number | null;
+            /**
+             * Fact Scope
+             * @description Scope of the fact for downstream display and trust semantics
+             * @enum {string}
+             */
+            fact_scope: "user_financial" | "external_market" | "derived";
+            /**
+             * Group
+             * @description Optional UI grouping key
+             * @default null
+             */
+            group: string | null;
+            /**
+             * Display Order
+             * @description Optional stable ordering within a group or section
+             * @default null
+             */
+            display_order: number | null;
+        };
+        /**
+         * AnalysisTextPart
+         * @description Flat text fragment for the simplified analysis stream.
+         */
+        AnalysisTextPart: {
+            /**
+             * @description Inline analysis part discriminator (enum property replaced by openapi-typescript)
+             * @enum {string}
+             */
+            type: "text";
+            /**
+             * Text
+             * @description Natural-language text fragment
+             */
+            text: string;
+        };
+        /**
+         * AnalysisRefPart
+         * @description Structured fact reference for the simplified analysis stream.
+         */
+        AnalysisRefPart: {
+            /**
+             * @description Inline analysis part discriminator (enum property replaced by openapi-typescript)
+             * @enum {string}
+             */
+            type: "ref";
+            /**
+             * Fact Id
+             * @description FactRow.id already emitted to the client
+             */
+            fact_id: string;
+        };
+        /**
+         * SourceRow
+         * @description Structured external source surfaced by native xAI tools.
+         */
+        SourceRow: {
+            /**
+             * Url
+             * @description Canonical source URL
+             */
+            url: string;
+            /**
+             * Title
+             * @description Optional source title
+             * @default null
+             */
+            title: string | null;
+            /**
+             * Source Type
+             * @description Source family such as web or x
+             * @default web
+             */
+            source_type: string;
+        };
+        /**
+         * UsageSummary
+         * @description Compact token accounting for the final Responses turn.
+         */
+        UsageSummary: {
+            /**
+             * Input Tokens
+             * @default 0
+             */
+            input_tokens: number;
+            /**
+             * Output Tokens
+             * @default 0
+             */
+            output_tokens: number;
+            /**
+             * Reasoning Tokens
+             * @default 0
+             */
+            reasoning_tokens: number;
+        };
+        /**
+         * SseThinkingPayload
+         * @description SSE `thinking`: reasoning-token progress or reasoning text delta.
+         */
+        SseThinkingPayload: {
+            /**
+             * Reasoning Tokens
+             * @description Reasoning tokens used so far
+             * @default 0
+             */
+            reasoning_tokens: number;
+            /**
+             * Text
+             * @description Streaming reasoning summary text delta
+             * @default null
+             */
+            text: string | null;
+        };
+        /**
+         * SseToolStartPayload
+         * @description SSE `tool_start`: local or native tool invocation started.
+         */
+        SseToolStartPayload: {
+            /** Call Id */
+            call_id: string;
+            /** Tool Name */
+            tool_name: string;
+            /**
+             * Is Native
+             * @description Whether xAI executed the tool server-side
+             */
+            is_native: boolean;
+        };
+        /**
+         * SseToolEndPayload
+         * @description SSE `tool_end`: tool finished with optional structured evidence.
+         */
+        SseToolEndPayload: {
+            /** Call Id */
+            call_id: string;
+            /** Tool Name */
+            tool_name: string;
+            /**
+             * Summary
+             * @description One-line summary of tool result
+             */
+            summary: string;
+            /**
+             * Duration Ms
+             * @description Tool runtime in milliseconds
+             */
+            duration_ms: number;
+            /**
+             * Evidence
+             * @description Optional fact rows emitted by this tool invocation
+             * @default null
+             */
+            evidence: components["schemas"]["FactRow"][] | null;
+            $defs: {
+                /**
+                 * FactRow
+                 * @description Single fact row for structured provenance alongside markdown.
+                 *
+                 *     Identifiers link to formula-to-fact mappings and client-side rendering.
+                 */
+                FactRow: {
+                    /**
+                     * Id
+                     * @description Stable fact identifier for cross-references (e.g. formula_fact_ids)
+                     */
+                    id: string;
+                    /**
+                     * Source
+                     * @description Data source: quant (ledger), calc (computed), scout (market/external)
+                     * @enum {string}
+                     */
+                    source: "quant" | "calc" | "scout";
+                    /**
+                     * Kind
+                     * @description Fact category for structured rendering and grouping
+                     * @enum {string}
+                     */
+                    kind: "metric" | "price" | "ratio" | "cashflow" | "simulation" | "derived";
+                    /**
+                     * Label
+                     * @description Human-readable label (e.g., 'Net Worth', 'Runway')
+                     */
+                    label: string;
+                    /**
+                     * Numeric Value
+                     * @description Numeric value when the fact has machine-readable magnitude
+                     * @default null
+                     */
+                    numeric_value: number | null;
+                    /**
+                     * Display Value
+                     * @description Formatted value string for display surfaces
+                     */
+                    display_value: string;
+                    /**
+                     * Unit
+                     * @description Unit label such as percent, months, shares, or currency
+                     * @default null
+                     */
+                    unit: string | null;
+                    /**
+                     * Currency
+                     * @description Currency code when the fact is currency-denominated
+                     * @default null
+                     */
+                    currency: string | null;
+                    /**
+                     * Query Timestamp
+                     * @description ISO timestamp when the underlying data was fetched or derived
+                     */
+                    query_timestamp: string;
+                    /**
+                     * Tool Name
+                     * @description Tool or workflow name that produced this fact
+                     * @default null
+                     */
+                    tool_name: string | null;
+                    /**
+                     * Api Endpoint
+                     * @description Endpoint or internal query identifier for provenance
+                     * @default null
+                     */
+                    api_endpoint: string | null;
+                    /**
+                     * Field Path
+                     * @description Path to the originating field in the source payload
+                     * @default null
+                     */
+                    field_path: string | null;
+                    /**
+                     * Raw Fields
+                     * @description Raw source fields used to construct this fact
+                     * @default null
+                     */
+                    raw_fields: string[] | null;
+                    /**
+                     * Url
+                     * @description External URL for scout facts when applicable
+                     * @default null
+                     */
+                    url: string | null;
+                    /**
+                     * Calculation Method
+                     * @description Human-readable derivation note for calculated facts
+                     * @default null
+                     */
+                    calculation_method: string | null;
+                    /**
+                     * Confidence
+                     * @description Optional confidence score for non-deterministic facts
+                     * @default null
+                     */
+                    confidence: number | null;
+                    /**
+                     * Fact Scope
+                     * @description Scope of the fact for downstream display and trust semantics
+                     * @enum {string}
+                     */
+                    fact_scope: "user_financial" | "external_market" | "derived";
+                    /**
+                     * Group
+                     * @description Optional UI grouping key
+                     * @default null
+                     */
+                    group: string | null;
+                    /**
+                     * Display Order
+                     * @description Optional stable ordering within a group or section
+                     * @default null
+                     */
+                    display_order: number | null;
+                };
+            };
+        };
+        /**
+         * SseTextPayload
+         * @description SSE `text`: one streamed prose fragment.
+         */
+        SseTextPayload: {
+            /**
+             * Text
+             * @description Text fragment to append to the flat parts buffer
+             */
+            text: string;
+        };
+        /**
+         * SseRefPayload
+         * @description SSE `ref`: one streamed fact reference.
+         */
+        SseRefPayload: {
+            /**
+             * Fact Id
+             * @description FactRow.id already emitted via `fact`
+             */
+            fact_id: string;
+        };
+        /**
+         * SseApprovalPayload
+         * @description SSE `approval`: a pending ledger mutation awaiting user confirmation.
+         */
+        SseApprovalPayload: {
+            /** Proposal Id */
+            proposal_id: string;
+            /** Action Type */
+            action_type: string;
+            /** Summary */
+            summary: string;
+            /** Details */
+            details?: {
+                [key: string]: unknown;
+            };
+            /**
+             * Impact
+             * @default null
+             */
+            impact: {
                 [key: string]: unknown;
             } | null;
-            /**
-             * Elapsed Ms
-             * @description Elapsed time in milliseconds since stream start, for UI timing display
-             * @default null
-             */
-            elapsed_ms: number | null;
-            /**
-             * Phase
-             * @description Pipeline phase for UI grouping in collapsible thinking chain
-             * @default null
-             */
-            phase: ("init" | "memory" | "tools" | "synthesis" | "complete") | null;
         };
         /**
-         * ProgressChunk
-         * @description Progress update for long-running operations.
-         *
-         *     Used when an agent performs multi-step work that takes time,
-         *     such as Monte Carlo simulations or batch API calls.
-         *
-         *     Frontend Rendering:
-         *         Display as a progress bar with percentage.
+         * SseDonePayload
+         * @description SSE `done`: terminal flat artifact for the Responses-native stream.
          */
-        ProgressChunk: {
+        SseDonePayload: {
             /**
-             * @description Chunk type discriminator (enum property replaced by openapi-typescript)
-             * @enum {string}
+             * Response Id
+             * @description Final xAI response id
              */
-            type: "progress";
+            response_id: string;
             /**
-             * Agent
-             * @description Agent performing the operation
+             * Parts
+             * @description Ordered flat parts composing the final analysis
              */
-            agent: string;
+            parts?: (components["schemas"]["AnalysisTextPart"] | components["schemas"]["AnalysisRefPart"])[];
             /**
-             * Step
-             * @description Current step number (0-indexed)
+             * Facts
+             * @description Full fact table snapshot aligned with `parts`
              */
-            step: number;
+            facts?: components["schemas"]["FactRow"][];
             /**
-             * Total Steps
-             * @description Total number of steps
+             * Sources
+             * @description External sources gathered during native tool execution
              */
-            total_steps: number;
+            sources?: components["schemas"]["SourceRow"][];
             /**
-             * Message
-             * @description Human-readable progress message
-             * @example Running Monte Carlo iteration 500/1000
-             * @example Fetching historical data for AAPL (3/5)
+             * Approvals
+             * @description Pending approval cards surfaced during the turn
              */
-            message: string;
-        };
-        /**
-         * ResultChunk
-         * @description Final result chunk containing the markdown response.
-         *
-         *     This is the last chunk emitted in a streaming response.
-         *     Frontend should render markdown and optional source URLs.
-         *
-         *     Native SSE / structured artifacts:
-         *         Prefer `facts` and `document` for structured clients; `markdown_compat` may
-         *         mirror legacy markdown when migrating.
-         *
-         *     Citation Reference System (legacy):
-         *         The `references` field is a deprecated compatibility surface for
-         *         [[label:value:source]] citations; new emitters should prefer `facts` where
-         *         possible. Frontend may still match citations to `references` by
-         *         (label, value, source) tuple.
-         */
-        ResultChunk: {
+            approvals?: components["schemas"]["SseApprovalPayload"][];
+            /** @description Final token usage summary */
+            usage?: components["schemas"]["UsageSummary"];
             /**
-             * @description Chunk type discriminator (enum property replaced by openapi-typescript)
-             * @enum {string}
+             * Duration Ms
+             * @description End-to-end pipeline duration in milliseconds
              */
-            type: "result";
-            /**
-             * Markdown
-             * @description Full markdown response with inline [[citations]]
-             */
-            markdown: string;
-            /**
-             * Markdown Compat
-             * @description Optional markdown mirror for clients expecting a legacy-only shape
-             */
-            markdown_compat?: string | null;
-            /**
-             * Source Urls
-             * @description Reference links collected from Scout/web search
-             */
-            source_urls?: string[];
+            duration_ms: number;
             /**
              * Formulas
-             * @description LaTeX formulas from Quant (e.g. opportunity_cost, concentration_ratio)
+             * @description Optional LaTeX keyed formulas from Quant
              */
             formulas?: {
                 [key: string]: string;
             };
             /**
              * Formula Fact Ids
-             * @description Maps formula keys to FactRow.id values used in their derivation
+             * @description Optional formula-to-fact linkage for structured replay
              */
             formula_fact_ids?: {
                 [key: string]: string[];
             };
-            /**
-             * References
-             * @description Deprecated compatibility: DataReference list for legacy citation UI; prefer structured `facts` when emitting native SSE.
-             */
-            references?: components["schemas"]["DataReference"][];
-            /**
-             * Facts
-             * @description Structured facts backing numeric claims in markdown or `document`
-             */
-            facts?: {
-                id: string;
-                source: "quant" | "calc" | "scout";
-                kind: "metric" | "price" | "ratio" | "cashflow" | "simulation" | "derived";
-                label: string;
-                numeric_value?: number | null;
-                display_value: string;
-                unit?: string | null;
-                currency?: string | null;
-                query_timestamp: string;
-                tool_name?: string | null;
-                api_endpoint?: string | null;
-                field_path?: string | null;
-                raw_fields?: string[] | null;
-                url?: string | null;
-                calculation_method?: string | null;
-                confidence?: number | null;
-                fact_scope: "user_financial" | "external_market" | "derived";
-                group?: string | null;
-                display_order?: number | null;
-            }[];
-            /**
-             * Document
-             * @description Structured narrative artifact when using schema-guided native SSE
-             */
-            document?: {
-                blocks?: {
-                    id: string;
-                    type: "paragraph" | "heading" | "bullet_item";
-                    parts?: {
-                        [key: string]: unknown;
-                    }[];
-                }[];
-            } | null;
-            /**
-             * Stream Version
-             * @description Optional stream or contract version for client feature detection
-             */
-            stream_version?: string | null;
             $defs: {
                 /**
-                 * DataReference
-                 * @description Individual data source reference with provenance metadata.
-                 *
-                 *     Used by the citation reference system to track the origin of
-                 *     data points displayed in [[label:value:source]] citations.
-                 *     Backend injects these; frontend matches by (label, value, source) tuple.
+                 * AnalysisRefPart
+                 * @description Structured fact reference for the simplified analysis stream.
                  */
-                DataReference: {
+                AnalysisRefPart: {
+                    /**
+                     * Type
+                     * @description Inline analysis part discriminator
+                     * @default ref
+                     * @constant
+                     */
+                    type: "ref";
+                    /**
+                     * Fact Id
+                     * @description FactRow.id already emitted to the client
+                     */
+                    fact_id: string;
+                };
+                /**
+                 * AnalysisTextPart
+                 * @description Flat text fragment for the simplified analysis stream.
+                 */
+                AnalysisTextPart: {
+                    /**
+                     * Type
+                     * @description Inline analysis part discriminator
+                     * @default text
+                     * @constant
+                     */
+                    type: "text";
+                    /**
+                     * Text
+                     * @description Natural-language text fragment
+                     */
+                    text: string;
+                };
+                /**
+                 * FactRow
+                 * @description Single fact row for structured provenance alongside markdown.
+                 *
+                 *     Identifiers link to formula-to-fact mappings and client-side rendering.
+                 */
+                FactRow: {
                     /**
                      * Id
-                     * @description Reference number (1, 2, 3...) - assigned by collector
+                     * @description Stable fact identifier for cross-references (e.g. formula_fact_ids)
                      */
-                    id: number;
+                    id: string;
                     /**
                      * Source
-                     * @description Data source type: quant (ledger), calc (computed), scout (market)
+                     * @description Data source: quant (ledger), calc (computed), scout (market/external)
                      * @enum {string}
                      */
                     source: "quant" | "calc" | "scout";
                     /**
+                     * Kind
+                     * @description Fact category for structured rendering and grouping
+                     * @enum {string}
+                     */
+                    kind: "metric" | "price" | "ratio" | "cashflow" | "simulation" | "derived";
+                    /**
                      * Label
                      * @description Human-readable label (e.g., 'Net Worth', 'Runway')
-                     * @example Net Worth
-                     * @example Runway
-                     * @example Burn Rate
-                     * @example AAPL Price
                      */
                     label: string;
                     /**
-                     * Value
-                     * @description Formatted value string (e.g., 'HKD 3.48M', '6.2 months')
-                     * @example HKD 3.48M
-                     * @example 6.2 months
-                     * @example USD 182.52
+                     * Numeric Value
+                     * @description Numeric value when the fact has machine-readable magnitude
+                     * @default null
                      */
-                    value: string;
+                    numeric_value: number | null;
+                    /**
+                     * Display Value
+                     * @description Formatted value string for display surfaces
+                     */
+                    display_value: string;
+                    /**
+                     * Unit
+                     * @description Unit label such as percent, months, shares, or currency
+                     * @default null
+                     */
+                    unit: string | null;
+                    /**
+                     * Currency
+                     * @description Currency code when the fact is currency-denominated
+                     * @default null
+                     */
+                    currency: string | null;
+                    /**
+                     * Query Timestamp
+                     * @description ISO timestamp when the underlying data was fetched or derived
+                     */
+                    query_timestamp: string;
+                    /**
+                     * Tool Name
+                     * @description Tool or workflow name that produced this fact
+                     * @default null
+                     */
+                    tool_name: string | null;
                     /**
                      * Api Endpoint
-                     * @description API endpoint or query that produced this data (e.g., 'ledger_sql/get_net_worth')
+                     * @description Endpoint or internal query identifier for provenance
                      * @default null
                      */
                     api_endpoint: string | null;
                     /**
-                     * Query Timestamp
-                     * @description ISO timestamp when the data was queried
+                     * Field Path
+                     * @description Path to the originating field in the source payload
                      * @default null
                      */
-                    query_timestamp: string | null;
-                    /**
-                     * Calculation Method
-                     * @description For calc sources: description of calculation (e.g., 'Cashflow DAG projection')
-                     * @default null
-                     */
-                    calculation_method: string | null;
+                    field_path: string | null;
                     /**
                      * Raw Fields
-                     * @description Raw database fields used in this data point
+                     * @description Raw source fields used to construct this fact
                      * @default null
                      */
                     raw_fields: string[] | null;
                     /**
                      * Url
-                     * @description For scout sources: external URL where data was fetched
+                     * @description External URL for scout facts when applicable
                      * @default null
                      */
                     url: string | null;
                     /**
+                     * Calculation Method
+                     * @description Human-readable derivation note for calculated facts
+                     * @default null
+                     */
+                    calculation_method: string | null;
+                    /**
                      * Confidence
-                     * @description Confidence score (0-1) for calculated values
+                     * @description Optional confidence score for non-deterministic facts
                      * @default null
                      */
                     confidence: number | null;
+                    /**
+                     * Fact Scope
+                     * @description Scope of the fact for downstream display and trust semantics
+                     * @enum {string}
+                     */
+                    fact_scope: "user_financial" | "external_market" | "derived";
+                    /**
+                     * Group
+                     * @description Optional UI grouping key
+                     * @default null
+                     */
+                    group: string | null;
+                    /**
+                     * Display Order
+                     * @description Optional stable ordering within a group or section
+                     * @default null
+                     */
+                    display_order: number | null;
+                };
+                /**
+                 * SourceRow
+                 * @description Structured external source surfaced by native xAI tools.
+                 */
+                SourceRow: {
+                    /**
+                     * Url
+                     * @description Canonical source URL
+                     */
+                    url: string;
+                    /**
+                     * Title
+                     * @description Optional source title
+                     * @default null
+                     */
+                    title: string | null;
+                    /**
+                     * Source Type
+                     * @description Source family such as web or x
+                     * @default web
+                     */
+                    source_type: string;
+                };
+                /**
+                 * SseApprovalPayload
+                 * @description SSE `approval`: a pending ledger mutation awaiting user confirmation.
+                 */
+                SseApprovalPayload: {
+                    /** Proposal Id */
+                    proposal_id: string;
+                    /** Action Type */
+                    action_type: string;
+                    /** Summary */
+                    summary: string;
+                    /** Details */
+                    details?: {
+                        [key: string]: unknown;
+                    };
+                    /**
+                     * Impact
+                     * @default null
+                     */
+                    impact: {
+                        [key: string]: unknown;
+                    } | null;
+                };
+                /**
+                 * UsageSummary
+                 * @description Compact token accounting for the final Responses turn.
+                 */
+                UsageSummary: {
+                    /**
+                     * Input Tokens
+                     * @default 0
+                     */
+                    input_tokens: number;
+                    /**
+                     * Output Tokens
+                     * @default 0
+                     */
+                    output_tokens: number;
+                    /**
+                     * Reasoning Tokens
+                     * @default 0
+                     */
+                    reasoning_tokens: number;
                 };
             };
         };
         /**
-         * TextStreamChunk
-         * @description Streaming text token from Strategist LLM synthesis.
-         *
-         *     Emitted during Strategist markdown generation to enable
-         *     token-by-token display (typewriter effect).
-         *
-         *     Each chunk contains a small piece of the final markdown response.
-         *     Frontend should append chunk.content to the current message buffer.
-         *
-         *     Frontend Rendering:
-         *         Append content to growing markdown string, re-render on each chunk.
-         *         When ResultChunk arrives, replace accumulated text with final version
-         *         (ensures citations/formulas are correct).
-         *
-         *     Example stream:
-         *         TextStreamChunk(content="## Financial")
-         *         TextStreamChunk(content=" Overview\n\nYour")
-         *         TextStreamChunk(content=" net worth...")
-         *         ...
-         *         ResultChunk(markdown=<final markdown with citations>)
+         * SseErrorPayload
+         * @description SSE `error`: terminal or inline failure envelope.
          */
-        TextStreamChunk: {
-            /**
-             * @description Chunk type discriminator for frontend routing (enum property replaced by openapi-typescript)
-             * @enum {string}
-             */
-            type: "text_stream";
-            /**
-             * Content
-             * @description Markdown text fragment (one or more tokens)
-             */
-            content: string;
-        };
-        /**
-         * ErrorChunk
-         * @description Error chunk for graceful error handling in streams.
-         *
-         *     Emitted when an error occurs during agent pipeline execution.
-         *     Allows frontend to display user-friendly error messages
-         *     without breaking the streaming connection.
-         *
-         *     Frontend Handling:
-         *         Display error message and allow retry.
-         */
-        ErrorChunk: {
-            /**
-             * @description Chunk type discriminator (enum property replaced by openapi-typescript)
-             * @enum {string}
-             */
-            type: "error";
+        SseErrorPayload: {
             /**
              * Detail
              * @description Human-readable error message
-             * @example Failed to fetch market data: API timeout
-             * @example Invalid query: missing required parameter
              */
             detail: string;
             /**
              * Code
-             * @description Machine-readable error code for frontend handling
+             * @description Machine-readable error code
              * @default null
-             * @example MARKET_API_TIMEOUT
-             * @example INVALID_QUERY
-             * @example RATE_LIMITED
              */
             code: string | null;
             /**
              * Recoverable
-             * @description Whether the user can retry this operation
+             * @description Whether the client may retry
              * @default true
              */
             recoverable: boolean;
         };
         /**
-         * StreamChunk
-         * @description Discriminated union of all streaming chunk types.
-         *
-         *     This model exists primarily for OpenAPI documentation.
-         *     In practice, use the specific chunk types (LogChunk, etc.)
-         *     for type-safe serialization.
-         *
-         *     Frontend Usage (Zod):
-         *         const StreamChunkSchema = z.discriminatedUnion('type', [
-         *             LogChunkSchema,
-         *             ProgressChunkSchema,
-         *             ResultChunkSchema,
-         *             TextStreamChunkSchema,
-         *             ErrorChunkSchema,
-         *         ])
+         * SseSourcePayload
+         * @description SSE `source`: one external source surfaced during streaming.
          */
-        StreamChunk: {
-            /** Chunk */
-            chunk: components["schemas"]["LogChunk"] | components["schemas"]["ProgressChunk"] | components["schemas"]["ResultChunk"] | components["schemas"]["TextStreamChunk"] | components["schemas"]["ErrorChunk"];
-            $defs: {
-                /**
-                 * DataReference
-                 * @description Individual data source reference with provenance metadata.
-                 *
-                 *     Used by the citation reference system to track the origin of
-                 *     data points displayed in [[label:value:source]] citations.
-                 *     Backend injects these; frontend matches by (label, value, source) tuple.
-                 */
-                DataReference: {
-                    /**
-                     * Id
-                     * @description Reference number (1, 2, 3...) - assigned by collector
-                     */
-                    id: number;
-                    /**
-                     * Source
-                     * @description Data source type: quant (ledger), calc (computed), scout (market)
-                     * @enum {string}
-                     */
-                    source: "quant" | "calc" | "scout";
-                    /**
-                     * Label
-                     * @description Human-readable label (e.g., 'Net Worth', 'Runway')
-                     * @example Net Worth
-                     * @example Runway
-                     * @example Burn Rate
-                     * @example AAPL Price
-                     */
-                    label: string;
-                    /**
-                     * Value
-                     * @description Formatted value string (e.g., 'HKD 3.48M', '6.2 months')
-                     * @example HKD 3.48M
-                     * @example 6.2 months
-                     * @example USD 182.52
-                     */
-                    value: string;
-                    /**
-                     * Api Endpoint
-                     * @description API endpoint or query that produced this data (e.g., 'ledger_sql/get_net_worth')
-                     * @default null
-                     */
-                    api_endpoint: string | null;
-                    /**
-                     * Query Timestamp
-                     * @description ISO timestamp when the data was queried
-                     * @default null
-                     */
-                    query_timestamp: string | null;
-                    /**
-                     * Calculation Method
-                     * @description For calc sources: description of calculation (e.g., 'Cashflow DAG projection')
-                     * @default null
-                     */
-                    calculation_method: string | null;
-                    /**
-                     * Raw Fields
-                     * @description Raw database fields used in this data point
-                     * @default null
-                     */
-                    raw_fields: string[] | null;
-                    /**
-                     * Url
-                     * @description For scout sources: external URL where data was fetched
-                     * @default null
-                     */
-                    url: string | null;
-                    /**
-                     * Confidence
-                     * @description Confidence score (0-1) for calculated values
-                     * @default null
-                     */
-                    confidence: number | null;
-                };
-                /**
-                 * ErrorChunk
-                 * @description Error chunk for graceful error handling in streams.
-                 *
-                 *     Emitted when an error occurs during agent pipeline execution.
-                 *     Allows frontend to display user-friendly error messages
-                 *     without breaking the streaming connection.
-                 *
-                 *     Frontend Handling:
-                 *         Display error message and allow retry.
-                 */
-                ErrorChunk: {
-                    /**
-                     * Type
-                     * @description Chunk type discriminator
-                     * @default error
-                     * @constant
-                     */
-                    type: "error";
-                    /**
-                     * Detail
-                     * @description Human-readable error message
-                     * @example Failed to fetch market data: API timeout
-                     * @example Invalid query: missing required parameter
-                     */
-                    detail: string;
-                    /**
-                     * Code
-                     * @description Machine-readable error code for frontend handling
-                     * @default null
-                     * @example MARKET_API_TIMEOUT
-                     * @example INVALID_QUERY
-                     * @example RATE_LIMITED
-                     */
-                    code: string | null;
-                    /**
-                     * Recoverable
-                     * @description Whether the user can retry this operation
-                     * @default true
-                     */
-                    recoverable: boolean;
-                };
-                /**
-                 * LogChunk
-                 * @description Agent execution log entry for real-time UI updates.
-                 *
-                 *     Emitted during agent pipeline execution to show users
-                 *     what the AI is currently doing (Anti-Dopamine UX).
-                 *
-                 *     Frontend Rendering:
-                 *         Display as a timestamped activity feed, e.g.:
-                 *         "[Scout] Fetching AAPL market data..."
-                 *         "[Quant] Analyzing 12-month cash flow..."
-                 *
-                 *     OpenAI-style Thinking Chain:
-                 *         Use elapsed_ms and phase fields to render a collapsible
-                 *         "Thought for Xs" UI component that groups steps by phase.
-                 */
-                LogChunk: {
-                    /**
-                     * Type
-                     * @description Chunk type discriminator for frontend routing
-                     * @default log
-                     * @constant
-                     */
-                    type: "log";
-                    /**
-                     * Agent
-                     * @description Agent emitting this log entry
-                     * @enum {string}
-                     */
-                    agent: "orchestrator" | "scout" | "quant" | "guardian" | "strategist";
-                    /**
-                     * Action
-                     * @description Human-readable action description
-                     * @example Classifying user intent
-                     * @example Fetching AAPL market data
-                     * @example Analyzing 12-month cash flow
-                     * @example Verifying compliance rules
-                     */
-                    action: string;
-                    /**
-                     * Timestamp
-                     * @description Unix timestamp in milliseconds (optional)
-                     * @default null
-                     */
-                    timestamp: number | null;
-                    /**
-                     * Metadata
-                     * @description Optional structured metadata for debugging
-                     * @default null
-                     */
-                    metadata: {
-                        [key: string]: unknown;
-                    } | null;
-                    /**
-                     * Elapsed Ms
-                     * @description Elapsed time in milliseconds since stream start, for UI timing display
-                     * @default null
-                     */
-                    elapsed_ms: number | null;
-                    /**
-                     * Phase
-                     * @description Pipeline phase for UI grouping in collapsible thinking chain
-                     * @default null
-                     */
-                    phase: ("init" | "memory" | "tools" | "synthesis" | "complete") | null;
-                };
-                /**
-                 * ProgressChunk
-                 * @description Progress update for long-running operations.
-                 *
-                 *     Used when an agent performs multi-step work that takes time,
-                 *     such as Monte Carlo simulations or batch API calls.
-                 *
-                 *     Frontend Rendering:
-                 *         Display as a progress bar with percentage.
-                 */
-                ProgressChunk: {
-                    /**
-                     * Type
-                     * @description Chunk type discriminator
-                     * @default progress
-                     * @constant
-                     */
-                    type: "progress";
-                    /**
-                     * Agent
-                     * @description Agent performing the operation
-                     */
-                    agent: string;
-                    /**
-                     * Step
-                     * @description Current step number (0-indexed)
-                     */
-                    step: number;
-                    /**
-                     * Total Steps
-                     * @description Total number of steps
-                     */
-                    total_steps: number;
-                    /**
-                     * Message
-                     * @description Human-readable progress message
-                     * @example Running Monte Carlo iteration 500/1000
-                     * @example Fetching historical data for AAPL (3/5)
-                     */
-                    message: string;
-                };
-                /**
-                 * ResultChunk
-                 * @description Final result chunk containing the markdown response.
-                 *
-                 *     This is the last chunk emitted in a streaming response.
-                 *     Frontend should render markdown and optional source URLs.
-                 *
-                 *     Native SSE / structured artifacts:
-                 *         Prefer `facts` and `document` for structured clients; `markdown_compat` may
-                 *         mirror legacy markdown when migrating.
-                 *
-                 *     Citation Reference System (legacy):
-                 *         The `references` field is a deprecated compatibility surface for
-                 *         [[label:value:source]] citations; new emitters should prefer `facts` where
-                 *         possible. Frontend may still match citations to `references` by
-                 *         (label, value, source) tuple.
-                 */
-                ResultChunk: {
-                    /**
-                     * Type
-                     * @description Chunk type discriminator
-                     * @default result
-                     * @constant
-                     */
-                    type: "result";
-                    /**
-                     * Markdown
-                     * @description Full markdown response with inline [[citations]]
-                     */
-                    markdown: string;
-                    /**
-                     * Markdown Compat
-                     * @description Optional markdown mirror for clients expecting a legacy-only shape
-                     */
-                    markdown_compat?: string | null;
-                    /**
-                     * Source Urls
-                     * @description Reference links collected from Scout/web search
-                     */
-                    source_urls?: string[];
-                    /**
-                     * Formulas
-                     * @description LaTeX formulas from Quant (e.g. opportunity_cost, concentration_ratio)
-                     */
-                    formulas?: {
-                        [key: string]: string;
-                    };
-                    /**
-                     * Formula Fact Ids
-                     * @description Maps formula keys to FactRow.id values used in their derivation
-                     */
-                    formula_fact_ids?: {
-                        [key: string]: string[];
-                    };
-                    /**
-                     * References
-                     * @description Deprecated compatibility: DataReference list for legacy citation UI; prefer structured `facts` when emitting native SSE.
-                     */
-                    references?: components["schemas"]["DataReference"][];
-                    /**
-                     * Facts
-                     * @description Structured facts backing numeric claims in markdown or `document`
-                     */
-                    facts?: {
-                        id: string;
-                        source: "quant" | "calc" | "scout";
-                        kind: "metric" | "price" | "ratio" | "cashflow" | "simulation" | "derived";
-                        label: string;
-                        numeric_value?: number | null;
-                        display_value: string;
-                        unit?: string | null;
-                        currency?: string | null;
-                        query_timestamp: string;
-                        tool_name?: string | null;
-                        api_endpoint?: string | null;
-                        field_path?: string | null;
-                        raw_fields?: string[] | null;
-                        url?: string | null;
-                        calculation_method?: string | null;
-                        confidence?: number | null;
-                        fact_scope: "user_financial" | "external_market" | "derived";
-                        group?: string | null;
-                        display_order?: number | null;
-                    }[];
-                    /**
-                     * Document
-                     * @description Structured narrative artifact when using schema-guided native SSE
-                     */
-                    document?: {
-                        blocks?: {
-                            id: string;
-                            type: "paragraph" | "heading" | "bullet_item";
-                            parts?: {
-                                [key: string]: unknown;
-                            }[];
-                        }[];
-                    } | null;
-                    /**
-                     * Stream Version
-                     * @description Optional stream or contract version for client feature detection
-                     */
-                    stream_version?: string | null;
-                };
-                /**
-                 * TextStreamChunk
-                 * @description Streaming text token from Strategist LLM synthesis.
-                 *
-                 *     Emitted during Strategist markdown generation to enable
-                 *     token-by-token display (typewriter effect).
-                 *
-                 *     Each chunk contains a small piece of the final markdown response.
-                 *     Frontend should append chunk.content to the current message buffer.
-                 *
-                 *     Frontend Rendering:
-                 *         Append content to growing markdown string, re-render on each chunk.
-                 *         When ResultChunk arrives, replace accumulated text with final version
-                 *         (ensures citations/formulas are correct).
-                 *
-                 *     Example stream:
-                 *         TextStreamChunk(content="## Financial")
-                 *         TextStreamChunk(content=" Overview\n\nYour")
-                 *         TextStreamChunk(content=" net worth...")
-                 *         ...
-                 *         ResultChunk(markdown=<final markdown with citations>)
-                 */
-                TextStreamChunk: {
-                    /**
-                     * Type
-                     * @description Chunk type discriminator for frontend routing
-                     * @default text_stream
-                     * @constant
-                     */
-                    type: "text_stream";
-                    /**
-                     * Content
-                     * @description Markdown text fragment (one or more tokens)
-                     */
-                    content: string;
-                };
-            };
+        SseSourcePayload: {
+            /**
+             * Url
+             * @description Canonical source URL
+             */
+            url: string;
+            /**
+             * Title
+             * @description Optional source title
+             * @default null
+             */
+            title: string | null;
+            /**
+             * Source Type
+             * @description Source family such as web or x
+             * @default web
+             */
+            source_type: string;
         };
     };
     responses: never;
@@ -4029,8 +4737,6 @@ export interface operations {
                 page?: number;
                 /** @description Records per page */
                 limit?: number;
-                /** @description Optional ledger ID */
-                ledger_id?: string | null;
             };
             header: {
                 /** @description Bearer token for authentication */
@@ -4074,8 +4780,8 @@ export interface operations {
                 start_date?: string | null;
                 /** @description Filter by end date */
                 end_date?: string | null;
-                /** @description Optional ledger ID */
-                ledger_id?: string | null;
+                /** @description Filter transactions by historical ledger tag */
+                tag?: string | null;
             };
             header: {
                 /** @description Bearer token for authentication */
@@ -4106,12 +4812,87 @@ export interface operations {
             };
         };
     };
-    parse_transaction_transactions_parse_post: {
+    transaction_summary_transactions_summary_get: {
         parameters: {
             query?: {
-                /** @description Optional ledger ID */
-                ledger_id?: string | null;
+                /** @description Filter by start date */
+                start_date?: string | null;
+                /** @description Filter by end date */
+                end_date?: string | null;
+                /** @description Filter summary by historical ledger tag */
+                tag?: string | null;
             };
+            header: {
+                /** @description Bearer token for authentication */
+                authorization: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TransactionSummaryResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    transaction_category_breakdown_transactions_category_breakdown_get: {
+        parameters: {
+            query?: {
+                /** @description Filter by start date */
+                start_date?: string | null;
+                /** @description Filter by end date */
+                end_date?: string | null;
+                /** @description Filter breakdown by historical ledger tag */
+                tag?: string | null;
+            };
+            header: {
+                /** @description Bearer token for authentication */
+                authorization: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TransactionCategoryBreakdownResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    parse_transaction_transactions_parse_post: {
+        parameters: {
+            query?: never;
             header: {
                 /** @description Bearer token for authentication */
                 authorization: string;
@@ -4147,10 +4928,7 @@ export interface operations {
     };
     create_transaction_transactions_post: {
         parameters: {
-            query?: {
-                /** @description Optional ledger ID */
-                ledger_id?: string | null;
-            };
+            query?: never;
             header: {
                 /** @description Bearer token for authentication */
                 authorization: string;
@@ -4186,10 +4964,7 @@ export interface operations {
     };
     update_transaction_transactions__transaction_id__put: {
         parameters: {
-            query?: {
-                /** @description Optional ledger ID */
-                ledger_id?: string | null;
-            };
+            query?: never;
             header: {
                 /** @description Bearer token for authentication */
                 authorization: string;
@@ -4227,10 +5002,7 @@ export interface operations {
     };
     delete_transaction_transactions__transaction_id__delete: {
         parameters: {
-            query?: {
-                /** @description Optional ledger ID */
-                ledger_id?: string | null;
-            };
+            query?: never;
             header: {
                 /** @description Bearer token for authentication */
                 authorization: string;
@@ -4267,8 +5039,6 @@ export interface operations {
             query: {
                 /** @description Transaction type to get accounts for */
                 transaction_type: "expense" | "income" | "transfer";
-                /** @description Optional ledger ID */
-                ledger_id?: string | null;
             };
             header: {
                 /** @description Bearer token for authentication */
@@ -4301,10 +5071,7 @@ export interface operations {
     };
     get_all_accounts_transactions_accounts_all_get: {
         parameters: {
-            query?: {
-                /** @description Optional ledger ID */
-                ledger_id?: string | null;
-            };
+            query?: never;
             header: {
                 /** @description Bearer token for authentication */
                 authorization: string;
@@ -4336,10 +5103,7 @@ export interface operations {
     };
     get_account_accounts__account_id__get: {
         parameters: {
-            query?: {
-                /** @description Optional ledger ID */
-                ledger_id?: string | null;
-            };
+            query?: never;
             header: {
                 /** @description Bearer token for authentication */
                 authorization: string;
@@ -4374,10 +5138,7 @@ export interface operations {
     };
     update_account_accounts__account_id__put: {
         parameters: {
-            query?: {
-                /** @description Optional ledger ID */
-                ledger_id?: string | null;
-            };
+            query?: never;
             header: {
                 /** @description Bearer token for authentication */
                 authorization: string;
@@ -4416,10 +5177,7 @@ export interface operations {
     };
     delete_account_accounts__account_id__delete: {
         parameters: {
-            query?: {
-                /** @description Optional ledger ID */
-                ledger_id?: string | null;
-            };
+            query?: never;
             header: {
                 /** @description Bearer token for authentication */
                 authorization: string;
@@ -4456,8 +5214,6 @@ export interface operations {
         parameters: {
             query?: {
                 account_type?: string | null;
-                /** @description Optional ledger ID */
-                ledger_id?: string | null;
             };
             header: {
                 /** @description Bearer token for authentication */
@@ -4528,10 +5284,7 @@ export interface operations {
     };
     list_categories_categories_get: {
         parameters: {
-            query?: {
-                /** @description Optional ledger ID */
-                ledger_id?: string | null;
-            };
+            query?: never;
             header: {
                 /** @description Bearer token for authentication */
                 authorization: string;
@@ -4599,10 +5352,7 @@ export interface operations {
     };
     get_category_categories__category_id__get: {
         parameters: {
-            query?: {
-                /** @description Optional ledger ID */
-                ledger_id?: string | null;
-            };
+            query?: never;
             header: {
                 /** @description Bearer token for authentication */
                 authorization: string;
@@ -4637,10 +5387,7 @@ export interface operations {
     };
     delete_category_categories__category_id__delete: {
         parameters: {
-            query?: {
-                /** @description Optional ledger ID */
-                ledger_id?: string | null;
-            };
+            query?: never;
             header: {
                 /** @description Bearer token for authentication */
                 authorization: string;
@@ -4675,10 +5422,7 @@ export interface operations {
     };
     update_category_categories__category_id__patch: {
         parameters: {
-            query?: {
-                /** @description Optional ledger ID */
-                ledger_id?: string | null;
-            };
+            query?: never;
             header: {
                 /** @description Bearer token for authentication */
                 authorization: string;
@@ -4717,10 +5461,7 @@ export interface operations {
     };
     list_piggy_banks_piggy_banks_list_get: {
         parameters: {
-            query?: {
-                /** @description Optional ledger ID */
-                ledger_id?: string | null;
-            };
+            query?: never;
             header: {
                 /** @description Bearer token for authentication */
                 authorization: string;
@@ -4752,10 +5493,7 @@ export interface operations {
     };
     get_piggy_bank_piggy_banks__piggy_bank_id__get: {
         parameters: {
-            query?: {
-                /** @description Optional ledger ID */
-                ledger_id?: string | null;
-            };
+            query?: never;
             header: {
                 /** @description Bearer token for authentication */
                 authorization: string;
@@ -4789,10 +5527,7 @@ export interface operations {
     };
     update_piggy_bank_piggy_banks__piggy_bank_id__put: {
         parameters: {
-            query?: {
-                /** @description Optional ledger ID */
-                ledger_id?: string | null;
-            };
+            query?: never;
             header: {
                 /** @description Bearer token for authentication */
                 authorization: string;
@@ -4830,10 +5565,7 @@ export interface operations {
     };
     delete_piggy_bank_piggy_banks__piggy_bank_id__delete: {
         parameters: {
-            query?: {
-                /** @description Optional ledger ID */
-                ledger_id?: string | null;
-            };
+            query?: never;
             header: {
                 /** @description Bearer token for authentication */
                 authorization: string;
@@ -4867,10 +5599,7 @@ export interface operations {
     };
     get_piggy_banks_for_account_piggy_banks_account__account_id__get: {
         parameters: {
-            query?: {
-                /** @description Optional ledger ID */
-                ledger_id?: string | null;
-            };
+            query?: never;
             header: {
                 /** @description Bearer token for authentication */
                 authorization: string;
@@ -4904,10 +5633,7 @@ export interface operations {
     };
     get_piggy_bank_events_piggy_banks__piggy_bank_id__events_get: {
         parameters: {
-            query?: {
-                /** @description Optional ledger ID */
-                ledger_id?: string | null;
-            };
+            query?: never;
             header: {
                 /** @description Bearer token for authentication */
                 authorization: string;
@@ -4941,10 +5667,7 @@ export interface operations {
     };
     create_piggy_bank_piggy_banks_post: {
         parameters: {
-            query?: {
-                /** @description Optional ledger ID */
-                ledger_id?: string | null;
-            };
+            query?: never;
             header: {
                 /** @description Bearer token for authentication */
                 authorization: string;
@@ -4980,10 +5703,7 @@ export interface operations {
     };
     add_money_to_piggy_bank_piggy_banks__piggy_bank_id__add_post: {
         parameters: {
-            query?: {
-                /** @description Optional ledger ID */
-                ledger_id?: string | null;
-            };
+            query?: never;
             header: {
                 /** @description Bearer token for authentication */
                 authorization: string;
@@ -5021,10 +5741,7 @@ export interface operations {
     };
     remove_money_from_piggy_bank_piggy_banks__piggy_bank_id__remove_post: {
         parameters: {
-            query?: {
-                /** @description Optional ledger ID */
-                ledger_id?: string | null;
-            };
+            query?: never;
             header: {
                 /** @description Bearer token for authentication */
                 authorization: string;
@@ -5356,9 +6073,7 @@ export interface operations {
     };
     list_budgets_budgets_get: {
         parameters: {
-            query: {
-                /** @description Ledger ID */
-                ledger_id: string;
+            query?: {
                 period_type?: string | null;
             };
             header: {
@@ -5429,8 +6144,6 @@ export interface operations {
     budget_comparison_budgets_comparison_get: {
         parameters: {
             query: {
-                /** @description Ledger ID */
-                ledger_id: string;
                 /** @description week|month|year */
                 period_type: string;
                 /** @description 2026-W07 | 2026-02 | 2026 */
@@ -5467,10 +6180,7 @@ export interface operations {
     };
     delete_budget_budgets__budget_id__delete: {
         parameters: {
-            query: {
-                /** @description Ledger ID */
-                ledger_id: string;
-            };
+            query?: never;
             header: {
                 /** @description Bearer token for authentication */
                 authorization: string;
@@ -5505,9 +6215,7 @@ export interface operations {
     };
     list_subscriptions_subscriptions_get: {
         parameters: {
-            query: {
-                /** @description Ledger ID */
-                ledger_id: string;
+            query?: {
                 active_only?: boolean;
             };
             header: {
@@ -5577,10 +6285,7 @@ export interface operations {
     };
     delete_subscription_subscriptions__subscription_id__delete: {
         parameters: {
-            query: {
-                /** @description Ledger ID */
-                ledger_id: string;
-            };
+            query?: never;
             header: {
                 /** @description Bearer token for authentication */
                 authorization: string;
@@ -5615,10 +6320,7 @@ export interface operations {
     };
     update_subscription_subscriptions__subscription_id__patch: {
         parameters: {
-            query: {
-                /** @description Ledger ID */
-                ledger_id: string;
-            };
+            query?: never;
             header: {
                 /** @description Bearer token for authentication */
                 authorization: string;
@@ -5693,9 +6395,9 @@ export interface operations {
     };
     list_installments_installments_get: {
         parameters: {
-            query: {
-                /** @description Ledger ID */
-                ledger_id: string;
+            query?: {
+                /** @description Only return active plans */
+                active_only?: boolean;
             };
             header: {
                 /** @description Bearer token for authentication */
@@ -5762,12 +6464,155 @@ export interface operations {
             };
         };
     };
+    preview_installment_settle_installments_settle_preview_post: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Bearer token for authentication */
+                authorization: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InstallmentSettlePreviewRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InstallmentSettlePreviewResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    settle_installment_installments_settle_post: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Bearer token for authentication */
+                authorization: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InstallmentSettleRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InstallmentSettleResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_installment_installments__installment_id__delete: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Bearer token for authentication */
+                authorization: string;
+            };
+            path: {
+                /** @description Installment ID */
+                installment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InstallmentDeleteResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_installment_installments__installment_id__patch: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Bearer token for authentication */
+                authorization: string;
+            };
+            path: {
+                /** @description Installment ID */
+                installment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InstallmentUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InstallmentResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     pay_installment_installments__installment_id__pay_post: {
         parameters: {
-            query: {
-                /** @description Ledger ID */
-                ledger_id: string;
-            };
+            query?: never;
             header: {
                 /** @description Bearer token for authentication */
                 authorization: string;
@@ -5804,20 +6649,14 @@ export interface operations {
             };
         };
     };
-    delete_installment_installments__installment_id__delete: {
+    run_installment_auto_post_installments_auto_post_post: {
         parameters: {
-            query: {
-                /** @description Ledger ID */
-                ledger_id: string;
-            };
+            query?: never;
             header: {
                 /** @description Bearer token for authentication */
                 authorization: string;
             };
-            path: {
-                /** @description Installment ID */
-                installment_id: string;
-            };
+            path?: never;
             cookie?: never;
         };
         requestBody?: never;
@@ -5828,7 +6667,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["InstallmentDeleteResponse"];
+                    "application/json": components["schemas"]["InstallmentAutoPostResponse"];
                 };
             };
             /** @description Validation Error */
@@ -5878,42 +6717,6 @@ export interface operations {
             };
         };
     };
-    analyze_stream_agents_analyze_stream_post: {
-        parameters: {
-            query?: never;
-            header: {
-                /** @description Bearer token for authentication */
-                authorization: string;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ChatStreamRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     analyze_sse_agents_analyze_sse_post: {
         parameters: {
             query?: never;
@@ -5936,7 +6739,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "text/event-stream": unknown;
+                    "application/json": unknown;
                 };
             };
             /** @description Validation Error */
@@ -5981,6 +6784,42 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    approve_proposal_agents_approve_post: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Bearer token for authentication */
+                authorization: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProposalDecisionRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProposalDecisionResponse"];
+                };
             };
             /** @description Validation Error */
             422: {

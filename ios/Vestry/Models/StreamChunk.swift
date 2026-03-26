@@ -31,15 +31,6 @@ enum JSONValue: Decodable, Equatable {
     }
 }
 
-extension JSONValue {
-    var stringValue: String? {
-        guard case .string(let value) = self else {
-            return nil
-        }
-        return value
-    }
-}
-
 enum FactSource: String, Decodable, Equatable {
     case quant
     case calc
@@ -59,12 +50,6 @@ enum FactScope: String, Decodable, Equatable {
     case userFinancial = "user_financial"
     case externalMarket = "external_market"
     case derived
-}
-
-enum NarrativeBlockType: String, Decodable, Equatable {
-    case paragraph
-    case heading
-    case bulletItem = "bullet_item"
 }
 
 struct FactRow: Decodable, Equatable {
@@ -87,82 +72,6 @@ struct FactRow: Decodable, Equatable {
     let factScope: FactScope
     let group: String?
     let displayOrder: Int?
-}
-
-struct NarrativeBlock: Decodable, Equatable {
-    let id: String
-    let type: NarrativeBlockType
-    let parts: [[String: JSONValue]]
-
-    private enum CodingKeys: String, CodingKey {
-        case id
-        case type
-        case parts
-    }
-
-    init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        id = try container.decode(String.self, forKey: .id)
-        type = try container.decode(NarrativeBlockType.self, forKey: .type)
-        parts = try container.decodeIfPresent([[String: JSONValue]].self, forKey: .parts) ?? []
-    }
-}
-
-struct NarrativeDocument: Decodable, Equatable {
-    let blocks: [NarrativeBlock]
-
-    private enum CodingKeys: String, CodingKey {
-        case blocks
-    }
-
-    init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        blocks = try container.decodeIfPresent([NarrativeBlock].self, forKey: .blocks) ?? []
-    }
-
-    init(blocks: [NarrativeBlock]) {
-        self.blocks = blocks
-    }
-
-    func compatibilityText(facts: [FactRow] = []) -> String {
-        let factsById = Dictionary(uniqueKeysWithValues: facts.map { ($0.id, $0.displayValue) })
-
-        return blocks.compactMap { block in
-            let text = block.parts.map { part -> String in
-                if let text = part["text"]?.stringValue {
-                    return text
-                }
-
-                if let factId = part["fact_id"]?.stringValue ?? part["factId"]?.stringValue {
-                    return factsById[factId] ?? ""
-                }
-
-                if let displayValue = part["display_value"]?.stringValue ?? part["displayValue"]?.stringValue {
-                    return displayValue
-                }
-
-                if let label = part["label"]?.stringValue {
-                    return label
-                }
-
-                return ""
-            }
-            .joined()
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-
-            guard !text.isEmpty else {
-                return nil
-            }
-
-            switch block.type {
-            case .bulletItem:
-                return "- \(text)"
-            case .heading, .paragraph:
-                return text
-            }
-        }
-        .joined(separator: "\n\n")
-    }
 }
 
 struct LogChunk: Decodable, Equatable {
@@ -194,6 +103,22 @@ struct LogChunk: Decodable, Equatable {
         metadata = try container.decodeIfPresent([String: JSONValue].self, forKey: .metadata)
         elapsedMs = try container.decodeIfPresent(Int.self, forKey: .elapsedMs)
         phase = try container.decodeIfPresent(String.self, forKey: .phase)
+    }
+
+    init(
+        agent: String,
+        action: String,
+        timestamp: Double? = nil,
+        metadata: [String: JSONValue]? = nil,
+        elapsedMs: Int? = nil,
+        phase: String? = nil
+    ) {
+        self.agent = agent
+        self.action = action
+        self.timestamp = timestamp
+        self.metadata = metadata
+        self.elapsedMs = elapsedMs
+        self.phase = phase
     }
 }
 
@@ -255,132 +180,35 @@ struct TextStreamChunk: Decodable, Equatable {
 
 struct ResultChunk: Decodable, Equatable {
     let markdown: String
-    let markdownCompat: String?
-    let sourceUrls: [String]
     let formulas: [String: String]
     let formulaFactIds: [String: [String]]
     let facts: [FactRow]
-    let document: NarrativeDocument?
-    let streamVersion: String?
 
     private enum CodingKeys: String, CodingKey {
         case markdown
-        case markdownCompat
-        case sourceUrls
         case formulas
         case formulaFactIds
         case facts
-        case document
-        case streamVersion
     }
 
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         markdown = try container.decode(String.self, forKey: .markdown)
-        markdownCompat = try container.decodeIfPresent(String.self, forKey: .markdownCompat)
-        sourceUrls = try container.decodeIfPresent([String].self, forKey: .sourceUrls) ?? []
         formulas = try container.decodeIfPresent([String: String].self, forKey: .formulas) ?? [:]
         formulaFactIds = try container.decodeIfPresent([String: [String]].self, forKey: .formulaFactIds) ?? [:]
         facts = try container.decodeIfPresent([FactRow].self, forKey: .facts) ?? []
-        document = try container.decodeIfPresent(NarrativeDocument.self, forKey: .document)
-        streamVersion = try container.decodeIfPresent(String.self, forKey: .streamVersion)
     }
 
     init(
         markdown: String,
-        markdownCompat: String?,
-        sourceUrls: [String],
-        formulas: [String: String],
-        formulaFactIds: [String: [String]],
-        facts: [FactRow],
-        document: NarrativeDocument?,
-        streamVersion: String?
+        formulas: [String: String] = [:],
+        formulaFactIds: [String: [String]] = [:],
+        facts: [FactRow] = []
     ) {
         self.markdown = markdown
-        self.markdownCompat = markdownCompat
-        self.sourceUrls = sourceUrls
         self.formulas = formulas
         self.formulaFactIds = formulaFactIds
         self.facts = facts
-        self.document = document
-        self.streamVersion = streamVersion
-    }
-}
-
-struct FactUpsertChunk: Decodable, Equatable {
-    let fact: FactRow
-}
-
-struct NarrativeOpenChunk: Decodable, Equatable {
-    let blockId: String
-    let blockType: NarrativeBlockType
-}
-
-struct NarrativeTextChunk: Decodable, Equatable {
-    let blockId: String
-    let text: String
-}
-
-struct NarrativeFactChunk: Decodable, Equatable {
-    let blockId: String
-    let factId: String
-}
-
-struct NarrativeCloseChunk: Decodable, Equatable {
-    let blockId: String
-}
-
-struct DocumentCommitChunk: Decodable, Equatable {
-    let document: NarrativeDocument
-    let facts: [FactRow]
-    let formulas: [String: String]
-    let formulaFactIds: [String: [String]]
-    let streamVersion: String
-    let markdownCompat: String?
-
-    private enum CodingKeys: String, CodingKey {
-        case document
-        case facts
-        case formulas
-        case formulaFactIds
-        case streamVersion
-        case markdownCompat
-    }
-
-    init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        document = try container.decodeIfPresent(NarrativeDocument.self, forKey: .document)
-            ?? NarrativeDocument(blocks: [])
-        facts = try container.decodeIfPresent([FactRow].self, forKey: .facts) ?? []
-        formulas = try container.decodeIfPresent([String: String].self, forKey: .formulas) ?? [:]
-        formulaFactIds = try container.decodeIfPresent([String: [String]].self, forKey: .formulaFactIds) ?? [:]
-        streamVersion = try container.decode(String.self, forKey: .streamVersion)
-        markdownCompat = try container.decodeIfPresent(String.self, forKey: .markdownCompat)
-    }
-
-    init(
-        document: NarrativeDocument,
-        facts: [FactRow],
-        formulas: [String: String],
-        formulaFactIds: [String: [String]],
-        streamVersion: String,
-        markdownCompat: String?
-    ) {
-        self.document = document
-        self.facts = facts
-        self.formulas = formulas
-        self.formulaFactIds = formulaFactIds
-        self.streamVersion = streamVersion
-        self.markdownCompat = markdownCompat
-    }
-
-    var compatibilityText: String {
-        if let markdownCompat,
-           !markdownCompat.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            return markdownCompat
-        }
-
-        return document.compatibilityText(facts: facts)
     }
 }
 
@@ -408,6 +236,80 @@ struct ErrorChunk: Decodable, Equatable {
     }
 }
 
+private enum AnalysisPartType: String, Decodable {
+    case text
+    case ref
+}
+
+private struct AnalysisPartPayload: Decodable {
+    let type: AnalysisPartType
+    let text: String?
+    let factId: String?
+}
+
+private struct SseThinkingPayload: Decodable {
+    let reasoningTokens: Int?
+}
+
+private struct SseToolStartPayload: Decodable {
+    let toolName: String
+}
+
+private struct SseToolEndPayload: Decodable {
+    let toolName: String
+}
+
+private struct SseSourcePayload: Decodable {
+    let url: String
+    let title: String?
+}
+
+private struct SseApprovalPayload: Decodable {
+    let summary: String
+}
+
+private struct SseDonePayload: Decodable {
+    let parts: [AnalysisPartPayload]
+    let facts: [FactRow]
+    let formulas: [String: String]
+    let formulaFactIds: [String: [String]]
+
+    private enum CodingKeys: String, CodingKey {
+        case parts
+        case facts
+        case formulas
+        case formulaFactIds
+    }
+
+    func resultChunk() -> ResultChunk {
+        ResultChunk(
+            markdown: renderParts(parts: parts, facts: facts),
+            formulas: formulas,
+            formulaFactIds: formulaFactIds,
+            facts: facts
+        )
+    }
+
+    private func renderParts(parts: [AnalysisPartPayload], facts: [FactRow]) -> String {
+        let factsById = Dictionary(uniqueKeysWithValues: facts.map { ($0.id, $0.displayValue) })
+        let rendered = parts.map { part -> String in
+            switch part.type {
+            case .text:
+                return part.text ?? ""
+            case .ref:
+                guard let factId = part.factId else {
+                    return ""
+                }
+                return factsById[factId] ?? "[\(factId)]"
+            }
+        }
+        .joined()
+        .trimmingCharacters(in: .whitespacesAndNewlines)
+
+        return rendered.isEmpty ? "Analysis complete." : rendered
+    }
+}
+
 enum StreamChunkDecodingError: Error, LocalizedError, Equatable {
     case unsupportedLegacyType(String)
     case unsupportedSSEEvent(String)
@@ -427,12 +329,6 @@ enum StreamChunk: Equatable {
     case progress(ProgressChunk)
     case textStream(TextStreamChunk)
     case result(ResultChunk)
-    case factUpsert(FactUpsertChunk)
-    case narrativeOpen(NarrativeOpenChunk)
-    case narrativeText(NarrativeTextChunk)
-    case narrativeFact(NarrativeFactChunk)
-    case narrativeClose(NarrativeCloseChunk)
-    case documentCommit(DocumentCommitChunk)
     case error(ErrorChunk)
 
     private struct LegacyTypeEnvelope: Decodable {
@@ -464,20 +360,26 @@ enum StreamChunk: Equatable {
         decoder: JSONDecoder
     ) throws -> StreamChunk {
         switch event {
-        case "log":
-            return .log(try decoder.decode(LogChunk.self, from: data))
-        case "fact_upsert":
-            return .factUpsert(try decoder.decode(FactUpsertChunk.self, from: data))
-        case "narrative_open":
-            return .narrativeOpen(try decoder.decode(NarrativeOpenChunk.self, from: data))
-        case "narrative_text":
-            return .narrativeText(try decoder.decode(NarrativeTextChunk.self, from: data))
-        case "narrative_fact":
-            return .narrativeFact(try decoder.decode(NarrativeFactChunk.self, from: data))
-        case "narrative_close":
-            return .narrativeClose(try decoder.decode(NarrativeCloseChunk.self, from: data))
-        case "document_commit":
-            return .documentCommit(try decoder.decode(DocumentCommitChunk.self, from: data))
+        case "thinking":
+            let payload = try decoder.decode(SseThinkingPayload.self, from: data)
+            let tokens = payload.reasoningTokens ?? 0
+            return .log(LogChunk(agent: "orchestrator", action: "Reasoning (\(tokens) tokens)"))
+        case "tool_start":
+            let payload = try decoder.decode(SseToolStartPayload.self, from: data)
+            return .log(LogChunk(agent: "orchestrator", action: "Calling \(payload.toolName)"))
+        case "tool_end":
+            let payload = try decoder.decode(SseToolEndPayload.self, from: data)
+            return .log(LogChunk(agent: "orchestrator", action: "Completed \(payload.toolName)"))
+        case "text":
+            return .textStream(try decoder.decode(TextStreamChunk.self, from: data))
+        case "source":
+            let payload = try decoder.decode(SseSourcePayload.self, from: data)
+            return .log(LogChunk(agent: "scout", action: "Found source: \(payload.title ?? payload.url)"))
+        case "approval":
+            let payload = try decoder.decode(SseApprovalPayload.self, from: data)
+            return .log(LogChunk(agent: "orchestrator", action: "Approval required: \(payload.summary)"))
+        case "done":
+            return .result(try decoder.decode(SseDonePayload.self, from: data).resultChunk())
         case "error":
             return .error(try decoder.decode(ErrorChunk.self, from: data))
         default:

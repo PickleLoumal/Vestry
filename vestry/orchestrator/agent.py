@@ -9,6 +9,7 @@ from typing import Any
 
 from vestry.application.services.facts import FactCollector
 from vestry.config import settings
+from vestry.infrastructure.clients.gemini_responses import GeminiResponsesClient
 from vestry.infrastructure.clients.xai_responses import XAIResponsesClient
 from vestry.infrastructure.rag import MemoryContext, RagStore
 from vestry.infrastructure.rag.knowledge_store import KnowledgeStore
@@ -36,11 +37,13 @@ class Orchestrator:
         rag_store: RagStore | None = None,
         tool_registry: ResponseToolRegistry | None = None,
         responses_client: XAIResponsesClient | None = None,
+        gemini_client: GeminiResponsesClient | None = None,
         knowledge_store: KnowledgeStore | None = None,
     ) -> None:
         self._rag_store = rag_store or RagStore()
         self._knowledge_store = knowledge_store or KnowledgeStore()
-        self._responses_client = responses_client or XAIResponsesClient()
+        self._xai_client = responses_client or XAIResponsesClient()
+        self._gemini_client = gemini_client or GeminiResponsesClient()
         self._tool_registry = tool_registry or self._build_default_tools()
 
     def _build_default_tools(self) -> ResponseToolRegistry:
@@ -91,18 +94,29 @@ class Orchestrator:
 
         return wrapped_handlers
 
+    def _select_client_and_model(
+        self,
+        provider: str | None,
+        model: str | None,
+    ) -> tuple[Any, str]:
+        if provider == "gemini" and self._gemini_client.enabled:
+            return self._gemini_client, model or settings.gemini_model
+        return self._xai_client, model or settings.xai_reasoning_model
+
     async def run(
         self,
         user_query: str,
         account_schema: list[str] | None = None,
         memory_context: MemoryContext | None = None,
         model: str | None = None,
+        provider: str | None = None,
     ) -> AsyncGenerator[RuntimeEvent, None]:
         logger.info(
             "orchestrator_run_start",
             query_preview=user_query[:80],
             has_memory_context=memory_context is not None and not memory_context.is_empty,
             tool_count=len(self._tool_registry.tools),
+            provider=provider or "xai",
         )
 
         cfo_knowledge: list[KnowledgeEntry] = []
@@ -143,28 +157,35 @@ class Orchestrator:
             account_schema=account_schema,
         )
 
+        client, selected_model = self._select_client_and_model(provider, model)
+
         fact_collector = FactCollector(id_prefix="q", pad_width=3)
         runtime_handlers = self._build_runtime_handlers(fact_collector)
         loop = ResponsesAgentLoop(
-            client=self._responses_client,
+            client=client,
             custom_tool_handlers=runtime_handlers,
         )
 
-        async for event in loop.run(
-            model=model or settings.xai_reasoning_model,
-            input=[{"role": "user", "content": user_query}],
-            tools=self._tool_registry.tools,
-            instructions=system_prompt,
-            include=["reasoning.encrypted_content"],
-            reasoning={"effort": "high"},
-            metadata={"surface": "chat"},
-        ):
+        loop_kwargs: dict[str, Any] = {
+            "model": selected_model,
+            "input": [
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": user_query},
+            ],
+            "tools": self._tool_registry.tools,
+        }
+        if provider != "gemini":
+            loop_kwargs["include"] = ["reasoning.encrypted_content"]
+            loop_kwargs["metadata"] = {"surface": "chat"}
+
+        async for event in loop.run(**loop_kwargs):
             yield event
 
     async def close(self) -> None:
         await self._rag_store.close()
         await self._knowledge_store.close()
-        await self._responses_client.close()
+        await self._xai_client.close()
+        await self._gemini_client.close()
 
     async def _build_success_case_section(
         self,

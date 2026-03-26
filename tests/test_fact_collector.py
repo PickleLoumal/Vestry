@@ -218,6 +218,85 @@ def test_extract_quant_facts_market_field_path_uses_current_price_when_price_abs
     assert row["numeric_value"] == 310.25
 
 
+def test_extract_quant_facts_uses_income_breakdown_and_skips_zero_light_report_metrics() -> None:
+    payload = {
+        "report": {
+            "metrics": {
+                "survival_runway": {"months": 0.0, "status": "N/A - Limited Query", "recommendation": ""},
+                "burn_rate": {"mean": 0.0, "median": 0.0, "volatility": "stable"},
+                "avg_monthly_income": 0.0,
+                "avg_monthly_expense": 0.0,
+                "avg_monthly_net_flow": 0.0,
+            },
+            "meta": {"query_type": "income_breakdown"},
+        },
+        "income_breakdown": {
+            "period": "2026-02",
+            "currency": "HKD",
+            "total_income": 45_047.63,
+            "sources": [
+                {"name": "工资", "amount": 32_950.0},
+                {"name": "红包", "amount": 11_300.0},
+            ],
+        },
+    }
+
+    rows = extract_quant_facts(payload)
+    labels = {r["label"] for r in rows}
+
+    assert "Total Income" in labels
+    assert "Income: 工资" in labels
+    assert "Income Share: 工资" in labels
+    assert "Runway" not in labels
+    assert "Burn Rate" not in labels
+    assert "Avg Monthly Income" not in labels
+
+    total = next(r for r in rows if r["label"] == "Total Income")
+    assert total["numeric_value"] == pytest.approx(45_047.63)
+    assert total["field_path"] == "income_breakdown.total_income"
+
+    share = next(r for r in rows if r["label"] == "Income Share: 工资")
+    assert share["display_value"] == "73.1%"
+
+
+def test_extract_quant_facts_uses_expense_breakdown_and_skips_zero_light_report_metrics() -> None:
+    payload = {
+        "report": {
+            "metrics": {
+                "survival_runway": {"months": 0.0, "status": "N/A - Limited Query", "recommendation": ""},
+                "burn_rate": {"mean": 0.0, "median": 0.0, "volatility": "stable"},
+                "avg_monthly_income": 0.0,
+                "avg_monthly_expense": 0.0,
+                "avg_monthly_net_flow": 0.0,
+            },
+            "meta": {"query_type": "expense_breakdown"},
+        },
+        "expense_breakdown": {
+            "period": "2026-02",
+            "currency": "HKD",
+            "total_expense": 26_262.71,
+            "categories": [
+                {"name": "住房", "amount": 5_200.0},
+                {"name": "购物 / 学习", "amount": 4_562.07},
+            ],
+        },
+    }
+
+    rows = extract_quant_facts(payload)
+    labels = {r["label"] for r in rows}
+
+    assert "Total Expense" in labels
+    assert "Expense: 住房" in labels
+    assert "Expense Share: 住房" in labels
+    assert "Runway" not in labels
+    assert "Burn Rate" not in labels
+    assert "Avg Monthly Expense" not in labels
+
+    total = next(r for r in rows if r["label"] == "Total Expense")
+    assert total["numeric_value"] == pytest.approx(26_262.71)
+    assert total["field_path"] == "expense_breakdown.total_expense"
+
+
 def test_data_references_from_facts_preserves_order_label_source_value() -> None:
     """Legacy DataReference rows must be derived from FactRow (single extraction path)."""
     ref_mod = importlib.import_module("vestry.application.services.references")

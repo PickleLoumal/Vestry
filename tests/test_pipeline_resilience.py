@@ -82,7 +82,8 @@ async def test_deep_scan_sse_emits_done_without_storing_verification_context() -
     parsed = [_parse_sse_frame(frame) for frame in frames]
 
     assert parsed[-1][0] == "done"
-    assert parsed[-1][1]["markdown_compat"] == "Analysis complete."
+    assert parsed[-1][1]["parts"] == [{"type": "text", "text": "Analysis complete."}]
+    assert "markdown_compat" not in parsed[-1][1]
     memory.store_interaction.assert_awaited_once()
     memory.store_verification_context.assert_not_awaited()
 

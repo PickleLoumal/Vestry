@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-import sys
+import json
 from collections.abc import AsyncGenerator
 from types import SimpleNamespace
 
@@ -96,6 +96,99 @@ class _FakeStream:
         return event
 
 
+def _plain(value: object) -> object:
+    if isinstance(value, SimpleNamespace):
+        return {key: _plain(val) for key, val in vars(value).items()}
+    if isinstance(value, list):
+        return [_plain(item) for item in value]
+    if isinstance(value, tuple):
+        return [_plain(item) for item in value]
+    return value
+
+
+def _sse_payload(*events: object) -> str:
+    return "".join(f"data: {json.dumps(_plain(event))}\n\n" for event in events)
+
+
+class _FakeHttpResponse:
+    def __init__(
+        self,
+        *,
+        status_code: int = 200,
+        json_body: object | None = None,
+        text_body: str | None = None,
+    ) -> None:
+        self.status_code = status_code
+        self._json_body = json_body
+        self.text = text_body or (json.dumps(json_body) if json_body is not None else "")
+        self.request = SimpleNamespace(url="https://api.x.ai/v1/responses")
+
+    def json(self) -> object:
+        return self._json_body
+
+    def raise_for_status(self) -> None:
+        if self.status_code >= 400:
+            import httpx
+
+            raise httpx.HTTPStatusError(
+                f"Client error '{self.status_code}' for url 'https://api.x.ai/v1/responses'",
+                request=self.request,
+                response=self,
+            )
+
+
+class _FakeStreamResponse(_FakeHttpResponse):
+    def __init__(self, *, status_code: int = 200, text_body: str = "") -> None:
+        super().__init__(status_code=status_code, text_body=text_body)
+
+    async def __aenter__(self) -> "_FakeStreamResponse":
+        return self
+
+    async def __aexit__(self, exc_type, exc, tb) -> None:
+        return None
+
+    async def aiter_text(self):
+        yield self.text
+
+
+class _FakeHttpClient:
+    def __init__(
+        self,
+        *,
+        post_response: _FakeHttpResponse | None = None,
+        stream_response: _FakeStreamResponse | None = None,
+    ) -> None:
+        self.post_response = post_response or _FakeHttpResponse()
+        self.stream_response = stream_response or _FakeStreamResponse()
+        self.post_calls: list[dict[str, object]] = []
+        self.stream_calls: list[dict[str, object]] = []
+        self.is_closed = False
+
+    async def post(self, url: str, *, content: str, **kwargs: object) -> _FakeHttpResponse:
+        self.post_calls.append(
+            {
+                "url": url,
+                "body": json.loads(content),
+                **kwargs,
+            }
+        )
+        return self.post_response
+
+    def stream(self, method: str, url: str, *, content: str, **kwargs: object) -> _FakeStreamResponse:
+        self.stream_calls.append(
+            {
+                "method": method,
+                "url": url,
+                "body": json.loads(content),
+                **kwargs,
+            }
+        )
+        return self.stream_response
+
+    async def aclose(self) -> None:
+        self.is_closed = True
+
+
 @pytest.mark.asyncio
 async def test_xai_responses_client_stream_normalizes_events_and_sources(
     monkeypatch: pytest.MonkeyPatch,
@@ -103,13 +196,10 @@ async def test_xai_responses_client_stream_normalizes_events_and_sources(
     import vestry.infrastructure.clients.xai_responses as responses_module
     from vestry.infrastructure.clients.responses_types import (
         ResponseCompleted,
-        ResponseReasoningUpdate,
         ResponseTextDelta,
         ResponseToolCall,
     )
 
-    init_calls: list[dict[str, object]] = []
-    create_calls: list[dict[str, object]] = []
     events = [
         _event(
             "response.output_item.added",
@@ -151,28 +241,12 @@ async def test_xai_responses_client_stream_normalizes_events_and_sources(
         ),
     ]
 
-    class _FakeAsyncOpenAI:
-        def __init__(
-            self,
-            *,
-            api_key: str | None,
-            base_url: str,
-            timeout: int | None = None,
-        ) -> None:
-            init_calls.append(
-                {"api_key": api_key, "base_url": base_url, "timeout": timeout},
-            )
-            self.responses = SimpleNamespace(create=self._create)
-
-        async def _create(self, **kwargs: object) -> _FakeStream:
-            create_calls.append(kwargs)
-            return _FakeStream(events)
-
     monkeypatch.setattr(settings, "xai_api_key", "xai-test-key")
     monkeypatch.setattr(settings, "grok_api_key", "grok-test-key")
-    monkeypatch.setitem(sys.modules, "openai", SimpleNamespace(AsyncOpenAI=_FakeAsyncOpenAI))
+    fake_http = _FakeHttpClient(stream_response=_FakeStreamResponse(text_body=_sse_payload(*events)))
 
     client = responses_module.XAIResponsesClient()
+    monkeypatch.setattr(client, "_get_http", lambda: fake_http)
 
     stream_items = [
         item
@@ -190,7 +264,6 @@ async def test_xai_responses_client_stream_normalizes_events_and_sources(
     assert [type(item).__name__ for item in stream_items] == [
         "ResponseTextDelta",
         "ResponseToolCall",
-        "ResponseReasoningUpdate",
         "ResponseCompleted",
     ]
     assert stream_items[0] == ResponseTextDelta(text="Runway is healthy.")
@@ -199,9 +272,7 @@ async def test_xai_responses_client_stream_normalizes_events_and_sources(
         tool_name="quant_deep_scan",
         arguments='{"window":"12m"}',
     )
-    assert stream_items[2] == ResponseReasoningUpdate(reasoning_tokens=7)
-
-    completed = stream_items[3]
+    completed = stream_items[2]
     assert isinstance(completed, ResponseCompleted)
     assert completed.response_id == "resp_123"
     assert completed.usage == {
@@ -214,20 +285,13 @@ async def test_xai_responses_client_stream_normalizes_events_and_sources(
         "https://example.com/b",
     ]
 
-    assert init_calls == [
-        {
-            "api_key": "xai-test-key",
-            "base_url": "https://api.x.ai/v1",
-            "timeout": 120,
-        }
-    ]
-    assert create_calls[0]["model"] == "grok-4.20-reasoning"
-    assert create_calls[0]["input"] == [
+    assert fake_http.stream_calls[0]["body"]["model"] == "grok-4.20-reasoning"
+    assert fake_http.stream_calls[0]["body"]["input"] == [
         {"role": "user", "content": "How much runway remains?"}
     ]
-    assert create_calls[0]["stream"] is True
-    assert create_calls[0]["include"] == ["reasoning.encrypted_content"]
-    assert create_calls[0]["previous_response_id"] == "resp_prev"
+    assert fake_http.stream_calls[0]["body"]["stream"] is True
+    assert fake_http.stream_calls[0]["body"]["include"] == ["reasoning.encrypted_content"]
+    assert fake_http.stream_calls[0]["body"]["previous_response_id"] == "resp_prev"
 
 
 @pytest.mark.asyncio
@@ -360,27 +424,12 @@ async def test_xai_responses_client_omits_unsupported_metadata_argument(
 ) -> None:
     import vestry.infrastructure.clients.xai_responses as responses_module
 
-    create_calls: list[dict[str, object]] = []
-
-    class _FakeAsyncOpenAI:
-        def __init__(
-            self,
-            *,
-            api_key: str | None,
-            base_url: str,
-            timeout: int | None = None,
-        ) -> None:
-            self.responses = SimpleNamespace(create=self._create)
-
-        async def _create(self, **kwargs: object) -> object:
-            create_calls.append(kwargs)
-            return _response(response_id="resp_meta")
-
     monkeypatch.setattr(settings, "xai_api_key", "xai-test-key")
     monkeypatch.setattr(settings, "grok_api_key", "grok-test-key")
-    monkeypatch.setitem(sys.modules, "openai", SimpleNamespace(AsyncOpenAI=_FakeAsyncOpenAI))
+    fake_http = _FakeHttpClient(post_response=_FakeHttpResponse(json_body={"id": "resp_meta", "output": [], "usage": {}}))
 
     client = responses_module.XAIResponsesClient()
+    monkeypatch.setattr(client, "_get_http", lambda: fake_http)
 
     await client.create(
         model="grok-4-fast",
@@ -389,8 +438,8 @@ async def test_xai_responses_client_omits_unsupported_metadata_argument(
         stream=False,
     )
 
-    assert create_calls, "expected responses.create to be called"
-    assert "metadata" not in create_calls[0]
+    assert fake_http.post_calls, "expected /responses POST to be called"
+    assert "metadata" not in fake_http.post_calls[0]["body"]
 
 
 @pytest.mark.asyncio
@@ -473,14 +522,75 @@ async def test_responses_loop_omits_instructions_on_followup_turns() -> None:
 
 
 @pytest.mark.asyncio
-async def test_xai_responses_client_streams_reasoning_summary_deltas(
+async def test_xai_responses_client_keeps_reasoning_usage_on_completed_without_live_reasoning_events(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Verify response.reasoning_summary_text.delta events are surfaced as ResponseReasoningDelta."""
+    import vestry.infrastructure.clients.xai_responses as responses_module
+    from vestry.infrastructure.clients.responses_types import ResponseCompleted, ResponseTextDelta
+
+    stream_events = [
+        _event(
+            "response.output_item.done",
+            item=SimpleNamespace(
+                id="rs_1",
+                type="reasoning",
+                status="completed",
+                summary=[],
+                content=None,
+                encrypted_content="ciphertext",
+            ),
+            output_index=0,
+            sequence_number=1,
+        ),
+        _event(
+            "response.output_text.delta",
+            item_id="msg_1",
+            output_index=1,
+            content_index=0,
+            delta="The answer is 42.",
+            logprobs=[],
+            sequence_number=2,
+        ),
+        _event(
+            "response.completed",
+            response=SimpleNamespace(
+                id="resp_reason",
+                output=[],
+                usage=_usage(reasoning_tokens=150),
+            ),
+            sequence_number=3,
+        ),
+    ]
+
+    monkeypatch.setattr(settings, "xai_api_key", "xai-test-key")
+    monkeypatch.setattr(settings, "grok_api_key", "grok-test-key")
+    fake_http = _FakeHttpClient(
+        stream_response=_FakeStreamResponse(text_body=_sse_payload(*stream_events))
+    )
+
+    client = responses_module.XAIResponsesClient()
+    monkeypatch.setattr(client, "_get_http", lambda: fake_http)
+    result_stream = await client.create(model="grok-4", input="test", stream=True)
+    events = [event async for event in result_stream]
+
+    assert [type(event).__name__ for event in events] == [
+        "ResponseTextDelta",
+        "ResponseCompleted",
+    ]
+    assert events[0] == ResponseTextDelta(text="The answer is 42.")
+    completed = events[1]
+    assert isinstance(completed, ResponseCompleted)
+    assert completed.usage["reasoning_tokens"] == 150
+
+
+@pytest.mark.asyncio
+async def test_xai_responses_client_yields_reasoning_summary_text_delta_events(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     import vestry.infrastructure.clients.xai_responses as responses_module
     from vestry.infrastructure.clients.responses_types import (
+        ResponseCompleted,
         ResponseReasoningDelta,
-        ResponseReasoningUpdate,
     )
 
     stream_events = [
@@ -493,53 +603,94 @@ async def test_xai_responses_client_streams_reasoning_summary_deltas(
             sequence_number=1,
         ),
         _event(
-            "response.reasoning_summary_text.delta",
-            item_id="rs_1",
-            output_index=0,
-            summary_index=0,
-            delta=" about this...",
-            sequence_number=2,
-        ),
-        _event(
-            "response.output_text.delta",
-            item_id="msg_1",
-            output_index=1,
-            content_index=0,
-            delta="The answer is 42.",
-            logprobs=[],
-            sequence_number=3,
-        ),
-        _event(
             "response.completed",
             response=SimpleNamespace(
                 id="resp_reason",
                 output=[],
-                usage=_usage(reasoning_tokens=150),
+                usage=_usage(reasoning_tokens=0),
             ),
-            sequence_number=4,
+            sequence_number=2,
         ),
     ]
 
-    class _FakeAsyncOpenAI:
-        def __init__(self, *, api_key, base_url, timeout=None):
-            self.responses = SimpleNamespace(create=self._create)
-
-        async def _create(self, **kwargs):
-            return _FakeStream(stream_events)
-
     monkeypatch.setattr(settings, "xai_api_key", "xai-test-key")
     monkeypatch.setattr(settings, "grok_api_key", "grok-test-key")
-    monkeypatch.setitem(sys.modules, "openai", SimpleNamespace(AsyncOpenAI=_FakeAsyncOpenAI))
+    fake_http = _FakeHttpClient(
+        stream_response=_FakeStreamResponse(text_body=_sse_payload(*stream_events))
+    )
 
     client = responses_module.XAIResponsesClient()
+    monkeypatch.setattr(client, "_get_http", lambda: fake_http)
     result_stream = await client.create(model="grok-4", input="test", stream=True)
     events = [event async for event in result_stream]
 
-    reasoning_deltas = [e for e in events if isinstance(e, ResponseReasoningDelta)]
-    assert len(reasoning_deltas) == 2
-    assert reasoning_deltas[0].text == "Let me think"
-    assert reasoning_deltas[1].text == " about this..."
+    assert len(events) == 2
+    assert isinstance(events[0], ResponseReasoningDelta)
+    assert events[0].text == "Let me think"
+    assert isinstance(events[1], ResponseCompleted)
 
-    reasoning_updates = [e for e in events if isinstance(e, ResponseReasoningUpdate)]
-    assert len(reasoning_updates) == 1
-    assert reasoning_updates[0].reasoning_tokens == 150
+
+@pytest.mark.asyncio
+async def test_xai_responses_client_yields_reasoning_update_for_generic_reasoning_item(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import vestry.infrastructure.clients.xai_responses as responses_module
+    from vestry.infrastructure.clients.responses_types import (
+        ResponseCompleted,
+        ResponseReasoningUpdate,
+    )
+
+    stream_events = [
+        _event(
+            "response.output_item.added",
+            item={
+                "id": "rs_1",
+                "type": "reasoning",
+                "status": "in_progress",
+                "summary": [],
+            },
+            output_index=0,
+            sequence_number=1,
+        ),
+        _event(
+            "response.completed",
+            response={
+                "id": "resp_reason",
+                "output": [
+                    {
+                        "id": "rs_1",
+                        "type": "reasoning",
+                        "status": "completed",
+                        "summary": [],
+                        "encrypted_content": "ciphertext",
+                    }
+                ],
+                "usage": {
+                    "input_tokens": 1,
+                    "output_tokens": 2,
+                    "output_tokens_details": {"reasoning_tokens": 3},
+                },
+            },
+            sequence_number=2,
+        ),
+    ]
+
+    monkeypatch.setattr(settings, "xai_api_key", "xai-test-key")
+    monkeypatch.setattr(settings, "grok_api_key", "grok-test-key")
+    fake_http = _FakeHttpClient(
+        stream_response=_FakeStreamResponse(text_body=_sse_payload(*stream_events))
+    )
+
+    client = responses_module.XAIResponsesClient()
+    monkeypatch.setattr(client, "_get_http", lambda: fake_http)
+    result_stream = await client.create(
+        model="grok-4-1-fast-reasoning-latest",
+        input="test",
+        include=["reasoning.encrypted_content"],
+        stream=True,
+    )
+    events = [event async for event in result_stream]
+
+    assert len(events) == 2
+    assert events[0] == ResponseReasoningUpdate(reasoning_tokens=0)
+    assert isinstance(events[1], ResponseCompleted)

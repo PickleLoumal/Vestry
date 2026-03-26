@@ -42,6 +42,11 @@ Important:
 - Do not invent ids.
 - Do not present precise user financial numbers without a matching fact id when one is available.
 - Prefer one citation marker per concrete metric claim.
+- When a fact id exists, output only `[ref:<fact_id>]` in that numeric slot. Do not also type the raw number, currency, percent, or unit beside it.
+- Never emit `raw number + [ref:...]` or `[ref:...] + raw number` for the same metric.
+- A single marker may reference exactly one fact id. Never emit multi-id syntax such as `[ref:q_001, q_002]`.
+- In markdown tables, label columns must contain labels only. Numeric columns must contain only the single `[ref:<fact_id>]` marker for that value.
+- If you do not have one exact fact id for a combined value (for example an aggregate bucket, summed categories, or a derived percentage), either call another tool to get that exact fact or avoid stating the exact number.
 
 ## Response rules
 

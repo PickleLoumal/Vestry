@@ -1,28 +1,12 @@
 """
-Streaming Response Schemas.
+Streaming response schemas.
 
-Defines the contract for NDJSON streaming responses used by Agent endpoints.
-All models are decorated with @agent_event to ensure OpenAPI exposure.
+Primary contract:
+- Responses-native chat runtime streams over SSE
+- `done` is the terminal structured artifact (`parts`, `facts`, `sources`, ...)
+- legacy NDJSON chunk models remain documented only for older read surfaces
 
-These schemas enable the "Anti-Dopamine UX" transparency mechanism
-by providing type-safe real-time agent execution logs.
-
-Frontend Integration:
-    After running `npm run codegen`, these types will be available as:
-    - components['schemas']['LogChunk']
-    - components['schemas']['ProgressChunk']
-    - components['schemas']['ResultChunk']
-    - components['schemas']['ErrorChunk']
-    - components['schemas']['StreamChunk']
-
-Usage in Backend:
-    async def generate():
-        yield LogChunk(agent="scout", action="Fetching market data").model_dump_json() + "\\n"
-        yield LogChunk(agent="quant", action="Analyzing cash flow").model_dump_json() + "\\n"
-        yield ResultChunk(markdown=final_response).model_dump_json() + "\\n"
-
-Markdown Response Architecture (v3.0):
-    ResultChunk carries markdown content with optional source URLs.
+All models are decorated with `@agent_event` so OpenAPI exposes them for codegen.
 """
 
 from __future__ import annotations
@@ -114,7 +98,7 @@ class FactRow(BaseModel):
     """
     Single fact row for structured provenance alongside markdown.
 
-    Identifiers link to `ResultChunk.formula_fact_ids` and client-side rendering.
+    Identifiers link to formula-to-fact mappings and client-side rendering.
     """
 
     model_config = STRICT_CONFIG
@@ -253,18 +237,9 @@ AnalysisPart = Annotated[
 
 
 # =============================================================================
-# Native SSE event payloads (parallel to NDJSON chunks; event name = SSE `event:`)
+# Native SSE event payloads for the chat runtime (`event:` names on the wire)
 # =============================================================================
 # Note: `SseLogPayload` is defined after `LogChunk` (subclass).
-
-
-@agent_event
-class SseFactPayload(BaseModel):
-    """SSE `fact`: one structured fact available to the client."""
-
-    model_config = STRICT_CONFIG
-
-    fact: FactRow = Field(description="Fact row for client-side fact map")
 
 
 @agent_event
@@ -402,13 +377,6 @@ class SseDonePayload(BaseModel):
         default_factory=dict,
         description="Optional formula-to-fact linkage for structured replay",
     )
-    stream_version: str = Field(
-        description="Contract version for client feature detection",
-    )
-    markdown_compat: str | None = Field(
-        default=None,
-        description="Optional markdown mirror for fallback / legacy clients",
-    )
 
 
 @agent_event
@@ -443,7 +411,6 @@ class BaseStreamChunk(BaseModel):
 # =============================================================================
 
 
-@agent_event
 class LogChunk(BaseStreamChunk):
     """
     Agent execution log entry for real-time UI updates.
@@ -507,7 +474,6 @@ class LogChunk(BaseStreamChunk):
     )
 
 
-@agent_event
 class SseLogPayload(LogChunk):
     """JSON body for SSE event `log` (thinking-chain parity with NDJSON `LogChunk`)."""
 
@@ -519,7 +485,6 @@ class SseLogPayload(LogChunk):
 # =============================================================================
 
 
-@agent_event
 class ProgressChunk(BaseStreamChunk):
     """
     Progress update for long-running operations.
@@ -564,17 +529,12 @@ class ProgressChunk(BaseStreamChunk):
 # =============================================================================
 
 
-@agent_event
 class ResultChunk(BaseStreamChunk):
     """
-    Final result chunk containing the markdown response.
+    Legacy final result chunk containing markdown.
 
-    This is the last chunk emitted in a streaming response.
-    Frontend should render markdown and optional source URLs.
-
-    Native SSE / structured artifacts:
-        Prefer `facts` and `parts` for structured clients; `markdown_compat` may
-        mirror legacy markdown when migrating.
+    The primary chat runtime now terminates with SSE `done`, not NDJSON `result`.
+    This model remains for compatibility with older stored rows and legacy readers.
 
     Citation Reference System (legacy):
         The `references` field is a deprecated compatibility surface for
@@ -595,7 +555,7 @@ class ResultChunk(BaseStreamChunk):
     markdown_compat: str | None = Field(
         default=None,
         description=(
-            "Optional markdown mirror for clients expecting a legacy-only shape"
+            "Legacy markdown mirror for older clients and stored compatibility rows"
         ),
     )
 
@@ -656,7 +616,7 @@ class ResultChunk(BaseStreamChunk):
 
     stream_version: str | None = Field(
         default=None,
-        description="Optional stream or contract version for client feature detection",
+        description="Legacy stream or persistence version tag",
     )
 
 
@@ -665,7 +625,6 @@ class ResultChunk(BaseStreamChunk):
 # =============================================================================
 
 
-@agent_event
 class TextStreamChunk(BaseStreamChunk):
     """
     Streaming text token from Strategist LLM synthesis.
@@ -712,7 +671,6 @@ class TextStreamChunk(BaseStreamChunk):
 # =============================================================================
 
 
-@agent_event
 class ErrorChunk(BaseStreamChunk):
     """
     Error chunk for graceful error handling in streams.
@@ -755,7 +713,6 @@ class ErrorChunk(BaseStreamChunk):
 # =============================================================================
 
 
-@agent_event
 class StreamChunk(BaseModel):
     """
     Discriminated union of all streaming chunk types.

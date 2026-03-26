@@ -60,9 +60,7 @@ def _attach_quant_facts(
     summary: str | None = None,
 ) -> dict[str, Any]:
     enriched = dict(payload)
-    report = enriched.get("report")
-    fact_source = report if isinstance(report, dict) else enriched
-    facts = extract_quant_facts(fact_source)
+    facts = extract_quant_facts(enriched)
     if facts:
         enriched["facts"] = facts
     if summary and not enriched.get("summary"):

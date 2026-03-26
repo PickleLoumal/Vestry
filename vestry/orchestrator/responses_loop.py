@@ -142,6 +142,8 @@ class ResponsesAgentLoop:
         emitted_source_urls: set[str] = set()
 
         while True:
+            yield RuntimeReasoning(reasoning_tokens=0)
+
             # xAI rejects instructions + previous_response_id together;
             # on follow-up turns the instructions are already embedded in
             # the response chain via previous_response_id.

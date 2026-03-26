@@ -8,6 +8,7 @@ from unittest.mock import AsyncMock
 import pytest
 
 from vestry.orchestrator.agent import Orchestrator
+from vestry.orchestrator.responses_loop import RuntimeCompleted
 
 
 def _make_orchestrator(*, rag_rows: list[dict] | None = None) -> Orchestrator:
@@ -86,3 +87,55 @@ async def test_build_success_case_section_returns_none_for_empty_or_invalid_rows
     )
     assert section is None
     assert count == 0
+
+
+@pytest.mark.asyncio
+async def test_orchestrator_run_does_not_pass_dead_reasoning_request_params(monkeypatch: pytest.MonkeyPatch):
+    orchestrator = _make_orchestrator()
+    orchestrator._xai_client = object()
+    orchestrator._tool_registry = SimpleNamespace(
+        tools=[{"type": "function", "name": "quant_get_balance"}],
+        custom_tool_handlers={},
+    )
+
+    captured: dict[str, object] = {}
+
+    class _FakeResponsesAgentLoop:
+        def __init__(self, *, client, custom_tool_handlers):
+            captured["client"] = client
+            captured["custom_tool_handlers"] = custom_tool_handlers
+
+        async def run(self, **kwargs):
+            captured["kwargs"] = kwargs
+            yield RuntimeCompleted(
+                response_id="resp_123",
+                usage={"input_tokens": 1, "output_tokens": 1, "reasoning_tokens": 0},
+            )
+
+    monkeypatch.setattr("vestry.orchestrator.agent.ResponsesAgentLoop", _FakeResponsesAgentLoop)
+    monkeypatch.setattr(
+        "vestry.orchestrator.agent.build_unified_system_prompt",
+        lambda **_kwargs: "You are helpful.",
+    )
+
+    events = [
+        event
+        async for event in orchestrator.run(
+            user_query="How much runway remains?",
+            account_schema=["rent", "salary"],
+            memory_context=None,
+            model="grok-test",
+        )
+    ]
+
+    assert len(events) == 1
+    assert events[0].response_id == "resp_123"
+    assert captured["client"] is orchestrator._xai_client
+    assert captured["custom_tool_handlers"] == {}
+    kwargs = captured["kwargs"]
+    assert kwargs["model"] == "grok-test"
+    assert kwargs["input"] == [{"role": "user", "content": "How much runway remains?"}]
+    assert kwargs["instructions"] == "You are helpful."
+    assert kwargs["metadata"] == {"surface": "chat"}
+    assert "include" not in kwargs
+    assert "reasoning" not in kwargs

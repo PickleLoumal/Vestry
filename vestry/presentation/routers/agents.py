@@ -3,8 +3,8 @@ Agents router.
 
 Handles AI agent pipeline endpoints with Dependency Injection.
 
-v4.0 Architecture:
-- /analyze/stream: Streaming analysis with progress events
+Chat runtime:
+- /analyze/sse: Streaming analysis with native SSE
 
 Offline/manual verification:
 - /verify: Deterministic Guardian check against cached/manual ground truth
@@ -54,78 +54,8 @@ def _proposal_response(record: object) -> ProposalResponse:
 
 
 # =============================================================================
-# v4.0 Endpoints - Intent-Driven Architecture
+# Chat endpoints
 # =============================================================================
-
-
-@router.post(
-    "/analyze/stream",
-    dependencies=[Depends(verify_bearer_token)],
-)
-async def analyze_stream(
-    service: Annotated[AnalysisService, Depends(get_analysis_service)],
-    body: ChatStreamRequest,
-    actor: Annotated[str, Depends(verify_bearer_token)],
-) -> StreamingResponse:
-    """
-    v4.0: Analyze query with streaming progress events.
-
-    Returns NDJSON stream with:
-    - type: "event" for progress updates (with event, agent, timestamp, duration_ms, progress, message)
-    - type: "result" for final ResultChunk (markdown payload)
-
-    Example event:
-    {
-        "type": "event",
-        "event": "pipeline_quant_complete",
-        "agent": "Quant",
-        "timestamp": "2025-12-21T04:42:30.123456Z",
-        "duration_ms": 1250,
-        "elapsed_ms": 3500,
-        "message": "Ledger analysis complete: HEALTHY",
-        "progress": 0.5,
-        "metadata": {"health_status": "HEALTHY", "has_data": true}
-    }
-    """
-    requested_model = body.model or "reasoning"
-    resolved_model = settings.xai_model if requested_model == "fast" else settings.xai_reasoning_model
-    logger.info(
-        "request_received",
-        provider="xai",
-        model=resolved_model,
-        model_lane=requested_model,
-        query_preview=body.query[:50],
-    )
-
-    async def generate():
-        try:
-            with proposal_runtime_context(
-                session_id=body.session_id or "analysis-stream",
-                actor=actor,
-            ):
-                async for chunk in service.deep_scan_stream(
-                    query=body.query,
-                    session_id=body.session_id,
-                    provider=body.provider,
-                    model=body.model,
-                ):
-                    yield chunk
-        except Exception as e:
-            import json
-            import traceback
-
-            traceback.print_exc()
-            yield json.dumps({"type": "error", "detail": str(e)}) + "\n"
-
-    return StreamingResponse(
-        generate(),
-        media_type="application/x-ndjson",
-        headers={
-            "Cache-Control": "no-cache, no-store, must-revalidate",
-            "X-Accel-Buffering": "no",  # Disable nginx/proxy buffering
-            "Connection": "keep-alive",
-        },
-    )
 
 
 @router.post(
@@ -138,16 +68,20 @@ async def analyze_sse(
     actor: Annotated[str, Depends(verify_bearer_token)],
 ) -> StreamingResponse:
     """
-    Native SSE analysis stream (parallel to `/analyze/stream` NDJSON).
+    Native SSE analysis stream.
 
     Emits `text/event-stream` with event types: `thinking`, `tool_start`,
     `tool_end`, `text`, `ref`, `source`, terminal `done`, or `error`.
     """
+    effective_provider = body.provider or settings.llm_provider
     requested_model = body.model or "reasoning"
-    resolved_model = settings.xai_model if requested_model == "fast" else settings.xai_reasoning_model
+    if effective_provider == "gemini":
+        resolved_model = settings.gemini_model
+    else:
+        resolved_model = settings.xai_model if requested_model == "fast" else settings.xai_reasoning_model
     logger.info(
         "sse_request_received",
-        provider="xai",
+        provider=effective_provider,
         model=resolved_model,
         model_lane=requested_model,
         query_preview=body.query[:50],
@@ -299,22 +233,33 @@ async def switch_provider(
     body: dict,
 ) -> dict:
     """
-    Lightweight endpoint: frontend notifies backend of model lane switch.
+    Lightweight endpoint: frontend notifies backend of provider/model lane switch.
 
-    Logs the switch and returns the resolved Grok model so the frontend
-    gets instant confirmation that the backend acknowledged the change.
+    Returns the resolved provider + model so the frontend gets instant confirmation.
     """
+    requested_provider = body.get("provider", settings.llm_provider)
+    effective_provider = requested_provider if requested_provider in ("xai", "gemini") else "xai"
     requested_model = body.get("model", "reasoning")
     effective_model = requested_model if requested_model in ("fast", "reasoning") else "reasoning"
-    model = settings.xai_model if effective_model == "fast" else settings.xai_reasoning_model
+
+    if effective_provider == "gemini":
+        model = settings.gemini_model
+    else:
+        model = settings.xai_model if effective_model == "fast" else settings.xai_reasoning_model
+
     logger.info(
-        "model_switched",
-        provider="xai",
+        "provider_switched",
+        provider=effective_provider,
         model_lane=effective_model,
         model=model,
         source="frontend_config_panel",
     )
-    return {"provider": "xai", "model": model, "model_lane": effective_model, "status": "ok"}
+    return {
+        "provider": effective_provider,
+        "model": model,
+        "model_lane": effective_model,
+        "status": "ok",
+    }
 
 
 @router.get(

@@ -1,0 +1,398 @@
+"""
+Gemini Responses-compatible client.
+
+Implements the same duck-type interface as XAIResponsesClient so that
+ResponsesAgentLoop can use either client transparently.
+
+Key differences from xAI:
+- Gemini API is stateless; multi-turn context is managed client-side.
+- Thinking text is streamed via `includeThoughts: true` (parts with `thought: true`).
+- Thought signatures must be preserved across tool-calling turns.
+"""
+
+from __future__ import annotations
+
+import json
+import uuid
+from collections.abc import AsyncGenerator, Iterable
+from typing import Any
+
+import httpx
+
+from vestry.config import settings
+from vestry.infrastructure.clients.responses_types import (
+    ResponseCompleted,
+    ResponseReasoningDelta,
+    ResponseReasoningUpdate,
+    ResponseStreamEvent,
+    ResponseTextDelta,
+    ResponseToolCall,
+)
+from vestry.logging import get_logger
+
+logger = get_logger(__name__)
+
+_GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta"
+
+
+def _coerce_gemini_usage(usage_meta: dict[str, Any] | None) -> dict[str, int]:
+    if not usage_meta:
+        return {"input_tokens": 0, "output_tokens": 0, "reasoning_tokens": 0}
+    return {
+        "input_tokens": int(usage_meta.get("promptTokenCount", 0) or 0),
+        "output_tokens": int(usage_meta.get("candidatesTokenCount", 0) or 0),
+        "reasoning_tokens": int(usage_meta.get("thoughtsTokenCount", 0) or 0),
+    }
+
+
+class _ConversationState:
+    """Tracks multi-turn conversation context for Gemini's stateless API."""
+
+    __slots__ = ("system_instruction", "contents", "pending_function_calls")
+
+    def __init__(
+        self,
+        system_instruction: dict[str, Any] | None,
+        contents: list[dict[str, Any]],
+    ) -> None:
+        self.system_instruction = system_instruction
+        self.contents = contents
+        self.pending_function_calls: list[dict[str, str]] = []
+
+
+class GeminiResponsesClient:
+    def __init__(
+        self,
+        *,
+        api_key: str | None = None,
+        base_url: str | None = None,
+        timeout: int = 300,
+    ) -> None:
+        self._api_key = api_key or settings.gemini_api_key
+        self._base_url = (base_url or _GEMINI_BASE_URL).rstrip("/")
+        self._timeout = timeout
+        self._http: httpx.AsyncClient | None = None
+        self._conversations: dict[str, _ConversationState] = {}
+
+    @property
+    def enabled(self) -> bool:
+        return bool(self._api_key)
+
+    def _require_enabled(self) -> None:
+        if not self.enabled:
+            raise RuntimeError(
+                "Gemini API not configured. "
+                "Set GEMINI_API_KEY in config/.env.local"
+            )
+
+    def _get_http(self) -> httpx.AsyncClient:
+        if self._http is None or self._http.is_closed:
+            self._http = httpx.AsyncClient(
+                timeout=httpx.Timeout(self._timeout, connect=30),
+            )
+        return self._http
+
+    # ------------------------------------------------------------------
+    # Format converters
+    # ------------------------------------------------------------------
+
+    @staticmethod
+    def _messages_to_gemini(
+        messages: list[dict[str, Any]],
+    ) -> tuple[dict[str, Any] | None, list[dict[str, Any]]]:
+        system_instruction: dict[str, Any] | None = None
+        contents: list[dict[str, Any]] = []
+        for msg in messages:
+            role = msg.get("role", "")
+            content = msg.get("content", "")
+            if role == "system":
+                system_instruction = {"parts": [{"text": content}]}
+            elif role == "user":
+                contents.append({"role": "user", "parts": [{"text": content}]})
+            elif role in ("assistant", "model"):
+                contents.append({"role": "model", "parts": [{"text": content}]})
+        return system_instruction, contents
+
+    @staticmethod
+    def _sanitize_schema(schema: dict[str, Any]) -> dict[str, Any]:
+        """Strip JSON Schema fields that Gemini's API does not accept."""
+        _ALLOWED = {
+            "type", "description", "format", "nullable", "enum",
+            "maxItems", "minItems", "properties", "required", "items",
+        }
+        out: dict[str, Any] = {}
+        for key, value in schema.items():
+            if key not in _ALLOWED:
+                continue
+            if key == "properties" and isinstance(value, dict):
+                out[key] = {
+                    k: GeminiResponsesClient._sanitize_schema(v)
+                    if isinstance(v, dict) else v
+                    for k, v in value.items()
+                }
+            elif key == "items" and isinstance(value, dict):
+                out[key] = GeminiResponsesClient._sanitize_schema(value)
+            else:
+                out[key] = value
+        return out
+
+    @staticmethod
+    def _tools_to_gemini(
+        tools: list[dict[str, Any]] | None,
+    ) -> list[dict[str, Any]] | None:
+        if not tools:
+            return None
+        declarations: list[dict[str, Any]] = []
+        for tool in tools:
+            if tool.get("type") == "function":
+                decl: dict[str, Any] = {
+                    "name": tool["name"],
+                    "description": tool.get("description", ""),
+                }
+                params = tool.get("parameters")
+                if params:
+                    decl["parameters"] = GeminiResponsesClient._sanitize_schema(params)
+                declarations.append(decl)
+        return [{"functionDeclarations": declarations}] if declarations else None
+
+    def _tool_outputs_to_gemini(
+        self,
+        outputs: list[dict[str, Any]],
+        state: _ConversationState,
+    ) -> list[dict[str, Any]]:
+        call_id_to_name = {
+            fc["call_id"]: fc["name"] for fc in state.pending_function_calls
+        }
+        parts: list[dict[str, Any]] = []
+        for output in outputs:
+            call_id = output.get("call_id", "")
+            raw = output.get("output", "")
+            name = call_id_to_name.get(call_id, "unknown")
+            try:
+                resp_data = json.loads(raw) if isinstance(raw, str) else raw
+            except json.JSONDecodeError:
+                resp_data = {"result": raw}
+            if not isinstance(resp_data, dict):
+                resp_data = {"result": resp_data}
+            parts.append({"functionResponse": {"name": name, "response": resp_data}})
+        return parts
+
+    # ------------------------------------------------------------------
+    # Public interface (duck-types XAIResponsesClient.create)
+    # ------------------------------------------------------------------
+
+    async def create(
+        self,
+        *,
+        model: str,
+        input: Any,
+        tools: Iterable[dict[str, Any]] | None = None,
+        stream: bool = False,
+        previous_response_id: str | None = None,
+        include: list[str] | None = None,
+        reasoning: dict[str, Any] | None = None,
+        instructions: str | None = None,
+        temperature: float | None = None,
+        max_output_tokens: int | None = None,
+        text: dict[str, Any] | None = None,
+        tool_choice: Any | None = None,
+        parallel_tool_calls: bool | None = None,
+        max_tool_calls: int | None = None,
+        metadata: dict[str, str] | None = None,
+        extra_body: dict[str, Any] | None = None,
+    ) -> Any | AsyncGenerator[ResponseStreamEvent, None]:
+        self._require_enabled()
+        raw_tools = list(tools) if tools is not None else None
+        if not stream:
+            raise NotImplementedError("Non-streaming Gemini create not supported in orchestrator path")
+        return self._stream_sse(
+            model=model,
+            input=input,
+            tools=raw_tools,
+            previous_response_id=previous_response_id,
+            instructions=instructions,
+            temperature=temperature,
+            max_output_tokens=max_output_tokens,
+        )
+
+    async def _stream_sse(
+        self,
+        *,
+        model: str,
+        input: Any,
+        tools: list[dict[str, Any]] | None,
+        previous_response_id: str | None,
+        instructions: str | None,
+        temperature: float | None,
+        max_output_tokens: int | None,
+    ) -> AsyncGenerator[ResponseStreamEvent, None]:
+        state = self._conversations.get(previous_response_id or "")
+
+        if state is not None:
+            func_resp_parts = self._tool_outputs_to_gemini(input, state)
+            state.contents.append({"role": "user", "parts": func_resp_parts})
+            system_instruction = state.system_instruction
+            contents = state.contents
+        else:
+            system_instruction, contents = self._messages_to_gemini(input)
+            state = _ConversationState(system_instruction, contents)
+
+        gemini_tools = self._tools_to_gemini(tools)
+
+        body: dict[str, Any] = {"contents": contents}
+        if system_instruction:
+            body["systemInstruction"] = system_instruction
+        if gemini_tools:
+            body["tools"] = gemini_tools
+
+        gen_config: dict[str, Any] = {
+            "thinkingConfig": {
+                "includeThoughts": True,
+                "thinkingLevel": "high",
+            },
+        }
+        if temperature is not None:
+            gen_config["temperature"] = temperature
+        if max_output_tokens is not None:
+            gen_config["maxOutputTokens"] = max_output_tokens
+        body["generationConfig"] = gen_config
+
+        url = f"{self._base_url}/models/{model}:streamGenerateContent?alt=sse"
+        headers = {
+            "Content-Type": "application/json",
+            "x-goog-api-key": self._api_key or "",
+        }
+
+        logger.info(
+            "gemini_stream_start",
+            model=model,
+            contents_len=len(contents),
+            has_tools=gemini_tools is not None,
+        )
+
+        client = self._get_http()
+        response_id = str(uuid.uuid4())
+        model_parts: list[dict[str, Any]] = []
+        function_calls: list[dict[str, str]] = []
+        usage: dict[str, int] = {"input_tokens": 0, "output_tokens": 0, "reasoning_tokens": 0}
+        thinking_started = False
+
+        async with client.stream(
+            "POST",
+            url,
+            content=json.dumps(body),
+            headers=headers,
+        ) as resp:
+            if resp.status_code != 200:
+                error_body = b""
+                async for chunk in resp.aiter_bytes():
+                    error_body += chunk
+                raise RuntimeError(
+                    f"Gemini API error {resp.status_code}: {error_body.decode(errors='replace')[:500]}"
+                )
+
+            buffer = ""
+            async for chunk in resp.aiter_text():
+                buffer += chunk
+                while "\n" in buffer:
+                    line, buffer = buffer.split("\n", 1)
+                    line = line.strip()
+                    if not line or line.startswith(":"):
+                        continue
+                    if not line.startswith("data: "):
+                        if line.startswith("{"):
+                            try:
+                                err = json.loads(line)
+                                if "error" in err:
+                                    code = err["error"].get("code", "?")
+                                    msg = err["error"].get("message", "Unknown error")
+                                    raise RuntimeError(f"Gemini mid-stream error {code}: {msg}")
+                            except json.JSONDecodeError:
+                                pass
+                        continue
+                    payload = line[6:]
+                    if payload == "[DONE]":
+                        continue
+                    try:
+                        data = json.loads(payload)
+                    except json.JSONDecodeError:
+                        logger.warning("gemini_invalid_sse_chunk", preview=payload[:200])
+                        continue
+
+                    for event in self._process_chunk(
+                        data, model_parts, function_calls, usage, thinking_started
+                    ):
+                        if isinstance(event, ResponseReasoningUpdate):
+                            thinking_started = True
+                        yield event
+
+        model_content = {"role": "model", "parts": model_parts}
+        state.contents.append(model_content)
+        state.pending_function_calls = function_calls
+        self._conversations[response_id] = state
+
+        logger.info(
+            "gemini_stream_end",
+            response_id=response_id,
+            parts_count=len(model_parts),
+            tool_calls=len(function_calls),
+            usage=usage,
+        )
+        yield ResponseCompleted(
+            response_id=response_id,
+            usage=usage,
+            sources=[],
+        )
+
+    @staticmethod
+    def _process_chunk(
+        data: dict[str, Any],
+        model_parts: list[dict[str, Any]],
+        function_calls: list[dict[str, str]],
+        usage: dict[str, int],
+        thinking_started: bool,
+    ) -> list[ResponseStreamEvent]:
+        results: list[ResponseStreamEvent] = []
+
+        usage_meta = data.get("usageMetadata")
+        if usage_meta:
+            usage.update(_coerce_gemini_usage(usage_meta))
+
+        for candidate in data.get("candidates", []):
+            content = candidate.get("content") or {}
+            for part in content.get("parts", []):
+                if part.get("thought"):
+                    text = part.get("text", "")
+                    if text:
+                        if not thinking_started:
+                            results.append(ResponseReasoningUpdate(reasoning_tokens=0))
+                        results.append(ResponseReasoningDelta(text=text))
+                    model_parts.append(part)
+
+                elif "text" in part:
+                    text = part["text"]
+                    if text:
+                        results.append(ResponseTextDelta(text=text))
+                    model_parts.append({"text": text})
+
+                elif "functionCall" in part:
+                    fc = part["functionCall"]
+                    call_id = f"call_{uuid.uuid4().hex[:12]}"
+                    name = fc.get("name", "")
+                    args = json.dumps(fc.get("args", {}), ensure_ascii=False)
+                    function_calls.append({"call_id": call_id, "name": name})
+                    model_parts.append(part)
+                    results.append(
+                        ResponseToolCall(call_id=call_id, tool_name=name, arguments=args)
+                    )
+
+                elif "thoughtSignature" in part:
+                    model_parts.append(part)
+
+        return results
+
+    async def close(self) -> None:
+        self._conversations.clear()
+        if self._http and not self._http.is_closed:
+            await self._http.aclose()
+            self._http = None

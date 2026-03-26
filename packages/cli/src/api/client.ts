@@ -10,10 +10,8 @@ export interface RequestOptions {
   body?: unknown;
 }
 
-type LogChunk = components["schemas"]["LogChunk"];
-type ErrorChunk = components["schemas"]["ErrorChunk"];
-type ResultChunk = components["schemas"]["ResultChunk"];
-type FactRow = NonNullable<ResultChunk["facts"]>[number];
+type FactRow = components["schemas"]["FactRow"];
+type UsageSummary = components["schemas"]["UsageSummary"];
 type AnalysisTextPart = {
   type: "text";
   text: string;
@@ -26,8 +24,11 @@ type AnalysisRefPart = {
 
 type AnalysisPart = AnalysisTextPart | AnalysisRefPart;
 
-export interface SseFactPayload {
-  fact: FactRow;
+export interface ErrorChunk {
+  type: "error";
+  detail: string;
+  code?: string | null;
+  recoverable: boolean;
 }
 
 export interface SseThinkingPayload {
@@ -71,17 +72,18 @@ export interface SseSourcePayload {
 }
 
 export interface SseDonePayload {
+  response_id: string;
   parts: AnalysisPart[];
   facts: FactRow[];
-  formulas: NonNullable<ResultChunk["formulas"]>;
-  formula_fact_ids: NonNullable<ResultChunk["formula_fact_ids"]>;
-  stream_version: string;
-  markdown_compat?: string | null;
+  sources: SseSourcePayload[];
+  approvals: SseApprovalPayload[];
+  usage: UsageSummary;
+  duration_ms: number;
+  formulas: Record<string, string>;
+  formula_fact_ids: Record<string, string[]>;
 }
 
 export type AnalysisSseEvent =
-  | { event: "log"; data: LogChunk }
-  | { event: "fact"; data: SseFactPayload }
   | { event: "thinking"; data: SseThinkingPayload }
   | { event: "tool_start"; data: SseToolStartPayload }
   | { event: "tool_end"; data: SseToolEndPayload }
@@ -175,23 +177,6 @@ const toSseErrorChunk = (payload: unknown): ErrorChunk => {
 
 const toAnalysisSseEvent = (event: string, payload: unknown): AnalysisSseEvent | null => {
   switch (event) {
-    case "log":
-      return {
-        event: "log",
-        data: requireRecord(payload, event) as LogChunk
-      };
-    case "fact": {
-      const record = requireRecord(payload, event);
-      if (!isRecord(record.fact)) {
-        throw new Error("SSE fact payload missing fact");
-      }
-      return {
-        event: "fact",
-        data: {
-          fact: record.fact as FactRow
-        }
-      };
-    }
     case "thinking": {
       const record = requireRecord(payload, event);
       return {
@@ -273,19 +258,34 @@ const toAnalysisSseEvent = (event: string, payload: unknown): AnalysisSseEvent |
       return {
         event: "done",
         data: {
+          response_id: requireString(record.response_id, "response_id", event),
           parts: Array.isArray(record.parts) ? (record.parts as AnalysisPart[]) : [],
           facts: Array.isArray(record.facts) ? (record.facts as FactRow[]) : [],
+          sources: Array.isArray(record.sources) ? (record.sources as SseSourcePayload[]) : [],
+          approvals: Array.isArray(record.approvals)
+            ? (record.approvals as SseApprovalPayload[])
+            : [],
+          usage: isRecord(record.usage)
+            ? {
+                input_tokens:
+                  typeof record.usage.input_tokens === "number" ? record.usage.input_tokens : 0,
+                output_tokens:
+                  typeof record.usage.output_tokens === "number" ? record.usage.output_tokens : 0,
+                reasoning_tokens:
+                  typeof record.usage.reasoning_tokens === "number" ? record.usage.reasoning_tokens : 0
+              }
+            : {
+                input_tokens: 0,
+                output_tokens: 0,
+                reasoning_tokens: 0
+              },
+          duration_ms: typeof record.duration_ms === "number" ? record.duration_ms : 0,
           formulas: isRecord(record.formulas)
             ? (record.formulas as NonNullable<ResultChunk["formulas"]>)
             : {},
           formula_fact_ids: isRecord(record.formula_fact_ids)
             ? (record.formula_fact_ids as NonNullable<ResultChunk["formula_fact_ids"]>)
             : {},
-          stream_version: requireString(record.stream_version, "stream_version", event),
-          markdown_compat:
-            typeof record.markdown_compat === "string"
-              ? record.markdown_compat
-              : null
         }
       };
     }

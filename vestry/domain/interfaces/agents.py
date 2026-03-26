@@ -14,10 +14,8 @@ v7.0 Update:
 - Legacy non-stream `deep_scan()` contract removed from IPipelineService
 
 v6.3 Contract note:
-- Pipelines may emit native SSE (when wired at the presentation layer) using the same
-  logical chunk shapes as NDJSON; final `ResultChunk` may carry structured fields
-  (`facts`, `parts`, `formulas`, `formula_fact_ids`, `stream_version`, etc.)
-  alongside `markdown` without changing these interface method names.
+- Pipelines emit native SSE at the presentation layer; terminal chat payloads are
+  structured around `parts`, `facts`, `sources`, `approvals`, and formula metadata.
 """
 
 from __future__ import annotations
@@ -53,6 +51,7 @@ class IOrchestrator(Protocol):
         account_schema: list[str] | None = None,
         memory_context: MemoryContext | None = None,
         model: str | None = None,
+        provider: str | None = None,
     ) -> AsyncGenerator[RuntimeEvent, None]:
         """
         Execute unified analysis from the user query.
@@ -62,6 +61,7 @@ class IOrchestrator(Protocol):
             account_schema: Top-2 level account names from the ledger.
             memory_context: Optional conversation history context for follow-up handling.
             model: Optional model override.
+            provider: LLM provider ("xai" or "gemini"). Defaults to xAI.
 
         Returns:
             Async generator of runtime events for the pipeline.
@@ -258,48 +258,15 @@ class IPipelineService(Protocol):
     """
     Interface for the Analysis Pipeline.
 
-    v6.2 Architecture:
-    - deep_scan_stream() emits NDJSON progress + final result chunk
-    - Session-based conversation memory for context continuity
-    - Grok model selection supported for the unified Responses pipeline
-
     Streaming contract:
-    - Event lines serialize presentation-layer chunk models (e.g. LogChunk,
-      TextStreamChunk, ResultChunk). A native Server-Sent Events transport is
-      allowed to carry the same payloads; the final result may include structured
-      artifacts (facts, flat parts, formula maps) as defined on
-      `ResultChunk` in presentation schemas, in addition to markdown.
-    - Native SSE emits incremental `thinking`, `tool_start`, `tool_end`, `text`,
-      `ref`, and `source` events before the terminal `done`.
-    - `deep_scan_sse()` exposes the native SSE transport directly for routes that
-      need `text/event-stream` without dropping to `Any`.
+    - `deep_scan_sse()` is the only chat transport entrypoint.
+    - The stream yields `text/event-stream` frames with logical event types
+      `thinking`, `tool_start`, `tool_end`, `text`, `ref`, `source`,
+      `approval`, terminal `done`, and `error`.
+    - The terminal `done` payload may include structured artifacts such as
+      `parts`, `facts`, `sources`, `approvals`, `formulas`, and
+      `formula_fact_ids`.
     """
-
-    @abstractmethod
-    def deep_scan_stream(
-        self,
-        query: str = "Portfolio and macro watch",
-        session_id: str | None = None,
-        provider: Literal["xai", "gemini"] | None = None,
-        model: Literal["fast", "reasoning"] | None = None,
-    ) -> AsyncGenerator[str, None]:
-        """
-        Execute the analysis pipeline with streaming events.
-
-        Args:
-            query: User query for analysis.
-            session_id: Optional session identifier for conversation memory.
-            provider: Deprecated provider override kept for backward compatibility.
-            model: Optional Grok model lane. `fast` uses `xai_model`; `reasoning`
-                uses `xai_reasoning_model`.
-
-        Returns:
-            AsyncGenerator yielding newline-delimited JSON chunk strings (and, when
-            the HTTP layer uses SSE, the same serialized objects as event data).
-            The terminal chunk is a `ResultChunk` that may include structured fields
-            beyond `markdown` (facts, parts, formulas, stream_version, etc.).
-        """
-        ...
 
     @abstractmethod
     def deep_scan_sse(

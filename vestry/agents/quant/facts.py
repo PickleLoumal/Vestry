@@ -43,6 +43,201 @@ def _display_currency_per_month_cn(base: str, amount: float) -> str:
     return f"{base} {amount:,.0f}/月"
 
 
+def _display_currency_amount(amount: float, currency: str) -> str:
+    return f"{amount:,.2f} {currency}"
+
+
+def _display_percent(value: float) -> str:
+    return f"{value:.1f}%"
+
+
+def _nested_report(payload: dict[str, Any]) -> dict[str, Any] | None:
+    report = payload.get("report")
+    return report if isinstance(report, dict) else None
+
+
+def _metrics_payload(payload: dict[str, Any]) -> dict[str, Any] | None:
+    metrics = payload.get("metrics")
+    if isinstance(metrics, dict):
+        return metrics
+    report = _nested_report(payload)
+    nested_metrics = report.get("metrics") if isinstance(report, dict) else None
+    return nested_metrics if isinstance(nested_metrics, dict) else None
+
+
+def _meta_payload(payload: dict[str, Any]) -> dict[str, Any]:
+    meta = payload.get("meta")
+    if isinstance(meta, dict):
+        return meta
+    report = _nested_report(payload)
+    nested_meta = report.get("meta") if isinstance(report, dict) else None
+    return nested_meta if isinstance(nested_meta, dict) else {}
+
+
+def _append_income_breakdown_facts(
+    rows: list[dict[str, Any]],
+    breakdown: dict[str, Any],
+    *,
+    base_currency_hint: str,
+) -> None:
+    currency = str(breakdown.get("currency") or base_currency_hint)
+    period = str(breakdown.get("period") or "").strip()
+    total_income = _coerce_float(breakdown.get("total_income"))
+
+    if total_income is not None:
+        rows.append(
+            {
+                "source": "quant",
+                "kind": "metric",
+                "label": "Total Income",
+                "numeric_value": total_income,
+                "display_value": _display_currency_amount(total_income, currency),
+                "unit": "currency",
+                "currency": currency,
+                "fact_scope": "user_financial",
+                "field_path": "income_breakdown.total_income",
+                "api_endpoint": "ledger_sql/get_income_by_period",
+                "group": "income_total",
+            }
+        )
+
+    sources = breakdown.get("sources") or []
+    if not isinstance(sources, list):
+        return
+
+    for i, item in enumerate(sources[:_MAX_INCOME_SOURCE_FACTS]):
+        if not isinstance(item, dict):
+            continue
+        src_name = str(
+            item.get("name")
+            or item.get("source")
+            or item.get("label")
+            or "Source"
+        ).strip()
+        amt = _coerce_float(item.get("amount"))
+        if amt is None:
+            continue
+
+        rows.append(
+            {
+                "source": "quant",
+                "kind": "metric",
+                "label": f"Income: {src_name}" if src_name else "Income source",
+                "numeric_value": amt,
+                "display_value": _display_currency_amount(amt, currency),
+                "unit": "currency",
+                "currency": currency,
+                "fact_scope": "user_financial",
+                "field_path": f"income_breakdown.sources.{i}.amount",
+                "raw_fields": [src_name] if src_name else [],
+                "api_endpoint": "ledger_sql/get_income_by_period",
+                "group": "income_source",
+            }
+        )
+
+        if total_income is not None and total_income > 0:
+            share = (amt / total_income) * 100
+            rows.append(
+                {
+                    "source": "calc",
+                    "kind": "ratio",
+                    "label": f"Income Share: {src_name}" if src_name else "Income Share",
+                    "numeric_value": share,
+                    "display_value": _display_percent(share),
+                    "unit": "percent",
+                    "fact_scope": "derived",
+                    "field_path": f"income_breakdown.sources.{i}.share_pct",
+                    "calculation_method": (
+                        f"{src_name} / total income"
+                        + (f" ({period})" if period else "")
+                    ),
+                    "group": "income_share",
+                }
+            )
+
+
+def _append_expense_breakdown_facts(
+    rows: list[dict[str, Any]],
+    breakdown: dict[str, Any],
+    *,
+    base_currency_hint: str,
+) -> None:
+    currency = str(breakdown.get("currency") or base_currency_hint)
+    period = str(breakdown.get("period") or "").strip()
+    total_expense = _coerce_float(breakdown.get("total_expense"))
+
+    if total_expense is not None:
+        rows.append(
+            {
+                "source": "quant",
+                "kind": "metric",
+                "label": "Total Expense",
+                "numeric_value": total_expense,
+                "display_value": _display_currency_amount(total_expense, currency),
+                "unit": "currency",
+                "currency": currency,
+                "fact_scope": "user_financial",
+                "field_path": "expense_breakdown.total_expense",
+                "api_endpoint": "ledger_sql/get_expenses_by_period",
+                "group": "expense_total",
+            }
+        )
+
+    categories = breakdown.get("categories") or []
+    if not isinstance(categories, list):
+        return
+
+    for i, item in enumerate(categories[:_MAX_TOP_EXPENSE_FACTS]):
+        if not isinstance(item, dict):
+            continue
+        cat_name = str(
+            item.get("name")
+            or item.get("category")
+            or item.get("label")
+            or "Category"
+        ).strip()
+        amt = _coerce_float(item.get("amount"))
+        if amt is None:
+            continue
+
+        rows.append(
+            {
+                "source": "quant",
+                "kind": "metric",
+                "label": f"Expense: {cat_name}" if cat_name else "Expense category",
+                "numeric_value": amt,
+                "display_value": _display_currency_amount(amt, currency),
+                "unit": "currency",
+                "currency": currency,
+                "fact_scope": "user_financial",
+                "field_path": f"expense_breakdown.categories.{i}.amount",
+                "raw_fields": [cat_name] if cat_name else [],
+                "api_endpoint": "ledger_sql/get_expenses_by_period",
+                "group": "expense_category",
+            }
+        )
+
+        if total_expense is not None and total_expense > 0:
+            share = (amt / total_expense) * 100
+            rows.append(
+                {
+                    "source": "calc",
+                    "kind": "ratio",
+                    "label": f"Expense Share: {cat_name}" if cat_name else "Expense Share",
+                    "numeric_value": share,
+                    "display_value": _display_percent(share),
+                    "unit": "percent",
+                    "fact_scope": "derived",
+                    "field_path": f"expense_breakdown.categories.{i}.share_pct",
+                    "calculation_method": (
+                        f"{cat_name} / total expense"
+                        + (f" ({period})" if period else "")
+                    ),
+                    "group": "expense_share",
+                }
+            )
+
+
 def extract_quant_facts(payload: dict[str, Any]) -> list[dict[str, Any]]:
     """
     Map quant-shaped payloads (e.g. `QuantReport.model_dump()`) to `FactCollector.add` kwargs.
@@ -51,10 +246,17 @@ def extract_quant_facts(payload: dict[str, Any]) -> list[dict[str, Any]]:
     v2: monthly cashflow aggregates, category expenses, income sources, financial_structure.
     """
     rows: list[dict[str, Any]] = []
-    metrics = payload.get("metrics")
+    metrics = _metrics_payload(payload)
+    meta = _meta_payload(payload)
+    query_type = str(meta.get("query_type") or "").strip().lower()
+    income_breakdown = payload.get("income_breakdown")
+    expense_breakdown = payload.get("expense_breakdown")
+    has_narrow_breakdown = query_type in {"income_breakdown", "expense_breakdown"} or isinstance(
+        income_breakdown, dict
+    ) or isinstance(expense_breakdown, dict)
     base_currency_hint = "HKD"
 
-    if isinstance(metrics, dict):
+    if isinstance(metrics, dict) and not has_narrow_breakdown:
         nw = metrics.get("net_worth")
         if isinstance(nw, dict):
             base = str(nw.get("base_currency") or "HKD")
@@ -348,6 +550,20 @@ def extract_quant_facts(payload: dict[str, Any]) -> list[dict[str, Any]]:
                         "group": "income_source",
                     }
                 )
+
+    if isinstance(income_breakdown, dict):
+        _append_income_breakdown_facts(
+            rows,
+            income_breakdown,
+            base_currency_hint=base_currency_hint,
+        )
+
+    if isinstance(expense_breakdown, dict):
+        _append_expense_breakdown_facts(
+            rows,
+            expense_breakdown,
+            base_currency_hint=base_currency_hint,
+        )
 
     sim = payload.get("simulation")
     if isinstance(sim, dict):

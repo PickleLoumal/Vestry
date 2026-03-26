@@ -96,7 +96,7 @@ async def test_store_success_case_skips_when_no_successful_tools():
 
 
 @pytest.mark.asyncio
-async def test_deep_scan_stream_uses_full_confidence_when_health_is_healthy():
+async def test_deep_scan_sse_uses_full_confidence_when_health_is_healthy():
     orchestrator = _EventOrchestrator(
         [
             RuntimeToolStart(call_id="call_1", tool_name="quant_get_balance", is_native=False),
@@ -126,7 +126,7 @@ async def test_deep_scan_stream_uses_full_confidence_when_health_is_healthy():
     service._sql_repo = SimpleNamespace(get_expense_category_names=AsyncMock(return_value=[]))
     service._store_success_case = AsyncMock()
 
-    _ = [line async for line in service.deep_scan_stream(query="q", session_id="s1")]
+    _ = [line async for line in service.deep_scan_sse(query="q", session_id="s1")]
 
     service._store_success_case.assert_awaited_once()
     kwargs = service._store_success_case.await_args.kwargs
@@ -134,7 +134,7 @@ async def test_deep_scan_stream_uses_full_confidence_when_health_is_healthy():
 
 
 @pytest.mark.asyncio
-async def test_deep_scan_stream_uses_partial_confidence_for_non_healthy_status():
+async def test_deep_scan_sse_uses_partial_confidence_for_non_healthy_status():
     orchestrator = _EventOrchestrator(
         [
             RuntimeToolStart(call_id="call_1", tool_name="quant_get_balance", is_native=False),
@@ -171,7 +171,7 @@ async def test_deep_scan_stream_uses_partial_confidence_for_non_healthy_status()
     service._sql_repo = SimpleNamespace(get_expense_category_names=AsyncMock(return_value=[]))
     service._store_success_case = AsyncMock()
 
-    _ = [line async for line in service.deep_scan_stream(query="q", session_id="s1")]
+    _ = [line async for line in service.deep_scan_sse(query="q", session_id="s1")]
 
     service._store_success_case.assert_awaited_once()
     kwargs = service._store_success_case.await_args.kwargs

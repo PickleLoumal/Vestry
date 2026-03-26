@@ -76,9 +76,13 @@ class Interaction(BaseModel):
         default=None,
         description="LaTeX formulas from Quant calculations",
     )
+    parts: list[dict[str, Any]] | None = Field(
+        default=None,
+        description="Canonical flat analysis parts used for structured replay",
+    )
     document: dict[str, Any] | list[dict[str, Any]] | None = Field(
         default=None,
-        description="Structured analysis artifact (JSON object or flat parts list), when available",
+        description="Legacy structured analysis artifact kept for lazy backfill",
     )
     facts: list[dict[str, Any]] | None = Field(
         default=None,
@@ -98,7 +102,7 @@ class Interaction(BaseModel):
     )
     markdown_compat: str | None = Field(
         default=None,
-        description="Final markdown mirror for clients on structured rows",
+        description="Legacy markdown mirror kept for historical rows only",
     )
     created_at: datetime = Field(
         default_factory=lambda: datetime.now(timezone.utc),

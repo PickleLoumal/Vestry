@@ -308,9 +308,30 @@ async def quant_get_expenses_impl(
 async def quant_get_income_impl(
     agent: "QuantAgent",
     period: str = "last_month",
+    start_date: str | None = None,
+    end_date: str | None = None,
+    categories: list[str] | None = None,
+    exclude_categories: list[str] | None = None,
+    min_amount: float | None = None,
+    max_amount: float | None = None,
+    group_by: str = "category",
+    sort_by: str = "amount",
+    include_transactions: bool = False,
     top_n: int = 10,
 ) -> dict[str, Any]:
-    result = await agent.sql_repo.get_income_by_period(period=period, top_n=top_n)
+    result = await agent.sql_repo.get_income_by_period(
+        period=period,
+        start_date=start_date,
+        end_date=end_date,
+        categories=categories,
+        exclude_categories=exclude_categories,
+        min_amount=min_amount,
+        max_amount=max_amount,
+        group_by=group_by,
+        sort_by=sort_by,
+        include_transactions=include_transactions,
+        top_n=top_n,
+    )
     currency = result.get("currency", "HKD")
     incomes = [
         (item["name"], f"{item['amount']:,.2f} {currency}")

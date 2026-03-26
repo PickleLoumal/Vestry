@@ -32,8 +32,6 @@ from vestry.orchestrator.responses_loop import (
 )
 from vestry.presentation.schemas.streaming import (
     FactRow,
-    LogChunk,
-    ResultChunk,
     SourceRow,
     SseApprovalPayload,
     SseDonePayload,
@@ -44,7 +42,6 @@ from vestry.presentation.schemas.streaming import (
     SseThinkingPayload,
     SseToolEndPayload,
     SseToolStartPayload,
-    TextStreamChunk,
     UsageSummary,
 )
 
@@ -81,8 +78,6 @@ def build_done_event(
     duration_ms: int,
     formulas: dict[str, str] | None = None,
     formula_fact_ids: dict[str, list[str]] | None = None,
-    stream_version: str = "sse_v3",
-    markdown_compat: str | None = None,
 ) -> SseDonePayload:
     return SseDonePayload(
         response_id=response_id,
@@ -94,8 +89,6 @@ def build_done_event(
         duration_ms=duration_ms,
         formulas=dict(formulas or {}),
         formula_fact_ids=dict(formula_fact_ids or {}),
-        stream_version=stream_version,
-        markdown_compat=markdown_compat,
     )
 
 
@@ -120,36 +113,6 @@ def _render_parts_markdown_compat(
             rendered.append(fact.display_value if fact else f"[{fact_id}]")
 
     return "".join(rendered).strip()
-
-
-def _terminal_result_chunk_ndjson(
-    markdown: str,
-    *,
-    source_urls: list[str] | None = None,
-    facts: list[FactRow] | None = None,
-    parts: list[dict[str, Any]] | None = None,
-    sources: list[SourceRow] | None = None,
-    approvals: list[SseApprovalPayload] | None = None,
-    usage: dict[str, int] | None = None,
-    duration_ms: int | None = None,
-    stream_version: str = "ndjson_v2",
-) -> str:
-    return (
-        ResultChunk(
-            markdown=markdown,
-            markdown_compat=markdown,
-            source_urls=list(source_urls or []),
-            references=[],
-            facts=list(facts or []),
-            parts=list(parts or []) if parts is not None else None,
-            sources=list(sources or []),
-            approvals=list(approvals or []),
-            usage=UsageSummary.model_validate(usage or {}),
-            duration_ms=duration_ms,
-            stream_version=stream_version,
-        ).model_dump_json(exclude_none=True)
-        + "\n"
-    )
 
 
 def _coerce_health(payload: dict[str, Any]) -> DataHealthReport | None:
@@ -259,24 +222,25 @@ class PipelineService:
         account_schema: list[str],
         memory_context: MemoryContext | None,
         model: str,
+        provider: str | None = None,
     ) -> Any:
         stream_or_awaitable = self._orchestrator.run(
             query,
             account_schema=account_schema,
             memory_context=memory_context,
             model=model,
+            provider=provider,
         )
         if hasattr(stream_or_awaitable, "__aiter__"):
             return stream_or_awaitable
         return await stream_or_awaitable
 
-    async def deep_scan_stream(
+    async def deep_scan_sse(
         self,
         query: str = "Portfolio and macro watch",
         session_id: str | None = None,
         provider: Literal["xai", "gemini"] | None = None,
         model: Literal["fast", "reasoning"] | None = None,
-        transport: Literal["ndjson", "sse"] = "ndjson",
     ) -> AsyncGenerator[str, None]:
         start_time = time.perf_counter()
         thinking_steps: list[dict[str, Any]] = []
@@ -285,14 +249,18 @@ class PipelineService:
         if session_id is None:
             session_id = str(uuid.uuid4())
 
-        if provider and provider != "xai":
-            logger.warning(
-                "pipeline_provider_override_ignored",
-                requested_provider=provider,
-                effective_provider="xai",
-            )
         settings = get_settings()
-        selected_model = settings.xai_model if model == "fast" else settings.xai_reasoning_model
+        effective_provider = provider or settings.llm_provider
+        if effective_provider == "gemini":
+            selected_model = settings.gemini_model
+        else:
+            effective_provider = "xai"
+            selected_model = settings.xai_model if model == "fast" else settings.xai_reasoning_model
+        logger.info(
+            "pipeline_provider_selected",
+            provider=effective_provider,
+            model=selected_model,
+        )
 
         try:
             memory_context: MemoryContext | None = None
@@ -323,36 +291,32 @@ class PipelineService:
                 account_schema=account_schema,
                 memory_context=memory_context,
                 model=selected_model,
+                provider=effective_provider,
             )
 
             async for event in orchestrator_stream:
                 if isinstance(event, RuntimeReasoningDelta):
-                    if transport == "sse":
-                        yield to_sse(
-                            "thinking",
-                            SseThinkingPayload(text=event.text),
-                        )
+                    yield to_sse(
+                        "thinking",
+                        SseThinkingPayload(text=event.text),
+                    )
                     continue
 
                 if isinstance(event, RuntimeReasoning):
+                    now_ms = int(time.time() * 1000)
                     self._record_step(
                         thinking_steps,
-                        "thinking",
-                        reasoning_tokens=event.reasoning_tokens,
+                        "log",
+                        agent="orchestrator",
+                        action="Model reasoning",
+                        timestamp=now_ms,
+                        elapsed_ms=now_ms - thinking_start_ms,
+                        metadata={"reasoning_tokens": event.reasoning_tokens},
                     )
-                    if transport == "sse":
-                        yield to_sse(
-                            "thinking",
-                            SseThinkingPayload(reasoning_tokens=event.reasoning_tokens),
-                        )
-                    else:
-                        yield LogChunk(
-                            agent="orchestrator",
-                            action=f"Reasoning ({event.reasoning_tokens} tokens)",
-                            timestamp=time.time() * 1000,
-                            elapsed_ms=int((time.perf_counter() - start_time) * 1000),
-                            phase="synthesis",
-                        ).model_dump_json(exclude_none=True) + "\n"
+                    yield to_sse(
+                        "thinking",
+                        SseThinkingPayload(reasoning_tokens=event.reasoning_tokens),
+                    )
                     continue
 
                 if isinstance(event, RuntimeToolStart):
@@ -363,24 +327,14 @@ class PipelineService:
                         tool_name=event.tool_name,
                         is_native=event.is_native,
                     )
-                    if transport == "sse":
-                        yield to_sse(
-                            "tool_start",
-                            SseToolStartPayload(
-                                call_id=event.call_id,
-                                tool_name=event.tool_name,
-                                is_native=event.is_native,
-                            ),
-                        )
-                    else:
-                        yield LogChunk(
-                            agent="orchestrator",
-                            action=f"Running tool: {event.tool_name}",
-                            timestamp=time.time() * 1000,
-                            elapsed_ms=int((time.perf_counter() - start_time) * 1000),
-                            phase="tools",
-                            metadata={"call_id": event.call_id, "is_native": event.is_native},
-                        ).model_dump_json(exclude_none=True) + "\n"
+                    yield to_sse(
+                        "tool_start",
+                        SseToolStartPayload(
+                            call_id=event.call_id,
+                            tool_name=event.tool_name,
+                            is_native=event.is_native,
+                        ),
+                    )
                     continue
 
                 if isinstance(event, RuntimeToolEnd):
@@ -418,34 +372,20 @@ class PipelineService:
                         duration_ms=event.duration_ms,
                         evidence=[fact.model_dump(mode="json") for fact in evidence_rows],
                     )
-                    if transport == "sse":
-                        yield to_sse(
-                            "tool_end",
-                            SseToolEndPayload(
-                                call_id=event.call_id,
-                                tool_name=event.tool_name,
-                                summary=event.summary,
-                                duration_ms=event.duration_ms,
-                                evidence=evidence_rows or None,
-                            ),
-                        )
-                        if output:
-                            approval = _extract_approval(output)
-                            if approval is not None:
-                                yield to_sse("approval", approval)
-                    else:
-                        yield LogChunk(
-                            agent="orchestrator",
-                            action=event.summary,
-                            timestamp=time.time() * 1000,
-                            elapsed_ms=int((time.perf_counter() - start_time) * 1000),
-                            phase="tools",
-                            metadata={
-                                "tool_name": event.tool_name,
-                                "duration_ms": event.duration_ms,
-                                "evidence_count": len(evidence_rows),
-                            },
-                        ).model_dump_json(exclude_none=True) + "\n"
+                    yield to_sse(
+                        "tool_end",
+                        SseToolEndPayload(
+                            call_id=event.call_id,
+                            tool_name=event.tool_name,
+                            summary=event.summary,
+                            duration_ms=event.duration_ms,
+                            evidence=evidence_rows or None,
+                        ),
+                    )
+                    if output:
+                        approval = _extract_approval(output)
+                        if approval is not None:
+                            yield to_sse("approval", approval)
                     continue
 
                 if isinstance(event, RuntimeSource):
@@ -464,21 +404,17 @@ class PipelineService:
                         title=source.title,
                         source_type=source.source_type,
                     )
-                    if transport == "sse":
-                        yield to_sse("source", SseSourcePayload.model_validate(source.model_dump()))
+                    yield to_sse("source", SseSourcePayload.model_validate(source.model_dump()))
                     continue
 
                 if isinstance(event, RuntimeTextDelta):
                     emitted_parts = parser.feed(event.text)
                     for part in emitted_parts:
                         parts.append(part)
-                        if transport == "sse":
-                            if part["type"] == "text":
-                                yield to_sse("text", SseTextPayload(text=part["text"]))
-                            elif part["type"] == "ref":
-                                yield to_sse("ref", SseRefPayload(fact_id=part["fact_id"]))
-                        elif part["type"] == "text":
-                            yield TextStreamChunk(content=part["text"]).model_dump_json() + "\n"
+                        if part["type"] == "text":
+                            yield to_sse("text", SseTextPayload(text=part["text"]))
+                        elif part["type"] == "ref":
+                            yield to_sse("ref", SseRefPayload(fact_id=part["fact_id"]))
                     continue
 
                 if isinstance(event, RuntimeCompleted):
@@ -488,13 +424,10 @@ class PipelineService:
             trailing_parts = parser.finish()
             for part in trailing_parts:
                 parts.append(part)
-                if transport == "sse":
-                    if part["type"] == "text":
-                        yield to_sse("text", SseTextPayload(text=part["text"]))
-                    elif part["type"] == "ref":
-                        yield to_sse("ref", SseRefPayload(fact_id=part["fact_id"]))
-                elif part["type"] == "text":
-                    yield TextStreamChunk(content=part["text"]).model_dump_json() + "\n"
+                if part["type"] == "text":
+                    yield to_sse("text", SseTextPayload(text=part["text"]))
+                elif part["type"] == "ref":
+                    yield to_sse("ref", SseRefPayload(fact_id=part["fact_id"]))
 
             if not parts:
                 fallback_markdown = "Analysis complete."
@@ -503,19 +436,16 @@ class PipelineService:
                 elif health and health.needs_onboarding():
                     fallback_markdown = self._render_onboarding(health)
                 parts = [{"type": "text", "text": fallback_markdown}]
-                if transport == "sse":
-                    yield to_sse("text", SseTextPayload(text=fallback_markdown))
-                else:
-                    yield TextStreamChunk(content=fallback_markdown).model_dump_json() + "\n"
+                yield to_sse("text", SseTextPayload(text=fallback_markdown))
 
             markdown = _render_parts_markdown_compat(parts, facts) or "Analysis complete."
             total_duration_ms = int((time.perf_counter() - start_time) * 1000)
-            stream_version = "sse_v3" if transport == "sse" else "ndjson_v2"
+            stream_version = "sse_v3"
             facts_payload = [
                 fact.model_dump(mode="json", exclude_none=True)
                 for fact in facts
             ]
-            stored_document = list(parts)
+            stored_parts = list(parts)
 
             interaction_id = str(uuid.uuid4())
             if self._memory:
@@ -531,7 +461,7 @@ class PipelineService:
                     thinking_start_ms=thinking_start_ms,
                     references=None,
                     formulas=formulas if formulas else None,
-                    document=stored_document,
+                    parts=stored_parts,
                     facts=facts_payload if facts_payload else None,
                     formula_fact_ids=formula_fact_ids if formula_fact_ids else None,
                     approvals=(
@@ -539,7 +469,6 @@ class PipelineService:
                         if approval_rows
                         else None
                     ),
-                    markdown_compat=markdown,
                     stream_version=stream_version,
                     success=True,
                 )
@@ -584,35 +513,20 @@ class PipelineService:
                         error=str(success_case_err),
                     )
 
-            if transport == "sse":
-                yield to_sse(
-                    "done",
-                    build_done_event(
-                        response_id=response_id or "",
-                        parts=parts,
-                        facts=facts,
-                        sources=source_rows,
-                        approvals=approval_rows,
-                        usage=usage,
-                        duration_ms=total_duration_ms,
-                        formulas=formulas,
-                        formula_fact_ids=formula_fact_ids,
-                        stream_version=stream_version,
-                        markdown_compat=markdown,
-                    ),
-                )
-            else:
-                yield _terminal_result_chunk_ndjson(
-                    markdown,
-                    source_urls=source_urls,
-                    facts=facts,
+            yield to_sse(
+                "done",
+                build_done_event(
+                    response_id=response_id or "",
                     parts=parts,
+                    facts=facts,
                     sources=source_rows,
                     approvals=approval_rows,
                     usage=usage,
                     duration_ms=total_duration_ms,
-                    stream_version=stream_version,
-                )
+                    formulas=formulas,
+                    formula_fact_ids=formula_fact_ids,
+                ),
+            )
 
         except Exception as e:
             logger.exception("pipeline_critical_failure", error=str(e))
@@ -620,42 +534,14 @@ class PipelineService:
                 failed_sources=["pipeline"],
                 error=str(e),
             )
-            if transport == "sse":
-                yield to_sse(
-                    "error",
-                    SseErrorPayload(
-                        detail=self._render_health_error(health),
-                        code="PIPELINE_FAILURE",
-                        recoverable=True,
-                    ),
-                )
-            else:
-                yield _terminal_result_chunk_ndjson(
-                    self._render_health_error(health),
-                    source_urls=[],
-                    facts=[],
-                    parts=[{"type": "text", "text": self._render_health_error(health)}],
-                    sources=[],
-                    approvals=[],
-                    usage={},
-                    duration_ms=int((time.perf_counter() - start_time) * 1000),
-                )
-
-    async def deep_scan_sse(
-        self,
-        query: str = "Portfolio and macro watch",
-        session_id: str | None = None,
-        provider: Literal["xai", "gemini"] | None = None,
-        model: Literal["fast", "reasoning"] | None = None,
-    ) -> AsyncGenerator[str, None]:
-        async for line in self.deep_scan_stream(
-            query=query,
-            session_id=session_id,
-            provider=provider,
-            model=model,
-            transport="sse",
-        ):
-            yield line
+            yield to_sse(
+                "error",
+                SseErrorPayload(
+                    detail=self._render_health_error(health),
+                    code="PIPELINE_FAILURE",
+                    recoverable=True,
+                ),
+            )
 
     async def get_sessions(self, limit: int = 100) -> list[str]:
         if not self._memory:
@@ -687,18 +573,15 @@ class PipelineService:
                     "response_summary": i.response_summary,
                     "tools_used": i.tools_used,
                     "output_schema": i.output_schema,
-                    "markdown": i.markdown,
                     "source_urls": i.source_urls,
                     "thinking_steps": i.thinking_steps,
                     "thinking_start_ms": i.thinking_start_ms,
                     "references": i.references,
                     "formulas": i.formulas,
-                    "document": i.document,
+                    "parts": i.parts,
                     "facts": i.facts,
                     "formula_fact_ids": i.formula_fact_ids,
                     "approvals": i.approvals,
-                    "stream_version": i.stream_version,
-                    "markdown_compat": i.markdown_compat,
                     "created_at": i.created_at.isoformat(),
                 }
                 for i in reversed(interactions)
@@ -720,11 +603,10 @@ class PipelineService:
         thinking_start_ms: int | None = None,
         references: list[dict[str, Any]] | None = None,
         formulas: dict[str, str] | None = None,
-        document: dict[str, Any] | list[dict[str, Any]] | None = None,
+        parts: list[dict[str, Any]] | None = None,
         facts: list[dict[str, Any]] | None = None,
         formula_fact_ids: dict[str, list[str]] | None = None,
         approvals: list[dict[str, Any]] | None = None,
-        markdown_compat: str | None = None,
         stream_version: str | None = None,
         success: bool = True,
     ) -> None:
@@ -752,11 +634,10 @@ class PipelineService:
                 thinking_start_ms=thinking_start_ms,
                 references=references,
                 formulas=formulas,
-                document=document,
+                parts=parts,
                 facts=facts,
                 formula_fact_ids=formula_fact_ids,
                 approvals=approvals,
-                markdown_compat=markdown_compat,
                 stream_version=stream_version,
                 success=success,
             )

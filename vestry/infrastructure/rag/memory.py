@@ -137,6 +137,7 @@ class MemoryService:
                 thinking_steps JSONB,
                 thinking_start_ms BIGINT,
                 approvals JSONB,
+                parts JSONB,
                 embedding vector({self._embedding_dim}),
                 success BOOLEAN DEFAULT TRUE,
                 created_at TIMESTAMPTZ DEFAULT NOW()
@@ -180,6 +181,10 @@ class MemoryService:
             ADD COLUMN IF NOT EXISTS formulas JSONB
         """)
 
+        await conn.execute("""
+            ALTER TABLE rag_conversations
+            ADD COLUMN IF NOT EXISTS parts JSONB
+        """)
         await conn.execute("""
             ALTER TABLE rag_conversations
             ADD COLUMN IF NOT EXISTS document JSONB
@@ -243,6 +248,7 @@ class MemoryService:
                 approvals JSONB,
                 "references" JSONB,
                 formulas JSONB,
+                parts JSONB,
                 embedding vector({dim}),
                 success BOOLEAN DEFAULT TRUE,
                 importance_weight REAL DEFAULT 1.0,
@@ -353,6 +359,10 @@ class MemoryService:
             ON rag_memory_entity USING GIN (tags)
         """)
 
+        await conn.execute("""
+            ALTER TABLE rag_memory_short
+            ADD COLUMN IF NOT EXISTS parts JSONB
+        """)
         await conn.execute("""
             ALTER TABLE rag_memory_short
             ADD COLUMN IF NOT EXISTS document JSONB
@@ -504,6 +514,114 @@ class MemoryService:
         return None
 
     @staticmethod
+    def _parts_list_from_jsonb(value: Any) -> list[dict[str, Any]] | None:
+        raw = MemoryService._parse_jsonb(value)
+        if raw is None:
+            return None
+        if not isinstance(raw, list):
+            return None
+
+        parts: list[dict[str, Any]] = []
+        for item in raw:
+            if not isinstance(item, dict):
+                continue
+
+            if item.get("type") == "text" and isinstance(item.get("text"), str):
+                text = item["text"]
+                if parts and parts[-1].get("type") == "text":
+                    parts[-1]["text"] += text
+                else:
+                    parts.append({"type": "text", "text": text})
+                continue
+
+            if item.get("type") == "ref" and isinstance(item.get("fact_id"), str):
+                fact_id = item["fact_id"].strip()
+                if fact_id:
+                    parts.append({"type": "ref", "fact_id": fact_id})
+
+        return parts
+
+    @staticmethod
+    def _legacy_document_to_parts(value: Any) -> list[dict[str, Any]] | None:
+        raw = MemoryService._parse_jsonb(value)
+        if not isinstance(raw, dict):
+            return None
+
+        blocks = raw.get("blocks")
+        if not isinstance(blocks, list):
+            return None
+
+        parts: list[dict[str, Any]] = []
+        previous_block_type: str | None = None
+
+        for block in blocks:
+            if not isinstance(block, dict):
+                continue
+
+            block_parts = block.get("parts")
+            if not isinstance(block_parts, list):
+                continue
+
+            block_type = block.get("type")
+            next_parts: list[dict[str, Any]] = []
+
+            if block_type == "heading":
+                next_parts.append({"type": "text", "text": "## "})
+            elif block_type == "bullet_item":
+                next_parts.append({"type": "text", "text": "- "})
+
+            for part in block_parts:
+                if not isinstance(part, dict):
+                    continue
+
+                if part.get("kind") == "text" and isinstance(part.get("text"), str):
+                    next_parts.append({"type": "text", "text": part["text"]})
+                    continue
+
+                if part.get("kind") == "fact_ref" and isinstance(part.get("fact_id"), str):
+                    fact_id = part["fact_id"].strip()
+                    if fact_id:
+                        next_parts.append({"type": "ref", "fact_id": fact_id})
+
+            if not next_parts:
+                continue
+
+            if parts:
+                separator = "\n" if block_type == "bullet_item" and previous_block_type == "bullet_item" else "\n\n"
+                parts.append({"type": "text", "text": separator})
+
+            parts.extend(next_parts)
+            previous_block_type = str(block_type) if isinstance(block_type, str) else None
+
+        return MemoryService._parts_list_from_jsonb(parts)
+
+    @staticmethod
+    def _canonical_parts(
+        *,
+        parts: Any,
+        document: Any,
+        markdown_compat: str | None,
+        markdown: str | None,
+    ) -> list[dict[str, Any]]:
+        canonical_parts = MemoryService._parts_list_from_jsonb(parts)
+        if canonical_parts is not None:
+            return canonical_parts
+
+        document_parts = MemoryService._parts_list_from_jsonb(document)
+        if document_parts is not None:
+            return document_parts
+
+        legacy_document_parts = MemoryService._legacy_document_to_parts(document)
+        if legacy_document_parts is not None:
+            return legacy_document_parts
+
+        text = markdown_compat if isinstance(markdown_compat, str) and markdown_compat.strip() else markdown
+        if isinstance(text, str) and text.strip():
+            return [{"type": "text", "text": text}]
+
+        return []
+
+    @staticmethod
     def _facts_list_from_jsonb(value: Any) -> list[dict[str, Any]] | None:
         raw = MemoryService._parse_jsonb(value)
         if raw is None:
@@ -526,6 +644,30 @@ class MemoryService:
                 out[str(k)] = []
         return out
 
+    async def _maybe_backfill_parts(
+        self,
+        conn: asyncpg.Connection,
+        *,
+        table_name: str,
+        interaction_id: str,
+        existing_parts: Any,
+        canonical_parts: list[dict[str, Any]],
+    ) -> None:
+        if existing_parts is not None:
+            return
+
+        import json as json_lib
+
+        await conn.execute(
+            f"""
+            UPDATE {table_name}
+            SET parts = $2::jsonb
+            WHERE id = $1 AND parts IS NULL
+            """,
+            interaction_id,
+            json_lib.dumps(canonical_parts),
+        )
+
     def _interaction_from_rag_conversation_row(
         self,
         row: Any,
@@ -537,6 +679,12 @@ class MemoryService:
         references = self._parse_jsonb(row["references"])
         formulas = self._parse_jsonb(row["formulas"])
         approvals = self._parse_jsonb(row.get("approvals"))
+        parts = self._canonical_parts(
+            parts=row.get("parts"),
+            document=row.get("document"),
+            markdown_compat=row.get("markdown_compat"),
+            markdown=row.get("markdown"),
+        )
         return Interaction(
             interaction_id=row["id"],
             session_id=row["session_id"],
@@ -551,6 +699,7 @@ class MemoryService:
             approvals=approvals,
             references=references,
             formulas=formulas,
+            parts=parts,
             document=self._document_from_jsonb(row.get("document")),
             facts=self._facts_list_from_jsonb(row.get("facts")),
             formula_fact_ids=self._formula_fact_ids_from_jsonb(
@@ -602,11 +751,13 @@ class MemoryService:
             if interaction.formulas
             else None
         )
-        document_json = (
-            json_lib.dumps(interaction.document)
-            if interaction.document
-            else None
+        canonical_parts = self._canonical_parts(
+            parts=interaction.parts,
+            document=interaction.document,
+            markdown_compat=interaction.markdown_compat,
+            markdown=interaction.markdown,
         )
+        parts_json = json_lib.dumps(canonical_parts)
         facts_json = (
             json_lib.dumps(interaction.facts)
             if interaction.facts
@@ -629,10 +780,10 @@ class MemoryService:
                 INSERT INTO rag_conversations
                 (id, session_id, query, response_summary, tools_used, output_schema,
                  markdown, source_urls, thinking_steps, thinking_start_ms,
-                 approvals, "references", formulas, document, facts, formula_fact_ids,
+                 approvals, "references", formulas, parts, document, facts, formula_fact_ids,
                  stream_version, markdown_compat, embedding, success, created_at)
                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10, $11::jsonb, $12::jsonb,
-                        $13::jsonb, $14::jsonb, $15::jsonb, $16::jsonb, $17, $18, $19::vector, $20, $21)
+                        $13::jsonb, $14::jsonb, NULL, $15::jsonb, $16::jsonb, $17, $18, $19::vector, $20, $21)
                 ON CONFLICT (id) DO UPDATE SET
                     response_summary = EXCLUDED.response_summary,
                     tools_used = EXCLUDED.tools_used,
@@ -644,6 +795,7 @@ class MemoryService:
                     approvals = EXCLUDED.approvals,
                     "references" = EXCLUDED."references",
                     formulas = EXCLUDED.formulas,
+                    parts = EXCLUDED.parts,
                     document = EXCLUDED.document,
                     facts = EXCLUDED.facts,
                     formula_fact_ids = EXCLUDED.formula_fact_ids,
@@ -664,11 +816,11 @@ class MemoryService:
                 approvals_json,
                 references_json,
                 formulas_json,
-                document_json,
+                parts_json,
                 facts_json,
                 formula_fact_ids_json,
                 interaction.stream_version,
-                interaction.markdown_compat,
+                None,
                 emb_str,
                 interaction.success,
                 interaction.created_at,
@@ -707,11 +859,13 @@ class MemoryService:
             if interaction.formulas
             else None
         )
-        document_json = (
-            json_lib.dumps(interaction.document)
-            if interaction.document
-            else None
+        canonical_parts = self._canonical_parts(
+            parts=interaction.parts,
+            document=interaction.document,
+            markdown_compat=interaction.markdown_compat,
+            markdown=interaction.markdown,
         )
+        parts_json = json_lib.dumps(canonical_parts)
         facts_json = (
             json_lib.dumps(interaction.facts)
             if interaction.facts
@@ -734,11 +888,11 @@ class MemoryService:
                 INSERT INTO rag_memory_short
                 (id, session_id, query, response_summary, tools_used, output_schema,
                  markdown, source_urls, thinking_steps, thinking_start_ms,
-                 approvals, "references", formulas, document, facts, formula_fact_ids,
+                 approvals, "references", formulas, parts, document, facts, formula_fact_ids,
                  stream_version, markdown_compat, embedding, success, importance_weight,
                  created_at, expires_at)
                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10,
-                        $11::jsonb, $12::jsonb, $13::jsonb, $14::jsonb, $15::jsonb, $16::jsonb,
+                        $11::jsonb, $12::jsonb, $13::jsonb, $14::jsonb, NULL, $15::jsonb, $16::jsonb,
                         $17, $18, $19::vector, $20, $21, $22,
                         $22 + INTERVAL '7 days')
                 ON CONFLICT (id) DO UPDATE SET
@@ -752,6 +906,7 @@ class MemoryService:
                     approvals = EXCLUDED.approvals,
                     "references" = EXCLUDED."references",
                     formulas = EXCLUDED.formulas,
+                    parts = EXCLUDED.parts,
                     document = EXCLUDED.document,
                     facts = EXCLUDED.facts,
                     formula_fact_ids = EXCLUDED.formula_fact_ids,
@@ -772,11 +927,11 @@ class MemoryService:
                 approvals_json,
                 references_json,
                 formulas_json,
-                document_json,
+                parts_json,
                 facts_json,
                 formula_fact_ids_json,
                 interaction.stream_version,
-                interaction.markdown_compat,
+                None,
                 emb_str,
                 interaction.success,
                 1.0,
@@ -977,7 +1132,7 @@ class MemoryService:
                 """
                 SELECT id, session_id, query, response_summary, tools_used,
                        output_schema, markdown, source_urls, thinking_steps,
-                       thinking_start_ms, "references", formulas,
+                       thinking_start_ms, "references", formulas, parts,
                        document, facts, formula_fact_ids, stream_version,
                        markdown_compat, success, created_at
                 FROM rag_conversations
@@ -989,9 +1144,17 @@ class MemoryService:
                 limit,
             )
 
-        interactions = []
-        for row in rows:
-            interactions.append(self._interaction_from_rag_conversation_row(row))
+            interactions = []
+            for row in rows:
+                interaction = self._interaction_from_rag_conversation_row(row)
+                await self._maybe_backfill_parts(
+                    conn,
+                    table_name="rag_conversations",
+                    interaction_id=interaction.interaction_id,
+                    existing_parts=row.get("parts"),
+                    canonical_parts=interaction.parts or [],
+                )
+                interactions.append(interaction)
 
         logger.debug(
             "session_history_retrieved",
@@ -1035,7 +1198,7 @@ class MemoryService:
                     """
                     SELECT id, session_id, query, response_summary, tools_used,
                            output_schema, markdown, source_urls, thinking_steps,
-                           thinking_start_ms, "references", formulas,
+                           thinking_start_ms, "references", formulas, parts,
                            document, facts, formula_fact_ids, stream_version,
                            markdown_compat, success, created_at,
                            1 - (embedding <=> $1::vector) AS similarity
@@ -1053,7 +1216,7 @@ class MemoryService:
                     """
                     SELECT id, session_id, query, response_summary, tools_used,
                            output_schema, markdown, source_urls, thinking_steps,
-                           thinking_start_ms, "references", formulas,
+                           thinking_start_ms, "references", formulas, parts,
                            document, facts, formula_fact_ids, stream_version,
                            markdown_compat, success, created_at,
                            1 - (embedding <=> $1::vector) AS similarity
@@ -1065,14 +1228,20 @@ class MemoryService:
                     k,
                 )
 
-        interactions = []
-        for row in rows:
-            interactions.append(
-                self._interaction_from_rag_conversation_row(
+            interactions = []
+            for row in rows:
+                interaction = self._interaction_from_rag_conversation_row(
                     row,
                     similarity=float(row["similarity"]),
                 )
-            )
+                await self._maybe_backfill_parts(
+                    conn,
+                    table_name="rag_conversations",
+                    interaction_id=interaction.interaction_id,
+                    existing_parts=row.get("parts"),
+                    canonical_parts=interaction.parts or [],
+                )
+                interactions.append(interaction)
 
         logger.debug(
             "similar_interactions_retrieved",
@@ -1167,7 +1336,7 @@ class MemoryService:
                 """
                 SELECT id, session_id, query, response_summary, tools_used,
                        output_schema, markdown, source_urls, thinking_steps,
-                       thinking_start_ms, "references", formulas,
+                       thinking_start_ms, "references", formulas, parts,
                        document, facts, formula_fact_ids, stream_version,
                        markdown_compat, success, created_at
                 FROM rag_memory_short
@@ -1179,10 +1348,9 @@ class MemoryService:
                 limit,
             )
 
-        interactions = []
-        for row in rows:
-            interactions.append(
-                Interaction(
+            interactions = []
+            for row in rows:
+                interaction = Interaction(
                     interaction_id=row["id"],
                     session_id=row["session_id"],
                     query=row["query"],
@@ -1195,6 +1363,12 @@ class MemoryService:
                     thinking_start_ms=row.get("thinking_start_ms"),
                     references=self._parse_jsonb(row["references"]),
                     formulas=self._parse_jsonb(row["formulas"]),
+                    parts=self._canonical_parts(
+                        parts=row.get("parts"),
+                        document=row.get("document"),
+                        markdown_compat=row.get("markdown_compat"),
+                        markdown=row.get("markdown"),
+                    ),
                     document=self._document_from_jsonb(row.get("document")),
                     facts=self._facts_list_from_jsonb(row.get("facts")),
                     formula_fact_ids=self._formula_fact_ids_from_jsonb(
@@ -1205,7 +1379,14 @@ class MemoryService:
                     success=row["success"],
                     created_at=row["created_at"],
                 )
-            )
+                await self._maybe_backfill_parts(
+                    conn,
+                    table_name="rag_memory_short",
+                    interaction_id=interaction.interaction_id,
+                    existing_parts=row.get("parts"),
+                    canonical_parts=interaction.parts or [],
+                )
+                interactions.append(interaction)
         return interactions
 
     async def retrieve_digests(

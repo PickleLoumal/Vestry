@@ -6,6 +6,7 @@ Requires PostgreSQL RAG (settings.rag_dsn) with pgvector; skipped when unreachab
 
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 import json
 import uuid
@@ -64,7 +65,10 @@ async def memory_service():
 @pytest.mark.asyncio
 async def test_store_and_retrieve_structured_interaction_fields(memory_service: MemoryService):
     session_id = f"test-struct-{uuid.uuid4().hex[:12]}"
-    doc: dict[str, Any] = {"blocks": [], "kind": "stub"}
+    parts: list[dict[str, Any]] = [
+        {"type": "text", "text": "Net worth is "},
+        {"type": "ref", "fact_id": "fact_0001"},
+    ]
     facts: list[dict[str, Any]] = [
         {
             "id": "fact_0001",
@@ -92,7 +96,8 @@ async def test_store_and_retrieve_structured_interaction_fields(memory_service: 
         thinking_steps=None,
         thinking_start_ms=None,
         formulas=formulas,
-        document=doc,
+        parts=parts,
+        document={"blocks": [], "kind": "ignored-legacy-shape"},
         facts=facts,
         formula_fact_ids=formula_fact_ids,
         stream_version="ndjson_v1",
@@ -105,14 +110,26 @@ async def test_store_and_retrieve_structured_interaction_fields(memory_service: 
     assert len(rows) == 1
     got = rows[0]
 
-    assert got.document == doc
+    assert got.parts == parts
+    assert got.document is None
     assert got.facts == facts
     assert got.formulas == formulas
     assert got.formula_fact_ids == formula_fact_ids
     assert got.stream_version == "ndjson_v1"
-    assert got.markdown_compat == "# compat markdown"
+    assert got.markdown_compat is None
     assert got.markdown == "# legacy markdown mirror"
     assert got.references is not None
+
+    async with memory_service._connection() as conn:
+        row = await conn.fetchrow(
+            "SELECT parts, document, markdown_compat FROM rag_conversations WHERE id = $1",
+            interaction.interaction_id,
+        )
+    assert row is not None
+    stored_parts = json.loads(row["parts"]) if isinstance(row["parts"], str) else row["parts"]
+    assert stored_parts == parts
+    assert row["document"] is None
+    assert row["markdown_compat"] is None
 
     deleted = await memory_service.delete_session(session_id)
     assert deleted >= 1
@@ -130,7 +147,7 @@ async def test_retrieve_similar_round_trips_structured_fields(memory_service: Me
     other_sid = f"sim-{uuid.uuid4().hex[:12]}"
     exclude_sid = f"sim-exclude-{uuid.uuid4().hex[:12]}"
 
-    doc: dict[str, Any] = {"blocks": [], "kind": "similar"}
+    parts: list[dict[str, Any]] = [{"type": "text", "text": "Similar structured answer"}]
     facts: list[dict[str, Any]] = [{"id": "fact_0001", "label": "L"}]
     formulas = {"k": r"\alpha"}
     formula_fact_ids = {"k": ["fact_0001"]}
@@ -149,7 +166,8 @@ async def test_retrieve_similar_round_trips_structured_fields(memory_service: Me
         thinking_steps=[{"agent": "orchestrator", "action": "x"}],
         thinking_start_ms=123,
         formulas=formulas,
-        document=doc,
+        parts=parts,
+        document={"blocks": [], "kind": "ignored"},
         facts=facts,
         formula_fact_ids=formula_fact_ids,
         stream_version="ndjson_v1",
@@ -165,12 +183,13 @@ async def test_retrieve_similar_round_trips_structured_fields(memory_service: Me
     )
     ours = next((r for r in similar if r.interaction_id == interaction.interaction_id), None)
     assert ours is not None
-    assert ours.document == doc
+    assert ours.parts == parts
+    assert ours.document is None
     assert ours.facts == facts
     assert ours.formulas == formulas
     assert ours.formula_fact_ids == formula_fact_ids
     assert ours.stream_version == "ndjson_v1"
-    assert ours.markdown_compat == "# compat"
+    assert ours.markdown_compat is None
     assert ours.thinking_steps == interaction.thinking_steps
     assert ours.references == interaction.references
 
@@ -179,7 +198,7 @@ async def test_retrieve_similar_round_trips_structured_fields(memory_service: Me
 
 @pytest.mark.asyncio
 async def test_analysis_session_history_normalizes_legacy_and_structured_shapes():
-    """Stable keys: empty facts / formula_fact_ids for legacy; display_markdown fallback."""
+    """Session history API should expose canonical structured parts only."""
 
     class _Pipe:
         async def get_session_history(self, session_id: str, limit: int = 50) -> list[dict]:
@@ -196,6 +215,14 @@ async def test_analysis_session_history_normalizes_legacy_and_structured_shapes(
                     "thinking_start_ms": None,
                     "references": [{"id": 1, "label": "x", "value": "1", "source": "quant"}],
                     "formulas": None,
+                    "document": {
+                        "blocks": [
+                            {
+                                "type": "heading",
+                                "parts": [{"kind": "text", "text": "Old answer"}],
+                            }
+                        ]
+                    },
                     "created_at": "2024-01-01T00:00:00+00:00",
                 },
                 {
@@ -210,7 +237,7 @@ async def test_analysis_session_history_normalizes_legacy_and_structured_shapes(
                     "thinking_start_ms": None,
                     "references": [],
                     "formulas": {"k": "v"},
-                    "document": {"blocks": []},
+                    "parts": [{"type": "text", "text": "Structured answer"}],
                     "facts": [{"id": "fact_0001", "label": "L"}],
                     "formula_fact_ids": {"k": ["fact_0001"]},
                     "stream_version": "ndjson_v1",
@@ -224,19 +251,21 @@ async def test_analysis_session_history_normalizes_legacy_and_structured_shapes(
 
     assert len(hist) == 2
     legacy = hist[0]
+    assert legacy["parts"] == [{"type": "text", "text": "## Old answer"}]
     assert legacy["facts"] == []
     assert legacy["formula_fact_ids"] == {}
-    assert legacy["document"] is None
-    assert legacy["stream_version"] is None
-    assert legacy["markdown_compat"] is None
-    assert legacy["display_markdown"] == "## Old answer"
+    assert "document" not in legacy
+    assert "stream_version" not in legacy
+    assert "markdown_compat" not in legacy
+    assert "display_markdown" not in legacy
 
     new = hist[1]
+    assert new["parts"] == [{"type": "text", "text": "Structured answer"}]
     assert new["facts"] == [{"id": "fact_0001", "label": "L"}]
     assert new["formula_fact_ids"] == {"k": ["fact_0001"]}
-    assert new["document"] == {"blocks": []}
-    assert new["stream_version"] == "ndjson_v1"
-    assert new["display_markdown"] == "## Structured answer"
+    assert "document" not in new
+    assert "stream_version" not in new
+    assert "display_markdown" not in new
 
 
 @pytest.mark.asyncio
@@ -252,6 +281,7 @@ async def test_pipeline_get_session_history_includes_structured_fields_from_inte
                 query="q",
                 response_summary="sum",
                 tools_used=[],
+                parts=[{"type": "text", "text": "sum"}],
                 document={"x": 1},
                 facts=[{"id": "f1"}],
                 formulas={"a": "b"},
@@ -272,32 +302,87 @@ async def test_pipeline_get_session_history_includes_structured_fields_from_inte
     out = await pipe.get_session_history("s1", limit=5)
     assert len(out) == 1
     row = out[0]
-    assert row["document"] == {"x": 1}
+    assert row["parts"] == [{"type": "text", "text": "sum"}]
     assert row["facts"] == [{"id": "f1"}]
     assert row["formulas"] == {"a": "b"}
     assert row["formula_fact_ids"] == {"a": ["f1"]}
-    assert row["stream_version"] == "ndjson_v1"
-    assert row["markdown_compat"] == "mc"
-
-
-def _last_result_chunk(lines: list[str]) -> dict[str, Any]:
-    results: list[dict[str, Any]] = []
-    for line in lines:
-        line = line.strip()
-        if not line:
-            continue
-        try:
-            obj = json.loads(line)
-        except json.JSONDecodeError:
-            continue
-        if obj.get("type") == "result":
-            results.append(obj)
-    assert results, "expected at least one ResultChunk in stream"
-    return results[-1]
+    assert "document" not in row
+    assert "stream_version" not in row
+    assert "markdown_compat" not in row
 
 
 @pytest.mark.asyncio
-async def test_deep_scan_stream_terminal_result_chunk_contract_critical_health():
+async def test_retrieve_session_history_backfills_legacy_document_into_parts(memory_service: MemoryService):
+    session_id = f"test-backfill-{uuid.uuid4().hex[:12]}"
+    interaction_id = str(uuid.uuid4())
+    document = {
+        "blocks": [
+            {"type": "heading", "parts": [{"kind": "text", "text": "Legacy heading"}]},
+            {
+                "type": "bullet_item",
+                "parts": [
+                    {"kind": "text", "text": "Legacy answer "},
+                    {"kind": "fact_ref", "fact_id": "fact_0001"},
+                ],
+            },
+        ]
+    }
+
+    async with memory_service._connection() as conn:
+        await conn.execute(
+            """
+            INSERT INTO rag_conversations
+            (id, session_id, query, response_summary, tools_used, output_schema,
+             markdown, source_urls, thinking_steps, thinking_start_ms,
+             approvals, "references", formulas, parts, document, facts, formula_fact_ids,
+             stream_version, markdown_compat, embedding, success, created_at)
+            VALUES ($1, $2, $3, $4, $5, $6, NULL, $7, NULL, NULL, NULL, NULL, NULL,
+                    NULL, $8::jsonb, NULL, NULL, NULL, NULL, NULL, TRUE, NOW())
+            """,
+            interaction_id,
+            session_id,
+            "legacy q",
+            "legacy summary",
+            [],
+            "general_advice",
+            [],
+            json.dumps(document),
+        )
+
+    rows = await memory_service.retrieve_session_history(session_id, limit=5)
+    assert len(rows) == 1
+    assert rows[0].parts == [
+        {"type": "text", "text": "## Legacy heading\n\n- Legacy answer "},
+        {"type": "ref", "fact_id": "fact_0001"},
+    ]
+
+    async with memory_service._connection() as conn:
+        row = await conn.fetchrow(
+            "SELECT parts FROM rag_conversations WHERE id = $1",
+            interaction_id,
+        )
+    assert row is not None
+    stored_parts = json.loads(row["parts"]) if isinstance(row["parts"], str) else row["parts"]
+    assert stored_parts == rows[0].parts
+
+
+def _parse_sse_frame(frame: str) -> tuple[str, dict[str, Any]]:
+    lines = [line for line in frame.split("\n") if line]
+    assert len(lines) == 2
+    assert lines[0].startswith("event: ")
+    assert lines[1].startswith("data: ")
+    return lines[0].removeprefix("event: "), json.loads(lines[1][len("data: ") :])
+
+
+def _last_sse_event(frames: list[str], event_name: str) -> dict[str, Any]:
+    parsed = [_parse_sse_frame(frame) for frame in frames]
+    matches = [payload for event, payload in parsed if event == event_name]
+    assert matches, f"expected at least one {event_name!r} SSE event"
+    return matches[-1]
+
+
+@pytest.mark.asyncio
+async def test_deep_scan_sse_terminal_done_contract_critical_health():
     from vestry.application.services.pipeline import PipelineService
     from vestry.domain.health import DataHealthReport
 
@@ -312,7 +397,7 @@ async def test_deep_scan_stream_terminal_result_chunk_contract_critical_health()
                 tool_name="quant_deep_scan",
                 is_native=False,
                 summary="No data available",
-                output={"health": DataHealthReport.unavailable(failed_sources=["ledger_sql"]).model_dump(mode="json")},
+                output={"health": dataclasses.asdict(DataHealthReport.unavailable(failed_sources=["ledger_sql"]))},
                 duration_ms=10,
                 facts=[],
             )
@@ -329,18 +414,29 @@ async def test_deep_scan_stream_terminal_result_chunk_contract_critical_health()
     )
     service._sql_repo = SimpleNamespace(get_expense_category_names=AsyncMock(return_value=[]))
 
-    lines = [ln async for ln in service.deep_scan_stream(query="q", session_id="s-critical")]
-    chunk = _last_result_chunk(lines)
-    assert chunk["stream_version"] == "ndjson_v2"
-    assert chunk["markdown_compat"] == chunk["markdown"]
+    frames = [ln async for ln in service.deep_scan_sse(query="q", session_id="s-critical")]
+    chunk = _last_sse_event(frames, "done")
+    expected = (
+        "## Data unavailable\n\n"
+        "We could not access required data sources for this analysis.\n\n"
+        "Failed sources: ledger_sql.\n\n"
+        "Action: check_connection."
+    )
+    assert "stream_version" not in chunk
+    assert "markdown_compat" not in chunk
     assert chunk["facts"] == []
     assert chunk["formulas"] == {}
     assert chunk["formula_fact_ids"] == {}
-    assert chunk["references"] == []
+    assert chunk["parts"] == [
+        {
+            "type": "text",
+            "text": expected,
+        }
+    ]
 
 
 @pytest.mark.asyncio
-async def test_deep_scan_stream_terminal_result_chunk_contract_onboarding():
+async def test_deep_scan_sse_terminal_done_contract_onboarding():
     from vestry.application.services.pipeline import PipelineService
     from vestry.domain.health import DataHealthReport
 
@@ -355,7 +451,7 @@ async def test_deep_scan_stream_terminal_result_chunk_contract_onboarding():
                 tool_name="quant_deep_scan",
                 is_native=False,
                 summary="Onboarding required",
-                output={"health": DataHealthReport.empty().model_dump(mode="json")},
+                output={"health": dataclasses.asdict(DataHealthReport.empty())},
                 duration_ms=10,
                 facts=[],
             )
@@ -372,17 +468,28 @@ async def test_deep_scan_stream_terminal_result_chunk_contract_onboarding():
     )
     service._sql_repo = SimpleNamespace(get_expense_category_names=AsyncMock(return_value=[]))
 
-    lines = [ln async for ln in service.deep_scan_stream(query="q", session_id="s-onboard")]
-    chunk = _last_result_chunk(lines)
-    assert chunk["stream_version"] == "ndjson_v2"
-    assert chunk["markdown_compat"] == chunk["markdown"]
+    frames = [ln async for ln in service.deep_scan_sse(query="q", session_id="s-onboard")]
+    chunk = _last_sse_event(frames, "done")
+    expected = (
+        "## No financial data yet\n\n"
+        "Connect your accounts or import transactions to get started.\n\n"
+        "Action: import_transactions."
+    )
+    assert "stream_version" not in chunk
+    assert "markdown_compat" not in chunk
     assert chunk["facts"] == []
     assert chunk["formulas"] == {}
     assert chunk["formula_fact_ids"] == {}
+    assert chunk["parts"] == [
+        {
+            "type": "text",
+            "text": expected,
+        }
+    ]
 
 
 @pytest.mark.asyncio
-async def test_deep_scan_stream_terminal_result_chunk_contract_pipeline_exception():
+async def test_deep_scan_sse_terminal_error_contract_pipeline_exception():
     from vestry.application.services.pipeline import PipelineService
 
     class _FailingOrchestrator:
@@ -401,17 +508,15 @@ async def test_deep_scan_stream_terminal_result_chunk_contract_pipeline_exceptio
     )
     service._sql_repo = SimpleNamespace(get_expense_category_names=AsyncMock(return_value=[]))
 
-    lines = [ln async for ln in service.deep_scan_stream(query="q", session_id="s-err")]
-    chunk = _last_result_chunk(lines)
-    assert chunk["stream_version"] == "ndjson_v2"
-    assert chunk["markdown_compat"] == chunk["markdown"]
-    assert chunk["facts"] == []
-    assert chunk["formulas"] == {}
-    assert chunk["formula_fact_ids"] == {}
+    frames = [ln async for ln in service.deep_scan_sse(query="q", session_id="s-err")]
+    chunk = _last_sse_event(frames, "error")
+    assert chunk["code"] == "PIPELINE_FAILURE"
+    assert chunk["recoverable"] is True
+    assert "## Data unavailable" in chunk["detail"]
 
 
 @pytest.mark.asyncio
-async def test_deep_scan_stream_reuses_interaction_id_for_store_and_entity_extraction():
+async def test_deep_scan_sse_reuses_interaction_id_for_store_and_entity_extraction():
     from vestry.application.services.pipeline import PipelineService
     from vestry.infrastructure.rag.models import MemoryContext
 
@@ -452,7 +557,7 @@ async def test_deep_scan_stream_reuses_interaction_id_for_store_and_entity_extra
     service._sql_repo = SimpleNamespace(get_expense_category_names=AsyncMock(return_value=[]))
     service._store_success_case = AsyncMock()
 
-    _ = [ln async for ln in service.deep_scan_stream(query="q", session_id="s-provenance")]
+    _ = [ln async for ln in service.deep_scan_sse(query="q", session_id="s-provenance")]
 
     mem.store_interaction.assert_awaited_once()
     stored = mem.store_interaction.await_args.args[0]
