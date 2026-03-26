@@ -13,5 +13,6 @@ export type SubscriptionCreateRequestFrequency =
 export const SubscriptionCreateRequestFrequency = {
   weekly: 'weekly',
   monthly: 'monthly',
+  quarterly: 'quarterly',
   yearly: 'yearly',
 } as const

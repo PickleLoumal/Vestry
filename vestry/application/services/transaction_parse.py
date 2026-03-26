@@ -12,6 +12,7 @@ import re
 from datetime import date
 from typing import Any
 
+from vestry.config import settings
 from vestry.infrastructure.clients.llm import AsyncLLMClient
 from vestry.ledger.repositories.transaction import LedgerTransactionRepository
 from vestry.logging import get_logger
@@ -65,7 +66,9 @@ class TransactionParseService:
         self,
         llm: AsyncLLMClient | None = None,
     ) -> None:
-        self._llm = llm or AsyncLLMClient()
+        # Bookkeeping parse always uses xAI Responses + transaction_parse_model,
+        # independent of LLM_PROVIDER (chat/agents may use Gemini).
+        self._llm = llm or AsyncLLMClient(provider="xai")
 
     async def parse(
         self,
@@ -92,14 +95,20 @@ class TransactionParseService:
         today_iso = date.today().isoformat()
 
         system = (
-            "You are a bookkeeping assistant. Extract transaction details from the user's message. "
+            "You are a bookkeeping assistant. "
+            "Extract transaction details from the user's message. "
             "Return ONLY valid JSON, no markdown or explanation. "
             f"Available account names: {account_names}. "
             f"Available categories: {category_names}. "
             f"Default date is today: {today_iso}. "
             "User may write in Chinese or English. "
             "Types: expense (支出), income (收入), transfer (转账). "
-            "For source_account_hint: pick the best matching account name, or null if unclear."
+            "source_account_hint: paying / outflow account "
+            "(支出划出; 收入时为收款账户). "
+            "For transfer: source = money leaves (转出); "
+            "destination_account_hint = money enters (转入, e.g. 卡). "
+            "For expense/income set destination_account_hint to null. "
+            "Use names from the account list; null if unclear."
         )
 
         schema = """
@@ -109,15 +118,20 @@ class TransactionParseService:
   "description": "<short description>",
   "date": "YYYY-MM-DD",
   "category_name": "<from list or null>",
-  "source_account_hint": "<account name from list or null>"
+  "source_account_hint": "<account name from list or null>",
+  "destination_account_hint": "<transfer: receive acct from list; else null>"
 }"""
 
         user_msg = f"Extract transaction from: \"{text}\"\n\nReturn JSON:\n{schema}"
 
         content = await self._llm.chat(
-            messages=[{"role": "system", "content": system}, {"role": "user", "content": user_msg}],
+            messages=[
+                {"role": "system", "content": system},
+                {"role": "user", "content": user_msg},
+            ],
             max_tokens=256,
             temperature=0.1,
+            model=settings.transaction_parse_model,
         )
 
         raw = _parse_json_from_llm(content)
@@ -129,6 +143,7 @@ class TransactionParseService:
                 "description": text[:100],
                 "date": today_iso,
                 "source_account_id": None,
+                "destination_account_id": None,
                 "category_name": None,
                 "confidence": 0.0,
             }
@@ -148,11 +163,26 @@ class TransactionParseService:
         hint = raw.get("source_account_hint")
         source_account_id = _fuzzy_match_account(hint, accounts_data) if hint else None
 
+        destination_account_id = None
+        if tx_type == "transfer":
+            dest_hint = raw.get("destination_account_hint")
+            if dest_hint:
+                destination_account_id = _fuzzy_match_account(dest_hint, accounts_data)
+
+        both_for_transfer = (
+            tx_type != "transfer"
+            or (source_account_id is not None and destination_account_id is not None)
+        )
+        conf = 0.9 if (source_account_id and both_for_transfer) else 0.7
+        if tx_type == "transfer" and source_account_id and not destination_account_id:
+            conf = min(conf, 0.75)
+
         logger.info(
             "transaction_parsed",
             type=tx_type,
             amount=amount,
             source_resolved=source_account_id is not None,
+            destination_resolved=destination_account_id is not None,
         )
 
         return {
@@ -161,6 +191,7 @@ class TransactionParseService:
             "description": description,
             "date": date_str,
             "source_account_id": source_account_id,
+            "destination_account_id": destination_account_id,
             "category_name": category_name,
-            "confidence": 0.9 if source_account_id else 0.7,
+            "confidence": conf,
         }

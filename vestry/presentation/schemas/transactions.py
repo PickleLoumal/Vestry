@@ -113,6 +113,8 @@ class TransactionParseResponse(BaseModel):
     description: str
     date: str  # YYYY-MM-DD
     source_account_id: str | None = None  # null if cannot resolve
+    # Receiving account for transfer; else null
+    destination_account_id: str | None = None
     category_name: str | None = None
     confidence: float = Field(default=1.0, ge=0, le=1)
 
@@ -166,6 +168,10 @@ class TransactionResponse(BaseModel):
     transaction_type: Annotated[str, Field(alias="type")]
     amount: float
     currency: str
+    amount_base: float = Field(
+        ...,
+        description="Absolute flow magnitude in ledger base currency (for consistent E/I aggregates)",
+    )
     entry_kind: str | None = None
     original_amount: float | None = None
     original_currency: str | None = None

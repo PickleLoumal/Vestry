@@ -94,7 +94,7 @@ function SidebarMenu({ isOpen, onClose }: { isOpen: boolean; onClose: () => void
             {data.groups.map((group, gIdx) => (
               <div key={gIdx} className="mb-6 last:mb-0">
                 {group.title && (
-                  <h4 className="text-[10px] font-medium text-zinc-400 uppercase tracking-wider mb-3">
+                  <h4 className="text-[10px] font-medium text-zinc-400 mb-3">
                     {group.title}
                   </h4>
                 )}

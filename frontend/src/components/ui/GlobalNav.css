@@ -374,8 +374,8 @@
   color: #a1a1aa; /* zinc-400 */
   margin-bottom: 20px;
   font-family: var(--globalnav-font-family);
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
+  text-transform: capitalize;
+  letter-spacing: normal;
 }
 
 .globalnav-sidebar .globalnav-submenu-link {

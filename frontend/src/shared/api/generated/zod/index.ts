@@ -2244,7 +2244,7 @@ export const createSubscriptionSubscriptionsPostBody = zod
       .max(createSubscriptionSubscriptionsPostBodyCurrencyMax)
       .default(createSubscriptionSubscriptionsPostBodyCurrencyDefault),
     frequency: zod
-      .enum(['weekly', 'monthly', 'yearly'])
+      .enum(['weekly', 'monthly', 'quarterly', 'yearly'])
       .default(createSubscriptionSubscriptionsPostBodyFrequencyDefault),
     next_billing_date: zod.string().date(),
     category_id: zod.union([zod.string(), zod.null()]).optional(),
@@ -2303,7 +2303,9 @@ export const updateSubscriptionSubscriptionsSubscriptionIdPatchBody = zod
         zod.null(),
       ])
       .optional(),
-    frequency: zod.union([zod.enum(['weekly', 'monthly', 'yearly']), zod.null()]).optional(),
+    frequency: zod
+      .union([zod.enum(['weekly', 'monthly', 'quarterly', 'yearly']), zod.null()])
+      .optional(),
     next_billing_date: zod.union([zod.string().date(), zod.null()]).optional(),
     category_id: zod.union([zod.string(), zod.null()]).optional(),
     account_id: zod.union([zod.string(), zod.null()]).optional(),

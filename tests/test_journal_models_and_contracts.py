@@ -49,6 +49,10 @@ def test_transaction_schemas_lock_multi_currency_write_contract() -> None:
         assert field_name in response_fields
 
 
+def test_transaction_response_includes_amount_base_for_aggregates() -> None:
+    assert "amount_base" in transaction_schemas.TransactionResponse.model_fields
+
+
 def test_budget_and_piggy_bank_schemas_lock_currency_rules() -> None:
     budget_request_fields = budget_schemas.BudgetUpsertRequest.model_fields
     budget_response_fields = budget_schemas.BudgetResponse.model_fields

@@ -281,7 +281,10 @@ def create_ledger_proposal_tools(
                     "name": {"type": "string"},
                     "amount": {"type": "number"},
                     "currency": {"type": "string", "default": "HKD"},
-                    "frequency": {"type": "string", "enum": ["weekly", "monthly", "yearly"]},
+                    "frequency": {
+                        "type": "string",
+                        "enum": ["weekly", "monthly", "quarterly", "yearly"],
+                    },
                     "next_billing_date": {"type": "string"},
                     "category_id": {"type": "string"},
                     "account_id": {"type": "string"},
@@ -301,7 +304,10 @@ def create_ledger_proposal_tools(
                     "name": {"type": "string"},
                     "total_amount": {"type": "number"},
                     "currency": {"type": "string", "default": "HKD"},
-                    "frequency": {"type": "string", "enum": ["weekly", "monthly", "yearly"]},
+                    "frequency": {
+                        "type": "string",
+                        "enum": ["weekly", "monthly", "quarterly", "yearly"],
+                    },
                     "installments_total": {"type": "integer"},
                     "installment_amount": {"type": "number"},
                     "start_date": {"type": "string"},

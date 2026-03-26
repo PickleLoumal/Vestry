@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react'
+import { ArrowLeftRight } from 'lucide-react'
 import { Button } from '../ui/Button'
 import { TransactionTypeSelector, type TransactionType } from './TransactionTypeSelector'
 import { AiParseInput } from './AiParseInput'
@@ -70,6 +71,7 @@ export function QuickAddForm({
   const [description, setDescription] = useState('')
   const [date, setDate] = useState(getTodayISO())
   const [sourceAccountId, setSourceAccountId] = useState('')
+  const [destinationAccountId, setDestinationAccountId] = useState('')
   const [categoryName, setCategoryName] = useState('')
   const [formTag, setFormTag] = useState<string>(() =>
     resolveFormTag(editingTransaction, selectedTag)
@@ -101,13 +103,19 @@ export function QuickAddForm({
     }
   }, [editingTransaction, selectedTag])
 
-  // Match source account when editing
+  // Match source / destination when editing
   useEffect(() => {
     if (editingTransaction && accountsData) {
       const sourceMatch = accountsData.source_accounts?.find(
         (acc) => acc.name === editingTransaction.source_account
       )
       if (sourceMatch) setSourceAccountId(sourceMatch.id)
+      if (editingTransaction.type === 'transfer') {
+        const destMatch = accountsData.destination_accounts?.find(
+          (acc) => acc.name === editingTransaction.destination_account
+        )
+        if (destMatch) setDestinationAccountId(destMatch.id)
+      }
     }
   }, [editingTransaction, accountsData])
 
@@ -122,6 +130,9 @@ export function QuickAddForm({
       if (prefillFromParse.source_account_id) {
         setSourceAccountId(prefillFromParse.source_account_id)
       }
+      if (prefillFromParse.type === 'transfer' && prefillFromParse.destination_account_id) {
+        setDestinationAccountId(prefillFromParse.destination_account_id)
+      }
     }
   }, [prefillFromParse, editingTransaction])
 
@@ -134,18 +145,41 @@ export function QuickAddForm({
     }
   }, [prefillFromParse, editingTransaction, accountsData, sourceAccountId])
 
-  // Reset account when type changes (skip when applying AI prefill)
+  // Reset accounts when type changes (skip when applying AI prefill)
   useEffect(() => {
     if (prefillFromParse) return
     setSourceAccountId('')
+    setDestinationAccountId('')
   }, [type, prefillFromParse])
 
-  // Auto-select first account when data loads
+  // Auto-select first source when data loads
   useEffect(() => {
     if (accountsData?.source_accounts?.length && !sourceAccountId) {
       setSourceAccountId(accountsData.source_accounts[0].id)
     }
   }, [accountsData, sourceAccountId])
+
+  // Transfers require a distinct destination account
+  useEffect(() => {
+    if (type !== 'transfer' || !accountsData?.destination_accounts?.length || !sourceAccountId) {
+      return
+    }
+    const dests = accountsData.destination_accounts
+    const pick = dests.find((d) => d.id !== sourceAccountId) ?? dests[0]
+    setDestinationAccountId((prev) => {
+      if (prev && prev !== sourceAccountId) return prev
+      return pick.id
+    })
+  }, [type, accountsData, sourceAccountId])
+
+  useEffect(() => {
+    if (type !== 'transfer' || !sourceAccountId || !destinationAccountId || sourceAccountId !== destinationAccountId) {
+      return
+    }
+    const dests = accountsData?.destination_accounts ?? []
+    const pick = dests.find((d) => d.id !== sourceAccountId)
+    if (pick) setDestinationAccountId(pick.id)
+  }, [type, sourceAccountId, destinationAccountId, accountsData])
 
   const resetForm = () => {
     setAmount('')
@@ -153,6 +187,7 @@ export function QuickAddForm({
     setDate(getTodayISO())
     setCategoryName('')
     setSourceAccountId('')
+    setDestinationAccountId('')
     setType('expense')
     setFormTag(resolveFormTag(null, selectedTag))
   }
@@ -165,7 +200,13 @@ export function QuickAddForm({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
 
-    if (!amount || !description || !sourceAccountId) {
+    if (
+      !amount ||
+      !description ||
+      !sourceAccountId ||
+      (type === 'transfer' &&
+        (!destinationAccountId || destinationAccountId === sourceAccountId))
+    ) {
       return
     }
 
@@ -178,6 +219,7 @@ export function QuickAddForm({
           description,
           date,
           source_account_id: sourceAccountId,
+          ...(type === 'transfer' ? { destination_account_id: destinationAccountId } : {}),
           category_name: categoryName || null,
           tags: updateTags,
         })
@@ -194,6 +236,7 @@ export function QuickAddForm({
           description,
           date,
           source_account_id: sourceAccountId,
+          ...(type === 'transfer' ? { destination_account_id: destinationAccountId } : {}),
           category_name: categoryName || null,
           tags: createTags,
         })
@@ -219,12 +262,18 @@ export function QuickAddForm({
 
   const showType = type !== 'transfer'
   const sourceLabel = type === 'income' ? 'Source' : 'Account'
+  const destinationAccounts = accountsData?.destination_accounts || []
+  const transferAccountsValid =
+    type !== 'transfer' ||
+    (!!destinationAccountId && destinationAccountId !== sourceAccountId)
   const createTags = [formTag]
   const updateTags = mergeFormTag(editingTransaction?.tags, formTag)
 
   return (
     <div className={cn(
-      'p-12 lg:p-20 min-h-screen flex flex-col justify-center relative overflow-hidden transition-colors duration-500 font-sans',
+      // min-h-full: match parent aside (lg:h-[calc(100vh-54px)]); avoid min-h-screen
+      // forcing 100vh inside a shorter column and causing pointless vertical scroll.
+      'p-12 lg:p-20 min-h-full flex flex-col justify-center relative overflow-hidden transition-colors duration-500 font-sans',
       isEditing ? 'bg-zinc-900' : 'bg-white',
       className
     )}>
@@ -317,26 +366,80 @@ export function QuickAddForm({
               />
             </div>
 
-            {/* Account */}
-            <div className={cn("group relative", !showType && "col-span-2")}>
-              <label className={cn("block text-[11px] font-medium mb-4 transition-colors", isEditing ? "text-zinc-600 group-focus-within:text-white" : "text-zinc-500 group-focus-within:text-zinc-900")}>{sourceLabel}</label>
-              <select
-                value={sourceAccountId}
-                onChange={(e) => setSourceAccountId(e.target.value)}
-                disabled={isPending || accountsLoading}
-                className={cn(
-                  "w-full text-lg font-light border-b pb-2 focus:outline-none transition-colors bg-transparent appearance-none cursor-pointer",
-                  isEditing ? "border-zinc-800 focus:border-white text-white" : "border-zinc-100 focus:border-zinc-900 text-zinc-900"
-                )}
-              >
-                <option value="" disabled className="text-zinc-900">{accountsLoading ? 'Loading...' : 'Select'}</option>
-                {sourceAccounts.map((acc) => (
-                  <option key={acc.id} value={acc.id} className="text-zinc-900">
-                    {acc.name}
-                  </option>
-                ))}
-              </select>
-            </div>
+            {/* Source / From account — transfer: From ↔ To inline */}
+            {type === 'transfer' ? (
+              <div className="col-span-2">
+                <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-end gap-x-3 sm:gap-x-5">
+                  <div className="group relative min-w-0">
+                    <label className={cn("block text-[11px] font-medium mb-4 transition-colors", isEditing ? "text-zinc-600 group-focus-within:text-white" : "text-zinc-500 group-focus-within:text-zinc-900")}>From</label>
+                    <select
+                      value={sourceAccountId}
+                      onChange={(e) => setSourceAccountId(e.target.value)}
+                      disabled={isPending || accountsLoading}
+                      className={cn(
+                        "w-full min-w-0 text-lg font-light border-b pb-2 focus:outline-none transition-colors bg-transparent appearance-none cursor-pointer",
+                        isEditing ? "border-zinc-800 focus:border-white text-white" : "border-zinc-100 focus:border-zinc-900 text-zinc-900"
+                      )}
+                    >
+                      <option value="" disabled className="text-zinc-900">{accountsLoading ? 'Loading...' : 'Select'}</option>
+                      {sourceAccounts.map((acc) => (
+                        <option key={acc.id} value={acc.id} className="text-zinc-900">
+                          {acc.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="flex shrink-0 justify-center pb-2.5" aria-hidden>
+                    <ArrowLeftRight
+                      className={cn(
+                        'size-[18px] sm:size-5',
+                        isEditing ? 'text-zinc-500' : 'text-zinc-400',
+                      )}
+                      strokeWidth={1.25}
+                    />
+                  </div>
+                  <div className="group relative min-w-0">
+                    <label className={cn("block text-[11px] font-medium mb-4 transition-colors", isEditing ? "text-zinc-600 group-focus-within:text-white" : "text-zinc-500 group-focus-within:text-zinc-900")}>To</label>
+                    <select
+                      value={destinationAccountId}
+                      onChange={(e) => setDestinationAccountId(e.target.value)}
+                      disabled={isPending || accountsLoading}
+                      className={cn(
+                        "w-full min-w-0 text-lg font-light border-b pb-2 focus:outline-none transition-colors bg-transparent appearance-none cursor-pointer",
+                        isEditing ? "border-zinc-800 focus:border-white text-white" : "border-zinc-100 focus:border-zinc-900 text-zinc-900"
+                      )}
+                    >
+                      <option value="" disabled className="text-zinc-900">{accountsLoading ? 'Loading...' : 'Select'}</option>
+                      {destinationAccounts.map((acc) => (
+                        <option key={acc.id} value={acc.id} className="text-zinc-900">
+                          {acc.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <div className={cn("group relative", !showType && "col-span-2")}>
+                <label className={cn("block text-[11px] font-medium mb-4 transition-colors", isEditing ? "text-zinc-600 group-focus-within:text-white" : "text-zinc-500 group-focus-within:text-zinc-900")}>{sourceLabel}</label>
+                <select
+                  value={sourceAccountId}
+                  onChange={(e) => setSourceAccountId(e.target.value)}
+                  disabled={isPending || accountsLoading}
+                  className={cn(
+                    "w-full text-lg font-light border-b pb-2 focus:outline-none transition-colors bg-transparent appearance-none cursor-pointer",
+                    isEditing ? "border-zinc-800 focus:border-white text-white" : "border-zinc-100 focus:border-zinc-900 text-zinc-900"
+                  )}
+                >
+                  <option value="" disabled className="text-zinc-900">{accountsLoading ? 'Loading...' : 'Select'}</option>
+                  {sourceAccounts.map((acc) => (
+                    <option key={acc.id} value={acc.id} className="text-zinc-900">
+                      {acc.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
 
             {/* Categories (hidden for transfer) */}
             {showType && (
@@ -401,6 +504,7 @@ export function QuickAddForm({
               !amount ||
               !description ||
               !sourceAccountId ||
+              !transferAccountsValid ||
               isPending
             }
             className={cn(

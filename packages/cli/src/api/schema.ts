@@ -2620,7 +2620,7 @@ export interface components {
              * @default monthly
              * @enum {string}
              */
-            frequency: "weekly" | "monthly" | "yearly";
+            frequency: "weekly" | "monthly" | "quarterly" | "yearly";
             /**
              * Next Billing Date
              * Format: date
@@ -2701,7 +2701,7 @@ export interface components {
             /** Currency */
             currency?: string | null;
             /** Frequency */
-            frequency?: ("weekly" | "monthly" | "yearly") | null;
+            frequency?: ("weekly" | "monthly" | "quarterly" | "yearly") | null;
             /** Next Billing Date */
             next_billing_date?: string | null;
             /** Category Id */

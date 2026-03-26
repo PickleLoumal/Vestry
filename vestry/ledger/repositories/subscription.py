@@ -243,6 +243,8 @@ class LedgerSubscriptionRepository(LedgerRepositoryBase):
         normalized = (frequency or "monthly").lower().strip()
         if normalized == "weekly":
             return date.fromordinal(current.toordinal() + 7)
+        if normalized == "quarterly":
+            return self._add_months(current, 3)
         if normalized == "yearly":
             return self._add_months(current, 12)
         # monthly by default

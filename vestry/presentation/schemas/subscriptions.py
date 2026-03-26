@@ -9,7 +9,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-FrequencyType = Literal["weekly", "monthly", "yearly"]
+FrequencyType = Literal["weekly", "monthly", "quarterly", "yearly"]
 
 
 class SubscriptionCreateRequest(BaseModel):

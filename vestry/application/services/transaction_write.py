@@ -25,6 +25,7 @@ from vestry.ledger.models import (
     PostingModel,
     TransactionModel,
 )
+from vestry.ledger.repositories.analytics import LedgerAnalyticsRepository
 from vestry.ledger.repositories.base import LedgerRepositoryBase
 
 
@@ -582,12 +583,19 @@ class TransactionWriteService(LedgerRepositoryBase):
             )
         ) if tx_row.journal_entry_id is not None else None
 
+        analytics = LedgerAnalyticsRepository(ledger_id=self._ledger_id)
+        amounts_base = await analytics.convert_projection_amounts_to_base(
+            [(self._to_decimal(tx_row.amount), str(tx_row.currency or "HKD"), tx_row.date)]
+        )
+        amount_base = float(amounts_base[0]) if amounts_base else float(tx_row.amount)
+
         transaction_payload = {
             "id": self._uuid_str(tx_row.id),
             "journal_entry_id": self._uuid_str(tx_row.journal_entry_id),
             "type": tx_row.type,
             "amount": float(tx_row.amount),
             "currency": tx_row.currency,
+            "amount_base": amount_base,
             "entry_kind": journal_row.entry_kind if journal_row is not None else tx_row.type,
             "original_amount": float(fx_row.original_amount) if fx_row is not None else None,
             "original_currency": fx_row.original_currency if fx_row is not None else None,

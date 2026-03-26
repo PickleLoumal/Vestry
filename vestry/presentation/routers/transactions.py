@@ -130,6 +130,11 @@ async def list_transactions(
                 tag=normalized_tag,
             )
 
+        analytics = LedgerAnalyticsRepository()
+        amounts_base = await analytics.convert_projection_amounts_to_base(
+            [(tx.amount, tx.currency, tx.date) for tx in transactions]
+        )
+
         return TransactionListResponse(
             transactions=[
                 TransactionResponse(
@@ -137,6 +142,7 @@ async def list_transactions(
                     transaction_type=tx.transaction_type.value,
                     amount=float(tx.amount),
                     currency=tx.currency,
+                    amount_base=float(ab),
                     journal_entry_id=tx.journal_entry_id,
                     entry_kind=tx.entry_kind,
                     original_amount=float(tx.original_amount) if tx.original_amount is not None else None,
@@ -156,7 +162,7 @@ async def list_transactions(
                     exclude_from_budget=tx.exclude_from_budget,
                     exclude_from_ei=tx.exclude_from_ei,
                 )
-                for tx in transactions
+                for tx, ab in zip(transactions, amounts_base, strict=True)
             ],
             total=total,
             page=page,
@@ -229,7 +235,10 @@ async def parse_transaction(
         if "not configured" in str(exc).lower() or "api_key" in str(exc).lower():
             raise HTTPException(
                 status_code=503,
-                detail="LLM not configured. Set XAI_API_KEY or GEMINI_API_KEY in config.",
+                detail=(
+                    "Transaction parse uses xAI only. Set XAI_API_KEY or GROK_API_KEY "
+                    "and optionally TRANSACTION_PARSE_MODEL in config."
+                ),
             ) from exc
         raise HTTPException(status_code=502, detail=str(exc)) from exc
     except Exception as exc:

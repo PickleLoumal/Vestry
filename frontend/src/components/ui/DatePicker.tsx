@@ -18,9 +18,9 @@ export function DatePicker({
   return (
     <div>
       {label && (
-        <label 
+        <label
           htmlFor={id}
-          className="block text-[10px] uppercase tracking-widest text-brown-900/40 mb-2"
+          className="block text-[10px] font-medium tracking-normal text-brown-900/40 mb-2"
         >
           {label}
         </label>

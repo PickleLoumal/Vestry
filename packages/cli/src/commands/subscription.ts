@@ -3,13 +3,13 @@ import type { Argv } from "yargs";
 import { confirmOrFail } from "../output";
 import { createApiFromArgv, handleError, output, requireValue, resolveLedgerId } from "./runtime";
 
-const VALID_FREQUENCIES = new Set(["weekly", "monthly", "yearly"]);
+const VALID_FREQUENCIES = new Set(["weekly", "monthly", "quarterly", "yearly"]);
 
 function normalizeFrequency(value: string | undefined): string | undefined {
   if (value === undefined) return undefined;
   const normalized = value.trim().toLowerCase();
   if (!VALID_FREQUENCIES.has(normalized)) {
-    throw new Error("Frequency must be one of: weekly, monthly, yearly.");
+    throw new Error("Frequency must be one of: weekly, monthly, quarterly, yearly.");
   }
   return normalized;
 }

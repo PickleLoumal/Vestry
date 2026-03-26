@@ -24,6 +24,8 @@ export interface TransactionResponse {
   type: string
   amount: number
   currency: string
+  /** Ledger base currency magnitude; use for period/day IN+OUT aggregates */
+  amount_base: number
   original_amount?: number | null
   original_currency?: string | null
   settled_amount?: number | null
@@ -102,6 +104,8 @@ export interface TransactionParseResponse {
   description: string
   date: string
   source_account_id: string | null
+  /** Set for transfers when the parser resolves the receiving account */
+  destination_account_id?: string | null
   category_name: string | null
   confidence: number
 }

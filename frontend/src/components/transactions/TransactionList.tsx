@@ -3,7 +3,7 @@ import { DatePicker } from '../ui/DatePicker'
 import { TransactionCard } from './TransactionCard'
 import { PeriodSelector, type Period } from './PeriodSelector'
 import { useTransactionsList, useTransactionSummary } from './api'
-import { cn } from '../../lib/utils'
+import { cn, formatCurrency } from '../../lib/utils'
 import type { TransactionResponse } from './types'
 
 interface TransactionListProps {
@@ -61,6 +61,8 @@ function getPeriodDates(period: Period): { start: string; end: string } | null {
       return null
   }
 }
+
+const TX_LIST_DECIMALS = { minimumFractionDigits: 2, maximumFractionDigits: 2 } as const
 
 const TAG_VIEW_OPTIONS = [
   { value: 'all', label: 'All' },
@@ -142,10 +144,10 @@ export function TransactionList({
       const txs = groups.get(date)!
       const totalExpense = txs
         .filter((tx) => tx.type === 'expense')
-        .reduce((sum, tx) => sum + tx.amount, 0)
+        .reduce((sum, tx) => sum + (tx.amount_base ?? tx.amount), 0)
       const totalIncome = txs
         .filter((tx) => tx.type === 'income')
-        .reduce((sum, tx) => sum + tx.amount, 0)
+        .reduce((sum, tx) => sum + (tx.amount_base ?? tx.amount), 0)
 
       const dateObj = new Date(date)
       const displayDate = dateObj.toLocaleDateString('en-US', {
@@ -245,7 +247,7 @@ export function TransactionList({
             <div
               className={cn('text-2xl font-light text-zinc-900', summaryLoading && 'animate-pulse text-zinc-300')}
             >
-              HK${summary.expense.toLocaleString()}
+              {formatCurrency(summary.expense, 'HKD', TX_LIST_DECIMALS)}
             </div>
           </div>
           <div className="space-y-1">
@@ -253,7 +255,7 @@ export function TransactionList({
             <div
               className={cn('text-2xl font-light text-emerald-600', summaryLoading && 'animate-pulse text-zinc-300')}
             >
-              HK${summary.income.toLocaleString()}
+              {formatCurrency(summary.income, 'HKD', TX_LIST_DECIMALS)}
             </div>
           </div>
           <div className="space-y-1">
@@ -265,7 +267,8 @@ export function TransactionList({
                 !summaryLoading && (summary.balance >= 0 ? 'text-zinc-900' : 'text-red-500')
               )}
             >
-              {summary.balance >= 0 ? '+' : ''}HK${summary.balance.toLocaleString()}
+              {summary.balance >= 0 ? '+' : ''}
+              {formatCurrency(summary.balance, 'HKD', TX_LIST_DECIMALS)}
             </div>
           </div>
           <div className="space-y-1">
@@ -336,13 +339,25 @@ export function TransactionList({
                       {group.totalIncome > 0 && (
                         <div className="flex justify-between w-full gap-4">
                           <span>IN</span>
-                          <span className="text-emerald-600/60">+{group.totalIncome.toLocaleString()}</span>
+                          <span className="text-emerald-600/60">
+                            +
+                            {group.totalIncome.toLocaleString('en-HK', {
+                              minimumFractionDigits: 2,
+                              maximumFractionDigits: 2,
+                            })}
+                          </span>
                         </div>
                       )}
                       {group.totalExpense > 0 && (
                         <div className="flex justify-between w-full gap-4">
                           <span>OUT</span>
-                          <span>-{group.totalExpense.toLocaleString()}</span>
+                          <span>
+                            -
+                            {group.totalExpense.toLocaleString('en-HK', {
+                              minimumFractionDigits: 2,
+                              maximumFractionDigits: 2,
+                            })}
+                          </span>
                         </div>
                       )}
                     </div>

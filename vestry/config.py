@@ -96,6 +96,16 @@ class Settings(BaseSettings):
         default="grok-4.20-0309-non-reasoning",
         description="x.ai agent model (grok-4.20-0309-non-reasoning recommended for agent tools)",
     )
+    transaction_parse_model: str = Field(
+        default="grok-4.20-0309-non-reasoning",
+        validation_alias=AliasChoices(
+            "transaction_parse_model", "TRANSACTION_PARSE_MODEL"
+        ),
+        description=(
+            "xAI model for /transactions/parse only (always uses xAI Responses; "
+            "not tied to LLM_PROVIDER)"
+        ),
+    )
     xai_reasoning_model: str = Field(
         default="grok-4.20-reasoning",
         description="x.ai reasoning model for Responses-native deep analysis",

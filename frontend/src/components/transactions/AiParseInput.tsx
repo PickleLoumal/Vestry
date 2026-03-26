@@ -10,6 +10,18 @@ import { useParseTransaction, useCreateTransaction } from './api'
 import { cn } from '../../lib/utils'
 import type { TransactionParseResponse } from './types'
 
+const TX_TYPE_LABEL: Record<TransactionParseResponse['type'], string> = {
+  expense: '支出',
+  income: '收入',
+  transfer: '转账',
+}
+
+function canSaveParsedDirectly(parsed: TransactionParseResponse): boolean {
+  if (!parsed.source_account_id) return false
+  if (parsed.type === 'transfer') return Boolean(parsed.destination_account_id)
+  return true
+}
+
 interface AiParseInputProps {
   selectedTag?: string
   onParsed?: (parsed: TransactionParseResponse) => void
@@ -43,7 +55,7 @@ export function AiParseInput({
       setLastParsed(parsed)
       setText('')
 
-      if (parsed.source_account_id) return
+      if (canSaveParsedDirectly(parsed)) return
       onParsed?.(parsed)
       setLastParsed(null)
     } catch {
@@ -52,14 +64,17 @@ export function AiParseInput({
   }
 
   const handleSaveDirect = async () => {
-    if (!lastParsed?.source_account_id) return
+    if (!lastParsed || !canSaveParsedDirectly(lastParsed)) return
     try {
       const result = await createMutation.mutateAsync({
         type: lastParsed.type,
         amount: lastParsed.amount,
         description: lastParsed.description,
         date: lastParsed.date,
-        source_account_id: lastParsed.source_account_id,
+        source_account_id: lastParsed.source_account_id!,
+        ...(lastParsed.type === 'transfer' && lastParsed.destination_account_id
+          ? { destination_account_id: lastParsed.destination_account_id }
+          : {}),
         category_name: lastParsed.category_name ?? undefined,
         tags: selectedTag !== 'all' ? [selectedTag] : [],
       })
@@ -111,6 +126,8 @@ export function AiParseInput({
             darkMode ? 'text-zinc-300' : 'text-zinc-600'
           )}>
             {lastParsed.description} · HK$ {lastParsed.amount.toFixed(2)}
+            {' · '}
+            {TX_TYPE_LABEL[lastParsed.type]}
             {lastParsed.category_name && ` · ${lastParsed.category_name}`}
           </span>
           <div className="flex gap-2 ml-auto">
@@ -128,7 +145,7 @@ export function AiParseInput({
             <button
               type="button"
               onClick={handleSaveDirect}
-              disabled={isPending}
+              disabled={isPending || !canSaveParsedDirectly(lastParsed)}
               className={cn(
                 'px-4 py-2 rounded-full text-[11px] font-medium transition-colors',
                 darkMode

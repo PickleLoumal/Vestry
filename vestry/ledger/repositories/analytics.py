@@ -82,6 +82,31 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
             rate_cache[cache_key] = rate
         return amount * rate
 
+    async def convert_projection_amounts_to_base(
+        self,
+        projections: list[tuple[Decimal, str, date]],
+    ) -> list[Decimal]:
+        """Convert posted/projection (amount, currency, as_of) to ledger base — same FX path as summaries."""
+        if not projections:
+            return []
+        async with session_scope() as session:
+            ledger_id = await self._analytics_ledger_id(session)
+            base_currency = await self._base_currency(session, ledger_id)
+            rate_cache: dict[tuple[str, str, str], Decimal] = {}
+            out: list[Decimal] = []
+            for amount, currency, as_of in projections:
+                base_amt = await self._convert_to_base(
+                    amount=abs(amount),
+                    currency=currency,
+                    base_currency=base_currency,
+                    as_of=as_of,
+                    session=session,
+                    ledger_id=ledger_id,
+                    rate_cache=rate_cache,
+                )
+                out.append(base_amt)
+            return out
+
     async def _flow_rows(
         self,
         *,

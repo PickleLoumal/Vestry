@@ -3214,7 +3214,7 @@ export interface components {
              * @default monthly
              * @enum {string}
              */
-            frequency: "weekly" | "monthly" | "yearly";
+            frequency: "weekly" | "monthly" | "quarterly" | "yearly";
             /**
              * Next Billing Date
              * Format: date
@@ -3293,7 +3293,7 @@ export interface components {
             /** Currency */
             currency?: string | null;
             /** Frequency */
-            frequency?: ("weekly" | "monthly" | "yearly") | null;
+            frequency?: ("weekly" | "monthly" | "quarterly" | "yearly") | null;
             /** Next Billing Date */
             next_billing_date?: string | null;
             /** Category Id */
@@ -3518,6 +3518,8 @@ export interface components {
             date: string;
             /** Source Account Id */
             source_account_id?: string | null;
+            /** Destination Account Id */
+            destination_account_id?: string | null;
             /** Category Name */
             category_name?: string | null;
             /**
@@ -3541,6 +3543,11 @@ export interface components {
             amount: number;
             /** Currency */
             currency: string;
+            /**
+             * Amount Base
+             * @description Absolute flow magnitude in ledger base currency (for consistent E/I aggregates)
+             */
+            amount_base: number;
             /** Entry Kind */
             entry_kind?: string | null;
             /** Original Amount */

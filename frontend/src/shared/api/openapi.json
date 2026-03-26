@@ -8744,6 +8744,7 @@
             "enum": [
               "weekly",
               "monthly",
+              "quarterly",
               "yearly"
             ],
             "title": "Frequency",
@@ -8943,6 +8944,7 @@
                 "enum": [
                   "weekly",
                   "monthly",
+                  "quarterly",
                   "yearly"
                 ]
               },
@@ -9479,6 +9481,18 @@
               }
             ],
             "title": "Source Account Id"
+          },
+          "destination_account_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Destination Account Id",
+            "description": "transfer: receiving account; else null"
           },
           "category_name": {
             "anyOf": [

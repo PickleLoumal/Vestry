@@ -7,6 +7,7 @@ import { motion, useReducedMotion } from 'framer-motion'
 const FREQUENCY_LABEL: Record<string, string> = {
   weekly: 'Weekly',
   monthly: 'Monthly',
+  quarterly: 'Quarterly',
   yearly: 'Yearly',
 }
 

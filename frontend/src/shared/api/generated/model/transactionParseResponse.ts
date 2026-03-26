@@ -18,6 +18,8 @@ export interface TransactionParseResponse {
   description: string
   date: string
   source_account_id?: TransactionParseResponseSourceAccountId
+  /** transfer: receiving account; else null */
+  destination_account_id?: string | null
   category_name?: TransactionParseResponseCategoryName
   /**
    * @minimum 0

@@ -6,4 +6,9 @@
  * OpenAPI spec version: 0.2.0
  */
 
-export type SubscriptionUpdateRequestFrequency = 'weekly' | 'monthly' | 'yearly' | null
+export type SubscriptionUpdateRequestFrequency =
+  | 'weekly'
+  | 'monthly'
+  | 'quarterly'
+  | 'yearly'
+  | null

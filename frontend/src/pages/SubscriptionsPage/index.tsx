@@ -45,6 +45,7 @@ export function SubscriptionsPage() {
     .filter((subscription) => subscription.active)
     .reduce((sum, subscription) => {
       if (subscription.frequency === 'weekly') return sum + subscription.amount * 4.33
+      if (subscription.frequency === 'quarterly') return sum + subscription.amount / 3
       if (subscription.frequency === 'yearly') return sum + subscription.amount / 12
       return sum + subscription.amount
     }, 0)

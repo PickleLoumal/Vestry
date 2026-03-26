@@ -21,7 +21,7 @@ from vestry.ledger.repositories.subscription import LedgerSubscriptionRepository
 
 app = typer.Typer(help="Manage recurring subscriptions.")
 
-_VALID_FREQUENCIES = {"weekly", "monthly", "yearly"}
+_VALID_FREQUENCIES = {"weekly", "monthly", "quarterly", "yearly"}
 
 
 def _repo(ledger_id: str | None) -> LedgerSubscriptionRepository:
@@ -31,7 +31,7 @@ def _repo(ledger_id: str | None) -> LedgerSubscriptionRepository:
 def _normalize_frequency(frequency: str) -> str:
     normalized = frequency.lower().strip()
     if normalized not in _VALID_FREQUENCIES:
-        fail("Frequency must be one of: weekly, monthly, yearly.")
+        fail("Frequency must be one of: weekly, monthly, quarterly, yearly.")
     return normalized
 
 
@@ -61,7 +61,9 @@ def create_subscription(
     ),
     ledger_id: str | None = typer.Option(None, "--ledger-id", help="Optional ledger ID."),
     currency: str = typer.Option("HKD", "--currency", help="Currency code."),
-    frequency: str = typer.Option("monthly", "--frequency", help="weekly|monthly|yearly."),
+    frequency: str = typer.Option(
+        "monthly", "--frequency", help="weekly|monthly|quarterly|yearly."
+    ),
     category_id: str | None = typer.Option(
         None, "--category-id", help="Optional category ID."
     ),
@@ -110,7 +112,7 @@ def update_subscription(
     amount: str | None = typer.Option(None, "--amount", help="Updated amount."),
     currency: str | None = typer.Option(None, "--currency", help="Updated currency."),
     frequency: str | None = typer.Option(
-        None, "--frequency", help="Updated frequency: weekly|monthly|yearly."
+        None, "--frequency", help="Updated frequency: weekly|monthly|quarterly|yearly."
     ),
     next_billing_date: date | None = typer.Option(
         None, "--next-billing-date", click_type=DATE_TYPE, help="Updated next billing date."

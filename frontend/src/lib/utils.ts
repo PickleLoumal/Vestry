@@ -5,12 +5,23 @@ export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs))
 }
 
-export function formatCurrency(num: number, currency = 'HKD'): string {
-  return new Intl.NumberFormat('en-HK', { 
-    style: 'currency', 
-    currency: currency,
-    minimumFractionDigits: 0,
-    maximumFractionDigits: 0 
+export type FormatCurrencyOptions = {
+  minimumFractionDigits?: number
+  maximumFractionDigits?: number
+}
+
+export function formatCurrency(
+  num: number,
+  currency = 'HKD',
+  options?: FormatCurrencyOptions
+): string {
+  const minFD = options?.minimumFractionDigits ?? 0
+  const maxFD = options?.maximumFractionDigits ?? minFD
+  return new Intl.NumberFormat('en-HK', {
+    style: 'currency',
+    currency,
+    minimumFractionDigits: minFD,
+    maximumFractionDigits: maxFD,
   }).format(num)
 }
 

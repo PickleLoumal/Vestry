@@ -1,8 +1,10 @@
 import { useState } from 'react'
-import { Pencil, Trash2 } from 'lucide-react'
+import { ArrowLeftRight, Pencil, Trash2 } from 'lucide-react'
 import { cn, formatCurrency } from '../../lib/utils'
 import { useDeleteTransaction } from './api'
 import type { TransactionResponse } from './types'
+
+const TX_LIST_DECIMALS = { minimumFractionDigits: 2, maximumFractionDigits: 2 } as const
 
 interface TransactionCardProps {
   transaction: TransactionResponse
@@ -26,18 +28,23 @@ export function TransactionCard({ transaction, onEdit, className }: TransactionC
     }
   }
 
-  // Format amount with sign
-  const displayAmount = type === 'expense' 
-    ? `-${formatCurrency(transaction.amount, transaction.currency)}`
-    : type === 'income'
-    ? `+${formatCurrency(transaction.amount, transaction.currency)}`
-    : formatCurrency(transaction.amount, transaction.currency)
+  // Format amount with sign (journal list: always 2 decimal places)
+  const displayAmount =
+    type === 'expense'
+      ? `-${formatCurrency(transaction.amount, transaction.currency, TX_LIST_DECIMALS)}`
+      : type === 'income'
+        ? `+${formatCurrency(transaction.amount, transaction.currency, TX_LIST_DECIMALS)}`
+        : formatCurrency(transaction.amount, transaction.currency, TX_LIST_DECIMALS)
   const shouldShowOriginalAmount =
     transaction.original_amount != null &&
     transaction.original_currency != null &&
     transaction.original_currency.toUpperCase() !== transaction.currency.toUpperCase()
   const originalAmountDisplay = shouldShowOriginalAmount
-    ? formatCurrency(transaction.original_amount, transaction.original_currency)
+    ? formatCurrency(
+        transaction.original_amount!,
+        transaction.original_currency!,
+        TX_LIST_DECIMALS
+      )
     : null
 
   // Color logic - purely typographic
@@ -69,9 +76,26 @@ export function TransactionCard({ transaction, onEdit, className }: TransactionC
             )}
           </div>
           
-          <div className="mt-1.5 flex items-center gap-3 text-[11px] text-zinc-400 font-mono tracking-tight opacity-60 group-hover:opacity-100 transition-opacity">
-            {transaction.source_account && (
-              <span>{transaction.source_account}</span>
+          <div className="mt-1.5 flex items-center gap-3 text-[11px] text-zinc-400 font-mono tracking-tight opacity-60 group-hover:opacity-100 transition-opacity min-w-0">
+            {type === 'transfer' &&
+            (transaction.source_account || transaction.destination_account) ? (
+              <span className="flex min-w-0 items-center gap-1.5">
+                {transaction.source_account ? (
+                  <span className="truncate">{transaction.source_account}</span>
+                ) : null}
+                <ArrowLeftRight
+                  className="size-3 shrink-0 opacity-70"
+                  strokeWidth={1.5}
+                  aria-hidden
+                />
+                {transaction.destination_account ? (
+                  <span className="truncate">{transaction.destination_account}</span>
+                ) : (
+                  <span className="truncate text-zinc-500">—</span>
+                )}
+              </span>
+            ) : (
+              transaction.source_account && <span>{transaction.source_account}</span>
             )}
           </div>
         </div>
