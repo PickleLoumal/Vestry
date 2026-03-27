@@ -85,6 +85,49 @@ const setStorageItem = (key: string, value: string): void => {
   }
 }
 
+/** Max fact rows to mirror into each completed-tool row for the thinking panel */
+const TOOL_RESULT_PREVIEW_LIMIT = 28
+
+function indicatorValuesFromToolEvidence(
+  evidence: unknown,
+): Array<{ indicator: string; value: string }> {
+  if (!Array.isArray(evidence)) {
+    return []
+  }
+  return evidence
+    .filter((e): e is Record<string, unknown> => Boolean(e) && typeof e === 'object' && !Array.isArray(e))
+    .filter((e) => typeof e.label === 'string' && typeof e.display_value === 'string')
+    .sort((a, b) => {
+      const da = typeof a.display_order === 'number' ? a.display_order : 10_000
+      const db = typeof b.display_order === 'number' ? b.display_order : 10_000
+      return da - db
+    })
+    .slice(0, TOOL_RESULT_PREVIEW_LIMIT)
+    .map((e) => ({ indicator: e.label as string, value: e.display_value as string }))
+}
+
+function metadataForToolEnd(raw: Record<string, unknown>): Record<string, unknown> {
+  const toolName = raw.tool_name
+  if (typeof toolName !== 'string') {
+    return {}
+  }
+  const evidence = raw.evidence
+  const indicators = indicatorValuesFromToolEvidence(evidence)
+  const meta: Record<string, unknown> = {
+    tool: toolName,
+    call_id: raw.call_id,
+    duration_ms: raw.duration_ms,
+    evidence_count: Array.isArray(evidence) ? evidence.length : 0,
+  }
+  if (typeof raw.summary === 'string' && raw.summary.trim()) {
+    meta.summary = raw.summary.trim()
+  }
+  if (indicators.length > 0) {
+    meta.indicator_values = indicators
+  }
+  return meta
+}
+
 const normalizeThinkingTimeline = (value: unknown): ThinkingTimelineEvent[] => {
   if (!Array.isArray(value)) {
     return []
@@ -133,12 +176,7 @@ const normalizeThinkingTimeline = (value: unknown): ThinkingTimelineEvent[] => {
         agent: 'orchestrator' as const,
         action: `Completed ${raw.tool_name}`,
         timestamp: ts,
-        metadata: {
-          tool: raw.tool_name,
-          call_id: raw.call_id,
-          duration_ms: raw.duration_ms,
-          evidence_count: Array.isArray(raw.evidence) ? raw.evidence.length : 0,
-        },
+        metadata: metadataForToolEnd(raw),
       }]
     }
 
@@ -998,12 +1036,7 @@ export default function ChatPage() {
             action: `Completed ${payload.tool_name}`,
             timestamp: Date.now(),
             elapsed_ms: Date.now() - thinkingStartTime,
-            metadata: {
-              tool: payload.tool_name,
-              call_id: payload.call_id,
-              duration_ms: payload.duration_ms,
-              evidence_count: payload.evidence?.length ?? 0,
-            },
+            metadata: metadataForToolEnd(payload as unknown as Record<string, unknown>),
           })
           for (const fact of payload.evidence ?? []) {
             handleFact(fact)

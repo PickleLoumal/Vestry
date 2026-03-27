@@ -23,6 +23,7 @@ from vestry.agents.quant.tools import (
     quant_get_income_impl,
     quant_simulate_spending_impl,
 )
+from vestry.agents.scout.facts import extract_scout_facts
 from vestry.agents.scout.tools import scout_market_snapshot_impl
 
 if TYPE_CHECKING:
@@ -60,7 +61,8 @@ def _attach_quant_facts(
     summary: str | None = None,
 ) -> dict[str, Any]:
     enriched = dict(payload)
-    facts = extract_quant_facts(enriched)
+    facts = list(extract_quant_facts(enriched))
+    facts.extend(extract_scout_facts(enriched))
     if facts:
         enriched["facts"] = facts
     if summary and not enriched.get("summary"):
@@ -298,9 +300,11 @@ def create_all_tools(
 
     async def market_snapshot(arguments: dict[str, Any]) -> dict[str, Any]:
         result = await scout_market_snapshot_impl(agent=scout_agent, **arguments)
-        result.setdefault("summary", "Loaded live market snapshot")
-        result.setdefault("tool_name", "market_snapshot")
-        return result
+        return _attach_quant_facts(
+            "market_snapshot",
+            result,
+            summary="Loaded live market snapshot",
+        )
 
     proposal_tools, proposal_handlers = create_ledger_proposal_tools(resolved_proposal_service)
 

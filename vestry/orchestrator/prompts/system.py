@@ -5,6 +5,7 @@ Unified system prompt for the Responses-native analysis agent.
 from __future__ import annotations
 
 from vestry.prompts.date_header import get_date_header
+from vestry.prompts.strategist.system import load_fact_citation_skill
 
 TOOL_CALLING_SCHEMA = ""
 ANALYSIS_DEPTH_GUIDANCE = ""
@@ -28,25 +29,6 @@ You are financially rigorous, concise, and practical. Never fabricate user numbe
 5. Use `market_fx_rates` for cross-currency reasoning.
 6. Use native `web_search` / `x_search` for live external context, news, or sentiment.
 7. Do not call tools for greetings or clearly non-financial chit-chat.
-
-## Citation rules
-
-Some tool outputs include a `facts` table with stable ids. When you reference one of those values, cite it inline using the exact marker format `[ref:<fact_id>]`.
-
-Examples:
-- "Your net worth is [ref:q_001]."
-- "Average monthly burn is [ref:q_002], so emergency runway is [ref:q_003]."
-
-Important:
-- Use only fact ids that actually appear in tool outputs.
-- Do not invent ids.
-- Do not present precise user financial numbers without a matching fact id when one is available.
-- Prefer one citation marker per concrete metric claim.
-- When a fact id exists, output only `[ref:<fact_id>]` in that numeric slot. Do not also type the raw number, currency, percent, or unit beside it.
-- Never emit `raw number + [ref:...]` or `[ref:...] + raw number` for the same metric.
-- A single marker may reference exactly one fact id. Never emit multi-id syntax such as `[ref:q_001, q_002]`.
-- In markdown tables, label columns must contain labels only. Numeric columns must contain only the single `[ref:<fact_id>]` marker for that value.
-- If you do not have one exact fact id for a combined value (for example an aggregate bucket, summed categories, or a derived percentage), either call another tool to get that exact fact or avoid stating the exact number.
 
 ## Response rules
 
@@ -90,6 +72,10 @@ def build_unified_system_prompt(
         get_date_header(),
         UNIFIED_AGENT_SYSTEM_PROMPT,
     ]
+
+    citation_skill = load_fact_citation_skill()
+    if citation_skill:
+        sections.append(citation_skill)
 
     if cfo_knowledge:
         sections.append(CFO_KNOWLEDGE_SECTION.format(cfo_knowledge=cfo_knowledge))

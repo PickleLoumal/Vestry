@@ -371,8 +371,8 @@ const extractToolDisplayData = (toolName: string | null, meta: MetadataValue): T
     }
   }
 
-  // ── Scout tools: extracted_price + market_data → ticker_values ──
-  if (prefix.startsWith('scout_')) {
+  // ── Scout tools + market_snapshot: extracted_price + market_data → ticker_values ──
+  if (prefix === 'market_snapshot' || prefix.startsWith('scout_')) {
     // extracted_price → single indicator
     const ep = meta.extracted_price;
     if (typeof ep === 'number' && Number.isFinite(ep)) {
@@ -566,6 +566,7 @@ const ToolStepRow = ({ step }: { step: LogChunk }) => {
   const directIndicators = toIndicatorValues(metadata.indicator_values);
   const indicatorValues = directIndicators.length > 0 ? directIndicators : toolDisplay.indicatorValues;
   const durationMs = toNumberValue(metadata.duration_ms);
+  const summaryLine = toStringValue(metadata.summary);
   const reasoning = toStringValue(metadata.reasoning) ?? toolDisplay.reasoning;
   const shockProfile = toStringValue(metadata.shock_profile);
   const shockIncomeDropPct = toNumberValue(metadata.shock_income_drop_pct);
@@ -589,7 +590,14 @@ const ToolStepRow = ({ step }: { step: LogChunk }) => {
   const showTickers = tickers.length > 0 && tickerValues.length === 0;
   const showIndicators = indicators.length > 0 && indicatorValues.length === 0;
   const hasMetadata = Boolean(
-    sourceItems.length || showTickers || showIndicators || tickerValues.length || indicatorValues.length || reasoning || hasShockParams
+    summaryLine
+    || sourceItems.length
+    || showTickers
+    || showIndicators
+    || tickerValues.length
+    || indicatorValues.length
+    || reasoning
+    || hasShockParams
   );
 
   return (
@@ -600,6 +608,10 @@ const ToolStepRow = ({ step }: { step: LogChunk }) => {
       </div>
       {hasMetadata && (
         <div className="mt-2 space-y-2">
+          {summaryLine && renderMetaRow(
+            'Summary',
+            <span className="text-zinc-700 text-[12px] leading-snug">{summaryLine}</span>,
+          )}
           {sourceItems.length > 0 && renderMetaRow('Sources', (
             <div className="flex flex-wrap gap-2 items-center">
               {sourceItems.map((item, i) => (
