@@ -6,6 +6,9 @@ debug.log
 second_brain_site/
 second_brain/
 
+# Local app config and secrets (e.g. .env.local); see CLAUDE.md for setup
+config/
+
 # Local docs, agent configs, vector/data artifacts (not versioned)
 docs/
 .agent/
