@@ -249,5 +249,37 @@ class ChatStreamResponseV3(BaseModel):
     )
 
 
+class SessionTitleLookupRequest(BaseModel):
+    """Request body for POST /agents/session-titles."""
+
+    model_config = ConfigDict(strict=True, extra="forbid")
+
+    session_ids: list[str] = Field(..., max_length=2000)
+
+
+class SessionTitleLookupResponse(BaseModel):
+    """Custom titles keyed by session_id."""
+
+    model_config = ConfigDict(strict=True)
+
+    titles: dict[str, str] = Field(default_factory=dict)
+
+
+class SessionTitleUpdate(BaseModel):
+    """Request body for PATCH /agents/sessions/{session_id}."""
+
+    model_config = ConfigDict(strict=True, extra="forbid")
+
+    title: str = Field(..., min_length=1, max_length=200)
+
+
+class SessionDeleteResponse(BaseModel):
+    """Response for DELETE /agents/sessions/{session_id}."""
+
+    model_config = ConfigDict(strict=True)
+
+    deleted: int = Field(..., ge=0, description="Rows removed from rag_conversations")
+
+
 # Rebuild models to ensure all forward references are resolved
 ChatStreamRequest.model_rebuild()

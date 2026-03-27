@@ -34,6 +34,10 @@ from vestry.presentation.schemas.agents import (
     ProposalDecisionRequest,
     ProposalDecisionResponse,
     ProposalResponse,
+    SessionDeleteResponse,
+    SessionTitleLookupRequest,
+    SessionTitleLookupResponse,
+    SessionTitleUpdate,
     VerifyRequest,
     VerifyResponse,
 )
@@ -286,6 +290,48 @@ async def get_sessions(
         List of session IDs ordered by most recent activity.
     """
     return await service.get_sessions(limit=limit)
+
+
+@router.post(
+    "/session-titles",
+    dependencies=[Depends(verify_bearer_token)],
+    response_model=SessionTitleLookupResponse,
+)
+async def lookup_session_titles(
+    body: SessionTitleLookupRequest,
+    service: Annotated[AnalysisService, Depends(get_analysis_service)],
+) -> SessionTitleLookupResponse:
+    """Return persisted custom titles for the requested session ids."""
+    titles = await service.get_session_titles(body.session_ids)
+    return SessionTitleLookupResponse(titles=titles)
+
+
+@router.patch(
+    "/sessions/{session_id}",
+    dependencies=[Depends(verify_bearer_token)],
+)
+async def patch_session(
+    session_id: str,
+    body: SessionTitleUpdate,
+    service: Annotated[AnalysisService, Depends(get_analysis_service)],
+) -> dict[str, str]:
+    """Set the user-visible title for a chat session."""
+    await service.set_session_title(session_id, body.title.strip())
+    return {"status": "ok"}
+
+
+@router.delete(
+    "/sessions/{session_id}",
+    dependencies=[Depends(verify_bearer_token)],
+    response_model=SessionDeleteResponse,
+)
+async def delete_session(
+    session_id: str,
+    service: Annotated[AnalysisService, Depends(get_analysis_service)],
+) -> SessionDeleteResponse:
+    """Delete all stored messages and metadata for a session."""
+    deleted = await service.delete_session(session_id)
+    return SessionDeleteResponse(deleted=deleted)
 
 
 @router.get(

@@ -230,6 +230,14 @@ class MemoryService:
             ON rag_conversations (session_id, created_at DESC)
         """)
 
+        await conn.execute("""
+            CREATE TABLE IF NOT EXISTS rag_session_meta (
+                session_id TEXT PRIMARY KEY,
+                title TEXT NOT NULL,
+                updated_at TIMESTAMPTZ DEFAULT NOW()
+            )
+        """)
+
         logger.debug("rag_conversations_table_ensured")
 
     async def _create_tiered_tables_if_needed(self, conn: asyncpg.Connection) -> None:
@@ -1634,15 +1642,34 @@ class MemoryService:
 
     async def delete_session(self, session_id: str) -> int:
         """
-        Delete all interactions from a session.
+        Delete all interactions and metadata for a session.
 
         Args:
             session_id: The session to delete
 
         Returns:
-            Number of interactions deleted
+            Number of rows deleted from rag_conversations
         """
+        self._verification_cache.pop(session_id, None)
+
         async with self._connection() as conn:
+            if self._use_tiered:
+                await conn.execute(
+                    "DELETE FROM rag_memory_entity WHERE source_session_id = $1",
+                    session_id,
+                )
+                await conn.execute(
+                    "DELETE FROM rag_memory_short WHERE session_id = $1",
+                    session_id,
+                )
+                await conn.execute(
+                    "DELETE FROM rag_memory_long WHERE session_id = $1",
+                    session_id,
+                )
+            await conn.execute(
+                "DELETE FROM rag_session_meta WHERE session_id = $1",
+                session_id,
+            )
             result = await conn.execute(
                 """
                 DELETE FROM rag_conversations
@@ -1658,6 +1685,37 @@ class MemoryService:
             deleted_count=deleted,
         )
         return deleted
+
+    async def upsert_session_title(self, session_id: str, title: str) -> None:
+        """Set or update the user-visible title for a session."""
+        async with self._connection() as conn:
+            await conn.execute(
+                """
+                INSERT INTO rag_session_meta (session_id, title, updated_at)
+                VALUES ($1, $2, NOW())
+                ON CONFLICT (session_id) DO UPDATE SET
+                    title = EXCLUDED.title,
+                    updated_at = NOW()
+                """,
+                session_id,
+                title,
+            )
+        logger.info("session_title_upserted", session_id=session_id)
+
+    async def get_session_titles_for_ids(self, session_ids: list[str]) -> dict[str, str]:
+        """Return custom titles for the given session ids (subset may be empty)."""
+        if not session_ids:
+            return {}
+        async with self._connection() as conn:
+            rows = await conn.fetch(
+                """
+                SELECT session_id, title
+                FROM rag_session_meta
+                WHERE session_id = ANY($1::text[])
+                """,
+                session_ids,
+            )
+        return {row["session_id"]: row["title"] for row in rows}
 
     async def count_interactions(self, session_id: str | None = None) -> int:
         """

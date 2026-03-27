@@ -219,6 +219,16 @@ class AnalysisService:
         )
         return [_normalize_session_history_item(dict(row)) for row in raw]
 
+    async def delete_session(self, session_id: str) -> int:
+        """Delete session data in RAG memory."""
+        return await self._pipeline.delete_session(session_id)
+
+    async def set_session_title(self, session_id: str, title: str) -> None:
+        await self._pipeline.set_session_title(session_id, title)
+
+    async def get_session_titles(self, session_ids: list[str]) -> dict[str, str]:
+        return await self._pipeline.get_session_titles(session_ids)
+
 
 # =====================================================
 # Factory Function

@@ -1146,6 +1146,19 @@ export default function ChatPage() {
     setChatHistory([])
   }
 
+  const handleSessionDeleted = useCallback(
+    (deletedId: string) => {
+      if (deletedId !== sessionId) return
+      abortActiveStream()
+      const newId = crypto.randomUUID()
+      setSessionId(newId)
+      setStorageItem(SESSION_STORAGE_KEY, newId)
+      setChatHistory([])
+      setSessionRefreshTrigger((prev) => prev + 1)
+    },
+    [sessionId, abortActiveStream]
+  )
+
   const handleApprovalDecision = useCallback(
     async (messageId: number, proposalId: string, approved: boolean) => {
       const response = await customFetch<{
@@ -1203,6 +1216,7 @@ export default function ChatPage() {
             currentSessionId={sessionId}
             onSessionSelect={handleSessionSelect}
             onNewSession={handleNewSession}
+            onSessionDeleted={handleSessionDeleted}
             refreshTrigger={sessionRefreshTrigger}
           />
         </aside>

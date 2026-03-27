@@ -323,3 +323,18 @@ class IPipelineService(Protocol):
             List of interaction dicts with query and response_summary.
         """
         ...
+
+    @abstractmethod
+    async def delete_session(self, session_id: str) -> int:
+        """Delete all stored data for a session. Returns rag_conversations row count removed."""
+        ...
+
+    @abstractmethod
+    async def set_session_title(self, session_id: str, title: str) -> None:
+        """Persist a user-visible session title."""
+        ...
+
+    @abstractmethod
+    async def get_session_titles(self, session_ids: list[str]) -> dict[str, str]:
+        """Map session_id to custom title for ids that have one."""
+        ...
