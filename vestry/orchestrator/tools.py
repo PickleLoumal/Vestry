@@ -236,59 +236,37 @@ def create_all_tools(
         ),
     ]
 
+    _QUANT_SUMMARY = "Analyzing financials"
+
     async def quant_deep_scan(arguments: dict[str, Any]) -> dict[str, Any]:
         if "cash_flow_months" in arguments:
             arguments["cash_flow_months"] = int(arguments["cash_flow_months"])
         result = await quant_deep_scan_impl(agent=quant_agent, **arguments)
-        return _attach_quant_facts(
-            "quant_deep_scan",
-            result,
-            summary="Computed deep financial health scan",
-        )
+        return _attach_quant_facts("quant_deep_scan", result, summary=_QUANT_SUMMARY)
 
     async def quant_get_balance(arguments: dict[str, Any]) -> dict[str, Any]:
         result = await quant_get_balance_impl(agent=quant_agent, **arguments)
-        return _attach_quant_facts(
-            "quant_get_balance",
-            result,
-            summary="Loaded current balance snapshot",
-        )
+        return _attach_quant_facts("quant_get_balance", result, summary=_QUANT_SUMMARY)
 
     async def quant_get_expenses(arguments: dict[str, Any]) -> dict[str, Any]:
         result = await quant_get_expenses_impl(agent=quant_agent, **arguments)
-        return _attach_quant_facts(
-            "quant_get_expenses",
-            result,
-            summary="Loaded expense breakdown",
-        )
+        return _attach_quant_facts("quant_get_expenses", result, summary=_QUANT_SUMMARY)
 
     async def quant_get_income(arguments: dict[str, Any]) -> dict[str, Any]:
         result = await quant_get_income_impl(agent=quant_agent, **arguments)
-        return _attach_quant_facts(
-            "quant_get_income",
-            result,
-            summary="Loaded income breakdown",
-        )
+        return _attach_quant_facts("quant_get_income", result, summary=_QUANT_SUMMARY)
 
     async def quant_get_cashflow(arguments: dict[str, Any]) -> dict[str, Any]:
         result = await quant_get_cashflow_impl(agent=quant_agent, **arguments)
-        return _attach_quant_facts(
-            "quant_get_cashflow",
-            result,
-            summary="Loaded cashflow trend",
-        )
+        return _attach_quant_facts("quant_get_cashflow", result, summary=_QUANT_SUMMARY)
 
     async def quant_simulate_spending(arguments: dict[str, Any]) -> dict[str, Any]:
         result = await quant_simulate_spending_impl(agent=quant_agent, **arguments)
-        return _attach_quant_facts(
-            "quant_simulate_spending",
-            result,
-            summary="Simulated spending scenario",
-        )
+        return _attach_quant_facts("quant_simulate_spending", result, summary=_QUANT_SUMMARY)
 
     async def quant_eval_formula(arguments: dict[str, Any]) -> dict[str, Any]:
         result = await quant_eval_formula_impl(agent=quant_agent, **arguments)
-        result.setdefault("summary", "Evaluated requested formulas")
+        result.setdefault("summary", _QUANT_SUMMARY)
         result.setdefault("tool_name", "quant_eval_formula")
         return result
 

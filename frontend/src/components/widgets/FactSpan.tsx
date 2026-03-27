@@ -99,8 +99,12 @@ export const FactSpan = ({ fact, onSelect, selected = false, className }: FactSp
   const hoverId = `fact-hover-${fact.id}`
   const timeStr = formatFactHoverTime(fact.query_timestamp)
   const sourceStr = sourceLabelEn(fact)
-  const note = briefFactNoteEn(fact)
   const metaLine = [timeStr, sourceStr].filter(Boolean).join(' · ')
+  const metaEntries: [string, string][] = []
+  if (fact.field_path) metaEntries.push(['path', fact.field_path])
+  if (fact.api_endpoint) metaEntries.push(['endpoint', fact.api_endpoint])
+  if (fact.calculation_method) metaEntries.push(['calc', fact.calculation_method])
+  if (fact.tool_name) metaEntries.push(['tool', fact.tool_name])
 
   return (
     <>
@@ -136,7 +140,16 @@ export const FactSpan = ({ fact, onSelect, selected = false, className }: FactSp
             <div className="mt-0.5 text-[13px] text-zinc-900 tabular-nums">
               {fact.display_value}
             </div>
-            <p className="mt-1.5 text-[12px] font-normal leading-snug text-zinc-600">{note}</p>
+            {metaEntries.length > 0 && (
+              <div className="mt-1.5 space-y-0.5">
+                {metaEntries.map(([k, v]) => (
+                  <div key={k} className="flex gap-2 text-[11px] leading-tight">
+                    <span className="shrink-0 text-zinc-400">{k}</span>
+                    <span className="text-zinc-600 font-mono text-[10px] break-all">{v}</span>
+                  </div>
+                ))}
+              </div>
+            )}
             {metaLine ? (
               <div className="mt-1.5 text-[11px] text-zinc-400 tabular-nums">{metaLine}</div>
             ) : null}

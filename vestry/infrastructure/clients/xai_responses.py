@@ -73,6 +73,28 @@ def extract_response_text(response: Any) -> str:
     return "".join(text_parts).strip()
 
 
+def _extract_reasoning_summary(response: dict[str, Any]) -> str:
+    """Pull human-readable summary_text from reasoning output items.
+
+    xAI may include a ``type: "reasoning"`` output item whose ``summary``
+    array contains ``{type: "summary_text", text: "…"}`` entries.  When the
+    streaming session did *not* deliver ``reasoning_summary_text.delta``
+    events (common for grok-4), this gives us the same content as a
+    one-shot fallback so the frontend can display it in the thinking
+    timeline.
+    """
+    parts: list[str] = []
+    for item in response.get("output") or []:
+        if not isinstance(item, dict) or item.get("type") != "reasoning":
+            continue
+        for entry in item.get("summary") or []:
+            if isinstance(entry, dict) and entry.get("type") == "summary_text":
+                text = entry.get("text")
+                if isinstance(text, str) and text.strip():
+                    parts.append(text.strip())
+    return "\n".join(parts)
+
+
 def _add_source(
     source_map: dict[str, ResponseSource],
     *,
@@ -272,6 +294,7 @@ class XAIResponsesClient:
     ) -> AsyncGenerator[ResponseStreamEvent, None]:
         function_calls: dict[str, dict[str, Any]] = {}
         source_map: dict[str, ResponseSource] = {}
+        got_reasoning_deltas = False
 
         async with client.stream(
             "POST",
@@ -300,8 +323,11 @@ class XAIResponsesClient:
                     evt = data.get("type", "")
 
                     for result in self._process_event(
-                        evt, data, function_calls, source_map
+                        evt, data, function_calls, source_map,
+                        got_reasoning_deltas=got_reasoning_deltas,
                     ):
+                        if isinstance(result, ResponseReasoningDelta):
+                            got_reasoning_deltas = True
                         yield result
 
     def _process_event(
@@ -310,6 +336,8 @@ class XAIResponsesClient:
         data: dict[str, Any],
         function_calls: dict[str, dict[str, Any]],
         source_map: dict[str, ResponseSource],
+        *,
+        got_reasoning_deltas: bool = False,
     ) -> list[ResponseStreamEvent]:
         results: list[ResponseStreamEvent] = []
 
@@ -369,6 +397,12 @@ class XAIResponsesClient:
 
         elif evt == "response.completed":
             response = data.get("response") or {}
+
+            if not got_reasoning_deltas:
+                summary_text = _extract_reasoning_summary(response)
+                if summary_text:
+                    results.append(ResponseReasoningDelta(text=summary_text))
+
             for item in response.get("output") or []:
                 if isinstance(item, dict):
                     _collect_sources_from_item(item, source_map)

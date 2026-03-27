@@ -90,7 +90,7 @@ const TOOL_RESULT_PREVIEW_LIMIT = 28
 
 function indicatorValuesFromToolEvidence(
   evidence: unknown,
-): Array<{ indicator: string; value: string }> {
+): Array<{ indicator: string; value: string; group: string | null }> {
   if (!Array.isArray(evidence)) {
     return []
   }
@@ -103,7 +103,11 @@ function indicatorValuesFromToolEvidence(
       return da - db
     })
     .slice(0, TOOL_RESULT_PREVIEW_LIMIT)
-    .map((e) => ({ indicator: e.label as string, value: e.display_value as string }))
+    .map((e) => {
+      const g = e.group
+      const group = typeof g === 'string' && g.trim() ? g.trim() : null
+      return { indicator: e.label as string, value: e.display_value as string, group }
+    })
 }
 
 function metadataForToolEnd(raw: Record<string, unknown>): Record<string, unknown> {

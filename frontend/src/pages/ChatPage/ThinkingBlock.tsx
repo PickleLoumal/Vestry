@@ -1,4 +1,4 @@
-import { memo, useState, useEffect, useMemo, useId, useRef } from 'react';
+import { memo, useState, useEffect, useMemo, useId } from 'react';
 import type { ReactNode } from 'react';
 import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
 import { ChevronRightIcon } from '@/components/ui/Icons';
@@ -18,6 +18,8 @@ type TickerValueItem = {
 type IndicatorValueItem = {
   indicator: string;
   value?: number | string | null;
+  /** FactRow.group from evidence; contiguous runs shape section breaks in the UI */
+  group?: string | null;
 };
 
 const toStringValue = (value: unknown): string | null => (
@@ -73,12 +75,17 @@ const toTickerValues = (value: unknown): TickerValueItem[] => (
 
 const toIndicatorValues = (value: unknown): IndicatorValueItem[] => (
   toRecordArray(value)
-    .map((entry) => ({
-      indicator: toStringValue(entry.indicator) ?? '',
-      value: typeof entry.value === 'number' || typeof entry.value === 'string'
-        ? entry.value
-        : null,
-    }))
+    .map((entry) => {
+      const rawG = entry.group
+      const group = typeof rawG === 'string' && rawG.trim() ? rawG.trim() : null
+      return {
+        indicator: toStringValue(entry.indicator) ?? '',
+        value: typeof entry.value === 'number' || typeof entry.value === 'string'
+          ? entry.value
+          : null,
+        group,
+      }
+    })
     .filter((entry) => entry.indicator.length > 0)
 );
 
@@ -146,6 +153,85 @@ const formatIndicatorLabel = (value: string): string => (
     })
     .join(' ')
 );
+
+/** Lowercase section titles — minimalist-typography */
+const FACT_GROUP_HEADING: Record<string, string> = {
+  income_total: 'income',
+  income_source: 'income sources',
+  income_share: 'income share',
+  expense_total: 'expenses',
+  expense_category: 'expense categories',
+  expense_share: 'expense share',
+  liquidity: 'liquidity',
+  risk: 'structure',
+  cashflow: 'cash flow',
+}
+
+const indicatorGroupHeading = (key: string): string => (
+  FACT_GROUP_HEADING[key] ?? key.replace(/_/g, ' ').toLowerCase()
+)
+
+const indicatorValueToText = (item: IndicatorValueItem): string => {
+  const v = item.value
+  if (v == null) return '—'
+  if (typeof v === 'number') return formatNumber(v)
+  return v
+}
+
+/** Group by key — stable insertion order via Map; items within each group keep their backend ordering. */
+const groupIndicatorsByKey = (
+  items: IndicatorValueItem[],
+): Array<{ key: string | null; rows: IndicatorValueItem[] }> => {
+  const map = new Map<string | null, IndicatorValueItem[]>()
+  for (const item of items) {
+    const k = item.group && item.group.trim() ? item.group : null
+    const arr = map.get(k)
+    if (arr) {
+      arr.push(item)
+    } else {
+      map.set(k, [item])
+    }
+  }
+  return Array.from(map.entries(), ([key, rows]) => ({ key, rows }))
+}
+
+const renderIndicatorValuesContent = (items: IndicatorValueItem[]): ReactNode => {
+  const hasAnyGroup = items.some((x) => x.group != null && String(x.group).trim() !== '')
+  if (!hasAnyGroup) {
+    return (
+      <div className="flex flex-wrap gap-x-5 gap-y-1">
+        {items.map((item, i) => (
+          <span key={`${i}-${item.indicator}`}>
+            <span className="text-zinc-500">{formatIndicatorLabel(item.indicator)}</span>
+            <span className="ml-2 text-zinc-700 tabular-nums">{indicatorValueToText(item)}</span>
+          </span>
+        ))}
+      </div>
+    )
+  }
+  const sections = groupIndicatorsByKey(items)
+  return (
+    <div className="space-y-4">
+      {sections.map((sec, si) => (
+        <div key={`${String(sec.key)}-${si}`}>
+          {sec.key ? (
+            <div className="text-[11px] font-medium text-zinc-500 select-none mb-1.5">
+              {indicatorGroupHeading(sec.key).replace(/^./, (c) => c.toUpperCase())}
+            </div>
+          ) : null}
+          <div className="flex flex-wrap gap-x-5 gap-y-1 text-[13px] leading-relaxed">
+            {sec.rows.map((item, ri) => (
+              <span key={`${si}-${ri}-${item.indicator}`}>
+                <span className="text-zinc-500">{formatIndicatorLabel(item.indicator)}</span>
+                <span className="ml-2 text-zinc-700 tabular-nums">{indicatorValueToText(item)}</span>
+              </span>
+            ))}
+          </div>
+        </div>
+      ))}
+    </div>
+  )
+}
 
 const toSourceLabel = (value: string): string => {
   if (!value) {
@@ -407,9 +493,13 @@ const extractToolDisplayData = (toolName: string | null, meta: MetadataValue): T
   return out;
 };
 
+/** Matches tool-step header first column so verb + tool slug lines up with meta `Data` / body column. */
+const META_ROW_GAP_CLASS = 'gap-3';
+const META_LABEL_COL_CLASS = 'w-14 shrink-0';
+
 const renderMetaRow = (label: string, content: ReactNode) => (
-  <div className="flex items-start gap-4 leading-relaxed">
-    <span className="w-12 shrink-0 text-[11px] font-medium text-zinc-500 select-none pt-[4px]">{label}</span>
+  <div className={`flex items-start ${META_ROW_GAP_CLASS} leading-relaxed`}>
+    <span className={`${META_LABEL_COL_CLASS} text-[11px] font-medium text-zinc-500 select-none py-0.5`}>{label}</span>
     <div className="min-w-0 flex-1 text-[13px] text-zinc-700 font-sans">{content}</div>
   </div>
 );
@@ -418,10 +508,13 @@ type InterleavedSegment =
   | { kind: 'reasoning'; text: string }
   | { kind: 'tool'; step: LogChunk };
 
+/** Verb shown when a tool finishes; wire format stays `Completed <tool>` for logs/API. */
+const TOOL_FINISHED_VERB = 'Executed';
+
 const renderStepAction = (action: string) => {
   const patterns: [RegExp, (m: RegExpMatchArray) => React.ReactNode][] = [
     [/^Completed\s+(.+)$/, (m) => (
-      <><span className="text-zinc-400 font-normal">Completed</span>{' '}<span className="font-mono text-[12px] text-zinc-700 tracking-tight">{m[1]}</span></>
+      <><span className="text-zinc-700 font-normal">{TOOL_FINISHED_VERB}</span>{' '}<span className="font-mono text-[12px] text-zinc-500 tracking-tight">{m[1]}</span></>
     )],
     [/^Calling\s+(.+)$/, (m) => (
       <><span className="text-zinc-400 font-normal">Calling</span>{' '}<span className="font-mono text-[12px] text-zinc-700 tracking-tight">{m[1]}</span></>
@@ -551,7 +644,58 @@ const renderStepAction = (action: string) => {
   return <span>{action}</span>;
 };
 
+/** Two-column layout aligned with `renderMetaRow`: verb in label column, tool slug in content column. */
+const renderAlignedToolHeaderAction = (action: string, chevron: ReactNode | null) => {
+  const completed = action.match(/^Completed\s+(.+)$/);
+  if (completed) {
+    return (
+      <div className={`flex items-baseline ${META_ROW_GAP_CLASS} min-w-0`}>
+        <span className={`${META_LABEL_COL_CLASS} text-[13px] font-normal text-zinc-700 py-0.5`}>{TOOL_FINISHED_VERB}</span>
+        <span className="min-w-0 flex-1 flex items-baseline gap-1.5 text-[13px] text-zinc-700 leading-relaxed">
+          <span className="font-mono text-[12px] text-zinc-500 tracking-tight">{completed[1]}</span>
+          {chevron}
+        </span>
+      </div>
+    );
+  }
+  const calling = action.match(/^Calling\s+(.+)$/);
+  if (calling) {
+    return (
+      <div className={`flex items-baseline ${META_ROW_GAP_CLASS} min-w-0`}>
+        <span className={`${META_LABEL_COL_CLASS} text-[13px] font-normal text-zinc-400 py-0.5`}>Calling</span>
+        <span className="min-w-0 flex-1 flex items-baseline gap-1.5 text-[13px] text-zinc-700 leading-relaxed">
+          <span className="font-mono text-[12px] text-zinc-700 tracking-tight">{calling[1]}</span>
+          {chevron}
+        </span>
+      </div>
+    );
+  }
+  const failed = action.match(/^Failed\s+([^:]+):\s*(.+)$/);
+  if (failed) {
+    return (
+      <div className={`flex items-baseline ${META_ROW_GAP_CLASS} min-w-0`}>
+        <span className={`${META_LABEL_COL_CLASS} text-[13px] font-normal text-zinc-400 py-0.5`}>Failed</span>
+        <span className="min-w-0 flex-1 flex items-baseline gap-1.5 text-[13px] text-zinc-700 leading-relaxed">
+          <span className="font-mono text-[12px] text-zinc-700 tracking-tight">{failed[1]}</span>
+          <span className="text-zinc-400 text-[11px] truncate max-w-[200px]">{failed[2]}</span>
+          {chevron}
+        </span>
+      </div>
+    );
+  }
+  return (
+    <span className="flex items-baseline gap-1.5 text-[13px] text-zinc-700 leading-relaxed">
+      {renderStepAction(action)}
+      {chevron}
+    </span>
+  );
+};
+
 const ToolStepRow = ({ step }: { step: LogChunk }) => {
+  const [isExpanded, setIsExpanded] = useState(false);
+  const panelId = useId();
+  const shouldReduceMotion = useReducedMotion();
+
   const metadata = (step.metadata ?? {}) as MetadataValue;
   const toolDisplay = extractToolDisplayData(toStringValue(metadata.tool), metadata);
   const provider = toStringValue(metadata.provider);
@@ -566,7 +710,6 @@ const ToolStepRow = ({ step }: { step: LogChunk }) => {
   const directIndicators = toIndicatorValues(metadata.indicator_values);
   const indicatorValues = directIndicators.length > 0 ? directIndicators : toolDisplay.indicatorValues;
   const durationMs = toNumberValue(metadata.duration_ms);
-  const summaryLine = toStringValue(metadata.summary);
   const reasoning = toStringValue(metadata.reasoning) ?? toolDisplay.reasoning;
   const shockProfile = toStringValue(metadata.shock_profile);
   const shockIncomeDropPct = toNumberValue(metadata.shock_income_drop_pct);
@@ -590,8 +733,7 @@ const ToolStepRow = ({ step }: { step: LogChunk }) => {
   const showTickers = tickers.length > 0 && tickerValues.length === 0;
   const showIndicators = indicators.length > 0 && indicatorValues.length === 0;
   const hasMetadata = Boolean(
-    summaryLine
-    || sourceItems.length
+    sourceItems.length
     || showTickers
     || showIndicators
     || tickerValues.length
@@ -600,65 +742,91 @@ const ToolStepRow = ({ step }: { step: LogChunk }) => {
     || hasShockParams
   );
 
+  const chevronControl = (
+    <motion.span
+      aria-hidden="true"
+      animate={{ rotate: isExpanded ? 90 : 0 }}
+      transition={shouldReduceMotion ? { duration: 0 } : { duration: 0.15 }}
+      className="text-zinc-400 opacity-0 group-hover:opacity-100 transition-opacity self-center"
+    >
+      <ChevronRightIcon className="h-3 w-3" strokeWidth={1.5} />
+    </motion.span>
+  );
+
+  const metadataPanel = (
+    <div className="mt-2 space-y-2">
+      {sourceItems.length > 0 && renderMetaRow('Sources', (
+        <div className="flex flex-wrap gap-2 items-center">
+          {sourceItems.map((item, i) => (
+            item.href
+              ? <a key={i} href={item.href} target="_blank" rel="noopener noreferrer" className="bg-zinc-100 hover:bg-zinc-200 text-zinc-600 px-2 py-0.5 rounded text-[11px] transition-colors truncate max-w-[200px]">{item.label}</a>
+              : <span key={i} className="bg-zinc-100 text-zinc-600 px-2 py-0.5 rounded text-[11px]">{item.label}</span>
+          ))}
+          {sourceOverflowCount > 0 && <span className="text-zinc-400 text-[11px]">+{sourceOverflowCount}</span>}
+        </div>
+      ))}
+      {tickerValues.length > 0 && renderMetaRow('Prices', (
+        <div className="flex flex-wrap gap-x-5 gap-y-1">
+          {tickerValues.map((item, i) => (
+            <span key={i}>
+              <span className="text-zinc-500">{item.ticker}</span>
+              <span className="ml-2 text-zinc-900">{formatCurrencyValue(item.price ?? 0, item.currency)}</span>
+              {item.change_percent != null && (
+                <span className={`ml-1.5 text-[11px] ${item.change_percent >= 0 ? 'text-emerald-500/60' : 'text-rose-500/60'}`}>
+                  {formatPercentValue(item.change_percent)}
+                </span>
+              )}
+            </span>
+          ))}
+        </div>
+      ))}
+      {showTickers && renderMetaRow('Tickers', tickers.join(', '))}
+      {indicatorValues.length > 0 && renderMetaRow('Data', renderIndicatorValuesContent(indicatorValues))}
+      {showIndicators && renderMetaRow('Data', indicators.map(formatIndicatorLabel).join(', '))}
+      {hasShockParams && renderMetaRow('Shock', (
+        <div className="flex flex-wrap gap-x-4 gap-y-1">
+          {shockProfile && <span><span className="text-zinc-500">Profile</span><span className="ml-2 font-mono text-[12px] text-zinc-700 tracking-tight">{shockProfile}</span></span>}
+          {shockIncomeDisplay && <span><span className="text-zinc-500">Income</span><span className="ml-2 text-zinc-700 tabular-nums">{shockIncomeDisplay}</span></span>}
+          {shockExpenseDisplay && <span><span className="text-zinc-500">Expense</span><span className="ml-2 text-zinc-700 tabular-nums">{shockExpenseDisplay}</span></span>}
+        </div>
+      ))}
+      {reasoning && renderMetaRow('Reason', <span className="text-zinc-500 text-[12px]">{reasoning}</span>)}
+    </div>
+  );
+
   return (
     <div className="py-1.5">
-      <div className="flex items-baseline justify-between gap-4 text-[13px] text-zinc-700 leading-relaxed">
-        {renderStepAction(step.action)}
-        {headerMeta && <span className="text-[11px] text-zinc-400 select-none whitespace-nowrap">{headerMeta}</span>}
-      </div>
-      {hasMetadata && (
-        <div className="mt-2 space-y-2">
-          {summaryLine && renderMetaRow(
-            'Summary',
-            <span className="text-zinc-700 text-[12px] leading-snug">{summaryLine}</span>,
-          )}
-          {sourceItems.length > 0 && renderMetaRow('Sources', (
-            <div className="flex flex-wrap gap-2 items-center">
-              {sourceItems.map((item, i) => (
-                item.href
-                  ? <a key={i} href={item.href} target="_blank" rel="noopener noreferrer" className="bg-zinc-100 hover:bg-zinc-200 text-zinc-600 px-2 py-0.5 rounded text-[11px] transition-colors truncate max-w-[200px]">{item.label}</a>
-                  : <span key={i} className="bg-zinc-100 text-zinc-600 px-2 py-0.5 rounded text-[11px]">{item.label}</span>
-              ))}
-              {sourceOverflowCount > 0 && <span className="text-zinc-400 text-[11px]">+{sourceOverflowCount}</span>}
-            </div>
-          ))}
-          {tickerValues.length > 0 && renderMetaRow('Prices', (
-            <div className="flex flex-wrap gap-x-5 gap-y-1">
-              {tickerValues.map((item, i) => (
-                <span key={i}>
-                  <span className="text-zinc-500">{item.ticker}</span>
-                  <span className="ml-2 text-zinc-900">{formatCurrencyValue(item.price ?? 0, item.currency)}</span>
-                  {item.change_percent != null && (
-                    <span className={`ml-1.5 text-[11px] ${item.change_percent >= 0 ? 'text-emerald-500/60' : 'text-rose-500/60'}`}>
-                      {formatPercentValue(item.change_percent)}
-                    </span>
-                  )}
-                </span>
-              ))}
-            </div>
-          ))}
-          {showTickers && renderMetaRow('Tickers', tickers.join(', '))}
-          {indicatorValues.length > 0 && renderMetaRow('Data', (
-            <div className="flex flex-wrap gap-x-5 gap-y-1">
-              {indicatorValues.map((item, i) => (
-                <span key={i}>
-                  <span className="text-zinc-500">{formatIndicatorLabel(item.indicator)}</span>
-                  <span className="ml-2 text-zinc-900">{item.value}</span>
-                </span>
-              ))}
-            </div>
-          ))}
-          {showIndicators && renderMetaRow('Data', indicators.map(formatIndicatorLabel).join(', '))}
-          {hasShockParams && renderMetaRow('Shock', (
-            <div className="flex flex-wrap gap-x-4 gap-y-1">
-              {shockProfile && <span><span className="text-zinc-500">Profile</span><span className="ml-2 font-mono text-[12px] text-zinc-700 tracking-tight">{shockProfile}</span></span>}
-              {shockIncomeDisplay && <span><span className="text-zinc-500">Income</span><span className="ml-2 text-zinc-700 tabular-nums">{shockIncomeDisplay}</span></span>}
-              {shockExpenseDisplay && <span><span className="text-zinc-500">Expense</span><span className="ml-2 text-zinc-700 tabular-nums">{shockExpenseDisplay}</span></span>}
-            </div>
-          ))}
-          {reasoning && renderMetaRow('Reason', <span className="text-zinc-500 text-[12px]">{reasoning}</span>)}
+      {hasMetadata ? (
+        <button
+          type="button"
+          onClick={() => setIsExpanded((v) => !v)}
+          aria-expanded={isExpanded}
+          aria-controls={panelId}
+          className="group flex w-full items-baseline justify-between gap-4 text-left focus-visible:outline-none cursor-pointer"
+        >
+          <div className="min-w-0 flex-1">{renderAlignedToolHeaderAction(step.action, chevronControl)}</div>
+          {headerMeta && <span className="shrink-0 text-[11px] text-zinc-400 select-none whitespace-nowrap">{headerMeta}</span>}
+        </button>
+      ) : (
+        <div className="flex items-baseline justify-between gap-4 text-[13px] text-zinc-700 leading-relaxed">
+          <div className="min-w-0 flex-1">{renderAlignedToolHeaderAction(step.action, null)}</div>
+          {headerMeta && <span className="text-[11px] text-zinc-400 select-none whitespace-nowrap">{headerMeta}</span>}
         </div>
       )}
+      <AnimatePresence initial={false}>
+        {isExpanded && (
+          <motion.div
+            id={panelId}
+            initial={shouldReduceMotion ? false : { opacity: 0, height: 0 }}
+            animate={{ opacity: 1, height: 'auto' }}
+            exit={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, height: 0 }}
+            transition={shouldReduceMotion ? { duration: 0 } : { duration: 0.2, ease: [0.23, 1, 0.32, 1] }}
+            className="overflow-hidden"
+          >
+            {metadataPanel}
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 };
@@ -682,8 +850,19 @@ const tightenAfterBoldHeadings = (text: string): string =>
     .replace(/\*\*([^*]+)\*\*(?:\r?\n)+[ \t]*(?=\S)/g, '**$1**')
     .replace(/\*\*([^*]+)\*\*(?:\r?\n)+[ \t]*$/g, '**$1**');
 
-const renderReasoningInline = (text: string): ReactNode[] => {
-  const cleaned = tightenAfterBoldHeadings(text.replace(REF_RE, ''));
+/** Collapse 2+ newlines before a `**heading**` — models emit `\n\n\n**Section**` which renders as blank lines under `pre-wrap`. */
+const collapseBlankLinesBeforeBoldHeadings = (text: string): string =>
+  text.replace(/(?:\r?\n){2,}\s*(?=\*\*)/g, '\n');
+
+const renderReasoningInline = (
+  text: string,
+  { finalize = true }: { finalize?: boolean } = {},
+): ReactNode[] => {
+  let cleaned = tightenAfterBoldHeadings(text.replace(REF_RE, ''));
+  if (finalize) {
+    cleaned = collapseBlankLinesBeforeBoldHeadings(cleaned);
+    cleaned = cleaned.replace(/(?:\r?\n|\u00a0)+$/g, '').trimEnd();
+  }
   const parts: ReactNode[] = [];
   let lastIndex = 0;
   let boldOrdinal = 0;
@@ -722,53 +901,6 @@ const renderReasoningInline = (text: string): ReactNode[] => {
   }
   return parts;
 };
-
-// ---------------------------------------------------------------------------
-// Lightweight SSE simulation for reasoning text.
-// Progressively reveals newly arriving text so large Gemini thought-summary
-// chunks don't flash in all at once. Already-revealed chars stay instantly.
-// ---------------------------------------------------------------------------
-const CHARS_PER_FRAME = 3;
-const FRAME_INTERVAL_MS = 12;
-
-const StreamingReasoningText = memo(({
-  text,
-  isStreaming,
-}: {
-  text: string;
-  isStreaming: boolean;
-}) => {
-  const revealedRef = useRef(0);
-  const [revealed, setRevealed] = useState(text.length);
-
-  useEffect(() => {
-    if (!isStreaming) {
-      revealedRef.current = text.length;
-      setRevealed(text.length);
-      return;
-    }
-    if (revealedRef.current >= text.length) return;
-
-    let rafId: number;
-    let lastTime = 0;
-    const step = (now: number) => {
-      if (now - lastTime >= FRAME_INTERVAL_MS) {
-        lastTime = now;
-        revealedRef.current = Math.min(revealedRef.current + CHARS_PER_FRAME, text.length);
-        setRevealed(revealedRef.current);
-      }
-      if (revealedRef.current < text.length) {
-        rafId = requestAnimationFrame(step);
-      }
-    };
-    rafId = requestAnimationFrame(step);
-    return () => cancelAnimationFrame(rafId);
-  }, [text, isStreaming]);
-
-  const visibleText = text.slice(0, revealed);
-  return <>{renderReasoningInline(visibleText)}</>;
-});
-StreamingReasoningText.displayName = 'StreamingReasoningText';
 
 interface ThinkingBlockProps {
   steps: ThinkingTimelineEvent[];
@@ -855,7 +987,11 @@ const ThinkingBlockComponent = ({
     for (let i = interleaved.length - 1; i >= 0; i--) {
       const seg = interleaved[i];
       if (seg.kind === 'tool') {
-        result = seg.step.action;
+        const meta = (seg.step.metadata ?? {}) as Record<string, unknown>;
+        const summary = typeof meta.summary === 'string' && meta.summary.trim()
+          ? meta.summary.trim()
+          : null;
+        result = summary ?? seg.step.action;
         break;
       }
       if (seg.kind === 'reasoning') {
@@ -891,11 +1027,9 @@ const ThinkingBlockComponent = ({
           const isLastReasoning = i === lastReasoningIdx;
           return (
             <div key={`r-${i}`} className="text-[13px] leading-[1.55] text-zinc-500 whitespace-pre-wrap py-1">
-              {!isComplete && isLastReasoning ? (
-                <StreamingReasoningText text={seg.text} isStreaming />
-              ) : (
-                renderReasoningInline(seg.text)
-              )}
+              {renderReasoningInline(seg.text, {
+                finalize: isComplete || !isLastReasoning,
+              })}
             </div>
           );
         }
