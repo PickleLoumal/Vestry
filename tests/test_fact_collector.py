@@ -109,12 +109,12 @@ def test_extract_quant_facts_emits_runway_and_net_worth() -> None:
     rows = extract_quant_facts(payload)
     labels = {r["label"] for r in rows}
     assert "Net Worth" in labels
-    assert "Runway" in labels
+    assert "Runway (3-mo)" in labels
     nw = next(r for r in rows if r["label"] == "Net Worth")
     assert nw["source"] == "quant"
     assert nw["field_path"] == "metrics.net_worth.net_worth"
     assert nw["numeric_value"] == 4_000_000.0
-    rw = next(r for r in rows if r["label"] == "Runway")
+    rw = next(r for r in rows if r["label"] == "Runway (3-mo)")
     assert rw["source"] == "calc"
     assert rw["numeric_value"] == 6.2
     assert rw["unit"] == "months"
@@ -247,7 +247,7 @@ def test_extract_quant_facts_uses_income_breakdown_and_skips_zero_light_report_m
     assert "Total Income" in labels
     assert "Income: 工资" in labels
     assert "Income Share: 工资" in labels
-    assert "Runway" not in labels
+    assert not any(l.startswith("Runway") for l in labels)
     assert "Burn Rate" not in labels
     assert "Avg Monthly Income" not in labels
 
@@ -288,13 +288,128 @@ def test_extract_quant_facts_uses_expense_breakdown_and_skips_zero_light_report_
     assert "Total Expense" in labels
     assert "Expense: 住房" in labels
     assert "Expense Share: 住房" in labels
-    assert "Runway" not in labels
+    assert not any(l.startswith("Runway") for l in labels)
     assert "Burn Rate" not in labels
     assert "Avg Monthly Expense" not in labels
 
     total = next(r for r in rows if r["label"] == "Total Expense")
     assert total["numeric_value"] == pytest.approx(26_262.71)
     assert total["field_path"] == "expense_breakdown.total_expense"
+
+
+def test_extract_quant_facts_skips_placeholder_runway_for_cashflow_light_report() -> None:
+    payload = {
+        "report": {
+            "metrics": {
+                "survival_runway": {
+                    "months": 0.0,
+                    "status": "N/A - Limited Query",
+                    "recommendation": "",
+                },
+                "burn_rate": {"mean": 12_223.73, "median": 12_223.73, "volatility": "Low"},
+                "avg_monthly_income": 36_568.38,
+                "avg_monthly_expense": 39_399.65,
+                "avg_monthly_net_flow": -2_831.27,
+                "cash_flow": [
+                    {"period": "2026-02", "income": 38_000.0, "expense": 44_000.0, "net": -6_000.0},
+                    {"period": "2026-03", "income": 35_136.76, "expense": 34_799.29, "net": 337.47},
+                ],
+            },
+            "meta": {"query_type": "cashflow", "months": 2},
+        },
+        "cash_flow": [
+            {"period": "2026-02", "income": 38_000.0, "expense": 44_000.0, "net": -6_000.0},
+            {"period": "2026-03", "income": 35_136.76, "expense": 34_799.29, "net": 337.47},
+        ],
+    }
+
+    rows = extract_quant_facts(payload)
+    labels = {r["label"] for r in rows}
+
+    assert not any(l.startswith("Runway") for l in labels)
+    assert "Burn Rate" in labels
+    assert "Avg Monthly Income" in labels
+    assert "Avg Monthly Expense" in labels
+
+
+def test_extract_quant_facts_skips_placeholder_runway_for_balance_light_report() -> None:
+    payload = {
+        "report": {
+            "metrics": {
+                "net_worth": {
+                    "total_assets": 120_000.0,
+                    "total_liabilities": 10_000.0,
+                    "net_worth": 110_000.0,
+                    "base_currency": "HKD",
+                    "assets_breakdown": [],
+                },
+                "survival_runway": {
+                    "months": 0.0,
+                    "status": "N/A - Limited Query",
+                    "recommendation": "",
+                },
+                "burn_rate": {"mean": 0.0, "median": 0.0, "volatility": "Unknown"},
+                "avg_monthly_income": 0.0,
+                "avg_monthly_expense": 0.0,
+                "avg_monthly_net_flow": 0.0,
+            },
+            "meta": {"query_type": "balance"},
+        },
+        "balance": {
+            "total_assets": 120_000.0,
+            "total_liabilities": 10_000.0,
+            "net_worth": 110_000.0,
+            "liquid_assets": 82_031.77,
+            "currency": "HKD",
+        },
+    }
+
+    rows = extract_quant_facts(payload)
+    labels = {r["label"] for r in rows}
+
+    assert "Net Worth" in labels
+    assert not any(l.startswith("Runway") for l in labels)
+    assert "Burn Rate" not in labels
+
+
+def test_extract_quant_facts_labels_deep_scan_runway_with_window() -> None:
+    payload_6 = {
+        "report": {
+            "metrics": {
+                "survival_runway": {
+                    "months": 6.710865165078566,
+                    "status": "Warning",
+                    "recommendation": "Reduce burn",
+                },
+            },
+            "meta": {"query_type": "deep_scan", "cash_flow_months": 6},
+        },
+    }
+
+    rows = extract_quant_facts(payload_6)
+    labels = {r["label"] for r in rows}
+
+    assert "Runway (6-mo)" in labels
+    runway = next(r for r in rows if r["label"] == "Runway (6-mo)")
+    assert runway["numeric_value"] == pytest.approx(6.710865165078566)
+    assert runway["display_value"] == "6.7个月"
+
+    payload_3 = {
+        "report": {
+            "metrics": {
+                "survival_runway": {
+                    "months": 10.1,
+                    "status": "Warning",
+                    "recommendation": "Reduce burn",
+                },
+            },
+            "meta": {"query_type": "deep_scan", "cash_flow_months": 3},
+        },
+    }
+
+    rows_3 = extract_quant_facts(payload_3)
+    labels_3 = {r["label"] for r in rows_3}
+    assert "Runway (3-mo)" in labels_3
 
 
 def test_data_references_from_facts_preserves_order_label_source_value() -> None:

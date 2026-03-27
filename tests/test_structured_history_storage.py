@@ -269,6 +269,110 @@ async def test_analysis_session_history_normalizes_legacy_and_structured_shapes(
 
 
 @pytest.mark.asyncio
+async def test_analysis_session_history_filters_legacy_placeholder_runway_facts() -> None:
+    class _Pipe:
+        async def get_session_history(self, session_id: str, limit: int = 50) -> list[dict]:
+            return [
+                {
+                    "id": "old-runway",
+                    "query": "详细全面地分析一下我这两个月的收支情况和我的经济情况",
+                    "response_summary": "s",
+                    "tools_used": ["quant_deep_scan", "quant_get_cashflow", "quant_get_balance"],
+                    "output_schema": "general_advice",
+                    "markdown": None,
+                    "source_urls": [],
+                    "thinking_steps": [
+                        {
+                            "kind": "tool_end",
+                            "tool_name": "quant_deep_scan",
+                            "evidence": [
+                                {
+                                    "id": "q_006",
+                                    "label": "Runway",
+                                    "tool_name": "quant_deep_scan",
+                                    "field_path": "metrics.survival_runway.months",
+                                    "numeric_value": 6.7,
+                                    "display_value": "6.7个月",
+                                }
+                            ],
+                        },
+                        {
+                            "kind": "tool_end",
+                            "tool_name": "quant_get_cashflow",
+                            "evidence": [
+                                {
+                                    "id": "q_028",
+                                    "label": "Runway",
+                                    "tool_name": "quant_get_cashflow",
+                                    "field_path": "metrics.survival_runway.months",
+                                    "numeric_value": 0.0,
+                                    "display_value": "0.0个月",
+                                }
+                            ],
+                        },
+                        {
+                            "kind": "tool_end",
+                            "tool_name": "quant_get_balance",
+                            "evidence": [
+                                {
+                                    "id": "q_071",
+                                    "label": "Runway",
+                                    "tool_name": "quant_get_balance",
+                                    "field_path": "metrics.survival_runway.months",
+                                    "numeric_value": 0.0,
+                                    "display_value": "0.0个月",
+                                }
+                            ],
+                        },
+                    ],
+                    "thinking_start_ms": None,
+                    "references": [],
+                    "formulas": {},
+                    "parts": [{"type": "text", "text": "Runway is "}, {"type": "ref", "fact_id": "q_006"}],
+                    "facts": [
+                        {
+                            "id": "q_006",
+                            "label": "Runway",
+                            "tool_name": "quant_deep_scan",
+                            "field_path": "metrics.survival_runway.months",
+                            "numeric_value": 6.7,
+                            "display_value": "6.7个月",
+                        },
+                        {
+                            "id": "q_028",
+                            "label": "Runway",
+                            "tool_name": "quant_get_cashflow",
+                            "field_path": "metrics.survival_runway.months",
+                            "numeric_value": 0.0,
+                            "display_value": "0.0个月",
+                        },
+                        {
+                            "id": "q_071",
+                            "label": "Runway",
+                            "tool_name": "quant_get_balance",
+                            "field_path": "metrics.survival_runway.months",
+                            "numeric_value": 0.0,
+                            "display_value": "0.0个月",
+                        },
+                    ],
+                    "formula_fact_ids": {},
+                    "created_at": "2025-01-01T00:00:00+00:00",
+                }
+            ]
+
+    svc = AnalysisService(pipeline_service=_Pipe())  # type: ignore[arg-type]
+    hist = await svc.get_session_history("old-runway-session", limit=10)
+
+    assert len(hist) == 1
+    item = hist[0]
+    assert [fact["id"] for fact in item["facts"]] == ["q_006"]
+    tool_end_steps = [step for step in item["thinking_steps"] if step.get("kind") == "tool_end"]
+    assert tool_end_steps[0]["evidence"][0]["id"] == "q_006"
+    assert tool_end_steps[1]["evidence"] == []
+    assert tool_end_steps[2]["evidence"] == []
+
+
+@pytest.mark.asyncio
 async def test_pipeline_get_session_history_includes_structured_fields_from_interaction():
     from vestry.application.services.pipeline import PipelineService
 

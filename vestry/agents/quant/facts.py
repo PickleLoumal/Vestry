@@ -10,6 +10,7 @@ from typing import Any
 # Cap category rows so the fact catalog stays usable in the UI and LLM context.
 _MAX_TOP_EXPENSE_FACTS = 24
 _MAX_INCOME_SOURCE_FACTS = 16
+_DEFAULT_DEEP_SCAN_WINDOW_MONTHS = 3
 
 
 def _coerce_float(value: Any) -> float | None:
@@ -72,6 +73,19 @@ def _meta_payload(payload: dict[str, Any]) -> dict[str, Any]:
     report = _nested_report(payload)
     nested_meta = report.get("meta") if isinstance(report, dict) else None
     return nested_meta if isinstance(nested_meta, dict) else {}
+
+
+def _coerce_int(value: Any) -> int | None:
+    if value is None or value == "":
+        return None
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value
+    try:
+        return int(str(value).strip())
+    except (TypeError, ValueError):
+        return None
 
 
 def _append_income_breakdown_facts(
@@ -249,11 +263,18 @@ def extract_quant_facts(payload: dict[str, Any]) -> list[dict[str, Any]]:
     metrics = _metrics_payload(payload)
     meta = _meta_payload(payload)
     query_type = str(meta.get("query_type") or "").strip().lower()
+    cash_flow_window_months = _coerce_int(
+        meta.get("cash_flow_months") or meta.get("months") or meta.get("time_window_months")
+    )
     income_breakdown = payload.get("income_breakdown")
     expense_breakdown = payload.get("expense_breakdown")
     has_narrow_breakdown = query_type in {"income_breakdown", "expense_breakdown"} or isinstance(
         income_breakdown, dict
     ) or isinstance(expense_breakdown, dict)
+    is_cashflow_query = query_type == "cashflow"
+    is_balance_query = query_type == "balance"
+    skip_runway_metric = has_narrow_breakdown or is_cashflow_query or is_balance_query
+    skip_burn_and_average_metrics = has_narrow_breakdown or is_balance_query
     base_currency_hint = "HKD"
 
     if isinstance(metrics, dict) and not has_narrow_breakdown:
@@ -349,27 +370,28 @@ def extract_quant_facts(payload: dict[str, Any]) -> list[dict[str, Any]]:
                     )
 
         sr = metrics.get("survival_runway")
-        if isinstance(sr, dict):
+        if isinstance(sr, dict) and not skip_runway_metric:
             months = _coerce_float(sr.get("months"))
             if months is not None:
+                window = cash_flow_window_months if cash_flow_window_months else _DEFAULT_DEEP_SCAN_WINDOW_MONTHS
+                runway_label = f"Runway ({window}-mo)"
+                runway_calc_method = f"Liquid assets / avg monthly burn ({window}-mo cash flow)"
                 rows.append(
                     {
                         "source": "calc",
                         "kind": "ratio",
-                        "label": "Runway",
+                        "label": runway_label,
                         "numeric_value": months,
                         "display_value": _display_months_cn(months),
                         "unit": "months",
                         "fact_scope": "derived",
                         "field_path": "metrics.survival_runway.months",
-                        "calculation_method": (
-                            "Liquid assets / average monthly burn rate"
-                        ),
+                        "calculation_method": runway_calc_method,
                     }
                 )
 
         br = metrics.get("burn_rate")
-        if isinstance(br, dict):
+        if isinstance(br, dict) and not skip_burn_and_average_metrics:
             mean = _coerce_float(br.get("mean"))
             if mean is not None:
                 rows.append(
@@ -389,7 +411,7 @@ def extract_quant_facts(payload: dict[str, Any]) -> list[dict[str, Any]]:
                 )
 
         ami = _coerce_float(metrics.get("avg_monthly_income"))
-        if ami is not None:
+        if ami is not None and not skip_burn_and_average_metrics:
             rows.append(
                 {
                     "source": "quant",
@@ -409,7 +431,7 @@ def extract_quant_facts(payload: dict[str, Any]) -> list[dict[str, Any]]:
                 }
             )
         ame = _coerce_float(metrics.get("avg_monthly_expense"))
-        if ame is not None:
+        if ame is not None and not skip_burn_and_average_metrics:
             rows.append(
                 {
                     "source": "quant",
@@ -429,7 +451,7 @@ def extract_quant_facts(payload: dict[str, Any]) -> list[dict[str, Any]]:
                 }
             )
         amnf = _coerce_float(metrics.get("avg_monthly_net_flow"))
-        if amnf is not None:
+        if amnf is not None and not skip_burn_and_average_metrics:
             rows.append(
                 {
                     "source": "quant",

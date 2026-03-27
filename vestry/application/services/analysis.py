@@ -10,6 +10,8 @@ from typing import Any
 
 from vestry.domain.interfaces import IPipelineService
 
+_LEGACY_PLACEHOLDER_RUNWAY_TOOLS = {"quant_get_cashflow", "quant_get_balance"}
+
 
 def _normalize_parts_list(value: Any) -> list[dict[str, Any]] | None:
     if not isinstance(value, list):
@@ -98,11 +100,52 @@ def _canonical_parts(item: dict[str, Any]) -> list[dict[str, Any]]:
     return []
 
 
+def _is_legacy_placeholder_runway_fact(fact: Any) -> bool:
+    if not isinstance(fact, dict):
+        return False
+    if fact.get("label") != "Runway":
+        return False
+    if fact.get("tool_name") not in _LEGACY_PLACEHOLDER_RUNWAY_TOOLS:
+        return False
+    if fact.get("field_path") != "metrics.survival_runway.months":
+        return False
+
+    try:
+        return float(fact.get("numeric_value")) == 0.0
+    except (TypeError, ValueError):
+        return False
+
+
+def _normalize_history_facts(value: Any) -> list[dict[str, Any]]:
+    if not isinstance(value, list):
+        return []
+    return [
+        fact
+        for fact in value
+        if isinstance(fact, dict) and not _is_legacy_placeholder_runway_fact(fact)
+    ]
+
+
+def _normalize_history_thinking_steps(value: Any) -> Any:
+    if not isinstance(value, list):
+        return value
+
+    steps: list[dict[str, Any]] = []
+    for step in value:
+        if not isinstance(step, dict):
+            continue
+        normalized_step = dict(step)
+        if isinstance(normalized_step.get("evidence"), list):
+            normalized_step["evidence"] = _normalize_history_facts(normalized_step["evidence"])
+        steps.append(normalized_step)
+    return steps
+
+
 def _normalize_session_history_item(item: dict[str, Any]) -> dict[str, Any]:
     """
     Stable API shape for canonical structured session history.
     """
-    facts = item.get("facts")
+    facts = _normalize_history_facts(item.get("facts"))
     formula_fact_ids = item.get("formula_fact_ids")
     return {
         "id": item.get("id"),
@@ -111,12 +154,13 @@ def _normalize_session_history_item(item: dict[str, Any]) -> dict[str, Any]:
         "tools_used": item.get("tools_used") or [],
         "output_schema": item.get("output_schema"),
         "source_urls": item.get("source_urls") or [],
-        "thinking_steps": item.get("thinking_steps"),
+        "thinking_steps": _normalize_history_thinking_steps(item.get("thinking_steps")),
         "thinking_start_ms": item.get("thinking_start_ms"),
+        "reasoning_text": item.get("reasoning_text"),
         "references": item.get("references") or [],
         "formulas": item.get("formulas") or {},
         "parts": _canonical_parts(item),
-        "facts": facts if facts is not None else [],
+        "facts": facts,
         "formula_fact_ids": formula_fact_ids if formula_fact_ids is not None else {},
         "approvals": item.get("approvals") or [],
         "created_at": item.get("created_at"),

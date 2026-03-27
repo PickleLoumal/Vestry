@@ -381,7 +381,7 @@ class QuantDeepScanRequest(BaseModel):
         description="Maximum number of pages to fetch",
     )
     cash_flow_months: int = Field(
-        default=12,
+        default=3,
         ge=1,
         le=60,
         description="Number of months to analyze for cash flow",

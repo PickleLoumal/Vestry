@@ -198,12 +198,16 @@ class CashFlowEngine:
         """
         if not self._has_cashflower:
             # Fallback: Enhanced linear calculation
-            return self._project_runway_fallback(liquid_assets, monthly_income, monthly_expense)
+            return self._project_runway_fallback(
+                liquid_assets, monthly_income, monthly_expense, monthly_burn
+            )
 
         try:
             if LiquidityRunwayModel is None:
                 # Cashflower not available, use fallback
-                return self._project_runway_fallback(liquid_assets, monthly_income, monthly_expense)
+                return self._project_runway_fallback(
+                    liquid_assets, monthly_income, monthly_expense, monthly_burn
+                )
 
             # Get macro context for inflation/returns
             inflation_rate = 0.025  # Default 2.5%
@@ -286,7 +290,9 @@ class CashFlowEngine:
             )
         except Exception:
             # Fallback on error
-            return self._project_runway_fallback(liquid_assets, monthly_income, monthly_expense)
+            return self._project_runway_fallback(
+                liquid_assets, monthly_income, monthly_expense, monthly_burn
+            )
 
     def _find_bankruptcy_month_from_results(self, results, max_months: int = 120) -> float:
         """
@@ -331,7 +337,11 @@ class CashFlowEngine:
 
     
     def _project_runway_fallback(
-        self, liquid_assets: float, monthly_income: float, monthly_expense: float
+        self,
+        liquid_assets: float,
+        monthly_income: float,
+        monthly_expense: float,
+        monthly_burn: float | None = None,
     ) -> RunwayProjection:
         """Fallback runway calculation (enhanced linear model)."""
         net_flow = monthly_income - monthly_expense
@@ -361,8 +371,13 @@ class CashFlowEngine:
                 recommendation=recommendation,
             )
         else:
-            # Negative cash flow (burning cash)
-            burn_rate = abs(net_flow)
+            # Negative cash flow (burning cash). Prefer explicit monthly_burn (e.g. mean of
+            # max(-net,0) per month) so runway matches burn_stats / sidebar Burn rate.
+            burn_rate = (
+                float(monthly_burn)
+                if monthly_burn is not None and monthly_burn > 0
+                else abs(net_flow)
+            )
             months = liquid_assets / burn_rate if burn_rate > 0 else 999.0
 
             status = "SAFE"

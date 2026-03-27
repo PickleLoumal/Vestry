@@ -19,6 +19,7 @@ v3.1 Citation Reference System:
 
 from __future__ import annotations
 
+import math
 import time
 from difflib import SequenceMatcher
 from typing import TYPE_CHECKING, Any
@@ -387,7 +388,7 @@ class QuantAgent:
 
     async def _deep_scan_with_health(
         self,
-        cash_flow_months: int = 12,
+        cash_flow_months: int = 3,
         shock_income_drop_pct: float | None = None,
         shock_expense_increase_pct: float | None = None,
     ) -> tuple[QuantReport, DataHealthReport]:
@@ -765,7 +766,7 @@ class QuantAgent:
 
     async def _execute_balance_check(self, _directives: QuantDirectives) -> QuantReport:
         """Execute simple balance check (minimal computation)."""
-        cash_flow = await self.sql_repo.get_monthly_cashflow(months=12)
+        cash_flow = await self.sql_repo.get_monthly_cashflow(months=3)
         avg_expense = (
             sum(cf.get("expense", 0.0) for cf in cash_flow) / len(cash_flow)
             if cash_flow
@@ -977,7 +978,7 @@ class QuantAgent:
         
         try:
             await self.sql_repo.connect()
-            cash_flow = await self.sql_repo.get_monthly_cashflow(months=12)
+            cash_flow = await self.sql_repo.get_monthly_cashflow(months=3)
             avg_expense = (
                 sum(cf.get("expense", 0) for cf in cash_flow) / len(cash_flow)
                 if cash_flow
@@ -1051,7 +1052,7 @@ class QuantAgent:
         self,
         cash_flow_series: list[float] | None = None,
         current_cash: float = 0.0,
-        cash_flow_months: int = 12,
+        cash_flow_months: int = 3,
         shock_income_drop_pct: float = DEFAULT_SHOCK_INCOME_DROP_PCT,
         shock_expense_increase_pct: float = DEFAULT_SHOCK_EXPENSE_INCREASE_PCT,
         fx_rates: dict[str, float] | None = None,
@@ -1131,13 +1132,30 @@ class QuantAgent:
                 if cash_flow_series:
                     burn_series = [float(x) for x in cash_flow_series]
 
-                # Delegate to ScoringEngine for burn statistics
+                # Delegate to ScoringEngine for burn statistics (volatility, etc.)
                 burn_stats = self.scoring_engine.calculate_burn_stats(burn_series)
+                # Runway denominator: arithmetic mean of the same burn_series (must match
+                # metrics.burn_rate.mean). Do not read mean back from burn_stats — rounded
+                # / non-finite numpy values can make `float(mean or 0)` fail the `> 0` check.
+                series_mean_burn = (
+                    (sum(burn_series) / len(burn_series)) if burn_series else 0.0
+                )
+                stats_mean_for_log = burn_stats.get("mean")
+                try:
+                    _sm = float(stats_mean_for_log)
+                    stats_mean_ok = math.isfinite(_sm) and _sm > 0
+                except (TypeError, ValueError):
+                    _sm = 0.0
+                    stats_mean_ok = False
+                current_burn = (
+                    series_mean_burn
+                    if series_mean_burn > 0
+                    else (abs(avg_net) if avg_net < 0 else 0.0)
+                )
 
                 # Extract liquid assets from net_worth (prioritizes financial_structure.liquid_assets)
                 liquid_assets = self._extract_liquid_assets_from_net_worth(net_worth, fallback_value=0.0)
                 cash_for_runway = current_cash if current_cash > 0 else liquid_assets
-                current_burn = abs(avg_net) if avg_net < 0 else 0.0
                 
                 # Register Liquid Assets reference
                 self._register_ref_quant(
@@ -1169,7 +1187,6 @@ class QuantAgent:
                     "recommendation": runway_result.recommendation,
                     "monthly_burn": current_burn,  # Actual burn rate used for runway calc
                 }
-                
                 # Register Runway reference (calculated from liquid assets / burn)
                 if runway_result.months_until_zero > 0:
                     self._register_ref_calc(

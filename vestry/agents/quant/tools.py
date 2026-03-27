@@ -99,6 +99,24 @@ def _build_light_report(
     return report
 
 
+_VALID_DEEP_SCAN_WINDOWS = (3, 6, 12)
+
+
+def _annotate_deep_scan_report_dict(
+    report_dict: dict[str, Any],
+    *,
+    cash_flow_months: int,
+) -> dict[str, Any]:
+    """Attach canonical context so downstream fact extraction can disambiguate runway."""
+    meta = report_dict.get("meta")
+    if not isinstance(meta, dict):
+        meta = {}
+        report_dict["meta"] = meta
+    meta["query_type"] = "deep_scan"
+    meta["cash_flow_months"] = cash_flow_months
+    return report_dict
+
+
 def _to_dataframe(data: dict[str, Any]):
     import pandas as pd
 
@@ -156,12 +174,15 @@ async def quant_deep_scan_impl(
     agent: "QuantAgent",
     cash_flow_series: list[float] | None = None,
     current_cash: float = 0.0,
-    cash_flow_months: int = 12,
+    cash_flow_months: int = 3,
     shock_profile: str | None = None,
     shock_income_drop_pct: float | None = None,
     shock_expense_increase_pct: float | None = None,
     fx_rates: dict[str, float] | None = None,
 ) -> dict[str, Any]:
+    if cash_flow_months not in _VALID_DEEP_SCAN_WINDOWS:
+        cash_flow_months = min(_VALID_DEEP_SCAN_WINDOWS, key=lambda w: abs(w - cash_flow_months))
+
     shock_profile_value = (
         shock_profile.strip().lower()
         if isinstance(shock_profile, str) and shock_profile.strip()
@@ -180,6 +201,12 @@ async def quant_deep_scan_impl(
     if shock_expense_increase_pct is None:
         shock_expense_increase_pct = DEFAULT_SHOCK_EXPENSE_INCREASE_PCT
 
+    # LLMs sometimes pass percentage integers (e.g. 20) instead of ratios (0.2)
+    if shock_income_drop_pct > 1:
+        shock_income_drop_pct = shock_income_drop_pct / 100
+    if shock_expense_increase_pct > 1:
+        shock_expense_increase_pct = shock_expense_increase_pct / 100
+
     if cash_flow_series is not None:
         report = await agent.perform_deep_scan(
             cash_flow_series=cash_flow_series,
@@ -189,7 +216,10 @@ async def quant_deep_scan_impl(
             shock_expense_increase_pct=shock_expense_increase_pct,
             fx_rates=fx_rates,
         )
-        report_dict = report.model_dump()
+        report_dict = _annotate_deep_scan_report_dict(
+            report.model_dump(),
+            cash_flow_months=cash_flow_months,
+        )
         return {
             "report": report_dict,
             "summary": _extract_deep_scan_summary(report_dict),
@@ -207,7 +237,10 @@ async def quant_deep_scan_impl(
         shock_expense_increase_pct=shock_expense_increase_pct,
     )
     result = await agent.execute_with_health(directives)
-    report_dict = result.report.model_dump()
+    report_dict = _annotate_deep_scan_report_dict(
+        result.report.model_dump(),
+        cash_flow_months=cash_flow_months,
+    )
     return {
         "report": report_dict,
         "summary": _extract_deep_scan_summary(report_dict),
@@ -701,7 +734,7 @@ def create_quant_tools(agent: "QuantAgent") -> list[BaseTool]:
     async def quant_deep_scan(
         cash_flow_series: list[float] | None = None,
         current_cash: float = 0.0,
-        cash_flow_months: int = 12,
+        cash_flow_months: int = 3,
         shock_profile: str | None = None,
         shock_income_drop_pct: float | None = None,
         shock_expense_increase_pct: float | None = None,

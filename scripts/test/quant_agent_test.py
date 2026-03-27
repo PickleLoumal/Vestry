@@ -45,7 +45,7 @@ async def main():
     parser.add_argument(
         "--cash-flow-months",
         type=int,
-        default=12,
+        default=3,
         help="Months of cash flow to analyze",
     )
     parser.add_argument(
