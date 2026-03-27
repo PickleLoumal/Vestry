@@ -102,6 +102,17 @@ const normalizeThinkingTimeline = (value: unknown): ThinkingTimelineEvent[] => {
       return [raw as unknown as ThinkingTimelineEvent]
     }
 
+    if (raw.type === 'reasoning_delta' && typeof raw.text === 'string') {
+      return [
+        {
+          type: 'reasoning_delta' as const,
+          text: raw.text,
+          timestamp: ts ?? 0,
+          elapsed_ms: typeof raw.elapsed_ms === 'number' ? raw.elapsed_ms : 0,
+        },
+      ]
+    }
+
     if (raw.type === 'thinking' && typeof raw.reasoning_tokens === 'number') {
       return []
     }
@@ -393,10 +404,9 @@ const StructuredStrategistRow = ({
           steps={thinkingSteps}
           startTime={msg.thinkingStartTime ?? Date.now()}
           isComplete={false}
-          placeholderText={msg.content || 'Initiating analysis…'}
           reasoningText={msg.reasoningText}
         />
-      ) : thinkingSteps.length > 0 ? (
+      ) : (thinkingSteps.length > 0 || msg.reasoningText) ? (
         <div className="mb-6">
           <ThinkingBlock
             steps={thinkingSteps}
@@ -505,7 +515,9 @@ export default function ChatPage() {
   // Model/provider selection (persisted in localStorage)
   const [modelPreference, setModelPreference] = useState<string>(() => {
     const stored = getStorageItem(MODEL_STORAGE_KEY)
-    return stored && ['fast', 'reasoning', 'gemini'].includes(stored) ? stored : 'reasoning'
+    return stored && ['fast', 'reasoning', 'gemini', 'gemini-thinking', 'deepseek-chat', 'deepseek-reasoner'].includes(stored)
+      ? stored
+      : 'reasoning'
   })
 
   // Session ID for conversation memory continuity
@@ -538,7 +550,7 @@ export default function ChatPage() {
       try {
         const data = await customFetch<{ metrics?: any }>('/quant/deepscan', {
           method: 'POST',
-          body: {},
+          body: { cash_flow_months: 3 },
         })
 
         if (data.metrics) {
@@ -688,6 +700,7 @@ export default function ChatPage() {
           ref: `HIST-${item.id.slice(0, 4).toUpperCase()}`,
           thinkingSteps: hasThinkingSteps ? thinkingSteps : undefined,
           thinkingStartTime: hasThinkingSteps ? thinkingStartTime : undefined,
+          reasoningText: typeof item.reasoning_text === 'string' ? item.reasoning_text : undefined,
         })
       }
 
@@ -758,7 +771,7 @@ export default function ChatPage() {
     const loadingMsg: ChatMessage = {
       id: loadingMessageId,
       role: 'strategist',
-      content: 'Initiating secure analysis pipeline…',
+      content: '',
       timestamp: getTimeCode(),
       isLoading: true,
       sseComplete: false,
@@ -930,13 +943,23 @@ export default function ChatPage() {
 
     try {
       const selectedModel = getModelById(modelPreference)
+      const modelLane = (() => {
+        switch (selectedModel.provider) {
+          case 'xai':
+            return modelPreference === 'fast' ? 'fast' : 'reasoning'
+          case 'deepseek':
+            return modelPreference === 'deepseek-chat' ? 'fast' : 'reasoning'
+          default:
+            return undefined
+        }
+      })()
       await streamAgentChat({
         endpoint: '/agents/analyze/sse',
         body: {
           query,
           session_id: sessionId,
           provider: selectedModel.provider,
-          model: selectedModel.provider === 'xai' ? modelPreference : undefined,
+          model: modelLane,
         },
         signal: controller.signal,
         onThinking: (payload) => {
@@ -949,16 +972,14 @@ export default function ChatPage() {
                   : m
               )
             )
+            addThinkingStep({
+              type: 'reasoning_delta' as const,
+              text: payload.text,
+              timestamp: Date.now(),
+              elapsed_ms: Date.now() - thinkingStartTime,
+            })
             return
           }
-          addThinkingStep({
-            type: 'log' as const,
-            agent: 'orchestrator' as const,
-            action: 'Model reasoning',
-            timestamp: Date.now(),
-            elapsed_ms: Date.now() - thinkingStartTime,
-            metadata: { reasoning_tokens: payload.reasoning_tokens },
-          })
         },
         onToolStart: (payload) => {
           addThinkingStep({

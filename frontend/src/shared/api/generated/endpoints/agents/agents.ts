@@ -395,10 +395,9 @@ export const useApproveProposalAgentsApprovePost = <
   return useMutation(mutationOptions, queryClient)
 }
 /**
- * Lightweight endpoint: frontend notifies backend of model lane switch.
+ * Lightweight endpoint: frontend notifies backend of provider/model lane switch.
 
-Logs the switch and returns the resolved Grok model so the frontend
-gets instant confirmation that the backend acknowledged the change.
+Returns the resolved provider + model so the frontend gets instant confirmation.
  * @summary Switch Provider
  */
 export type switchProviderAgentsProviderPostResponse200 = {

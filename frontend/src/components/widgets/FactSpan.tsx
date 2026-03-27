@@ -20,32 +20,35 @@ interface FactSpanProps {
   className?: string
 }
 
-const HOVER_HIDE_MS = 200
+const HOVER_SHOW_MS = 200
 
 export const FactSpan = ({ fact, onSelect, selected = false, className }: FactSpanProps) => {
   const triggerRef = useRef<HTMLButtonElement>(null)
   const [open, setOpen] = useState(false)
   const [cardStyle, setCardStyle] = useState<CSSProperties>({})
-  const hideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const showTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
-  const clearHideTimer = useCallback(() => {
-    if (hideTimerRef.current) {
-      clearTimeout(hideTimerRef.current)
-      hideTimerRef.current = null
+  const clearShowTimer = useCallback(() => {
+    if (showTimerRef.current) {
+      clearTimeout(showTimerRef.current)
+      showTimerRef.current = null
     }
   }, [])
 
-  const showCard = useCallback(() => {
-    clearHideTimer()
-    setOpen(true)
-  }, [clearHideTimer])
+  const scheduleShow = useCallback(() => {
+    clearShowTimer()
+    showTimerRef.current = setTimeout(() => {
+      showTimerRef.current = null
+      setOpen(true)
+    }, HOVER_SHOW_MS)
+  }, [clearShowTimer])
 
-  const scheduleHide = useCallback(() => {
-    clearHideTimer()
-    hideTimerRef.current = setTimeout(() => setOpen(false), HOVER_HIDE_MS)
-  }, [clearHideTimer])
+  const hideCard = useCallback(() => {
+    clearShowTimer()
+    setOpen(false)
+  }, [clearShowTimer])
 
-  useEffect(() => () => clearHideTimer(), [clearHideTimer])
+  useEffect(() => () => clearShowTimer(), [clearShowTimer])
 
   useLayoutEffect(() => {
     if (!open || !triggerRef.current) {
@@ -107,8 +110,8 @@ export const FactSpan = ({ fact, onSelect, selected = false, className }: FactSp
         data-fact-id={fact.id}
         aria-describedby={open ? hoverId : undefined}
         onClick={() => onSelect?.(fact.id)}
-        onMouseEnter={showCard}
-        onMouseLeave={scheduleHide}
+        onMouseEnter={scheduleShow}
+        onMouseLeave={hideCard}
         className={cn(
           'inline rounded-sm text-zinc-900 tabular-nums underline decoration-zinc-300 underline-offset-2 transition-colors',
           'hover:decoration-zinc-700 focus-visible:outline-none focus-visible:decoration-zinc-900',
@@ -124,10 +127,8 @@ export const FactSpan = ({ fact, onSelect, selected = false, className }: FactSp
             id={hoverId}
             role="tooltip"
             style={cardStyle}
-            onMouseEnter={clearHideTimer}
-            onMouseLeave={scheduleHide}
             className={cn(
-              'pointer-events-auto rounded-sm border border-zinc-200 bg-white px-2.5 py-2',
+              'pointer-events-none rounded-sm border border-zinc-200 bg-white px-2.5 py-2',
               'text-left max-w-[16rem]'
             )}
           >

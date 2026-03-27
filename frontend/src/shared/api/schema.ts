@@ -1044,10 +1044,9 @@ export interface paths {
         put?: never;
         /**
          * Switch Provider
-         * @description Lightweight endpoint: frontend notifies backend of model lane switch.
+         * @description Lightweight endpoint: frontend notifies backend of provider/model lane switch.
          *
-         *     Logs the switch and returns the resolved Grok model so the frontend
-         *     gets instant confirmation that the backend acknowledged the change.
+         *     Returns the resolved provider + model so the frontend gets instant confirmation.
          */
         post: operations["switch_provider_agents_provider_post"];
         delete?: never;
@@ -1741,9 +1740,9 @@ export interface components {
             session_id?: string;
             /**
              * Provider
-             * @description Deprecated provider override kept for backward compatibility. Non-xAI values are ignored by the Responses-native pipeline.
+             * @description LLM provider for the unified Responses-native pipeline (xAI, Gemini, or DeepSeek adapter).
              */
-            provider?: ("xai" | "gemini") | null;
+            provider?: ("xai" | "gemini" | "deepseek") | null;
             /**
              * Model
              * @description Preferred Grok lane. `fast` uses the standard xAI chat model; `reasoning` uses the Responses-native reasoning model.
@@ -2920,7 +2919,7 @@ export interface components {
             /**
              * Cash Flow Months
              * @description Number of months to analyze for cash flow
-             * @default 12
+             * @default 3
              */
             cash_flow_months: number;
             /**

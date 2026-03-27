@@ -5,7 +5,7 @@ import { printJson, printText } from "./output";
 
 export interface HeadlessOptions {
   query: string;
-  provider?: "xai" | "gemini";
+  provider?: "xai" | "gemini" | "deepseek";
   sessionId?: string;
   outputFormat: "json" | "text";
 }

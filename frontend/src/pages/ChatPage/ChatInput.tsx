@@ -1,7 +1,21 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Mic, ArrowUp, ChevronDown, Plus, Wrench, X, ReceiptText, Sparkles } from 'lucide-react';
+import { Mic, ArrowUp, ChevronDown, Plus, Wrench, X, ReceiptText } from 'lucide-react';
 
-// ── Brand icons (inline SVG, monochrome) ──
+import deepseekIconUrl from '@/assets/icons/deepseek.svg';
+import geminiIconUrl from '@/assets/icons/gemini.svg';
+
+// ── Brand icons ──
+
+const BrandIcon = ({ src, size = 16 }: { src: string; size?: number }) => (
+  <img
+    src={src}
+    alt=""
+    width={size}
+    height={size}
+    className="shrink-0 object-contain pointer-events-none"
+    decoding="async"
+  />
+);
 
 const GrokIcon = ({ size = 16 }: { size?: number }) => (
   <svg width={size} height={size} viewBox="0.36 0.5 33.33 32" fill="currentColor" xmlns="http://www.w3.org/2000/svg">
@@ -10,16 +24,71 @@ const GrokIcon = ({ size = 16 }: { size?: number }) => (
   </svg>
 );
 
-export type ModelSelection = { id: string; provider: 'xai' | 'gemini'; model: string; label: string };
+export type ModelSelection = {
+  id: string;
+  provider: 'xai' | 'gemini' | 'deepseek';
+  model: string;
+  label: string;
+};
 
-// ── Model definitions ──
-const MODELS: (ModelSelection & { icon: (size?: number) => ReactNode })[] = [
-  { id: 'reasoning', provider: 'xai', model: 'grok-4.20-reasoning', label: 'Grok Reasoning', icon: (s) => <GrokIcon size={s} /> },
-  { id: 'fast', provider: 'xai', model: 'grok-4.20-0309-non-reasoning', label: 'Grok Fast', icon: (s) => <GrokIcon size={s} /> },
-  { id: 'gemini', provider: 'gemini', model: 'gemini-3-flash-preview', label: 'Gemini 3 Flash', icon: (s) => <Sparkles size={s} strokeWidth={2} /> },
+// Each provider: display name, icon, fast id, reasoning id
+const PROVIDERS: {
+  provider: ModelSelection['provider'];
+  label: string;
+  icon: (size?: number) => ReactNode;
+  fastId: string;
+  fastModel: string;
+  thinkingId: string;
+  thinkingModel: string;
+}[] = [
+  {
+    provider: 'xai',
+    label: 'Grok 4.20',
+    icon: (s) => <GrokIcon size={s} />,
+    fastId: 'fast',
+    fastModel: 'grok-4.20-0309-non-reasoning',
+    thinkingId: 'reasoning',
+    thinkingModel: 'grok-4.20-reasoning',
+  },
+  {
+    provider: 'gemini',
+    label: 'Gemini 3 Flash',
+    icon: (s) => <BrandIcon src={geminiIconUrl} size={s} />,
+    fastId: 'gemini',
+    fastModel: 'gemini-3-flash-preview',
+    thinkingId: 'gemini-thinking',
+    thinkingModel: 'gemini-3-flash-preview',
+  },
+  {
+    provider: 'deepseek',
+    label: 'DeepSeek V3',
+    icon: (s) => <BrandIcon src={deepseekIconUrl} size={s} />,
+    fastId: 'deepseek-chat',
+    fastModel: 'deepseek-chat',
+    thinkingId: 'deepseek-reasoner',
+    thinkingModel: 'deepseek-reasoner',
+  },
 ];
 
-export const getModelById = (id: string) => MODELS.find((m) => m.id === id) ?? MODELS[0];
+function resolveModel(id: string): ModelSelection {
+  for (const p of PROVIDERS) {
+    if (id === p.fastId) return { id: p.fastId, provider: p.provider, model: p.fastModel, label: p.label };
+    if (id === p.thinkingId) return { id: p.thinkingId, provider: p.provider, model: p.thinkingModel, label: p.label };
+  }
+  const fallback = PROVIDERS[0];
+  return { id: fallback.thinkingId, provider: fallback.provider, model: fallback.thinkingModel, label: fallback.label };
+}
+
+export const getModelById = (id: string) => resolveModel(id);
+
+function providerForId(id: string) {
+  return PROVIDERS.find((p) => p.fastId === id || p.thinkingId === id) ?? PROVIDERS[0];
+}
+
+function isThinking(id: string) {
+  const p = providerForId(id);
+  return id === p.thinkingId;
+}
 
 // ── Tool definitions ──
 const TOOLS = [
@@ -76,6 +145,10 @@ export const ChatInput = ({ input, setInput, isProcessing, handleSend, model, on
     }
   };
 
+  const handleSendClick = () => {
+    if (input.trim() && !isProcessing) handleSend();
+  };
+
   const toggleTool = (toolId: ToolId) => {
     setActiveTools(prev => {
       const next = new Set(prev);
@@ -102,7 +175,8 @@ export const ChatInput = ({ input, setInput, isProcessing, handleSend, model, on
     });
   };
 
-  const current = MODELS.find(m => m.id === model) ?? MODELS[0];
+  const currentProvider = providerForId(model);
+  const thinking = isThinking(model);
 
   return (
     <div className="w-full pointer-events-none flex flex-col items-center">
@@ -224,8 +298,8 @@ export const ChatInput = ({ input, setInput, isProcessing, handleSend, model, on
                     text-zinc-500
                   "
                 >
-                  <span className="shrink-0">{current.icon(14)}</span>
-                  <span className="text-[13px]">{current.label}</span>
+                  <span className="shrink-0">{currentProvider.icon(14)}</span>
+                  <span className="text-[13px]">{currentProvider.label}{thinking ? ' · Thinking' : ''}</span>
                   <ChevronDown
                     size={12}
                     strokeWidth={2}
@@ -234,31 +308,64 @@ export const ChatInput = ({ input, setInput, isProcessing, handleSend, model, on
                 </button>
 
                 {showModelMenu && (
-                  <div className={`absolute right-0 w-56 bg-white rounded-xl shadow-[0_8px_30px_rgba(0,0,0,0.12),0_0_1px_rgba(0,0,0,0.1)] py-1.5 z-50 ${dropUp ? 'bottom-full mb-2' : 'top-full mt-2'}`}>
+                  <div className={`absolute right-0 w-60 bg-white rounded-xl shadow-[0_8px_30px_rgba(0,0,0,0.12),0_0_1px_rgba(0,0,0,0.1)] py-1.5 z-50 ${dropUp ? 'bottom-full mb-2' : 'top-full mt-2'}`}>
                     <div className="px-3 py-2 text-[11px] font-medium text-zinc-400">
                       model
                     </div>
-                    {MODELS.map((m) => (
-                      <button
-                        key={m.id}
-                        type="button"
-                        onClick={() => {
-                          onModelChange(m.id);
-                          setShowModelMenu(false);
-                        }}
-                        className={`
-                          w-full flex items-center gap-2.5 px-3 py-2.5 text-left text-[13px]
-                          transition-colors
-                          ${model === m.id 
-                            ? 'text-zinc-900 bg-zinc-50' 
-                            : 'text-zinc-600 hover:bg-zinc-50'
-                          }
-                        `}
-                      >
-                        <span className="shrink-0">{m.icon(16)}</span>
-                        {m.label}
-                      </button>
-                    ))}
+                    {PROVIDERS.map((p) => {
+                      const isSelected = currentProvider.provider === p.provider;
+                      const providerThinking = isSelected && thinking;
+                      return (
+                        <div key={p.provider}>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onModelChange(providerThinking ? p.thinkingId : p.fastId);
+                              setShowModelMenu(false);
+                            }}
+                            className={`
+                              w-full flex items-center gap-2.5 px-3 py-2.5 text-left text-[13px]
+                              transition-colors
+                              ${isSelected ? 'text-zinc-900 bg-zinc-50' : 'text-zinc-600 hover:bg-zinc-50'}
+                            `}
+                          >
+                            <span className="shrink-0">{p.icon(16)}</span>
+                            <span className="flex-1">{p.label}</span>
+                            {isSelected && (
+                              <svg width={16} height={16} viewBox="0 0 16 16" className="text-zinc-900 shrink-0">
+                                <path d="M3.5 8.5l3 3 6-6.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+                              </svg>
+                            )}
+                          </button>
+                          {isSelected && (
+                            <div className="flex items-center justify-between px-3 py-2 ml-7">
+                              <span className="text-[12px] text-zinc-400">Thinking</span>
+                              <button
+                                type="button"
+                                role="switch"
+                                aria-checked={providerThinking}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  onModelChange(providerThinking ? p.fastId : p.thinkingId);
+                                }}
+                                className={`
+                                  relative w-9 h-5 rounded-full transition-colors duration-150
+                                  ${providerThinking ? 'bg-zinc-600' : 'bg-zinc-200'}
+                                `}
+                              >
+                                <span
+                                  className={`
+                                    absolute top-0.5 left-0.5 w-4 h-4 rounded-full bg-white
+                                    shadow-sm transition-transform duration-150
+                                    ${providerThinking ? 'translate-x-4' : 'translate-x-0'}
+                                  `}
+                                />
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
                   </div>
                 )}
               </div>
@@ -274,7 +381,7 @@ export const ChatInput = ({ input, setInput, isProcessing, handleSend, model, on
 
               {/* Send */}
               <button
-                onClick={() => { if (input.trim() && !isProcessing) handleSend(); }}
+                onClick={handleSendClick}
                 disabled={!input.trim() || isProcessing}
                 className={`
                   flex items-center justify-center

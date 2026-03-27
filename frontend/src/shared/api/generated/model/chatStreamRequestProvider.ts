@@ -7,6 +7,6 @@
  */
 
 /**
- * Deprecated provider override kept for backward compatibility. Non-xAI values are ignored by the Responses-native pipeline.
+ * LLM provider for the unified Responses-native pipeline (xAI, Gemini, or DeepSeek adapter).
  */
-export type ChatStreamRequestProvider = 'xai' | 'gemini' | null
+export type ChatStreamRequestProvider = 'xai' | 'gemini' | 'deepseek' | null

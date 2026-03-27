@@ -20,7 +20,7 @@ export interface ChatStreamRequest {
   query: string
   /** Session identifier for conversation memory. Auto-generated if not provided. */
   session_id?: string
-  /** Deprecated provider override kept for backward compatibility. Non-xAI values are ignored by the Responses-native pipeline. */
+  /** LLM provider for the unified Responses-native pipeline (xAI, Gemini, or DeepSeek adapter). */
   provider?: ChatStreamRequestProvider
   /** Preferred Grok lane. `fast` uses the standard xAI chat model; `reasoning` uses the Responses-native reasoning model. */
   model?: ChatStreamRequestModel

@@ -57,7 +57,7 @@ export function useApi() {
       body: JSON.stringify({
         limit: 500,
         max_pages: 10,
-        cash_flow_months: 12,
+        cash_flow_months: 3,
         shock_income_drop_pct: 0.2,
         shock_expense_increase_pct: 0.15
       })

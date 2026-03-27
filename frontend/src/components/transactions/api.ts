@@ -131,7 +131,7 @@ export function useTransactionCategoryBreakdown(params: {
  * Uses the already computed cash_flow data from the backend.
  * Uses the canonical single-ledger backend semantics.
  */
-export function useQuantDeepscan(cashFlowMonths: number = 12) {
+export function useQuantDeepscan(cashFlowMonths: number = 3) {
   return useQuery({
     queryKey: quantKeys.deepscan(cashFlowMonths),
     queryFn: async () => {

@@ -5161,7 +5161,8 @@
                 "type": "string",
                 "enum": [
                   "xai",
-                  "gemini"
+                  "gemini",
+                  "deepseek"
                 ]
               },
               {
@@ -5169,7 +5170,7 @@
               }
             ],
             "title": "Provider",
-            "description": "Deprecated provider override kept for backward compatibility. Non-xAI values are ignored by the Responses-native pipeline."
+            "description": "LLM provider for the unified Responses-native pipeline (xAI, Gemini, or DeepSeek adapter)."
           },
           "model": {
             "anyOf": [

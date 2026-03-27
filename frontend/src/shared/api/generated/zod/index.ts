@@ -3063,7 +3063,7 @@ export const quantDeepscanQuantDeepscanPostBodyLimitMax = 1000
 export const quantDeepscanQuantDeepscanPostBodyMaxPagesDefault = 10
 export const quantDeepscanQuantDeepscanPostBodyMaxPagesMax = 50
 
-export const quantDeepscanQuantDeepscanPostBodyCashFlowMonthsDefault = 12
+export const quantDeepscanQuantDeepscanPostBodyCashFlowMonthsDefault = 3
 export const quantDeepscanQuantDeepscanPostBodyCashFlowMonthsMax = 60
 
 export const quantDeepscanQuantDeepscanPostBodyShockIncomeDropPctDefault = 0.2
@@ -3434,10 +3434,10 @@ export const analyzeSseAgentsAnalyzeSsePostBody = zod
       .optional()
       .describe('Session identifier for conversation memory. Auto-generated if not provided.'),
     provider: zod
-      .union([zod.enum(['xai', 'gemini']), zod.null()])
+      .union([zod.enum(['xai', 'gemini', 'deepseek']), zod.null()])
       .optional()
       .describe(
-        'Deprecated provider override kept for backward compatibility. Non-xAI values are ignored by the Responses-native pipeline.'
+        'LLM provider for the unified Responses-native pipeline (xAI, Gemini, or DeepSeek adapter).'
       ),
     model: zod
       .union([zod.enum(['fast', 'reasoning']), zod.null()])
@@ -3562,10 +3562,9 @@ export const approveProposalAgentsApprovePostResponse = zod
   .describe('Response schema for proposal approve/reject endpoint.')
 
 /**
- * Lightweight endpoint: frontend notifies backend of model lane switch.
+ * Lightweight endpoint: frontend notifies backend of provider/model lane switch.
 
-Logs the switch and returns the resolved Grok model so the frontend
-gets instant confirmation that the backend acknowledged the change.
+Returns the resolved provider + model so the frontend gets instant confirmation.
  * @summary Switch Provider
  */
 export const switchProviderAgentsProviderPostHeader = zod.object({

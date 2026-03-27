@@ -240,7 +240,7 @@ export const WealthSidebar = ({ quantMetrics }: WealthSidebarProps) => {
           <div className="space-y-2">
             <div className="flex items-center gap-2 text-zinc-500">
               <RunwayIcon className="w-3 h-3" />
-              <span className="text-[11px] font-medium">Runway</span>
+              <span className="text-[11px] font-medium">Runway (3-mo)</span>
             </div>
             <div className="text-lg text-zinc-900 tabular-nums font-medium tracking-tight flex items-baseline gap-1">
               {formatRunwayValue(runwayMonths)}

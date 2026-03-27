@@ -1743,7 +1743,7 @@ export interface components {
              * Provider
              * @description Deprecated provider override kept for backward compatibility. Non-xAI values are ignored by the Responses-native pipeline.
              */
-            provider?: ("xai" | "gemini") | null;
+            provider?: ("xai" | "gemini" | "deepseek") | null;
             /**
              * Model
              * @description Preferred Grok lane. `fast` uses the standard xAI chat model; `reasoning` uses the Responses-native reasoning model.

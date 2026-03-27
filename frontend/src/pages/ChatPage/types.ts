@@ -23,8 +23,16 @@ import type {
 // Re-export for convenience
 export type { MarketQuote, MarketDataResponse } from '@/shared/api/generated/model';
 
+export type ReasoningDeltaEvent = {
+  type: 'reasoning_delta';
+  text: string;
+  timestamp: number;
+  elapsed_ms: number;
+};
+
 export type ThinkingTimelineEvent =
   | LogChunk
+  | ReasoningDeltaEvent
   | ({ type: 'thinking'; timestamp?: number } & SseThinkingPayload)
   | ({ type: 'tool_start'; timestamp?: number } & SseToolStartPayload)
   | ({ type: 'tool_end'; timestamp?: number } & SseToolEndPayload)
