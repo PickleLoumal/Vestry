@@ -43,9 +43,9 @@ class ChatStreamRequest(BaseModel):
         description="Session identifier for conversation memory. Auto-generated if not provided.",
     )
 
-    provider: Literal["xai", "gemini"] | None = Field(
+    provider: Literal["xai", "gemini", "deepseek"] | None = Field(
         default=None,
-        description="Deprecated provider override kept for backward compatibility. Non-xAI values are ignored by the Responses-native pipeline.",
+        description="LLM provider for the unified Responses-native pipeline (xAI, Gemini, or DeepSeek adapter).",
     )
 
     model: Literal["fast", "reasoning"] | None = Field(

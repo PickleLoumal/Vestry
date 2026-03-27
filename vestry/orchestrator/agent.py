@@ -9,6 +9,7 @@ from typing import Any
 
 from vestry.application.services.facts import FactCollector
 from vestry.config import settings
+from vestry.infrastructure.clients.deepseek_responses import DeepSeekResponsesClient
 from vestry.infrastructure.clients.gemini_responses import GeminiResponsesClient
 from vestry.infrastructure.clients.xai_responses import XAIResponsesClient
 from vestry.infrastructure.rag import MemoryContext, RagStore
@@ -38,12 +39,14 @@ class Orchestrator:
         tool_registry: ResponseToolRegistry | None = None,
         responses_client: XAIResponsesClient | None = None,
         gemini_client: GeminiResponsesClient | None = None,
+        deepseek_client: DeepSeekResponsesClient | None = None,
         knowledge_store: KnowledgeStore | None = None,
     ) -> None:
         self._rag_store = rag_store or RagStore()
         self._knowledge_store = knowledge_store or KnowledgeStore()
         self._xai_client = responses_client or XAIResponsesClient()
         self._gemini_client = gemini_client or GeminiResponsesClient()
+        self._deepseek_client = deepseek_client or DeepSeekResponsesClient()
         self._tool_registry = tool_registry or self._build_default_tools()
 
     def _build_default_tools(self) -> ResponseToolRegistry:
@@ -101,6 +104,14 @@ class Orchestrator:
     ) -> tuple[Any, str]:
         if provider == "gemini" and self._gemini_client.enabled:
             return self._gemini_client, model or settings.gemini_model
+        if provider == "deepseek":
+            if self._deepseek_client.enabled:
+                return self._deepseek_client, model or settings.deepseek_model
+            logger.warning(
+                "deepseek_disabled_fallback_xai",
+                reason="missing_or_invalid_DEEPSEEK_API_KEY",
+            )
+            return self._xai_client, settings.xai_reasoning_model
         return self._xai_client, model or settings.xai_reasoning_model
 
     async def run(
@@ -174,7 +185,7 @@ class Orchestrator:
             ],
             "tools": self._tool_registry.tools,
         }
-        if provider != "gemini":
+        if provider not in ("gemini", "deepseek"):
             loop_kwargs["include"] = ["reasoning.encrypted_content"]
             loop_kwargs["metadata"] = {"surface": "chat"}
 
@@ -186,6 +197,7 @@ class Orchestrator:
         await self._knowledge_store.close()
         await self._xai_client.close()
         await self._gemini_client.close()
+        await self._deepseek_client.close()
 
     async def _build_success_case_section(
         self,

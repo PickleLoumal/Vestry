@@ -43,10 +43,10 @@ class Settings(BaseSettings):
     # LLM Provider Configuration
     # =====================================================
 
-    llm_provider: Literal["xai", "gemini"] = Field(
+    llm_provider: Literal["xai", "gemini", "deepseek"] = Field(
         default="xai",
         validation_alias=AliasChoices("llm_provider", "LLM_PROVIDER"),
-        description="LLM provider to use: 'xai' for xAI/Grok, 'gemini' for Google Gemini",
+        description="LLM provider: xAI/Grok, Google Gemini, or DeepSeek (chat completions, Responses-loop adapter)",
     )
 
     # =====================================================
@@ -82,6 +82,31 @@ class Settings(BaseSettings):
         default="gemini-3-flash-preview",
         validation_alias=AliasChoices("gemini_model", "GEMINI_MODEL"),
         description="Gemini model name (e.g., gemini-3-flash-preview, gemini-2.0-flash)",
+    )
+
+    # =====================================================
+    # DeepSeek (OpenAI-compatible chat; orchestrator uses Responses-loop client)
+    # =====================================================
+
+    deepseek_api_key: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices("deepseek_api_key", "DEEPSEEK_API_KEY"),
+        description="DeepSeek API key (https://api.deepseek.com)",
+    )
+    deepseek_base_url: str = Field(
+        default="https://api.deepseek.com",
+        validation_alias=AliasChoices("deepseek_base_url", "DEEPSEEK_BASE_URL"),
+        description="DeepSeek API base URL (OpenAI-compatible)",
+    )
+    deepseek_model: str = Field(
+        default="deepseek-chat",
+        validation_alias=AliasChoices("deepseek_model", "DEEPSEEK_MODEL"),
+        description="DeepSeek chat model (function calling); used when tools are enabled",
+    )
+    deepseek_reasoning_model: str = Field(
+        default="deepseek-reasoner",
+        validation_alias=AliasChoices("deepseek_reasoning_model", "DEEPSEEK_REASONING_MODEL"),
+        description="DeepSeek reasoning model (CoT); coerced to chat model when tools are required",
     )
 
     # =====================================================
@@ -294,6 +319,8 @@ class Settings(BaseSettings):
             return bool(self.xai_api_key or self.grok_api_key)
         elif self.llm_provider == "gemini":
             return bool(self.gemini_api_key)
+        elif self.llm_provider == "deepseek":
+            return bool(self.deepseek_api_key)
         return False
 
     @property

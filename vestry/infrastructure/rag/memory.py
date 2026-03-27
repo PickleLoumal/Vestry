@@ -209,6 +209,10 @@ class MemoryService:
             ALTER TABLE rag_conversations
             ADD COLUMN IF NOT EXISTS approvals JSONB
         """)
+        await conn.execute("""
+            ALTER TABLE rag_conversations
+            ADD COLUMN IF NOT EXISTS reasoning_text TEXT
+        """)
 
         # Create indexes
         await conn.execute("""
@@ -275,6 +279,10 @@ class MemoryService:
         await conn.execute("""
             ALTER TABLE rag_memory_short
             ADD COLUMN IF NOT EXISTS approvals JSONB
+        """)
+        await conn.execute("""
+            ALTER TABLE rag_memory_short
+            ADD COLUMN IF NOT EXISTS reasoning_text TEXT
         """)
 
         # ── rag_memory_long: LLM-compressed session digests ──
@@ -696,6 +704,7 @@ class MemoryService:
             source_urls=row.get("source_urls") or [],
             thinking_steps=thinking_steps,
             thinking_start_ms=row.get("thinking_start_ms"),
+            reasoning_text=row.get("reasoning_text"),
             approvals=approvals,
             references=references,
             formulas=formulas,
@@ -780,10 +789,12 @@ class MemoryService:
                 INSERT INTO rag_conversations
                 (id, session_id, query, response_summary, tools_used, output_schema,
                  markdown, source_urls, thinking_steps, thinking_start_ms,
+                 reasoning_text,
                  approvals, "references", formulas, parts, document, facts, formula_fact_ids,
                  stream_version, markdown_compat, embedding, success, created_at)
-                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10, $11::jsonb, $12::jsonb,
-                        $13::jsonb, $14::jsonb, NULL, $15::jsonb, $16::jsonb, $17, $18, $19::vector, $20, $21)
+                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10, $11,
+                        $12::jsonb, $13::jsonb, $14::jsonb, $15::jsonb, NULL, $16::jsonb, $17::jsonb,
+                        $18, $19, $20::vector, $21, $22)
                 ON CONFLICT (id) DO UPDATE SET
                     response_summary = EXCLUDED.response_summary,
                     tools_used = EXCLUDED.tools_used,
@@ -792,6 +803,7 @@ class MemoryService:
                     source_urls = EXCLUDED.source_urls,
                     thinking_steps = EXCLUDED.thinking_steps,
                     thinking_start_ms = EXCLUDED.thinking_start_ms,
+                    reasoning_text = EXCLUDED.reasoning_text,
                     approvals = EXCLUDED.approvals,
                     "references" = EXCLUDED."references",
                     formulas = EXCLUDED.formulas,
@@ -813,6 +825,7 @@ class MemoryService:
                 interaction.source_urls,
                 thinking_steps_json,
                 interaction.thinking_start_ms,
+                interaction.reasoning_text,
                 approvals_json,
                 references_json,
                 formulas_json,
@@ -888,13 +901,14 @@ class MemoryService:
                 INSERT INTO rag_memory_short
                 (id, session_id, query, response_summary, tools_used, output_schema,
                  markdown, source_urls, thinking_steps, thinking_start_ms,
+                 reasoning_text,
                  approvals, "references", formulas, parts, document, facts, formula_fact_ids,
                  stream_version, markdown_compat, embedding, success, importance_weight,
                  created_at, expires_at)
-                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10,
-                        $11::jsonb, $12::jsonb, $13::jsonb, $14::jsonb, NULL, $15::jsonb, $16::jsonb,
-                        $17, $18, $19::vector, $20, $21, $22,
-                        $22 + INTERVAL '7 days')
+                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10, $11,
+                        $12::jsonb, $13::jsonb, $14::jsonb, $15::jsonb, NULL, $16::jsonb, $17::jsonb,
+                        $18, $19, $20::vector, $21, $22, $23,
+                        $23 + INTERVAL '7 days')
                 ON CONFLICT (id) DO UPDATE SET
                     response_summary = EXCLUDED.response_summary,
                     tools_used = EXCLUDED.tools_used,
@@ -903,6 +917,7 @@ class MemoryService:
                     source_urls = EXCLUDED.source_urls,
                     thinking_steps = EXCLUDED.thinking_steps,
                     thinking_start_ms = EXCLUDED.thinking_start_ms,
+                    reasoning_text = EXCLUDED.reasoning_text,
                     approvals = EXCLUDED.approvals,
                     "references" = EXCLUDED."references",
                     formulas = EXCLUDED.formulas,
@@ -924,6 +939,7 @@ class MemoryService:
                 interaction.source_urls,
                 thinking_steps_json,
                 interaction.thinking_start_ms,
+                interaction.reasoning_text,
                 approvals_json,
                 references_json,
                 formulas_json,
@@ -1132,8 +1148,8 @@ class MemoryService:
                 """
                 SELECT id, session_id, query, response_summary, tools_used,
                        output_schema, markdown, source_urls, thinking_steps,
-                       thinking_start_ms, "references", formulas, parts,
-                       document, facts, formula_fact_ids, stream_version,
+                       thinking_start_ms, reasoning_text, "references", formulas,
+                       parts, document, facts, formula_fact_ids, stream_version,
                        markdown_compat, success, created_at
                 FROM rag_conversations
                 WHERE session_id = $1
@@ -1336,8 +1352,8 @@ class MemoryService:
                 """
                 SELECT id, session_id, query, response_summary, tools_used,
                        output_schema, markdown, source_urls, thinking_steps,
-                       thinking_start_ms, "references", formulas, parts,
-                       document, facts, formula_fact_ids, stream_version,
+                       thinking_start_ms, reasoning_text, "references", formulas,
+                       parts, document, facts, formula_fact_ids, stream_version,
                        markdown_compat, success, created_at
                 FROM rag_memory_short
                 WHERE session_id = $1 AND expires_at > NOW()
@@ -1361,6 +1377,7 @@ class MemoryService:
                     source_urls=row.get("source_urls") or [],
                     thinking_steps=self._parse_jsonb(row["thinking_steps"]),
                     thinking_start_ms=row.get("thinking_start_ms"),
+                    reasoning_text=row.get("reasoning_text"),
                     references=self._parse_jsonb(row["references"]),
                     formulas=self._parse_jsonb(row["formulas"]),
                     parts=self._canonical_parts(

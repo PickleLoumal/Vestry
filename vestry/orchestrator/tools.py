@@ -89,10 +89,10 @@ def create_all_tools(
                 "type": "object",
                 "properties": {
                     "cash_flow_months": {
-                        "type": "integer",
-                        "minimum": 1,
-                        "maximum": 36,
-                        "default": 12,
+                        "type": "string",
+                        "enum": ["3", "6", "12"],
+                        "default": "3",
+                        "description": "Cash-flow look-back window in months (3, 6, or 12).",
                     },
                     "shock_profile": {
                         "type": "string",
@@ -235,6 +235,8 @@ def create_all_tools(
     ]
 
     async def quant_deep_scan(arguments: dict[str, Any]) -> dict[str, Any]:
+        if "cash_flow_months" in arguments:
+            arguments["cash_flow_months"] = int(arguments["cash_flow_months"])
         result = await quant_deep_scan_impl(agent=quant_agent, **arguments)
         return _attach_quant_facts(
             "quant_deep_scan",

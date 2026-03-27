@@ -215,6 +215,36 @@ class PipelineService:
     def _record_step(self, steps: list[dict[str, Any]], step_type: str, **payload: Any) -> None:
         steps.append({"type": step_type, **payload})
 
+    def _append_reasoning_delta_step(
+        self,
+        thinking_steps: list[dict[str, Any]],
+        *,
+        text: str,
+        thinking_start_ms: int,
+    ) -> None:
+        """Persist streaming reasoning in timeline order (interleaved with tool events).
+
+        Consecutive deltas merge into one step to limit JSON size; order vs. tool calls
+        is preserved.
+        """
+        if not text:
+            return
+        now_ms = int(time.time() * 1000)
+        elapsed_ms = now_ms - thinking_start_ms
+        last = thinking_steps[-1] if thinking_steps else None
+        if last and last.get("type") == "reasoning_delta":
+            last["text"] = f'{last["text"]}{text}'
+            last["timestamp"] = now_ms
+            last["elapsed_ms"] = elapsed_ms
+        else:
+            self._record_step(
+                thinking_steps,
+                "reasoning_delta",
+                text=text,
+                timestamp=now_ms,
+                elapsed_ms=elapsed_ms,
+            )
+
     async def _resolve_orchestrator_stream(
         self,
         *,
@@ -239,7 +269,7 @@ class PipelineService:
         self,
         query: str = "Portfolio and macro watch",
         session_id: str | None = None,
-        provider: Literal["xai", "gemini"] | None = None,
+        provider: Literal["xai", "gemini", "deepseek"] | None = None,
         model: Literal["fast", "reasoning"] | None = None,
     ) -> AsyncGenerator[str, None]:
         start_time = time.perf_counter()
@@ -253,6 +283,10 @@ class PipelineService:
         effective_provider = provider or settings.llm_provider
         if effective_provider == "gemini":
             selected_model = settings.gemini_model
+        elif effective_provider == "deepseek":
+            selected_model = (
+                settings.deepseek_model if model == "fast" else settings.deepseek_reasoning_model
+            )
         else:
             effective_provider = "xai"
             selected_model = settings.xai_model if model == "fast" else settings.xai_reasoning_model
@@ -280,6 +314,7 @@ class PipelineService:
             source_urls: list[str] = []
             formulas: dict[str, str] = {}
             formula_fact_ids: dict[str, list[str]] = {}
+            reasoning_text_parts: list[str] = []
             tool_calls: list[ToolCallRecord] = []
             parser = ReferenceStreamParser(known_fact_ids=fact_ids)
             health: DataHealthReport | None = None
@@ -296,6 +331,12 @@ class PipelineService:
 
             async for event in orchestrator_stream:
                 if isinstance(event, RuntimeReasoningDelta):
+                    reasoning_text_parts.append(event.text)
+                    self._append_reasoning_delta_step(
+                        thinking_steps,
+                        text=event.text,
+                        thinking_start_ms=thinking_start_ms,
+                    )
                     yield to_sse(
                         "thinking",
                         SseThinkingPayload(text=event.text),
@@ -449,6 +490,7 @@ class PipelineService:
 
             interaction_id = str(uuid.uuid4())
             if self._memory:
+                reasoning_text = "".join(reasoning_text_parts) if reasoning_text_parts else None
                 await self._store_interaction(
                     interaction_id=interaction_id,
                     session_id=session_id,
@@ -459,6 +501,7 @@ class PipelineService:
                     source_urls=source_urls,
                     thinking_steps=thinking_steps if thinking_steps else None,
                     thinking_start_ms=thinking_start_ms,
+                    reasoning_text=reasoning_text,
                     references=None,
                     formulas=formulas if formulas else None,
                     parts=stored_parts,
@@ -576,6 +619,7 @@ class PipelineService:
                     "source_urls": i.source_urls,
                     "thinking_steps": i.thinking_steps,
                     "thinking_start_ms": i.thinking_start_ms,
+                    "reasoning_text": i.reasoning_text,
                     "references": i.references,
                     "formulas": i.formulas,
                     "parts": i.parts,
@@ -601,6 +645,7 @@ class PipelineService:
         source_urls: list[str] | None = None,
         thinking_steps: list[dict[str, Any]] | None = None,
         thinking_start_ms: int | None = None,
+        reasoning_text: str | None = None,
         references: list[dict[str, Any]] | None = None,
         formulas: dict[str, str] | None = None,
         parts: list[dict[str, Any]] | None = None,
@@ -632,6 +677,7 @@ class PipelineService:
                 source_urls=source_urls or [],
                 thinking_steps=thinking_steps,
                 thinking_start_ms=thinking_start_ms,
+                reasoning_text=reasoning_text,
                 references=references,
                 formulas=formulas,
                 parts=parts,

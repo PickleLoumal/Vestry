@@ -77,6 +77,12 @@ async def analyze_sse(
     requested_model = body.model or "reasoning"
     if effective_provider == "gemini":
         resolved_model = settings.gemini_model
+    elif effective_provider == "deepseek":
+        resolved_model = (
+            settings.deepseek_model
+            if requested_model == "fast"
+            else settings.deepseek_reasoning_model
+        )
     else:
         resolved_model = settings.xai_model if requested_model == "fast" else settings.xai_reasoning_model
     logger.info(
@@ -238,12 +244,14 @@ async def switch_provider(
     Returns the resolved provider + model so the frontend gets instant confirmation.
     """
     requested_provider = body.get("provider", settings.llm_provider)
-    effective_provider = requested_provider if requested_provider in ("xai", "gemini") else "xai"
+    effective_provider = requested_provider if requested_provider in ("xai", "gemini", "deepseek") else "xai"
     requested_model = body.get("model", "reasoning")
     effective_model = requested_model if requested_model in ("fast", "reasoning") else "reasoning"
 
     if effective_provider == "gemini":
         model = settings.gemini_model
+    elif effective_provider == "deepseek":
+        model = settings.deepseek_model if effective_model == "fast" else settings.deepseek_reasoning_model
     else:
         model = settings.xai_model if effective_model == "fast" else settings.xai_reasoning_model
 

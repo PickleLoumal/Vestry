@@ -51,7 +51,7 @@ class QuantDirectives(BaseModel):
     )
 
     time_window_months: int = Field(
-        default=12,
+        default=3,
         ge=1,
         le=60,
         description="Time window in months to look back for historical data.",

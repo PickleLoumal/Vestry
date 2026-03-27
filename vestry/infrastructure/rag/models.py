@@ -68,6 +68,10 @@ class Interaction(BaseModel):
         default=None,
         description="Unix timestamp in milliseconds when thinking started",
     )
+    reasoning_text: str | None = Field(
+        default=None,
+        description="Accumulated model reasoning/thinking text for UI replay",
+    )
     references: list[dict[str, Any]] | None = Field(
         default=None,
         description="DataReference list for citation provenance tracking",

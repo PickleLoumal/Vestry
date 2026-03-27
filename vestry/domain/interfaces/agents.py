@@ -61,7 +61,7 @@ class IOrchestrator(Protocol):
             account_schema: Top-2 level account names from the ledger.
             memory_context: Optional conversation history context for follow-up handling.
             model: Optional model override.
-            provider: LLM provider ("xai" or "gemini"). Defaults to xAI.
+            provider: LLM provider ("xai", "gemini", or "deepseek"). Defaults to xAI.
 
         Returns:
             Async generator of runtime events for the pipeline.
@@ -157,7 +157,7 @@ class IQuantAgent(Protocol):
         self,
         cash_flow_series: list[float] | None = None,
         current_cash: float = 0.0,
-        cash_flow_months: int = 12,
+        cash_flow_months: int = 3,
         shock_income_drop_pct: float = 0.2,
         shock_expense_increase_pct: float = 0.15,
         fx_rates: dict[str, float] | None = None,
@@ -273,7 +273,7 @@ class IPipelineService(Protocol):
         self,
         query: str = "Portfolio and macro watch",
         session_id: str | None = None,
-        provider: Literal["xai", "gemini"] | None = None,
+        provider: Literal["xai", "gemini", "deepseek"] | None = None,
         model: Literal["fast", "reasoning"] | None = None,
     ) -> AsyncGenerator[str, None]:
         """
