@@ -1,4 +1,5 @@
 import { useMemo } from 'react';
+import type { QuantReport } from '@/shared/api';
 import { FinancialValue } from './utils';
 import { NetWorthIcon, BurnIcon, SavingsIcon, RunwayIcon, RiskIcon, AllocationIcon } from '@/components/ui/Icons';
 import {
@@ -17,45 +18,8 @@ ChartJS.register(
   Legend
 );
 
-/**
- * QuantMetrics shape from QuantReport (SSOT)
- * All data must come from Quant module - no calculations in frontend
- */
-interface QuantMetricsData {
-  net_worth?: {
-    total_assets: number;
-    total_liabilities: number;
-    net_worth: number;
-    mom_change?: number; // Month-over-month change in net worth
-    assets_breakdown: Array<{
-      name: string;
-      value: number;
-      allocation: number;
-    }>;
-  } | null;
-  burn_rate?: {
-    mean: number;
-    median: number;
-    std: number;
-    volatility: string;
-  } | null;
-  survival_runway?: {
-    months: number | string;
-    status: string;
-  } | null;
-  avg_monthly_income?: number | null;
-  avg_monthly_expense?: number | null;
-  avg_monthly_net_flow?: number | null;
-  savings_rate?: number | null;
-  // Historical data for cumulative chart
-  monthly_snapshots?: Array<{
-    month: string;
-    net_worth: number;
-  }> | null;
-}
-
 interface WealthSidebarProps {
-  quantMetrics: QuantMetricsData | null;
+  quantMetrics: QuantReport['metrics'] | null;
 }
 
 export const WealthSidebar = ({ quantMetrics }: WealthSidebarProps) => {

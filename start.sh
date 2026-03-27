@@ -186,7 +186,7 @@ start_frontend() {
     
     if [ ! -d "node_modules" ]; then
         echo -e "${YELLOW}[Frontend]${NC} Installing dependencies..."
-        npm install
+        npm ci --legacy-peer-deps
     fi
     
     # ============================================================
