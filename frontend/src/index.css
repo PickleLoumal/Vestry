@@ -230,10 +230,30 @@ input[type="number"] {
   display: none;
 }
 
-/* Refined Shimmer - Text-based scan effect */
+/* Thinking label — visible zinc sweep on white (low-alpha gradients read as flat gray) */
 @keyframes text-shimmer {
-  0% { background-position: -200% center; }
-  100% { background-position: 200% center; }
+  0% { background-position: 100% center; }
+  100% { background-position: -100% center; }
+}
+
+.thinking-shimmer-text {
+  display: inline-block;
+  background: linear-gradient(
+    105deg,
+    #a1a1aa 0%,
+    #a1a1aa 32%,
+    #27272a 48%,
+    #27272a 52%,
+    #a1a1aa 68%,
+    #a1a1aa 100%
+  );
+  background-size: 220% 100%;
+  background-position: 100% center;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+  animation: text-shimmer 1.85s ease-in-out infinite;
 }
 
 .thought-shimmer-wrapper {
@@ -241,19 +261,23 @@ input[type="number"] {
 }
 
 .thought-shimmer-wrapper span {
+  display: inline-block;
   background: linear-gradient(
-    90deg,
-    rgba(40, 55, 74, 0.25) 0%,
-    rgba(40, 55, 74, 0.5) 25%,
-    rgba(40, 55, 74, 0.7) 50%,
-    rgba(40, 55, 74, 0.5) 75%,
-    rgba(40, 55, 74, 0.25) 100%
+    105deg,
+    #a1a1aa 0%,
+    #a1a1aa 32%,
+    #27272a 48%,
+    #27272a 52%,
+    #a1a1aa 68%,
+    #a1a1aa 100%
   );
-  background-size: 200% auto;
+  background-size: 220% 100%;
+  background-position: 100% center;
   -webkit-background-clip: text;
   background-clip: text;
+  color: transparent;
   -webkit-text-fill-color: transparent;
-  animation: text-shimmer 2.5s ease-in-out infinite;
+  animation: text-shimmer 1.85s ease-in-out infinite;
 }
 
 /* Agent Subtle Color Bars */
@@ -420,10 +444,18 @@ input[type="number"] {
   .animate-ticker,
   .status-ready,
   .status-processing,
+  .thinking-shimmer-text,
   .thought-shimmer-wrapper span,
   .liquid-glass-dot,
   .liquid-glass-dot.active {
     animation: none !important;
+  }
+
+  .thinking-shimmer-text,
+  .thought-shimmer-wrapper span {
+    background: none !important;
+    color: #3f3f46 !important;
+    -webkit-text-fill-color: #3f3f46 !important;
   }
   
   /* Keep essential visibility without animation */

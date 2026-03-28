@@ -27,8 +27,13 @@ import type {
   GetSessionHistoryAgentsSessionsSessionIdHistoryGetParams,
   GetSessionsAgentsSessionsGetParams,
   HTTPValidationError,
+  PatchSessionAgentsSessionsSessionIdPatch200,
   ProposalDecisionRequest,
   ProposalDecisionResponse,
+  SessionDeleteResponse,
+  SessionTitleLookupRequest,
+  SessionTitleLookupResponse,
+  SessionTitleUpdate,
   SwitchProviderAgentsProviderPost200,
   SwitchProviderAgentsProviderPostBody,
   VerifyRequest,
@@ -681,6 +686,344 @@ export function useGetSessionsAgentsSessionsGet<
   return query
 }
 
+/**
+ * Return persisted custom titles for the requested session ids.
+ * @summary Lookup Session Titles
+ */
+export type lookupSessionTitlesAgentsSessionTitlesPostResponse200 = {
+  data: SessionTitleLookupResponse
+  status: 200
+}
+
+export type lookupSessionTitlesAgentsSessionTitlesPostResponse422 = {
+  data: HTTPValidationError
+  status: 422
+}
+
+export type lookupSessionTitlesAgentsSessionTitlesPostResponseSuccess =
+  lookupSessionTitlesAgentsSessionTitlesPostResponse200 & {
+    headers: Headers
+  }
+export type lookupSessionTitlesAgentsSessionTitlesPostResponseError =
+  lookupSessionTitlesAgentsSessionTitlesPostResponse422 & {
+    headers: Headers
+  }
+
+export type lookupSessionTitlesAgentsSessionTitlesPostResponse =
+  | lookupSessionTitlesAgentsSessionTitlesPostResponseSuccess
+  | lookupSessionTitlesAgentsSessionTitlesPostResponseError
+
+export const getLookupSessionTitlesAgentsSessionTitlesPostUrl = () => {
+  return `/agents/session-titles`
+}
+
+export const lookupSessionTitlesAgentsSessionTitlesPost = async (
+  sessionTitleLookupRequest: SessionTitleLookupRequest,
+  options?: RequestInit
+): Promise<lookupSessionTitlesAgentsSessionTitlesPostResponse> => {
+  return customFetch<lookupSessionTitlesAgentsSessionTitlesPostResponse>(
+    getLookupSessionTitlesAgentsSessionTitlesPostUrl(),
+    {
+      ...options,
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...options?.headers },
+      body: JSON.stringify(sessionTitleLookupRequest),
+    }
+  )
+}
+
+export const getLookupSessionTitlesAgentsSessionTitlesPostMutationOptions = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof lookupSessionTitlesAgentsSessionTitlesPost>>,
+    TError,
+    { data: SessionTitleLookupRequest },
+    TContext
+  >
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof lookupSessionTitlesAgentsSessionTitlesPost>>,
+  TError,
+  { data: SessionTitleLookupRequest },
+  TContext
+> => {
+  const mutationKey = ['lookupSessionTitlesAgentsSessionTitlesPost']
+  const { mutation: mutationOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey } }
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof lookupSessionTitlesAgentsSessionTitlesPost>>,
+    { data: SessionTitleLookupRequest }
+  > = (props) => {
+    const { data } = props ?? {}
+
+    return lookupSessionTitlesAgentsSessionTitlesPost(data)
+  }
+
+  return { mutationFn, ...mutationOptions }
+}
+
+export type LookupSessionTitlesAgentsSessionTitlesPostMutationResult = NonNullable<
+  Awaited<ReturnType<typeof lookupSessionTitlesAgentsSessionTitlesPost>>
+>
+export type LookupSessionTitlesAgentsSessionTitlesPostMutationBody = SessionTitleLookupRequest
+export type LookupSessionTitlesAgentsSessionTitlesPostMutationError = HTTPValidationError
+
+/**
+ * @summary Lookup Session Titles
+ */
+export const useLookupSessionTitlesAgentsSessionTitlesPost = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof lookupSessionTitlesAgentsSessionTitlesPost>>,
+      TError,
+      { data: SessionTitleLookupRequest },
+      TContext
+    >
+  },
+  queryClient?: QueryClient
+): UseMutationResult<
+  Awaited<ReturnType<typeof lookupSessionTitlesAgentsSessionTitlesPost>>,
+  TError,
+  { data: SessionTitleLookupRequest },
+  TContext
+> => {
+  const mutationOptions = getLookupSessionTitlesAgentsSessionTitlesPostMutationOptions(options)
+
+  return useMutation(mutationOptions, queryClient)
+}
+/**
+ * Set the user-visible title for a chat session.
+ * @summary Patch Session
+ */
+export type patchSessionAgentsSessionsSessionIdPatchResponse200 = {
+  data: PatchSessionAgentsSessionsSessionIdPatch200
+  status: 200
+}
+
+export type patchSessionAgentsSessionsSessionIdPatchResponse422 = {
+  data: HTTPValidationError
+  status: 422
+}
+
+export type patchSessionAgentsSessionsSessionIdPatchResponseSuccess =
+  patchSessionAgentsSessionsSessionIdPatchResponse200 & {
+    headers: Headers
+  }
+export type patchSessionAgentsSessionsSessionIdPatchResponseError =
+  patchSessionAgentsSessionsSessionIdPatchResponse422 & {
+    headers: Headers
+  }
+
+export type patchSessionAgentsSessionsSessionIdPatchResponse =
+  | patchSessionAgentsSessionsSessionIdPatchResponseSuccess
+  | patchSessionAgentsSessionsSessionIdPatchResponseError
+
+export const getPatchSessionAgentsSessionsSessionIdPatchUrl = (sessionId: string) => {
+  return `/agents/sessions/${sessionId}`
+}
+
+export const patchSessionAgentsSessionsSessionIdPatch = async (
+  sessionId: string,
+  sessionTitleUpdate: SessionTitleUpdate,
+  options?: RequestInit
+): Promise<patchSessionAgentsSessionsSessionIdPatchResponse> => {
+  return customFetch<patchSessionAgentsSessionsSessionIdPatchResponse>(
+    getPatchSessionAgentsSessionsSessionIdPatchUrl(sessionId),
+    {
+      ...options,
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', ...options?.headers },
+      body: JSON.stringify(sessionTitleUpdate),
+    }
+  )
+}
+
+export const getPatchSessionAgentsSessionsSessionIdPatchMutationOptions = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof patchSessionAgentsSessionsSessionIdPatch>>,
+    TError,
+    { sessionId: string; data: SessionTitleUpdate },
+    TContext
+  >
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof patchSessionAgentsSessionsSessionIdPatch>>,
+  TError,
+  { sessionId: string; data: SessionTitleUpdate },
+  TContext
+> => {
+  const mutationKey = ['patchSessionAgentsSessionsSessionIdPatch']
+  const { mutation: mutationOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey } }
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof patchSessionAgentsSessionsSessionIdPatch>>,
+    { sessionId: string; data: SessionTitleUpdate }
+  > = (props) => {
+    const { sessionId, data } = props ?? {}
+
+    return patchSessionAgentsSessionsSessionIdPatch(sessionId, data)
+  }
+
+  return { mutationFn, ...mutationOptions }
+}
+
+export type PatchSessionAgentsSessionsSessionIdPatchMutationResult = NonNullable<
+  Awaited<ReturnType<typeof patchSessionAgentsSessionsSessionIdPatch>>
+>
+export type PatchSessionAgentsSessionsSessionIdPatchMutationBody = SessionTitleUpdate
+export type PatchSessionAgentsSessionsSessionIdPatchMutationError = HTTPValidationError
+
+/**
+ * @summary Patch Session
+ */
+export const usePatchSessionAgentsSessionsSessionIdPatch = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof patchSessionAgentsSessionsSessionIdPatch>>,
+      TError,
+      { sessionId: string; data: SessionTitleUpdate },
+      TContext
+    >
+  },
+  queryClient?: QueryClient
+): UseMutationResult<
+  Awaited<ReturnType<typeof patchSessionAgentsSessionsSessionIdPatch>>,
+  TError,
+  { sessionId: string; data: SessionTitleUpdate },
+  TContext
+> => {
+  const mutationOptions = getPatchSessionAgentsSessionsSessionIdPatchMutationOptions(options)
+
+  return useMutation(mutationOptions, queryClient)
+}
+/**
+ * Delete all stored messages and metadata for a session.
+ * @summary Delete Session
+ */
+export type deleteSessionAgentsSessionsSessionIdDeleteResponse200 = {
+  data: SessionDeleteResponse
+  status: 200
+}
+
+export type deleteSessionAgentsSessionsSessionIdDeleteResponse422 = {
+  data: HTTPValidationError
+  status: 422
+}
+
+export type deleteSessionAgentsSessionsSessionIdDeleteResponseSuccess =
+  deleteSessionAgentsSessionsSessionIdDeleteResponse200 & {
+    headers: Headers
+  }
+export type deleteSessionAgentsSessionsSessionIdDeleteResponseError =
+  deleteSessionAgentsSessionsSessionIdDeleteResponse422 & {
+    headers: Headers
+  }
+
+export type deleteSessionAgentsSessionsSessionIdDeleteResponse =
+  | deleteSessionAgentsSessionsSessionIdDeleteResponseSuccess
+  | deleteSessionAgentsSessionsSessionIdDeleteResponseError
+
+export const getDeleteSessionAgentsSessionsSessionIdDeleteUrl = (sessionId: string) => {
+  return `/agents/sessions/${sessionId}`
+}
+
+export const deleteSessionAgentsSessionsSessionIdDelete = async (
+  sessionId: string,
+  options?: RequestInit
+): Promise<deleteSessionAgentsSessionsSessionIdDeleteResponse> => {
+  return customFetch<deleteSessionAgentsSessionsSessionIdDeleteResponse>(
+    getDeleteSessionAgentsSessionsSessionIdDeleteUrl(sessionId),
+    {
+      ...options,
+      method: 'DELETE',
+    }
+  )
+}
+
+export const getDeleteSessionAgentsSessionsSessionIdDeleteMutationOptions = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof deleteSessionAgentsSessionsSessionIdDelete>>,
+    TError,
+    { sessionId: string },
+    TContext
+  >
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof deleteSessionAgentsSessionsSessionIdDelete>>,
+  TError,
+  { sessionId: string },
+  TContext
+> => {
+  const mutationKey = ['deleteSessionAgentsSessionsSessionIdDelete']
+  const { mutation: mutationOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey } }
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof deleteSessionAgentsSessionsSessionIdDelete>>,
+    { sessionId: string }
+  > = (props) => {
+    const { sessionId } = props ?? {}
+
+    return deleteSessionAgentsSessionsSessionIdDelete(sessionId)
+  }
+
+  return { mutationFn, ...mutationOptions }
+}
+
+export type DeleteSessionAgentsSessionsSessionIdDeleteMutationResult = NonNullable<
+  Awaited<ReturnType<typeof deleteSessionAgentsSessionsSessionIdDelete>>
+>
+
+export type DeleteSessionAgentsSessionsSessionIdDeleteMutationError = HTTPValidationError
+
+/**
+ * @summary Delete Session
+ */
+export const useDeleteSessionAgentsSessionsSessionIdDelete = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof deleteSessionAgentsSessionsSessionIdDelete>>,
+      TError,
+      { sessionId: string },
+      TContext
+    >
+  },
+  queryClient?: QueryClient
+): UseMutationResult<
+  Awaited<ReturnType<typeof deleteSessionAgentsSessionsSessionIdDelete>>,
+  TError,
+  { sessionId: string },
+  TContext
+> => {
+  const mutationOptions = getDeleteSessionAgentsSessionsSessionIdDeleteMutationOptions(options)
+
+  return useMutation(mutationOptions, queryClient)
+}
 /**
  * Get conversation history for a specific session.
 

@@ -1078,6 +1078,50 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/agents/session-titles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Lookup Session Titles
+         * @description Return persisted custom titles for the requested session ids.
+         */
+        post: operations["lookup_session_titles_agents_session_titles_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/agents/sessions/{session_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete Session
+         * @description Delete all stored messages and metadata for a session.
+         */
+        delete: operations["delete_session_agents_sessions__session_id__delete"];
+        options?: never;
+        head?: never;
+        /**
+         * Patch Session
+         * @description Set the user-visible title for a chat session.
+         */
+        patch: operations["patch_session_agents_sessions__session_id__patch"];
+        trace?: never;
+    };
     "/agents/sessions/{session_id}/history": {
         parameters: {
             query?: never;
@@ -3084,6 +3128,43 @@ export interface components {
             transactions_inserted?: number | null;
             /** Transactions Skipped */
             transactions_skipped?: number | null;
+        };
+        /**
+         * SessionDeleteResponse
+         * @description Response for DELETE /agents/sessions/{session_id}.
+         */
+        SessionDeleteResponse: {
+            /**
+             * Deleted
+             * @description Rows removed from rag_conversations
+             */
+            deleted: number;
+        };
+        /**
+         * SessionTitleLookupRequest
+         * @description Request body for POST /agents/session-titles.
+         */
+        SessionTitleLookupRequest: {
+            /** Session Ids */
+            session_ids: string[];
+        };
+        /**
+         * SessionTitleLookupResponse
+         * @description Custom titles keyed by session_id.
+         */
+        SessionTitleLookupResponse: {
+            /** Titles */
+            titles?: {
+                [key: string]: string;
+            };
+        };
+        /**
+         * SessionTitleUpdate
+         * @description Request body for PATCH /agents/sessions/{session_id}.
+         */
+        SessionTitleUpdate: {
+            /** Title */
+            title: string;
         };
         /**
          * ShockCase
@@ -6892,6 +6973,116 @@ export interface operations {
                 };
                 content: {
                     "application/json": string[];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    lookup_session_titles_agents_session_titles_post: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Bearer token for authentication */
+                authorization: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SessionTitleLookupRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionTitleLookupResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_session_agents_sessions__session_id__delete: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Bearer token for authentication */
+                authorization: string;
+            };
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionDeleteResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    patch_session_agents_sessions__session_id__patch: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Bearer token for authentication */
+                authorization: string;
+            };
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SessionTitleUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: string;
+                    };
                 };
             };
             /** @description Validation Error */

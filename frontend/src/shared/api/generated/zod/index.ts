@@ -3598,6 +3598,78 @@ export const getSessionsAgentsSessionsGetResponse = zod.array(
 )
 
 /**
+ * Return persisted custom titles for the requested session ids.
+ * @summary Lookup Session Titles
+ */
+export const lookupSessionTitlesAgentsSessionTitlesPostHeader = zod.object({
+  authorization: zod.string().describe('Bearer token for authentication'),
+})
+
+export const lookupSessionTitlesAgentsSessionTitlesPostBodySessionIdsMax = 2000
+
+export const lookupSessionTitlesAgentsSessionTitlesPostBody = zod
+  .object({
+    session_ids: zod
+      .array(zod.string())
+      .max(lookupSessionTitlesAgentsSessionTitlesPostBodySessionIdsMax),
+  })
+  .describe('Request body for POST /agents/session-titles.')
+
+export const lookupSessionTitlesAgentsSessionTitlesPostResponse = zod
+  .object({
+    titles: zod.record(zod.string(), zod.string()).optional(),
+  })
+  .describe('Custom titles keyed by session_id.')
+
+/**
+ * Set the user-visible title for a chat session.
+ * @summary Patch Session
+ */
+export const patchSessionAgentsSessionsSessionIdPatchParams = zod.object({
+  session_id: zod.string(),
+})
+
+export const patchSessionAgentsSessionsSessionIdPatchHeader = zod.object({
+  authorization: zod.string().describe('Bearer token for authentication'),
+})
+
+export const patchSessionAgentsSessionsSessionIdPatchBodyTitleMax = 200
+
+export const patchSessionAgentsSessionsSessionIdPatchBody = zod
+  .object({
+    title: zod.string().min(1).max(patchSessionAgentsSessionsSessionIdPatchBodyTitleMax),
+  })
+  .describe('Request body for PATCH /agents/sessions/{session_id}.')
+
+export const patchSessionAgentsSessionsSessionIdPatchResponse = zod.record(
+  zod.string(),
+  zod.string()
+)
+
+/**
+ * Delete all stored messages and metadata for a session.
+ * @summary Delete Session
+ */
+export const deleteSessionAgentsSessionsSessionIdDeleteParams = zod.object({
+  session_id: zod.string(),
+})
+
+export const deleteSessionAgentsSessionsSessionIdDeleteHeader = zod.object({
+  authorization: zod.string().describe('Bearer token for authentication'),
+})
+
+export const deleteSessionAgentsSessionsSessionIdDeleteResponseDeletedMin = 0
+
+export const deleteSessionAgentsSessionsSessionIdDeleteResponse = zod
+  .object({
+    deleted: zod
+      .number()
+      .min(deleteSessionAgentsSessionsSessionIdDeleteResponseDeletedMin)
+      .describe('Rows removed from rag_conversations'),
+  })
+  .describe('Response for DELETE /agents/sessions/{session_id}.')
+
+/**
  * Get conversation history for a specific session.
 
 Returns:

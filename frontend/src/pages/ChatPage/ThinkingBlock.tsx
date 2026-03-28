@@ -497,6 +497,19 @@ const extractToolDisplayData = (toolName: string | null, meta: MetadataValue): T
 const META_ROW_GAP_CLASS = 'gap-3';
 const META_LABEL_COL_CLASS = 'w-14 shrink-0';
 
+/** Fade in/out for timeline rows — matches expand/collapse easing in this file */
+const THINKING_TIMELINE_EASE = [0.23, 1, 0.32, 1] as const;
+const THINKING_TIMELINE_FADE_SEC = 0.2;
+
+/** Stable key per log line so Calling → Completed runs exit + enter (淡出浮现). */
+const toolTimelineKey = (step: LogChunk, index: number): string => {
+  const meta = (step.metadata ?? {}) as Record<string, unknown>;
+  const callId = typeof meta.call_id === 'string' ? meta.call_id : null;
+  const tool = typeof meta.tool === 'string' ? meta.tool : '';
+  const base = callId ?? `i${index}`;
+  return `${base}::${step.action}::${tool}`;
+};
+
 const renderMetaRow = (label: string, content: ReactNode) => (
   <div className={`flex items-start ${META_ROW_GAP_CLASS} leading-relaxed`}>
     <span className={`${META_LABEL_COL_CLASS} text-[11px] font-medium text-zinc-500 select-none py-0.5`}>{label}</span>
@@ -920,23 +933,17 @@ const ThinkingBlockComponent = ({
   const panelId = useId();
   const shouldReduceMotion = useReducedMotion();
   useEffect(() => {
-    if (isComplete) {
-      setIsExpanded(false);
-      const lastStep = steps[steps.length - 1];
-      const lastElapsed = lastStep && 'elapsed_ms' in lastStep ? lastStep.elapsed_ms : undefined;
-      if (lastElapsed) {
-        setElapsed(lastElapsed);
-      } else {
-        setElapsed(Date.now() - startTime);
-      }
+    if (!isComplete) {
       return;
     }
-    
-    const interval = setInterval(() => {
+    setIsExpanded(false);
+    const lastStep = steps[steps.length - 1];
+    const lastElapsed = lastStep && 'elapsed_ms' in lastStep ? lastStep.elapsed_ms : undefined;
+    if (lastElapsed) {
+      setElapsed(lastElapsed);
+    } else {
       setElapsed(Date.now() - startTime);
-    }, 100);
-    
-    return () => clearInterval(interval);
+    }
   }, [isComplete, startTime, steps]);
 
   const interleaved = useMemo(() => {
@@ -1020,31 +1027,54 @@ const ThinkingBlockComponent = ({
     return -1;
   })();
 
+  const timelineFadeTransition = shouldReduceMotion
+    ? { duration: 0 }
+    : { duration: THINKING_TIMELINE_FADE_SEC, ease: THINKING_TIMELINE_EASE };
+
   const timeline = (
     <div className="pt-3 space-y-0">
-      {interleaved.map((seg, i) => {
-        if (seg.kind === 'reasoning') {
-          const isLastReasoning = i === lastReasoningIdx;
+      <AnimatePresence mode="popLayout">
+        {interleaved.map((seg, i) => {
+          if (seg.kind === 'reasoning') {
+            const isLastReasoning = i === lastReasoningIdx;
+            return (
+              <motion.div
+                key={`r-${i}`}
+                layout={false}
+                initial={shouldReduceMotion ? false : { opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ opacity: timelineFadeTransition }}
+                className="text-[13px] leading-[1.55] text-zinc-500 whitespace-pre-wrap py-1"
+              >
+                {renderReasoningInline(seg.text, {
+                  finalize: isComplete || !isLastReasoning,
+                })}
+              </motion.div>
+            );
+          }
+          const step = seg.step;
           return (
-            <div key={`r-${i}`} className="text-[13px] leading-[1.55] text-zinc-500 whitespace-pre-wrap py-1">
-              {renderReasoningInline(seg.text, {
-                finalize: isComplete || !isLastReasoning,
-              })}
-            </div>
+            <motion.div
+              key={toolTimelineKey(step, i)}
+              layout={false}
+              initial={shouldReduceMotion ? false : { opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ opacity: timelineFadeTransition }}
+            >
+              <ToolStepRow step={step} />
+            </motion.div>
           );
-        }
-        const step = seg.step;
-        return (<ToolStepRow key={`t-${i}`} step={step} />);
-      })}
+        })}
+      </AnimatePresence>
     </div>
   );
 
   if (!hasContent && !isComplete) {
     return (
       <div className="my-4">
-        <span className="text-sm text-zinc-800">
-          Thinking <span className="text-zinc-400 ml-1 font-normal">{elapsedSeconds}s</span>
-        </span>
+        <span className="thinking-shimmer-text text-sm">Thinking</span>
       </div>
     );
   }
@@ -1102,11 +1132,13 @@ const ThinkingBlockComponent = ({
                   animate={{ opacity: 1 }}
                   exit={{ opacity: 0 }}
                   transition={shouldReduceMotion ? { duration: 0 } : { duration: 0.15 }}
+                  className="inline-flex items-baseline"
                 >
-                  {currentStageLabel || 'Thinking'}
+                  {currentStageLabel ?? (
+                    <span className="thinking-shimmer-text">Thinking</span>
+                  )}
                 </motion.span>
               </AnimatePresence>
-              <span className="text-zinc-400 font-normal">{elapsedSeconds}s</span>
             </span>
             <motion.span
               aria-hidden="true"
