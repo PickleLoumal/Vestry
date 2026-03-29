@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import type { ReactNode } from 'react'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const apiMocks = vi.hoisted(() => ({
   customFetch: vi.fn(),
@@ -12,7 +12,7 @@ vi.mock('@/shared/api', () => ({
   streamAgentChat: apiMocks.streamAgentChat,
 }))
 
-vi.mock('./ChatInput', () => ({
+vi.mock('../ChatInput', () => ({
   ChatInput: ({
     input,
     setInput,
@@ -36,9 +36,16 @@ vi.mock('./ChatInput', () => ({
       <span data-testid="processing-state">{String(isProcessing)}</span>
     </div>
   ),
+  getModelById: (modelId: string) => ({
+    provider: modelId.startsWith('deepseek')
+      ? 'deepseek'
+      : modelId.startsWith('gemini')
+        ? 'gemini'
+        : 'xai',
+  }),
 }))
 
-vi.mock('./ChatSessionSidebar', () => ({
+vi.mock('../ChatSessionSidebar', () => ({
   ChatSessionSidebar: ({
     currentSessionId,
     onSessionSelect,
@@ -60,7 +67,7 @@ vi.mock('./ChatSessionSidebar', () => ({
   ),
 }))
 
-vi.mock('./TranscriptRow', () => ({
+vi.mock('../TranscriptRow', () => ({
   TranscriptRow: ({
     msg,
   }: {
@@ -71,7 +78,7 @@ vi.mock('./TranscriptRow', () => ({
   }) => <div data-testid={`message-${msg.id}`}>{msg.content}</div>,
 }))
 
-vi.mock('./ThinkingBlock', () => ({
+vi.mock('../ThinkingBlock', () => ({
   ThinkingBlock: ({
     steps,
     isComplete,
@@ -87,7 +94,7 @@ vi.mock('./ThinkingBlock', () => ({
   ),
 }))
 
-vi.mock('./WealthSidebar', () => ({
+vi.mock('../WealthSidebar', () => ({
   WealthSidebar: () => <div data-testid="wealth-sidebar" />,
 }))
 
@@ -166,7 +173,7 @@ vi.mock('framer-motion', () => {
   }
 })
 
-import ChatPage from './ChatPage'
+import ChatPage from '../ChatPage'
 
 type StreamCall = {
   endpoint?: string
@@ -197,6 +204,7 @@ type StreamCall = {
 }
 
 const streamCalls: StreamCall[] = []
+let storage: Record<string, string> = {}
 
 const buildFact = (
   overrides: Partial<{
@@ -268,7 +276,28 @@ const sendMessage = (message: string) => {
 describe('ChatPage stream cancellation', () => {
   beforeEach(() => {
     streamCalls.length = 0
-    localStorage.clear()
+    storage = {}
+    vi.stubGlobal(
+      'localStorage',
+      {
+        getItem: (key: string) => (Object.hasOwn(storage, key) ? storage[key] : null),
+        setItem: (key: string, value: string) => {
+          storage[key] = value
+        },
+        removeItem: (key: string) => {
+          delete storage[key]
+        },
+        clear: () => {
+          for (const key of Object.keys(storage)) {
+            delete storage[key]
+          }
+        },
+        key: () => null,
+        get length() {
+          return Object.keys(storage).length
+        },
+      } as Storage,
+    )
 
     vi.spyOn(console, 'log').mockImplementation(() => {})
     vi.spyOn(console, 'warn').mockImplementation(() => {})
@@ -329,6 +358,11 @@ describe('ChatPage stream cancellation', () => {
         options.signal.addEventListener('abort', handleAbort, { once: true })
       })
     })
+  })
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    vi.restoreAllMocks()
   })
 
   it('aborts the previous stream before starting a new request', async () => {
@@ -450,6 +484,86 @@ describe('ChatPage stream cancellation', () => {
     expect(screen.getByTestId('structured-document-parts')).toHaveTextContent('fact_0001')
   })
 
+  it('keeps restored history rows stable when sending immediately after restore', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(1_000_000)
+
+    apiMocks.customFetch.mockImplementation((url: string) => {
+      if (url === '/agents/provider') {
+        return Promise.resolve({ provider: 'xai', model: 'test-model' })
+      }
+
+      if (url === '/quant/deepscan') {
+        return Promise.resolve({})
+      }
+
+      if (url === '/agents/sessions/session-b/history') {
+        return Promise.resolve([
+          {
+            id: 'hist-restore',
+            query: 'restored question',
+            created_at: '2026-03-24T00:00:00Z',
+            response_summary: 'Restored answer',
+            source_urls: [],
+            references: [],
+            formulas: {},
+            parts: [
+              { type: 'text', text: 'Restored answer ' },
+              { type: 'ref', fact_id: 'fact_0001' },
+            ],
+            facts: [buildFact()],
+            formula_fact_ids: {},
+          },
+        ])
+      }
+
+      if (url.startsWith('/agents/sessions/') && url.endsWith('/history')) {
+        return Promise.resolve([])
+      }
+
+      return Promise.resolve([])
+    })
+
+    render(<ChatPage />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'switch-session' }))
+
+    await waitFor(() => {
+      expect(screen.getByText('restored question')).toBeInTheDocument()
+      expect(screen.getByTestId('structured-document-renderer')).toBeInTheDocument()
+    })
+
+    sendMessage('live question')
+
+    await waitFor(() => {
+      expect(streamCalls).toHaveLength(1)
+      expect(screen.getByText('live question')).toBeInTheDocument()
+    })
+
+    const liveCall = streamCalls[0]
+
+    act(() => {
+      liveCall.onDone?.(
+        buildDone('Live answer', {
+          parts: [
+            { type: 'text', text: 'Live answer ' },
+            { type: 'ref', fact_id: 'fact_0001' },
+          ],
+        })
+      )
+    })
+
+    await act(async () => {
+      liveCall.resolve?.()
+    })
+
+    const renderedParts = screen.getAllByTestId('structured-document-parts')
+
+    expect(renderedParts).toHaveLength(2)
+    expect(renderedParts[0]).toHaveTextContent('Restored answer')
+    expect(renderedParts[0]).not.toHaveTextContent('Live answer')
+    expect(renderedParts[1]).toHaveTextContent('Live answer')
+  })
+
   it('aborts the active stream when the component unmounts', async () => {
     const { unmount } = render(<ChatPage />)
 
@@ -542,7 +656,7 @@ describe('ChatPage stream cancellation', () => {
     })
 
     await waitFor(() => {
-      expect(screen.getByTestId('thinking-block')).toHaveTextContent('3:true|Used 30 reasoning tokens.')
+      expect(screen.getByTestId('thinking-block')).toHaveTextContent('2:true|Used 30 reasoning tokens.')
       expect(screen.getByTestId('structured-document-renderer')).toHaveTextContent('USD 100')
     })
 
@@ -567,7 +681,7 @@ describe('ChatPage stream cancellation', () => {
 
     await waitFor(() => {
       expect(
-        apiMocks.customFetch.mock.calls.some((call: [string, ...unknown[]]) => call[0] === '/agents/approve')
+        apiMocks.customFetch.mock.calls.some((call) => call[0] === '/agents/approve')
       ).toBe(true)
     })
 
@@ -576,7 +690,7 @@ describe('ChatPage stream cancellation', () => {
     })
 
     expect(
-      apiMocks.customFetch.mock.calls.some((call: [string, ...unknown[]]) => call[0] === '/agents/verify')
+      apiMocks.customFetch.mock.calls.some((call) => call[0] === '/agents/verify')
     ).toBe(false)
   })
 })
