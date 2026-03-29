@@ -230,30 +230,33 @@ input[type="number"] {
   display: none;
 }
 
-/* Thinking label — visible zinc sweep on white (low-alpha gradients read as flat gray) */
+/* Thinking label — zinc sweep; tile-based repeat + 1-axis scroll avoids reversed motion
+   at a midpoint keyframe (read as “一半后掉头”) and iteration seams on background-clip:text. */
 @keyframes text-shimmer {
-  0% { background-position: 100% center; }
-  100% { background-position: -100% center; }
+  to {
+    background-position: 88px center;
+  }
 }
 
 .thinking-shimmer-text {
+  --text-shimmer-tile: 88px;
   display: inline-block;
-  background: linear-gradient(
+  background-image: repeating-linear-gradient(
     105deg,
-    #a1a1aa 0%,
-    #a1a1aa 32%,
-    #27272a 48%,
-    #27272a 52%,
-    #a1a1aa 68%,
-    #a1a1aa 100%
+    #a1a1aa 0px,
+    #a1a1aa 28px,
+    #27272a 44px,
+    #27272a 48px,
+    #a1a1aa 64px,
+    #a1a1aa 88px
   );
-  background-size: 220% 100%;
-  background-position: 100% center;
+  background-size: var(--text-shimmer-tile) 100%;
+  background-position: 0 center;
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
   -webkit-text-fill-color: transparent;
-  animation: text-shimmer 1.85s ease-in-out infinite;
+  animation: text-shimmer 1.85s linear infinite;
 }
 
 .thought-shimmer-wrapper {
@@ -261,23 +264,24 @@ input[type="number"] {
 }
 
 .thought-shimmer-wrapper span {
+  --text-shimmer-tile: 88px;
   display: inline-block;
-  background: linear-gradient(
+  background-image: repeating-linear-gradient(
     105deg,
-    #a1a1aa 0%,
-    #a1a1aa 32%,
-    #27272a 48%,
-    #27272a 52%,
-    #a1a1aa 68%,
-    #a1a1aa 100%
+    #a1a1aa 0px,
+    #a1a1aa 28px,
+    #27272a 44px,
+    #27272a 48px,
+    #a1a1aa 64px,
+    #a1a1aa 88px
   );
-  background-size: 220% 100%;
-  background-position: 100% center;
+  background-size: var(--text-shimmer-tile) 100%;
+  background-position: 0 center;
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
   -webkit-text-fill-color: transparent;
-  animation: text-shimmer 1.85s ease-in-out infinite;
+  animation: text-shimmer 1.85s linear infinite;
 }
 
 /* Agent Subtle Color Bars */

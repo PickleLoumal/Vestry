@@ -1015,6 +1015,7 @@ const ThinkingBlockComponent = ({
   }, [interleaved]);
 
   const hasContent = interleaved.length > 0;
+
   const elapsedSeconds = formatNumber(elapsed / 1000, {
     minimumFractionDigits: 1,
     maximumFractionDigits: 1,
@@ -1126,18 +1127,22 @@ const ThinkingBlockComponent = ({
           >
             <span className="text-sm text-zinc-800 inline-flex items-baseline gap-1">
               <AnimatePresence mode="wait" initial={false}>
-                <motion.span
-                  key={currentStageLabel || '_thinking'}
-                  initial={shouldReduceMotion ? false : { opacity: 0 }}
-                  animate={{ opacity: 1 }}
-                  exit={{ opacity: 0 }}
-                  transition={shouldReduceMotion ? { duration: 0 } : { duration: 0.15 }}
-                  className="inline-flex items-baseline"
-                >
-                  {currentStageLabel ?? (
+                {currentStageLabel ? (
+                  <motion.span
+                    key={currentStageLabel}
+                    initial={shouldReduceMotion ? false : { opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    exit={{ opacity: 0 }}
+                    transition={shouldReduceMotion ? { duration: 0 } : { duration: 0.15 }}
+                    className="inline-flex items-baseline"
+                  >
+                    {currentStageLabel}
+                  </motion.span>
+                ) : (
+                  <span key="_thinking" className="inline-flex items-baseline">
                     <span className="thinking-shimmer-text">Thinking</span>
-                  )}
-                </motion.span>
+                  </span>
+                )}
               </AnimatePresence>
             </span>
             <motion.span
