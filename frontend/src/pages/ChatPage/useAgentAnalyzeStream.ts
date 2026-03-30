@@ -274,7 +274,6 @@ export function useAgentAnalyzeStream({
         (sources, source) => upsertSourceRows(sources, source),
         collectedSources
       )
-
       dispatchChatHistory(
         chatPageActions.commitAssistantDone({
           messageId: loadingMessageId,
@@ -321,13 +320,13 @@ export function useAgentAnalyzeStream({
           addRuntimeEvent(payload)
         },
         onToolResult: (payload) => {
+          const mappedSources = sourceRowsFromRuntimeProvenance(payload.provenance)
+          const mappedFacts = factRowsFromRuntimeRecords(payload.evidence, payload.provenance, {
+            toolName: payload.tool_name,
+          })
           addRuntimeEvent(payload)
-          upsertSources(sourceRowsFromRuntimeProvenance(payload.provenance))
-          upsertFacts(
-            factRowsFromRuntimeRecords(payload.evidence, payload.provenance, {
-              toolName: payload.tool_name,
-            })
-          )
+          upsertSources(mappedSources)
+          upsertFacts(mappedFacts)
         },
         onVerification: (payload) => {
           addRuntimeEvent(payload)

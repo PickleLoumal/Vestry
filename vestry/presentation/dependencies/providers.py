@@ -254,17 +254,36 @@ def get_langgraph_retrieval_service() -> LangGraphRetrievalService:
 
 
 @lru_cache(maxsize=1)
+def _get_tool_registry() -> "ResponseToolRegistry":
+    """Build the full Responses-native tool registry (Quant + Scout + proposals)."""
+    from vestry.orchestrator.tools import create_all_tools
+
+    quant = get_quant_agent()
+    scout = get_scout_agent()
+    proposal = get_proposal_service()
+    return create_all_tools(
+        quant_agent=quant,
+        scout_agent=scout,
+        proposal_service=proposal,
+    )
+
+
+@lru_cache(maxsize=1)
 def get_graph_runtime_service() -> GraphRuntimeService:
     """
     Get the LangGraph runtime service for the new chat path.
     """
     from vestry.orchestrator.langgraph.nodes import build_production_node_services
+    from vestry.orchestrator.prompts.system import build_unified_system_prompt
     from vestry.runtime.graph_service import GraphRuntimeService
 
     retrieval_service = get_langgraph_retrieval_service()
+    tool_registry = _get_tool_registry()
     return GraphRuntimeService(
         node_services=build_production_node_services(
             retrieval_service=retrieval_service,
+            tool_registry=tool_registry,
+            system_prompt_builder=build_unified_system_prompt,
         )
     )
 

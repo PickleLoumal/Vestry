@@ -4,6 +4,7 @@ import {
   LandingPage,
   QuantPage,
   ChatPage,
+  RuntimeInspectorPage,
   TransactionsPage,
   SavingsPage,
   ChangelogPage,
@@ -40,6 +41,7 @@ function AppContent() {
         <Route path="/transactions" element={<TransactionsPage />} />
         <Route path="/savings" element={<SavingsPage />} />
         <Route path="/chat" element={<ChatPage />} />
+        <Route path="/chat/runtime-inspector" element={<RuntimeInspectorPage />} />
         <Route path="/changelog" element={<ChangelogPage />} />
         <Route path="/settings/ledger" element={<LedgerSettingsPage />} />
         <Route path="/installments" element={<InstallmentsPage />} />

@@ -400,41 +400,46 @@ class LangGraphApp:
                 sequence += 1
                 collected_provenance.extend(item.provenance for item in retrieval.items)
 
-            for tool_call in result.tool_calls:
-                events.append(
-                    ToolCallEvent(
-                        run_id=request.run_id,
-                        sequence=sequence,
-                        node=phase.value,
-                        call_id=tool_call.call_id,
-                        tool_name=tool_call.tool_name,
-                        arguments=thaw_json_object(tool_call.arguments),
+            streamed_via_writer = phase == GraphPhase.SYNTHESIS
+
+            if not streamed_via_writer:
+                for tool_call in result.tool_calls:
+                    events.append(
+                        ToolCallEvent(
+                            run_id=request.run_id,
+                            sequence=sequence,
+                            node=phase.value,
+                            call_id=tool_call.call_id,
+                            tool_name=tool_call.tool_name,
+                            arguments=thaw_json_object(tool_call.arguments),
+                        )
                     )
-                )
-                sequence += 1
+                    sequence += 1
+
+                for tool_result in result.tool_results:
+                    events.append(
+                        ToolResultEvent(
+                            run_id=request.run_id,
+                            sequence=sequence,
+                            node=phase.value,
+                            call_id=tool_result.call_id,
+                            tool_name=tool_result.tool_name,
+                            status=tool_result.status,
+                            summary=tool_result.summary,
+                            output=(
+                                thaw_json_value(tool_result.output)
+                                if tool_result.output is not None
+                                else None
+                            ),
+                            provenance=tool_result.provenance,
+                            evidence=tool_result.evidence,
+                            artifacts=tool_result.artifacts,
+                            duration_ms=tool_result.duration_ms,
+                        )
+                    )
+                    sequence += 1
 
             for tool_result in result.tool_results:
-                events.append(
-                    ToolResultEvent(
-                        run_id=request.run_id,
-                        sequence=sequence,
-                        node=phase.value,
-                        call_id=tool_result.call_id,
-                        tool_name=tool_result.tool_name,
-                        status=tool_result.status,
-                        summary=tool_result.summary,
-                        output=(
-                            thaw_json_value(tool_result.output)
-                            if tool_result.output is not None
-                            else None
-                        ),
-                        provenance=tool_result.provenance,
-                        evidence=tool_result.evidence,
-                        artifacts=tool_result.artifacts,
-                        duration_ms=tool_result.duration_ms,
-                    )
-                )
-                sequence += 1
                 collected_provenance.extend(tool_result.provenance)
                 collected_evidence.extend(tool_result.evidence)
                 collected_artifacts.extend(tool_result.artifacts)
@@ -474,26 +479,27 @@ class LangGraphApp:
                     )
                     sequence += 1
 
-            answer_format = (
-                result.final_answer.format
-                if result.final_answer is not None
-                else (
-                    state["final_answer"].format
-                    if state["final_answer"] is not None
-                    else "markdown"
-                )
-            )
-            for chunk in result.answer_chunks:
-                events.append(
-                    AnswerDeltaEvent(
-                        run_id=request.run_id,
-                        sequence=sequence,
-                        node=phase.value,
-                        format=answer_format,
-                        delta=chunk,
+            if phase != GraphPhase.SYNTHESIS and result.answer_chunks:
+                answer_format = (
+                    result.final_answer.format
+                    if result.final_answer is not None
+                    else (
+                        state["final_answer"].format
+                        if state["final_answer"] is not None
+                        else "markdown"
                     )
                 )
-                sequence += 1
+                for chunk in result.answer_chunks:
+                    events.append(
+                        AnswerDeltaEvent(
+                            run_id=request.run_id,
+                            sequence=sequence,
+                            node=phase.value,
+                            format=answer_format,
+                            delta=chunk,
+                        )
+                    )
+                    sequence += 1
 
             events.append(
                 PhaseEvent(

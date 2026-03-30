@@ -23,6 +23,7 @@ from vestry.runtime import (
     RunFailedEvent,
     RuntimeStreamEvent,
 )
+from vestry.runtime.contracts import RuntimeEventBase
 
 _RUNTIME_STREAM_EVENT_ADAPTER = TypeAdapter(RuntimeStreamEvent)
 
@@ -180,13 +181,20 @@ class GraphRuntimeService:
         final_state: Mapping[str, object] | object = state
 
         try:
-            async for snapshot in compiled.astream(state, stream_mode="values"):
-                final_state = snapshot
-                if not isinstance(snapshot, Mapping):
+            async for mode, chunk in compiled.astream(
+                state, stream_mode=["values", "custom"]
+            ):
+                if mode == "custom":
+                    if isinstance(chunk, RuntimeEventBase):
+                        yield GraphStreamUpdate(events=(chunk,))
+                    continue
+
+                final_state = chunk
+                if not isinstance(chunk, Mapping):
                     continue
 
                 snapshot_events = self._coerce_events(
-                    snapshot.get("events"),
+                    chunk.get("events"),
                     fallback=(),
                 )
                 if len(snapshot_events) <= emitted_event_count:

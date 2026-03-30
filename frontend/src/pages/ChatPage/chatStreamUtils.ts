@@ -129,7 +129,10 @@ const runtimeSourceUrlFromProvenance = (
   provenance: Pick<ProvenanceRecord, 'locator'> | null | undefined
 ): string | null => {
   const uri = provenance?.locator?.uri
-  return isNonEmptyString(uri) ? uri : null
+  if (!isNonEmptyString(uri)) {
+    return null
+  }
+  return uri.startsWith('http://') || uri.startsWith('https://') ? uri : null
 }
 
 const isPlainRecord = (value: unknown): value is Record<string, unknown> =>

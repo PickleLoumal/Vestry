@@ -18,6 +18,7 @@ import {
   normalizeStoredApprovals,
   normalizeThinkingTimeline,
   setStorageItem,
+  sourceRowsFromRuntimeProvenance,
   upsertFactRows,
 } from '../chatStreamUtils'
 
@@ -146,6 +147,33 @@ describe('factRowsFromRuntimeEvidence', () => {
       display_order: 0,
       query_timestamp: expect.any(String),
     })
+  })
+
+  it('drops non-http provenance URIs from user-visible source rows', () => {
+    const rows = sourceRowsFromRuntimeProvenance([
+      {
+        provenance_id: 'prov-memory',
+        source_kind: 'memory',
+        title: 'Previous session analysis',
+        locator: { uri: 'memory://sessions/abc/interactions/def' },
+        metadata: {},
+      },
+      {
+        provenance_id: 'prov-web',
+        source_kind: 'web',
+        title: 'Runway report',
+        locator: { uri: 'https://example.com/runway-report' },
+        metadata: {},
+      },
+    ])
+
+    expect(rows).toEqual([
+      {
+        url: 'https://example.com/runway-report',
+        title: 'Runway report',
+        source_type: 'web',
+      },
+    ])
   })
 })
 
