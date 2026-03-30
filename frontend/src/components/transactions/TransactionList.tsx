@@ -37,12 +37,12 @@ function formatLocalDate(date: Date): string {
 
 function getPeriodDates(period: Period): { start: string; end: string } | null {
   const now = new Date()
-  const today = formatLocalDate(now)
-  
+
   switch (period) {
     case 'this_month': {
       const start = formatLocalDate(new Date(now.getFullYear(), now.getMonth(), 1))
-      return { start, end: today }
+      const end = formatLocalDate(new Date(now.getFullYear(), now.getMonth() + 1, 0))
+      return { start, end }
     }
     case 'last_month': {
       const start = formatLocalDate(new Date(now.getFullYear(), now.getMonth() - 1, 1))
@@ -51,7 +51,8 @@ function getPeriodDates(period: Period): { start: string; end: string } | null {
     }
     case 'this_year': {
       const start = formatLocalDate(new Date(now.getFullYear(), 0, 1))
-      return { start, end: today }
+      const end = formatLocalDate(new Date(now.getFullYear(), 12, 0))
+      return { start, end }
     }
     case 'all':
       return null

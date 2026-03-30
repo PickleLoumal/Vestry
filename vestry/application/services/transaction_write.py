@@ -355,7 +355,7 @@ class TransactionWriteService(LedgerRepositoryBase):
 
         return JournalCommand(
             entry_kind=entry_kind,
-            occurred_at=self._to_date(payload.get("transaction_date") or payload.get("date")),
+            occurred_at=self._to_date(payload.get("date") or payload.get("transaction_date")),
             description=str(payload.get("description") or payload.get("notes") or ""),
             primary_category_id=category_id,
             source_account_id=self._uuid_str(source_row.id),
