@@ -254,10 +254,15 @@ def _append_expense_breakdown_facts(
 
 def extract_quant_facts(payload: dict[str, Any]) -> list[dict[str, Any]]:
     """
-    Map quant-shaped payloads (e.g. `QuantReport.model_dump()`) to `FactCollector.add` kwargs.
+    Map quant-shaped payloads (e.g. ``QuantReport.model_dump()``) to ``FactCollector.add`` kwargs.
 
-    v1: market ticks under `market_data` are attributed to the quant family (engine lives in quant).
-    v2: monthly cashflow aggregates, category expenses, income sources, financial_structure.
+    Covers: burn rate, runway, savings rate, expense/income breakdowns, simulation,
+    and risk assessment facts.
+
+    Balance facts (net worth, total assets/liabilities) are handled by
+    ``extract_balance_facts`` (engine_facts.py) via ``quant_get_balance``.
+    Market data facts are handled by ``extract_market_facts`` (engine_facts.py)
+    via ``market_snapshot``.
     """
     rows: list[dict[str, Any]] = []
     metrics = _metrics_payload(payload)
@@ -282,92 +287,10 @@ def extract_quant_facts(payload: dict[str, Any]) -> list[dict[str, Any]]:
         if isinstance(nw, dict):
             base = str(nw.get("base_currency") or "HKD")
             base_currency_hint = base
-            nwv = _coerce_float(nw.get("net_worth"))
-            if nwv is not None:
-                rows.append(
-                    {
-                        "source": "quant",
-                        "kind": "metric",
-                        "label": "Net Worth",
-                        "numeric_value": nwv,
-                        "display_value": f"{base} {nwv:,.0f}",
-                        "unit": "currency",
-                        "currency": base,
-                        "fact_scope": "user_financial",
-                        "field_path": "metrics.net_worth.net_worth",
-                        "raw_fields": ["total_assets", "total_liabilities"],
-                        "api_endpoint": "ledger_sql/get_net_worth",
-                    }
-                )
-            ta = _coerce_float(nw.get("total_assets"))
-            if ta is not None:
-                rows.append(
-                    {
-                        "source": "quant",
-                        "kind": "metric",
-                        "label": "Total Assets",
-                        "numeric_value": ta,
-                        "display_value": f"{base} {ta:,.0f}",
-                        "unit": "currency",
-                        "currency": base,
-                        "fact_scope": "user_financial",
-                        "field_path": "metrics.net_worth.total_assets",
-                        "raw_fields": ["total_assets"],
-                        "api_endpoint": "ledger_sql/get_net_worth",
-                    }
-                )
-            tl = _coerce_float(nw.get("total_liabilities"))
-            if tl is not None:
-                rows.append(
-                    {
-                        "source": "quant",
-                        "kind": "metric",
-                        "label": "Total Liabilities",
-                        "numeric_value": tl,
-                        "display_value": f"{base} {tl:,.0f}",
-                        "unit": "currency",
-                        "currency": base,
-                        "fact_scope": "user_financial",
-                        "field_path": "metrics.net_worth.total_liabilities",
-                        "raw_fields": ["total_liabilities"],
-                        "api_endpoint": "ledger_sql/get_net_worth",
-                    }
-                )
-
-            fs = nw.get("financial_structure")
-            if isinstance(fs, dict):
-                lq = _coerce_float(fs.get("liquidity_coverage_months"))
-                if lq is not None:
-                    rows.append(
-                        {
-                            "source": "calc",
-                            "kind": "ratio",
-                            "label": "Liquidity Coverage",
-                            "numeric_value": lq,
-                            "display_value": _display_months_cn(lq),
-                            "unit": "months",
-                            "fact_scope": "derived",
-                            "field_path": "metrics.net_worth.financial_structure.liquidity_coverage_months",
-                            "calculation_method": "Liquid assets / monthly expenses (from ledger structure)",
-                            "group": "liquidity",
-                        }
-                    )
-                dqs = _coerce_float(fs.get("debt_quality_score"))
-                if dqs is not None:
-                    rows.append(
-                        {
-                            "source": "calc",
-                            "kind": "metric",
-                            "label": "Debt Quality Score",
-                            "numeric_value": dqs,
-                            "display_value": f"{dqs:.0f}/100",
-                            "unit": None,
-                            "fact_scope": "derived",
-                            "field_path": "metrics.net_worth.financial_structure.debt_quality_score",
-                            "calculation_method": "Mortgage vs high-interest debt mix (ledger)",
-                            "group": "risk",
-                        }
-                    )
+            # Balance facts (Net Worth, Total Assets, Total Liabilities, Liquidity
+            # Coverage, Debt Quality Score) are now emitted exclusively by
+            # extract_balance_facts in engine_facts.py via the quant_get_balance tool.
+            # deep_scan no longer duplicates them.
 
         sr = metrics.get("survival_runway")
         if isinstance(sr, dict) and not skip_runway_metric:
@@ -660,35 +583,8 @@ def extract_quant_facts(payload: dict[str, Any]) -> list[dict[str, Any]]:
                 }
             )
 
-    market_data = payload.get("market_data") or {}
-    if isinstance(market_data, dict):
-        for ticker, raw in market_data.items():
-            if not isinstance(raw, dict):
-                continue
-            pvf = _coerce_float(raw.get("price"))
-            price_key = "price"
-            if pvf is None:
-                pvf = _coerce_float(raw.get("current_price"))
-                price_key = "current_price"
-            if pvf is None:
-                continue
-            currency = str(raw.get("currency") or "USD")
-            src_url = raw.get("source_url")
-            if not src_url:
-                src_url = f"https://finance.yahoo.com/quote/{ticker}"
-            rows.append(
-                {
-                    "source": "quant",
-                    "kind": "price",
-                    "label": f"{ticker} Price",
-                    "numeric_value": pvf,
-                    "display_value": f"{currency} {pvf:,.2f}",
-                    "unit": None,
-                    "currency": currency,
-                    "fact_scope": "external_market",
-                    "field_path": f"market_data.{ticker}.{price_key}",
-                    "url": str(src_url),
-                }
-            )
+    # Market data facts (stock prices) are now emitted exclusively by
+    # extract_market_facts in engine_facts.py via the market_snapshot tool
+    # with source="scout".
 
     return rows

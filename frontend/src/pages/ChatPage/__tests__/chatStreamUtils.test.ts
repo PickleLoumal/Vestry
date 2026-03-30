@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AnalysisPart, FactRow, SourceRow, UsageSummary } from '@/shared/api/streaming'
 import {
   SESSION_STORAGE_KEY,
+  analysisPartsFromMarkdown,
   appendAnalysisPart,
   createBatchedThrottle,
   deriveMarkdownFromParts,
@@ -818,6 +819,22 @@ describe('remaining extracted stream helpers', () => {
 })
 
 describe('analysis parts and facts', () => {
+  it('analysisPartsFromMarkdown splits FACT tokens into text and ref parts', () => {
+    expect(analysisPartsFromMarkdown('Runway {{FACT:q_001}} remains {{FACT:q_002}}.')).toEqual([
+      { type: 'text', text: 'Runway ' },
+      { type: 'ref', fact_id: 'q_001' },
+      { type: 'text', text: ' remains ' },
+      { type: 'ref', fact_id: 'q_002' },
+      { type: 'text', text: '.' },
+    ])
+  })
+
+  it('analysisPartsFromMarkdown leaves incomplete FACT tokens as text', () => {
+    expect(analysisPartsFromMarkdown('Runway {{FACT:q_0')).toEqual([
+      { type: 'text', text: 'Runway {{FACT:q_0' },
+    ])
+  })
+
   it('normalizeStoredAnalysisParts filters invalid entries', () => {
     expect(
       normalizeStoredAnalysisParts([

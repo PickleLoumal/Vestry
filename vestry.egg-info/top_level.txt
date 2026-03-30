@@ -1,1 +1,2 @@
 vestry
+vestry-demo-assets

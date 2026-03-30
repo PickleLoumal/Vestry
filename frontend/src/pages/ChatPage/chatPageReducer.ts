@@ -5,6 +5,7 @@ import type {
   UsageSummary,
 } from '@/shared/api/streaming'
 import {
+  analysisPartsFromMarkdown,
   appendAnalysisPart,
   appendThinkingSteps,
   deriveMarkdownFromParts,
@@ -60,6 +61,11 @@ export type ChatPageAction =
   | { type: 'apply_approval_decision'; payload: ApplyApprovalDecisionPayload }
 
 const appendMessage = (state: ChatHistoryState, message: ChatMessage): ChatHistoryState => [...state, message]
+
+const tokenizedMarkdownFromParts = (parts: AnalysisPart[] | null | undefined): string =>
+  ensureAnalysisParts(parts)
+    .map((part) => (part.type === 'text' ? part.text : `{{FACT:${part.fact_id}}}`))
+    .join('')
 
 const updateMessageById = (
   state: ChatHistoryState,
@@ -267,10 +273,7 @@ export const chatPageReducer = (
     case 'append_text_part':
       return updateMessageById(state, action.messageId, (message) => ({
         ...message,
-        parts: appendAnalysisPart(message.parts, {
-          type: 'text',
-          text: action.text,
-        }),
+        parts: analysisPartsFromMarkdown(tokenizedMarkdownFromParts(message.parts) + action.text),
       }))
 
     case 'append_ref_part':

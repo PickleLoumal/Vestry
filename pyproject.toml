@@ -1,3 +1,7 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
 [project]
 name = "vestry"
 version = "0.11.0"
@@ -32,6 +36,13 @@ dependencies = [
     "riskfolio-lib>=6.0.0",
     # Financial engineering libraries (P2)
     "cashflower>=0.4.0",
+]
+
+# Hugging Face / Parquet sampling for demo-seed data (install in venv: pip install -e ".[demo-datasets]")
+[project.optional-dependencies]
+demo-datasets = [
+    "datasets>=3.0.0",
+    "pyarrow>=16.0.0",
 ]
 
 [tool.setuptools.packages.find]
@@ -115,6 +126,10 @@ skip-magic-trailing-comma = false
 
 # Like Black, automatically detect the appropriate line ending.
 line-ending = "auto"
+
+[tool.ruff.lint.per-file-ignores]
+# LLM tool JSON-schema blobs: verbose descriptions are intentional for model routing.
+"vestry/orchestrator/tools.py" = ["E501"]
 
 [tool.ruff.lint.isort]
 # Grouping logic for imports

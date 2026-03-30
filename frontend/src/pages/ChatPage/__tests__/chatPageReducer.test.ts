@@ -188,6 +188,31 @@ describe('chatPageReducer', () => {
     })
   })
 
+  it('re-parses streamed FACT tokens when a partial token completes across deltas', async () => {
+    const { chatPageReducer, chatPageActions } = await loadReducerModule()
+    const loadingMessage = buildLoadingMessage()
+
+    let state = chatPageReducer(
+      [loadingMessage],
+      chatPageActions.appendTextPart(loadingMessage.id, 'Runway {{FACT:q_')
+    )
+
+    expect(state[0]?.parts).toEqual([
+      { type: 'text', text: 'Runway {{FACT:q_' },
+    ])
+
+    state = chatPageReducer(
+      state,
+      chatPageActions.appendTextPart(loadingMessage.id, '001}} remains stable.')
+    )
+
+    expect(state[0]?.parts).toEqual([
+      { type: 'text', text: 'Runway ' },
+      { type: 'ref', fact_id: 'q_001' },
+      { type: 'text', text: ' remains stable.' },
+    ])
+  })
+
   it('commits assistant completion from canonical parts and preserves valid selection', async () => {
     const { chatPageReducer, chatPageActions } = await loadReducerModule()
     const fact = buildFact()

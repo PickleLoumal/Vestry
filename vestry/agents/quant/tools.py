@@ -22,6 +22,10 @@ if TYPE_CHECKING:
     from vestry.agents.quant import QuantAgent
 
 
+import structlog
+
+logger = structlog.get_logger(__name__)
+
 DEFAULT_SHOCK_INCOME_DROP_PCT = 0.2
 DEFAULT_SHOCK_EXPENSE_INCREASE_PCT = 0.15
 SHOCK_PROFILE_PRESETS: dict[str, tuple[float, float]] = {
@@ -33,6 +37,43 @@ SHOCK_PROFILE_PRESETS: dict[str, tuple[float, float]] = {
 
 def _health_to_dict(health: DataHealthReport) -> dict[str, Any]:
     return dataclasses.asdict(health)
+
+
+async def _resolve_base_financials(agent: "QuantAgent") -> dict[str, float | str]:
+    """Query ledger for base financial metrics shared across multiple tools.
+
+    Returns a dict with keys: liquid_assets, monthly_income, monthly_expense,
+    net_worth, total_assets, total_liabilities, base_currency.
+    """
+    cash_flow = await agent.sql_repo.get_monthly_cashflow(months=6)
+    avg_expense = (
+        sum(cf.get("expense", 0.0) for cf in cash_flow) / len(cash_flow)
+        if cash_flow
+        else 0.0
+    )
+    net_worth_data = await agent.sql_repo.get_net_worth(avg_monthly_expense=avg_expense)
+    fs = net_worth_data.get("financial_structure", {})
+
+    incomes = [float(cf.get("income", 0.0)) for cf in cash_flow]
+    expenses = [float(cf.get("expense", 0.0)) for cf in cash_flow]
+
+    return {
+        "liquid_assets": float(fs.get("liquid_assets", 0.0)),
+        "monthly_income": sum(incomes) / len(incomes) if incomes else 0.0,
+        "monthly_expense": sum(expenses) / len(expenses) if expenses else 0.0,
+        "net_worth": float(net_worth_data.get("net_worth", 0.0)),
+        "total_assets": float(net_worth_data.get("total_assets", 0.0)),
+        "total_liabilities": float(net_worth_data.get("total_liabilities", 0.0)),
+        "base_currency": str(net_worth_data.get("base_currency", "HKD")),
+    }
+
+
+def _resolve(given: float | None, auto: float, name: str) -> float:
+    """Use the LLM-provided value if present, otherwise fall back to auto-resolved."""
+    if given is not None:
+        return given
+    logger.debug("auto_resolved_param", param=name, value=auto)
+    return auto
 
 
 def _normalize_output(value: Any) -> Any:
@@ -442,12 +483,17 @@ async def quant_get_accounts_impl(agent: "QuantAgent") -> dict[str, Any]:
 
 async def cashflow_project_runway_impl(
     agent: "QuantAgent",
-    liquid_assets: float,
-    monthly_income: float,
-    monthly_expense: float,
+    liquid_assets: float | None = None,
+    monthly_income: float | None = None,
+    monthly_expense: float | None = None,
     monthly_burn: float | None = None,
     scenarios: list[dict[str, Any]] | None = None,
 ) -> Any:
+    if liquid_assets is None or monthly_income is None or monthly_expense is None:
+        base = await _resolve_base_financials(agent)
+        liquid_assets = _resolve(liquid_assets, base["liquid_assets"], "liquid_assets")
+        monthly_income = _resolve(monthly_income, base["monthly_income"], "monthly_income")
+        monthly_expense = _resolve(monthly_expense, base["monthly_expense"], "monthly_expense")
     result = agent.cashflow_engine.project_runway(
         liquid_assets=liquid_assets,
         monthly_income=monthly_income,
@@ -461,11 +507,16 @@ async def cashflow_project_runway_impl(
 async def cashflow_simulate_life_event_impl(
     agent: "QuantAgent",
     event_type: str,
-    liquid_assets: float,
-    monthly_income: float,
-    monthly_expense: float,
+    liquid_assets: float | None = None,
+    monthly_income: float | None = None,
+    monthly_expense: float | None = None,
     event_params: dict[str, Any] | None = None,
 ) -> Any:
+    if liquid_assets is None or monthly_income is None or monthly_expense is None:
+        base = await _resolve_base_financials(agent)
+        liquid_assets = _resolve(liquid_assets, base["liquid_assets"], "liquid_assets")
+        monthly_income = _resolve(monthly_income, base["monthly_income"], "monthly_income")
+        monthly_expense = _resolve(monthly_expense, base["monthly_expense"], "monthly_expense")
     result = agent.cashflow_engine.simulate_life_event(
         event_type=event_type,
         liquid_assets=liquid_assets,
@@ -478,12 +529,17 @@ async def cashflow_simulate_life_event_impl(
 
 async def cashflow_bankruptcy_prob_impl(
     agent: "QuantAgent",
-    liquid_assets: float,
-    monthly_income: float,
-    monthly_expense: float,
+    liquid_assets: float | None = None,
+    monthly_income: float | None = None,
+    monthly_expense: float | None = None,
     num_simulations: int = 10000,
     months: int = 120,
 ) -> Any:
+    if liquid_assets is None or monthly_income is None or monthly_expense is None:
+        base = await _resolve_base_financials(agent)
+        liquid_assets = _resolve(liquid_assets, base["liquid_assets"], "liquid_assets")
+        monthly_income = _resolve(monthly_income, base["monthly_income"], "monthly_income")
+        monthly_expense = _resolve(monthly_expense, base["monthly_expense"], "monthly_expense")
     result = agent.cashflow_engine.calculate_bankruptcy_probability(
         liquid_assets=liquid_assets,
         monthly_income=monthly_income,
@@ -497,8 +553,13 @@ async def cashflow_bankruptcy_prob_impl(
 async def risk_portfolio_analysis_impl(
     agent: "QuantAgent",
     holdings: dict[str, float],
-    historical_returns: dict[str, Any],
+    historical_returns: dict[str, Any] | None = None,
+    period: str = "5y",
 ) -> Any:
+    if historical_returns is None:
+        tickers = list(holdings.keys())
+        raw = await agent.market_data_engine.get_historical_returns(tickers=tickers, period=period)
+        historical_returns = _normalize_output(raw)
     historical_returns_df = _to_dataframe(historical_returns)
     result = agent.risk_model_engine.calculate_portfolio_risk(
         holdings=holdings,
@@ -510,9 +571,14 @@ async def risk_portfolio_analysis_impl(
 async def risk_optimize_allocation_impl(
     agent: "QuantAgent",
     holdings: dict[str, float],
-    historical_returns: dict[str, Any],
+    historical_returns: dict[str, Any] | None = None,
     objective: str = "risk_parity",
+    period: str = "5y",
 ) -> Any:
+    if historical_returns is None:
+        tickers = list(holdings.keys())
+        raw = await agent.market_data_engine.get_historical_returns(tickers=tickers, period=period)
+        historical_returns = _normalize_output(raw)
     historical_returns_df = _to_dataframe(historical_returns)
     result = agent.risk_model_engine.optimize_allocation(
         holdings=holdings,
@@ -537,10 +603,14 @@ async def risk_stress_test_impl(
 async def risk_analyze_drawdown_impl(
     agent: "QuantAgent",
     portfolio_holdings: dict[str, float],
-    current_net_worth: float,
-    current_liquid_assets: float,
+    current_net_worth: float | None = None,
+    current_liquid_assets: float | None = None,
     scenario: str = "2020_covid",
 ) -> Any:
+    if current_net_worth is None or current_liquid_assets is None:
+        base = await _resolve_base_financials(agent)
+        current_net_worth = _resolve(current_net_worth, base["net_worth"], "net_worth")
+        current_liquid_assets = _resolve(current_liquid_assets, base["liquid_assets"], "liquid_assets")
     result = await agent.risk_model_engine.analyze_historical_drawdown(
         portfolio_holdings=portfolio_holdings,
         current_net_worth=current_net_worth,
@@ -555,9 +625,12 @@ async def valuation_debt_score_impl(
     mortgage_principal: float,
     mortgage_rate: float,
     mortgage_term_years: int,
-    other_debt_monthly: float,
-    monthly_income: float,
+    other_debt_monthly: float = 0.0,
+    monthly_income: float | None = None,
 ) -> Any:
+    if monthly_income is None:
+        base = await _resolve_base_financials(agent)
+        monthly_income = base["monthly_income"]
     result = agent.valuation_engine.calculate_comprehensive_debt_score(
         mortgage_principal=mortgage_principal,
         mortgage_rate=mortgage_rate,
@@ -616,22 +689,32 @@ async def market_historical_returns_impl(
 
 async def scoring_anomaly_detection_impl(
     agent: "QuantAgent",
-    values: list[float],
+    values: list[float] | None = None,
     z_threshold: float = 2.5,
     labels: list[str] | None = None,
+    months: int = 12,
 ) -> Any:
+    if values is None:
+        cash_flow = await agent.sql_repo.get_monthly_cashflow(months=months)
+        values = [float(cf.get("expense", 0.0)) for cf in cash_flow]
+        if labels is None:
+            labels = [str(cf.get("month", f"M{i+1}")) for i, cf in enumerate(cash_flow)]
     result = agent.scoring_engine.detect_anomalies(
         values=values,
         z_threshold=z_threshold,
         labels=labels,
     )
-    return _normalize_output(result)
+    return {"anomalies": _normalize_output(result)} if isinstance(result, list) else _normalize_output(result)
 
 
 async def scoring_burn_stats_impl(
     agent: "QuantAgent",
-    burn_series: list[float],
+    burn_series: list[float] | None = None,
+    months: int = 12,
 ) -> Any:
+    if burn_series is None:
+        cash_flow = await agent.sql_repo.get_monthly_cashflow(months=months)
+        burn_series = [max(-float(cf.get("net", 0.0)), 0.0) for cf in cash_flow]
     result = agent.scoring_engine.calculate_burn_stats(burn_series)
     return _normalize_output(result)
 
@@ -842,13 +925,13 @@ def create_quant_tools(agent: "QuantAgent") -> list[BaseTool]:
 
     @tool
     async def cashflow_project_runway(
-        liquid_assets: float,
-        monthly_income: float,
-        monthly_expense: float,
+        liquid_assets: float | None = None,
+        monthly_income: float | None = None,
+        monthly_expense: float | None = None,
         monthly_burn: float | None = None,
         scenarios: list[dict[str, Any]] | None = None,
     ) -> Any:
-        """Project runway under base and optional scenario assumptions."""
+        """Project financial runway. Auto-queries ledger for base data if not provided."""
         return await cashflow_project_runway_impl(
             agent=agent,
             liquid_assets=liquid_assets,
@@ -861,12 +944,12 @@ def create_quant_tools(agent: "QuantAgent") -> list[BaseTool]:
     @tool
     async def cashflow_simulate_life_event(
         event_type: str,
-        liquid_assets: float,
-        monthly_income: float,
-        monthly_expense: float,
+        liquid_assets: float | None = None,
+        monthly_income: float | None = None,
+        monthly_expense: float | None = None,
         event_params: dict[str, Any] | None = None,
     ) -> Any:
-        """Simulate the financial impact of a life event on runway."""
+        """Simulate life event impact on runway. Auto-queries ledger for base data if not provided."""
         return await cashflow_simulate_life_event_impl(
             agent=agent,
             event_type=event_type,
@@ -878,13 +961,13 @@ def create_quant_tools(agent: "QuantAgent") -> list[BaseTool]:
 
     @tool
     async def cashflow_bankruptcy_prob(
-        liquid_assets: float,
-        monthly_income: float,
-        monthly_expense: float,
+        liquid_assets: float | None = None,
+        monthly_income: float | None = None,
+        monthly_expense: float | None = None,
         num_simulations: int = 10000,
         months: int = 120,
     ) -> Any:
-        """Estimate bankruptcy probability with Monte Carlo simulation."""
+        """Monte Carlo bankruptcy probability. Auto-queries ledger for base data if not provided."""
         return await cashflow_bankruptcy_prob_impl(
             agent=agent,
             liquid_assets=liquid_assets,
@@ -897,9 +980,9 @@ def create_quant_tools(agent: "QuantAgent") -> list[BaseTool]:
     @tool
     async def risk_portfolio_analysis(
         holdings: dict[str, float],
-        historical_returns: dict[str, Any],
+        historical_returns: dict[str, Any] | None = None,
     ) -> Any:
-        """Calculate portfolio risk metrics from holdings and historical returns."""
+        """Calculate CVaR, VaR, Sharpe, max drawdown for a portfolio. Auto-fetches returns from market data if not provided."""
         return await risk_portfolio_analysis_impl(
             agent=agent,
             holdings=holdings,
@@ -909,10 +992,10 @@ def create_quant_tools(agent: "QuantAgent") -> list[BaseTool]:
     @tool
     async def risk_optimize_allocation(
         holdings: dict[str, float],
-        historical_returns: dict[str, Any],
+        historical_returns: dict[str, Any] | None = None,
         objective: str = "risk_parity",
     ) -> Any:
-        """Optimize allocation based on selected risk objective."""
+        """Optimize portfolio allocation (risk_parity/min_variance/max_sharpe). Auto-fetches returns if not provided."""
         return await risk_optimize_allocation_impl(
             agent=agent,
             holdings=holdings,
@@ -935,11 +1018,11 @@ def create_quant_tools(agent: "QuantAgent") -> list[BaseTool]:
     @tool
     async def risk_analyze_drawdown(
         portfolio_holdings: dict[str, float],
-        current_net_worth: float,
-        current_liquid_assets: float,
+        current_net_worth: float | None = None,
+        current_liquid_assets: float | None = None,
         scenario: str = "2020_covid",
     ) -> Any:
-        """Analyze drawdown for a concrete portfolio and liquidity position."""
+        """Analyze historical drawdown impact. Auto-queries ledger for net worth and liquid assets if not provided."""
         return await risk_analyze_drawdown_impl(
             agent=agent,
             portfolio_holdings=portfolio_holdings,
@@ -953,10 +1036,10 @@ def create_quant_tools(agent: "QuantAgent") -> list[BaseTool]:
         mortgage_principal: float,
         mortgage_rate: float,
         mortgage_term_years: int,
-        other_debt_monthly: float,
-        monthly_income: float,
+        other_debt_monthly: float = 0.0,
+        monthly_income: float | None = None,
     ) -> Any:
-        """Calculate comprehensive debt quality and pressure score."""
+        """DSCR and 0-100 debt quality score from amortized mortgage + other debt. mortgage_rate is annual % (e.g. 3.5)."""
         return await valuation_debt_score_impl(
             agent=agent,
             mortgage_principal=mortgage_principal,
@@ -973,7 +1056,7 @@ def create_quant_tools(agent: "QuantAgent") -> list[BaseTool]:
         expected_return: float,
         years: int,
     ) -> Any:
-        """Compare mortgage prepayment versus investment opportunity."""
+        """Prepay vs invest NPV: mortgage_rate is annual %; expected_return is decimal annual (e.g. 0.08)."""
         return await valuation_prepay_vs_invest_impl(
             agent=agent,
             prepay_amount=prepay_amount,
@@ -1006,22 +1089,27 @@ def create_quant_tools(agent: "QuantAgent") -> list[BaseTool]:
 
     @tool
     async def scoring_anomaly_detection(
-        values: list[float],
+        values: list[float] | None = None,
         z_threshold: float = 2.5,
         labels: list[str] | None = None,
+        months: int = 12,
     ) -> Any:
-        """Detect anomalies in a numeric series."""
+        """Detect spending anomalies. Auto-queries ledger for monthly expenses if values not provided."""
         return await scoring_anomaly_detection_impl(
             agent=agent,
             values=values,
             z_threshold=z_threshold,
             labels=labels,
+            months=months,
         )
 
     @tool
-    async def scoring_burn_stats(burn_series: list[float]) -> Any:
-        """Calculate burn-rate descriptive statistics for a time series."""
-        return await scoring_burn_stats_impl(agent=agent, burn_series=burn_series)
+    async def scoring_burn_stats(
+        burn_series: list[float] | None = None,
+        months: int = 12,
+    ) -> Any:
+        """Burn-rate descriptive statistics. Auto-queries ledger for monthly burn if series not provided."""
+        return await scoring_burn_stats_impl(agent=agent, burn_series=burn_series, months=months)
 
     @tool
     async def quant_eval_formula(

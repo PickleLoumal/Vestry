@@ -13,6 +13,7 @@ from vestry.infrastructure.clients.responses_types import (
     ResponseReasoningUpdate,
     ResponseTextDelta,
 )
+from vestry.orchestrator.citation_normalizer import CitationNormalizer
 from vestry.orchestrator.responses_loop import (
     ResponsesAgentLoop,
     RuntimeCompleted,
@@ -223,6 +224,8 @@ class SynthesisNodeService:
         tool_results: list[ToolResultRecord] = []
         collected_evidence: list[EvidenceRecord] = []
         collected_provenance: list[ProvenanceRecord] = []
+        known_fact_ids: set[str] = set()
+        normalizer = CitationNormalizer(())
         usage: TokenUsage | None = None
         sequence = context.events[-1].sequence + 1 if context.events else 0
 
@@ -231,13 +234,16 @@ class SynthesisNodeService:
         try:
             async for event in gen:
                 if isinstance(event, RuntimeTextDelta):
-                    answer_chunks.append(event.text)
+                    normalized = normalizer.feed(event.text)
+                    if not normalized:
+                        continue
+                    answer_chunks.append(normalized)
                     delta_event = AnswerDeltaEvent(
                         run_id=run_id,
                         sequence=sequence,
                         node=phase_node,
                         format="markdown",
-                        delta=event.text,
+                        delta=normalized,
                     )
                     writer(delta_event)
                     sequence += 1
@@ -268,6 +274,14 @@ class SynthesisNodeService:
 
                 if isinstance(event, RuntimeToolEnd):
                     facts = event.facts or []
+                    fresh_ids = {
+                        str(fact.get("id"))
+                        for fact in facts
+                        if isinstance(fact, dict) and fact.get("id")
+                    }
+                    if fresh_ids:
+                        known_fact_ids.update(fresh_ids)
+                        normalizer.register_known_ids(fresh_ids)
                     evidence_records: list[EvidenceRecord] = []
                     provenance_records: list[ProvenanceRecord] = []
 
@@ -353,6 +367,18 @@ class SynthesisNodeService:
 
         if loop_error is not None:
             raise loop_error
+
+        normalized_tail = normalizer.flush()
+        if normalized_tail:
+            answer_chunks.append(normalized_tail)
+            writer(AnswerDeltaEvent(
+                run_id=run_id,
+                sequence=sequence,
+                node=phase_node,
+                format="markdown",
+                delta=normalized_tail,
+            ))
+            sequence += 1
 
         answer_text = "".join(answer_chunks).strip()
         if answer_text == "":

@@ -836,6 +836,7 @@ export function createBatchedThrottle<T>(
 }
 
 export const EMPTY_PARTS: AnalysisPart[] = []
+const FACT_TOKEN_RE = /\{\{FACT:([^}]+)\}\}/g
 
 export const analysisPartsFromMarkdown = (
   markdown: string | null | undefined
@@ -844,7 +845,31 @@ export const analysisPartsFromMarkdown = (
     return [...EMPTY_PARTS]
   }
 
-  return [{ type: 'text', text: markdown }]
+  const parts: AnalysisPart[] = []
+  let lastIndex = 0
+
+  for (const match of markdown.matchAll(FACT_TOKEN_RE)) {
+    const factId = match[1]?.trim()
+    const tokenIndex = match.index ?? 0
+
+    if (tokenIndex > lastIndex) {
+      parts.push({ type: 'text', text: markdown.slice(lastIndex, tokenIndex) })
+    }
+
+    if (factId) {
+      parts.push({ type: 'ref', fact_id: factId })
+    } else {
+      parts.push({ type: 'text', text: match[0] })
+    }
+
+    lastIndex = tokenIndex + match[0].length
+  }
+
+  if (lastIndex < markdown.length) {
+    parts.push({ type: 'text', text: markdown.slice(lastIndex) })
+  }
+
+  return parts.length > 0 ? parts : [{ type: 'text', text: markdown }]
 }
 
 const cloneAnalysisPart = (part: AnalysisPart): AnalysisPart =>

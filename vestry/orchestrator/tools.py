@@ -1,27 +1,65 @@
 """
 Responses-native tool registry for the unified analysis agent.
+
+Every custom tool declares a ToolFactConfig that maps its output to the correct
+fact extractor(s).  ``_attach_facts`` replaces the former ``_attach_quant_facts``
+and uses the per-tool config for source attribution and fact extraction.
 """
 
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 from vestry.agents.ledger.tools import (
     create_default_proposal_service,
     create_ledger_proposal_tools,
 )
+from vestry.agents.quant.engine_facts import (
+    extract_allocation_facts,
+    extract_anomaly_facts,
+    extract_balance_facts,
+    extract_bankruptcy_prob_facts,
+    extract_burn_stats_facts,
+    extract_debt_score_facts,
+    extract_drawdown_facts,
+    extract_formula_facts,
+    extract_fx_rate_facts,
+    extract_life_event_facts,
+    extract_macro_facts,
+    extract_market_facts,
+    extract_no_facts,
+    extract_portfolio_risk_facts,
+    extract_prepay_vs_invest_facts,
+    extract_runway_projection_facts,
+    extract_stress_test_facts,
+)
 from vestry.agents.quant.facts import extract_quant_facts
 from vestry.agents.quant.tools import (
+    cashflow_bankruptcy_prob_impl,
+    cashflow_project_runway_impl,
+    cashflow_simulate_life_event_impl,
     market_fx_rates_impl,
+    market_historical_returns_impl,
+    market_macro_indicators_impl,
+    quant_analyze_drawdown_impl,
     quant_deep_scan_impl,
     quant_eval_formula_impl,
+    quant_get_accounts_impl,
     quant_get_balance_impl,
     quant_get_cashflow_impl,
     quant_get_expenses_impl,
     quant_get_income_impl,
     quant_simulate_spending_impl,
+    risk_analyze_drawdown_impl,
+    risk_optimize_allocation_impl,
+    risk_portfolio_analysis_impl,
+    risk_stress_test_impl,
+    scoring_anomaly_detection_impl,
+    scoring_burn_stats_impl,
+    valuation_debt_score_impl,
+    valuation_prepay_vs_invest_impl,
 )
 from vestry.agents.scout.facts import extract_scout_facts
 from vestry.agents.scout.tools import scout_market_snapshot_impl
@@ -31,12 +69,143 @@ if TYPE_CHECKING:
     from vestry.agents.scout import ScoutAgent
 
 ToolHandler = Callable[..., Awaitable[dict[str, Any]]]
+FactExtractor = Callable[[dict[str, Any]], list[dict[str, Any]]]
+FactSource = Literal["quant", "calc", "scout"]
+
+
+@dataclass(frozen=True, slots=True)
+class ToolFactConfig:
+    extractors: tuple[FactExtractor, ...]
+    summary: str = ""
+    fact_source_override: FactSource | None = None
 
 
 @dataclass(frozen=True, slots=True)
 class ResponseToolRegistry:
     tools: list[dict[str, Any]]
     custom_tool_handlers: dict[str, ToolHandler]
+
+
+# ---------------------------------------------------------------------------
+# Per-tool fact configs
+# ---------------------------------------------------------------------------
+
+TOOL_FACT_CONFIGS: dict[str, ToolFactConfig] = {
+    "quant_deep_scan": ToolFactConfig(
+        extractors=(extract_quant_facts,),
+        summary="Analyzing financials",
+    ),
+    "quant_get_balance": ToolFactConfig(
+        extractors=(extract_balance_facts,),
+        summary="Checking balance",
+        fact_source_override="quant",
+    ),
+    "quant_get_expenses": ToolFactConfig(
+        extractors=(extract_quant_facts,),
+        summary="Expense breakdown",
+    ),
+    "quant_get_income": ToolFactConfig(
+        extractors=(extract_quant_facts,),
+        summary="Income breakdown",
+    ),
+    "quant_get_cashflow": ToolFactConfig(
+        extractors=(extract_quant_facts,),
+        summary="Cash flow analysis",
+    ),
+    "quant_simulate_spending": ToolFactConfig(
+        extractors=(extract_quant_facts,),
+        summary="Spending simulation",
+    ),
+    "quant_analyze_drawdown": ToolFactConfig(
+        extractors=(extract_drawdown_facts,),
+        summary="Drawdown analysis",
+        fact_source_override="calc",
+    ),
+    "quant_get_accounts": ToolFactConfig(
+        extractors=(extract_no_facts,),
+        summary="Account schema",
+    ),
+    "quant_eval_formula": ToolFactConfig(
+        extractors=(extract_formula_facts,),
+        summary="Formula evaluation",
+        fact_source_override="calc",
+    ),
+    "market_snapshot": ToolFactConfig(
+        extractors=(extract_market_facts, extract_scout_facts),
+        summary="Live market snapshot",
+        fact_source_override="scout",
+    ),
+    "market_fx_rates": ToolFactConfig(
+        extractors=(extract_fx_rate_facts,),
+        summary="FX rates",
+        fact_source_override="scout",
+    ),
+    "market_macro_indicators": ToolFactConfig(
+        extractors=(extract_macro_facts,),
+        summary="Macro indicators",
+        fact_source_override="scout",
+    ),
+    "market_historical_returns": ToolFactConfig(
+        extractors=(extract_no_facts,),
+        summary="Historical return data",
+        fact_source_override="scout",
+    ),
+    "cashflow_project_runway": ToolFactConfig(
+        extractors=(extract_runway_projection_facts,),
+        summary="Runway projection",
+        fact_source_override="calc",
+    ),
+    "cashflow_simulate_life_event": ToolFactConfig(
+        extractors=(extract_life_event_facts,),
+        summary="Life event simulation",
+        fact_source_override="calc",
+    ),
+    "cashflow_bankruptcy_prob": ToolFactConfig(
+        extractors=(extract_bankruptcy_prob_facts,),
+        summary="Bankruptcy Monte Carlo",
+        fact_source_override="calc",
+    ),
+    "risk_portfolio_analysis": ToolFactConfig(
+        extractors=(extract_portfolio_risk_facts,),
+        summary="Portfolio risk metrics",
+        fact_source_override="calc",
+    ),
+    "risk_optimize_allocation": ToolFactConfig(
+        extractors=(extract_allocation_facts,),
+        summary="Allocation optimization",
+        fact_source_override="calc",
+    ),
+    "risk_stress_test": ToolFactConfig(
+        extractors=(extract_stress_test_facts,),
+        summary="Stress test",
+        fact_source_override="calc",
+    ),
+    "risk_analyze_drawdown": ToolFactConfig(
+        extractors=(extract_drawdown_facts,),
+        summary="Portfolio drawdown analysis",
+        fact_source_override="calc",
+    ),
+    "valuation_debt_score": ToolFactConfig(
+        extractors=(extract_debt_score_facts,),
+        summary="Debt quality score",
+        fact_source_override="calc",
+    ),
+    "valuation_prepay_vs_invest": ToolFactConfig(
+        extractors=(extract_prepay_vs_invest_facts,),
+        summary="Prepay vs invest comparison",
+        fact_source_override="calc",
+    ),
+    "scoring_anomaly_detection": ToolFactConfig(
+        extractors=(extract_anomaly_facts,),
+        summary="Anomaly detection",
+        fact_source_override="calc",
+    ),
+    "scoring_burn_stats": ToolFactConfig(
+        extractors=(extract_burn_stats_facts,),
+        summary="Burn rate statistics",
+        fact_source_override="quant",
+    ),
+}
 
 
 def _function_tool(
@@ -54,21 +223,779 @@ def _function_tool(
     }
 
 
-def _attach_quant_facts(
+def _attach_facts(
     tool_name: str,
     payload: dict[str, Any],
-    *,
-    summary: str | None = None,
 ) -> dict[str, Any]:
+    """Enrich a tool output dict with extracted facts using per-tool config."""
+    config = TOOL_FACT_CONFIGS.get(tool_name)
     enriched = dict(payload)
-    facts = list(extract_quant_facts(enriched))
-    facts.extend(extract_scout_facts(enriched))
-    if facts:
-        enriched["facts"] = facts
-    if summary and not enriched.get("summary"):
-        enriched["summary"] = summary
+    if config:
+        facts: list[dict[str, Any]] = []
+        for extractor in config.extractors:
+            facts.extend(extractor(enriched))
+        if config.fact_source_override is not None:
+            for fact in facts:
+                if isinstance(fact, dict):
+                    fact["source"] = config.fact_source_override
+        if facts:
+            enriched["facts"] = facts
+        if config.summary and not enriched.get("summary"):
+            enriched["summary"] = config.summary
     enriched.setdefault("tool_name", tool_name)
     return enriched
+
+
+# ---------------------------------------------------------------------------
+# Tool definitions (JSON Schema for Responses API)
+# ---------------------------------------------------------------------------
+
+_QUANT_TOOLS: list[dict[str, Any]] = [
+    _function_tool(
+        name="quant_deep_scan",
+        description=(
+            "Ledger-driven financial health scan: burn rate, runway, savings rate, "
+            "expense/income patterning, and an income/expense shock stress case. "
+            "Derives cash-flow behavior from recorded activity—not a substitute for "
+            "point-in-time net worth. For net worth, assets, liabilities, and liquid "
+            "balances, call quant_get_balance."
+        ),
+        parameters={
+            "type": "object",
+            "properties": {
+                "cash_flow_months": {
+                    "type": "string",
+                    "enum": ["3", "6", "12"],
+                    "default": "3",
+                    "description": "Look-back window (months) for cash-flow and trend inputs.",
+                },
+                "shock_profile": {
+                    "type": "string",
+                    "enum": ["mild", "standard", "severe"],
+                    "description": (
+                        "Optional preset that sets default shock magnitudes when "
+                        "shock_income_drop_pct / shock_expense_increase_pct are omitted."
+                    ),
+                },
+                "shock_income_drop_pct": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1,
+                    "description": (
+                        "Fractional income reduction in the shock case (0-1; e.g. 0.2 = 20%). "
+                        "Values greater than 1 are treated as percent and divided by 100."
+                    ),
+                },
+                "shock_expense_increase_pct": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1,
+                    "description": (
+                        "Fractional expense increase in the shock case (0-1; e.g. 0.15 = 15%). "
+                        "Values greater than 1 are treated as percent and divided by 100."
+                    ),
+                },
+                "fx_rates": {
+                    "type": "object",
+                    "additionalProperties": {"type": "number"},
+                    "description": (
+                        "Optional FX conversion map for multi-currency context during the scan "
+                        "(currency code or pair key → rate vs ledger base)."
+                    ),
+                },
+            },
+            "additionalProperties": False,
+        },
+    ),
+    _function_tool(
+        name="quant_get_balance",
+        description=(
+            "Point-in-time net worth, total assets, total liabilities, and liquid assets "
+            "from the PostgreSQL ledger, in the ledger base currency. Use this—not "
+            "quant_deep_scan—as the canonical source for balance-sheet figures."
+        ),
+        parameters={
+            "type": "object",
+            "properties": {
+                "include_breakdown": {
+                    "type": "boolean",
+                    "default": False,
+                    "description": "Include per-account asset/liability breakdown.",
+                },
+            },
+            "additionalProperties": False,
+        },
+    ),
+    _function_tool(
+        name="quant_get_expenses",
+        description=(
+            "Expense aggregation from the ledger: totals, category (or time-bucket) "
+            "breakdown, optional period-over-period comparison, and optional transaction "
+            "samples. Use group_by day/week/month for spend trends; category for ranking."
+        ),
+        parameters={
+            "type": "object",
+            "properties": {
+                "period": {
+                    "type": "string",
+                    "default": "last_month",
+                    "description": (
+                        "Relative window when start_date/end_date are omitted: last_month, "
+                        "this_month, ytd, last_3_months, last_year, or all_time."
+                    ),
+                },
+                "start_date": {
+                    "type": "string",
+                    "description": "Inclusive range start (YYYY-MM-DD); overrides relative period when paired.",
+                },
+                "end_date": {
+                    "type": "string",
+                    "description": "Inclusive range end (YYYY-MM-DD).",
+                },
+                "compare_to": {
+                    "type": "string",
+                    "description": (
+                        "Comparison baseline: yoy (prior-year same window) or omit for "
+                        "prior period of equal length immediately before the main window."
+                    ),
+                },
+                "categories": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "Include only these category names (case-insensitive).",
+                },
+                "exclude_categories": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "Exclude these category names (case-insensitive).",
+                },
+                "group_by": {
+                    "type": "string",
+                    "default": "category",
+                    "description": "category | day | week | month. Time buckets populate trend; category returns top_n ranks.",
+                },
+                "sort_by": {
+                    "type": "string",
+                    "default": "amount",
+                    "description": "amount (descending) or name (alphabetical).",
+                },
+                "include_transactions": {
+                    "type": "boolean",
+                    "default": False,
+                    "description": "If true, include up to 100 sampled line items in the response.",
+                },
+                "top_n": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 50,
+                    "default": 10,
+                    "description": "Cap for ranked categories (ignored for pure time-series group_by).",
+                },
+            },
+            "additionalProperties": False,
+        },
+    ),
+    _function_tool(
+        name="quant_get_income",
+        description=(
+            "Income aggregation from the ledger by source/category for a chosen window, "
+            "with ranked top contributors. Same period tokens as quant_get_expenses."
+        ),
+        parameters={
+            "type": "object",
+            "properties": {
+                "period": {
+                    "type": "string",
+                    "default": "last_month",
+                    "description": (
+                        "Relative window: last_month, this_month, ytd, last_3_months, "
+                        "last_year, all_time (matching quant_get_expenses)."
+                    ),
+                },
+                "top_n": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 50,
+                    "default": 10,
+                    "description": "Maximum number of income sources to return, by amount.",
+                },
+            },
+            "additionalProperties": False,
+        },
+    ),
+    _function_tool(
+        name="quant_get_cashflow",
+        description=(
+            "Consecutive monthly income, expense, and net series from the ledger for "
+            "burn trend, savings cadence, and runway-style intuition."
+        ),
+        parameters={
+            "type": "object",
+            "properties": {
+                "months": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 36,
+                    "default": 6,
+                    "description": "Number of recent calendar months to include (most recent first in series).",
+                },
+            },
+            "additionalProperties": False,
+        },
+    ),
+    _function_tool(
+        name="quant_simulate_spending",
+        description=(
+            "What-if for a one-off expense: converts to ledger currency if needed, "
+            "then estimates runway impact and affordability against current burn/context. "
+            "Does not post a transaction."
+        ),
+        parameters={
+            "type": "object",
+            "properties": {
+                "expense_amount": {
+                    "type": "number",
+                    "description": "Purchase amount in expense_currency.",
+                },
+                "expense_currency": {
+                    "type": "string",
+                    "default": "HKD",
+                    "description": "ISO currency code for expense_amount.",
+                },
+                "fx_rate": {
+                    "type": "number",
+                    "default": 1.0,
+                    "description": "Multiply amount by this to reach ledger base currency (1.0 if already base).",
+                },
+                "safety_margin_pct": {
+                    "type": "number",
+                    "default": 0.05,
+                    "description": "Extra buffer fraction (e.g. 0.05 = 5%) applied in affordability logic.",
+                },
+            },
+            "required": ["expense_amount"],
+            "additionalProperties": False,
+        },
+    ),
+    _function_tool(
+        name="quant_analyze_drawdown",
+        description=(
+            "Historical crisis drawdown (peak-to-trough loss, worst month, liquidity impact) "
+            "using the risk engine: net worth and liquid assets load from the ledger, and "
+            "portfolio weights are inferred from the ledger snapshot—no holdings argument. "
+            "Prefer risk_analyze_drawdown when you have explicit {ticker: weight} allocations "
+            "to analyze; use this for a fast, ledger-default stress path."
+        ),
+        parameters={
+            "type": "object",
+            "properties": {
+                "scenario": {
+                    "type": "string",
+                    "default": "2020_covid",
+                    "description": "Built-in crisis scenario identifier (e.g. 2020_covid, 2008_gfc).",
+                },
+            },
+            "additionalProperties": False,
+        },
+    ),
+    _function_tool(
+        name="quant_get_accounts",
+        description=(
+            "Structural chart of accounts: account names, types, and hierarchy markers from "
+            "the ledger—no balances or transaction totals (use quant_get_balance / flow tools for money)."
+        ),
+        parameters={
+            "type": "object",
+            "properties": {},
+            "additionalProperties": False,
+        },
+    ),
+    _function_tool(
+        name="quant_eval_formula",
+        description=(
+            "Safe arithmetic expressions over the live ledger snapshot: variables include "
+            "net_worth, liquid_assets, total_assets, total_liabilities, and other keys "
+            "injected from the current financial context. Use for bespoke ratios or checks "
+            "without inventing numbers. Optional per-formula expected values enable "
+            "sanity / regression comparison against a reference number—not user goals."
+        ),
+        parameters={
+            "type": "object",
+            "properties": {
+                "formulas": {
+                    "type": "array",
+                    "description": "One or more independent expressions evaluated in the same context.",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "label": {
+                                "type": "string",
+                                "description": "Optional display name for the result row.",
+                            },
+                            "formula": {
+                                "type": "string",
+                                "description": (
+                                    "Expression using + - * / parentheses and named variables "
+                                    "from context (e.g. liquid_assets / net_worth)."
+                                ),
+                            },
+                            "expected": {
+                                "type": "number",
+                                "description": (
+                                    "Optional reference value; if set, response includes relative "
+                                    "error and match flag (tolerance ~2%). Omit for normal use."
+                                ),
+                            },
+                        },
+                        "required": ["formula"],
+                        "additionalProperties": False,
+                    },
+                },
+                "extra_context": {
+                    "type": "object",
+                    "additionalProperties": {"type": "number"},
+                    "description": "Optional numeric overrides or ad hoc variables merged into the evaluation context.",
+                },
+            },
+            "required": ["formulas"],
+            "additionalProperties": False,
+        },
+    ),
+]
+
+_CASHFLOW_TOOLS: list[dict[str, Any]] = [
+    _function_tool(
+        name="cashflow_project_runway",
+        description=(
+            "Deterministic runway projection (base / optimistic / pessimistic paths) via "
+            "the Cashflower engine. Omit numeric inputs to pull liquid assets, income, "
+            "and expenses from the ledger; pass overrides only when the user gives "
+            "explicit figures."
+        ),
+        parameters={
+            "type": "object",
+            "properties": {
+                "liquid_assets": {
+                    "type": "number",
+                    "description": "Override: current liquid assets in HKD.",
+                },
+                "monthly_income": {
+                    "type": "number",
+                    "description": "Override: avg monthly income.",
+                },
+                "monthly_expense": {
+                    "type": "number",
+                    "description": "Override: avg monthly expense.",
+                },
+                "monthly_burn": {
+                    "type": "number",
+                    "description": "Optional: override burn rate if different from expense.",
+                },
+                "scenarios": {
+                    "type": "array",
+                    "items": {"type": "object"},
+                    "description": "Additional what-if scenarios.",
+                },
+            },
+            "additionalProperties": False,
+        },
+    ),
+    _function_tool(
+        name="cashflow_simulate_life_event",
+        description=(
+            "Stress-test runway after a discrete life event (job_loss, medical, relocation, "
+            "baby, sabbatical, …): event-specific deltas combine with ledger-resolved "
+            "starting balances when overrides are not supplied."
+        ),
+        parameters={
+            "type": "object",
+            "properties": {
+                "event_type": {
+                    "type": "string",
+                    "description": "Event type: job_loss, medical, relocation, baby, sabbatical, etc.",
+                },
+                "liquid_assets": {"type": "number"},
+                "monthly_income": {"type": "number"},
+                "monthly_expense": {"type": "number"},
+                "event_params": {
+                    "type": "object",
+                    "description": "Event-specific parameters (e.g. cost, duration).",
+                },
+            },
+            "required": ["event_type"],
+            "additionalProperties": False,
+        },
+    ),
+    _function_tool(
+        name="cashflow_bankruptcy_prob",
+        description=(
+            "Monte Carlo estimate of running out of liquid assets within the horizon under "
+            "stochastic cashflow assumptions. Inputs default from the ledger when omitted. "
+            "Illustrative model output—not a credit rating, legal insolvency forecast, or "
+            "investment advice."
+        ),
+        parameters={
+            "type": "object",
+            "properties": {
+                "liquid_assets": {
+                    "type": "number",
+                    "description": "Override starting liquid assets.",
+                },
+                "monthly_income": {
+                    "type": "number",
+                    "description": "Override mean or path driver for income.",
+                },
+                "monthly_expense": {
+                    "type": "number",
+                    "description": "Override expense level used in simulation.",
+                },
+                "num_simulations": {
+                    "type": "integer",
+                    "default": 10000,
+                    "description": "Monte Carlo sample size (higher = smoother estimate, more CPU).",
+                },
+                "months": {
+                    "type": "integer",
+                    "default": 120,
+                    "description": "Projection horizon in months.",
+                },
+            },
+            "additionalProperties": False,
+        },
+    ),
+]
+
+_RISK_TOOLS: list[dict[str, Any]] = [
+    _function_tool(
+        name="risk_portfolio_analysis",
+        description=(
+            "Portfolio risk analytics from historical returns: CVaR, VaR, Sharpe, "
+            "volatility, and max drawdown. Pass holdings as {ticker: weight} fractions "
+            "(non-negative, sum ~1). Return series are fetched from market data when "
+            "historical_returns is omitted."
+        ),
+        parameters={
+            "type": "object",
+            "properties": {
+                "holdings": {
+                    "type": "object",
+                    "additionalProperties": {"type": "number"},
+                    "description": (
+                        "Portfolio weights as allocation fractions (non-negative, typically sum to 1.0), "
+                        'e.g. {"SPY": 0.6, "AGG": 0.4}.'
+                    ),
+                },
+                "historical_returns": {
+                    "type": "object",
+                    "description": "Optional pre-built return matrix keyed like internal risk helpers; omit for auto-fetch.",
+                },
+            },
+            "required": ["holdings"],
+            "additionalProperties": False,
+        },
+    ),
+    _function_tool(
+        name="risk_optimize_allocation",
+        description=(
+            "Rebalance suggestion via Riskfolio-Lib from current weights and history: "
+            "risk_parity (equal risk contribution), min_variance, or max_sharpe. Supply "
+            "historical_returns only if you already fetched it; otherwise the engine loads data."
+        ),
+        parameters={
+            "type": "object",
+            "properties": {
+                "holdings": {
+                    "type": "object",
+                    "additionalProperties": {"type": "number"},
+                    "description": "Starting weights as fractions (≥0, typically sum to ~1).",
+                },
+                "historical_returns": {
+                    "type": "object",
+                    "description": "Optional returns payload; omit to fetch by ticker from market data.",
+                },
+                "objective": {
+                    "type": "string",
+                    "enum": ["risk_parity", "min_variance", "max_sharpe"],
+                    "default": "risk_parity",
+                    "description": "Optimization objective (Riskfolio-Lib).",
+                },
+            },
+            "required": ["holdings"],
+            "additionalProperties": False,
+        },
+    ),
+    _function_tool(
+        name="risk_stress_test",
+        description=(
+            "Apply a named historical shock template (e.g. 2020_covid, 2008_gfc, 2022_rates) "
+            "to the given weight vector and return scenario-specific loss estimates."
+        ),
+        parameters={
+            "type": "object",
+            "properties": {
+                "holdings": {
+                    "type": "object",
+                    "additionalProperties": {"type": "number"},
+                    "description": "Portfolio weights as fractions (non-negative; typical sum ~1).",
+                },
+                "scenario": {
+                    "type": "string",
+                    "description": "Scenario id aligned with the risk template catalog (e.g. 2020_covid, 2008_gfc).",
+                },
+            },
+            "required": ["holdings", "scenario"],
+            "additionalProperties": False,
+        },
+    ),
+    _function_tool(
+        name="risk_analyze_drawdown",
+        description=(
+            "Full historical drawdown study with explicit holdings: peak-to-trough loss, "
+            "worst month, liquidity impact, recovery hints. Requires portfolio_holdings "
+            "{ticker: weight}; net worth and liquid assets default from the ledger. "
+            "Contrast quant_analyze_drawdown, which infers weights from the ledger only "
+            "and takes no holdings argument."
+        ),
+        parameters={
+            "type": "object",
+            "properties": {
+                "portfolio_holdings": {
+                    "type": "object",
+                    "additionalProperties": {"type": "number"},
+                    "description": "Required allocation fractions per tradable symbol in the scenario set.",
+                },
+                "current_net_worth": {
+                    "type": "number",
+                    "description": "Optional override; otherwise loaded from ledger net worth.",
+                },
+                "current_liquid_assets": {
+                    "type": "number",
+                    "description": "Optional override; otherwise derived from ledger liquidity breakdown.",
+                },
+                "scenario": {
+                    "type": "string",
+                    "default": "2020_covid",
+                    "description": "Historical stress id (same naming as quant_analyze_drawdown).",
+                },
+            },
+            "required": ["portfolio_holdings"],
+            "additionalProperties": False,
+        },
+    ),
+]
+
+_VALUATION_TOOLS: list[dict[str, Any]] = [
+    _function_tool(
+        name="valuation_debt_score",
+        description=(
+            "Mortgage + other debt service quality: DSCR-style coverage, 0-100 debt score, "
+            "and amortization detail via numpy-financial conventions. Monthly income defaults "
+            "from the ledger when not passed. mortgage_rate is annual percent APR, not decimal."
+        ),
+        parameters={
+            "type": "object",
+            "properties": {
+                "mortgage_principal": {
+                    "type": "number",
+                    "description": "Loan principal in account currency.",
+                },
+                "mortgage_rate": {
+                    "type": "number",
+                    "description": "Annual note rate in percent (e.g. 3.5 means 3.5% APR), matching numpy-financial pmt().",
+                },
+                "mortgage_term_years": {
+                    "type": "integer",
+                    "description": "Loan term in years.",
+                },
+                "other_debt_monthly": {
+                    "type": "number",
+                    "default": 0,
+                    "description": "Other monthly debt payments.",
+                },
+                "monthly_income": {
+                    "type": "number",
+                    "description": "Override: auto-resolves from ledger.",
+                },
+            },
+            "required": ["mortgage_principal", "mortgage_rate", "mortgage_term_years"],
+            "additionalProperties": False,
+        },
+    ),
+    _function_tool(
+        name="valuation_prepay_vs_invest",
+        description=(
+            "Compare allocating a lump sum to mortgage prepayment versus investing it at "
+            "an assumed return (numpy-financial NPV-style framing). mortgage_rate: annual "
+            "percent (same as valuation_debt_score). expected_return: annual return as "
+            "decimal (0.08 = 8%). horizon fixed in whole years."
+        ),
+        parameters={
+            "type": "object",
+            "properties": {
+                "prepay_amount": {
+                    "type": "number",
+                    "description": "Lump sum in account currency.",
+                },
+                "mortgage_rate": {
+                    "type": "number",
+                    "description": "Annual mortgage rate in percent (e.g. 4.0 for 4% APR).",
+                },
+                "expected_return": {
+                    "type": "number",
+                    "description": "Expected annual investment return as decimal (0.07 = 7% per year).",
+                },
+                "years": {"type": "integer", "description": "Horizon in whole years."},
+            },
+            "required": ["prepay_amount", "mortgage_rate", "expected_return", "years"],
+            "additionalProperties": False,
+        },
+    ),
+]
+
+_MARKET_TOOLS: list[dict[str, Any]] = [
+    _function_tool(
+        name="market_snapshot",
+        description=(
+            "Latest tradable quote snapshot for one or more tickers (equities/ETFs). "
+            "Treat as market-data delayed snapshots suitable for modeling, not a guaranteed "
+            "live order price."
+        ),
+        parameters={
+            "type": "object",
+            "properties": {
+                "tickers": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": 'Ticker symbols (e.g. ["TSLA", "NVDA"]).',
+                },
+            },
+            "required": ["tickers"],
+            "additionalProperties": False,
+        },
+    ),
+    _function_tool(
+        name="market_fx_rates",
+        description=(
+            "FX cross-rates anchored to base_currency (default HKD): each key reports a "
+            "pair rate and the reciprocal for convenience. Use for conversion context in "
+            "queries and tools."
+        ),
+        parameters={
+            "type": "object",
+            "properties": {
+                "base_currency": {
+                    "type": "string",
+                    "default": "HKD",
+                    "description": "ISO currency treated as '1 unit' in the returned table (quote currency per pair).",
+                },
+            },
+            "additionalProperties": False,
+        },
+    ),
+    _function_tool(
+        name="market_macro_indicators",
+        description=(
+            "Macro context bundle (e.g. inflation, risk-free proxy, GDP growth) resolved via "
+            "the market-data stack (Scout/OpenBB when available, else configured defaults). "
+            "Values may be modelled or cached—state freshness when reporting to end users."
+        ),
+        parameters={
+            "type": "object",
+            "properties": {},
+            "additionalProperties": False,
+        },
+    ),
+    _function_tool(
+        name="market_historical_returns",
+        description=(
+            "Historical total-return or price-return series for risk and charting. Risk "
+            "tools call this automatically; invoke directly when you need the raw window "
+            "for explanation or visualization."
+        ),
+        parameters={
+            "type": "object",
+            "properties": {
+                "tickers": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "Symbols consistent with the market data provider (e.g. SPY, AAPL).",
+                },
+                "period": {
+                    "type": "string",
+                    "default": "5y",
+                    "description": "Lookback token: 1y, 2y, 5y, 10y, max (provider-dependent).",
+                },
+            },
+            "required": ["tickers"],
+            "additionalProperties": False,
+        },
+    ),
+]
+
+_SCORING_TOOLS: list[dict[str, Any]] = [
+    _function_tool(
+        name="scoring_anomaly_detection",
+        description=(
+            "Flag outlier months in expense levels using z-scores vs the series mean. "
+            "When values is omitted, monthly expense totals load from the ledger for "
+            "the last months window."
+        ),
+        parameters={
+            "type": "object",
+            "properties": {
+                "values": {
+                    "type": "array",
+                    "items": {"type": "number"},
+                    "description": "Optional explicit series (e.g. monthly spend); omit to use ledger expenses.",
+                },
+                "z_threshold": {
+                    "type": "number",
+                    "default": 2.5,
+                    "description": "Standard-deviation multiple beyond which a point is flagged (typical 2-3).",
+                },
+                "labels": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "Optional parallel labels (e.g. YYYY-MM) for output rows; auto from ledger if omitted.",
+                },
+                "months": {
+                    "type": "integer",
+                    "default": 12,
+                    "description": "Ledger lookback length when values is not provided.",
+                },
+            },
+            "additionalProperties": False,
+        },
+    ),
+    _function_tool(
+        name="scoring_burn_stats",
+        description=(
+            "Descriptive stats on monthly burn (positive net outflow): mean, dispersion, "
+            "and volatility proxy. burn_series defaults from ledger cashflow when missing."
+        ),
+        parameters={
+            "type": "object",
+            "properties": {
+                "burn_series": {
+                    "type": "array",
+                    "items": {"type": "number"},
+                    "description": "Optional explicit burn per month; omit to derive from ledger net cashflow.",
+                },
+                "months": {
+                    "type": "integer",
+                    "default": 12,
+                    "description": "Months of ledger history when burn_series is omitted.",
+                },
+            },
+            "additionalProperties": False,
+        },
+    ),
+]
+
+
+# ---------------------------------------------------------------------------
+# create_all_tools
+# ---------------------------------------------------------------------------
 
 
 def create_all_tools(
@@ -77,227 +1004,196 @@ def create_all_tools(
     proposal_service: Any | None = None,
 ) -> ResponseToolRegistry:
     resolved_proposal_service = proposal_service or create_default_proposal_service()
-    native_tools = [
+    native_tools: list[dict[str, Any]] = [
         {"type": "web_search"},
         {"type": "x_search"},
         {"type": "code_interpreter"},
     ]
 
-    custom_tools: list[dict[str, Any]] = [
-        _function_tool(
-            name="quant_deep_scan",
-            description="Run a full financial health scan on the user's ledger and return runway, burn, net worth, and risk metrics.",
-            parameters={
-                "type": "object",
-                "properties": {
-                    "cash_flow_months": {
-                        "type": "string",
-                        "enum": ["3", "6", "12"],
-                        "default": "3",
-                        "description": "Cash-flow look-back window in months (3, 6, or 12).",
-                    },
-                    "shock_profile": {
-                        "type": "string",
-                        "enum": ["mild", "standard", "severe"],
-                    },
-                    "shock_income_drop_pct": {"type": "number", "minimum": 0, "maximum": 1},
-                    "shock_expense_increase_pct": {"type": "number", "minimum": 0, "maximum": 1},
-                    "fx_rates": {
-                        "type": "object",
-                        "additionalProperties": {"type": "number"},
-                    },
-                },
-                "additionalProperties": False,
-            },
-        ),
-        _function_tool(
-            name="quant_get_balance",
-            description="Get the user's current assets, liabilities, liquid assets, and net worth.",
-            parameters={
-                "type": "object",
-                "properties": {
-                    "include_breakdown": {"type": "boolean", "default": False},
-                },
-                "additionalProperties": False,
-            },
-        ),
-        _function_tool(
-            name="quant_get_expenses",
-            description="Break down expenses by period, category, filters, and optional comparisons.",
-            parameters={
-                "type": "object",
-                "properties": {
-                    "period": {"type": "string", "default": "last_month"},
-                    "start_date": {"type": "string"},
-                    "end_date": {"type": "string"},
-                    "compare_to": {"type": "string"},
-                    "categories": {"type": "array", "items": {"type": "string"}},
-                    "exclude_categories": {"type": "array", "items": {"type": "string"}},
-                    "group_by": {"type": "string", "default": "category"},
-                    "sort_by": {"type": "string", "default": "amount"},
-                    "include_transactions": {"type": "boolean", "default": False},
-                    "top_n": {"type": "integer", "minimum": 1, "maximum": 50, "default": 10},
-                },
-                "additionalProperties": False,
-            },
-        ),
-        _function_tool(
-            name="quant_get_income",
-            description="Break down income sources over a requested period.",
-            parameters={
-                "type": "object",
-                "properties": {
-                    "period": {"type": "string", "default": "last_month"},
-                    "top_n": {"type": "integer", "minimum": 1, "maximum": 50, "default": 10},
-                },
-                "additionalProperties": False,
-            },
-        ),
-        _function_tool(
-            name="quant_get_cashflow",
-            description="Return monthly income, expenses, and net cashflow over recent months.",
-            parameters={
-                "type": "object",
-                "properties": {
-                    "months": {"type": "integer", "minimum": 1, "maximum": 36, "default": 6},
-                },
-                "additionalProperties": False,
-            },
-        ),
-        _function_tool(
-            name="quant_simulate_spending",
-            description="Simulate whether a proposed spending decision is affordable and how it changes runway.",
-            parameters={
-                "type": "object",
-                "properties": {
-                    "expense_amount": {"type": "number"},
-                    "expense_currency": {"type": "string", "default": "HKD"},
-                    "fx_rate": {"type": "number", "default": 1.0},
-                    "safety_margin_pct": {"type": "number", "default": 0.05},
-                    "source": {"type": "string", "default": "sql"},
-                },
-                "required": ["expense_amount"],
-                "additionalProperties": False,
-            },
-        ),
-        _function_tool(
-            name="quant_eval_formula",
-            description="Safely evaluate user-facing formulas against current financial context.",
-            parameters={
-                "type": "object",
-                "properties": {
-                    "formulas": {
-                        "type": "array",
-                        "items": {
-                            "type": "object",
-                            "properties": {
-                                "label": {"type": "string"},
-                                "formula": {"type": "string"},
-                                "expected": {"type": "number"},
-                            },
-                            "required": ["formula"],
-                            "additionalProperties": False,
-                        },
-                    },
-                    "extra_context": {
-                        "type": "object",
-                        "additionalProperties": {"type": "number"},
-                    },
-                },
-                "required": ["formulas"],
-                "additionalProperties": False,
-            },
-        ),
-        _function_tool(
-            name="market_fx_rates",
-            description="Fetch FX rates for a base currency and return direct plus reverse pairs.",
-            parameters={
-                "type": "object",
-                "properties": {
-                    "base_currency": {"type": "string", "default": "HKD"},
-                },
-                "additionalProperties": False,
-            },
-        ),
-        _function_tool(
-            name="market_snapshot",
-            description="Fetch live market snapshot data for one or more tickers using local market data integrations.",
-            parameters={
-                "type": "object",
-                "properties": {
-                    "tickers": {
-                        "type": "array",
-                        "items": {"type": "string"},
-                    },
-                },
-                "required": ["tickers"],
-                "additionalProperties": False,
-            },
-        ),
-    ]
+    custom_tools = (
+        _QUANT_TOOLS
+        + _CASHFLOW_TOOLS
+        + _RISK_TOOLS
+        + _VALUATION_TOOLS
+        + _MARKET_TOOLS
+        + _SCORING_TOOLS
+    )
 
-    _QUANT_SUMMARY = "Analyzing financials"
+    # -- Quant handlers -------------------------------------------------------
 
     async def quant_deep_scan(arguments: dict[str, Any]) -> dict[str, Any]:
         if "cash_flow_months" in arguments:
             arguments["cash_flow_months"] = int(arguments["cash_flow_months"])
         result = await quant_deep_scan_impl(agent=quant_agent, **arguments)
-        return _attach_quant_facts("quant_deep_scan", result, summary=_QUANT_SUMMARY)
+        return _attach_facts("quant_deep_scan", result)
 
     async def quant_get_balance(arguments: dict[str, Any]) -> dict[str, Any]:
         result = await quant_get_balance_impl(agent=quant_agent, **arguments)
-        return _attach_quant_facts("quant_get_balance", result, summary=_QUANT_SUMMARY)
+        return _attach_facts("quant_get_balance", result)
 
     async def quant_get_expenses(arguments: dict[str, Any]) -> dict[str, Any]:
         result = await quant_get_expenses_impl(agent=quant_agent, **arguments)
-        return _attach_quant_facts("quant_get_expenses", result, summary=_QUANT_SUMMARY)
+        return _attach_facts("quant_get_expenses", result)
 
     async def quant_get_income(arguments: dict[str, Any]) -> dict[str, Any]:
         result = await quant_get_income_impl(agent=quant_agent, **arguments)
-        return _attach_quant_facts("quant_get_income", result, summary=_QUANT_SUMMARY)
+        return _attach_facts("quant_get_income", result)
 
     async def quant_get_cashflow(arguments: dict[str, Any]) -> dict[str, Any]:
         result = await quant_get_cashflow_impl(agent=quant_agent, **arguments)
-        return _attach_quant_facts("quant_get_cashflow", result, summary=_QUANT_SUMMARY)
+        return _attach_facts("quant_get_cashflow", result)
 
     async def quant_simulate_spending(arguments: dict[str, Any]) -> dict[str, Any]:
         result = await quant_simulate_spending_impl(agent=quant_agent, **arguments)
-        return _attach_quant_facts("quant_simulate_spending", result, summary=_QUANT_SUMMARY)
+        return _attach_facts("quant_simulate_spending", result)
+
+    async def quant_analyze_drawdown(arguments: dict[str, Any]) -> dict[str, Any]:
+        result = await quant_analyze_drawdown_impl(agent=quant_agent, **arguments)
+        if not isinstance(result, dict):
+            result = {"result": result}
+        return _attach_facts("quant_analyze_drawdown", result)
+
+    async def quant_get_accounts(arguments: dict[str, Any]) -> dict[str, Any]:
+        result = await quant_get_accounts_impl(agent=quant_agent)
+        return _attach_facts("quant_get_accounts", result)
 
     async def quant_eval_formula(arguments: dict[str, Any]) -> dict[str, Any]:
         result = await quant_eval_formula_impl(agent=quant_agent, **arguments)
-        result.setdefault("summary", _QUANT_SUMMARY)
-        result.setdefault("tool_name", "quant_eval_formula")
-        return result
+        return _attach_facts("quant_eval_formula", result)
 
-    async def market_fx_rates(arguments: dict[str, Any]) -> dict[str, Any]:
-        result = await market_fx_rates_impl(agent=quant_agent, **arguments)
-        result.setdefault("summary", "Loaded FX rates")
-        result.setdefault("tool_name", "market_fx_rates")
-        return result
+    # -- Cashflow handlers ----------------------------------------------------
+
+    async def cashflow_project_runway(arguments: dict[str, Any]) -> dict[str, Any]:
+        result = await cashflow_project_runway_impl(agent=quant_agent, **arguments)
+        if not isinstance(result, dict):
+            result = {"result": result}
+        return _attach_facts("cashflow_project_runway", result)
+
+    async def cashflow_simulate_life_event(arguments: dict[str, Any]) -> dict[str, Any]:
+        result = await cashflow_simulate_life_event_impl(agent=quant_agent, **arguments)
+        if not isinstance(result, dict):
+            result = {"result": result}
+        return _attach_facts("cashflow_simulate_life_event", result)
+
+    async def cashflow_bankruptcy_prob(arguments: dict[str, Any]) -> dict[str, Any]:
+        result = await cashflow_bankruptcy_prob_impl(agent=quant_agent, **arguments)
+        if not isinstance(result, dict):
+            result = {"result": result}
+        return _attach_facts("cashflow_bankruptcy_prob", result)
+
+    # -- Risk handlers --------------------------------------------------------
+
+    async def risk_portfolio_analysis(arguments: dict[str, Any]) -> dict[str, Any]:
+        result = await risk_portfolio_analysis_impl(agent=quant_agent, **arguments)
+        if not isinstance(result, dict):
+            result = {"result": result}
+        return _attach_facts("risk_portfolio_analysis", result)
+
+    async def risk_optimize_allocation(arguments: dict[str, Any]) -> dict[str, Any]:
+        result = await risk_optimize_allocation_impl(agent=quant_agent, **arguments)
+        if not isinstance(result, dict):
+            result = {"result": result}
+        return _attach_facts("risk_optimize_allocation", result)
+
+    async def risk_stress_test(arguments: dict[str, Any]) -> dict[str, Any]:
+        result = await risk_stress_test_impl(agent=quant_agent, **arguments)
+        if not isinstance(result, dict):
+            result = {"result": result}
+        return _attach_facts("risk_stress_test", result)
+
+    async def risk_analyze_drawdown(arguments: dict[str, Any]) -> dict[str, Any]:
+        result = await risk_analyze_drawdown_impl(agent=quant_agent, **arguments)
+        if not isinstance(result, dict):
+            result = {"result": result}
+        return _attach_facts("risk_analyze_drawdown", result)
+
+    # -- Valuation handlers ---------------------------------------------------
+
+    async def valuation_debt_score(arguments: dict[str, Any]) -> dict[str, Any]:
+        result = await valuation_debt_score_impl(agent=quant_agent, **arguments)
+        if not isinstance(result, dict):
+            result = {"result": result}
+        return _attach_facts("valuation_debt_score", result)
+
+    async def valuation_prepay_vs_invest(arguments: dict[str, Any]) -> dict[str, Any]:
+        result = await valuation_prepay_vs_invest_impl(agent=quant_agent, **arguments)
+        if not isinstance(result, dict):
+            result = {"result": result}
+        return _attach_facts("valuation_prepay_vs_invest", result)
+
+    # -- Market handlers ------------------------------------------------------
 
     async def market_snapshot(arguments: dict[str, Any]) -> dict[str, Any]:
         result = await scout_market_snapshot_impl(agent=scout_agent, **arguments)
-        return _attach_quant_facts(
-            "market_snapshot",
-            result,
-            summary="Loaded live market snapshot",
-        )
+        if not isinstance(result, dict):
+            result = {"market_data": result}
+        return _attach_facts("market_snapshot", result)
 
-    proposal_tools, proposal_handlers = create_ledger_proposal_tools(resolved_proposal_service)
+    async def market_fx_rates(arguments: dict[str, Any]) -> dict[str, Any]:
+        result = await market_fx_rates_impl(agent=quant_agent, **arguments)
+        return _attach_facts("market_fx_rates", result)
+
+    async def market_macro_indicators(arguments: dict[str, Any]) -> dict[str, Any]:
+        result = await market_macro_indicators_impl(agent=quant_agent)
+        if not isinstance(result, dict):
+            result = {"result": result}
+        return _attach_facts("market_macro_indicators", result)
+
+    async def market_historical_returns(arguments: dict[str, Any]) -> dict[str, Any]:
+        result = await market_historical_returns_impl(agent=quant_agent, **arguments)
+        if not isinstance(result, dict):
+            result = {"data": result}
+        return _attach_facts("market_historical_returns", result)
+
+    # -- Scoring handlers -----------------------------------------------------
+
+    async def scoring_anomaly_detection(arguments: dict[str, Any]) -> dict[str, Any]:
+        result = await scoring_anomaly_detection_impl(agent=quant_agent, **arguments)
+        if not isinstance(result, dict):
+            result = {"anomalies": result}
+        return _attach_facts("scoring_anomaly_detection", result)
+
+    async def scoring_burn_stats(arguments: dict[str, Any]) -> dict[str, Any]:
+        result = await scoring_burn_stats_impl(agent=quant_agent, **arguments)
+        if not isinstance(result, dict):
+            result = {"result": result}
+        return _attach_facts("scoring_burn_stats", result)
+
+    # -- Assemble registry ----------------------------------------------------
+
+    proposal_tools, proposal_handlers = create_ledger_proposal_tools(
+        resolved_proposal_service
+    )
+
+    custom_tool_handlers: dict[str, ToolHandler] = {
+        "quant_deep_scan": quant_deep_scan,
+        "quant_get_balance": quant_get_balance,
+        "quant_get_expenses": quant_get_expenses,
+        "quant_get_income": quant_get_income,
+        "quant_get_cashflow": quant_get_cashflow,
+        "quant_simulate_spending": quant_simulate_spending,
+        "quant_analyze_drawdown": quant_analyze_drawdown,
+        "quant_get_accounts": quant_get_accounts,
+        "quant_eval_formula": quant_eval_formula,
+        "cashflow_project_runway": cashflow_project_runway,
+        "cashflow_simulate_life_event": cashflow_simulate_life_event,
+        "cashflow_bankruptcy_prob": cashflow_bankruptcy_prob,
+        "risk_portfolio_analysis": risk_portfolio_analysis,
+        "risk_optimize_allocation": risk_optimize_allocation,
+        "risk_stress_test": risk_stress_test,
+        "risk_analyze_drawdown": risk_analyze_drawdown,
+        "valuation_debt_score": valuation_debt_score,
+        "valuation_prepay_vs_invest": valuation_prepay_vs_invest,
+        "market_snapshot": market_snapshot,
+        "market_fx_rates": market_fx_rates,
+        "market_macro_indicators": market_macro_indicators,
+        "market_historical_returns": market_historical_returns,
+        "scoring_anomaly_detection": scoring_anomaly_detection,
+        "scoring_burn_stats": scoring_burn_stats,
+        **proposal_handlers,
+    }
 
     return ResponseToolRegistry(
         tools=native_tools + custom_tools + proposal_tools,
-        custom_tool_handlers={
-            "quant_deep_scan": quant_deep_scan,
-            "quant_get_balance": quant_get_balance,
-            "quant_get_expenses": quant_get_expenses,
-            "quant_get_income": quant_get_income,
-            "quant_get_cashflow": quant_get_cashflow,
-            "quant_simulate_spending": quant_simulate_spending,
-            "quant_eval_formula": quant_eval_formula,
-            "market_fx_rates": market_fx_rates,
-            "market_snapshot": market_snapshot,
-            **proposal_handlers,
-        },
+        custom_tool_handlers=custom_tool_handlers,
     )

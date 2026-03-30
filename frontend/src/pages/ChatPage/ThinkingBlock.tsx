@@ -873,7 +873,6 @@ const isLogChunk = (e: ThinkingTimelineEvent): e is LogChunk =>
   'type' in e && e.type === 'log';
 
 const BOLD_RE = /\*\*([^*]+)\*\*/g;
-const REF_RE = /\[ref:[^\]]+\]/g;
 
 /**
  * Strip newlines after **heading** — heading is `display:block`, so extra `\n` before the body
@@ -893,7 +892,7 @@ const renderReasoningInline = (
   text: string,
   { finalize = true }: { finalize?: boolean } = {},
 ): ReactNode[] => {
-  let cleaned = tightenAfterBoldHeadings(text.replace(REF_RE, ''));
+  let cleaned = tightenAfterBoldHeadings(text);
   if (finalize) {
     cleaned = collapseBlankLinesBeforeBoldHeadings(cleaned);
     cleaned = cleaned.replace(/(?:\r?\n|\u00a0)+$/g, '').trimEnd();
