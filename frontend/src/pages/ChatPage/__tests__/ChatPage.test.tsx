@@ -37,11 +37,13 @@ vi.mock('../ChatInput', () => ({
     </div>
   ),
   getModelById: (modelId: string) => ({
-    provider: modelId.startsWith('deepseek')
-      ? 'deepseek'
-      : modelId.startsWith('gemini')
-        ? 'gemini'
-        : 'xai',
+    provider: modelId.startsWith('gemini') ? 'gemini' : 'xai',
+    providerModel:
+      modelId === 'fast'
+        ? 'grok-4.20-0309-non-reasoning'
+        : modelId.startsWith('gemini')
+          ? 'gemini-3-flash-preview'
+          : 'grok-4.20-reasoning',
   }),
 }))
 
@@ -179,26 +181,16 @@ type StreamCall = {
   endpoint?: string
   body?: Record<string, unknown>
   signal?: AbortSignal
-  onThinking?: (payload: { reasoning_tokens: number; text?: string }) => void
-  onToolStart?: (payload: { call_id: string; tool_name: string; is_native: boolean }) => void
-  onToolEnd?: (payload: {
-    call_id: string
-    tool_name: string
-    summary: string
-    duration_ms: number
-    evidence?: Array<Record<string, unknown>>
-  }) => void
-  onText?: (payload: { text: string }) => void
-  onRef?: (payload: { fact_id: string }) => void
-  onApproval?: (payload: {
-    proposal_id: string
-    action_type: string
-    summary: string
-    details: Record<string, unknown>
-    impact?: Record<string, unknown>
-  }) => void
-  onSource?: (payload: { url: string; title?: string | null; source_type: string }) => void
-  onDone?: (payload: Record<string, unknown>) => void
+  onRunStarted?: (payload: Record<string, unknown>) => void
+  onPhase?: (payload: Record<string, unknown>) => void
+  onRetrieval?: (payload: Record<string, unknown>) => void
+  onToolCall?: (payload: Record<string, unknown>) => void
+  onToolResult?: (payload: Record<string, unknown>) => void
+  onAnswerDelta?: (payload: Record<string, unknown>) => void
+  onVerification?: (payload: Record<string, unknown>) => void
+  onArtifact?: (payload: Record<string, unknown>) => void
+  onRunCompleted?: (payload: Record<string, unknown>) => void
+  onRunFailed?: (payload: Record<string, unknown>) => void
   onResult?: (chunk: Record<string, unknown>) => void
   resolve?: () => void
 }
@@ -228,41 +220,73 @@ const buildFact = (
   ...overrides,
 })
 
-const buildParts = (text: string) => [{ type: 'text' as const, text }]
-
-const buildDone = (
-  text: string,
+const buildProvenance = (
+  title: string,
   overrides: Partial<{
-    response_id: string
-    parts: Array<Record<string, unknown>>
-    facts: Array<ReturnType<typeof buildFact>>
-    sources: Array<{ url: string; title?: string | null; source_type: string }>
-    approvals: Array<{
-      proposal_id: string
-      action_type: string
-      summary: string
-      details: Record<string, unknown>
-      impact?: Record<string, unknown>
-    }>
-    usage: { input_tokens: number; output_tokens: number; reasoning_tokens: number }
-    duration_ms: number
-    formulas: Record<string, string>
-    formula_fact_ids: Record<string, string[]>
+    provenance_id: string
+    source_kind: string
+    locator: { uri?: string | null }
   }> = {}
 ) => ({
-  response_id: 'resp_123',
-  parts: buildParts(text),
-  facts: [buildFact()],
-  sources: [],
-  approvals: [],
-  usage: {
-    input_tokens: 10,
-    output_tokens: 20,
-    reasoning_tokens: 30,
+  provenance_id: 'prov_123',
+  source_kind: 'web',
+  title,
+  locator: { uri: 'https://example.com/runway-report' },
+  metadata: {},
+  ...overrides,
+})
+
+const buildEvidence = (
+  overrides: Partial<{
+    record_id: string
+    kind: string
+    label: string
+    summary: string
+    value: Record<string, unknown>
+    provenance_ids: string[]
+    metadata: Record<string, unknown>
+  }> = {}
+) => ({
+  record_id: 'evidence_123',
+  kind: 'metric',
+  label: 'Runway',
+  summary: 'Runway remains healthy.',
+  value: { months: 7.5 },
+  provenance_ids: ['prov_123'],
+  metadata: { unit: 'months' },
+  ...overrides,
+})
+
+const buildRunCompleted = (
+  text: string,
+  overrides: Partial<{
+    run_id: string
+    sequence: number
+    node: string | null
+    output: Record<string, unknown>
+  }> = {}
+) => ({
+  event: 'run_completed',
+  run_id: 'run_123',
+  sequence: 7,
+  node: null,
+  output: {
+    answer: {
+      format: 'markdown',
+      text,
+    },
+    evidence: {
+      records: [buildEvidence()],
+      provenance: [buildProvenance('Runway report')],
+    },
+    artifacts: [],
+    usage: {
+      input_tokens: 10,
+      output_tokens: 20,
+      reasoning_tokens: 30,
+    },
+    duration_ms: 1200,
   },
-  duration_ms: 1200,
-  formulas: {},
-  formula_fact_ids: {},
   ...overrides,
 })
 
@@ -408,7 +432,7 @@ describe('ChatPage stream cancellation', () => {
     })
 
     act(() => {
-      firstCall.onDone?.(buildDone('stale result'))
+      firstCall.onRunCompleted?.(buildRunCompleted('stale result'))
     })
 
     expect(screen.queryByText('stale result')).not.toBeInTheDocument()
@@ -542,14 +566,7 @@ describe('ChatPage stream cancellation', () => {
     const liveCall = streamCalls[0]
 
     act(() => {
-      liveCall.onDone?.(
-        buildDone('Live answer', {
-          parts: [
-            { type: 'text', text: 'Live answer ' },
-            { type: 'ref', fact_id: 'fact_0001' },
-          ],
-        })
-      )
+      liveCall.onRunCompleted?.(buildRunCompleted('Live answer'))
     })
 
     await act(async () => {
@@ -596,68 +613,61 @@ describe('ChatPage stream cancellation', () => {
     expect(firstCall.endpoint).toBe('/agents/analyze/sse')
     expect(firstCall.body).toMatchObject({
       query: 'show me my runway',
-      model: 'reasoning',
+      provider: 'xai',
+      provider_model: 'grok-4.20-reasoning',
     })
+    expect(firstCall.body).not.toHaveProperty('model')
 
     act(() => {
-      firstCall.onThinking?.({
-        reasoning_tokens: 12,
+      firstCall.onRunStarted?.({
+        event: 'run_started',
+        run_id: 'run_123',
+        sequence: 0,
+        node: 'bootstrap',
+        graph: 'vestry_langgraph',
+        input: 'show me my runway',
+        thread_id: 'session-a',
+        assistant_id: null,
+        metadata: { surface: 'chat' },
       })
-      firstCall.onToolStart?.({
+      firstCall.onToolCall?.({
+        event: 'tool_call',
+        run_id: 'run_123',
+        sequence: 1,
+        node: 'tool_execution',
         call_id: 'call_1',
         tool_name: 'quant_deep_scan',
-        is_native: false,
+        arguments: { window_months: 3 },
       })
-      firstCall.onToolEnd?.({
+      firstCall.onToolResult?.({
+        event: 'tool_result',
+        run_id: 'run_123',
+        sequence: 2,
+        node: 'tool_execution',
         call_id: 'call_1',
         tool_name: 'quant_deep_scan',
         summary: 'Quant refreshed runway facts',
+        status: 'success',
         duration_ms: 42,
-        evidence: [buildFact({ url: 'https://example.com/runway-report' })],
+        output: { runway_months: 7.5 },
+        provenance: [buildProvenance('Runway report')],
+        evidence: [buildEvidence()],
+        artifacts: [],
       })
-      firstCall.onText?.({
-        text: 'draft narrative ',
+      firstCall.onAnswerDelta?.({
+        event: 'answer_delta',
+        run_id: 'run_123',
+        sequence: 3,
+        node: 'synthesis',
+        format: 'markdown',
+        delta: 'draft narrative ',
       })
-      firstCall.onApproval?.({
-        proposal_id: 'prop_123',
-        action_type: 'create_transaction',
-        summary: 'Record runway adjustment',
-        details: { currency: 'HKD' },
-        impact: { cash_delta: -88.2 },
-      })
-      firstCall.onDone?.(
-        buildDone('committed narrative', {
-          parts: [
-            { type: 'text', text: 'committed narrative ' },
-            { type: 'ref', fact_id: 'fact_0001' },
-          ],
-          facts: [buildFact({ url: 'https://example.com/runway-report' })],
-          formulas: {
-            runway_math: '100-20',
-          },
-          sources: [
-            {
-              url: 'https://example.com/runway-report',
-              title: 'Runway report',
-              source_type: 'web',
-            },
-          ],
-          approvals: [
-            {
-              proposal_id: 'prop_123',
-              action_type: 'create_transaction',
-              summary: 'Record runway adjustment',
-              details: { currency: 'HKD' },
-              impact: { cash_delta: -88.2 },
-            },
-          ],
-        })
-      )
+      firstCall.onRunCompleted?.(buildRunCompleted('committed narrative'))
     })
 
     await waitFor(() => {
-      expect(screen.getByTestId('thinking-block')).toHaveTextContent('2:true|Used 30 reasoning tokens.')
-      expect(screen.getByTestId('structured-document-renderer')).toHaveTextContent('USD 100')
+      expect(screen.getByTestId('thinking-block')).toHaveTextContent('4:true|Used 30 reasoning tokens.')
+      expect(screen.getByTestId('structured-document-parts')).toHaveTextContent('committed narrative')
     })
 
     await act(async () => {
@@ -666,31 +676,18 @@ describe('ChatPage stream cancellation', () => {
 
     expect(screen.getByTestId('structured-document-parts')).toHaveTextContent('committed narrative')
     expect(screen.getByTestId('structured-document-parts')).not.toHaveTextContent('draft narrative')
-    expect(screen.getByTestId('evidence-panel')).toHaveTextContent(/^scope:message-\d+\|none\|fact_0001$/)
+    expect(screen.getByTestId('structured-document-facts')).toHaveTextContent('7.5 months')
+    expect(screen.getByTestId('evidence-panel')).toHaveTextContent(
+      'scope:message-2|none|evidence_123'
+    )
     expect(screen.queryByText('Verify numbers')).not.toBeInTheDocument()
     expect(screen.queryByTestId('markdown-fallback')).not.toBeInTheDocument()
-    expect(screen.getByTestId('formula-accordion')).toHaveTextContent('runway_math')
     expect(screen.getByText('1 source')).toBeInTheDocument()
-    expect(screen.getByText('Record runway adjustment')).toBeInTheDocument()
-
-    fireEvent.click(screen.getByRole('button', { name: 'select-first-fact' }))
-
-    expect(screen.getByTestId('evidence-panel')).toHaveTextContent(/^scope:message-\d+\|fact_0001\|fact_0001$/)
-
-    fireEvent.click(screen.getByRole('button', { name: 'Approve' }))
-
-    await waitFor(() => {
-      expect(
-        apiMocks.customFetch.mock.calls.some((call) => call[0] === '/agents/approve')
-      ).toBe(true)
-    })
-
-    await waitFor(() => {
-      expect(screen.getByText('Approved')).toBeInTheDocument()
-    })
+    expect(screen.queryByTestId('formula-accordion')).not.toBeInTheDocument()
+    expect(screen.queryByText('Record runway adjustment')).not.toBeInTheDocument()
 
     expect(
-      apiMocks.customFetch.mock.calls.some((call) => call[0] === '/agents/verify')
+      apiMocks.customFetch.mock.calls.some((call) => call[0] === '/agents/approve')
     ).toBe(false)
   })
 })

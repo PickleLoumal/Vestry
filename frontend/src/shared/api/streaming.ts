@@ -5,20 +5,7 @@
 import { z } from 'zod'
 
 import { getApiBaseUrl, getAuthToken } from './runtime'
-import type {
-  AnalysisSseEvent,
-  SseApprovalPayload,
-  SseDonePayload,
-  SseErrorChunk,
-  SseErrorPayload,
-  SseParserOptions,
-  SseRefPayload,
-  SseSourcePayload,
-  SseTextPayload,
-  SseThinkingPayload,
-  SseToolEndPayload,
-  SseToolStartPayload,
-} from './sse'
+import type { SseParserOptions } from './sse'
 
 export const FactSourceSchema = z.enum(['quant', 'calc', 'scout'])
 export const FactKindSchema = z.enum([
@@ -216,16 +203,27 @@ export async function streamAgentChat(options: {
 
 export type {
   AnalysisSseEvent,
-  SseDonePayload,
-  SseErrorChunk,
-  SseErrorPayload,
-  SseRefPayload,
-  SseApprovalPayload,
-  SseSourcePayload,
-  SseTextPayload,
-  SseThinkingPayload,
-  SseToolEndPayload,
-  SseToolStartPayload,
+  AnswerDeltaEvent,
+  ArtifactEvent,
+  ArtifactPayload,
+  EvidencePayload,
+  EvidenceRecord,
+  PhaseEvent,
+  ProvenanceLocator,
+  ProvenanceRecord,
+  RetrievalEvent,
+  RetrievalItem,
+  RunCompletedEvent,
+  RunError,
+  RunFailedEvent,
+  RunOutput,
+  RunStartedEvent,
+  RuntimeStreamEvent,
   SseParserOptions,
+  TokenUsage,
+  ToolCallEvent,
+  ToolResultEvent,
+  VerificationEvent,
+  VerificationIssue,
 } from './sse'
 

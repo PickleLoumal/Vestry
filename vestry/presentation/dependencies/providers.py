@@ -20,10 +20,9 @@ from typing import TYPE_CHECKING, Annotated
 
 from fastapi import Depends
 
+from vestry.application.services.session_history import SessionHistoryBackend
 from vestry.domain.interfaces import (
     IGuardianAgent,
-    IOrchestrator,
-    IPipelineService,
     IQuantAgent,
     IScoutAgent,
 )
@@ -33,24 +32,16 @@ if TYPE_CHECKING:
     from vestry.infrastructure.rag import MemoryService, RagStore
     from vestry.infrastructure.rag.digest import SessionDigestService
     from vestry.infrastructure.rag.entity_extractor import EntityExtractor
+    from vestry.infrastructure.rag.knowledge_store import KnowledgeStore
+    from vestry.orchestrator.langgraph.retrieval import LangGraphRetrievalService
+    from vestry.runtime.chat_service import LangGraphChatService
+    from vestry.runtime.graph_service import GraphRuntimeService
 
 logger = get_logger(__name__)
 
 # =====================================================
 # Agent Factories (Singletons via lru_cache)
 # =====================================================
-
-
-@lru_cache(maxsize=1)
-def get_orchestrator() -> IOrchestrator:
-    """
-    Get the Orchestrator singleton.
-
-    The Orchestrator is stateless and can be safely reused.
-    """
-    from vestry.orchestrator import Orchestrator
-
-    return Orchestrator(tool_registry=get_all_tools())
 
 
 @lru_cache(maxsize=1)
@@ -95,20 +86,6 @@ def get_scout_tools():
     from vestry.agents.scout.tools import create_scout_tools
 
     return tuple(create_scout_tools(get_scout_agent()))
-
-
-@lru_cache(maxsize=1)
-def get_all_tools():
-    """
-    Get the Responses-native tool registry for the unified orchestrator.
-    """
-    from vestry.orchestrator.tools import create_all_tools
-
-    return create_all_tools(
-        quant_agent=get_quant_agent(),
-        scout_agent=get_scout_agent(),
-        proposal_service=get_proposal_service(),
-    )
 
 
 @lru_cache(maxsize=1)
@@ -230,66 +207,115 @@ def get_rag_store() -> RagStore | None:
         return None
 
 
-# =====================================================
-# Service Factories
-# =====================================================
-
-
-def get_pipeline_service(
-    orchestrator: Annotated[IOrchestrator, Depends(get_orchestrator)],
-    guardian: Annotated[IGuardianAgent, Depends(get_guardian_agent)],
-) -> IPipelineService:
+@lru_cache(maxsize=1)
+def get_knowledge_store() -> KnowledgeStore | None:
     """
-    Get the PipelineService with all dependencies injected.
+    Get the KnowledgeStore singleton for LangGraph retrieval.
 
-    This is the composition root for the analysis pipeline.
-    All agent dependencies are resolved via FastAPI's DI system.
-    Memory service and RagStore are optional - pipeline works without them.
+    Returns None when semantic knowledge retrieval is unavailable.
     """
-    from vestry.application.services.pipeline import PipelineService
+    try:
+        from vestry.infrastructure.rag.knowledge_store import KnowledgeStore
+
+        store = KnowledgeStore()
+        if getattr(store, "_embedder", None) is None:
+            logger.warning("knowledge_store_disabled", reason="embedder_unavailable")
+            return None
+        logger.info("knowledge_store_created")
+        return store
+    except Exception as e:
+        logger.warning("knowledge_store_init_failed", error=str(e))
+        return None
+
+
+@lru_cache(maxsize=1)
+def get_langgraph_retrieval_service() -> LangGraphRetrievalService:
+    """
+    Get the LangGraph retrieval service with runtime-aware source availability.
+    """
+    from vestry.orchestrator.langgraph.nodes import AvailableSourceRetrievalQueryRewriter
+    from vestry.orchestrator.langgraph.retrieval import LangGraphRetrievalService
 
     memory_service = get_memory_service()
+    knowledge_store = get_knowledge_store()
     rag_store = get_rag_store()
-    digest_service = get_digest_service()
-    entity_extractor = get_entity_extractor()
 
-    return PipelineService(
-        orchestrator=orchestrator,
-        guardian_agent=guardian,
+    return LangGraphRetrievalService(
         memory_service=memory_service,
+        knowledge_store=knowledge_store,
         rag_store=rag_store,
-        digest_service=digest_service,
-        entity_extractor=entity_extractor,
+        query_rewriter=AvailableSourceRetrievalQueryRewriter(
+            memory_enabled=memory_service is not None,
+            knowledge_enabled=knowledge_store is not None,
+            success_cases_enabled=rag_store is not None,
+            domain_knowledge_enabled=rag_store is not None,
+        ),
     )
 
 
+@lru_cache(maxsize=1)
+def get_graph_runtime_service() -> GraphRuntimeService:
+    """
+    Get the LangGraph runtime service for the new chat path.
+    """
+    from vestry.orchestrator.langgraph.nodes import build_production_node_services
+    from vestry.runtime.graph_service import GraphRuntimeService
+
+    retrieval_service = get_langgraph_retrieval_service()
+    return GraphRuntimeService(
+        node_services=build_production_node_services(
+            retrieval_service=retrieval_service,
+        )
+    )
+
+
+@lru_cache(maxsize=1)
+def get_langgraph_chat_service() -> LangGraphChatService:
+    """
+    Get the LangGraph-backed chat runtime service.
+    """
+    from vestry.runtime.chat_service import LangGraphChatService
+
+    return LangGraphChatService(
+        runtime_service=get_graph_runtime_service(),
+        memory_service=get_memory_service(),
+    )
+
+
+@lru_cache(maxsize=1)
+def get_session_history_service() -> SessionHistoryBackend:
+    """
+    Get the narrow session/history backend used by AnalysisService.
+    """
+    from vestry.application.services.session_history import MemorySessionHistoryBackend
+
+    return MemorySessionHistoryBackend(memory_service=get_memory_service())
+
+
 def get_analysis_service(
-    pipeline: Annotated[IPipelineService, Depends(get_pipeline_service)],
+    history_service: Annotated[SessionHistoryBackend, Depends(get_session_history_service)],
 ):
     """
-    Get the AnalysisService with pipeline dependency injected.
+    Get the AnalysisService with session/history dependency injected.
 
     Usage in FastAPI routers:
         @router.post("/scan")
         async def scan(
             service: Annotated[AnalysisService, Depends(get_analysis_service)]
         ):
-            return service.deep_scan_stream(...)
+            return service.get_session_history(...)
     """
     from vestry.application.services.analysis import AnalysisService
 
-    return AnalysisService(pipeline_service=pipeline)
+    return AnalysisService(history_service=history_service)
 
 
 # =====================================================
 # Type Aliases for FastAPI Dependency Injection
 # =====================================================
 
-# These can be used in router function signatures for cleaner code:
-# async def my_endpoint(service: AnalysisServiceDep): ...
-
-OrchestratorDep = Annotated[IOrchestrator, Depends(get_orchestrator)]
+# These can be used in router function signatures for cleaner code.
 ScoutAgentDep = Annotated[IScoutAgent, Depends(get_scout_agent)]
 QuantAgentDep = Annotated[IQuantAgent, Depends(get_quant_agent)]
 GuardianAgentDep = Annotated[IGuardianAgent, Depends(get_guardian_agent)]
-PipelineServiceDep = Annotated[IPipelineService, Depends(get_pipeline_service)]
+LangGraphChatServiceDep = Annotated["LangGraphChatService", Depends(get_langgraph_chat_service)]

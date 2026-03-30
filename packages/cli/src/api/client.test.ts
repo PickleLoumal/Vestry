@@ -5,53 +5,90 @@ import { runHeadless } from "../headless";
 import type { AnalysisSseEvent, ApiClient } from "./client";
 import { parseAnalysisSseFrames } from "./client";
 
-const runwayFact = {
-  id: "fact_0001",
-  source: "quant",
-  kind: "metric",
-  label: "Runway",
-  numeric_value: 7.5,
-  display_value: "7.5 months",
-  unit: "months",
-  currency: null,
-  query_timestamp: "2026-03-23T00:00:00Z",
-  tool_name: "quant_runway",
-  api_endpoint: null,
-  field_path: null,
-  raw_fields: null,
-  url: null,
-  calculation_method: "cash / burn",
-  confidence: 1,
-  fact_scope: "user_financial",
-  group: "runway",
-  display_order: 0
-} as const;
+const buildAnswerDeltaEvent = (delta: string): AnalysisSseEvent => ({
+  event: "answer_delta",
+  data: {
+    event: "answer_delta",
+    run_id: "run_123",
+    sequence: 1,
+    node: "synthesis",
+    format: "markdown",
+    delta
+  }
+});
 
-test("parseAnalysisSseFrames parses chunked SSE frames and preserves structured done payload", () => {
-  const chunks = [
-    'event: thinking\ndata: {"reasoning_tokens":3}\n\n',
-    `event: done\ndata: ${JSON.stringify({
-      response_id: "resp_123",
-      parts: [
-        { type: "text", text: "Runway is stable. " },
-        { type: "ref", fact_id: "fact_0001" }
-      ],
-      facts: [runwayFact],
-      sources: [],
-      approvals: [],
+const buildRunCompletedEvent = (text: string): AnalysisSseEvent => ({
+  event: "run_completed",
+  data: {
+    event: "run_completed",
+    run_id: "run_123",
+    sequence: 2,
+    node: null,
+    output: {
+      answer: {
+        format: "markdown",
+        text
+      },
+      evidence: {
+        records: [],
+        provenance: []
+      },
+      artifacts: [],
       usage: {
         input_tokens: 10,
         output_tokens: 20,
         reasoning_tokens: 3
       },
-      duration_ms: 1200,
-      formulas: {
-        runway_months: "\\\\frac{cash}{burn}"
-      },
-      formula_fact_ids: {
-        runway_months: ["fact_0001"]
+      duration_ms: 1200
+    }
+  }
+});
+
+const buildRunFailedEvent = (message: string): AnalysisSseEvent => ({
+  event: "run_failed",
+  data: {
+    event: "run_failed",
+    run_id: "run_123",
+    sequence: 2,
+    node: "synthesis",
+    error: {
+      code: "SYNTHESIS_FAILED",
+      message,
+      retryable: false,
+      details: {
+        phase: "synthesis"
       }
-    })}\n\n`
+    }
+  }
+});
+
+const buildArtifactEvent = (): AnalysisSseEvent => ({
+  event: "artifact",
+  data: {
+    event: "artifact",
+    run_id: "run_123",
+    sequence: 2,
+    node: "tool_execution",
+    provenance: [],
+    artifact: {
+      artifact_id: "artifact_1",
+      kind: "json",
+      title: "Selected context",
+      mime_type: "application/json",
+      data: {
+        selected_context_items: 1
+      },
+      provenance_ids: [],
+      metadata: {}
+    }
+  }
+});
+
+test("parseAnalysisSseFrames parses chunked runtime SSE frames and preserves completed output", () => {
+  const chunks = [
+    'event: run_started\ndata: {"event":"run_started","run_id":"run_123","sequence":0,"node":"bootstrap","graph":"vestry_langgraph","input":"How is my runway?","thread_id":"session-1","assistant_id":null,"metadata":{"surface":"cli"}}\n\n',
+    `event: answer_delta\ndata: ${JSON.stringify(buildAnswerDeltaEvent("# Final\n\n").data)}\n\n`,
+    `event: run_completed\ndata: ${JSON.stringify(buildRunCompletedEvent("# Final\n\nStable runway").data)}\n\n`
   ];
 
   let remaining = "";
@@ -66,46 +103,43 @@ test("parseAnalysisSseFrames parses chunked SSE frames and preserves structured 
   assert.equal(remaining, "");
   assert.deepEqual(
     events.map((event) => event.event),
-    ["thinking", "done"]
+    ["run_started", "answer_delta", "run_completed"]
   );
 
   const commit = events.at(-1);
   assert.ok(commit);
-  assert.equal(commit.event, "done");
-  assert.equal(commit.data.response_id, "resp_123");
-  assert.equal("stream_version" in commit.data, false);
-  assert.equal("markdown_compat" in commit.data, false);
-  assert.deepEqual(commit.data.formulas, {
-    runway_months: "\\\\frac{cash}{burn}"
-  });
-  assert.equal(commit.data.facts[0]?.id, "fact_0001");
+  assert.equal(commit.event, "run_completed");
+  assert.equal(commit.data.output.answer.text, "# Final\n\nStable runway");
+  assert.equal("parts" in commit.data, false);
+  assert.equal("facts" in commit.data, false);
 });
 
-test("runHeadless uses analyze SSE and prints structured done output in text mode", async () => {
+test("parseAnalysisSseFrames ignores malformed and mismatched frames while preserving valid artifacts", () => {
+  const parsed = parseAnalysisSseFrames(
+    [
+      'event: answer_delta\ndata: {"event":"answer_delta","run_id":"run_123","sequence":1,"node":"synthesis","format":"markdown","delta":"unterminated"\n\n',
+      `event: run_completed\ndata: ${JSON.stringify(buildRunFailedEvent("mismatch").data)}\n\n`,
+      `event: artifact\ndata: ${JSON.stringify(buildArtifactEvent().data)}\n\n`,
+    ].join("")
+  );
+
+  assert.equal(parsed.remaining, "");
+  assert.deepEqual(parsed.events.map((event) => event.event), ["artifact"]);
+  const artifactEvent = parsed.events[0];
+  assert.equal(artifactEvent?.event, "artifact");
+  if (artifactEvent?.event === "artifact") {
+    assert.equal(artifactEvent.data.artifact.artifact_id, "artifact_1");
+  }
+});
+
+test("runHeadless prints the terminal answer text in text mode", async () => {
   const writes: string[] = [];
   const originalWrite = process.stdout.write;
   let seenPath = "";
   let seenBody: unknown;
 
   const events: AnalysisSseEvent[] = [
-    {
-      event: "done",
-      data: {
-        response_id: "resp_123",
-        parts: [{ type: "text", text: "# Final\n\nStable runway" }],
-        facts: [],
-        sources: [],
-        approvals: [],
-        usage: {
-          input_tokens: 10,
-          output_tokens: 20,
-          reasoning_tokens: 3
-        },
-        duration_ms: 1200,
-        formulas: {},
-        formula_fact_ids: {}
-      }
-    }
+    buildRunCompletedEvent("# Final\n\nStable runway")
   ];
 
   process.stdout.write = ((chunk: string | Uint8Array) => {
@@ -127,6 +161,7 @@ test("runHeadless uses analyze SSE and prints structured done output in text mod
     await runHeadless(api, {
       query: "How is my runway?",
       provider: "xai",
+      providerModel: "grok-4.20-reasoning",
       sessionId: "session-1",
       outputFormat: "text"
     });
@@ -138,12 +173,13 @@ test("runHeadless uses analyze SSE and prints structured done output in text mod
   assert.deepEqual(seenBody, {
     query: "How is my runway?",
     provider: "xai",
+    provider_model: "grok-4.20-reasoning",
     session_id: "session-1"
   });
   assert.equal(writes.join(""), "# Final\n\nStable runway\n");
 });
 
-test("runHeadless derives text from structured refs in done payload", async () => {
+test("runHeadless falls back to streamed answer deltas when the terminal answer is blank", async () => {
   const writes: string[] = [];
   const originalWrite = process.stdout.write;
 
@@ -154,28 +190,9 @@ test("runHeadless derives text from structured refs in done payload", async () =
 
   const api = {
     async streamSse(_path: string, _body: unknown, onEvent: (event: AnalysisSseEvent) => void) {
-      onEvent({
-        event: "done",
-        data: {
-          response_id: "resp_123",
-          parts: [
-            { type: "text", text: "Runway\n\nYour runway is " },
-            { type: "ref", fact_id: "fact_0001" },
-            { type: "text", text: " remaining." }
-          ],
-          facts: [runwayFact],
-          sources: [],
-          approvals: [],
-          usage: {
-            input_tokens: 10,
-            output_tokens: 20,
-            reasoning_tokens: 3
-          },
-          duration_ms: 1200,
-          formulas: {},
-          formula_fact_ids: {}
-        }
-      });
+      onEvent(buildAnswerDeltaEvent("Runway\n\nYour runway is "));
+      onEvent(buildAnswerDeltaEvent("7.5 months remaining."));
+      onEvent(buildRunCompletedEvent(""));
     }
   } as unknown as ApiClient;
 
@@ -191,110 +208,36 @@ test("runHeadless derives text from structured refs in done payload", async () =
   assert.equal(writes.join(""), "Runway\n\nYour runway is 7.5 months remaining.\n");
 });
 
-test("runHeadless prefers terminal done after recoverable error", async () => {
-  const writes: string[] = [];
-  const originalWrite = process.stdout.write;
-
-  process.stdout.write = ((chunk: string | Uint8Array) => {
-    writes.push(typeof chunk === "string" ? chunk : Buffer.from(chunk).toString("utf8"));
-    return true;
-  }) as typeof process.stdout.write;
-
+test("runHeadless throws the run_failed message when the runtime ends in failure", async () => {
   const api = {
     async streamSse(_path: string, _body: unknown, onEvent: (event: AnalysisSseEvent) => void) {
-      onEvent({
-        event: "error",
-        data: {
-          type: "error",
-          detail: "Temporary structured stream mismatch",
-          code: "ROLLOUT_RECOVERABLE",
-          recoverable: true
-        }
-      });
-      onEvent({
-        event: "done",
-        data: {
-          response_id: "resp_123",
-          parts: [{ type: "text", text: "Recovered final output." }],
-          facts: [],
-          sources: [],
-          approvals: [],
-          usage: {
-            input_tokens: 10,
-            output_tokens: 20,
-            reasoning_tokens: 3
-          },
-          duration_ms: 1200,
-          formulas: {},
-          formula_fact_ids: {}
-        }
-      });
+      onEvent(buildRunFailedEvent("Synthesis returned no answer text."));
     }
   } as unknown as ApiClient;
 
-  try {
-    await runHeadless(api, {
+  await assert.rejects(
+    () =>
+      runHeadless(api, {
       query: "How is my runway?",
       outputFormat: "text"
-    });
-  } finally {
-    process.stdout.write = originalWrite;
-  }
-
-  assert.equal(writes.join(""), "Recovered final output.\n");
+      }),
+    /Synthesis returned no answer text\./
+  );
 });
 
-test("runHeadless does not throw in json mode when recoverable error is followed by done", async () => {
-  const writes: string[] = [];
-  const originalWrite = process.stdout.write;
-
-  process.stdout.write = ((chunk: string | Uint8Array) => {
-    writes.push(typeof chunk === "string" ? chunk : Buffer.from(chunk).toString("utf8"));
-    return true;
-  }) as typeof process.stdout.write;
-
+test("runHeadless throws when the stream ends without a terminal event", async () => {
   const api = {
     async streamSse(_path: string, _body: unknown, onEvent: (event: AnalysisSseEvent) => void) {
-      onEvent({
-        event: "error",
-        data: {
-          type: "error",
-          detail: "Temporary structured stream mismatch",
-          code: "ROLLOUT_RECOVERABLE",
-          recoverable: true
-        }
-      });
-      onEvent({
-        event: "done",
-        data: {
-          response_id: "resp_123",
-          parts: [{ type: "text", text: "Recovered final output." }],
-          facts: [],
-          sources: [],
-          approvals: [],
-          usage: {
-            input_tokens: 10,
-            output_tokens: 20,
-            reasoning_tokens: 3
-          },
-          duration_ms: 1200,
-          formulas: {},
-          formula_fact_ids: {}
-        }
-      });
+      onEvent(buildAnswerDeltaEvent("Partial answer"));
     }
   } as unknown as ApiClient;
 
-  try {
-    await runHeadless(api, {
-      query: "How is my runway?",
-      outputFormat: "json"
-    });
-  } finally {
-    process.stdout.write = originalWrite;
-  }
-
-  const output = writes.join("");
-  assert.match(output, /"event": "error"/);
-  assert.match(output, /"event": "done"/);
+  await assert.rejects(
+    () =>
+      runHeadless(api, {
+        query: "How is my runway?",
+        outputFormat: "text"
+      }),
+    /LangGraph stream ended without a terminal event\./
+  );
 });

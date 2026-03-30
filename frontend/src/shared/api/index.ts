@@ -7,7 +7,7 @@
  * - Types: Auto-generated from OpenAPI via Orval
  * - Hooks: Auto-generated React Query hooks via Orval
  * - Fetcher: Custom fetch wrapper with auth (fetcher.ts)
- * - Streaming: Hand-written SSE parser (streaming.ts)
+ * - Streaming: Hand-written SSE transport/parser (`streaming.ts`, `sse.ts`)
  *
  * Usage:
  *   // Orval-generated hooks (preferred)
@@ -27,13 +27,14 @@
 // Endpoints (React Query hooks)
 export * from './generated/endpoints/health/health'
 export * from './generated/endpoints/quant/quant'
-export * from './generated/endpoints/agents/agents'
 export * from './generated/endpoints/transactions/transactions'
 export * from './generated/endpoints/market-data/market-data'
 export * from './generated/endpoints/accounts/accounts'
 export * from './generated/endpoints/ledgers/ledgers'
 export * from './generated/endpoints/categories/categories'
 export * from './generated/endpoints/installments/installments'
+// Agent endpoints are intentionally not barrel-exported:
+// `/agents/analyze/sse` requires the hand-written SSE client instead of `customFetch`.
 
 // Types (auto-generated from Pydantic models)
 export type * from './generated/model'
@@ -124,17 +125,28 @@ export type {
   UseAgentStreamOptions,
   DataReference,
   AnalysisSseEvent,
-  SseDonePayload,
-  SseErrorChunk,
-  SseErrorPayload,
-  SseRefPayload,
-  SseApprovalPayload,
-  SseSourcePayload,
-  SseTextPayload,
-  SseThinkingPayload,
-  SseToolEndPayload,
-  SseToolStartPayload,
+  AnswerDeltaEvent,
+  ArtifactEvent,
+  ArtifactPayload,
+  EvidencePayload,
+  EvidenceRecord,
+  PhaseEvent,
+  ProvenanceLocator,
+  ProvenanceRecord,
+  RetrievalEvent,
+  RetrievalItem,
+  RunCompletedEvent,
+  RunError,
+  RunFailedEvent,
+  RunOutput,
+  RunStartedEvent,
+  RuntimeStreamEvent,
   SseParserOptions,
+  TokenUsage,
+  ToolCallEvent,
+  ToolResultEvent,
+  VerificationEvent,
+  VerificationIssue,
   // Verification types (Guardian Phase 2)
   VerifiedClaim,
   VerificationMap,

@@ -13,7 +13,7 @@ from __future__ import annotations
 import uuid
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 class ChatStreamRequest(BaseModel):
@@ -22,11 +22,13 @@ class ChatStreamRequest(BaseModel):
     model_config = ConfigDict(
         strict=True,
         extra="forbid",
+        str_strip_whitespace=True,
         json_schema_extra={
             "example": {
                 "query": "How is my portfolio doing compared to inflation?",
                 "session_id": "550e8400-e29b-41d4-a716-446655440000",
-                "model": "reasoning",
+                "provider": "xai",
+                "provider_model": "grok-4",
             }
         },
     )
@@ -43,15 +45,22 @@ class ChatStreamRequest(BaseModel):
         description="Session identifier for conversation memory. Auto-generated if not provided.",
     )
 
-    provider: Literal["xai", "gemini", "deepseek"] | None = Field(
+    provider: Literal["xai", "gemini"] | None = Field(
         default=None,
-        description="LLM provider for the unified Responses-native pipeline (xAI, Gemini, or DeepSeek adapter).",
+        description="LLM provider for the LangGraph runtime (xAI or Gemini).",
     )
 
-    model: Literal["fast", "reasoning"] | None = Field(
+    provider_model: str | None = Field(
         default=None,
-        description="Preferred Grok lane. `fast` uses the standard xAI chat model; `reasoning` uses the Responses-native reasoning model.",
+        description="Optional provider-native model override. When omitted, the backend resolves the default model for the selected provider.",
     )
+
+    @field_validator("provider_model", mode="before")
+    @classmethod
+    def _normalize_provider_model(cls, value: object) -> object:
+        if isinstance(value, str) and value.strip() == "":
+            return None
+        return value
 
 
 class IntentInfo(BaseModel):
@@ -84,64 +93,6 @@ class ExecutionMetadata(BaseModel):
     errors: list[str] = Field(
         default_factory=list,
         description="Any errors encountered during execution",
-    )
-
-
-class VerifyRequest(BaseModel):
-    """Request schema for POST /agents/verify."""
-
-    model_config = ConfigDict(
-        strict=True,
-        extra="forbid",
-        json_schema_extra={
-            "example": {
-                "session_id": "550e8400-e29b-41d4-a716-446655440000",
-                "markdown": "Your net worth is HKD 2,450,000 with a runway of 18.3 months.",
-            }
-        },
-    )
-
-    session_id: str = Field(
-        ...,
-        description="Session identifier to look up cached verification context.",
-        min_length=1,
-    )
-
-    markdown: str = Field(
-        ...,
-        description="The markdown response to verify numbers in.",
-        min_length=1,
-    )
-
-
-class VerifiedClaimSchema(BaseModel):
-    """A single verified number claim for the frontend annotation engine."""
-
-    model_config = ConfigDict(strict=True)
-
-    text: str = Field(description="Exact substring in rendered text")
-    label: str = Field(description="Ground truth label")
-    ground_truth: float | str = Field(description="Canonical value from ground truth")
-    source: str = Field(description="Data origin: quant, calc, or scout")
-    match_type: str = Field(description="exact, fuzzy, or semantic")
-    confidence: float = Field(ge=0.0, le=1.0, description="Match confidence")
-    reference_id: int | None = Field(default=None, description="DataReference.id cross-ref")
-    tooltip: str = Field(description="Hover tooltip text")
-
-
-class VerifyResponse(BaseModel):
-    """Response schema for POST /agents/verify."""
-
-    model_config = ConfigDict(strict=True)
-
-    claims: list[VerifiedClaimSchema] = Field(default_factory=list)
-    total_numbers_found: int = Field(description="Total numeric substrings extracted")
-    total_verified: int = Field(description="Numbers matched against ground truth")
-    total_unverified: int = Field(description="Numbers with no ground truth match")
-    verification_time_ms: int = Field(description="Wall-clock time in milliseconds")
-    layer_used: str = Field(
-        default="deterministic",
-        description="Which verification layers were invoked",
     )
 
 
@@ -183,6 +134,32 @@ class ProposalDecisionResponse(BaseModel):
     model_config = ConfigDict(strict=True)
 
     proposal: ProposalResponse
+
+
+class ProviderSelectionRequest(BaseModel):
+    """Request body for POST /agents/provider."""
+
+    model_config = ConfigDict(strict=True, extra="forbid", str_strip_whitespace=True)
+
+    provider: Literal["xai", "gemini"] | None = None
+    provider_model: str | None = None
+
+    @field_validator("provider_model", mode="before")
+    @classmethod
+    def _normalize_provider_model(cls, value: object) -> object:
+        if isinstance(value, str) and value.strip() == "":
+            return None
+        return value
+
+
+class ProviderSelectionResponse(BaseModel):
+    """Resolved provider selection for the new LangGraph chat runtime."""
+
+    model_config = ConfigDict(strict=True)
+
+    provider: Literal["xai", "gemini"]
+    provider_model: str
+    status: Literal["ok"] = "ok"
 
 
 class ChatStreamResponseV3(BaseModel):

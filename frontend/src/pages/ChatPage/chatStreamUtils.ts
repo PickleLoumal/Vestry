@@ -1,6 +1,14 @@
 import type {
   AnalysisPart,
+  EvidencePayload,
+  EvidenceRecord,
   FactRow,
+  LogChunk,
+  ProvenanceRecord,
+  RetrievalEvent,
+  RunCompletedEvent,
+  RuntimeStreamEvent,
+  ToolResultEvent,
   SourceRow,
   UsageSummary,
 } from '@/shared/api/streaming'
@@ -20,8 +28,10 @@ export interface SessionHistoryItem {
   id: string
   query: string
   created_at: string
+  success?: boolean | null
   thinking_steps?: unknown
   thinking_start_ms?: number
+  markdown?: string | null
   response_summary?: string | null
   reasoning_text?: string | null
   source_urls?: string[] | null
@@ -106,6 +116,566 @@ export function metadataForToolEnd(raw: Record<string, unknown>): Record<string,
   return meta
 }
 
+const humanizeRuntimeLabel = (value: string): string =>
+  value
+    .replace(/[_-]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+
+const isNonEmptyString = (value: unknown): value is string =>
+  typeof value === 'string' && value.trim().length > 0
+
+const runtimeSourceUrlFromProvenance = (
+  provenance: Pick<ProvenanceRecord, 'locator'> | null | undefined
+): string | null => {
+  const uri = provenance?.locator?.uri
+  return isNonEmptyString(uri) ? uri : null
+}
+
+const isPlainRecord = (value: unknown): value is Record<string, unknown> =>
+  Boolean(value) && typeof value === 'object' && !Array.isArray(value)
+
+const stringFromUnknownRecord = (
+  record: Record<string, unknown> | null | undefined,
+  key: string
+): string | null => {
+  const value = record?.[key]
+  return isNonEmptyString(value) ? value.trim() : null
+}
+
+const numberFromUnknownRecord = (
+  record: Record<string, unknown> | null | undefined,
+  key: string
+): number | null => {
+  const value = record?.[key]
+  return typeof value === 'number' ? value : null
+}
+
+const stringArrayFromUnknownRecord = (
+  record: Record<string, unknown> | null | undefined,
+  key: string
+): string[] | null => {
+  const value = record?.[key]
+  if (!Array.isArray(value)) {
+    return null
+  }
+
+  const normalized = value.filter((entry): entry is string => isNonEmptyString(entry))
+  return normalized.length > 0 ? normalized : null
+}
+
+const firstPrimitiveEntry = (
+  value: unknown
+): { key: string | null; value: string | number | boolean } | null => {
+  if (
+    typeof value === 'string' ||
+    typeof value === 'number' ||
+    typeof value === 'boolean'
+  ) {
+    return { key: null, value }
+  }
+
+  if (!isPlainRecord(value)) {
+    return null
+  }
+
+  for (const [key, candidate] of Object.entries(value)) {
+    if (
+      typeof candidate === 'string' ||
+      typeof candidate === 'number' ||
+      typeof candidate === 'boolean'
+    ) {
+      return { key, value: candidate }
+    }
+  }
+
+  return null
+}
+
+const runtimeSourceFromEvidence = (
+  record: EvidenceRecord,
+  provenance: ProvenanceRecord | null
+): FactRow['source'] => {
+  if (provenance?.source_kind === 'ledger') {
+    return 'quant'
+  }
+
+  if (
+    provenance?.source_kind === 'web' ||
+    provenance?.source_kind === 'market' ||
+    provenance?.source_kind === 'document'
+  ) {
+    return 'scout'
+  }
+
+  if (record.kind === 'metric') {
+    return 'quant'
+  }
+
+  return 'calc'
+}
+
+const runtimeKindFromEvidence = (
+  record: EvidenceRecord,
+  provenance: ProvenanceRecord | null
+): FactRow['kind'] => {
+  if (provenance?.source_kind === 'market') {
+    return 'price'
+  }
+
+  switch (record.kind) {
+    case 'metric':
+      return 'metric'
+    case 'calculation':
+      return 'derived'
+    default:
+      return 'derived'
+  }
+}
+
+const runtimeFactScopeFromEvidence = (
+  provenance: ProvenanceRecord | null
+): FactRow['fact_scope'] => {
+  if (provenance?.source_kind === 'ledger') {
+    return 'user_financial'
+  }
+
+  if (
+    provenance?.source_kind === 'web' ||
+    provenance?.source_kind === 'market' ||
+    provenance?.source_kind === 'document'
+  ) {
+    return 'external_market'
+  }
+
+  return 'derived'
+}
+
+const runtimeNumericValueFromEvidence = (
+  value: EvidenceRecord['value']
+): number | null => {
+  if (typeof value === 'number') {
+    return value
+  }
+
+  const primitive = firstPrimitiveEntry(value)
+  return primitive && typeof primitive.value === 'number' ? primitive.value : null
+}
+
+const runtimeDisplayValueFromEvidence = (
+  record: EvidenceRecord
+): { displayValue: string; unit: string | null } => {
+  const metadata = isPlainRecord(record.metadata) ? record.metadata : null
+  const explicitDisplay = stringFromUnknownRecord(metadata, 'display_value')
+  const metadataUnit = stringFromUnknownRecord(metadata, 'unit')
+  if (explicitDisplay) {
+    return { displayValue: explicitDisplay, unit: metadataUnit }
+  }
+
+  const primitive = firstPrimitiveEntry(record.value)
+  if (!primitive) {
+    return { displayValue: record.summary, unit: metadataUnit }
+  }
+
+  const primitiveValue = String(primitive.value)
+  if (metadataUnit) {
+    return {
+      displayValue:
+        typeof primitive.value === 'number'
+          ? `${primitiveValue} ${metadataUnit}`
+          : primitiveValue,
+      unit: metadataUnit,
+    }
+  }
+
+  if (primitive.key && typeof primitive.value === 'number') {
+    return {
+      displayValue: `${primitiveValue} ${humanizeRuntimeLabel(primitive.key)}`,
+      unit: humanizeRuntimeLabel(primitive.key),
+    }
+  }
+
+  return { displayValue: primitiveValue, unit: null }
+}
+
+const linkedRuntimeProvenance = (
+  record: EvidenceRecord,
+  provenanceIndex: Map<string, ProvenanceRecord>
+): ProvenanceRecord | null => {
+  for (const provenanceId of record.provenance_ids ?? []) {
+    const linked = provenanceIndex.get(provenanceId)
+    if (linked) {
+      return linked
+    }
+  }
+
+  return null
+}
+
+export const factRowsFromRuntimeRecords = (
+  records: EvidenceRecord[] | null | undefined,
+  provenance: ProvenanceRecord[] | null | undefined,
+  options: {
+    fallbackTimestamp?: string
+    toolName?: string | null
+    apiEndpoint?: string | null
+  } = {}
+): FactRow[] => {
+  if (!Array.isArray(records) || records.length === 0) {
+    return []
+  }
+
+  const provenanceIndex = new Map(
+    (provenance ?? []).map((record) => [record.provenance_id, record] as const)
+  )
+  const fallbackTimestamp = options.fallbackTimestamp ?? new Date().toISOString()
+  const rows: FactRow[] = []
+
+  for (const [index, record] of records.entries()) {
+    const metadata = isPlainRecord(record.metadata) ? record.metadata : null
+    const linkedProvenance = linkedRuntimeProvenance(record, provenanceIndex)
+    const { displayValue, unit } = runtimeDisplayValueFromEvidence(record)
+
+    rows.push({
+      id: record.record_id,
+      source: runtimeSourceFromEvidence(record, linkedProvenance),
+      kind: runtimeKindFromEvidence(record, linkedProvenance),
+      label: record.label,
+      numeric_value: runtimeNumericValueFromEvidence(record.value),
+      display_value: displayValue,
+      unit,
+      currency: stringFromUnknownRecord(metadata, 'currency'),
+      query_timestamp:
+        stringFromUnknownRecord(metadata, 'query_timestamp') ?? fallbackTimestamp,
+      tool_name:
+        stringFromUnknownRecord(metadata, 'tool_name') ??
+        (isNonEmptyString(options.toolName) ? options.toolName : null),
+      api_endpoint:
+        stringFromUnknownRecord(metadata, 'api_endpoint') ??
+        (isNonEmptyString(options.apiEndpoint) ? options.apiEndpoint : null),
+      field_path:
+        stringFromUnknownRecord(metadata, 'field_path') ??
+        stringFromUnknownRecord(linkedProvenance?.locator ?? null, 'path'),
+      raw_fields: stringArrayFromUnknownRecord(metadata, 'raw_fields'),
+      url: runtimeSourceUrlFromProvenance(linkedProvenance),
+      calculation_method:
+        stringFromUnknownRecord(metadata, 'calculation_method') ??
+        (record.kind === 'calculation' ? record.summary : null),
+      confidence: typeof record.confidence === 'number' ? record.confidence : null,
+      fact_scope: runtimeFactScopeFromEvidence(linkedProvenance),
+      group: stringFromUnknownRecord(metadata, 'group'),
+      display_order:
+        numberFromUnknownRecord(metadata, 'display_order') ?? index + 1,
+    })
+  }
+
+  return rows
+}
+
+export const factRowsFromRuntimeEvidence = (
+  evidence: EvidencePayload | null | undefined,
+  options: {
+    fallbackTimestamp?: string
+    toolName?: string | null
+    apiEndpoint?: string | null
+  } = {}
+): FactRow[] =>
+  factRowsFromRuntimeRecords(evidence?.records, evidence?.provenance, options)
+
+export const sourceRowsFromRuntimeProvenance = (
+  provenance: ProvenanceRecord[] | null | undefined
+): SourceRow[] => {
+  if (!Array.isArray(provenance) || provenance.length === 0) {
+    return []
+  }
+
+  const seen = new Set<string>()
+  const rows: SourceRow[] = []
+
+  for (const record of provenance) {
+    const url = runtimeSourceUrlFromProvenance(record)
+    if (!url || seen.has(url)) {
+      continue
+    }
+    seen.add(url)
+    rows.push({
+      url,
+      title: record.title,
+      source_type: record.source_kind,
+    })
+  }
+
+  return rows
+}
+
+const sourceRowsFromRuntimeRetrieval = (
+  items: RetrievalEvent['items'] | null | undefined
+): SourceRow[] => {
+  if (!Array.isArray(items) || items.length === 0) {
+    return []
+  }
+
+  return sourceRowsFromRuntimeProvenance(items.map((item) => item.provenance))
+}
+
+const withRuntimeSourceMetadata = (
+  metadata: Record<string, unknown>,
+  sources: SourceRow[]
+): Record<string, unknown> => {
+  if (sources.length === 0) {
+    return metadata
+  }
+
+  return {
+    ...metadata,
+    source_urls: sources.map((source) => source.url),
+    sources: sources.map((source) => source.title ?? source.url),
+    source_urls_total: sources.length,
+  }
+}
+
+const runtimeEvidencePreview = (
+  evidence: ToolResultEvent['evidence'] | null | undefined
+): Array<{ indicator: string; value: string; group: string | null }> => {
+  if (!Array.isArray(evidence)) {
+    return []
+  }
+
+  return evidence
+    .slice(0, TOOL_RESULT_PREVIEW_LIMIT)
+    .map((record) => {
+      const value = record.value
+      let preview = record.summary
+
+      if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') {
+        preview = String(value)
+      } else if (value && typeof value === 'object' && !Array.isArray(value)) {
+        const firstPrimitive = Object.values(value).find(
+          (candidate) =>
+            typeof candidate === 'string' ||
+            typeof candidate === 'number' ||
+            typeof candidate === 'boolean'
+        )
+        if (firstPrimitive !== undefined) {
+          preview = String(firstPrimitive)
+        }
+      }
+
+      return {
+        indicator: record.label,
+        value: preview,
+        group: null,
+      }
+    })
+}
+
+export const metadataForRuntimeToolResult = (
+  event: ToolResultEvent
+): Record<string, unknown> => {
+  const evidence = Array.isArray(event.evidence) ? event.evidence : []
+  const provenance = Array.isArray(event.provenance) ? event.provenance : []
+  const meta: Record<string, unknown> = {
+    tool: event.tool_name,
+    call_id: event.call_id,
+    duration_ms: event.duration_ms,
+    evidence_count: evidence.length,
+    status: event.status,
+  }
+
+  if (isNonEmptyString(event.summary)) {
+    meta.summary = event.summary.trim()
+  }
+
+  const indicators = runtimeEvidencePreview(evidence)
+  if (indicators.length > 0) {
+    meta.indicator_values = indicators
+  }
+
+  return withRuntimeSourceMetadata(
+    meta,
+    sourceRowsFromRuntimeProvenance(provenance)
+  )
+}
+
+const metadataForRunCompleted = (
+  event: RunCompletedEvent
+): Record<string, unknown> => {
+  const evidence = event.output.evidence
+  const meta: Record<string, unknown> = {}
+
+  if (event.output.duration_ms != null) {
+    meta.duration_ms = event.output.duration_ms
+  }
+  if (event.output.usage) {
+    meta.usage = event.output.usage
+  }
+  if (Array.isArray(evidence?.records) && evidence.records.length > 0) {
+    meta.evidence_count = evidence.records.length
+  }
+
+  return withRuntimeSourceMetadata(
+    meta,
+    sourceRowsFromRuntimeProvenance(evidence?.provenance)
+  )
+}
+
+type RuntimeThinkingContext = {
+  timestamp?: number
+  elapsedMs?: number
+}
+
+const buildRuntimeLog = (
+  action: string,
+  agent: LogChunk['agent'],
+  context: RuntimeThinkingContext,
+  metadata?: Record<string, unknown>
+): ThinkingTimelineEvent => ({
+  type: 'log',
+  agent,
+  action,
+  timestamp: context.timestamp,
+  elapsed_ms: context.elapsedMs,
+  ...(metadata && Object.keys(metadata).length > 0 ? { metadata } : {}),
+})
+
+export const runtimeEventToThinkingTimeline = (
+  event: RuntimeStreamEvent,
+  context: RuntimeThinkingContext = {}
+): ThinkingTimelineEvent[] => {
+  switch (event.event) {
+    case 'run_started':
+      return [
+        buildRuntimeLog('Starting analysis pipeline', 'orchestrator', context, {
+          graph: event.graph,
+          thread_id: event.thread_id,
+          ...(event.metadata && Object.keys(event.metadata).length > 0
+            ? { metadata: event.metadata }
+            : {}),
+        }),
+      ]
+
+    case 'phase': {
+      const phaseLabel = humanizeRuntimeLabel(event.phase)
+      const baseAction =
+        event.status === 'started'
+          ? `Starting ${phaseLabel}`
+          : event.status === 'failed'
+            ? `Failed ${phaseLabel}`
+            : `Completed ${phaseLabel}`
+
+      return [
+        buildRuntimeLog(baseAction, 'orchestrator', context, {
+          phase: event.phase,
+          status: event.status,
+          ...(isNonEmptyString(event.message) ? { summary: event.message.trim() } : {}),
+          ...(event.metadata && Object.keys(event.metadata).length > 0
+            ? { metadata: event.metadata }
+            : {}),
+        }),
+      ]
+    }
+
+    case 'retrieval':
+      return [
+        buildRuntimeLog(
+          `Retrieved ${event.source} context`,
+          event.source === 'ledger' ? 'quant' : 'scout',
+          context,
+          withRuntimeSourceMetadata(
+            {
+              query: event.query,
+              result_count: event.items.length,
+              duration_ms: event.duration_ms,
+              source: event.source,
+            },
+            sourceRowsFromRuntimeRetrieval(event.items)
+          )
+        ),
+      ]
+
+    case 'tool_call':
+      return [
+        buildRuntimeLog(`Calling ${event.tool_name}`, 'orchestrator', context, {
+          tool: event.tool_name,
+          call_id: event.call_id,
+          arguments: event.arguments,
+        }),
+      ]
+
+    case 'tool_result':
+      return [
+        buildRuntimeLog(
+          event.status === 'error'
+            ? `Failed ${event.tool_name}`
+            : `Completed ${event.tool_name}`,
+          'orchestrator',
+          context,
+          metadataForRuntimeToolResult(event)
+        ),
+      ]
+
+    case 'verification':
+      return [
+        buildRuntimeLog(
+          event.status === 'passed' ? 'Verification passed' : 'Verification flagged',
+          'guardian',
+          context,
+          withRuntimeSourceMetadata(
+            {
+              verifier: event.verifier,
+              status: event.status,
+              summary: event.summary,
+              issue_count: Array.isArray(event.issues) ? event.issues.length : 0,
+              evidence_count: Array.isArray(event.evidence) ? event.evidence.length : 0,
+            },
+            sourceRowsFromRuntimeProvenance(event.provenance)
+          )
+        ),
+      ]
+
+    case 'artifact':
+      return [
+        buildRuntimeLog(
+          `Generated ${event.artifact.title ?? humanizeRuntimeLabel(event.artifact.kind)} artifact`,
+          'strategist',
+          context,
+          withRuntimeSourceMetadata(
+            {
+              artifact_id: event.artifact.artifact_id,
+              kind: event.artifact.kind,
+              mime_type: event.artifact.mime_type,
+            },
+            sourceRowsFromRuntimeProvenance(event.provenance)
+          )
+        ),
+      ]
+
+    case 'run_completed':
+      return [
+        buildRuntimeLog(
+          'Response ready',
+          'strategist',
+          context,
+          metadataForRunCompleted(event)
+        ),
+      ]
+
+    case 'run_failed':
+      return [
+        buildRuntimeLog('Runtime failed', 'strategist', context, {
+          code: event.error.code,
+          message: event.error.message,
+          retryable: event.error.retryable,
+        }),
+      ]
+
+    case 'answer_delta':
+      return []
+  }
+
+  return []
+}
+
 export const normalizeThinkingTimeline = (value: unknown): ThinkingTimelineEvent[] => {
   if (!Array.isArray(value)) {
     return []
@@ -118,6 +688,7 @@ export const normalizeThinkingTimeline = (value: unknown): ThinkingTimelineEvent
 
     const raw = entry as Record<string, unknown>
     const ts = typeof raw.timestamp === 'number' ? raw.timestamp : undefined
+    const elapsedMs = typeof raw.elapsed_ms === 'number' ? raw.elapsed_ms : undefined
 
     if (raw.type === 'log') {
       return [raw as unknown as ThinkingTimelineEvent]
@@ -132,6 +703,13 @@ export const normalizeThinkingTimeline = (value: unknown): ThinkingTimelineEvent
           elapsed_ms: typeof raw.elapsed_ms === 'number' ? raw.elapsed_ms : 0,
         },
       ]
+    }
+
+    if (typeof raw.event === 'string') {
+      return runtimeEventToThinkingTimeline(raw as RuntimeStreamEvent, {
+        timestamp: ts,
+        elapsedMs,
+      })
     }
 
     if (raw.type === 'thinking' && typeof raw.reasoning_tokens === 'number') {
@@ -168,7 +746,7 @@ export const normalizeThinkingTimeline = (value: unknown): ThinkingTimelineEvent
       }]
     }
 
-    return [raw as unknown as ThinkingTimelineEvent]
+    return []
   })
 }
 
@@ -256,6 +834,16 @@ export function createBatchedThrottle<T>(
 
 export const EMPTY_PARTS: AnalysisPart[] = []
 
+export const analysisPartsFromMarkdown = (
+  markdown: string | null | undefined
+): AnalysisPart[] => {
+  if (!isNonEmptyString(markdown)) {
+    return [...EMPTY_PARTS]
+  }
+
+  return [{ type: 'text', text: markdown }]
+}
+
 const cloneAnalysisPart = (part: AnalysisPart): AnalysisPart =>
   part.type === 'text'
     ? { type: 'text', text: part.text }
@@ -268,6 +856,23 @@ const formatSessionTimestamp = (createdAt: string): string =>
     minute: '2-digit',
     second: '2-digit',
   })
+
+const failedHistoryContent = (item: SessionHistoryItem): string => {
+  const markdown = isNonEmptyString(item.markdown) ? item.markdown.trim() : null
+  if (markdown?.startsWith('## Run failed')) {
+    const detail = markdown.replace(/^## Run failed\s*/, '').trim()
+    return detail ? `Error: ${detail}` : 'Error: Analysis failed.'
+  }
+
+  const summary = isNonEmptyString(item.response_summary)
+    ? item.response_summary.trim()
+    : null
+  if (summary) {
+    return summary.startsWith('Error:') ? summary : `Error: ${summary}`
+  }
+
+  return 'Error: Analysis failed.'
+}
 
 export const normalizeStoredAnalysisParts = (value: unknown): AnalysisPart[] => {
   if (!Array.isArray(value)) {
@@ -340,7 +945,27 @@ export const upsertFactRows = (existing: FactRow[] | undefined, nextFact: FactRo
     return [...current, nextFact]
   }
 
-  return current.map((fact, index) => (index === nextIndex ? nextFact : fact))
+  const previousFact = current[nextIndex]
+  const mergedFact: FactRow = {
+    ...previousFact,
+    ...nextFact,
+    numeric_value: nextFact.numeric_value ?? previousFact.numeric_value,
+    unit: nextFact.unit ?? previousFact.unit,
+    currency: nextFact.currency ?? previousFact.currency,
+    query_timestamp: nextFact.query_timestamp || previousFact.query_timestamp,
+    tool_name: nextFact.tool_name ?? previousFact.tool_name,
+    api_endpoint: nextFact.api_endpoint ?? previousFact.api_endpoint,
+    field_path: nextFact.field_path ?? previousFact.field_path,
+    raw_fields: nextFact.raw_fields ?? previousFact.raw_fields,
+    url: nextFact.url ?? previousFact.url,
+    calculation_method:
+      nextFact.calculation_method ?? previousFact.calculation_method,
+    confidence: nextFact.confidence ?? previousFact.confidence,
+    group: nextFact.group ?? previousFact.group,
+    display_order: nextFact.display_order ?? previousFact.display_order,
+  }
+
+  return current.map((fact, index) => (index === nextIndex ? mergedFact : fact))
 }
 
 export const upsertSourceRows = (
@@ -444,6 +1069,7 @@ export const buildChatHistoryFromHistory = (
 
   for (const item of history) {
     const timestamp = formatSessionTimestamp(item.created_at)
+    const succeeded = item.success !== false
     const thinkingSteps = normalizeThinkingTimeline(item.thinking_steps)
     const hasThinkingSteps = thinkingSteps.length > 0
     const thinkingStartTime =
@@ -458,28 +1084,36 @@ export const buildChatHistoryFromHistory = (
       timestamp,
     })
 
-    const sourceUrls = Array.isArray(item.source_urls) ? item.source_urls : []
-    const sources = Array.isArray(item.sources) ? item.sources : []
-    const approvals = normalizeStoredApprovals(item.approvals)
-    const references = Array.isArray(item.references) ? item.references : []
-    const formulas = item.formulas ?? {}
-    const parts = normalizeStoredAnalysisParts(item.parts)
-    const facts = Array.isArray(item.facts) ? item.facts : []
-    const formulaFactIds = item.formula_fact_ids ?? {}
-    const content =
-      deriveMarkdownFromParts(parts, facts) ||
-      item.response_summary ||
-      'Analysis complete.'
+    const sourceUrls = succeeded && Array.isArray(item.source_urls) ? item.source_urls : []
+    const sources = succeeded && Array.isArray(item.sources) ? item.sources : []
+    const approvals = succeeded ? normalizeStoredApprovals(item.approvals) : []
+    const references = succeeded && Array.isArray(item.references) ? item.references : []
+    const formulas = succeeded ? (item.formulas ?? {}) : {}
+    const storedParts = succeeded ? normalizeStoredAnalysisParts(item.parts) : [...EMPTY_PARTS]
+    const facts = succeeded && Array.isArray(item.facts) ? item.facts : []
+    const formulaFactIds = succeeded ? (item.formula_fact_ids ?? {}) : {}
+    const markdown = isNonEmptyString(item.markdown) ? item.markdown : null
+    const parts = succeeded
+      ? hasAnalysisParts(storedParts)
+        ? storedParts
+        : analysisPartsFromMarkdown(markdown ?? item.response_summary)
+      : [...EMPTY_PARTS]
+    const content = succeeded
+      ? deriveMarkdownFromParts(parts, facts) ||
+        markdown ||
+        item.response_summary ||
+        'Analysis complete.'
+      : failedHistoryContent(item)
 
     messages.push({
       id: msgId++,
-      role: 'strategist',
+      role: succeeded ? 'strategist' : 'system',
       content,
       sourceUrls,
       sources,
       approvals,
-      usage: item.usage ?? null,
-      durationMs: item.duration_ms ?? null,
+      usage: succeeded ? (item.usage ?? null) : null,
+      durationMs: succeeded ? (item.duration_ms ?? null) : null,
       formulas,
       parts,
       facts,

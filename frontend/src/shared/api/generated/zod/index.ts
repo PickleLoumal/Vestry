@@ -3410,10 +3410,7 @@ export const quantDeepscanQuantDeepscanPostResponse = zod
   )
 
 /**
- * Native SSE analysis stream.
-
-Emits `text/event-stream` with event types: `thinking`, `tool_start`,
-`tool_end`, `text`, `ref`, `source`, terminal `done`, or `error`.
+ * LangGraph-native SSE analysis stream.
  * @summary Analyze Sse
  */
 export const analyzeSseAgentsAnalyzeSsePostHeader = zod.object({
@@ -3434,93 +3431,17 @@ export const analyzeSseAgentsAnalyzeSsePostBody = zod
       .optional()
       .describe('Session identifier for conversation memory. Auto-generated if not provided.'),
     provider: zod
-      .union([zod.enum(['xai', 'gemini', 'deepseek']), zod.null()])
+      .union([zod.enum(['xai', 'gemini']), zod.null()])
+      .optional()
+      .describe('LLM provider for the LangGraph runtime (xAI or Gemini).'),
+    provider_model: zod
+      .union([zod.string(), zod.null()])
       .optional()
       .describe(
-        'LLM provider for the unified Responses-native pipeline (xAI, Gemini, or DeepSeek adapter).'
-      ),
-    model: zod
-      .union([zod.enum(['fast', 'reasoning']), zod.null()])
-      .optional()
-      .describe(
-        'Preferred Grok lane. `fast` uses the standard xAI chat model; `reasoning` uses the Responses-native reasoning model.'
+        'Optional provider-native model override. When omitted, the backend resolves the default model for the selected provider.'
       ),
   })
   .describe('Request schema for SDUI chat streaming.')
-
-export const analyzeSseAgentsAnalyzeSsePostResponse = zod.unknown()
-
-/**
- * Verify numbers in a markdown response against ground truth data.
-
-Manual/offline verification endpoint for deterministic Guardian checks.
-
-This is no longer part of the primary ChatPage SSE UX. It remains available
-for offline evaluation, regression coverage, or explicit operator workflows
-that seed verification context separately.
-
-Flow:
-1. Look up cached verification context by session_id
-2. Run Guardian deterministic matcher against quant/scout ground truth
-3. Return VerificationMap for frontend annotation engine
- * @summary Verify Response
- */
-export const verifyResponseAgentsVerifyPostHeader = zod.object({
-  authorization: zod.string().describe('Bearer token for authentication'),
-})
-
-export const verifyResponseAgentsVerifyPostBody = zod
-  .object({
-    session_id: zod
-      .string()
-      .min(1)
-      .describe('Session identifier to look up cached verification context.'),
-    markdown: zod.string().min(1).describe('The markdown response to verify numbers in.'),
-  })
-  .describe('Request schema for POST /agents/verify.')
-
-export const verifyResponseAgentsVerifyPostResponseClaimsItemConfidenceMin = 0
-export const verifyResponseAgentsVerifyPostResponseClaimsItemConfidenceMax = 1
-
-export const verifyResponseAgentsVerifyPostResponseLayerUsedDefault = 'deterministic'
-
-export const verifyResponseAgentsVerifyPostResponse = zod
-  .object({
-    claims: zod
-      .array(
-        zod
-          .object({
-            text: zod.string().describe('Exact substring in rendered text'),
-            label: zod.string().describe('Ground truth label'),
-            ground_truth: zod
-              .union([zod.number(), zod.string()])
-              .describe('Canonical value from ground truth'),
-            source: zod.string().describe('Data origin: quant, calc, or scout'),
-            match_type: zod.string().describe('exact, fuzzy, or semantic'),
-            confidence: zod
-              .number()
-              .min(verifyResponseAgentsVerifyPostResponseClaimsItemConfidenceMin)
-              .max(verifyResponseAgentsVerifyPostResponseClaimsItemConfidenceMax)
-              .describe('Match confidence'),
-            reference_id: zod
-              .union([zod.number(), zod.null()])
-              .optional()
-              .describe('DataReference.id cross-ref'),
-            tooltip: zod.string().describe('Hover tooltip text'),
-          })
-          .describe('A single verified number claim for the frontend annotation engine.')
-      )
-      .optional(),
-    total_numbers_found: zod.number().describe('Total numeric substrings extracted'),
-    total_verified: zod.number().describe('Numbers matched against ground truth'),
-    total_unverified: zod.number().describe('Numbers with no ground truth match'),
-    verification_time_ms: zod.number().describe('Wall-clock time in milliseconds'),
-    layer_used: zod
-      .string()
-      .default(verifyResponseAgentsVerifyPostResponseLayerUsedDefault)
-      .describe('Which verification layers were invoked'),
-  })
-  .describe('Response schema for POST /agents/verify.')
 
 /**
  * Approve or reject a pending ledger proposal.
@@ -3562,18 +3483,29 @@ export const approveProposalAgentsApprovePostResponse = zod
   .describe('Response schema for proposal approve/reject endpoint.')
 
 /**
- * Lightweight endpoint: frontend notifies backend of provider/model lane switch.
-
-Returns the resolved provider + model so the frontend gets instant confirmation.
+ * Resolve provider + provider-native model for the LangGraph chat runtime.
  * @summary Switch Provider
  */
 export const switchProviderAgentsProviderPostHeader = zod.object({
   authorization: zod.string().describe('Bearer token for authentication'),
 })
 
-export const switchProviderAgentsProviderPostBody = zod.record(zod.string(), zod.unknown())
+export const switchProviderAgentsProviderPostBody = zod
+  .object({
+    provider: zod.union([zod.enum(['xai', 'gemini']), zod.null()]).optional(),
+    provider_model: zod.union([zod.string(), zod.null()]).optional(),
+  })
+  .describe('Request body for POST /agents/provider.')
 
-export const switchProviderAgentsProviderPostResponse = zod.record(zod.string(), zod.unknown())
+export const switchProviderAgentsProviderPostResponseStatusDefault = 'ok'
+
+export const switchProviderAgentsProviderPostResponse = zod
+  .object({
+    provider: zod.enum(['xai', 'gemini']),
+    provider_model: zod.string(),
+    status: zod.literal('ok').default(switchProviderAgentsProviderPostResponseStatusDefault),
+  })
+  .describe('Resolved provider selection for the new LangGraph chat runtime.')
 
 /**
  * Get list of active session IDs.

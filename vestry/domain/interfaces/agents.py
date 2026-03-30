@@ -61,7 +61,7 @@ class IOrchestrator(Protocol):
             account_schema: Top-2 level account names from the ledger.
             memory_context: Optional conversation history context for follow-up handling.
             model: Optional model override.
-            provider: LLM provider ("xai", "gemini", or "deepseek"). Defaults to xAI.
+            provider: LLM provider ("xai" or "gemini"). Defaults to xAI.
 
         Returns:
             Async generator of runtime events for the pipeline.
@@ -273,7 +273,7 @@ class IPipelineService(Protocol):
         self,
         query: str = "Portfolio and macro watch",
         session_id: str | None = None,
-        provider: Literal["xai", "gemini", "deepseek"] | None = None,
+        provider: Literal["xai", "gemini"] | None = None,
         model: Literal["fast", "reasoning"] | None = None,
     ) -> AsyncGenerator[str, None]:
         """
@@ -282,7 +282,7 @@ class IPipelineService(Protocol):
         Args:
             query: User query for analysis.
             session_id: Optional session identifier for conversation memory.
-            provider: Deprecated provider override kept for backward compatibility.
+            provider: Optional provider override for the legacy SSE runtime.
             model: Optional Grok model lane. `fast` uses `xai_model`; `reasoning`
                 uses `xai_reasoning_model`.
 

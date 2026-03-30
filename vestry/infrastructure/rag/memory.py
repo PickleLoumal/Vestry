@@ -3,19 +3,12 @@ Memory Service for conversation history.
 
 Provides conversation memory backed by the rag_conversations table,
 enabling both session-based and semantic retrieval of past interactions.
-
-Offline Verification Context Cache:
-    Optional in-memory TTL cache keyed by session_id for deterministic
-    Guardian eval/manual verification workflows. The primary chat path
-    does not depend on this cache.
 """
 
 from __future__ import annotations
 
-import time as _time
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
-from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 import asyncpg
@@ -34,23 +27,6 @@ if TYPE_CHECKING:
     pass
 
 logger = get_logger(__name__)
-
-# ---------------------------------------------------------------------------
-# Offline Verification Context (in-memory TTL cache)
-# ---------------------------------------------------------------------------
-
-_VERIFICATION_TTL_SECONDS = 3600  # 1 hour
-
-
-@dataclass
-class VerificationContext:
-    """Cached context for offline/manual verification via `/agents/verify`."""
-
-    quant_data: dict[str, Any] | None = None
-    scout_data: dict[str, Any] | None = None
-    references: list[dict[str, Any]] | None = None
-    markdown: str | None = None
-    stored_at: float = field(default_factory=_time.time)
 
 
 class MemoryService:
@@ -105,8 +81,6 @@ class MemoryService:
         self._pool: asyncpg.Pool | None = None
         self._table_ensured: bool = False
         self._tiered_tables_ensured: bool = False
-        # Optional offline verification cache (session_id → VerificationContext)
-        self._verification_cache: dict[str, VerificationContext] = {}
 
     async def initialize(self) -> None:
         """
@@ -402,81 +376,11 @@ class MemoryService:
 
         logger.debug("rag_tiered_tables_ensured")
 
-    # ------------------------------------------------------------------
-    # Verification Context Cache
-    # ------------------------------------------------------------------
-
-    async def store_verification_context(
-        self,
-        session_id: str,
-        quant_data: dict[str, Any] | None = None,
-        scout_data: dict[str, Any] | None = None,
-        references: list[dict[str, Any]] | None = None,
-        markdown: str | None = None,
-    ) -> None:
-        """
-        Cache quant/scout data for offline/manual verification via `/agents/verify`.
-
-        Stored in-memory with a 1-hour TTL. Evicts stale entries on write.
-
-        Args:
-            session_id: Session identifier (key).
-            quant_data: Serialized QuantReport dict.
-            scout_data: Serialized IntelligencePayload dict.
-            references: Serialized DataReference list.
-            markdown: The markdown response to verify.
-        """
-        # Evict stale entries
-        now = _time.time()
-        stale = [
-            k for k, v in self._verification_cache.items()
-            if now - v.stored_at > _VERIFICATION_TTL_SECONDS
-        ]
-        for k in stale:
-            del self._verification_cache[k]
-
-        self._verification_cache[session_id] = VerificationContext(
-            quant_data=quant_data,
-            scout_data=scout_data,
-            references=references,
-            markdown=markdown,
-            stored_at=now,
-        )
-        logger.debug(
-            "verification_context_stored",
-            session_id=session_id,
-            cache_size=len(self._verification_cache),
-        )
-
-    async def get_verification_context(
-        self,
-        session_id: str,
-    ) -> VerificationContext | None:
-        """
-        Retrieve cached verification context for a session.
-
-        Returns None if not found or expired.
-
-        Args:
-            session_id: Session identifier.
-
-        Returns:
-            VerificationContext or None.
-        """
-        ctx = self._verification_cache.get(session_id)
-        if ctx is None:
-            return None
-        if _time.time() - ctx.stored_at > _VERIFICATION_TTL_SECONDS:
-            del self._verification_cache[session_id]
-            return None
-        return ctx
-
     async def close(self) -> None:
         """Close the connection pool."""
         if self._pool:
             await self._pool.close()
             self._pool = None
-            self._verification_cache.clear()
             logger.info("memory_service_closed")
 
     @asynccontextmanager
@@ -1650,8 +1554,6 @@ class MemoryService:
         Returns:
             Number of rows deleted from rag_conversations
         """
-        self._verification_cache.pop(session_id, None)
-
         async with self._connection() as conn:
             if self._use_tiered:
                 await conn.execute(

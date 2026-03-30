@@ -6,7 +6,7 @@ Each agent specializes in a specific domain and contributes to a unified respons
 
 Pipeline Flow:
     ```
-    User Query → Orchestrator (RAG + MCP) → Quant/Scout Tools → Guardian → SSE Presenter
+    User Query → LangGraph runtime → retrieval/tools → synthesis/verification
     ```
 
 Agents:
@@ -26,23 +26,9 @@ Agents:
         and ensures regulatory/tax rule compliance.
 
 Design Principles:
-    1. **Tool-Driven Execution**: Orchestrator selects tools dynamically
-    2. **Cost Control**: Limit tool calls per query
-    3. **Graceful Degradation**: Return partial results with health status
-
-Example:
-    Running the analysis pipeline::
-
-        from vestry.application.services.pipeline import PipelineService
-        from vestry.domain.interfaces import (
-            IOrchestrator, IGuardianAgent
-        )
-
-        service = PipelineService(
-            orchestrator=my_orchestrator,
-            guardian_agent=my_guardian,
-        )
-        result = service.deep_scan_stream(query="How's my spending this month?")
+    1. **Retrieval First**: Ground the run before synthesis
+    2. **Separation of Concerns**: Quant/Scout/Guardian stay specialized
+    3. **Graceful Degradation**: Return partial results with explicit runtime events
 """
 
 from vestry.agents.guardian import GuardianAgent

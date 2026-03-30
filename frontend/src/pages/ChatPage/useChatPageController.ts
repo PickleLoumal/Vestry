@@ -25,8 +25,6 @@ const ALLOWED_MODELS = [
   'reasoning',
   'gemini',
   'gemini-thinking',
-  'deepseek-chat',
-  'deepseek-reasoner',
 ]
 
 export function useChatPageController() {

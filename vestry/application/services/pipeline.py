@@ -269,7 +269,7 @@ class PipelineService:
         self,
         query: str = "Portfolio and macro watch",
         session_id: str | None = None,
-        provider: Literal["xai", "gemini", "deepseek"] | None = None,
+        provider: Literal["xai", "gemini"] | None = None,
         model: Literal["fast", "reasoning"] | None = None,
     ) -> AsyncGenerator[str, None]:
         start_time = time.perf_counter()
@@ -283,10 +283,6 @@ class PipelineService:
         effective_provider = provider or settings.llm_provider
         if effective_provider == "gemini":
             selected_model = settings.gemini_model
-        elif effective_provider == "deepseek":
-            selected_model = (
-                settings.deepseek_model if model == "fast" else settings.deepseek_reasoning_model
-            )
         else:
             effective_provider = "xai"
             selected_model = settings.xai_model if model == "fast" else settings.xai_reasoning_model

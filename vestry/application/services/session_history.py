@@ -1,0 +1,127 @@
+"""
+Memory-backed session/history access for the LangGraph chat runtime.
+"""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Any, Protocol
+
+from vestry.logging import get_logger
+
+if TYPE_CHECKING:
+    from vestry.infrastructure.rag import Interaction, MemoryService
+
+logger = get_logger(__name__)
+
+
+class SessionHistoryBackend(Protocol):
+    async def get_sessions(self, limit: int = 100) -> list[str]:
+        ...
+
+    async def get_session_history(
+        self,
+        session_id: str,
+        limit: int = 50,
+    ) -> list[dict[str, Any]]:
+        ...
+
+    async def delete_session(self, session_id: str) -> int:
+        ...
+
+    async def set_session_title(self, session_id: str, title: str) -> None:
+        ...
+
+    async def get_session_titles(self, session_ids: list[str]) -> dict[str, str]:
+        ...
+
+
+def _interaction_to_history_row(interaction: Interaction) -> dict[str, Any]:
+    return {
+        "id": interaction.interaction_id,
+        "query": interaction.query,
+        "response_summary": interaction.response_summary,
+        "tools_used": interaction.tools_used,
+        "output_schema": interaction.output_schema,
+        "markdown": interaction.markdown,
+        "source_urls": interaction.source_urls,
+        "thinking_steps": interaction.thinking_steps,
+        "thinking_start_ms": interaction.thinking_start_ms,
+        "reasoning_text": interaction.reasoning_text,
+        "references": interaction.references,
+        "formulas": interaction.formulas,
+        "parts": interaction.parts,
+        "document": interaction.document,
+        "facts": interaction.facts,
+        "formula_fact_ids": interaction.formula_fact_ids,
+        "approvals": interaction.approvals,
+        "stream_version": interaction.stream_version,
+        "markdown_compat": interaction.markdown_compat,
+        "success": interaction.success,
+        "created_at": interaction.created_at.isoformat(),
+    }
+
+
+class MemorySessionHistoryBackend:
+    def __init__(self, memory_service: MemoryService | None) -> None:
+        self._memory = memory_service
+
+    async def get_sessions(self, limit: int = 100) -> list[str]:
+        if self._memory is None:
+            return []
+
+        try:
+            return await self._memory.get_session_ids(limit=limit)
+        except Exception as exc:
+            logger.warning("session_list_failed", error=str(exc))
+            return []
+
+    async def get_session_history(
+        self,
+        session_id: str,
+        limit: int = 50,
+    ) -> list[dict[str, Any]]:
+        if self._memory is None:
+            return []
+
+        try:
+            interactions = await self._memory.retrieve_session_history(
+                session_id=session_id,
+                limit=limit,
+            )
+            return [
+                _interaction_to_history_row(interaction)
+                for interaction in reversed(interactions)
+            ]
+        except Exception as exc:
+            logger.warning("session_history_failed", error=str(exc), session_id=session_id)
+            return []
+
+    async def delete_session(self, session_id: str) -> int:
+        if self._memory is None:
+            return 0
+
+        try:
+            return await self._memory.delete_session(session_id)
+        except Exception as exc:
+            logger.warning("session_delete_failed", error=str(exc), session_id=session_id)
+            return 0
+
+    async def set_session_title(self, session_id: str, title: str) -> None:
+        if self._memory is None:
+            return
+
+        try:
+            await self._memory.upsert_session_title(session_id, title)
+        except Exception as exc:
+            logger.warning("session_title_failed", error=str(exc), session_id=session_id)
+            raise
+
+    async def get_session_titles(self, session_ids: list[str]) -> dict[str, str]:
+        if self._memory is None:
+            return {}
+
+        try:
+            return await self._memory.get_session_titles_for_ids(session_ids)
+        except Exception as exc:
+            logger.warning("session_titles_lookup_failed", error=str(exc))
+            return {}

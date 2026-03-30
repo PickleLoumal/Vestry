@@ -3578,7 +3578,7 @@
           "Agents"
         ],
         "summary": "Analyze Sse",
-        "description": "Native SSE analysis stream.\n\nEmits `text/event-stream` with event types: `thinking`, `tool_start`,\n`tool_end`, `text`, `ref`, `source`, terminal `done`, or `error`.",
+        "description": "LangGraph-native SSE analysis stream.",
         "operationId": "analyze_sse_agents_analyze_sse_post",
         "parameters": [
           {
@@ -3605,70 +3605,14 @@
         },
         "responses": {
           "200": {
-            "description": "Successful Response",
+            "description": "Server-sent stream of LangGraph runtime events.",
             "content": {
-              "application/json": {
-                "schema": {}
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
+              "text/event-stream": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/RuntimeStreamEvent"
                 }
               }
             }
-          }
-        }
-      }
-    },
-    "/agents/verify": {
-      "post": {
-        "tags": [
-          "Agents"
-        ],
-        "summary": "Verify Response",
-        "description": "Verify numbers in a markdown response against ground truth data.\n\nManual/offline verification endpoint for deterministic Guardian checks.\n\nThis is no longer part of the primary ChatPage SSE UX. It remains available\nfor offline evaluation, regression coverage, or explicit operator workflows\nthat seed verification context separately.\n\nFlow:\n1. Look up cached verification context by session_id\n2. Run Guardian deterministic matcher against quant/scout ground truth\n3. Return VerificationMap for frontend annotation engine",
-        "operationId": "verify_response_agents_verify_post",
-        "parameters": [
-          {
-            "name": "authorization",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "description": "Bearer token for authentication",
-              "title": "Authorization"
-            },
-            "description": "Bearer token for authentication"
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/VerifyRequest"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Verification map with matched claims",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/VerifyResponse"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Verification context not found for session"
           },
           "422": {
             "description": "Validation Error",
@@ -3744,7 +3688,7 @@
           "Agents"
         ],
         "summary": "Switch Provider",
-        "description": "Lightweight endpoint: frontend notifies backend of model lane switch.\n\nLogs the switch and returns the resolved Grok model so the frontend\ngets instant confirmation that the backend acknowledged the change.",
+        "description": "Resolve provider + provider-native model for the LangGraph chat runtime.",
         "operationId": "switch_provider_agents_provider_post",
         "parameters": [
           {
@@ -3764,9 +3708,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "type": "object",
-                "additionalProperties": true,
-                "title": "Body"
+                "$ref": "#/components/schemas/ProviderSelectionRequest"
               }
             }
           }
@@ -3777,9 +3719,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "title": "Response Switch Provider Agents Provider Post"
+                  "$ref": "#/components/schemas/ProviderSelectionResponse"
                 }
               }
             }
@@ -3839,6 +3779,181 @@
                     "type": "string"
                   },
                   "title": "Response Get Sessions Agents Sessions Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/agents/session-titles": {
+      "post": {
+        "tags": [
+          "Agents"
+        ],
+        "summary": "Lookup Session Titles",
+        "description": "Return persisted custom titles for the requested session ids.",
+        "operationId": "lookup_session_titles_agents_session_titles_post",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Bearer token for authentication",
+              "title": "Authorization"
+            },
+            "description": "Bearer token for authentication"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SessionTitleLookupRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionTitleLookupResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/agents/sessions/{session_id}": {
+      "patch": {
+        "tags": [
+          "Agents"
+        ],
+        "summary": "Patch Session",
+        "description": "Set the user-visible title for a chat session.",
+        "operationId": "patch_session_agents_sessions__session_id__patch",
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Session Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Bearer token for authentication",
+              "title": "Authorization"
+            },
+            "description": "Bearer token for authentication"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SessionTitleUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "title": "Response Patch Session Agents Sessions  Session Id  Patch"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Agents"
+        ],
+        "summary": "Delete Session",
+        "description": "Delete all stored messages and metadata for a session.",
+        "operationId": "delete_session_agents_sessions__session_id__delete",
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Session Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Bearer token for authentication",
+              "title": "Authorization"
+            },
+            "description": "Bearer token for authentication"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionDeleteResponse"
                 }
               }
             }
@@ -5161,8 +5276,7 @@
                 "type": "string",
                 "enum": [
                   "xai",
-                  "gemini",
-                  "deepseek"
+                  "gemini"
                 ]
               },
               {
@@ -5170,23 +5284,19 @@
               }
             ],
             "title": "Provider",
-            "description": "LLM provider for the unified Responses-native pipeline (xAI, Gemini, or DeepSeek adapter)."
+            "description": "LLM provider for the LangGraph runtime (xAI or Gemini)."
           },
-          "model": {
+          "provider_model": {
             "anyOf": [
               {
-                "type": "string",
-                "enum": [
-                  "fast",
-                  "reasoning"
-                ]
+                "type": "string"
               },
               {
                 "type": "null"
               }
             ],
-            "title": "Model",
-            "description": "Preferred Grok lane. `fast` uses the standard xAI chat model; `reasoning` uses the Responses-native reasoning model."
+            "title": "Provider Model",
+            "description": "Optional provider-native model override. When omitted, the backend resolves the default model for the selected provider."
           }
         },
         "additionalProperties": false,
@@ -5197,7 +5307,8 @@
         "title": "ChatStreamRequest",
         "description": "Request schema for SDUI chat streaming.",
         "example": {
-          "model": "reasoning",
+          "provider": "xai",
+          "provider_model": "grok-4",
           "query": "How is my portfolio doing compared to inflation?",
           "session_id": "550e8400-e29b-41d4-a716-446655440000"
         }
@@ -8023,6 +8134,69 @@
         "title": "ProposalResponse",
         "description": "API-safe projection of a proposal record."
       },
+      "ProviderSelectionRequest": {
+        "properties": {
+          "provider": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "xai",
+                  "gemini"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider"
+          },
+          "provider_model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider Model"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "ProviderSelectionRequest",
+        "description": "Request body for POST /agents/provider."
+      },
+      "ProviderSelectionResponse": {
+        "properties": {
+          "provider": {
+            "type": "string",
+            "enum": [
+              "xai",
+              "gemini"
+            ],
+            "title": "Provider"
+          },
+          "provider_model": {
+            "type": "string",
+            "title": "Provider Model"
+          },
+          "status": {
+            "type": "string",
+            "const": "ok",
+            "title": "Status",
+            "default": "ok"
+          }
+        },
+        "type": "object",
+        "required": [
+          "provider",
+          "provider_model"
+        ],
+        "title": "ProviderSelectionResponse",
+        "description": "Resolved provider selection for the new LangGraph chat runtime."
+      },
       "QuantDeepScanRequest": {
         "properties": {
           "limit": {
@@ -8047,7 +8221,7 @@
             "minimum": 1.0,
             "title": "Cash Flow Months",
             "description": "Number of months to analyze for cash flow",
-            "default": 12
+            "default": 3
           },
           "shock_income_drop_pct": {
             "type": "number",
@@ -8516,6 +8690,72 @@
         ],
         "title": "ResetLedgerResponse",
         "description": "Response for destructive reset command."
+      },
+      "SessionDeleteResponse": {
+        "properties": {
+          "deleted": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Deleted",
+            "description": "Rows removed from rag_conversations"
+          }
+        },
+        "type": "object",
+        "required": [
+          "deleted"
+        ],
+        "title": "SessionDeleteResponse",
+        "description": "Response for DELETE /agents/sessions/{session_id}."
+      },
+      "SessionTitleLookupRequest": {
+        "properties": {
+          "session_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 2000,
+            "title": "Session Ids"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "session_ids"
+        ],
+        "title": "SessionTitleLookupRequest",
+        "description": "Request body for POST /agents/session-titles."
+      },
+      "SessionTitleLookupResponse": {
+        "properties": {
+          "titles": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Titles"
+          }
+        },
+        "type": "object",
+        "title": "SessionTitleLookupResponse",
+        "description": "Custom titles keyed by session_id."
+      },
+      "SessionTitleUpdate": {
+        "properties": {
+          "title": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Title"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "title"
+        ],
+        "title": "SessionTitleUpdate",
+        "description": "Request body for PATCH /agents/sessions/{session_id}."
       },
       "ShockCase": {
         "properties": {
@@ -10025,152 +10265,6 @@
         ],
         "title": "ValidationError"
       },
-      "VerifiedClaimSchema": {
-        "properties": {
-          "text": {
-            "type": "string",
-            "title": "Text",
-            "description": "Exact substring in rendered text"
-          },
-          "label": {
-            "type": "string",
-            "title": "Label",
-            "description": "Ground truth label"
-          },
-          "ground_truth": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "string"
-              }
-            ],
-            "title": "Ground Truth",
-            "description": "Canonical value from ground truth"
-          },
-          "source": {
-            "type": "string",
-            "title": "Source",
-            "description": "Data origin: quant, calc, or scout"
-          },
-          "match_type": {
-            "type": "string",
-            "title": "Match Type",
-            "description": "exact, fuzzy, or semantic"
-          },
-          "confidence": {
-            "type": "number",
-            "maximum": 1.0,
-            "minimum": 0.0,
-            "title": "Confidence",
-            "description": "Match confidence"
-          },
-          "reference_id": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Reference Id",
-            "description": "DataReference.id cross-ref"
-          },
-          "tooltip": {
-            "type": "string",
-            "title": "Tooltip",
-            "description": "Hover tooltip text"
-          }
-        },
-        "type": "object",
-        "required": [
-          "text",
-          "label",
-          "ground_truth",
-          "source",
-          "match_type",
-          "confidence",
-          "tooltip"
-        ],
-        "title": "VerifiedClaimSchema",
-        "description": "A single verified number claim for the frontend annotation engine."
-      },
-      "VerifyRequest": {
-        "properties": {
-          "session_id": {
-            "type": "string",
-            "minLength": 1,
-            "title": "Session Id",
-            "description": "Session identifier to look up cached verification context."
-          },
-          "markdown": {
-            "type": "string",
-            "minLength": 1,
-            "title": "Markdown",
-            "description": "The markdown response to verify numbers in."
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "required": [
-          "session_id",
-          "markdown"
-        ],
-        "title": "VerifyRequest",
-        "description": "Request schema for POST /agents/verify.",
-        "example": {
-          "markdown": "Your net worth is HKD 2,450,000 with a runway of 18.3 months.",
-          "session_id": "550e8400-e29b-41d4-a716-446655440000"
-        }
-      },
-      "VerifyResponse": {
-        "properties": {
-          "claims": {
-            "items": {
-              "$ref": "#/components/schemas/VerifiedClaimSchema"
-            },
-            "type": "array",
-            "title": "Claims"
-          },
-          "total_numbers_found": {
-            "type": "integer",
-            "title": "Total Numbers Found",
-            "description": "Total numeric substrings extracted"
-          },
-          "total_verified": {
-            "type": "integer",
-            "title": "Total Verified",
-            "description": "Numbers matched against ground truth"
-          },
-          "total_unverified": {
-            "type": "integer",
-            "title": "Total Unverified",
-            "description": "Numbers with no ground truth match"
-          },
-          "verification_time_ms": {
-            "type": "integer",
-            "title": "Verification Time Ms",
-            "description": "Wall-clock time in milliseconds"
-          },
-          "layer_used": {
-            "type": "string",
-            "title": "Layer Used",
-            "description": "Which verification layers were invoked",
-            "default": "deterministic"
-          }
-        },
-        "type": "object",
-        "required": [
-          "total_numbers_found",
-          "total_verified",
-          "total_unverified",
-          "verification_time_ms"
-        ],
-        "title": "VerifyResponse",
-        "description": "Response schema for POST /agents/verify."
-      },
       "DataReference": {
         "additionalProperties": false,
         "description": "Individual data source reference with provenance metadata.\n\nUsed by the citation reference system to track the origin of \ndata points displayed in [[label:value:source]] citations.\nBackend injects these; frontend matches by (label, value, source) tuple.",
@@ -10638,18 +10732,27 @@
         "title": "UsageSummary",
         "type": "object"
       },
-      "SseThinkingPayload": {
+      "AnswerDeltaEvent": {
         "additionalProperties": false,
-        "description": "SSE `thinking`: reasoning-token progress or reasoning text delta.",
+        "description": "Streaming answer delta envelope.",
         "properties": {
-          "reasoning_tokens": {
-            "default": 0,
-            "description": "Reasoning tokens used so far",
+          "event": {
+            "const": "answer_delta",
+            "default": "answer_delta",
+            "title": "Event",
+            "type": "string"
+          },
+          "run_id": {
+            "minLength": 1,
+            "title": "Run Id",
+            "type": "string"
+          },
+          "sequence": {
             "minimum": 0,
-            "title": "Reasoning Tokens",
+            "title": "Sequence",
             "type": "integer"
           },
-          "text": {
+          "node": {
             "anyOf": [
               {
                 "type": "string"
@@ -10659,329 +10762,46 @@
               }
             ],
             "default": null,
-            "description": "Streaming reasoning summary text delta",
-            "title": "Text"
-          }
-        },
-        "title": "SseThinkingPayload",
-        "type": "object"
-      },
-      "SseToolStartPayload": {
-        "additionalProperties": false,
-        "description": "SSE `tool_start`: local or native tool invocation started.",
-        "properties": {
-          "call_id": {
-            "minLength": 1,
-            "title": "Call Id",
+            "description": "LangGraph node name when the event maps cleanly to one node.",
+            "title": "Node"
+          },
+          "format": {
+            "default": "markdown",
+            "enum": [
+              "markdown",
+              "text"
+            ],
+            "title": "Format",
             "type": "string"
           },
-          "tool_name": {
-            "minLength": 1,
-            "title": "Tool Name",
+          "delta": {
+            "title": "Delta",
             "type": "string"
-          },
-          "is_native": {
-            "description": "Whether xAI executed the tool server-side",
-            "title": "Is Native",
-            "type": "boolean"
           }
         },
         "required": [
-          "call_id",
-          "tool_name",
-          "is_native"
+          "run_id",
+          "sequence",
+          "delta"
         ],
-        "title": "SseToolStartPayload",
+        "title": "AnswerDeltaEvent",
         "type": "object"
       },
-      "SseToolEndPayload": {
-        "$defs": {
-          "FactRow": {
-            "additionalProperties": false,
-            "description": "Single fact row for structured provenance alongside markdown.\n\nIdentifiers link to formula-to-fact mappings and client-side rendering.",
-            "properties": {
-              "id": {
-                "description": "Stable fact identifier for cross-references (e.g. formula_fact_ids)",
-                "title": "Id",
-                "type": "string"
-              },
-              "source": {
-                "description": "Data source: quant (ledger), calc (computed), scout (market/external)",
-                "enum": [
-                  "quant",
-                  "calc",
-                  "scout"
-                ],
-                "title": "Source",
-                "type": "string"
-              },
-              "kind": {
-                "description": "Fact category for structured rendering and grouping",
-                "enum": [
-                  "metric",
-                  "price",
-                  "ratio",
-                  "cashflow",
-                  "simulation",
-                  "derived"
-                ],
-                "title": "Kind",
-                "type": "string"
-              },
-              "label": {
-                "description": "Human-readable label (e.g., 'Net Worth', 'Runway')",
-                "title": "Label",
-                "type": "string"
-              },
-              "numeric_value": {
-                "anyOf": [
-                  {
-                    "type": "number"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null,
-                "description": "Numeric value when the fact has machine-readable magnitude",
-                "title": "Numeric Value"
-              },
-              "display_value": {
-                "description": "Formatted value string for display surfaces",
-                "title": "Display Value",
-                "type": "string"
-              },
-              "unit": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null,
-                "description": "Unit label such as percent, months, shares, or currency",
-                "title": "Unit"
-              },
-              "currency": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null,
-                "description": "Currency code when the fact is currency-denominated",
-                "title": "Currency"
-              },
-              "query_timestamp": {
-                "description": "ISO timestamp when the underlying data was fetched or derived",
-                "title": "Query Timestamp",
-                "type": "string"
-              },
-              "tool_name": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null,
-                "description": "Tool or workflow name that produced this fact",
-                "title": "Tool Name"
-              },
-              "api_endpoint": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null,
-                "description": "Endpoint or internal query identifier for provenance",
-                "title": "Api Endpoint"
-              },
-              "field_path": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null,
-                "description": "Path to the originating field in the source payload",
-                "title": "Field Path"
-              },
-              "raw_fields": {
-                "anyOf": [
-                  {
-                    "items": {
-                      "type": "string"
-                    },
-                    "type": "array"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null,
-                "description": "Raw source fields used to construct this fact",
-                "title": "Raw Fields"
-              },
-              "url": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null,
-                "description": "External URL for scout facts when applicable",
-                "title": "Url"
-              },
-              "calculation_method": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null,
-                "description": "Human-readable derivation note for calculated facts",
-                "title": "Calculation Method"
-              },
-              "confidence": {
-                "anyOf": [
-                  {
-                    "type": "number"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null,
-                "description": "Optional confidence score for non-deterministic facts",
-                "title": "Confidence"
-              },
-              "fact_scope": {
-                "description": "Scope of the fact for downstream display and trust semantics",
-                "enum": [
-                  "user_financial",
-                  "external_market",
-                  "derived"
-                ],
-                "title": "Fact Scope",
-                "type": "string"
-              },
-              "group": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null,
-                "description": "Optional UI grouping key",
-                "title": "Group"
-              },
-              "display_order": {
-                "anyOf": [
-                  {
-                    "type": "integer"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null,
-                "description": "Optional stable ordering within a group or section",
-                "title": "Display Order"
-              }
-            },
-            "required": [
-              "id",
-              "source",
-              "kind",
-              "label",
-              "display_value",
-              "query_timestamp",
-              "fact_scope"
-            ],
-            "title": "FactRow",
-            "type": "object"
-          }
-        },
+      "AnswerPayload": {
         "additionalProperties": false,
-        "description": "SSE `tool_end`: tool finished with optional structured evidence.",
+        "description": "Terminal assistant answer payload.",
         "properties": {
-          "call_id": {
-            "minLength": 1,
-            "title": "Call Id",
-            "type": "string"
-          },
-          "tool_name": {
-            "minLength": 1,
-            "title": "Tool Name",
-            "type": "string"
-          },
-          "summary": {
-            "description": "One-line summary of tool result",
-            "title": "Summary",
-            "type": "string"
-          },
-          "duration_ms": {
-            "description": "Tool runtime in milliseconds",
-            "minimum": 0,
-            "title": "Duration Ms",
-            "type": "integer"
-          },
-          "evidence": {
-            "anyOf": [
-              {
-                "items": {
-                  "$ref": "#/components/schemas/FactRow"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
+          "format": {
+            "default": "markdown",
+            "enum": [
+              "markdown",
+              "text"
             ],
-            "default": null,
-            "description": "Optional fact rows emitted by this tool invocation",
-            "title": "Evidence"
-          }
-        },
-        "required": [
-          "call_id",
-          "tool_name",
-          "summary",
-          "duration_ms"
-        ],
-        "title": "SseToolEndPayload",
-        "type": "object"
-      },
-      "SseTextPayload": {
-        "additionalProperties": false,
-        "description": "SSE `text`: one streamed prose fragment.",
-        "properties": {
+            "title": "Format",
+            "type": "string"
+          },
           "text": {
-            "description": "Text fragment to append to the flat parts buffer",
+            "minLength": 1,
             "title": "Text",
             "type": "string"
           }
@@ -10989,556 +10809,30 @@
         "required": [
           "text"
         ],
-        "title": "SseTextPayload",
+        "title": "AnswerPayload",
         "type": "object"
       },
-      "SseRefPayload": {
+      "ArtifactEvent": {
         "additionalProperties": false,
-        "description": "SSE `ref`: one streamed fact reference.",
+        "description": "Artifact emission envelope.",
         "properties": {
-          "fact_id": {
-            "description": "FactRow.id already emitted via `fact`",
+          "event": {
+            "const": "artifact",
+            "default": "artifact",
+            "title": "Event",
+            "type": "string"
+          },
+          "run_id": {
             "minLength": 1,
-            "title": "Fact Id",
-            "type": "string"
-          }
-        },
-        "required": [
-          "fact_id"
-        ],
-        "title": "SseRefPayload",
-        "type": "object"
-      },
-      "SseApprovalPayload": {
-        "additionalProperties": false,
-        "description": "SSE `approval`: a pending ledger mutation awaiting user confirmation.",
-        "properties": {
-          "proposal_id": {
-            "minLength": 1,
-            "title": "Proposal Id",
+            "title": "Run Id",
             "type": "string"
           },
-          "action_type": {
-            "minLength": 1,
-            "title": "Action Type",
-            "type": "string"
-          },
-          "summary": {
-            "minLength": 1,
-            "title": "Summary",
-            "type": "string"
-          },
-          "details": {
-            "additionalProperties": true,
-            "title": "Details",
-            "type": "object"
-          },
-          "impact": {
-            "anyOf": [
-              {
-                "additionalProperties": true,
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Impact"
-          }
-        },
-        "required": [
-          "proposal_id",
-          "action_type",
-          "summary"
-        ],
-        "title": "SseApprovalPayload",
-        "type": "object"
-      },
-      "SseDonePayload": {
-        "$defs": {
-          "AnalysisRefPart": {
-            "additionalProperties": false,
-            "description": "Structured fact reference for the simplified analysis stream.",
-            "properties": {
-              "type": {
-                "const": "ref",
-                "default": "ref",
-                "description": "Inline analysis part discriminator",
-                "title": "Type",
-                "type": "string"
-              },
-              "fact_id": {
-                "description": "FactRow.id already emitted to the client",
-                "minLength": 1,
-                "title": "Fact Id",
-                "type": "string"
-              }
-            },
-            "required": [
-              "fact_id"
-            ],
-            "title": "AnalysisRefPart",
-            "type": "object"
-          },
-          "AnalysisTextPart": {
-            "additionalProperties": false,
-            "description": "Flat text fragment for the simplified analysis stream.",
-            "properties": {
-              "type": {
-                "const": "text",
-                "default": "text",
-                "description": "Inline analysis part discriminator",
-                "title": "Type",
-                "type": "string"
-              },
-              "text": {
-                "description": "Natural-language text fragment",
-                "title": "Text",
-                "type": "string"
-              }
-            },
-            "required": [
-              "text"
-            ],
-            "title": "AnalysisTextPart",
-            "type": "object"
-          },
-          "FactRow": {
-            "additionalProperties": false,
-            "description": "Single fact row for structured provenance alongside markdown.\n\nIdentifiers link to formula-to-fact mappings and client-side rendering.",
-            "properties": {
-              "id": {
-                "description": "Stable fact identifier for cross-references (e.g. formula_fact_ids)",
-                "title": "Id",
-                "type": "string"
-              },
-              "source": {
-                "description": "Data source: quant (ledger), calc (computed), scout (market/external)",
-                "enum": [
-                  "quant",
-                  "calc",
-                  "scout"
-                ],
-                "title": "Source",
-                "type": "string"
-              },
-              "kind": {
-                "description": "Fact category for structured rendering and grouping",
-                "enum": [
-                  "metric",
-                  "price",
-                  "ratio",
-                  "cashflow",
-                  "simulation",
-                  "derived"
-                ],
-                "title": "Kind",
-                "type": "string"
-              },
-              "label": {
-                "description": "Human-readable label (e.g., 'Net Worth', 'Runway')",
-                "title": "Label",
-                "type": "string"
-              },
-              "numeric_value": {
-                "anyOf": [
-                  {
-                    "type": "number"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null,
-                "description": "Numeric value when the fact has machine-readable magnitude",
-                "title": "Numeric Value"
-              },
-              "display_value": {
-                "description": "Formatted value string for display surfaces",
-                "title": "Display Value",
-                "type": "string"
-              },
-              "unit": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null,
-                "description": "Unit label such as percent, months, shares, or currency",
-                "title": "Unit"
-              },
-              "currency": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null,
-                "description": "Currency code when the fact is currency-denominated",
-                "title": "Currency"
-              },
-              "query_timestamp": {
-                "description": "ISO timestamp when the underlying data was fetched or derived",
-                "title": "Query Timestamp",
-                "type": "string"
-              },
-              "tool_name": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null,
-                "description": "Tool or workflow name that produced this fact",
-                "title": "Tool Name"
-              },
-              "api_endpoint": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null,
-                "description": "Endpoint or internal query identifier for provenance",
-                "title": "Api Endpoint"
-              },
-              "field_path": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null,
-                "description": "Path to the originating field in the source payload",
-                "title": "Field Path"
-              },
-              "raw_fields": {
-                "anyOf": [
-                  {
-                    "items": {
-                      "type": "string"
-                    },
-                    "type": "array"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null,
-                "description": "Raw source fields used to construct this fact",
-                "title": "Raw Fields"
-              },
-              "url": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null,
-                "description": "External URL for scout facts when applicable",
-                "title": "Url"
-              },
-              "calculation_method": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null,
-                "description": "Human-readable derivation note for calculated facts",
-                "title": "Calculation Method"
-              },
-              "confidence": {
-                "anyOf": [
-                  {
-                    "type": "number"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null,
-                "description": "Optional confidence score for non-deterministic facts",
-                "title": "Confidence"
-              },
-              "fact_scope": {
-                "description": "Scope of the fact for downstream display and trust semantics",
-                "enum": [
-                  "user_financial",
-                  "external_market",
-                  "derived"
-                ],
-                "title": "Fact Scope",
-                "type": "string"
-              },
-              "group": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null,
-                "description": "Optional UI grouping key",
-                "title": "Group"
-              },
-              "display_order": {
-                "anyOf": [
-                  {
-                    "type": "integer"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null,
-                "description": "Optional stable ordering within a group or section",
-                "title": "Display Order"
-              }
-            },
-            "required": [
-              "id",
-              "source",
-              "kind",
-              "label",
-              "display_value",
-              "query_timestamp",
-              "fact_scope"
-            ],
-            "title": "FactRow",
-            "type": "object"
-          },
-          "SourceRow": {
-            "additionalProperties": false,
-            "description": "Structured external source surfaced by native xAI tools.",
-            "properties": {
-              "url": {
-                "description": "Canonical source URL",
-                "title": "Url",
-                "type": "string"
-              },
-              "title": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null,
-                "description": "Optional source title",
-                "title": "Title"
-              },
-              "source_type": {
-                "default": "web",
-                "description": "Source family such as web or x",
-                "title": "Source Type",
-                "type": "string"
-              }
-            },
-            "required": [
-              "url"
-            ],
-            "title": "SourceRow",
-            "type": "object"
-          },
-          "SseApprovalPayload": {
-            "additionalProperties": false,
-            "description": "SSE `approval`: a pending ledger mutation awaiting user confirmation.",
-            "properties": {
-              "proposal_id": {
-                "minLength": 1,
-                "title": "Proposal Id",
-                "type": "string"
-              },
-              "action_type": {
-                "minLength": 1,
-                "title": "Action Type",
-                "type": "string"
-              },
-              "summary": {
-                "minLength": 1,
-                "title": "Summary",
-                "type": "string"
-              },
-              "details": {
-                "additionalProperties": true,
-                "title": "Details",
-                "type": "object"
-              },
-              "impact": {
-                "anyOf": [
-                  {
-                    "additionalProperties": true,
-                    "type": "object"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null,
-                "title": "Impact"
-              }
-            },
-            "required": [
-              "proposal_id",
-              "action_type",
-              "summary"
-            ],
-            "title": "SseApprovalPayload",
-            "type": "object"
-          },
-          "UsageSummary": {
-            "additionalProperties": false,
-            "description": "Compact token accounting for the final Responses turn.",
-            "properties": {
-              "input_tokens": {
-                "default": 0,
-                "title": "Input Tokens",
-                "type": "integer"
-              },
-              "output_tokens": {
-                "default": 0,
-                "title": "Output Tokens",
-                "type": "integer"
-              },
-              "reasoning_tokens": {
-                "default": 0,
-                "title": "Reasoning Tokens",
-                "type": "integer"
-              }
-            },
-            "title": "UsageSummary",
-            "type": "object"
-          }
-        },
-        "additionalProperties": false,
-        "description": "SSE `done`: terminal flat artifact for the Responses-native stream.",
-        "properties": {
-          "response_id": {
-            "description": "Final xAI response id",
-            "title": "Response Id",
-            "type": "string"
-          },
-          "parts": {
-            "description": "Ordered flat parts composing the final analysis",
-            "items": {
-              "discriminator": {
-                "mapping": {
-                  "ref": "#/components/schemas/AnalysisRefPart",
-                  "text": "#/components/schemas/AnalysisTextPart"
-                },
-                "propertyName": "type"
-              },
-              "oneOf": [
-                {
-                  "$ref": "#/components/schemas/AnalysisTextPart"
-                },
-                {
-                  "$ref": "#/components/schemas/AnalysisRefPart"
-                }
-              ]
-            },
-            "title": "Parts",
-            "type": "array"
-          },
-          "facts": {
-            "description": "Full fact table snapshot aligned with `parts`",
-            "items": {
-              "$ref": "#/components/schemas/FactRow"
-            },
-            "title": "Facts",
-            "type": "array"
-          },
-          "sources": {
-            "description": "External sources gathered during native tool execution",
-            "items": {
-              "$ref": "#/components/schemas/SourceRow"
-            },
-            "title": "Sources",
-            "type": "array"
-          },
-          "approvals": {
-            "description": "Pending approval cards surfaced during the turn",
-            "items": {
-              "$ref": "#/components/schemas/SseApprovalPayload"
-            },
-            "title": "Approvals",
-            "type": "array"
-          },
-          "usage": {
-            "$ref": "#/components/schemas/UsageSummary",
-            "description": "Final token usage summary"
-          },
-          "duration_ms": {
-            "description": "End-to-end pipeline duration in milliseconds",
+          "sequence": {
             "minimum": 0,
-            "title": "Duration Ms",
+            "title": "Sequence",
             "type": "integer"
           },
-          "formulas": {
-            "additionalProperties": {
-              "type": "string"
-            },
-            "description": "Optional LaTeX keyed formulas from Quant",
-            "title": "Formulas",
-            "type": "object"
-          },
-          "formula_fact_ids": {
-            "additionalProperties": {
-              "items": {
-                "type": "string"
-              },
-              "type": "array"
-            },
-            "description": "Optional formula-to-fact linkage for structured replay",
-            "title": "Formula Fact Ids",
-            "type": "object"
-          }
-        },
-        "required": [
-          "response_id",
-          "duration_ms"
-        ],
-        "title": "SseDonePayload",
-        "type": "object"
-      },
-      "SseErrorPayload": {
-        "additionalProperties": false,
-        "description": "SSE `error`: terminal or inline failure envelope.",
-        "properties": {
-          "detail": {
-            "description": "Human-readable error message",
-            "title": "Detail",
-            "type": "string"
-          },
-          "code": {
+          "node": {
             "anyOf": [
               {
                 "type": "string"
@@ -11548,29 +10842,49 @@
               }
             ],
             "default": null,
-            "description": "Machine-readable error code",
-            "title": "Code"
+            "description": "LangGraph node name when the event maps cleanly to one node.",
+            "title": "Node"
           },
-          "recoverable": {
-            "default": true,
-            "description": "Whether the client may retry",
-            "title": "Recoverable",
-            "type": "boolean"
+          "provenance": {
+            "items": {
+              "$ref": "#/components/schemas/ProvenanceRecord"
+            },
+            "title": "Provenance",
+            "type": "array"
+          },
+          "artifact": {
+            "$ref": "#/components/schemas/ArtifactPayload"
           }
         },
         "required": [
-          "detail"
+          "run_id",
+          "sequence",
+          "artifact"
         ],
-        "title": "SseErrorPayload",
+        "title": "ArtifactEvent",
         "type": "object"
       },
-      "SseSourcePayload": {
+      "ArtifactPayload": {
         "additionalProperties": false,
-        "description": "SSE `source`: one external source surfaced during streaming.",
+        "description": "Renderable artifact emitted during or after a run.",
         "properties": {
-          "url": {
-            "description": "Canonical source URL",
-            "title": "Url",
+          "artifact_id": {
+            "minLength": 1,
+            "title": "Artifact Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "table",
+              "chart",
+              "json",
+              "markdown",
+              "text",
+              "formula",
+              "timeseries",
+              "other"
+            ],
+            "title": "Kind",
             "type": "string"
           },
           "title": {
@@ -11583,21 +10897,1112 @@
               }
             ],
             "default": null,
-            "description": "Optional source title",
             "title": "Title"
           },
-          "source_type": {
-            "default": "web",
-            "description": "Source family such as web or x",
-            "title": "Source Type",
+          "mime_type": {
+            "minLength": 1,
+            "title": "Mime Type",
             "type": "string"
+          },
+          "data": {
+            "$ref": "#/components/schemas/JsonValue",
+            "description": "Artifact payload suitable for JSON serialization and replay."
+          },
+          "provenance_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Provenance Ids",
+            "type": "array"
+          },
+          "metadata": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "title": "Metadata",
+            "type": "object"
           }
         },
         "required": [
-          "url"
+          "artifact_id",
+          "kind",
+          "mime_type",
+          "data"
         ],
-        "title": "SseSourcePayload",
+        "title": "ArtifactPayload",
         "type": "object"
+      },
+      "EvidencePayload": {
+        "additionalProperties": false,
+        "description": "Terminal evidence bundle paired with the final answer.",
+        "properties": {
+          "records": {
+            "items": {
+              "$ref": "#/components/schemas/EvidenceRecord"
+            },
+            "title": "Records",
+            "type": "array"
+          },
+          "provenance": {
+            "items": {
+              "$ref": "#/components/schemas/ProvenanceRecord"
+            },
+            "title": "Provenance",
+            "type": "array"
+          }
+        },
+        "title": "EvidencePayload",
+        "type": "object"
+      },
+      "EvidenceRecord": {
+        "additionalProperties": false,
+        "description": "Structured evidence record decoupled from any citation rendering format.",
+        "properties": {
+          "record_id": {
+            "minLength": 1,
+            "title": "Record Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "fact",
+              "metric",
+              "finding",
+              "verification",
+              "calculation",
+              "quote"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "minLength": 1,
+            "title": "Label",
+            "type": "string"
+          },
+          "summary": {
+            "minLength": 1,
+            "title": "Summary",
+            "type": "string"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/JsonValue"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Structured machine-readable payload for downstream rendering."
+          },
+          "confidence": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Confidence"
+          },
+          "provenance_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Provenance Ids",
+            "type": "array"
+          },
+          "metadata": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "title": "Metadata",
+            "type": "object"
+          }
+        },
+        "required": [
+          "record_id",
+          "kind",
+          "label",
+          "summary"
+        ],
+        "title": "EvidenceRecord",
+        "type": "object"
+      },
+      "JsonValue": {},
+      "PhaseEvent": {
+        "additionalProperties": false,
+        "description": "Phase transition or phase progress envelope.",
+        "properties": {
+          "event": {
+            "const": "phase",
+            "default": "phase",
+            "title": "Event",
+            "type": "string"
+          },
+          "run_id": {
+            "minLength": 1,
+            "title": "Run Id",
+            "type": "string"
+          },
+          "sequence": {
+            "minimum": 0,
+            "title": "Sequence",
+            "type": "integer"
+          },
+          "node": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "LangGraph node name when the event maps cleanly to one node.",
+            "title": "Node"
+          },
+          "phase": {
+            "minLength": 1,
+            "title": "Phase",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "started",
+              "completed",
+              "failed"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Message"
+          },
+          "metadata": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "title": "Metadata",
+            "type": "object"
+          }
+        },
+        "required": [
+          "run_id",
+          "sequence",
+          "phase",
+          "status"
+        ],
+        "title": "PhaseEvent",
+        "type": "object"
+      },
+      "ProvenanceLocator": {
+        "additionalProperties": false,
+        "description": "Stable source locator for future citation and replay layers.",
+        "properties": {
+          "uri": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Canonical resource identifier such as a URL or internal URI.",
+            "title": "Uri"
+          },
+          "path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Logical path inside the resource payload.",
+            "title": "Path"
+          },
+          "record_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Stable record identifier inside the upstream source.",
+            "title": "Record Key"
+          },
+          "start_char": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Optional inclusive text span start within the source.",
+            "title": "Start Char"
+          },
+          "end_char": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Optional exclusive text span end within the source.",
+            "title": "End Char"
+          }
+        },
+        "title": "ProvenanceLocator",
+        "type": "object"
+      },
+      "ProvenanceRecord": {
+        "additionalProperties": false,
+        "description": "Internal provenance unit carried through retrieval, tools, and final output.",
+        "properties": {
+          "provenance_id": {
+            "minLength": 1,
+            "title": "Provenance Id",
+            "type": "string"
+          },
+          "source_kind": {
+            "enum": [
+              "ledger",
+              "tool",
+              "memory",
+              "document",
+              "web",
+              "market",
+              "user",
+              "system",
+              "derived"
+            ],
+            "title": "Source Kind",
+            "type": "string"
+          },
+          "title": {
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          },
+          "snippet": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Short human-readable excerpt or summary from the source.",
+            "title": "Snippet"
+          },
+          "locator": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProvenanceLocator"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "metadata": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "title": "Metadata",
+            "type": "object"
+          }
+        },
+        "required": [
+          "provenance_id",
+          "source_kind",
+          "title"
+        ],
+        "title": "ProvenanceRecord",
+        "type": "object"
+      },
+      "RetrievalEvent": {
+        "additionalProperties": false,
+        "description": "Context retrieval envelope.",
+        "properties": {
+          "event": {
+            "const": "retrieval",
+            "default": "retrieval",
+            "title": "Event",
+            "type": "string"
+          },
+          "run_id": {
+            "minLength": 1,
+            "title": "Run Id",
+            "type": "string"
+          },
+          "sequence": {
+            "minimum": 0,
+            "title": "Sequence",
+            "type": "integer"
+          },
+          "node": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "LangGraph node name when the event maps cleanly to one node.",
+            "title": "Node"
+          },
+          "source": {
+            "enum": [
+              "memory",
+              "knowledge",
+              "success_cases",
+              "domain_knowledge",
+              "web",
+              "market",
+              "ledger",
+              "other"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "query": {
+            "minLength": 1,
+            "title": "Query",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/RetrievalItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "duration_ms": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Duration Ms"
+          }
+        },
+        "required": [
+          "run_id",
+          "sequence",
+          "source",
+          "query"
+        ],
+        "title": "RetrievalEvent",
+        "type": "object"
+      },
+      "RetrievalItem": {
+        "additionalProperties": false,
+        "description": "Single retrieved context item surfaced during a retrieval step.",
+        "properties": {
+          "provenance": {
+            "$ref": "#/components/schemas/ProvenanceRecord"
+          },
+          "score": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Score"
+          }
+        },
+        "required": [
+          "provenance"
+        ],
+        "title": "RetrievalItem",
+        "type": "object"
+      },
+      "RunCompletedEvent": {
+        "additionalProperties": false,
+        "description": "Successful terminal envelope.",
+        "properties": {
+          "event": {
+            "const": "run_completed",
+            "default": "run_completed",
+            "title": "Event",
+            "type": "string"
+          },
+          "run_id": {
+            "minLength": 1,
+            "title": "Run Id",
+            "type": "string"
+          },
+          "sequence": {
+            "minimum": 0,
+            "title": "Sequence",
+            "type": "integer"
+          },
+          "node": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "LangGraph node name when the event maps cleanly to one node.",
+            "title": "Node"
+          },
+          "output": {
+            "$ref": "#/components/schemas/RunOutput"
+          }
+        },
+        "required": [
+          "run_id",
+          "sequence",
+          "output"
+        ],
+        "title": "RunCompletedEvent",
+        "type": "object"
+      },
+      "RunError": {
+        "additionalProperties": false,
+        "description": "Terminal failure payload.",
+        "properties": {
+          "code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Code"
+          },
+          "message": {
+            "minLength": 1,
+            "title": "Message",
+            "type": "string"
+          },
+          "retryable": {
+            "default": false,
+            "title": "Retryable",
+            "type": "boolean"
+          },
+          "details": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "title": "Details",
+            "type": "object"
+          }
+        },
+        "required": [
+          "message"
+        ],
+        "title": "RunError",
+        "type": "object"
+      },
+      "RunFailedEvent": {
+        "additionalProperties": false,
+        "description": "Failed terminal envelope.",
+        "properties": {
+          "event": {
+            "const": "run_failed",
+            "default": "run_failed",
+            "title": "Event",
+            "type": "string"
+          },
+          "run_id": {
+            "minLength": 1,
+            "title": "Run Id",
+            "type": "string"
+          },
+          "sequence": {
+            "minimum": 0,
+            "title": "Sequence",
+            "type": "integer"
+          },
+          "node": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "LangGraph node name when the event maps cleanly to one node.",
+            "title": "Node"
+          },
+          "error": {
+            "$ref": "#/components/schemas/RunError"
+          }
+        },
+        "required": [
+          "run_id",
+          "sequence",
+          "error"
+        ],
+        "title": "RunFailedEvent",
+        "type": "object"
+      },
+      "RunOutput": {
+        "additionalProperties": false,
+        "description": "Terminal run payload exposed to consumers on completion.",
+        "properties": {
+          "answer": {
+            "$ref": "#/components/schemas/AnswerPayload"
+          },
+          "evidence": {
+            "$ref": "#/components/schemas/EvidencePayload"
+          },
+          "artifacts": {
+            "items": {
+              "$ref": "#/components/schemas/ArtifactPayload"
+            },
+            "title": "Artifacts",
+            "type": "array"
+          },
+          "usage": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TokenUsage"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "duration_ms": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Duration Ms"
+          }
+        },
+        "required": [
+          "answer"
+        ],
+        "title": "RunOutput",
+        "type": "object"
+      },
+      "RunStartedEvent": {
+        "additionalProperties": false,
+        "description": "Start-of-run envelope.",
+        "properties": {
+          "event": {
+            "const": "run_started",
+            "default": "run_started",
+            "title": "Event",
+            "type": "string"
+          },
+          "run_id": {
+            "minLength": 1,
+            "title": "Run Id",
+            "type": "string"
+          },
+          "sequence": {
+            "minimum": 0,
+            "title": "Sequence",
+            "type": "integer"
+          },
+          "node": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "LangGraph node name when the event maps cleanly to one node.",
+            "title": "Node"
+          },
+          "graph": {
+            "default": "vestry",
+            "minLength": 1,
+            "title": "Graph",
+            "type": "string"
+          },
+          "input": {
+            "minLength": 1,
+            "title": "Input",
+            "type": "string"
+          },
+          "thread_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Thread Id"
+          },
+          "assistant_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Assistant Id"
+          },
+          "metadata": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "title": "Metadata",
+            "type": "object"
+          }
+        },
+        "required": [
+          "run_id",
+          "sequence",
+          "input"
+        ],
+        "title": "RunStartedEvent",
+        "type": "object"
+      },
+      "TokenUsage": {
+        "additionalProperties": false,
+        "description": "Compact token accounting for the completed run.",
+        "properties": {
+          "input_tokens": {
+            "default": 0,
+            "minimum": 0,
+            "title": "Input Tokens",
+            "type": "integer"
+          },
+          "output_tokens": {
+            "default": 0,
+            "minimum": 0,
+            "title": "Output Tokens",
+            "type": "integer"
+          },
+          "reasoning_tokens": {
+            "default": 0,
+            "minimum": 0,
+            "title": "Reasoning Tokens",
+            "type": "integer"
+          }
+        },
+        "title": "TokenUsage",
+        "type": "object"
+      },
+      "ToolCallEvent": {
+        "additionalProperties": false,
+        "description": "Tool invocation envelope.",
+        "properties": {
+          "event": {
+            "const": "tool_call",
+            "default": "tool_call",
+            "title": "Event",
+            "type": "string"
+          },
+          "run_id": {
+            "minLength": 1,
+            "title": "Run Id",
+            "type": "string"
+          },
+          "sequence": {
+            "minimum": 0,
+            "title": "Sequence",
+            "type": "integer"
+          },
+          "node": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "LangGraph node name when the event maps cleanly to one node.",
+            "title": "Node"
+          },
+          "call_id": {
+            "minLength": 1,
+            "title": "Call Id",
+            "type": "string"
+          },
+          "tool_name": {
+            "minLength": 1,
+            "title": "Tool Name",
+            "type": "string"
+          },
+          "arguments": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "title": "Arguments",
+            "type": "object"
+          }
+        },
+        "required": [
+          "run_id",
+          "sequence",
+          "call_id",
+          "tool_name"
+        ],
+        "title": "ToolCallEvent",
+        "type": "object"
+      },
+      "ToolResultEvent": {
+        "additionalProperties": false,
+        "description": "Tool result envelope.",
+        "properties": {
+          "event": {
+            "const": "tool_result",
+            "default": "tool_result",
+            "title": "Event",
+            "type": "string"
+          },
+          "run_id": {
+            "minLength": 1,
+            "title": "Run Id",
+            "type": "string"
+          },
+          "sequence": {
+            "minimum": 0,
+            "title": "Sequence",
+            "type": "integer"
+          },
+          "node": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "LangGraph node name when the event maps cleanly to one node.",
+            "title": "Node"
+          },
+          "call_id": {
+            "minLength": 1,
+            "title": "Call Id",
+            "type": "string"
+          },
+          "tool_name": {
+            "minLength": 1,
+            "title": "Tool Name",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "success",
+              "error"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "summary": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Summary"
+          },
+          "output": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/JsonValue"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "provenance": {
+            "items": {
+              "$ref": "#/components/schemas/ProvenanceRecord"
+            },
+            "title": "Provenance",
+            "type": "array"
+          },
+          "evidence": {
+            "items": {
+              "$ref": "#/components/schemas/EvidenceRecord"
+            },
+            "title": "Evidence",
+            "type": "array"
+          },
+          "artifacts": {
+            "items": {
+              "$ref": "#/components/schemas/ArtifactPayload"
+            },
+            "title": "Artifacts",
+            "type": "array"
+          },
+          "duration_ms": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Duration Ms"
+          }
+        },
+        "required": [
+          "run_id",
+          "sequence",
+          "call_id",
+          "tool_name",
+          "status"
+        ],
+        "title": "ToolResultEvent",
+        "type": "object"
+      },
+      "VerificationEvent": {
+        "additionalProperties": false,
+        "description": "Verification envelope for deterministic or semantic checks.",
+        "properties": {
+          "event": {
+            "const": "verification",
+            "default": "verification",
+            "title": "Event",
+            "type": "string"
+          },
+          "run_id": {
+            "minLength": 1,
+            "title": "Run Id",
+            "type": "string"
+          },
+          "sequence": {
+            "minimum": 0,
+            "title": "Sequence",
+            "type": "integer"
+          },
+          "node": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "LangGraph node name when the event maps cleanly to one node.",
+            "title": "Node"
+          },
+          "verifier": {
+            "default": "guardian",
+            "minLength": 1,
+            "title": "Verifier",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "passed",
+              "flagged",
+              "failed"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "summary": {
+            "minLength": 1,
+            "title": "Summary",
+            "type": "string"
+          },
+          "provenance": {
+            "items": {
+              "$ref": "#/components/schemas/ProvenanceRecord"
+            },
+            "title": "Provenance",
+            "type": "array"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/VerificationIssue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "evidence": {
+            "items": {
+              "$ref": "#/components/schemas/EvidenceRecord"
+            },
+            "title": "Evidence",
+            "type": "array"
+          }
+        },
+        "required": [
+          "run_id",
+          "sequence",
+          "status",
+          "summary"
+        ],
+        "title": "VerificationEvent",
+        "type": "object"
+      },
+      "VerificationIssue": {
+        "additionalProperties": false,
+        "description": "Structured verification issue surfaced by a verifier.",
+        "properties": {
+          "severity": {
+            "enum": [
+              "info",
+              "warning",
+              "error"
+            ],
+            "title": "Severity",
+            "type": "string"
+          },
+          "message": {
+            "minLength": 1,
+            "title": "Message",
+            "type": "string"
+          },
+          "evidence_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Evidence Id"
+          }
+        },
+        "required": [
+          "severity",
+          "message"
+        ],
+        "title": "VerificationIssue",
+        "type": "object"
+      },
+      "RuntimeStreamEvent": {
+        "discriminator": {
+          "mapping": {
+            "answer_delta": "#/components/schemas/AnswerDeltaEvent",
+            "artifact": "#/components/schemas/ArtifactEvent",
+            "phase": "#/components/schemas/PhaseEvent",
+            "retrieval": "#/components/schemas/RetrievalEvent",
+            "run_completed": "#/components/schemas/RunCompletedEvent",
+            "run_failed": "#/components/schemas/RunFailedEvent",
+            "run_started": "#/components/schemas/RunStartedEvent",
+            "tool_call": "#/components/schemas/ToolCallEvent",
+            "tool_result": "#/components/schemas/ToolResultEvent",
+            "verification": "#/components/schemas/VerificationEvent"
+          },
+          "propertyName": "event"
+        },
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/RunStartedEvent"
+          },
+          {
+            "$ref": "#/components/schemas/PhaseEvent"
+          },
+          {
+            "$ref": "#/components/schemas/RetrievalEvent"
+          },
+          {
+            "$ref": "#/components/schemas/ToolCallEvent"
+          },
+          {
+            "$ref": "#/components/schemas/ToolResultEvent"
+          },
+          {
+            "$ref": "#/components/schemas/VerificationEvent"
+          },
+          {
+            "$ref": "#/components/schemas/AnswerDeltaEvent"
+          },
+          {
+            "$ref": "#/components/schemas/ArtifactEvent"
+          },
+          {
+            "$ref": "#/components/schemas/RunCompletedEvent"
+          },
+          {
+            "$ref": "#/components/schemas/RunFailedEvent"
+          }
+        ]
       }
     }
   }

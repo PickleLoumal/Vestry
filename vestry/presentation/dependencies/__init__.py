@@ -13,9 +13,6 @@ Service Providers:
     get_analysis_service:
         Returns configured AnalysisService instance.
 
-    get_pipeline_service:
-        Returns PipelineService with all agents wired up.
-
 Agent Providers:
     get_scout_agent, get_quant_agent, get_guardian_agent:
         Individual agent factory functions.
@@ -33,12 +30,11 @@ Type Aliases:
 Usage:
     In route handlers::
 
-        @router.post("/analyze/stream")
-        async def analyze_stream(
-            request: AnalyzeRequest,
-            service: PipelineServiceDep  # Type alias with Depends
-        ) -> Response:
-            return service.deep_scan_stream(request.query)
+        @router.get("/agents/sessions")
+        async def get_sessions(
+            service: AnalysisServiceDep
+        ) -> list[str]:
+            return await service.get_sessions()
 
 Design:
     Dependencies are singletons per request by default. For true
@@ -52,18 +48,20 @@ from vestry.presentation.dependencies.auth import (
 from vestry.presentation.dependencies.providers import (
     # Type aliases for cleaner signatures
     GuardianAgentDep,
-    OrchestratorDep,
-    PipelineServiceDep,
+    LangGraphChatServiceDep,
     QuantAgentDep,
     ScoutAgentDep,
     get_analysis_service,
     get_guardian_agent,
+    get_graph_runtime_service,
+    get_knowledge_store,
+    get_langgraph_chat_service,
+    get_langgraph_retrieval_service,
     get_memory_service,
-    get_orchestrator,
-    get_pipeline_service,
     get_proposal_service,
     get_quant_agent,
     get_scout_agent,
+    get_session_history_service,
 )
 
 __all__ = [
@@ -74,15 +72,17 @@ __all__ = [
     "get_analysis_service",
     "get_guardian_agent",
     "get_memory_service",
-    "get_orchestrator",
-    "get_pipeline_service",
     "get_proposal_service",
     "get_quant_agent",
     "get_scout_agent",
+    "get_session_history_service",
     # Type aliases
     "GuardianAgentDep",
-    "OrchestratorDep",
-    "PipelineServiceDep",
+    "LangGraphChatServiceDep",
     "QuantAgentDep",
     "ScoutAgentDep",
+    "get_graph_runtime_service",
+    "get_knowledge_store",
+    "get_langgraph_chat_service",
+    "get_langgraph_retrieval_service",
 ]

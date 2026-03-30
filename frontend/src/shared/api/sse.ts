@@ -1,107 +1,389 @@
 import { z } from 'zod'
 
-import {
-  AnalysisPartSchema,
-  FactRowSchema,
-  SourceRowSchema,
-  UsageSummarySchema,
-} from './streaming'
+type JsonValue =
+  | string
+  | number
+  | boolean
+  | null
+  | JsonValue[]
+  | { [key: string]: JsonValue }
 
-export const SseThinkingPayloadSchema = z.object({
-  reasoning_tokens: z.number().min(0).default(0),
-  text: z.string().nullable().optional(),
+const JsonValueSchema: z.ZodType<JsonValue> = z.lazy(() =>
+  z.union([
+    z.string(),
+    z.number(),
+    z.boolean(),
+    z.null(),
+    z.array(JsonValueSchema),
+    z.record(JsonValueSchema),
+  ])
+)
+
+const JsonObjectSchema = z.record(JsonValueSchema)
+const NonBlankStringSchema = z
+  .string()
+  .min(1)
+  .refine((value) => value.trim().length > 0, 'Expected non-whitespace text')
+
+const RuntimeEventBaseSchema = z.object({
+  run_id: z.string().min(1),
+  sequence: z.number().int().min(0),
+  node: z.string().nullable().optional().default(null),
 })
 
-export const SseToolStartPayloadSchema = z.object({
+export const ProvenanceLocatorSchema = z.object({
+  uri: z.string().nullable().optional().default(null),
+  path: z.string().nullable().optional().default(null),
+  record_key: z.string().nullable().optional().default(null),
+  start_char: z.number().int().min(0).nullable().optional().default(null),
+  end_char: z.number().int().min(0).nullable().optional().default(null),
+})
+
+export const ProvenanceRecordSchema = z.object({
+  provenance_id: z.string().min(1),
+  source_kind: z.enum([
+    'ledger',
+    'tool',
+    'memory',
+    'document',
+    'web',
+    'market',
+    'user',
+    'system',
+    'derived',
+  ]),
+  title: z.string().min(1),
+  snippet: z.string().nullable().optional().default(null),
+  locator: ProvenanceLocatorSchema.nullable().optional().default(null),
+  metadata: JsonObjectSchema.optional().default({}),
+})
+
+export const EvidenceRecordSchema = z.object({
+  record_id: z.string().min(1),
+  kind: z.enum(['fact', 'metric', 'finding', 'verification', 'calculation', 'quote']),
+  label: z.string().min(1),
+  summary: z.string().min(1),
+  value: JsonValueSchema.nullable().optional().default(null),
+  confidence: z.number().min(0).max(1).nullable().optional().default(null),
+  provenance_ids: z.array(z.string()).default([]),
+  metadata: JsonObjectSchema.optional().default({}),
+})
+
+export const ArtifactPayloadSchema = z.object({
+  artifact_id: z.string().min(1),
+  kind: z.enum([
+    'table',
+    'chart',
+    'json',
+    'markdown',
+    'text',
+    'formula',
+    'timeseries',
+    'other',
+  ]),
+  title: z.string().nullable().optional().default(null),
+  mime_type: z.string().min(1),
+  data: JsonValueSchema,
+  provenance_ids: z.array(z.string()).default([]),
+  metadata: JsonObjectSchema.optional().default({}),
+})
+
+export const RetrievalItemSchema = z.object({
+  provenance: ProvenanceRecordSchema,
+  score: z.number().min(0).max(1).nullable().optional().default(null),
+})
+
+export const VerificationIssueSchema = z.object({
+  severity: z.enum(['info', 'warning', 'error']),
+  message: z.string().min(1),
+  evidence_id: z.string().nullable().optional().default(null),
+})
+
+type EvidenceLinkageEnvelope = {
+  records: Array<{ record_id: string; provenance_ids: string[] }>
+  provenance: Array<{ provenance_id: string }>
+  artifacts?: Array<{ artifact_id: string; provenance_ids: string[] }>
+  issues?: Array<{ evidence_id: string | null }>
+}
+
+const collectEvidenceLinkageIssues = (
+  envelope: EvidenceLinkageEnvelope
+): z.ZodIssue[] => {
+  const issues: z.ZodIssue[] = []
+  const seenProvenanceIds = new Set<string>()
+  for (const [index, record] of envelope.provenance.entries()) {
+    if (seenProvenanceIds.has(record.provenance_id)) {
+      issues.push({
+        code: z.ZodIssueCode.custom,
+        message: `Duplicate provenance_id "${record.provenance_id}"`,
+        path: ['provenance', index, 'provenance_id'],
+      })
+      continue
+    }
+
+    seenProvenanceIds.add(record.provenance_id)
+  }
+
+  const seenEvidenceIds = new Set<string>()
+  for (const [index, record] of envelope.records.entries()) {
+    if (seenEvidenceIds.has(record.record_id)) {
+      issues.push({
+        code: z.ZodIssueCode.custom,
+        message: `Duplicate record_id "${record.record_id}"`,
+        path: ['records', index, 'record_id'],
+      })
+    } else {
+      seenEvidenceIds.add(record.record_id)
+    }
+
+    for (const [provenanceIndex, provenanceId] of record.provenance_ids.entries()) {
+      if (!seenProvenanceIds.has(provenanceId)) {
+        issues.push({
+          code: z.ZodIssueCode.custom,
+          message: `Evidence record "${record.record_id}" references unknown provenance "${provenanceId}"`,
+          path: ['records', index, 'provenance_ids', provenanceIndex],
+        })
+      }
+    }
+  }
+
+  for (const [index, artifact] of (envelope.artifacts ?? []).entries()) {
+    for (const [provenanceIndex, provenanceId] of artifact.provenance_ids.entries()) {
+      if (!seenProvenanceIds.has(provenanceId)) {
+        issues.push({
+          code: z.ZodIssueCode.custom,
+          message: `Artifact "${artifact.artifact_id}" references unknown provenance "${provenanceId}"`,
+          path: ['artifacts', index, 'provenance_ids', provenanceIndex],
+        })
+      }
+    }
+  }
+
+  for (const [index, issue] of (envelope.issues ?? []).entries()) {
+    if (issue.evidence_id && !seenEvidenceIds.has(issue.evidence_id)) {
+      issues.push({
+        code: z.ZodIssueCode.custom,
+        message: `Verification issue references unknown evidence "${issue.evidence_id}"`,
+        path: ['issues', index, 'evidence_id'],
+      })
+    }
+  }
+
+  return issues
+}
+
+export const TokenUsageSchema = z.object({
+  input_tokens: z.number().default(0),
+  output_tokens: z.number().default(0),
+  reasoning_tokens: z.number().default(0),
+})
+
+export const AnswerPayloadSchema = z.object({
+  format: z.enum(['markdown', 'text']).default('markdown'),
+  text: NonBlankStringSchema,
+})
+
+export const EvidencePayloadSchema = z.object({
+  records: z.array(EvidenceRecordSchema).default([]),
+  provenance: z.array(ProvenanceRecordSchema).default([]),
+})
+
+export const RunOutputSchema = z.object({
+  answer: AnswerPayloadSchema,
+  evidence: EvidencePayloadSchema.optional().default({
+    records: [],
+    provenance: [],
+  }),
+  artifacts: z.array(ArtifactPayloadSchema).default([]),
+  usage: TokenUsageSchema.nullable().optional().default(null),
+  duration_ms: z.number().int().min(0).nullable().optional().default(null),
+})
+
+export const RunErrorSchema = z.object({
+  code: z.string().nullable().optional().default(null),
+  message: z.string().min(1),
+  retryable: z.boolean().default(false),
+  details: JsonObjectSchema.optional().default({}),
+})
+
+export const RunStartedEventSchema = RuntimeEventBaseSchema.extend({
+  event: z.literal('run_started'),
+  graph: z.string().default('vestry'),
+  input: NonBlankStringSchema,
+  thread_id: z.string().nullable().optional().default(null),
+  assistant_id: z.string().nullable().optional().default(null),
+  metadata: JsonObjectSchema.optional().default({}),
+})
+
+export const PhaseEventSchema = RuntimeEventBaseSchema.extend({
+  event: z.literal('phase'),
+  phase: z.string().min(1),
+  status: z.enum(['started', 'completed', 'failed']),
+  message: z.string().nullable().optional().default(null),
+  metadata: JsonObjectSchema.optional().default({}),
+})
+
+export const RetrievalEventSchema = RuntimeEventBaseSchema.extend({
+  event: z.literal('retrieval'),
+  source: z.enum([
+    'memory',
+    'knowledge',
+    'success_cases',
+    'domain_knowledge',
+    'web',
+    'market',
+    'ledger',
+    'other',
+  ]),
+  query: z.string().min(1),
+  items: z.array(RetrievalItemSchema).default([]),
+  duration_ms: z.number().int().min(0).nullable().optional().default(null),
+})
+
+export const ToolCallEventSchema = RuntimeEventBaseSchema.extend({
+  event: z.literal('tool_call'),
   call_id: z.string().min(1),
   tool_name: z.string().min(1),
-  is_native: z.boolean(),
+  arguments: JsonObjectSchema.optional().default({}),
 })
 
-export const SseToolEndPayloadSchema = z.object({
+export const ToolResultEventSchema = RuntimeEventBaseSchema.extend({
+  event: z.literal('tool_result'),
   call_id: z.string().min(1),
   tool_name: z.string().min(1),
+  status: z.enum(['success', 'error']),
+  summary: z.string().nullable().optional().default(null),
+  output: JsonValueSchema.nullable().optional().default(null),
+  provenance: z.array(ProvenanceRecordSchema).default([]),
+  evidence: z.array(EvidenceRecordSchema).default([]),
+  artifacts: z.array(ArtifactPayloadSchema).default([]),
+  duration_ms: z.number().int().min(0).nullable().optional().default(null),
+})
+
+export const VerificationEventSchema = RuntimeEventBaseSchema.extend({
+  event: z.literal('verification'),
+  verifier: z.string().default('guardian'),
+  status: z.enum(['passed', 'flagged', 'failed']),
   summary: z.string().min(1),
-  duration_ms: z.number().min(0),
-  evidence: z.array(FactRowSchema).nullable().optional(),
+  provenance: z.array(ProvenanceRecordSchema).default([]),
+  issues: z.array(VerificationIssueSchema).default([]),
+  evidence: z.array(EvidenceRecordSchema).default([]),
 })
 
-export const SseRefPayloadSchema = z.object({
-  fact_id: z.string().min(1),
+export const AnswerDeltaEventSchema = RuntimeEventBaseSchema.extend({
+  event: z.literal('answer_delta'),
+  format: z.enum(['markdown', 'text']).default('markdown'),
+  delta: z.string(),
 })
 
-export const SseApprovalPayloadSchema = z.object({
-  proposal_id: z.string().min(1),
-  action_type: z.string().min(1),
-  summary: z.string().min(1),
-  details: z.record(z.unknown()).default({}),
-  impact: z.record(z.unknown()).nullable().optional(),
+export const ArtifactEventSchema = RuntimeEventBaseSchema.extend({
+  event: z.literal('artifact'),
+  provenance: z.array(ProvenanceRecordSchema).default([]),
+  artifact: ArtifactPayloadSchema,
 })
 
-export const SseTextPayloadSchema = z.object({
-  text: z.string(),
+export const RunCompletedEventSchema = RuntimeEventBaseSchema.extend({
+  event: z.literal('run_completed'),
+  output: RunOutputSchema,
 })
 
-export const SseSourcePayloadSchema = SourceRowSchema
-
-export const SseDonePayloadSchema = z.object({
-  response_id: z.string().min(1),
-  parts: z.array(AnalysisPartSchema).default([]),
-  facts: z.array(FactRowSchema).default([]),
-  sources: z.array(SourceRowSchema).default([]),
-  approvals: z.array(SseApprovalPayloadSchema).default([]),
-  usage: UsageSummarySchema,
-  duration_ms: z.number().min(0),
-  formulas: z.record(z.string()).default({}),
-  formula_fact_ids: z.record(z.array(z.string())).default({}),
+export const RunFailedEventSchema = RuntimeEventBaseSchema.extend({
+  event: z.literal('run_failed'),
+  error: RunErrorSchema,
 })
 
-export const SseErrorPayloadSchema = z.object({
-  detail: z.string().min(1),
-  code: z.string().nullable().optional(),
-  recoverable: z.boolean().default(true),
-})
+export const RuntimeStreamEventSchema = z.discriminatedUnion('event', [
+  RunStartedEventSchema,
+  PhaseEventSchema,
+  RetrievalEventSchema,
+  ToolCallEventSchema,
+  ToolResultEventSchema,
+  VerificationEventSchema,
+  AnswerDeltaEventSchema,
+  ArtifactEventSchema,
+  RunCompletedEventSchema,
+  RunFailedEventSchema,
+])
 
-export const SseErrorChunkSchema = z.object({
-  type: z.literal('error'),
-  detail: z.string().min(1),
-  code: z.string().nullable().optional(),
-  recoverable: z.boolean().default(true),
-})
+const validateRuntimeEventLinkage = (event: RuntimeStreamEvent): RuntimeStreamEvent => {
+  let issues: z.ZodIssue[] = []
 
-export type SseThinkingPayload = z.infer<typeof SseThinkingPayloadSchema>
-export type SseToolStartPayload = z.infer<typeof SseToolStartPayloadSchema>
-export type SseToolEndPayload = z.infer<typeof SseToolEndPayloadSchema>
-export type SseRefPayload = z.infer<typeof SseRefPayloadSchema>
-export type SseApprovalPayload = z.infer<typeof SseApprovalPayloadSchema>
-export type SseTextPayload = z.infer<typeof SseTextPayloadSchema>
-export type SseSourcePayload = z.infer<typeof SseSourcePayloadSchema>
-export type SseDonePayload = z.infer<typeof SseDonePayloadSchema>
-export type SseErrorPayload = z.infer<typeof SseErrorPayloadSchema>
-export type SseErrorChunk = z.infer<typeof SseErrorChunkSchema>
+  switch (event.event) {
+    case 'tool_result':
+      issues = collectEvidenceLinkageIssues({
+        records: event.evidence,
+        provenance: event.provenance,
+        artifacts: event.artifacts,
+      })
+      break
+    case 'verification':
+      issues = collectEvidenceLinkageIssues({
+        records: event.evidence,
+        provenance: event.provenance,
+        issues: event.issues,
+      })
+      break
+    case 'artifact':
+      issues = collectEvidenceLinkageIssues({
+        records: [],
+        provenance: event.provenance,
+        artifacts: [event.artifact],
+      })
+      break
+    case 'run_completed':
+      issues = collectEvidenceLinkageIssues({
+        records: event.output.evidence.records,
+        provenance: event.output.evidence.provenance,
+        artifacts: event.output.artifacts,
+      })
+      break
+    default:
+      break
+  }
 
-export type AnalysisSseEvent =
-  | { event: 'thinking'; data: SseThinkingPayload }
-  | { event: 'tool_start'; data: SseToolStartPayload }
-  | { event: 'tool_end'; data: SseToolEndPayload }
-  | { event: 'text'; data: SseTextPayload }
-  | { event: 'ref'; data: SseRefPayload }
-  | { event: 'approval'; data: SseApprovalPayload }
-  | { event: 'source'; data: SseSourcePayload }
-  | { event: 'done'; data: SseDonePayload }
-  | { event: 'error'; data: SseErrorChunk }
+  if (issues.length > 0) {
+    throw new z.ZodError(issues)
+  }
+
+  return event
+}
+
+export type RunStartedEvent = z.infer<typeof RunStartedEventSchema>
+export type PhaseEvent = z.infer<typeof PhaseEventSchema>
+export type RetrievalEvent = z.infer<typeof RetrievalEventSchema>
+export type ToolCallEvent = z.infer<typeof ToolCallEventSchema>
+export type ToolResultEvent = z.infer<typeof ToolResultEventSchema>
+export type VerificationEvent = z.infer<typeof VerificationEventSchema>
+export type AnswerDeltaEvent = z.infer<typeof AnswerDeltaEventSchema>
+export type ArtifactEvent = z.infer<typeof ArtifactEventSchema>
+export type RunCompletedEvent = z.infer<typeof RunCompletedEventSchema>
+export type RunFailedEvent = z.infer<typeof RunFailedEventSchema>
+export type RuntimeStreamEvent = z.infer<typeof RuntimeStreamEventSchema>
+export type AnalysisSseEvent = RuntimeStreamEvent
+export type ProvenanceLocator = z.infer<typeof ProvenanceLocatorSchema>
+export type ProvenanceRecord = z.infer<typeof ProvenanceRecordSchema>
+export type EvidenceRecord = z.infer<typeof EvidenceRecordSchema>
+export type ArtifactPayload = z.infer<typeof ArtifactPayloadSchema>
+export type RetrievalItem = z.infer<typeof RetrievalItemSchema>
+export type VerificationIssue = z.infer<typeof VerificationIssueSchema>
+export type TokenUsage = z.infer<typeof TokenUsageSchema>
+export type AnswerPayload = z.infer<typeof AnswerPayloadSchema>
+export type EvidencePayload = z.infer<typeof EvidencePayloadSchema>
+export type RunOutput = z.infer<typeof RunOutputSchema>
+export type RunError = z.infer<typeof RunErrorSchema>
 
 export interface SseParserOptions {
-  onThinking?: (payload: SseThinkingPayload) => void
-  onToolStart?: (payload: SseToolStartPayload) => void
-  onToolEnd?: (payload: SseToolEndPayload) => void
-  onText?: (payload: SseTextPayload) => void
-  onRef?: (payload: SseRefPayload) => void
-  onApproval?: (payload: SseApprovalPayload) => void
-  onSource?: (payload: SseSourcePayload) => void
-  onDone?: (payload: SseDonePayload) => void
-  onError?: (chunk: SseErrorChunk) => void
-  onEvent?: (event: AnalysisSseEvent) => void
+  onRunStarted?: (payload: RunStartedEvent) => void
+  onPhase?: (payload: PhaseEvent) => void
+  onRetrieval?: (payload: RetrievalEvent) => void
+  onToolCall?: (payload: ToolCallEvent) => void
+  onToolResult?: (payload: ToolResultEvent) => void
+  onVerification?: (payload: VerificationEvent) => void
+  onAnswerDelta?: (payload: AnswerDeltaEvent) => void
+  onArtifact?: (payload: ArtifactEvent) => void
+  onRunCompleted?: (payload: RunCompletedEvent) => void
+  onRunFailed?: (payload: RunFailedEvent) => void
+  onEvent?: (event: RuntimeStreamEvent) => void
   onValidationError?: (error: z.ZodError, rawFrame: string) => void
   throwOnValidationError?: boolean
 }
@@ -157,66 +439,17 @@ const parseFrame = (rawFrame: string): { event: string; data: string } | null =>
   }
 }
 
-const validateSseEvent = (event: string, payload: unknown): AnalysisSseEvent | null => {
-  switch (event) {
-    case 'thinking':
-      return {
-        event: 'thinking',
-        data: SseThinkingPayloadSchema.parse(payload),
-      }
-    case 'tool_start':
-      return {
-        event: 'tool_start',
-        data: SseToolStartPayloadSchema.parse(payload),
-      }
-    case 'tool_end':
-      return {
-        event: 'tool_end',
-        data: SseToolEndPayloadSchema.parse(payload),
-      }
-    case 'text':
-      return {
-        event: 'text',
-        data: SseTextPayloadSchema.parse(payload),
-      }
-    case 'ref':
-      return {
-        event: 'ref',
-        data: SseRefPayloadSchema.parse(payload),
-      }
-    case 'approval':
-      return {
-        event: 'approval',
-        data: SseApprovalPayloadSchema.parse(payload),
-      }
-    case 'source':
-      return {
-        event: 'source',
-        data: SseSourcePayloadSchema.parse(payload),
-      }
-    case 'done':
-      return {
-        event: 'done',
-        data: SseDonePayloadSchema.parse(payload),
-      }
-    case 'error': {
-      const parsed = SseErrorPayloadSchema.parse(payload)
-      return {
-        event: 'error',
-        data: SseErrorChunkSchema.parse({
-          type: 'error',
-          detail: parsed.detail,
-          code: parsed.code ?? undefined,
-          recoverable: parsed.recoverable,
-        }),
-      }
+const validateSseEvent = (event: string, payload: unknown): RuntimeStreamEvent | null => {
+  const parsedEvent = validateRuntimeEventLinkage(RuntimeStreamEventSchema.parse(payload))
+
+  if (event && event !== parsedEvent.event) {
+    if (import.meta.env?.DEV) {
+      console.warn('[SseParser] Ignoring mismatched event frame:', event, parsedEvent.event)
     }
-    default:
-      if (import.meta.env?.DEV) {
-        console.warn('[SseParser] Ignoring unsupported event:', event)
-      }
-      return null
+    return null
   }
+
+  return parsedEvent
 }
 
 function processFrame(
@@ -231,45 +464,11 @@ function processFrame(
     return
   }
 
+  let parsedEvent: RuntimeStreamEvent | null = null
+
   try {
     const payload = JSON.parse(parsedFrame.data)
-    const parsedEvent = validateSseEvent(parsedFrame.event, payload)
-
-    if (!parsedEvent) {
-      return
-    }
-
-    options.onEvent?.(parsedEvent)
-
-    switch (parsedEvent.event) {
-      case 'thinking':
-        options.onThinking?.(parsedEvent.data)
-        break
-      case 'tool_start':
-        options.onToolStart?.(parsedEvent.data)
-        break
-      case 'tool_end':
-        options.onToolEnd?.(parsedEvent.data)
-        break
-      case 'text':
-        options.onText?.(parsedEvent.data)
-        break
-      case 'ref':
-        options.onRef?.(parsedEvent.data)
-        break
-      case 'approval':
-        options.onApproval?.(parsedEvent.data)
-        break
-      case 'source':
-        options.onSource?.(parsedEvent.data)
-        break
-      case 'done':
-        options.onDone?.(parsedEvent.data)
-        break
-      case 'error':
-        options.onError?.(parsedEvent.data)
-        break
-    }
+    parsedEvent = validateSseEvent(parsedFrame.event, payload)
   } catch (error) {
     if (error instanceof z.ZodError) {
       if (onValidationError) {
@@ -291,6 +490,46 @@ function processFrame(
     if (throwOnError) {
       throw error
     }
+  }
+
+  if (!parsedEvent) {
+    return
+  }
+
+  // Callback failures are runtime failures and must propagate to the caller.
+  options.onEvent?.(parsedEvent)
+
+  switch (parsedEvent.event) {
+    case 'run_started':
+      options.onRunStarted?.(parsedEvent)
+      break
+    case 'phase':
+      options.onPhase?.(parsedEvent)
+      break
+    case 'retrieval':
+      options.onRetrieval?.(parsedEvent)
+      break
+    case 'tool_call':
+      options.onToolCall?.(parsedEvent)
+      break
+    case 'tool_result':
+      options.onToolResult?.(parsedEvent)
+      break
+    case 'verification':
+      options.onVerification?.(parsedEvent)
+      break
+    case 'answer_delta':
+      options.onAnswerDelta?.(parsedEvent)
+      break
+    case 'artifact':
+      options.onArtifact?.(parsedEvent)
+      break
+    case 'run_completed':
+      options.onRunCompleted?.(parsedEvent)
+      break
+    case 'run_failed':
+      options.onRunFailed?.(parsedEvent)
+      break
   }
 }
 

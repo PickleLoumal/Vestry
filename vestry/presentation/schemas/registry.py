@@ -28,6 +28,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, TypeVar
 
+from pydantic import TypeAdapter
+
 from vestry.logging import get_logger
 
 if TYPE_CHECKING:
@@ -112,6 +114,23 @@ def get_registered_schemas() -> dict[str, dict]:
                 model=name,
                 error=str(e),
             )
+
+    try:
+        from vestry.runtime import RuntimeStreamEvent
+
+        runtime_schema = TypeAdapter(RuntimeStreamEvent).json_schema(
+            ref_template="#/components/schemas/{model}"
+        )
+        runtime_defs = runtime_schema.pop("$defs", {})
+        for name, schema in runtime_defs.items():
+            schemas.setdefault(name, schema)
+        schemas.setdefault("RuntimeStreamEvent", runtime_schema)
+    except Exception as e:
+        logger.warning(
+            "agent_event_schema_failed",
+            model="RuntimeStreamEvent",
+            error=str(e),
+        )
 
     return schemas
 

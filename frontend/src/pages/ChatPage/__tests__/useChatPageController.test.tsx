@@ -180,6 +180,30 @@ describe('useChatPageController', () => {
     )
   })
 
+  it('drops unsupported stored model preferences and falls back to the supported default', async () => {
+    storage[MODEL_STORAGE_KEY] = 'deepseek-chat'
+
+    controllerMocks.customFetch.mockImplementation((url: string) => {
+      if (url === '/quant/deepscan') {
+        return Promise.resolve({})
+      }
+
+      return Promise.resolve([])
+    })
+
+    const { useChatPageController } = await import('../useChatPageController')
+    const { result } = renderHook(() => useChatPageController())
+
+    await waitFor(() => {
+      expect(streamHookCalls.length).toBeGreaterThan(0)
+    })
+
+    expect(result.current.modelPreference).toBe('reasoning')
+    expect(streamHookCalls.at(-1)).toMatchObject({
+      modelPreference: 'reasoning',
+    })
+  })
+
   it('restores the stored session history and wires request-start scrolling through the controller seam', async () => {
     storage[SESSION_STORAGE_KEY] = 'stored-session'
     storage[MODEL_STORAGE_KEY] = 'gemini-thinking'

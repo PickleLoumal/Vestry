@@ -13,11 +13,6 @@ import type {
   ApprovalRow,
   SourceRow,
   UsageSummary,
-  SseApprovalPayload,
-  SseSourcePayload,
-  SseThinkingPayload,
-  SseToolEndPayload,
-  SseToolStartPayload,
 } from '@/shared/api/streaming';
 
 // Re-export for convenience
@@ -32,13 +27,9 @@ export type ReasoningDeltaEvent = {
 
 export type ThinkingTimelineEvent =
   | LogChunk
-  | ReasoningDeltaEvent
-  | ({ type: 'thinking'; timestamp?: number } & SseThinkingPayload)
-  | ({ type: 'tool_start'; timestamp?: number } & SseToolStartPayload)
-  | ({ type: 'tool_end'; timestamp?: number } & SseToolEndPayload)
-  | ({ type: 'source'; timestamp?: number } & SseSourcePayload);
+  | ReasoningDeltaEvent;
 
-export type ApprovalRequest = SseApprovalPayload & ApprovalRow & {
+export type ApprovalRequest = ApprovalRow & {
   status?: 'pending' | 'approved' | 'rejected'
   executionResult?: Record<string, unknown> | null
 }

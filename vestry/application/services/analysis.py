@@ -1,14 +1,14 @@
 """
 Analysis Service.
 
-Conversation/session history facade over the chat pipeline.
+Conversation/session history facade over a narrow history backend.
 """
 
 from __future__ import annotations
 
 from typing import Any
 
-from vestry.domain.interfaces import IPipelineService
+from vestry.application.services.session_history import SessionHistoryBackend
 
 _LEGACY_PLACEHOLDER_RUNWAY_TOOLS = {"quant_get_cashflow", "quant_get_balance"}
 
@@ -147,6 +147,7 @@ def _normalize_session_history_item(item: dict[str, Any]) -> dict[str, Any]:
     """
     facts = _normalize_history_facts(item.get("facts"))
     formula_fact_ids = item.get("formula_fact_ids")
+    success = item.get("success")
     return {
         "id": item.get("id"),
         "query": item.get("query"),
@@ -163,6 +164,7 @@ def _normalize_session_history_item(item: dict[str, Any]) -> dict[str, Any]:
         "facts": facts,
         "formula_fact_ids": formula_fact_ids if formula_fact_ids is not None else {},
         "approvals": item.get("approvals") or [],
+        "success": success is not False,
         "created_at": item.get("created_at"),
     }
 
@@ -172,19 +174,19 @@ class AnalysisService:
     Service for session-oriented chat history reads.
 
     Design Note:
-    - This service depends on the IPipelineService interface
-    - Concrete implementation is injected via constructor (DIP)
-    - This enables easy mocking for unit tests
+    - This service depends on a narrow session-history backend
+    - Production reads/writes no longer route through the legacy pipeline
+    - Concrete implementation is injected via constructor for easy testing
     """
 
-    def __init__(self, pipeline_service: IPipelineService) -> None:
+    def __init__(self, history_service: SessionHistoryBackend) -> None:
         """
         Initialize with injected dependencies.
 
         Args:
-            pipeline_service: The analysis pipeline to use.
+            history_service: Backend for session/history reads and writes.
         """
-        self._pipeline = pipeline_service
+        self._history = history_service
 
     async def get_sessions(self, limit: int = 100) -> list[str]:
         """
@@ -196,7 +198,7 @@ class AnalysisService:
         Returns:
             List of session IDs.
         """
-        return await self._pipeline.get_sessions(limit=limit)
+        return await self._history.get_sessions(limit=limit)
 
     async def get_session_history(
         self,
@@ -213,7 +215,7 @@ class AnalysisService:
         Returns:
             List of interaction dicts with query and response_summary.
         """
-        raw = await self._pipeline.get_session_history(
+        raw = await self._history.get_session_history(
             session_id=session_id,
             limit=limit,
         )
@@ -221,13 +223,13 @@ class AnalysisService:
 
     async def delete_session(self, session_id: str) -> int:
         """Delete session data in RAG memory."""
-        return await self._pipeline.delete_session(session_id)
+        return await self._history.delete_session(session_id)
 
     async def set_session_title(self, session_id: str, title: str) -> None:
-        await self._pipeline.set_session_title(session_id, title)
+        await self._history.set_session_title(session_id, title)
 
     async def get_session_titles(self, session_ids: list[str]) -> dict[str, str]:
-        return await self._pipeline.get_session_titles(session_ids)
+        return await self._history.get_session_titles(session_ids)
 
 
 # =====================================================
@@ -240,18 +242,14 @@ def create_analysis_service() -> AnalysisService:
     Factory function to create AnalysisService with default implementations.
 
     This function exists for quick setup and testing.
-    For production, prefer explicit DI via constructor.
+    For production, prefer explicit DI via dependency providers.
 
     Returns:
-        AnalysisService with concrete agent implementations.
+        AnalysisService with a memory-backed history adapter.
     """
-    from vestry.agents.guardian import GuardianAgent
-    from vestry.application.services.pipeline import PipelineService
-    from vestry.orchestrator import Orchestrator
+    from vestry.application.services.session_history import MemorySessionHistoryBackend
+    from vestry.infrastructure.rag import MemoryService
 
-    pipeline = PipelineService(
-        orchestrator=Orchestrator(),
-        guardian_agent=GuardianAgent(),
+    return AnalysisService(
+        history_service=MemorySessionHistoryBackend(memory_service=MemoryService())
     )
-
-    return AnalysisService(pipeline_service=pipeline)

@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Mic, ArrowUp, ChevronDown, Plus, Wrench, X, ReceiptText } from 'lucide-react';
 
-import deepseekIconUrl from '@/assets/icons/deepseek.svg';
 import geminiIconUrl from '@/assets/icons/gemini.svg';
 
 // ── Brand icons ──
@@ -26,8 +25,8 @@ const GrokIcon = ({ size = 16 }: { size?: number }) => (
 
 export type ModelSelection = {
   id: string;
-  provider: 'xai' | 'gemini' | 'deepseek';
-  model: string;
+  provider: 'xai' | 'gemini';
+  providerModel: string;
   label: string;
 };
 
@@ -59,24 +58,20 @@ const PROVIDERS: {
     thinkingId: 'gemini-thinking',
     thinkingModel: 'gemini-3-flash-preview',
   },
-  {
-    provider: 'deepseek',
-    label: 'DeepSeek V3',
-    icon: (s) => <BrandIcon src={deepseekIconUrl} size={s} />,
-    fastId: 'deepseek-chat',
-    fastModel: 'deepseek-chat',
-    thinkingId: 'deepseek-reasoner',
-    thinkingModel: 'deepseek-reasoner',
-  },
 ];
 
 function resolveModel(id: string): ModelSelection {
   for (const p of PROVIDERS) {
-    if (id === p.fastId) return { id: p.fastId, provider: p.provider, model: p.fastModel, label: p.label };
-    if (id === p.thinkingId) return { id: p.thinkingId, provider: p.provider, model: p.thinkingModel, label: p.label };
+    if (id === p.fastId) return { id: p.fastId, provider: p.provider, providerModel: p.fastModel, label: p.label };
+    if (id === p.thinkingId) return { id: p.thinkingId, provider: p.provider, providerModel: p.thinkingModel, label: p.label };
   }
   const fallback = PROVIDERS[0];
-  return { id: fallback.thinkingId, provider: fallback.provider, model: fallback.thinkingModel, label: fallback.label };
+  return {
+    id: fallback.thinkingId,
+    provider: fallback.provider,
+    providerModel: fallback.thinkingModel,
+    label: fallback.label,
+  };
 }
 
 export const getModelById = (id: string) => resolveModel(id);

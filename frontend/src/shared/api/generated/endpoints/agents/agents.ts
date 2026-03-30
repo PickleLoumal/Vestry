@@ -30,27 +30,23 @@ import type {
   PatchSessionAgentsSessionsSessionIdPatch200,
   ProposalDecisionRequest,
   ProposalDecisionResponse,
+  ProviderSelectionRequest,
+  ProviderSelectionResponse,
+  RuntimeStreamEvent,
   SessionDeleteResponse,
   SessionTitleLookupRequest,
   SessionTitleLookupResponse,
   SessionTitleUpdate,
-  SwitchProviderAgentsProviderPost200,
-  SwitchProviderAgentsProviderPostBody,
-  VerifyRequest,
-  VerifyResponse,
 } from '../../model'
 
 import { customFetch } from '../../../fetcher'
 
 /**
- * Native SSE analysis stream.
-
-Emits `text/event-stream` with event types: `thinking`, `tool_start`,
-`tool_end`, `text`, `ref`, `source`, terminal `done`, or `error`.
+ * LangGraph-native SSE analysis stream.
  * @summary Analyze Sse
  */
 export type analyzeSseAgentsAnalyzeSsePostResponse200 = {
-  data: unknown
+  data: RuntimeStreamEvent
   status: 200
 }
 
@@ -152,137 +148,6 @@ export const useAnalyzeSseAgentsAnalyzeSsePost = <TError = HTTPValidationError, 
   TContext
 > => {
   const mutationOptions = getAnalyzeSseAgentsAnalyzeSsePostMutationOptions(options)
-
-  return useMutation(mutationOptions, queryClient)
-}
-/**
- * Verify numbers in a markdown response against ground truth data.
-
-Manual/offline verification endpoint for deterministic Guardian checks.
-
-This is no longer part of the primary ChatPage SSE UX. It remains available
-for offline evaluation, regression coverage, or explicit operator workflows
-that seed verification context separately.
-
-Flow:
-1. Look up cached verification context by session_id
-2. Run Guardian deterministic matcher against quant/scout ground truth
-3. Return VerificationMap for frontend annotation engine
- * @summary Verify Response
- */
-export type verifyResponseAgentsVerifyPostResponse200 = {
-  data: VerifyResponse
-  status: 200
-}
-
-export type verifyResponseAgentsVerifyPostResponse404 = {
-  data: void
-  status: 404
-}
-
-export type verifyResponseAgentsVerifyPostResponse422 = {
-  data: HTTPValidationError
-  status: 422
-}
-
-export type verifyResponseAgentsVerifyPostResponseSuccess =
-  verifyResponseAgentsVerifyPostResponse200 & {
-    headers: Headers
-  }
-export type verifyResponseAgentsVerifyPostResponseError = (
-  | verifyResponseAgentsVerifyPostResponse404
-  | verifyResponseAgentsVerifyPostResponse422
-) & {
-  headers: Headers
-}
-
-export type verifyResponseAgentsVerifyPostResponse =
-  | verifyResponseAgentsVerifyPostResponseSuccess
-  | verifyResponseAgentsVerifyPostResponseError
-
-export const getVerifyResponseAgentsVerifyPostUrl = () => {
-  return `/agents/verify`
-}
-
-export const verifyResponseAgentsVerifyPost = async (
-  verifyRequest: VerifyRequest,
-  options?: RequestInit
-): Promise<verifyResponseAgentsVerifyPostResponse> => {
-  return customFetch<verifyResponseAgentsVerifyPostResponse>(
-    getVerifyResponseAgentsVerifyPostUrl(),
-    {
-      ...options,
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', ...options?.headers },
-      body: JSON.stringify(verifyRequest),
-    }
-  )
-}
-
-export const getVerifyResponseAgentsVerifyPostMutationOptions = <
-  TError = void | HTTPValidationError,
-  TContext = unknown,
->(options?: {
-  mutation?: UseMutationOptions<
-    Awaited<ReturnType<typeof verifyResponseAgentsVerifyPost>>,
-    TError,
-    { data: VerifyRequest },
-    TContext
-  >
-}): UseMutationOptions<
-  Awaited<ReturnType<typeof verifyResponseAgentsVerifyPost>>,
-  TError,
-  { data: VerifyRequest },
-  TContext
-> => {
-  const mutationKey = ['verifyResponseAgentsVerifyPost']
-  const { mutation: mutationOptions } = options
-    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
-      ? options
-      : { ...options, mutation: { ...options.mutation, mutationKey } }
-    : { mutation: { mutationKey } }
-
-  const mutationFn: MutationFunction<
-    Awaited<ReturnType<typeof verifyResponseAgentsVerifyPost>>,
-    { data: VerifyRequest }
-  > = (props) => {
-    const { data } = props ?? {}
-
-    return verifyResponseAgentsVerifyPost(data)
-  }
-
-  return { mutationFn, ...mutationOptions }
-}
-
-export type VerifyResponseAgentsVerifyPostMutationResult = NonNullable<
-  Awaited<ReturnType<typeof verifyResponseAgentsVerifyPost>>
->
-export type VerifyResponseAgentsVerifyPostMutationBody = VerifyRequest
-export type VerifyResponseAgentsVerifyPostMutationError = void | HTTPValidationError
-
-/**
- * @summary Verify Response
- */
-export const useVerifyResponseAgentsVerifyPost = <
-  TError = void | HTTPValidationError,
-  TContext = unknown,
->(
-  options?: {
-    mutation?: UseMutationOptions<
-      Awaited<ReturnType<typeof verifyResponseAgentsVerifyPost>>,
-      TError,
-      { data: VerifyRequest },
-      TContext
-    >
-  },
-  queryClient?: QueryClient
-): UseMutationResult<
-  Awaited<ReturnType<typeof verifyResponseAgentsVerifyPost>>,
-  TError,
-  { data: VerifyRequest },
-  TContext
-> => {
-  const mutationOptions = getVerifyResponseAgentsVerifyPostMutationOptions(options)
 
   return useMutation(mutationOptions, queryClient)
 }
@@ -400,13 +265,11 @@ export const useApproveProposalAgentsApprovePost = <
   return useMutation(mutationOptions, queryClient)
 }
 /**
- * Lightweight endpoint: frontend notifies backend of provider/model lane switch.
-
-Returns the resolved provider + model so the frontend gets instant confirmation.
+ * Resolve provider + provider-native model for the LangGraph chat runtime.
  * @summary Switch Provider
  */
 export type switchProviderAgentsProviderPostResponse200 = {
-  data: SwitchProviderAgentsProviderPost200
+  data: ProviderSelectionResponse
   status: 200
 }
 
@@ -433,7 +296,7 @@ export const getSwitchProviderAgentsProviderPostUrl = () => {
 }
 
 export const switchProviderAgentsProviderPost = async (
-  switchProviderAgentsProviderPostBody: SwitchProviderAgentsProviderPostBody,
+  providerSelectionRequest: ProviderSelectionRequest,
   options?: RequestInit
 ): Promise<switchProviderAgentsProviderPostResponse> => {
   return customFetch<switchProviderAgentsProviderPostResponse>(
@@ -442,7 +305,7 @@ export const switchProviderAgentsProviderPost = async (
       ...options,
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...options?.headers },
-      body: JSON.stringify(switchProviderAgentsProviderPostBody),
+      body: JSON.stringify(providerSelectionRequest),
     }
   )
 }
@@ -454,13 +317,13 @@ export const getSwitchProviderAgentsProviderPostMutationOptions = <
   mutation?: UseMutationOptions<
     Awaited<ReturnType<typeof switchProviderAgentsProviderPost>>,
     TError,
-    { data: SwitchProviderAgentsProviderPostBody },
+    { data: ProviderSelectionRequest },
     TContext
   >
 }): UseMutationOptions<
   Awaited<ReturnType<typeof switchProviderAgentsProviderPost>>,
   TError,
-  { data: SwitchProviderAgentsProviderPostBody },
+  { data: ProviderSelectionRequest },
   TContext
 > => {
   const mutationKey = ['switchProviderAgentsProviderPost']
@@ -472,7 +335,7 @@ export const getSwitchProviderAgentsProviderPostMutationOptions = <
 
   const mutationFn: MutationFunction<
     Awaited<ReturnType<typeof switchProviderAgentsProviderPost>>,
-    { data: SwitchProviderAgentsProviderPostBody }
+    { data: ProviderSelectionRequest }
   > = (props) => {
     const { data } = props ?? {}
 
@@ -485,7 +348,7 @@ export const getSwitchProviderAgentsProviderPostMutationOptions = <
 export type SwitchProviderAgentsProviderPostMutationResult = NonNullable<
   Awaited<ReturnType<typeof switchProviderAgentsProviderPost>>
 >
-export type SwitchProviderAgentsProviderPostMutationBody = SwitchProviderAgentsProviderPostBody
+export type SwitchProviderAgentsProviderPostMutationBody = ProviderSelectionRequest
 export type SwitchProviderAgentsProviderPostMutationError = HTTPValidationError
 
 /**
@@ -499,7 +362,7 @@ export const useSwitchProviderAgentsProviderPost = <
     mutation?: UseMutationOptions<
       Awaited<ReturnType<typeof switchProviderAgentsProviderPost>>,
       TError,
-      { data: SwitchProviderAgentsProviderPostBody },
+      { data: ProviderSelectionRequest },
       TContext
     >
   },
@@ -507,7 +370,7 @@ export const useSwitchProviderAgentsProviderPost = <
 ): UseMutationResult<
   Awaited<ReturnType<typeof switchProviderAgentsProviderPost>>,
   TError,
-  { data: SwitchProviderAgentsProviderPostBody },
+  { data: ProviderSelectionRequest },
   TContext
 > => {
   const mutationOptions = getSwitchProviderAgentsProviderPostMutationOptions(options)

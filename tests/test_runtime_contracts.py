@@ -1,0 +1,753 @@
+"""Contract tests for the new LangGraph-first runtime models."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+
+import pytest
+from pydantic import TypeAdapter, ValidationError
+
+from vestry.runtime import (
+    AnswerDeltaEvent,
+    AnswerPayload,
+    ArtifactEvent,
+    ArtifactPayload,
+    EvidencePayload,
+    EvidenceRecord,
+    PhaseEvent,
+    ProvenanceLocator,
+    ProvenanceRecord,
+    RetrievalEvent,
+    RunCompletedEvent,
+    RunError,
+    RunFailedEvent,
+    RunOutput,
+    RunStartedEvent,
+    RuntimeStreamEvent,
+    TokenUsage,
+    ToolCallEvent,
+    ToolResultEvent,
+    VerificationEvent,
+)
+
+
+EVENT_ADAPTER = TypeAdapter(RuntimeStreamEvent)
+
+
+def _provenance_record(**overrides: object) -> dict[str, object]:
+    payload: dict[str, object] = {
+        "provenance_id": "prov_ledger_1",
+        "source_kind": "ledger",
+        "title": "Runway snapshot",
+        "snippet": "Cash balance divided by monthly burn rate.",
+        "locator": {
+            "uri": "ledger://analytics/runway",
+            "path": "metrics.survival_runway.months",
+            "record_key": "survival_runway",
+            "start_char": 0,
+            "end_char": 24,
+        },
+        "metadata": {"currency": "HKD"},
+    }
+    payload.update(overrides)
+    return payload
+
+
+def _evidence_record(**overrides: object) -> dict[str, object]:
+    payload: dict[str, object] = {
+        "record_id": "evidence_runway",
+        "kind": "metric",
+        "label": "Runway",
+        "summary": "Current runway is supported by the latest ledger snapshot.",
+        "value": {"months": 7.2},
+        "confidence": 1.0,
+        "provenance_ids": ["prov_ledger_1"],
+        "metadata": {"unit": "months"},
+    }
+    payload.update(overrides)
+    return payload
+
+
+def _artifact_payload(**overrides: object) -> dict[str, object]:
+    payload: dict[str, object] = {
+        "artifact_id": "artifact_cashflow_table",
+        "kind": "table",
+        "title": "Runway Table",
+        "mime_type": "application/json",
+        "data": {
+            "columns": ["month", "net_cash_flow"],
+            "rows": [["2026-03", -18200.0]],
+        },
+        "provenance_ids": ["prov_ledger_1"],
+        "metadata": {"renderer": "table"},
+    }
+    payload.update(overrides)
+    return payload
+
+
+def test_runtime_stream_event_union_validates_all_public_event_types() -> None:
+    raw_events = [
+        {
+            "event": "run_started",
+            "run_id": "run_123",
+            "sequence": 0,
+            "graph": "finance_advisor",
+            "input": "  How healthy is my runway?\n",
+            "thread_id": "thread_1",
+        },
+        {
+            "event": "phase",
+            "run_id": "run_123",
+            "sequence": 1,
+            "phase": "planning",
+            "status": "started",
+            "message": "Analyzing the user request.",
+        },
+        {
+            "event": "retrieval",
+            "run_id": "run_123",
+            "sequence": 2,
+            "source": "memory",
+            "query": "runway context",
+            "items": [
+                {
+                    "provenance": _provenance_record(
+                        provenance_id="prov_memory_1",
+                        source_kind="memory",
+                        title="Prior session note",
+                    ),
+                    "score": 0.82,
+                }
+            ],
+            "duration_ms": 14,
+        },
+        {
+            "event": "tool_call",
+            "run_id": "run_123",
+            "sequence": 3,
+            "call_id": "call_1",
+            "tool_name": "quant_deep_scan",
+            "arguments": {"window_months": 3, "include_forecast": True},
+        },
+        {
+            "event": "tool_result",
+            "run_id": "run_123",
+            "sequence": 4,
+            "call_id": "call_1",
+            "tool_name": "quant_deep_scan",
+            "status": "success",
+            "summary": "Computed runway from ledger aggregates.",
+            "output": {"runway_months": 7.2},
+            "provenance": [_provenance_record()],
+            "evidence": [_evidence_record()],
+            "artifacts": [_artifact_payload()],
+            "duration_ms": 38,
+        },
+        {
+            "event": "verification",
+            "run_id": "run_123",
+            "sequence": 5,
+            "verifier": "guardian",
+            "status": "flagged",
+            "summary": "One surfaced metric was rounded for readability.",
+            "provenance": [_provenance_record()],
+            "issues": [
+                {
+                    "severity": "warning",
+                    "message": "Rounded display differs slightly from source precision.",
+                    "evidence_id": "evidence_runway",
+                }
+            ],
+            "evidence": [_evidence_record()],
+        },
+        {
+            "event": "answer_delta",
+            "run_id": "run_123",
+            "sequence": 6,
+            "delta": "  Runway remains healthy.",
+        },
+        {
+            "event": "artifact",
+            "run_id": "run_123",
+            "sequence": 7,
+            "provenance": [_provenance_record()],
+            "artifact": _artifact_payload(artifact_id="artifact_forecast"),
+        },
+        {
+            "event": "run_completed",
+            "run_id": "run_123",
+            "sequence": 8,
+            "output": {
+                "answer": {
+                    "format": "markdown",
+                    "text": "## Runway\n\nRunway remains healthy.",
+                },
+                "evidence": {
+                    "records": [_evidence_record()],
+                    "provenance": [_provenance_record()],
+                },
+                "artifacts": [_artifact_payload()],
+                "usage": {
+                    "input_tokens": 128,
+                    "output_tokens": 42,
+                    "reasoning_tokens": 17,
+                },
+                "duration_ms": 2310,
+            },
+        },
+        {
+            "event": "run_failed",
+            "run_id": "run_123",
+            "sequence": 9,
+            "error": {
+                "code": "TOOL_TIMEOUT",
+                "message": "Timed out while waiting for a downstream tool.",
+                "retryable": True,
+                "details": {"phase": "tool_execution"},
+            },
+        },
+    ]
+
+    events = [EVENT_ADAPTER.validate_python(payload) for payload in raw_events]
+
+    assert [type(event) for event in events] == [
+        RunStartedEvent,
+        PhaseEvent,
+        RetrievalEvent,
+        ToolCallEvent,
+        ToolResultEvent,
+        VerificationEvent,
+        AnswerDeltaEvent,
+        ArtifactEvent,
+        RunCompletedEvent,
+        RunFailedEvent,
+    ]
+    assert events[6].delta == "  Runway remains healthy."
+    assert events[0].input == "  How healthy is my runway?\n"
+    assert events[4].provenance[0].provenance_id == "prov_ledger_1"
+    assert events[5].provenance[0].provenance_id == "prov_ledger_1"
+    assert events[7].provenance[0].provenance_id == "prov_ledger_1"
+
+
+def test_run_completed_event_round_trips_terminal_payloads() -> None:
+    provenance = ProvenanceRecord.model_validate(_provenance_record())
+    evidence = EvidenceRecord.model_validate(_evidence_record())
+    artifact = ArtifactPayload.model_validate(_artifact_payload())
+
+    event = RunCompletedEvent(
+        run_id="run_123",
+        sequence=8,
+        output=RunOutput(
+            answer=AnswerPayload(
+                format="markdown",
+                text="## Runway\n\nRunway remains healthy.",
+            ),
+            evidence=EvidencePayload(
+                records=[evidence],
+                provenance=[provenance],
+            ),
+            artifacts=[artifact],
+            usage=TokenUsage(
+                input_tokens=128,
+                output_tokens=42,
+                reasoning_tokens=17,
+            ),
+            duration_ms=2310,
+        ),
+    )
+
+    dumped = event.model_dump(mode="json", exclude_none=True)
+    assert dumped == {
+        "event": "run_completed",
+        "run_id": "run_123",
+        "sequence": 8,
+        "output": {
+            "answer": {
+                "format": "markdown",
+                "text": "## Runway\n\nRunway remains healthy.",
+            },
+            "evidence": {
+                "records": [
+                    {
+                        "record_id": "evidence_runway",
+                        "kind": "metric",
+                        "label": "Runway",
+                        "summary": "Current runway is supported by the latest ledger snapshot.",
+                        "value": {"months": 7.2},
+                        "confidence": 1.0,
+                        "provenance_ids": ["prov_ledger_1"],
+                        "metadata": {"unit": "months"},
+                    }
+                ],
+                "provenance": [
+                    {
+                        "provenance_id": "prov_ledger_1",
+                        "source_kind": "ledger",
+                        "title": "Runway snapshot",
+                        "snippet": "Cash balance divided by monthly burn rate.",
+                        "locator": {
+                            "uri": "ledger://analytics/runway",
+                            "path": "metrics.survival_runway.months",
+                            "record_key": "survival_runway",
+                            "start_char": 0,
+                            "end_char": 24,
+                        },
+                        "metadata": {"currency": "HKD"},
+                    }
+                ],
+            },
+            "artifacts": [
+                {
+                    "artifact_id": "artifact_cashflow_table",
+                    "kind": "table",
+                    "title": "Runway Table",
+                    "mime_type": "application/json",
+                    "data": {
+                        "columns": ["month", "net_cash_flow"],
+                        "rows": [["2026-03", -18200.0]],
+                    },
+                    "provenance_ids": ["prov_ledger_1"],
+                    "metadata": {"renderer": "table"},
+                }
+            ],
+            "usage": {
+                "input_tokens": 128,
+                "output_tokens": 42,
+                "reasoning_tokens": 17,
+            },
+            "duration_ms": 2310,
+        },
+    }
+
+    round_tripped = EVENT_ADAPTER.validate_json(event.model_dump_json())
+    assert isinstance(round_tripped, RunCompletedEvent)
+    assert round_tripped.output.evidence.records[0].provenance_ids == ("prov_ledger_1",)
+
+
+def test_runtime_dtos_are_frozen_and_tuple_backed() -> None:
+    provenance = ProvenanceRecord.model_validate(_provenance_record())
+    evidence = EvidenceRecord.model_validate(_evidence_record())
+    artifact = ArtifactPayload.model_validate(_artifact_payload())
+
+    payload = EvidencePayload(
+        records=[evidence],
+        provenance=[provenance],
+    )
+    tool_result = ToolResultEvent(
+        run_id="run_123",
+        sequence=4,
+        call_id="call_1",
+        tool_name="quant_deep_scan",
+        status="success",
+        summary="Computed runway from ledger aggregates.",
+        provenance=[provenance],
+        evidence=[evidence],
+        artifacts=[artifact],
+    )
+    verification = VerificationEvent(
+        run_id="run_123",
+        sequence=5,
+        verifier="guardian",
+        status="passed",
+        summary="Evidence links are intact.",
+        provenance=[provenance],
+        evidence=[evidence],
+        issues=[],
+    )
+    output = RunOutput(
+        answer=AnswerPayload(format="markdown", text="Answer"),
+        evidence=payload,
+        artifacts=[artifact],
+        duration_ms=10,
+    )
+
+    assert isinstance(payload.records, tuple)
+    assert isinstance(payload.provenance, tuple)
+    assert isinstance(evidence.provenance_ids, tuple)
+    assert isinstance(artifact.provenance_ids, tuple)
+    assert isinstance(tool_result.provenance, tuple)
+    assert isinstance(tool_result.evidence, tuple)
+    assert isinstance(tool_result.artifacts, tuple)
+    assert isinstance(verification.provenance, tuple)
+    assert isinstance(verification.evidence, tuple)
+    assert isinstance(verification.issues, tuple)
+    assert isinstance(output.artifacts, tuple)
+
+    with pytest.raises((ValidationError, TypeError)):
+        output.duration_ms = 99
+
+    with pytest.raises(AttributeError):
+        payload.records.append(evidence)
+    with pytest.raises(AttributeError):
+        evidence.provenance_ids.append("prov_other")
+    with pytest.raises(AttributeError):
+        tool_result.evidence.append(evidence)
+    with pytest.raises(AttributeError):
+        verification.issues.append(
+            {"severity": "warning", "message": "late mutation"}
+        )
+    with pytest.raises(AttributeError):
+        output.artifacts.append(artifact)
+
+
+def test_json_payload_fields_are_deeply_immutable_and_serialize_cleanly() -> None:
+    run_started = RunStartedEvent(
+        run_id="run_123",
+        sequence=0,
+        graph="finance_advisor",
+        input="  replay this exactly\n",
+        metadata={
+            "trace": {"step": 1, "tags": ["planning", "memory"]},
+            "durations": [12, 18],
+        },
+    )
+    tool_call = ToolCallEvent(
+        run_id="run_123",
+        sequence=1,
+        call_id="call_1",
+        tool_name="quant_deep_scan",
+        arguments={
+            "filters": {"tickers": ["AAPL", "MSFT"]},
+            "windows": [3, 6],
+        },
+    )
+    artifact = ArtifactPayload.model_validate(
+        _artifact_payload(
+            data={
+                "rows": [["2026-03", -18200.0]],
+                "meta": {"units": ["HKD"]},
+            },
+            metadata={"renderers": ["table"]},
+        )
+    )
+    error = RunError(
+        message="Tool execution failed.",
+        details={"phase": {"name": "tool_execution"}, "attempts": [1, 2]},
+    )
+
+    assert isinstance(run_started.metadata, Mapping)
+    assert isinstance(run_started.metadata["trace"], Mapping)
+    assert isinstance(run_started.metadata["trace"]["tags"], tuple)
+    assert isinstance(run_started.metadata["durations"], tuple)
+    assert isinstance(tool_call.arguments, Mapping)
+    assert isinstance(tool_call.arguments["filters"], Mapping)
+    assert isinstance(tool_call.arguments["filters"]["tickers"], tuple)
+    assert isinstance(tool_call.arguments["windows"], tuple)
+    assert isinstance(artifact.data, Mapping)
+    assert isinstance(artifact.data["rows"], tuple)
+    assert isinstance(artifact.data["meta"], Mapping)
+    assert isinstance(artifact.data["meta"]["units"], tuple)
+    assert isinstance(artifact.metadata, Mapping)
+    assert isinstance(artifact.metadata["renderers"], tuple)
+    assert isinstance(error.details, Mapping)
+    assert isinstance(error.details["phase"], Mapping)
+    assert isinstance(error.details["attempts"], tuple)
+
+    with pytest.raises(TypeError):
+        run_started.metadata["trace"] = {}
+    with pytest.raises(TypeError):
+        tool_call.arguments["filters"]["mode"] = "strict"
+    with pytest.raises(AttributeError):
+        artifact.data["rows"].append(("2026-04", -18100.0))
+    with pytest.raises(AttributeError):
+        artifact.metadata["renderers"].append("chart")
+    with pytest.raises(TypeError):
+        error.details["phase"]["name"] = "other"
+
+    assert run_started.model_dump(mode="json")["metadata"] == {
+        "trace": {"step": 1, "tags": ["planning", "memory"]},
+        "durations": [12, 18],
+    }
+    assert tool_call.model_dump(mode="json")["arguments"] == {
+        "filters": {"tickers": ["AAPL", "MSFT"]},
+        "windows": [3, 6],
+    }
+    assert artifact.model_dump(mode="json")["data"] == {
+        "rows": [["2026-03", -18200.0]],
+        "meta": {"units": ["HKD"]},
+    }
+    assert error.model_dump(mode="json")["details"] == {
+        "phase": {"name": "tool_execution"},
+        "attempts": [1, 2],
+    }
+
+
+def test_run_started_event_preserves_input_whitespace_for_replay() -> None:
+    event = RunStartedEvent(
+        run_id="run_123",
+        sequence=0,
+        graph="  finance_advisor  ",
+        input="  replay this exactly\n",
+        thread_id="thread_1",
+    )
+
+    assert event.graph == "finance_advisor"
+    assert event.input == "  replay this exactly\n"
+    assert event.model_dump(mode="json")["input"] == "  replay this exactly\n"
+
+    with pytest.raises(ValidationError):
+        RunStartedEvent(
+            run_id="run_123",
+            sequence=0,
+            graph="finance_advisor",
+            input=" \n\t  ",
+        )
+
+
+def test_answer_delta_preserves_whitespace_and_rejects_non_strict_sequence() -> None:
+    event = AnswerDeltaEvent(
+        run_id="  run_123  ",
+        sequence=6,
+        node="  synthesizer  ",
+        delta="  Runway remains healthy.  ",
+    )
+
+    assert event.run_id == "run_123"
+    assert event.node == "synthesizer"
+    assert event.delta == "  Runway remains healthy.  "
+    assert event.model_dump(mode="json")["delta"] == "  Runway remains healthy.  "
+
+    with pytest.raises(ValidationError):
+        EVENT_ADAPTER.validate_python(
+            {
+                "event": "answer_delta",
+                "run_id": "run_123",
+                "sequence": "6",
+                "delta": "bad strictness",
+            }
+        )
+
+
+def test_provenance_locator_and_evidence_validation_reject_invalid_values() -> None:
+    with pytest.raises(ValidationError):
+        ProvenanceLocator(
+            uri="ledger://analytics/runway",
+            start_char=24,
+            end_char=12,
+        )
+
+    with pytest.raises(ValidationError):
+        EvidenceRecord(
+            record_id="evidence_runway",
+            kind="metric",
+            label="Runway",
+            summary="Invalid confidence should fail.",
+            confidence=1.5,
+        )
+
+    with pytest.raises(ValidationError):
+        ArtifactPayload(
+            artifact_id="artifact_cashflow_table",
+            kind="table",
+            mime_type="application/json",
+            data={"columns": []},
+            unexpected="nope",
+        )
+
+
+def test_terminal_payload_rejects_unknown_provenance_references() -> None:
+    provenance = ProvenanceRecord.model_validate(_provenance_record())
+
+    with pytest.raises(ValidationError):
+        RunOutput(
+            answer=AnswerPayload(format="markdown", text="Answer"),
+            evidence=EvidencePayload(
+                records=[
+                    EvidenceRecord.model_validate(
+                        _evidence_record(provenance_ids=["prov_missing"])
+                    )
+                ],
+                provenance=[provenance],
+            ),
+        )
+
+    with pytest.raises(ValidationError):
+        RunOutput(
+            answer=AnswerPayload(format="markdown", text="Answer"),
+            evidence=EvidencePayload(provenance=[provenance]),
+            artifacts=[
+                ArtifactPayload.model_validate(
+                    _artifact_payload(provenance_ids=["prov_missing"])
+                )
+            ],
+        )
+
+
+def test_terminal_payload_rejects_duplicate_evidence_ids() -> None:
+    provenance = ProvenanceRecord.model_validate(_provenance_record())
+
+    with pytest.raises(ValidationError):
+        EvidencePayload(
+            records=[
+                EvidenceRecord.model_validate(_evidence_record(record_id="evidence_dup")),
+                EvidenceRecord.model_validate(_evidence_record(record_id="evidence_dup")),
+            ],
+            provenance=[provenance],
+        )
+
+
+def test_stream_events_validate_in_stream_provenance_references() -> None:
+    provenance = ProvenanceRecord.model_validate(_provenance_record())
+    evidence = EvidenceRecord.model_validate(_evidence_record())
+    artifact = ArtifactPayload.model_validate(_artifact_payload())
+
+    tool_result = ToolResultEvent(
+        run_id="run_123",
+        sequence=4,
+        call_id="call_1",
+        tool_name="quant_deep_scan",
+        status="success",
+        summary="Computed runway from ledger aggregates.",
+        provenance=[provenance],
+        evidence=[evidence],
+        artifacts=[artifact],
+    )
+    assert tool_result.provenance[0].provenance_id == "prov_ledger_1"
+
+    artifact_event = ArtifactEvent(
+        run_id="run_123",
+        sequence=7,
+        provenance=[provenance],
+        artifact=artifact,
+    )
+    assert artifact_event.provenance[0].provenance_id == "prov_ledger_1"
+
+    with pytest.raises(ValidationError):
+        ToolResultEvent(
+            run_id="run_123",
+            sequence=5,
+            call_id="call_2",
+            tool_name="quant_deep_scan",
+            status="success",
+            provenance=[provenance],
+            evidence=[
+                EvidenceRecord.model_validate(
+                    _evidence_record(provenance_ids=["prov_missing"])
+                )
+            ],
+        )
+
+    with pytest.raises(ValidationError):
+        ArtifactEvent(
+            run_id="run_123",
+            sequence=8,
+            provenance=[provenance],
+            artifact=ArtifactPayload.model_validate(
+                _artifact_payload(provenance_ids=["prov_missing"])
+            ),
+        )
+
+    with pytest.raises(ValidationError):
+        ToolResultEvent(
+            run_id="run_123",
+            sequence=9,
+            call_id="call_3",
+            tool_name="quant_deep_scan",
+            status="success",
+            provenance=[provenance],
+            evidence=[
+                EvidenceRecord.model_validate(_evidence_record(record_id="evidence_dup")),
+                EvidenceRecord.model_validate(_evidence_record(record_id="evidence_dup")),
+            ],
+        )
+
+
+def test_verification_event_validates_evidence_and_issue_links() -> None:
+    provenance = ProvenanceRecord.model_validate(_provenance_record())
+    evidence = EvidenceRecord.model_validate(_evidence_record())
+
+    event = VerificationEvent(
+        run_id="run_123",
+        sequence=5,
+        verifier="guardian",
+        status="flagged",
+        summary="One surfaced metric was rounded for readability.",
+        provenance=[provenance],
+        evidence=[evidence],
+        issues=[
+            {
+                "severity": "warning",
+                "message": "Rounded display differs slightly from source precision.",
+                "evidence_id": "evidence_runway",
+            }
+        ],
+    )
+
+    assert event.provenance[0].provenance_id == "prov_ledger_1"
+    assert event.issues[0].evidence_id == "evidence_runway"
+
+
+def test_verification_event_rejects_unknown_provenance_and_evidence_links() -> None:
+    provenance = ProvenanceRecord.model_validate(_provenance_record())
+
+    with pytest.raises(ValidationError):
+        VerificationEvent(
+            run_id="run_123",
+            sequence=5,
+            verifier="guardian",
+            status="failed",
+            summary="Evidence provenance is incomplete.",
+            provenance=[provenance],
+            evidence=[
+                EvidenceRecord.model_validate(
+                    _evidence_record(provenance_ids=["prov_missing"])
+                )
+            ],
+        )
+
+    with pytest.raises(ValidationError):
+        VerificationEvent(
+            run_id="run_123",
+            sequence=6,
+            verifier="guardian",
+            status="flagged",
+            summary="Issue points at missing evidence.",
+            provenance=[provenance],
+            evidence=[EvidenceRecord.model_validate(_evidence_record())],
+            issues=[
+                {
+                    "severity": "error",
+                    "message": "Missing evidence link.",
+                    "evidence_id": "evidence_missing",
+                }
+            ],
+        )
+
+
+def test_answer_payload_preserves_formatting_but_rejects_whitespace_only() -> None:
+    payload = AnswerPayload(
+        format="markdown",
+        text="  ## Runway\n\nRunway remains healthy.\n",
+    )
+    assert payload.text == "  ## Runway\n\nRunway remains healthy.\n"
+
+    with pytest.raises(ValidationError):
+        AnswerPayload(
+            format="markdown",
+            text=" \n\t  ",
+        )
+
+
+def test_run_failed_event_serializes_error_payload() -> None:
+    event = RunFailedEvent(
+        run_id="run_123",
+        sequence=9,
+        error=RunError(
+            code="TOOL_TIMEOUT",
+            message="Timed out while waiting for a downstream tool.",
+            retryable=True,
+            details={"phase": "tool_execution"},
+        ),
+    )
+
+    assert event.model_dump(mode="json", exclude_none=True) == {
+        "event": "run_failed",
+        "run_id": "run_123",
+        "sequence": 9,
+        "error": {
+            "code": "TOOL_TIMEOUT",
+            "message": "Timed out while waiting for a downstream tool.",
+            "retryable": True,
+            "details": {"phase": "tool_execution"},
+        },
+    }

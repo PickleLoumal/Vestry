@@ -206,6 +206,7 @@ async def test_analysis_session_history_normalizes_legacy_and_structured_shapes(
                 {
                     "id": "legacy-1",
                     "query": "old",
+                    "success": False,
                     "response_summary": "s",
                     "tools_used": [],
                     "output_schema": "general_advice",
@@ -228,6 +229,7 @@ async def test_analysis_session_history_normalizes_legacy_and_structured_shapes(
                 {
                     "id": "new-1",
                     "query": "new",
+                    "success": True,
                     "response_summary": "s2",
                     "tools_used": ["t"],
                     "output_schema": "general_advice",
@@ -246,7 +248,7 @@ async def test_analysis_session_history_normalizes_legacy_and_structured_shapes(
                 },
             ]
 
-    svc = AnalysisService(pipeline_service=_Pipe())  # type: ignore[arg-type]
+    svc = AnalysisService(history_service=_Pipe())  # type: ignore[arg-type]
     hist = await svc.get_session_history("mixed-session", limit=10)
 
     assert len(hist) == 2
@@ -254,6 +256,7 @@ async def test_analysis_session_history_normalizes_legacy_and_structured_shapes(
     assert legacy["parts"] == [{"type": "text", "text": "## Old answer"}]
     assert legacy["facts"] == []
     assert legacy["formula_fact_ids"] == {}
+    assert legacy["success"] is False
     assert "document" not in legacy
     assert "stream_version" not in legacy
     assert "markdown_compat" not in legacy
@@ -263,6 +266,7 @@ async def test_analysis_session_history_normalizes_legacy_and_structured_shapes(
     assert new["parts"] == [{"type": "text", "text": "Structured answer"}]
     assert new["facts"] == [{"id": "fact_0001", "label": "L"}]
     assert new["formula_fact_ids"] == {"k": ["fact_0001"]}
+    assert new["success"] is True
     assert "document" not in new
     assert "stream_version" not in new
     assert "display_markdown" not in new
@@ -360,7 +364,7 @@ async def test_analysis_session_history_filters_legacy_placeholder_runway_facts(
                 }
             ]
 
-    svc = AnalysisService(pipeline_service=_Pipe())  # type: ignore[arg-type]
+    svc = AnalysisService(history_service=_Pipe())  # type: ignore[arg-type]
     hist = await svc.get_session_history("old-runway-session", limit=10)
 
     assert len(hist) == 1
@@ -648,7 +652,6 @@ async def test_deep_scan_sse_reuses_interaction_id_for_store_and_entity_extracti
     mem = MagicMock()
     mem.retrieve_context = AsyncMock(return_value=MemoryContext())
     mem.store_interaction = AsyncMock()
-    mem.store_verification_context = AsyncMock()
     entity_extractor = MagicMock()
     entity_extractor.extract_from_pipeline_result = AsyncMock(return_value=[])
 

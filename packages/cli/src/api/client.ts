@@ -2,7 +2,7 @@ import fs from "node:fs";
 import createClient from "openapi-fetch";
 
 import type { CliConfig } from "../config";
-import type { components, paths } from "./schema";
+import type { paths } from "./schema";
 
 export interface RequestOptions {
   query?: Record<string, unknown>;
@@ -10,89 +10,188 @@ export interface RequestOptions {
   body?: unknown;
 }
 
-type FactRow = components["schemas"]["FactRow"];
-type UsageSummary = components["schemas"]["UsageSummary"];
-type AnalysisTextPart = {
-  type: "text";
-  text: string;
-};
+type JsonValue =
+  | string
+  | number
+  | boolean
+  | null
+  | JsonValue[]
+  | { [key: string]: JsonValue };
 
-type AnalysisRefPart = {
-  type: "ref";
-  fact_id: string;
-};
-
-type AnalysisPart = AnalysisTextPart | AnalysisRefPart;
-
-export interface ErrorChunk {
-  type: "error";
-  detail: string;
-  code?: string | null;
-  recoverable: boolean;
-}
-
-export interface SseThinkingPayload {
+export interface TokenUsage {
+  input_tokens: number;
+  output_tokens: number;
   reasoning_tokens: number;
 }
 
-export interface SseToolStartPayload {
-  call_id: string;
-  tool_name: string;
-  is_native: boolean;
+export interface ProvenanceLocator {
+  uri?: string | null;
+  path?: string | null;
+  record_key?: string | null;
+  start_char?: number | null;
+  end_char?: number | null;
 }
 
-export interface SseToolEndPayload {
-  call_id: string;
-  tool_name: string;
+export interface ProvenanceRecord {
+  provenance_id: string;
+  source_kind: string;
+  title: string;
+  snippet?: string | null;
+  locator?: ProvenanceLocator | null;
+  metadata?: Record<string, JsonValue>;
+}
+
+export interface EvidenceRecord {
+  record_id: string;
+  kind: string;
+  label: string;
   summary: string;
-  duration_ms: number;
-  evidence?: FactRow[] | null;
+  value?: JsonValue | null;
+  confidence?: number | null;
+  provenance_ids?: string[];
+  metadata?: Record<string, JsonValue>;
 }
 
-export interface SseTextPayload {
-  text: string;
-}
-
-export interface SseRefPayload {
-  fact_id: string;
-}
-
-export interface SseApprovalPayload {
-  proposal_id: string;
-  action_type: string;
-  summary: string;
-  details: Record<string, unknown>;
-  impact?: Record<string, unknown> | null;
-}
-
-export interface SseSourcePayload {
-  url: string;
+export interface ArtifactPayload {
+  artifact_id: string;
+  kind: string;
   title?: string | null;
-  source_type: string;
+  mime_type: string;
+  data: JsonValue;
+  provenance_ids?: string[];
+  metadata?: Record<string, JsonValue>;
 }
 
-export interface SseDonePayload {
-  response_id: string;
-  parts: AnalysisPart[];
-  facts: FactRow[];
-  sources: SseSourcePayload[];
-  approvals: SseApprovalPayload[];
-  usage: UsageSummary;
-  duration_ms: number;
-  formulas: Record<string, string>;
-  formula_fact_ids: Record<string, string[]>;
+export interface RuntimeEventBase {
+  event: string;
+  run_id: string;
+  sequence: number;
+  node: string | null;
 }
+
+export interface RunStartedPayload extends RuntimeEventBase {
+  event: "run_started";
+  graph: string;
+  input: string;
+  thread_id?: string | null;
+  assistant_id?: string | null;
+  metadata?: Record<string, JsonValue>;
+}
+
+export interface PhasePayload extends RuntimeEventBase {
+  event: "phase";
+  phase: string;
+  status: "started" | "completed" | "failed";
+  message?: string | null;
+  metadata?: Record<string, JsonValue>;
+}
+
+export interface RetrievalPayload extends RuntimeEventBase {
+  event: "retrieval";
+  source: string;
+  query: string;
+  items: Array<{
+    provenance: ProvenanceRecord;
+    score?: number | null;
+  }>;
+  duration_ms?: number | null;
+}
+
+export interface ToolCallPayload extends RuntimeEventBase {
+  event: "tool_call";
+  call_id: string;
+  tool_name: string;
+  arguments: Record<string, JsonValue>;
+}
+
+export interface ToolResultPayload extends RuntimeEventBase {
+  event: "tool_result";
+  call_id: string;
+  tool_name: string;
+  status: "success" | "error";
+  summary?: string | null;
+  output?: JsonValue | null;
+  provenance: ProvenanceRecord[];
+  evidence: EvidenceRecord[];
+  artifacts: ArtifactPayload[];
+  duration_ms?: number | null;
+}
+
+export interface VerificationIssue {
+  severity: "info" | "warning" | "error";
+  message: string;
+  evidence_id?: string | null;
+}
+
+export interface VerificationPayload extends RuntimeEventBase {
+  event: "verification";
+  verifier: string;
+  status: "passed" | "flagged" | "failed";
+  summary: string;
+  provenance: ProvenanceRecord[];
+  issues: VerificationIssue[];
+  evidence: EvidenceRecord[];
+}
+
+export interface AnswerDeltaPayload extends RuntimeEventBase {
+  event: "answer_delta";
+  format: "markdown" | "text";
+  delta: string;
+}
+
+export interface ArtifactEventPayload extends RuntimeEventBase {
+  event: "artifact";
+  provenance: ProvenanceRecord[];
+  artifact: ArtifactPayload;
+}
+
+export interface RunOutput {
+  answer: {
+    format: "markdown" | "text";
+    text: string;
+  };
+  evidence: {
+    records: EvidenceRecord[];
+    provenance: ProvenanceRecord[];
+  };
+  artifacts: ArtifactPayload[];
+  usage: TokenUsage | null;
+  duration_ms: number | null;
+}
+
+export interface RunCompletedPayload extends RuntimeEventBase {
+  event: "run_completed";
+  output: RunOutput;
+}
+
+export interface RunError {
+  code?: string | null;
+  message: string;
+  retryable: boolean;
+  details?: Record<string, JsonValue>;
+}
+
+export interface RunFailedPayload extends RuntimeEventBase {
+  event: "run_failed";
+  error: RunError;
+}
+
+type AnalysisSseEnvelope<EventName extends string, Payload> = {
+  event: EventName;
+  data: Payload;
+};
 
 export type AnalysisSseEvent =
-  | { event: "thinking"; data: SseThinkingPayload }
-  | { event: "tool_start"; data: SseToolStartPayload }
-  | { event: "tool_end"; data: SseToolEndPayload }
-  | { event: "text"; data: SseTextPayload }
-  | { event: "ref"; data: SseRefPayload }
-  | { event: "approval"; data: SseApprovalPayload }
-  | { event: "source"; data: SseSourcePayload }
-  | { event: "done"; data: SseDonePayload }
-  | { event: "error"; data: ErrorChunk };
+  | AnalysisSseEnvelope<"run_started", RunStartedPayload>
+  | AnalysisSseEnvelope<"phase", PhasePayload>
+  | AnalysisSseEnvelope<"retrieval", RetrievalPayload>
+  | AnalysisSseEnvelope<"tool_call", ToolCallPayload>
+  | AnalysisSseEnvelope<"tool_result", ToolResultPayload>
+  | AnalysisSseEnvelope<"verification", VerificationPayload>
+  | AnalysisSseEnvelope<"answer_delta", AnswerDeltaPayload>
+  | AnalysisSseEnvelope<"artifact", ArtifactEventPayload>
+  | AnalysisSseEnvelope<"run_completed", RunCompletedPayload>
+  | AnalysisSseEnvelope<"run_failed", RunFailedPayload>;
 
 interface ParsedSseFrame {
   event: string;
@@ -113,12 +212,34 @@ const requireString = (
   value: unknown,
   field: string,
   event: string,
+  allowEmpty = false,
 ): string => {
-  if (typeof value !== "string" || value.length === 0) {
+  if (typeof value !== "string" || (!allowEmpty && value.length === 0)) {
     throw new Error(`SSE ${event} payload missing ${field}`);
   }
   return value;
 };
+
+const requireEnum = <T extends string>(
+  value: unknown,
+  allowed: readonly T[],
+  field: string,
+  event: string,
+): T => {
+  if (typeof value !== "string" || !allowed.includes(value as T)) {
+    throw new Error(`SSE ${event} payload missing ${field}`);
+  }
+  return value as T;
+};
+
+const optionalString = (value: unknown): string | null =>
+  typeof value === "string" ? value : null;
+
+const optionalNumber = (value: unknown): number | null =>
+  typeof value === "number" ? value : null;
+
+const toJsonObject = (value: unknown): Record<string, JsonValue> =>
+  isRecord(value) ? (value as Record<string, JsonValue>) : {};
 
 const splitSseFrames = (buffer: string): { frames: string[]; remaining: string } => {
   const frames: string[] = [];
@@ -165,134 +286,320 @@ const parseSseFrame = (rawFrame: string): ParsedSseFrame | null => {
   return { event, data: dataLines.join("\n") };
 };
 
-const toSseErrorChunk = (payload: unknown): ErrorChunk => {
-  const record = requireRecord(payload, "error");
+const toRuntimeBase = <TEvent extends string>(
+  record: Record<string, unknown>,
+  event: TEvent,
+): RuntimeEventBase & { event: TEvent } => ({
+  event,
+  run_id: requireString(record.run_id, "run_id", event),
+  sequence: typeof record.sequence === "number" ? record.sequence : 0,
+  node: typeof record.node === "string" ? record.node : null,
+});
+
+const toTokenUsage = (value: unknown): TokenUsage | null => {
+  if (!isRecord(value)) {
+    return null;
+  }
+
   return {
-    type: "error",
-    detail: requireString(record.detail ?? record.error, "detail", "error"),
-    code: typeof record.code === "string" ? record.code : null,
-    recoverable: typeof record.recoverable === "boolean" ? record.recoverable : true
+    input_tokens: typeof value.input_tokens === "number" ? value.input_tokens : 0,
+    output_tokens: typeof value.output_tokens === "number" ? value.output_tokens : 0,
+    reasoning_tokens:
+      typeof value.reasoning_tokens === "number" ? value.reasoning_tokens : 0,
+  };
+};
+
+const toProvenanceLocator = (value: unknown): ProvenanceLocator | null => {
+  if (!isRecord(value)) {
+    return null;
+  }
+
+  return {
+    uri: optionalString(value.uri),
+    path: optionalString(value.path),
+    record_key: optionalString(value.record_key),
+    start_char: optionalNumber(value.start_char),
+    end_char: optionalNumber(value.end_char),
+  };
+};
+
+const toProvenanceRecord = (value: unknown): ProvenanceRecord | null => {
+  if (!isRecord(value)) {
+    return null;
+  }
+
+  return {
+    provenance_id: requireString(value.provenance_id, "provenance_id", "provenance"),
+    source_kind: requireString(value.source_kind, "source_kind", "provenance"),
+    title: requireString(value.title, "title", "provenance"),
+    snippet: optionalString(value.snippet),
+    locator: toProvenanceLocator(value.locator),
+    metadata: toJsonObject(value.metadata),
+  };
+};
+
+const toProvenanceRecords = (value: unknown): ProvenanceRecord[] =>
+  Array.isArray(value)
+    ? value.flatMap((entry) => {
+        try {
+          const record = toProvenanceRecord(entry);
+          return record ? [record] : [];
+        } catch {
+          return [];
+        }
+      })
+    : [];
+
+const toEvidenceRecord = (value: unknown): EvidenceRecord | null => {
+  if (!isRecord(value)) {
+    return null;
+  }
+
+  return {
+    record_id: requireString(value.record_id, "record_id", "evidence"),
+    kind: requireString(value.kind, "kind", "evidence"),
+    label: requireString(value.label, "label", "evidence"),
+    summary: requireString(value.summary, "summary", "evidence"),
+    value: (value.value as JsonValue | undefined) ?? null,
+    confidence: optionalNumber(value.confidence),
+    provenance_ids: Array.isArray(value.provenance_ids)
+      ? value.provenance_ids.filter((entry): entry is string => typeof entry === "string")
+      : [],
+    metadata: toJsonObject(value.metadata),
+  };
+};
+
+const toEvidenceRecords = (value: unknown): EvidenceRecord[] =>
+  Array.isArray(value)
+    ? value.flatMap((entry) => {
+        try {
+          const record = toEvidenceRecord(entry);
+          return record ? [record] : [];
+        } catch {
+          return [];
+        }
+      })
+    : [];
+
+const toArtifactPayload = (value: unknown): ArtifactPayload | null => {
+  if (!isRecord(value)) {
+    return null;
+  }
+
+  return {
+    artifact_id: requireString(value.artifact_id, "artifact_id", "artifact"),
+    kind: requireString(value.kind, "kind", "artifact"),
+    title: optionalString(value.title),
+    mime_type: requireString(value.mime_type, "mime_type", "artifact"),
+    data: (value.data as JsonValue | undefined) ?? null,
+    provenance_ids: Array.isArray(value.provenance_ids)
+      ? value.provenance_ids.filter((entry): entry is string => typeof entry === "string")
+      : [],
+    metadata: toJsonObject(value.metadata),
+  };
+};
+
+const toArtifactPayloads = (value: unknown): ArtifactPayload[] =>
+  Array.isArray(value)
+    ? value.flatMap((entry) => {
+        try {
+          const payload = toArtifactPayload(entry);
+          return payload ? [payload] : [];
+        } catch {
+          return [];
+        }
+      })
+    : [];
+
+const toVerificationIssues = (value: unknown): VerificationIssue[] =>
+  Array.isArray(value)
+    ? value.flatMap((entry) => {
+        if (!isRecord(entry)) {
+          return [];
+        }
+
+        try {
+          return [
+            {
+              severity:
+                entry.severity === "warning" || entry.severity === "error"
+                  ? entry.severity
+                  : "info",
+              message: requireString(entry.message, "message", "verification"),
+              evidence_id: optionalString(entry.evidence_id),
+            },
+          ];
+        } catch {
+          return [];
+        }
+      })
+    : [];
+
+const toRunOutput = (value: unknown): RunOutput => {
+  const record = requireRecord(value, "run_completed");
+  const answer = requireRecord(record.answer, "run_completed");
+  const evidence = isRecord(record.evidence) ? record.evidence : {};
+
+  return {
+    answer: {
+      format: answer.format === "text" ? "text" : "markdown",
+      text: requireString(answer.text, "output.answer.text", "run_completed", true),
+    },
+    evidence: {
+      records: toEvidenceRecords(evidence.records),
+      provenance: toProvenanceRecords(evidence.provenance),
+    },
+    artifacts: toArtifactPayloads(record.artifacts),
+    usage: toTokenUsage(record.usage),
+    duration_ms: optionalNumber(record.duration_ms),
   };
 };
 
 const toAnalysisSseEvent = (event: string, payload: unknown): AnalysisSseEvent | null => {
+  const record = requireRecord(payload, event);
+
   switch (event) {
-    case "thinking": {
-      const record = requireRecord(payload, event);
+    case "run_started":
       return {
-        event: "thinking",
+        event: "run_started",
         data: {
-          reasoning_tokens:
-            typeof record.reasoning_tokens === "number" ? record.reasoning_tokens : 0
-        }
+          ...toRuntimeBase(record, event),
+          graph: requireString(record.graph, "graph", event),
+          input: requireString(record.input, "input", event),
+          thread_id: optionalString(record.thread_id),
+          assistant_id: optionalString(record.assistant_id),
+          metadata: toJsonObject(record.metadata),
+        },
       };
-    }
-    case "tool_start": {
-      const record = requireRecord(payload, event);
+    case "phase":
       return {
-        event: "tool_start",
+        event: "phase",
         data: {
-          call_id: requireString(record.call_id, "call_id", event),
-          tool_name: requireString(record.tool_name, "tool_name", event),
-          is_native: typeof record.is_native === "boolean" ? record.is_native : false
-        }
+          ...toRuntimeBase(record, event),
+          phase: requireString(record.phase, "phase", event),
+          status: requireEnum(record.status, ["started", "completed", "failed"], "status", event),
+          message: optionalString(record.message),
+          metadata: toJsonObject(record.metadata),
+        },
       };
-    }
-    case "tool_end": {
-      const record = requireRecord(payload, event);
+    case "retrieval":
       return {
-        event: "tool_end",
+        event: "retrieval",
         data: {
-          call_id: requireString(record.call_id, "call_id", event),
-          tool_name: requireString(record.tool_name, "tool_name", event),
-          summary: requireString(record.summary, "summary", event),
-          duration_ms: typeof record.duration_ms === "number" ? record.duration_ms : 0,
-          evidence: Array.isArray(record.evidence) ? (record.evidence as FactRow[]) : null
-        }
-      };
-    }
-    case "text": {
-      const record = requireRecord(payload, event);
-      return {
-        event: "text",
-        data: {
-          text: typeof record.text === "string" ? record.text : ""
-        }
-      };
-    }
-    case "ref": {
-      const record = requireRecord(payload, event);
-      return {
-        event: "ref",
-        data: {
-          fact_id: requireString(record.fact_id, "fact_id", event)
-        }
-      };
-    }
-    case "approval": {
-      const record = requireRecord(payload, event);
-      return {
-        event: "approval",
-        data: {
-          proposal_id: requireString(record.proposal_id, "proposal_id", event),
-          action_type: requireString(record.action_type, "action_type", event),
-          summary: requireString(record.summary, "summary", event),
-          details: isRecord(record.details) ? record.details : {},
-          impact: isRecord(record.impact) ? record.impact : null
-        }
-      };
-    }
-    case "source": {
-      const record = requireRecord(payload, event);
-      return {
-        event: "source",
-        data: {
-          url: requireString(record.url, "url", event),
-          title: typeof record.title === "string" ? record.title : null,
-          source_type: typeof record.source_type === "string" ? record.source_type : "web"
-        }
-      };
-    }
-    case "done": {
-      const record = requireRecord(payload, event);
-      return {
-        event: "done",
-        data: {
-          response_id: requireString(record.response_id, "response_id", event),
-          parts: Array.isArray(record.parts) ? (record.parts as AnalysisPart[]) : [],
-          facts: Array.isArray(record.facts) ? (record.facts as FactRow[]) : [],
-          sources: Array.isArray(record.sources) ? (record.sources as SseSourcePayload[]) : [],
-          approvals: Array.isArray(record.approvals)
-            ? (record.approvals as SseApprovalPayload[])
+          ...toRuntimeBase(record, event),
+          source: requireString(record.source, "source", event),
+          query: requireString(record.query, "query", event),
+          items: Array.isArray(record.items)
+            ? record.items.flatMap((entry) => {
+                if (!isRecord(entry)) {
+                  return [];
+                }
+                try {
+                  const provenance = toProvenanceRecord(entry.provenance);
+                  return provenance
+                    ? [
+                        {
+                          provenance,
+                          score: optionalNumber(entry.score),
+                        },
+                      ]
+                    : [];
+                } catch {
+                  return [];
+                }
+              })
             : [],
-          usage: isRecord(record.usage)
-            ? {
-                input_tokens:
-                  typeof record.usage.input_tokens === "number" ? record.usage.input_tokens : 0,
-                output_tokens:
-                  typeof record.usage.output_tokens === "number" ? record.usage.output_tokens : 0,
-                reasoning_tokens:
-                  typeof record.usage.reasoning_tokens === "number" ? record.usage.reasoning_tokens : 0
-              }
-            : {
-                input_tokens: 0,
-                output_tokens: 0,
-                reasoning_tokens: 0
-              },
-          duration_ms: typeof record.duration_ms === "number" ? record.duration_ms : 0,
-          formulas: isRecord(record.formulas)
-            ? (record.formulas as NonNullable<ResultChunk["formulas"]>)
-            : {},
-          formula_fact_ids: isRecord(record.formula_fact_ids)
-            ? (record.formula_fact_ids as NonNullable<ResultChunk["formula_fact_ids"]>)
-            : {},
-        }
+          duration_ms: optionalNumber(record.duration_ms),
+        },
+      };
+    case "tool_call":
+      return {
+        event: "tool_call",
+        data: {
+          ...toRuntimeBase(record, event),
+          call_id: requireString(record.call_id, "call_id", event),
+          tool_name: requireString(record.tool_name, "tool_name", event),
+          arguments: toJsonObject(record.arguments),
+        },
+      };
+    case "tool_result":
+      return {
+        event: "tool_result",
+        data: {
+          ...toRuntimeBase(record, event),
+          call_id: requireString(record.call_id, "call_id", event),
+          tool_name: requireString(record.tool_name, "tool_name", event),
+          status: requireEnum(record.status, ["success", "error"], "status", event),
+          summary: optionalString(record.summary),
+          output: (record.output as JsonValue | undefined) ?? null,
+          provenance: toProvenanceRecords(record.provenance),
+          evidence: toEvidenceRecords(record.evidence),
+          artifacts: toArtifactPayloads(record.artifacts),
+          duration_ms: optionalNumber(record.duration_ms),
+        },
+      };
+    case "verification":
+      return {
+        event: "verification",
+        data: {
+          ...toRuntimeBase(record, event),
+          verifier: requireString(record.verifier, "verifier", event),
+          status: requireEnum(record.status, ["passed", "flagged", "failed"], "status", event),
+          summary: requireString(record.summary, "summary", event),
+          provenance: toProvenanceRecords(record.provenance),
+          issues: toVerificationIssues(record.issues),
+          evidence: toEvidenceRecords(record.evidence),
+        },
+      };
+    case "answer_delta":
+      return {
+        event: "answer_delta",
+        data: {
+          ...toRuntimeBase(record, event),
+          format: requireEnum(record.format, ["markdown", "text"], "format", event),
+          delta: requireString(record.delta, "delta", event, true),
+        },
+      };
+    case "artifact": {
+      const artifact = toArtifactPayload(record.artifact);
+      if (!artifact) {
+        throw new Error("SSE artifact payload missing artifact");
+      }
+      return {
+        event: "artifact",
+        data: {
+          ...toRuntimeBase(record, event),
+          provenance: toProvenanceRecords(record.provenance),
+          artifact,
+        },
       };
     }
-    case "error":
+    case "run_completed":
       return {
-        event: "error",
-        data: toSseErrorChunk(payload)
+        event: "run_completed",
+        data: {
+          ...toRuntimeBase(record, event),
+          output: toRunOutput(record.output),
+        },
+      };
+    case "run_failed":
+      return {
+        event: "run_failed",
+        data: {
+          ...toRuntimeBase(record, event),
+          error: (() => {
+            const errorRecord = requireRecord(record.error, event);
+            return {
+              code: optionalString(errorRecord.code),
+              message: requireString(errorRecord.message, "message", event),
+              retryable:
+                typeof errorRecord.retryable === "boolean"
+                  ? errorRecord.retryable
+                  : false,
+              details: toJsonObject(errorRecord.details),
+            };
+          })(),
+        },
       };
     default:
       return null;
@@ -306,8 +613,31 @@ const parseAnalysisSseFrame = (rawFrame: string): AnalysisSseEvent | null => {
     return null;
   }
 
-  const payload = JSON.parse(parsedFrame.data) as unknown;
-  return toAnalysisSseEvent(parsedFrame.event, payload);
+  let payload: unknown;
+  try {
+    payload = JSON.parse(parsedFrame.data) as unknown;
+  } catch {
+    return null;
+  }
+
+  if (!isRecord(payload)) {
+    return null;
+  }
+
+  const payloadEvent = optionalString(payload.event);
+  if (!payloadEvent) {
+    return null;
+  }
+
+  if (parsedFrame.event && parsedFrame.event !== payloadEvent) {
+    return null;
+  }
+
+  try {
+    return toAnalysisSseEvent(payloadEvent, payload);
+  } catch {
+    return null;
+  }
 };
 
 export function parseAnalysisSseFrames(

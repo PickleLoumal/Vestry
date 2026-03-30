@@ -1,61 +1,34 @@
 import { randomUUID } from "node:crypto";
 
-import type { AnalysisSseEvent, ApiClient, SseDonePayload } from "./api/client";
+import type {
+  AnalysisSseEvent,
+  ApiClient,
+  RunCompletedPayload,
+  RunFailedPayload,
+} from "./api/client";
 import { printJson, printText } from "./output";
 
 export interface HeadlessOptions {
   query: string;
-  provider?: "xai" | "gemini" | "deepseek";
+  provider?: "xai" | "gemini";
+  providerModel?: string;
   sessionId?: string;
   outputFormat: "json" | "text";
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null;
-}
-
-function renderPartsFallback(commit: SseDonePayload | null): string {
-  if (!commit?.parts?.length) {
-    return "";
-  }
-
-  const factsById = new Map(
-    (commit.facts ?? []).map((fact) => [fact.id, fact.display_value])
-  );
-
-  return commit.parts
-    .map((part) => {
-      if (!isRecord(part)) {
-        return "";
-      }
-
-      if (typeof part.text === "string") {
-        return part.text;
-      }
-
-      const factId =
-        typeof part.fact_id === "string"
-          ? part.fact_id
-          : typeof part.factId === "string"
-            ? part.factId
-            : null;
-      return factId ? (factsById.get(factId) ?? `[${factId}]`) : "";
-    })
-    .join("")
-    .trim();
-}
-
 export async function runHeadless(api: ApiClient, opts: HeadlessOptions): Promise<void> {
   const sessionId = opts.sessionId || randomUUID();
-  let committedResult: SseDonePayload | null = null;
+  let committedResult: RunCompletedPayload | null = null;
+  let failedResult: RunFailedPayload | null = null;
+  let streamedAnswer = "";
   const allEvents: AnalysisSseEvent[] = [];
-  let streamError: { detail: string; recoverable: boolean } | null = null;
 
   await api.streamSse(
     "/agents/analyze/sse",
     {
       query: opts.query,
       provider: opts.provider,
+      provider_model: opts.providerModel,
       session_id: sessionId
     },
     (event) => {
@@ -64,46 +37,42 @@ export async function runHeadless(api: ApiClient, opts: HeadlessOptions): Promis
         printJson(event);
       }
 
-      if (event.event === "done") {
+      if (event.event === "answer_delta") {
+        streamedAnswer += event.data.delta;
+      }
+
+      if (event.event === "run_completed") {
         committedResult = event.data;
       }
 
-      if (event.event === "error") {
-        streamError = {
-          detail: event.data.detail,
-          recoverable: event.data.recoverable
-        };
+      if (event.event === "run_failed") {
+        failedResult = event.data;
       }
     }
   );
 
-  if (opts.outputFormat === "text") {
-    const markdownFallback = renderPartsFallback(committedResult);
-    if (markdownFallback) {
-      if (!streamError || streamError.recoverable) {
-        printText(markdownFallback);
-        return;
-      }
-    }
-
-    if (streamError) {
-      throw new Error(streamError.detail);
-    }
-
-    if (markdownFallback) {
-      printText(markdownFallback);
-      return;
-    }
-
-    const tail = committedResult ?? allEvents.at(-1);
-    printText(JSON.stringify(tail ?? {}, null, 2));
-    return;
+  const terminalFailure = failedResult as RunFailedPayload | null;
+  if (terminalFailure !== null) {
+    throw new Error(terminalFailure.error.message);
   }
 
-  if (streamError) {
-    if (streamError.recoverable && committedResult) {
+  const terminalResult = committedResult as RunCompletedPayload | null;
+  if (terminalResult === null) {
+    throw new Error("LangGraph stream ended without a terminal event.");
+  }
+
+  if (opts.outputFormat === "text") {
+    const terminalAnswer = terminalResult.output.answer.text;
+    const fallbackAnswer =
+      terminalAnswer.trim().length > 0 ? terminalAnswer : streamedAnswer;
+
+    if (fallbackAnswer.length > 0) {
+      printText(fallbackAnswer);
       return;
     }
-    throw new Error(streamError.detail);
+
+    const tail = terminalResult ?? allEvents.at(-1);
+    printText(JSON.stringify(tail ?? {}, null, 2));
+    return;
   }
 }

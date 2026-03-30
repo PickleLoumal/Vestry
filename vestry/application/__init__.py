@@ -7,12 +7,11 @@ know about HTTP, databases, or external API details.
 
 Services:
     AnalysisService:
-        Core financial analysis use case. Main entry point for SDUI-based analysis.
-        Routes queries through the multi-agent pipeline via PipelineService.
+        Session/history application service used by the agents router.
 
-    PipelineService:
-        Multi-agent pipeline execution. Manages agent lifecycle, caching,
-        and result aggregation.
+    LangGraph chat runtime:
+        The live analysis path is routed through `vestry.runtime.*` and the
+        LangGraph composition root in `vestry.presentation.dependencies`.
 
 Dependency Rules:
     - ✅ Can import: Domain layer (entities, interfaces)
@@ -33,7 +32,7 @@ Example:
         async def analyze(
             service: AnalysisService = Depends(get_analysis_service)
         ):
-            return await service.deep_scan_sdui(query)
+            return await service.get_session_history("session-id")
 """
 
 from vestry.application.services.analysis import AnalysisService

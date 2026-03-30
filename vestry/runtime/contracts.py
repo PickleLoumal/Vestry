@@ -1,0 +1,597 @@
+"""LangGraph-first runtime contracts.
+
+This module is intentionally isolated from the legacy presentation-layer
+streaming schemas. It defines the new source of truth for runtime events,
+terminal outputs, and provenance/evidence records.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from types import MappingProxyType
+from typing import Annotated, Literal
+
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    Field,
+    JsonValue,
+    PlainSerializer,
+    StringConstraints,
+    model_validator,
+)
+
+RUNTIME_MODEL_CONFIG = ConfigDict(
+    strict=True,
+    frozen=True,
+    validate_assignment=True,
+    extra="forbid",
+    str_strip_whitespace=True,
+)
+
+AnswerFormat = Literal["markdown", "text"]
+ArtifactKind = Literal[
+    "table",
+    "chart",
+    "json",
+    "markdown",
+    "text",
+    "formula",
+    "timeseries",
+    "other",
+]
+EvidenceKind = Literal[
+    "fact",
+    "metric",
+    "finding",
+    "verification",
+    "calculation",
+    "quote",
+]
+ProvenanceSourceKind = Literal[
+    "ledger",
+    "tool",
+    "memory",
+    "document",
+    "web",
+    "market",
+    "user",
+    "system",
+    "derived",
+]
+RetrievalSourceKind = Literal[
+    "memory",
+    "knowledge",
+    "success_cases",
+    "domain_knowledge",
+    "web",
+    "market",
+    "ledger",
+    "other",
+]
+PreservedText = Annotated[str, StringConstraints(strip_whitespace=False)]
+
+
+class RuntimeModel(BaseModel):
+    """Base model for the new runtime contract surface."""
+
+    model_config = RUNTIME_MODEL_CONFIG
+
+
+def _freeze_json(value: object) -> object:
+    if isinstance(value, dict):
+        return MappingProxyType({key: _freeze_json(item) for key, item in value.items()})
+    if isinstance(value, list):
+        return tuple(_freeze_json(item) for item in value)
+    return value
+
+
+def _thaw_json(value: object) -> object:
+    if isinstance(value, MappingProxyType):
+        return {key: _thaw_json(item) for key, item in value.items()}
+    if isinstance(value, tuple):
+        return [_thaw_json(item) for item in value]
+    return value
+
+
+def _empty_frozen_object() -> MappingProxyType:
+    return MappingProxyType({})
+
+
+def _coerce_tuple(value: object) -> object:
+    if isinstance(value, list):
+        return tuple(value)
+    return value
+
+
+FrozenJsonValue = Annotated[
+    JsonValue,
+    AfterValidator(_freeze_json),
+    PlainSerializer(_thaw_json, return_type=JsonValue),
+]
+FrozenJsonObject = Annotated[
+    dict[str, JsonValue],
+    AfterValidator(_freeze_json),
+    PlainSerializer(_thaw_json, return_type=dict[str, JsonValue]),
+]
+StringTuple = Annotated[tuple[str, ...], BeforeValidator(_coerce_tuple)]
+ProvenanceTuple = Annotated[
+    tuple["ProvenanceRecord", ...],
+    BeforeValidator(_coerce_tuple),
+]
+EvidenceTuple = Annotated[
+    tuple["EvidenceRecord", ...],
+    BeforeValidator(_coerce_tuple),
+]
+ArtifactTuple = Annotated[
+    tuple["ArtifactPayload", ...],
+    BeforeValidator(_coerce_tuple),
+]
+RetrievalItemTuple = Annotated[
+    tuple["RetrievalItem", ...],
+    BeforeValidator(_coerce_tuple),
+]
+VerificationIssueTuple = Annotated[
+    tuple["VerificationIssue", ...],
+    BeforeValidator(_coerce_tuple),
+]
+
+
+def _collect_provenance_ids(
+    provenance_records: Sequence["ProvenanceRecord"],
+    *,
+    owner: str,
+) -> set[str]:
+    provenance_ids: set[str] = set()
+    duplicates: set[str] = set()
+
+    for record in provenance_records:
+        if record.provenance_id in provenance_ids:
+            duplicates.add(record.provenance_id)
+        provenance_ids.add(record.provenance_id)
+
+    if duplicates:
+        duplicate_list = ", ".join(sorted(duplicates))
+        raise ValueError(f"{owner} contains duplicate provenance ids: {duplicate_list}")
+
+    return provenance_ids
+
+
+def _validate_provenance_references(
+    provenance_ids: Sequence[str],
+    *,
+    available_ids: set[str],
+    owner: str,
+) -> None:
+    missing = sorted(
+        {provenance_id for provenance_id in provenance_ids if provenance_id not in available_ids}
+    )
+    if missing:
+        missing_list = ", ".join(missing)
+        raise ValueError(f"{owner} references unknown provenance ids: {missing_list}")
+
+
+def _collect_evidence_ids(
+    evidence_records: Sequence["EvidenceRecord"],
+    *,
+    owner: str,
+) -> set[str]:
+    evidence_ids: set[str] = set()
+    duplicates: set[str] = set()
+
+    for record in evidence_records:
+        if record.record_id in evidence_ids:
+            duplicates.add(record.record_id)
+        evidence_ids.add(record.record_id)
+
+    if duplicates:
+        duplicate_list = ", ".join(sorted(duplicates))
+        raise ValueError(f"{owner} contains duplicate evidence ids: {duplicate_list}")
+
+    return evidence_ids
+
+
+class ProvenanceLocator(RuntimeModel):
+    """Stable source locator for future citation and replay layers."""
+
+    uri: str | None = Field(
+        default=None,
+        description="Canonical resource identifier such as a URL or internal URI.",
+    )
+    path: str | None = Field(
+        default=None,
+        description="Logical path inside the resource payload.",
+    )
+    record_key: str | None = Field(
+        default=None,
+        description="Stable record identifier inside the upstream source.",
+    )
+    start_char: int | None = Field(
+        default=None,
+        ge=0,
+        description="Optional inclusive text span start within the source.",
+    )
+    end_char: int | None = Field(
+        default=None,
+        ge=0,
+        description="Optional exclusive text span end within the source.",
+    )
+
+    @model_validator(mode="after")
+    def validate_span(self) -> "ProvenanceLocator":
+        if (
+            self.start_char is not None
+            and self.end_char is not None
+            and self.end_char < self.start_char
+        ):
+            raise ValueError("end_char must be greater than or equal to start_char")
+        return self
+
+
+class ProvenanceRecord(RuntimeModel):
+    """Internal provenance unit carried through retrieval, tools, and final output."""
+
+    provenance_id: str = Field(min_length=1)
+    source_kind: ProvenanceSourceKind
+    title: str = Field(min_length=1)
+    snippet: str | None = Field(
+        default=None,
+        description="Short human-readable excerpt or summary from the source.",
+    )
+    locator: ProvenanceLocator | None = Field(default=None)
+    metadata: FrozenJsonObject = Field(default_factory=_empty_frozen_object)
+
+
+class EvidenceRecord(RuntimeModel):
+    """Structured evidence record decoupled from any citation rendering format."""
+
+    record_id: str = Field(min_length=1)
+    kind: EvidenceKind
+    label: str = Field(min_length=1)
+    summary: str = Field(min_length=1)
+    value: FrozenJsonValue | None = Field(
+        default=None,
+        description="Structured machine-readable payload for downstream rendering.",
+    )
+    confidence: float | None = Field(default=None, ge=0.0, le=1.0)
+    provenance_ids: StringTuple = Field(default_factory=tuple)
+    metadata: FrozenJsonObject = Field(default_factory=_empty_frozen_object)
+
+
+class EvidencePayload(RuntimeModel):
+    """Terminal evidence bundle paired with the final answer."""
+
+    records: EvidenceTuple = Field(default_factory=tuple)
+    provenance: ProvenanceTuple = Field(default_factory=tuple)
+
+    @model_validator(mode="after")
+    def validate_provenance_references(self) -> "EvidencePayload":
+        available_ids = _collect_provenance_ids(
+            self.provenance,
+            owner="EvidencePayload.provenance",
+        )
+        _collect_evidence_ids(
+            self.records,
+            owner="EvidencePayload.records",
+        )
+        for record in self.records:
+            _validate_provenance_references(
+                record.provenance_ids,
+                available_ids=available_ids,
+                owner=f"EvidenceRecord {record.record_id}",
+            )
+        return self
+
+
+class ArtifactPayload(RuntimeModel):
+    """Renderable artifact emitted during or after a run."""
+
+    artifact_id: str = Field(min_length=1)
+    kind: ArtifactKind
+    title: str | None = Field(default=None)
+    mime_type: str = Field(min_length=1)
+    data: FrozenJsonValue = Field(
+        description="Artifact payload suitable for JSON serialization and replay.",
+    )
+    provenance_ids: StringTuple = Field(default_factory=tuple)
+    metadata: FrozenJsonObject = Field(default_factory=_empty_frozen_object)
+
+
+class AnswerPayload(RuntimeModel):
+    """Terminal assistant answer payload."""
+
+    format: AnswerFormat = Field(default="markdown")
+    text: PreservedText = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def validate_meaningful_text(self) -> "AnswerPayload":
+        if self.text.strip() == "":
+            raise ValueError("AnswerPayload.text must contain at least one non-whitespace character")
+        return self
+
+
+class TokenUsage(RuntimeModel):
+    """Compact token accounting for the completed run."""
+
+    input_tokens: int = Field(default=0, ge=0)
+    output_tokens: int = Field(default=0, ge=0)
+    reasoning_tokens: int = Field(default=0, ge=0)
+
+
+class RunOutput(RuntimeModel):
+    """Terminal run payload exposed to consumers on completion."""
+
+    answer: AnswerPayload
+    evidence: EvidencePayload = Field(default_factory=EvidencePayload)
+    artifacts: ArtifactTuple = Field(default_factory=tuple)
+    usage: TokenUsage | None = Field(default=None)
+    duration_ms: int | None = Field(default=None, ge=0)
+
+    @model_validator(mode="after")
+    def validate_provenance_references(self) -> "RunOutput":
+        available_ids = _collect_provenance_ids(
+            self.evidence.provenance,
+            owner="RunOutput.evidence.provenance",
+        )
+        for artifact in self.artifacts:
+            _validate_provenance_references(
+                artifact.provenance_ids,
+                available_ids=available_ids,
+                owner=f"ArtifactPayload {artifact.artifact_id}",
+            )
+        return self
+
+
+class RunError(RuntimeModel):
+    """Terminal failure payload."""
+
+    code: str | None = Field(default=None)
+    message: str = Field(min_length=1)
+    retryable: bool = Field(default=False)
+    details: FrozenJsonObject = Field(default_factory=_empty_frozen_object)
+
+
+class RetrievalItem(RuntimeModel):
+    """Single retrieved context item surfaced during a retrieval step."""
+
+    provenance: ProvenanceRecord
+    score: float | None = Field(default=None, ge=0.0, le=1.0)
+
+
+class VerificationIssue(RuntimeModel):
+    """Structured verification issue surfaced by a verifier."""
+
+    severity: Literal["info", "warning", "error"]
+    message: str = Field(min_length=1)
+    evidence_id: str | None = Field(default=None)
+
+
+class RuntimeEventBase(RuntimeModel):
+    """Base envelope shared by all public runtime stream events."""
+
+    event: str
+    run_id: str = Field(min_length=1)
+    sequence: int = Field(ge=0)
+    node: str | None = Field(
+        default=None,
+        description="LangGraph node name when the event maps cleanly to one node.",
+    )
+
+
+class RunStartedEvent(RuntimeEventBase):
+    """Start-of-run envelope."""
+
+    event: Literal["run_started"] = "run_started"
+    graph: str = Field(default="vestry", min_length=1)
+    input: PreservedText = Field(min_length=1)
+    thread_id: str | None = Field(default=None)
+    assistant_id: str | None = Field(default=None)
+    metadata: FrozenJsonObject = Field(default_factory=_empty_frozen_object)
+
+    @model_validator(mode="after")
+    def validate_meaningful_input(self) -> "RunStartedEvent":
+        if self.input.strip() == "":
+            raise ValueError(
+                "RunStartedEvent.input must contain at least one non-whitespace character"
+            )
+        return self
+
+
+class PhaseEvent(RuntimeEventBase):
+    """Phase transition or phase progress envelope."""
+
+    event: Literal["phase"] = "phase"
+    phase: str = Field(min_length=1)
+    status: Literal["started", "completed", "failed"]
+    message: str | None = Field(default=None)
+    metadata: FrozenJsonObject = Field(default_factory=_empty_frozen_object)
+
+
+class RetrievalEvent(RuntimeEventBase):
+    """Context retrieval envelope."""
+
+    event: Literal["retrieval"] = "retrieval"
+    source: RetrievalSourceKind
+    query: str = Field(min_length=1)
+    items: RetrievalItemTuple = Field(default_factory=tuple)
+    duration_ms: int | None = Field(default=None, ge=0)
+
+
+class ToolCallEvent(RuntimeEventBase):
+    """Tool invocation envelope."""
+
+    event: Literal["tool_call"] = "tool_call"
+    call_id: str = Field(min_length=1)
+    tool_name: str = Field(min_length=1)
+    arguments: FrozenJsonObject = Field(default_factory=_empty_frozen_object)
+
+
+class ToolResultEvent(RuntimeEventBase):
+    """Tool result envelope."""
+
+    event: Literal["tool_result"] = "tool_result"
+    call_id: str = Field(min_length=1)
+    tool_name: str = Field(min_length=1)
+    status: Literal["success", "error"]
+    summary: str | None = Field(default=None)
+    output: FrozenJsonValue | None = Field(default=None)
+    provenance: ProvenanceTuple = Field(default_factory=tuple)
+    evidence: EvidenceTuple = Field(default_factory=tuple)
+    artifacts: ArtifactTuple = Field(default_factory=tuple)
+    duration_ms: int | None = Field(default=None, ge=0)
+
+    @model_validator(mode="after")
+    def validate_provenance_references(self) -> "ToolResultEvent":
+        available_ids = _collect_provenance_ids(
+            self.provenance,
+            owner="ToolResultEvent.provenance",
+        )
+        _collect_evidence_ids(
+            self.evidence,
+            owner="ToolResultEvent.evidence",
+        )
+        for record in self.evidence:
+            _validate_provenance_references(
+                record.provenance_ids,
+                available_ids=available_ids,
+                owner=f"EvidenceRecord {record.record_id}",
+            )
+        for artifact in self.artifacts:
+            _validate_provenance_references(
+                artifact.provenance_ids,
+                available_ids=available_ids,
+                owner=f"ArtifactPayload {artifact.artifact_id}",
+            )
+        return self
+
+
+class VerificationEvent(RuntimeEventBase):
+    """Verification envelope for deterministic or semantic checks."""
+
+    event: Literal["verification"] = "verification"
+    verifier: str = Field(default="guardian", min_length=1)
+    status: Literal["passed", "flagged", "failed"]
+    summary: str = Field(min_length=1)
+    provenance: ProvenanceTuple = Field(default_factory=tuple)
+    issues: VerificationIssueTuple = Field(default_factory=tuple)
+    evidence: EvidenceTuple = Field(default_factory=tuple)
+
+    @model_validator(mode="after")
+    def validate_links(self) -> "VerificationEvent":
+        available_provenance_ids = _collect_provenance_ids(
+            self.provenance,
+            owner="VerificationEvent.provenance",
+        )
+        for record in self.evidence:
+            _validate_provenance_references(
+                record.provenance_ids,
+                available_ids=available_provenance_ids,
+                owner=f"EvidenceRecord {record.record_id}",
+            )
+
+        available_evidence_ids = _collect_evidence_ids(
+            self.evidence,
+            owner="VerificationEvent.evidence",
+        )
+        missing_issue_links = sorted(
+            {
+                issue.evidence_id
+                for issue in self.issues
+                if issue.evidence_id is not None and issue.evidence_id not in available_evidence_ids
+            }
+        )
+        if missing_issue_links:
+            missing_list = ", ".join(missing_issue_links)
+            raise ValueError(
+                "VerificationEvent.issues references unknown evidence ids: "
+                f"{missing_list}"
+            )
+
+        return self
+
+
+class AnswerDeltaEvent(RuntimeEventBase):
+    """Streaming answer delta envelope."""
+
+    event: Literal["answer_delta"] = "answer_delta"
+    format: AnswerFormat = Field(default="markdown")
+    delta: PreservedText
+
+
+class ArtifactEvent(RuntimeEventBase):
+    """Artifact emission envelope."""
+
+    event: Literal["artifact"] = "artifact"
+    provenance: ProvenanceTuple = Field(default_factory=tuple)
+    artifact: ArtifactPayload
+
+    @model_validator(mode="after")
+    def validate_provenance_references(self) -> "ArtifactEvent":
+        available_ids = _collect_provenance_ids(
+            self.provenance,
+            owner="ArtifactEvent.provenance",
+        )
+        _validate_provenance_references(
+            self.artifact.provenance_ids,
+            available_ids=available_ids,
+            owner=f"ArtifactPayload {self.artifact.artifact_id}",
+        )
+        return self
+
+
+class RunCompletedEvent(RuntimeEventBase):
+    """Successful terminal envelope."""
+
+    event: Literal["run_completed"] = "run_completed"
+    output: RunOutput
+
+
+class RunFailedEvent(RuntimeEventBase):
+    """Failed terminal envelope."""
+
+    event: Literal["run_failed"] = "run_failed"
+    error: RunError
+
+
+RuntimeStreamEvent = Annotated[
+    RunStartedEvent
+    | PhaseEvent
+    | RetrievalEvent
+    | ToolCallEvent
+    | ToolResultEvent
+    | VerificationEvent
+    | AnswerDeltaEvent
+    | ArtifactEvent
+    | RunCompletedEvent
+    | RunFailedEvent,
+    Field(discriminator="event"),
+]
+
+
+__all__ = [
+    "AnswerDeltaEvent",
+    "AnswerPayload",
+    "ArtifactEvent",
+    "ArtifactPayload",
+    "EvidencePayload",
+    "EvidenceRecord",
+    "JsonValue",
+    "PhaseEvent",
+    "ProvenanceLocator",
+    "ProvenanceRecord",
+    "RetrievalEvent",
+    "RetrievalItem",
+    "RunCompletedEvent",
+    "RunError",
+    "RunFailedEvent",
+    "RunOutput",
+    "RunStartedEvent",
+    "RuntimeStreamEvent",
+    "TokenUsage",
+    "ToolCallEvent",
+    "ToolResultEvent",
+    "VerificationEvent",
+    "VerificationIssue",
+]

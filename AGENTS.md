@@ -38,3 +38,15 @@ See `CLAUDE.md` for the full command reference. Key commands:
 - Lint: `just check` (ruff) / `cd frontend && npm run lint` (biome)
 - Test: `just test` (pytest)
 - Format: `just fmt`
+
+## Learned User Preferences
+
+- In chat and UI work, the user often asks for replies in Chinese (中文).
+- When debugging, the user prefers checking evidence and official provider documentation over guessing.
+- **Commit messages:** Prefer Conventional Commits-style subject (`type(scope): imperative summary`), one blank line, then body as **`-` bullet lines** (same shape as `7e1b059` — multi-line, readable prose, not a single wrapped paragraph). Supply text for the user to paste; **do not** run `git commit` unless they explicitly ask.
+- **Git staging:** When they ask to commit only “this round” of work, `git add` just those paths; they may use `git reset --soft` to the parent commit and recommit with the supplied message.
+
+## Learned Workspace Facts
+
+- In `ThinkingBlock.tsx`, hooks must not run after conditional early returns; a `useMemo` placed below `if (!hasContent && !isComplete) return ...` once caused a full white screen after sending a chat message (Rules of Hooks violation).
+- If the chat “Thinking” shimmer appears to stall mid-sweep, inspect `ThinkingBlock` (motion `key`, stage label churn, CSS easing) before assuming the SSE or backend failed.

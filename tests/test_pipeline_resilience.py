@@ -62,7 +62,7 @@ def _build_service(*, orchestrator: object, memory: object | None) -> PipelineSe
 
 
 @pytest.mark.asyncio
-async def test_deep_scan_sse_emits_done_without_storing_verification_context() -> None:
+async def test_deep_scan_sse_emits_done_and_persists_interaction() -> None:
     orchestrator = _EventOrchestrator(
         [
             RuntimeCompleted(
@@ -74,7 +74,6 @@ async def test_deep_scan_sse_emits_done_without_storing_verification_context() -
     memory = MagicMock()
     memory.retrieve_context = AsyncMock(return_value=_empty_memory_context())
     memory.store_interaction = AsyncMock()
-    memory.store_verification_context = AsyncMock()
 
     service = _build_service(orchestrator=orchestrator, memory=memory)
 
@@ -85,11 +84,10 @@ async def test_deep_scan_sse_emits_done_without_storing_verification_context() -
     assert parsed[-1][1]["parts"] == [{"type": "text", "text": "Analysis complete."}]
     assert "markdown_compat" not in parsed[-1][1]
     memory.store_interaction.assert_awaited_once()
-    memory.store_verification_context.assert_not_awaited()
 
 
 @pytest.mark.asyncio
-async def test_deep_scan_sse_succeeds_when_memory_has_no_verification_cache_api() -> None:
+async def test_deep_scan_sse_succeeds_with_minimal_memory_api() -> None:
     orchestrator = _EventOrchestrator(
         [
             RuntimeCompleted(

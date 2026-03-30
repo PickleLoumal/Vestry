@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
 import { parseSseResponse } from './streaming'
 
@@ -28,34 +28,36 @@ const splitEncoded = (input: string, splitAt: number): Uint8Array[] => {
 }
 
 describe('stream parsers', () => {
-  it('parses multiple Responses-native SSE frames including done without legacy fields', async () => {
+  it('parses runtime SSE frames and preserves the completed output envelope', async () => {
     const seenEvents: string[] = []
-    const seenRefs: string[] = []
-    let donePayload: Record<string, unknown> | null = null
+    let completedPayload: Record<string, unknown> | null = null
 
     await parseSseResponse(
       new Response(
         [
-          'event: thinking',
-          'data: {"reasoning_tokens":12}',
+          'event: run_started',
+          'data: {"event":"run_started","run_id":"run_123","sequence":0,"node":"bootstrap","graph":"vestry_langgraph","input":"How is my runway?","thread_id":"session-1","assistant_id":null,"metadata":{"surface":"chat"}}',
           '',
-          'event: tool_start',
-          'data: {"call_id":"call_1","tool_name":"quant_deep_scan","is_native":false}',
+          'event: phase',
+          'data: {"event":"phase","run_id":"run_123","sequence":1,"node":"planning","phase":"planning","status":"completed","message":"Prepared retrieval-first execution plan.","metadata":{"strategy":"retrieval_first"}}',
           '',
-          'event: text',
-          'data: {"text":"Runway is "}',
+          'event: retrieval',
+          'data: {"event":"retrieval","run_id":"run_123","sequence":2,"node":"retrieval","source":"web","query":"runway context","items":[{"provenance":{"provenance_id":"prov_web_1","source_kind":"web","title":"Runway report","snippet":"Cash balance divided by burn.","locator":{"uri":"https://example.com/report","path":"body","record_key":"runway","start_char":0,"end_char":24},"metadata":{"publisher":"Example"}},"score":0.82}],"duration_ms":14}',
           '',
-          'event: approval',
-          'data: {"proposal_id":"prop_123","action_type":"create_transaction","summary":"Record hotel","details":{"currency":"HKD"},"impact":{"cash_delta":-88.2}}',
+          'event: tool_call',
+          'data: {"event":"tool_call","run_id":"run_123","sequence":3,"node":"tool_execution","call_id":"call_1","tool_name":"context_preflight","arguments":{"selected_context_items":1}}',
           '',
-          'event: source',
-          'data: {"url":"https://example.com/report","title":"Runway report","source_type":"web"}',
+          'event: tool_result',
+          'data: {"event":"tool_result","run_id":"run_123","sequence":4,"node":"tool_execution","call_id":"call_1","tool_name":"context_preflight","status":"success","summary":"Prepared retrieved context for synthesis.","output":{"selected_context_items":1},"provenance":[{"provenance_id":"prov_web_1","source_kind":"web","title":"Runway report","snippet":"Cash balance divided by burn.","locator":{"uri":"https://example.com/report","path":"body","record_key":"runway","start_char":0,"end_char":24},"metadata":{"publisher":"Example"}}],"evidence":[{"record_id":"evidence_runway","kind":"metric","label":"Runway","summary":"Runway remains healthy.","value":{"months":7.5},"confidence":1,"provenance_ids":["prov_web_1"],"metadata":{"unit":"months"}}],"artifacts":[],"duration_ms":42}',
           '',
-          'event: ref',
-          'data: {"fact_id":"q_001"}',
+          'event: answer_delta',
+          'data: {"event":"answer_delta","run_id":"run_123","sequence":5,"node":"synthesis","format":"markdown","delta":"## Runway\\n\\nHealthy."}',
           '',
-          'event: done',
-          'data: {"response_id":"resp_123","parts":[{"type":"text","text":"Runway is "},{"type":"ref","fact_id":"q_001"}],"facts":[{"id":"q_001","source":"quant","kind":"metric","label":"Runway","numeric_value":7.5,"display_value":"7.5 months","unit":"months","currency":null,"query_timestamp":"2026-03-23T00:00:00Z","tool_name":"quant_runway","api_endpoint":null,"field_path":null,"raw_fields":null,"url":null,"calculation_method":"cash / burn","confidence":1,"fact_scope":"user_financial","group":"runway","display_order":0}],"sources":[{"url":"https://example.com/report","title":"Runway report","source_type":"web"}],"approvals":[{"proposal_id":"prop_123","action_type":"create_transaction","summary":"Record hotel","details":{"currency":"HKD"},"impact":{"cash_delta":-88.2}}],"usage":{"input_tokens":12,"output_tokens":8,"reasoning_tokens":3},"duration_ms":250,"formulas":{},"formula_fact_ids":{}}',
+          'event: verification',
+          'data: {"event":"verification","run_id":"run_123","sequence":6,"node":"verification","verifier":"guardian","status":"flagged","summary":"Deterministic post-answer verification is not yet implemented.","provenance":[{"provenance_id":"prov_web_1","source_kind":"web","title":"Runway report","snippet":"Cash balance divided by burn.","locator":{"uri":"https://example.com/report","path":"body","record_key":"runway","start_char":0,"end_char":24},"metadata":{"publisher":"Example"}}],"issues":[{"severity":"info","message":"Verification remains advisory for now.","evidence_id":"evidence_runway"}],"evidence":[{"record_id":"evidence_runway","kind":"metric","label":"Runway","summary":"Runway remains healthy.","value":{"months":7.5},"confidence":1,"provenance_ids":["prov_web_1"],"metadata":{"unit":"months"}}]}',
+          '',
+          'event: run_completed',
+          'data: {"event":"run_completed","run_id":"run_123","sequence":7,"node":null,"output":{"answer":{"format":"markdown","text":"## Runway\\n\\nHealthy."},"evidence":{"records":[{"record_id":"evidence_runway","kind":"metric","label":"Runway","summary":"Runway remains healthy.","value":{"months":7.5},"confidence":1,"provenance_ids":["prov_web_1"],"metadata":{"unit":"months"}}],"provenance":[{"provenance_id":"prov_web_1","source_kind":"web","title":"Runway report","snippet":"Cash balance divided by burn.","locator":{"uri":"https://example.com/report","path":"body","record_key":"runway","start_char":0,"end_char":24},"metadata":{"publisher":"Example"}}]},"artifacts":[],"usage":{"input_tokens":12,"output_tokens":8,"reasoning_tokens":3},"duration_ms":250}}',
           '',
         ].join('\n'),
         {
@@ -69,39 +71,259 @@ describe('stream parsers', () => {
         onEvent: (event) => {
           seenEvents.push((event as { event: string }).event)
         },
-        onRef: (payload) => {
-          seenRefs.push(payload.fact_id)
-        },
-        onDone: (payload) => {
-          donePayload = payload as Record<string, unknown>
+        onRunCompleted: (payload) => {
+          completedPayload = payload as Record<string, unknown>
         },
       }
     )
 
-    expect(seenEvents).toEqual(['thinking', 'tool_start', 'text', 'approval', 'source', 'ref', 'done'])
-    expect(seenRefs).toEqual(['q_001'])
-    expect(donePayload).toMatchObject({
-      response_id: 'resp_123',
-      duration_ms: 250,
+    expect(seenEvents).toEqual([
+      'run_started',
+      'phase',
+      'retrieval',
+      'tool_call',
+      'tool_result',
+      'answer_delta',
+      'verification',
+      'run_completed',
+    ])
+    expect(completedPayload).toMatchObject({
+      output: {
+        answer: {
+          text: '## Runway\n\nHealthy.',
+        },
+        duration_ms: 250,
+      },
     })
-    expect(donePayload).not.toBeNull()
-    expect(donePayload && 'stream_version' in donePayload).toBe(false)
-    expect(donePayload && 'markdown_compat' in donePayload).toBe(false)
+    expect(completedPayload).not.toBeNull()
+    expect(completedPayload && 'parts' in completedPayload).toBe(false)
+    expect(completedPayload && 'facts' in completedPayload).toBe(false)
   })
 
-  it('processes an unterminated final text SSE frame at EOF without losing utf-8 text', async () => {
+  it('processes an unterminated final answer_delta SSE frame at EOF without losing utf-8 text', async () => {
     const payloadText = 'tail €'
-    const frame = `event: text\ndata: {"text":"${payloadText}"}`
-    const prefix = 'event: text\ndata: {"text":"tail '
+    const frame = `event: answer_delta\ndata: {"event":"answer_delta","run_id":"run_123","sequence":4,"node":"synthesis","format":"markdown","delta":"${payloadText}"}`
+    const prefix =
+      'event: answer_delta\ndata: {"event":"answer_delta","run_id":"run_123","sequence":4,"node":"synthesis","format":"markdown","delta":"tail '
     const chunks = splitEncoded(frame, encoder.encode(prefix).length + 1)
     const seenEvents: string[] = []
 
     await parseSseResponse(buildResponseFromChunks(chunks, 'text/event-stream'), {
-      onEvent: (event) => {
-        seenEvents.push((event as { event: string; data: { text?: string } }).data.text ?? '')
+      onAnswerDelta: (event) => {
+        seenEvents.push(event.delta)
       },
     })
 
     expect(seenEvents).toEqual([payloadText])
+  })
+
+  it('parses terminal run_failed payloads', async () => {
+    let failurePayload: Record<string, unknown> | null = null
+
+    await parseSseResponse(
+      new Response(
+        [
+          'event: run_failed',
+          'data: {"event":"run_failed","run_id":"run_123","sequence":8,"node":"synthesis","error":{"code":"SYNTHESIS_FAILED","message":"Synthesis returned no answer text.","retryable":false,"details":{"phase":"synthesis"}}}',
+          '',
+        ].join('\n'),
+        {
+          status: 200,
+          headers: { 'Content-Type': 'text/event-stream' },
+        }
+      ),
+      {
+        onRunFailed: (payload) => {
+          failurePayload = payload as Record<string, unknown>
+        },
+      }
+    )
+
+    expect(failurePayload).toMatchObject({
+      event: 'run_failed',
+      error: {
+        code: 'SYNTHESIS_FAILED',
+        message: 'Synthesis returned no answer text.',
+        retryable: false,
+      },
+    })
+  })
+
+  it('ignores malformed frames and still delivers later artifact and failure events', async () => {
+    const seenEvents: string[] = []
+
+    await parseSseResponse(
+      new Response(
+        [
+          'event: answer_delta',
+          'data: {"event":"answer_delta","run_id":"run_123","sequence":4,"node":"synthesis","format":"markdown","delta":"unterminated"',
+          '',
+          'event: artifact',
+          'data: {"event":"artifact","run_id":"run_123","sequence":5,"node":"tool_execution","provenance":[],"artifact":{"artifact_id":"artifact_1","kind":"json","title":"Selected context","mime_type":"application/json","data":{"selected_context_items":1},"provenance_ids":[],"metadata":{}}}',
+          '',
+          'event: run_failed',
+          'data: {"event":"run_failed","run_id":"run_123","sequence":6,"node":"synthesis","error":{"code":"SYNTHESIS_FAILED","message":"No answer.","retryable":false,"details":{}}}',
+          '',
+        ].join('\n'),
+        {
+          status: 200,
+          headers: { 'Content-Type': 'text/event-stream' },
+        }
+      ),
+      {
+        onEvent: (event) => {
+          seenEvents.push(event.event)
+        },
+      }
+    )
+
+    expect(seenEvents).toEqual(['artifact', 'run_failed'])
+  })
+
+  it('reports validation errors and continues parsing later valid frames', async () => {
+    const onValidationError = vi.fn()
+    const seenEvents: string[] = []
+
+    await parseSseResponse(
+      new Response(
+        [
+          'event: run_started',
+          'data: {"event":"run_started","run_id":"","sequence":0,"node":"bootstrap","graph":"vestry_langgraph","input":"bad"}',
+          '',
+          'event: run_failed',
+          'data: {"event":"run_failed","run_id":"run_123","sequence":1,"node":"synthesis","error":{"code":"SYNTHESIS_FAILED","message":"No answer.","retryable":false,"details":{}}}',
+          '',
+        ].join('\n'),
+        {
+          status: 200,
+          headers: { 'Content-Type': 'text/event-stream' },
+        }
+      ),
+      {
+        onValidationError,
+        onEvent: (event) => {
+          seenEvents.push(event.event)
+        },
+      }
+    )
+
+    expect(onValidationError).toHaveBeenCalledOnce()
+    expect(seenEvents).toEqual(['run_failed'])
+  })
+
+  it('rejects blank run_started input and blank completed answer text', async () => {
+    const onValidationError = vi.fn()
+    const seenEvents: string[] = []
+
+    await parseSseResponse(
+      new Response(
+        [
+          'event: run_started',
+          'data: {"event":"run_started","run_id":"run_123","sequence":0,"node":"bootstrap","graph":"vestry_langgraph","input":"   "}',
+          '',
+          'event: run_completed',
+          'data: {"event":"run_completed","run_id":"run_123","sequence":1,"node":null,"output":{"answer":{"format":"markdown","text":"   "},"evidence":{"records":[],"provenance":[]},"artifacts":[],"usage":null,"duration_ms":10}}',
+          '',
+          'event: run_failed',
+          'data: {"event":"run_failed","run_id":"run_123","sequence":2,"node":"synthesis","error":{"code":"SYNTHESIS_FAILED","message":"No answer.","retryable":false,"details":{}}}',
+          '',
+        ].join('\n'),
+        {
+          status: 200,
+          headers: { 'Content-Type': 'text/event-stream' },
+        }
+      ),
+      {
+        onValidationError,
+        onEvent: (event) => {
+          seenEvents.push(event.event)
+        },
+      }
+    )
+
+    expect(onValidationError).toHaveBeenCalledTimes(2)
+    expect(seenEvents).toEqual(['run_failed'])
+  })
+
+  it('rejects duplicate evidence ids and unknown provenance links in runtime envelopes', async () => {
+    const onValidationError = vi.fn()
+    const seenEvents: string[] = []
+
+    await parseSseResponse(
+      new Response(
+        [
+          'event: tool_result',
+          'data: {"event":"tool_result","run_id":"run_123","sequence":1,"node":"tool_execution","call_id":"call_1","tool_name":"context_preflight","status":"success","summary":"bad linkage","output":null,"provenance":[{"provenance_id":"prov_web_1","source_kind":"web","title":"Runway report","snippet":null,"locator":{"uri":"https://example.com/report"},"metadata":{}}],"evidence":[{"record_id":"evidence_runway","kind":"metric","label":"Runway","summary":"Runway remains healthy.","value":{"months":7.5},"confidence":1,"provenance_ids":["prov_missing"],"metadata":{"unit":"months"}},{"record_id":"evidence_runway","kind":"metric","label":"Runway duplicate","summary":"Duplicate id.","value":{"months":7.1},"confidence":1,"provenance_ids":["prov_web_1"],"metadata":{"unit":"months"}}],"artifacts":[],"duration_ms":42}',
+          '',
+          'event: run_failed',
+          'data: {"event":"run_failed","run_id":"run_123","sequence":2,"node":"synthesis","error":{"code":"SYNTHESIS_FAILED","message":"No answer.","retryable":false,"details":{}}}',
+          '',
+        ].join('\n'),
+        {
+          status: 200,
+          headers: { 'Content-Type': 'text/event-stream' },
+        }
+      ),
+      {
+        onValidationError,
+        onEvent: (event) => {
+          seenEvents.push(event.event)
+        },
+      }
+    )
+
+    expect(onValidationError).toHaveBeenCalledOnce()
+    const [error] = onValidationError.mock.calls[0] ?? []
+    expect(error?.issues?.map((issue: { message: string }) => issue.message)).toEqual(
+      expect.arrayContaining([
+        'Evidence record "evidence_runway" references unknown provenance "prov_missing"',
+        'Duplicate record_id "evidence_runway"',
+      ])
+    )
+    expect(seenEvents).toEqual(['run_failed'])
+  })
+
+  it('throws on referential validation failures when fail-closed parsing is enabled', async () => {
+    await expect(
+      parseSseResponse(
+        new Response(
+          [
+            'event: verification',
+            'data: {"event":"verification","run_id":"run_123","sequence":1,"node":"verification","verifier":"guardian","status":"flagged","summary":"bad linkage","provenance":[{"provenance_id":"prov_web_1","source_kind":"web","title":"Runway report","snippet":null,"locator":{"uri":"https://example.com/report"},"metadata":{}}],"issues":[{"severity":"warning","message":"Unknown evidence link.","evidence_id":"missing-evidence"}],"evidence":[{"record_id":"evidence_runway","kind":"metric","label":"Runway","summary":"Runway remains healthy.","value":{"months":7.5},"confidence":1,"provenance_ids":["prov_web_1"],"metadata":{"unit":"months"}}]}',
+            '',
+          ].join('\n'),
+          {
+            status: 200,
+            headers: { 'Content-Type': 'text/event-stream' },
+          }
+        ),
+        {
+          throwOnValidationError: true,
+        }
+      )
+    ).rejects.toThrow(/unknown evidence/i)
+  })
+
+  it('propagates callback failures instead of swallowing them as parse errors', async () => {
+    await expect(
+      parseSseResponse(
+        new Response(
+          [
+            'event: run_failed',
+            'data: {"event":"run_failed","run_id":"run_123","sequence":8,"node":"synthesis","error":{"code":"SYNTHESIS_FAILED","message":"Boom","retryable":false,"details":{}}}',
+            '',
+          ].join('\n'),
+          {
+            status: 200,
+            headers: { 'Content-Type': 'text/event-stream' },
+          }
+        ),
+        {
+          onRunFailed: () => {
+            throw new Error('Boom')
+          },
+        }
+      )
+    ).rejects.toThrow('Boom')
   })
 })

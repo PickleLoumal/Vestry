@@ -15,11 +15,12 @@ vi.mock('@/shared/api', () => ({
 
 vi.mock('../ChatInput', () => ({
   getModelById: (modelId: string) => ({
-    provider: modelId.startsWith('deepseek')
-      ? 'deepseek'
-      : modelId.startsWith('gemini')
-        ? 'gemini'
-        : 'xai',
+    provider: modelId.startsWith('gemini') ? 'gemini' : 'xai',
+    providerModel: modelId.startsWith('gemini')
+      ? 'gemini-3-flash-preview'
+      : modelId === 'fast'
+        ? 'grok-4.20-0309-non-reasoning'
+        : 'grok-4.20-reasoning',
   }),
 }))
 
@@ -27,84 +28,166 @@ vi.mock('../utils', () => ({
   getTimeCode: () => '10:00:00',
 }))
 
+type ProvenanceRecordLike = {
+  provenance_id: string
+  source_kind:
+    | 'ledger'
+    | 'tool'
+    | 'memory'
+    | 'document'
+    | 'web'
+    | 'market'
+    | 'user'
+    | 'system'
+    | 'derived'
+  title: string
+  snippet?: string | null
+  locator?: {
+    uri: string | null
+    path?: string | null
+    record_key?: string | null
+    start_char?: number | null
+    end_char?: number | null
+  } | null
+  metadata?: Record<string, unknown>
+}
+
+type EvidenceRecordLike = {
+  record_id: string
+  kind: 'fact' | 'metric' | 'finding' | 'verification' | 'calculation' | 'quote'
+  label: string
+  summary: string
+  value?: unknown
+  confidence?: number | null
+  provenance_ids?: string[]
+  metadata?: Record<string, unknown>
+}
+
+type RunCompletedLike = {
+  event: 'run_completed'
+  run_id: string
+  sequence: number
+  node: string | null
+  output: {
+    answer: {
+      format: 'markdown' | 'text'
+      text: string
+    }
+    evidence?: {
+      records?: EvidenceRecordLike[]
+      provenance?: ProvenanceRecordLike[]
+    }
+    artifacts?: Array<Record<string, unknown>>
+    usage?: { input_tokens: number; output_tokens: number; reasoning_tokens: number } | null
+    duration_ms?: number | null
+  }
+}
+
 type StreamCall = {
   endpoint?: string
   body?: Record<string, unknown>
   signal?: AbortSignal
-  onThinking?: (payload: { reasoning_tokens: number; text?: string }) => void
-  onToolStart?: (payload: { call_id: string; tool_name: string; is_native: boolean }) => void
-  onToolEnd?: (payload: {
+  throwOnValidationError?: boolean
+  onRunStarted?: (payload: {
+    event: 'run_started'
+    run_id: string
+    sequence: number
+    node: string | null
+    graph: string
+    input: string
+    thread_id: string | null
+    assistant_id?: string | null
+    metadata?: Record<string, unknown>
+  }) => void
+  onPhase?: (payload: {
+    event: 'phase'
+    run_id: string
+    sequence: number
+    node: string | null
+    phase: string
+    status: 'started' | 'completed' | 'failed'
+    message: string | null
+    metadata?: Record<string, unknown>
+  }) => void
+  onRetrieval?: (payload: {
+    event: 'retrieval'
+    run_id: string
+    sequence: number
+    node: string | null
+    source: string
+    query: string
+    items?: Array<{ provenance: ProvenanceRecordLike; score: number | null }>
+    duration_ms: number | null
+  }) => void
+  onToolCall?: (payload: {
+    event: 'tool_call'
+    run_id: string
+    sequence: number
+    node: string | null
     call_id: string
     tool_name: string
+    arguments?: Record<string, unknown>
+  }) => void
+  onToolResult?: (payload: {
+    event: 'tool_result'
+    run_id: string
+    sequence: number
+    node: string | null
+    call_id: string
+    tool_name: string
+    status: 'success' | 'error'
     summary: string
-    duration_ms: number
-    evidence?: Array<Record<string, unknown>>
+    output?: unknown
+    provenance?: ProvenanceRecordLike[]
+    evidence?: EvidenceRecordLike[]
+    artifacts?: Array<Record<string, unknown>>
+    duration_ms: number | null
   }) => void
-  onText?: (payload: { text: string }) => void
-  onRef?: (payload: { fact_id: string }) => void
-  onApproval?: (payload: {
-    proposal_id: string
-    action_type: string
+  onAnswerDelta?: (payload: {
+    event: 'answer_delta'
+    run_id: string
+    sequence: number
+    node: string | null
+    format: 'markdown' | 'text'
+    delta: string
+  }) => void
+  onVerification?: (payload: {
+    event: 'verification'
+    run_id: string
+    sequence: number
+    node: string | null
+    verifier: string
+    status: 'passed' | 'flagged' | 'failed'
     summary: string
-    details: Record<string, unknown>
-    impact?: Record<string, unknown>
+    provenance?: ProvenanceRecordLike[]
+    issues?: Array<{ severity: 'info' | 'warning' | 'error'; message: string; evidence_id: string | null }>
+    evidence?: EvidenceRecordLike[]
   }) => void
-  onSource?: (payload: { url: string; title?: string | null; source_type: string }) => void
-  onDone?: (payload: {
-    response_id: string
-    parts: Array<Record<string, unknown>>
-    facts: Array<Record<string, unknown>>
-    sources: Array<Record<string, unknown>>
-    approvals: Array<Record<string, unknown>>
-    usage: { input_tokens: number; output_tokens: number; reasoning_tokens: number }
-    duration_ms: number
-    formulas: Record<string, string>
-    formula_fact_ids: Record<string, string[]>
+  onArtifact?: (payload: {
+    event: 'artifact'
+    run_id: string
+    sequence: number
+    node: string | null
+    provenance?: ProvenanceRecordLike[]
+    artifact: Record<string, unknown>
   }) => void
-  onError?: (chunk: { detail?: string }) => void
+  onRunCompleted?: (payload: RunCompletedLike) => void
+  onRunFailed?: (payload: {
+    event: 'run_failed'
+    run_id: string
+    sequence: number
+    node: string | null
+    error: {
+      code: string | null
+      message: string
+      retryable: boolean
+      details?: Record<string, unknown>
+    }
+  }) => void
   resolve?: () => void
 }
 
 const streamCalls: StreamCall[] = []
-
-const buildFact = (
-  overrides: Partial<{
-    id: string
-    source: 'quant' | 'calc' | 'scout'
-    kind: 'metric' | 'price' | 'ratio' | 'cashflow' | 'simulation' | 'derived'
-    label: string
-    display_value: string
-    query_timestamp: string
-    fact_scope: 'user_financial' | 'external_market' | 'derived'
-    url: string
-  }> = {}
-) => ({
-  id: 'fact-1',
-  source: 'quant' as const,
-  kind: 'metric' as const,
-  label: 'Runway',
-  display_value: 'USD 100',
-  query_timestamp: '2026-03-28T10:00:00Z',
-  fact_scope: 'user_financial' as const,
-  ...overrides,
-})
-
-const buildApproval = (
-  overrides: Partial<{
-    proposal_id: string
-    action_type: string
-    summary: string
-    details: Record<string, unknown>
-    impact?: Record<string, unknown>
-  }> = {}
-) => ({
-  proposal_id: 'proposal-1',
-  action_type: 'create_transaction',
-  summary: 'Record runway adjustment',
-  details: { amount: 42 },
-  impact: { cash_delta: -42 },
-  ...overrides,
-})
 
 const buildSource = (
   overrides: Partial<{
@@ -119,33 +202,69 @@ const buildSource = (
   ...overrides,
 })
 
-const buildDone = (
+const buildProvenance = (
   text: string,
   overrides: Partial<{
-    response_id: string
-    parts: Array<Record<string, unknown>>
-    facts: Array<Record<string, unknown>>
-    sources: Array<Record<string, unknown>>
-    approvals: Array<Record<string, unknown>>
-    usage: { input_tokens: number; output_tokens: number; reasoning_tokens: number }
-    duration_ms: number
-    formulas: Record<string, string>
-    formula_fact_ids: Record<string, string[]>
+    provenance_id: string
+    source_kind: ProvenanceRecordLike['source_kind']
+    title: string
+    locator: ProvenanceRecordLike['locator']
   }> = {}
 ) => ({
-  response_id: 'resp-1',
-  parts: [{ type: 'text', text }, { type: 'ref', fact_id: 'fact-1' }],
-  facts: [buildFact()],
-  sources: [buildSource()],
-  approvals: [buildApproval()],
-  usage: {
-    input_tokens: 10,
-    output_tokens: 20,
-    reasoning_tokens: 30,
+  provenance_id: 'prov-1',
+  source_kind: 'web' as const,
+  title: text,
+  snippet: 'Cash balance divided by burn rate.',
+  locator: {
+    uri: 'https://example.com/runway-report',
+    path: 'body',
+    record_key: 'runway',
+    start_char: 0,
+    end_char: 24,
   },
-  duration_ms: 1200,
-  formulas: { runway_math: '100-20' },
-  formula_fact_ids: { runway_math: ['fact-1'] },
+  metadata: {},
+  ...overrides,
+})
+
+const buildEvidence = (
+  overrides: Partial<EvidenceRecordLike> = {}
+): EvidenceRecordLike => ({
+  record_id: 'evidence-1',
+  kind: 'metric',
+  label: 'Runway',
+  summary: 'Runway remains healthy.',
+  value: { months: 7.5 },
+  confidence: 1,
+  provenance_ids: ['prov-1'],
+  metadata: { unit: 'months' },
+  ...overrides,
+})
+
+const buildRunCompleted = (
+  text: string,
+  overrides: Partial<RunCompletedLike> = {}
+): RunCompletedLike => ({
+  event: 'run_completed',
+  run_id: 'run-1',
+  sequence: 7,
+  node: null,
+  output: {
+    answer: {
+      format: 'markdown',
+      text,
+    },
+    evidence: {
+      records: [buildEvidence()],
+      provenance: [buildProvenance('Runway report')],
+    },
+    artifacts: [],
+    usage: {
+      input_tokens: 10,
+      output_tokens: 20,
+      reasoning_tokens: 30,
+    },
+    duration_ms: 1200,
+  },
   ...overrides,
 })
 
@@ -294,31 +413,105 @@ describe('useAgentAnalyzeStream', () => {
       query: 'show me my runway',
       session_id: 'session-1',
       provider: 'xai',
-      model: 'reasoning',
+      provider_model: 'grok-4.20-reasoning',
     })
+    expect(streamCalls[0].body).not.toHaveProperty('model')
+    expect(streamCalls[0].throwOnValidationError).toBe(true)
 
     const loadingMessageId = result.current.chatHistory[1]?.id
     expect(loadingMessageId).toBeDefined()
 
     act(() => {
-      streamCalls[0].onThinking?.({ reasoning_tokens: 12, text: 'streamed reasoning ' })
-      streamCalls[0].onToolStart?.({
-        call_id: 'call-1',
-        tool_name: 'quant_scan',
-        is_native: false,
+      streamCalls[0].onRunStarted?.({
+        event: 'run_started',
+        run_id: 'run-1',
+        sequence: 0,
+        node: 'bootstrap',
+        graph: 'vestry_langgraph',
+        input: 'show me my runway',
+        thread_id: 'session-1',
+        assistant_id: null,
+        metadata: { surface: 'chat' },
       })
-      streamCalls[0].onToolEnd?.({
+      streamCalls[0].onPhase?.({
+        event: 'phase',
+        run_id: 'run-1',
+        sequence: 1,
+        node: 'planning',
+        phase: 'planning',
+        status: 'completed',
+        message: 'Prepared retrieval-first execution plan.',
+        metadata: { strategy: 'retrieval_first' },
+      })
+      streamCalls[0].onRetrieval?.({
+        event: 'retrieval',
+        run_id: 'run-1',
+        sequence: 2,
+        node: 'retrieval',
+        source: 'web',
+        query: 'runway context',
+        items: [{ provenance: buildProvenance('Runway report'), score: 0.82 }],
+        duration_ms: 14,
+      })
+      streamCalls[0].onToolCall?.({
+        event: 'tool_call',
+        run_id: 'run-1',
+        sequence: 3,
+        node: 'tool_execution',
         call_id: 'call-1',
-        tool_name: 'quant_scan',
-        summary: 'Quant refreshed runway facts',
+        tool_name: 'context_preflight',
+        arguments: { selected_context_items: 1 },
+      })
+      streamCalls[0].onToolResult?.({
+        event: 'tool_result',
+        run_id: 'run-1',
+        sequence: 4,
+        node: 'tool_execution',
+        call_id: 'call-1',
+        tool_name: 'context_preflight',
+        status: 'success',
+        summary: 'Prepared retrieved context for synthesis.',
+        output: { selected_context_items: 1 },
+        provenance: [buildProvenance('Runway report')],
+        evidence: [buildEvidence()],
+        artifacts: [],
         duration_ms: 42,
-        evidence: [buildFact()],
       })
-      streamCalls[0].onSource?.(buildSource())
-      streamCalls[0].onApproval?.(buildApproval())
-      streamCalls[0].onText?.({ text: 'draft narrative ' })
-      streamCalls[0].onRef?.({ fact_id: 'fact-1' })
-      streamCalls[0].onDone?.(buildDone('committed narrative '))
+      streamCalls[0].onAnswerDelta?.({
+        event: 'answer_delta',
+        run_id: 'run-1',
+        sequence: 5,
+        node: 'synthesis',
+        format: 'markdown',
+        delta: '## Runway\n\n',
+      })
+      streamCalls[0].onAnswerDelta?.({
+        event: 'answer_delta',
+        run_id: 'run-1',
+        sequence: 6,
+        node: 'synthesis',
+        format: 'markdown',
+        delta: 'Healthy.',
+      })
+      streamCalls[0].onVerification?.({
+        event: 'verification',
+        run_id: 'run-1',
+        sequence: 7,
+        node: 'verification',
+        verifier: 'guardian',
+        status: 'flagged',
+        summary: 'Deterministic post-answer verification is not yet implemented.',
+        provenance: [buildProvenance('Runway report')],
+        issues: [
+          {
+            severity: 'info',
+            message: 'Verification remains advisory for now.',
+            evidence_id: 'evidence-1',
+          },
+        ],
+        evidence: [buildEvidence()],
+      })
+      streamCalls[0].onRunCompleted?.(buildRunCompleted('## Runway\n\nHealthy.'))
     })
 
     await act(async () => {
@@ -335,35 +528,41 @@ describe('useAgentAnalyzeStream', () => {
       role: 'strategist',
       isLoading: false,
       sseComplete: true,
-      content: 'committed narrative USD 100',
-      reasoningText: 'streamed reasoning ',
-      approvals: [
-        {
-          proposal_id: 'proposal-1',
-        },
-      ],
+      content: '## Runway\n\nHealthy.',
+      approvals: [],
       sources: [buildSource()],
-      formulas: { runway_math: '100-20' },
+      formulas: {},
       parts: [
-        { type: 'text', text: 'committed narrative ' },
-        { type: 'ref', fact_id: 'fact-1' },
+        { type: 'text', text: '## Runway\n\nHealthy.' },
+      ],
+      facts: [
+        expect.objectContaining({
+          id: 'evidence-1',
+          source: 'scout',
+          kind: 'metric',
+          label: 'Runway',
+          display_value: '7.5 months',
+          fact_scope: 'external_market',
+          tool_name: 'context_preflight',
+          url: 'https://example.com/runway-report',
+        }),
       ],
     })
     expect(result.current.chatHistory[1]?.thinkingSteps).toEqual(
       expect.arrayContaining([
-        expect.objectContaining({ type: 'reasoning_delta', text: 'streamed reasoning ' }),
-        expect.objectContaining({ type: 'log', action: 'Calling quant_scan' }),
-        expect.objectContaining({ type: 'log', action: 'Completed quant_scan' }),
-        expect.objectContaining({ type: 'log', action: 'Found source: Runway report' }),
+        expect.objectContaining({ type: 'log', action: 'Starting analysis pipeline' }),
+        expect.objectContaining({ type: 'log', action: 'Calling context_preflight' }),
+        expect.objectContaining({ type: 'log', action: 'Completed context_preflight' }),
+        expect.objectContaining({ type: 'log', action: 'Response ready' }),
       ])
     )
 
-    const reasoningIndex = result.current.actions.findIndex((action) => action.type === 'append_reasoning_text')
+    const thinkingIndex = result.current.actions.findIndex((action) => action.type === 'append_thinking_chunks')
     const commitIndex = result.current.actions.findIndex((action) => action.type === 'commit_assistant_done')
     const markCompleteIndex = result.current.actions.findIndex((action) => action.type === 'mark_sse_complete')
 
-    expect(reasoningIndex).toBeGreaterThanOrEqual(0)
-    expect(commitIndex).toBeGreaterThan(reasoningIndex)
+    expect(thinkingIndex).toBeGreaterThanOrEqual(0)
+    expect(commitIndex).toBeGreaterThan(thinkingIndex)
     expect(markCompleteIndex).toBeGreaterThan(commitIndex)
     expect(result.current.actions[commitIndex]).toMatchObject({
       type: 'commit_assistant_done',
@@ -393,8 +592,15 @@ describe('useAgentAnalyzeStream', () => {
     })
 
     act(() => {
-      streamCalls[0].onText?.({ text: 'stale text' })
-      streamCalls[0].onDone?.(buildDone('stale result '))
+      streamCalls[0].onAnswerDelta?.({
+        event: 'answer_delta',
+        run_id: 'run-1',
+        sequence: 4,
+        node: 'synthesis',
+        format: 'markdown',
+        delta: 'stale text',
+      })
+      streamCalls[0].onRunCompleted?.(buildRunCompleted('stale result'))
     })
 
     await waitFor(() => {
@@ -475,7 +681,17 @@ describe('useAgentAnalyzeStream', () => {
     apiMocks.streamAgentChat.mockReset()
     apiMocks.streamAgentChat.mockImplementationOnce(async (options: StreamCall) => {
       streamCalls.push(options)
-      options.onError?.({ detail: 'Boom' })
+      options.onRunFailed?.({
+        event: 'run_failed',
+        run_id: 'run-1',
+        sequence: 8,
+        node: 'synthesis',
+        error: {
+          code: 'SYNTHESIS_FAILED',
+          message: 'Boom',
+          retryable: false,
+        },
+      })
     })
 
     const { result } = renderHook(() => useHarness())
@@ -500,6 +716,118 @@ describe('useAgentAnalyzeStream', () => {
     })
     expect(result.current.actions.map((action) => action.type)).toEqual(
       expect.arrayContaining(['commit_assistant_error', 'mark_sse_complete'])
+    )
+  })
+
+  it('fails closed when the stream resolves without a terminal runtime event', async () => {
+    apiMocks.streamAgentChat.mockReset()
+    apiMocks.streamAgentChat.mockImplementationOnce(async (options: StreamCall) => {
+      streamCalls.push(options)
+      options.onAnswerDelta?.({
+        event: 'answer_delta',
+        run_id: 'run-1',
+        sequence: 5,
+        node: 'synthesis',
+        format: 'markdown',
+        delta: 'partial answer',
+      })
+    })
+
+    const { result } = renderHook(() => useHarness())
+
+    await startRequest(result, 'missing terminal')
+
+    await waitFor(() => {
+      expect(result.current.isProcessing).toBe(false)
+      expect(result.current.refreshCount).toBe(1)
+    })
+
+    expect(result.current.chatHistory).toHaveLength(2)
+    expect(result.current.chatHistory[1]).toMatchObject({
+      role: 'system',
+      content: 'Error: LangGraph stream ended without a terminal event',
+      isLoading: false,
+      sseComplete: true,
+      parts: [],
+      facts: [],
+      sources: [],
+      approvals: [],
+    })
+  })
+
+  it('keeps the union of streamed and terminal sources after completion', async () => {
+    const { result } = renderHook(() => useHarness())
+
+    await startRequest(result, 'source union')
+
+    act(() => {
+      streamCalls[0].onRetrieval?.({
+        event: 'retrieval',
+        run_id: 'run-1',
+        sequence: 1,
+        node: 'retrieval',
+        source: 'web',
+        query: 'retrieval context',
+        items: [
+          {
+            provenance: buildProvenance('Retrieved source', {
+              provenance_id: 'prov-a',
+              locator: { uri: 'https://retrieved.example/report' },
+            }),
+            score: 0.91,
+          },
+        ],
+        duration_ms: 11,
+      })
+      streamCalls[0].onRunCompleted?.(
+        buildRunCompleted('## Runway\n\nHealthy.', {
+          output: {
+            answer: {
+              format: 'markdown',
+              text: '## Runway\n\nHealthy.',
+            },
+            evidence: {
+              records: [
+                buildEvidence({
+                  provenance_ids: ['prov-b'],
+                }),
+              ],
+              provenance: [
+                buildProvenance('Final source', {
+                  provenance_id: 'prov-b',
+                  locator: { uri: 'https://final.example/report' },
+                }),
+              ],
+            },
+            artifacts: [],
+            usage: {
+              input_tokens: 10,
+              output_tokens: 20,
+              reasoning_tokens: 30,
+            },
+            duration_ms: 1200,
+          },
+        })
+      )
+    })
+
+    await act(async () => {
+      streamCalls[0].resolve?.()
+    })
+
+    expect(result.current.chatHistory[1]?.sources).toEqual(
+      expect.arrayContaining([
+        {
+          url: 'https://retrieved.example/report',
+          title: 'Retrieved source',
+          source_type: 'web',
+        },
+        {
+          url: 'https://final.example/report',
+          title: 'Final source',
+          source_type: 'web',
+        },
+      ])
     )
   })
 })

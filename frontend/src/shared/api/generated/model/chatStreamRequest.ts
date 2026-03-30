@@ -6,7 +6,7 @@
  * OpenAPI spec version: 0.2.0
  */
 import type { ChatStreamRequestProvider } from './chatStreamRequestProvider'
-import type { ChatStreamRequestModel } from './chatStreamRequestModel'
+import type { ChatStreamRequestProviderModel } from './chatStreamRequestProviderModel'
 
 /**
  * Request schema for SDUI chat streaming.
@@ -20,8 +20,8 @@ export interface ChatStreamRequest {
   query: string
   /** Session identifier for conversation memory. Auto-generated if not provided. */
   session_id?: string
-  /** LLM provider for the unified Responses-native pipeline (xAI, Gemini, or DeepSeek adapter). */
+  /** LLM provider for the LangGraph runtime (xAI or Gemini). */
   provider?: ChatStreamRequestProvider
-  /** Preferred Grok lane. `fast` uses the standard xAI chat model; `reasoning` uses the Responses-native reasoning model. */
-  model?: ChatStreamRequestModel
+  /** Optional provider-native model override. When omitted, the backend resolves the default model for the selected provider. */
+  provider_model?: ChatStreamRequestProviderModel
 }

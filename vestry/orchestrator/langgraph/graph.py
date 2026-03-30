@@ -1,0 +1,598 @@
+from __future__ import annotations
+
+from collections.abc import Sequence
+from dataclasses import dataclass
+import time
+from typing import Any, TypeVar
+
+from langgraph.graph import END, START, StateGraph
+
+from vestry.runtime import (
+    AnswerDeltaEvent,
+    AnswerPayload,
+    ArtifactEvent,
+    EvidencePayload,
+    PhaseEvent,
+    RetrievalEvent,
+    RunCompletedEvent,
+    RunError,
+    RunFailedEvent,
+    RunOutput,
+    RunStartedEvent,
+    ToolCallEvent,
+    ToolResultEvent,
+    VerificationEvent,
+)
+
+from .providers.base import ProviderRegistry
+from .state import RuntimeGraphState, build_initial_state, build_node_context, state_to_result
+from .types import (
+    GraphNodeResult,
+    GraphNodeService,
+    GraphPhase,
+    GraphPhaseStatus,
+    GraphRunRequest,
+    GraphRunStatus,
+    freeze_json_object,
+    thaw_json_value,
+    thaw_json_object,
+)
+
+_T = TypeVar("_T")
+
+
+@dataclass(frozen=True, slots=True)
+class GraphNodeServices:
+    planning: GraphNodeService
+    retrieval: GraphNodeService
+    tool_execution: GraphNodeService
+    synthesis: GraphNodeService
+    verification: GraphNodeService
+
+
+class LangGraphApp:
+    def __init__(
+        self,
+        *,
+        node_services: GraphNodeServices,
+        provider_registry: ProviderRegistry | None = None,
+        graph_name: str = "vestry_langgraph",
+    ) -> None:
+        self._node_services = node_services
+        self._provider_registry = provider_registry or ProviderRegistry()
+        self._graph_name = graph_name
+        self._compiled: Any | None = None
+
+    def compile(self) -> Any:
+        if self._compiled is not None:
+            return self._compiled
+
+        graph = StateGraph(RuntimeGraphState)
+        graph.add_node(GraphPhase.BOOTSTRAP.value, self._bootstrap_node)
+        graph.add_node(
+            GraphPhase.PLANNING.value,
+            self._planning_node,
+        )
+        graph.add_node(
+            GraphPhase.RETRIEVAL.value,
+            self._retrieval_node,
+        )
+        graph.add_node(
+            GraphPhase.TOOL_EXECUTION.value,
+            self._tool_execution_node,
+        )
+        graph.add_node(
+            GraphPhase.SYNTHESIS.value,
+            self._synthesis_node,
+        )
+        graph.add_node(
+            GraphPhase.VERIFICATION.value,
+            self._verification_node,
+        )
+        graph.add_node("finalize", self._finalize_node)
+        graph.add_node("finalize_failure", self._finalize_failed_node)
+
+        graph.add_edge(START, GraphPhase.BOOTSTRAP.value)
+        graph.add_conditional_edges(
+            GraphPhase.BOOTSTRAP.value,
+            self._route_after_phase(GraphPhase.PLANNING.value),
+        )
+        graph.add_conditional_edges(
+            GraphPhase.PLANNING.value,
+            self._route_after_phase(GraphPhase.RETRIEVAL.value),
+        )
+        graph.add_conditional_edges(
+            GraphPhase.RETRIEVAL.value,
+            self._route_after_phase(GraphPhase.TOOL_EXECUTION.value),
+        )
+        graph.add_conditional_edges(
+            GraphPhase.TOOL_EXECUTION.value,
+            self._route_after_phase(GraphPhase.SYNTHESIS.value),
+        )
+        graph.add_conditional_edges(
+            GraphPhase.SYNTHESIS.value,
+            self._route_after_phase(GraphPhase.VERIFICATION.value),
+        )
+        graph.add_conditional_edges(
+            GraphPhase.VERIFICATION.value,
+            self._route_after_phase("finalize"),
+        )
+        graph.add_edge("finalize", END)
+        graph.add_edge("finalize_failure", END)
+
+        self._compiled = graph.compile(name=self._graph_name)
+        return self._compiled
+
+    def build_initial_state(self, request: GraphRunRequest) -> RuntimeGraphState:
+        provider = self._provider_registry.resolve(
+            provider=request.provider,
+            provider_model=request.provider_model,
+        )
+        return build_initial_state(request, provider)
+
+    def to_result(self, state: RuntimeGraphState):
+        return state_to_result(state)
+
+    async def close(self) -> None:
+        await self._provider_registry.close()
+
+    async def _bootstrap_node(self, state: RuntimeGraphState) -> dict[str, Any]:
+        request = state["request"]
+        sequence = state["sequence"]
+        events: list[Any] = []
+        current_sequence = sequence
+
+        try:
+            events.append(
+                RunStartedEvent(
+                    run_id=request.run_id,
+                    sequence=current_sequence,
+                    node=GraphPhase.BOOTSTRAP.value,
+                    graph=self._graph_name,
+                    input=request.query,
+                    thread_id=request.thread_id,
+                    assistant_id=request.assistant_id,
+                    metadata=thaw_json_object(request.metadata),
+                )
+            )
+            current_sequence += 1
+            events.append(
+                PhaseEvent(
+                    run_id=request.run_id,
+                    sequence=current_sequence,
+                    node=GraphPhase.BOOTSTRAP.value,
+                    phase=GraphPhase.BOOTSTRAP.value,
+                    status=GraphPhaseStatus.STARTED.value,
+                )
+            )
+            current_sequence += 1
+            events.append(
+                PhaseEvent(
+                    run_id=request.run_id,
+                    sequence=current_sequence,
+                    node=GraphPhase.BOOTSTRAP.value,
+                    phase=GraphPhase.BOOTSTRAP.value,
+                    status=GraphPhaseStatus.COMPLETED.value,
+                    message="LangGraph runtime initialized.",
+                )
+            )
+            current_sequence += 1
+            return {
+                "status": GraphRunStatus.RUNNING,
+                "current_phase": GraphPhase.BOOTSTRAP,
+                "phase_history": [GraphPhase.BOOTSTRAP],
+                "events": events,
+                "sequence": current_sequence,
+            }
+        except Exception as exc:
+            phase_error = self._build_phase_error(GraphPhase.BOOTSTRAP, exc)
+            events.append(
+                PhaseEvent(
+                    run_id=request.run_id,
+                    sequence=current_sequence,
+                    node=GraphPhase.BOOTSTRAP.value,
+                    phase=GraphPhase.BOOTSTRAP.value,
+                    status=GraphPhaseStatus.FAILED.value,
+                    message=phase_error.message,
+                    metadata=self._error_metadata(phase_error, exc),
+                )
+            )
+            current_sequence += 1
+            return {
+                "status": GraphRunStatus.FAILED,
+                "current_phase": GraphPhase.BOOTSTRAP,
+                "phase_history": [GraphPhase.BOOTSTRAP],
+                "events": events,
+                "sequence": current_sequence,
+                "error": phase_error,
+                "output": None,
+            }
+
+    async def _planning_node(self, state: RuntimeGraphState) -> dict[str, Any]:
+        return await self._execute_phase(
+            state,
+            phase=GraphPhase.PLANNING,
+            service=self._node_services.planning,
+        )
+
+    async def _retrieval_node(self, state: RuntimeGraphState) -> dict[str, Any]:
+        return await self._execute_phase(
+            state,
+            phase=GraphPhase.RETRIEVAL,
+            service=self._node_services.retrieval,
+        )
+
+    async def _tool_execution_node(self, state: RuntimeGraphState) -> dict[str, Any]:
+        return await self._execute_phase(
+            state,
+            phase=GraphPhase.TOOL_EXECUTION,
+            service=self._node_services.tool_execution,
+        )
+
+    async def _synthesis_node(self, state: RuntimeGraphState) -> dict[str, Any]:
+        return await self._execute_phase(
+            state,
+            phase=GraphPhase.SYNTHESIS,
+            service=self._node_services.synthesis,
+        )
+
+    async def _verification_node(self, state: RuntimeGraphState) -> dict[str, Any]:
+        return await self._execute_phase(
+            state,
+            phase=GraphPhase.VERIFICATION,
+            service=self._node_services.verification,
+        )
+
+    async def _finalize_node(self, state: RuntimeGraphState) -> dict[str, Any]:
+        request = state["request"]
+        sequence = state["sequence"]
+        try:
+            answer = state["final_answer"]
+            if answer is None:
+                answer_text = "".join(state["answer_chunks"])
+                if answer_text.strip():
+                    answer = AnswerPayload(format="markdown", text=answer_text)
+                else:
+                    raise ValueError(
+                        "LangGraph synthesis phase must provide a final answer or answer chunks"
+                    )
+
+            provenance = self._unique_by(
+                state["provenance"],
+                key=lambda record: record.provenance_id,
+            )
+            evidence = self._unique_by(
+                state["evidence"],
+                key=lambda record: record.record_id,
+            )
+            artifacts = self._unique_by(
+                state["artifacts"],
+                key=lambda artifact: artifact.artifact_id,
+            )
+
+            output = RunOutput(
+                answer=answer,
+                evidence=EvidencePayload(
+                    records=evidence,
+                    provenance=provenance,
+                ),
+                artifacts=artifacts,
+                usage=state["usage"],
+                duration_ms=max(
+                    0,
+                    int((time.perf_counter() - state["started_at_monotonic"]) * 1000),
+                ),
+            )
+            completed_event = RunCompletedEvent(
+                run_id=request.run_id,
+                sequence=sequence,
+                output=output,
+            )
+
+            return {
+                "status": GraphRunStatus.COMPLETED,
+                "current_phase": None,
+                "events": [completed_event],
+                "sequence": sequence + 1,
+                "final_answer": answer,
+                "output": output,
+            }
+        except Exception as exc:
+            finalize_error = RunError(
+                code="FINALIZE_FAILED",
+                message=str(exc).strip() or "LangGraph finalize step failed",
+                retryable=False,
+                details={
+                    "stage": "finalize",
+                    "exception_type": exc.__class__.__name__,
+                    "phase": (
+                        state["current_phase"].value
+                        if state["current_phase"] is not None
+                        else "unknown"
+                    ),
+                },
+            )
+            failed_event = RunFailedEvent(
+                run_id=request.run_id,
+                sequence=sequence,
+                node=(
+                    state["current_phase"].value
+                    if state["current_phase"] is not None
+                    else None
+                ),
+                error=finalize_error,
+            )
+            return {
+                "status": GraphRunStatus.FAILED,
+                "current_phase": state["current_phase"],
+                "events": [failed_event],
+                "sequence": sequence + 1,
+                "error": finalize_error,
+                "output": None,
+            }
+
+    async def _finalize_failed_node(self, state: RuntimeGraphState) -> dict[str, Any]:
+        request = state["request"]
+        sequence = state["sequence"]
+        current_phase = state["current_phase"]
+        error = state["error"] or RunError(
+            code="GRAPH_RUNTIME_FAILED",
+            message="LangGraph runtime failed.",
+            retryable=False,
+            details={
+                "phase": current_phase.value if current_phase is not None else "unknown",
+                "exception_type": "RuntimeError",
+            },
+        )
+        failed_event = RunFailedEvent(
+            run_id=request.run_id,
+            sequence=sequence,
+            node=current_phase.value if current_phase is not None else None,
+            error=error,
+        )
+
+        return {
+            "status": GraphRunStatus.FAILED,
+            "events": [failed_event],
+            "sequence": sequence + 1,
+            "error": error,
+            "output": None,
+        }
+
+    async def _execute_phase(
+        self,
+        state: RuntimeGraphState,
+        *,
+        phase: GraphPhase,
+        service: GraphNodeService,
+    ) -> dict[str, Any]:
+        request = state["request"]
+        sequence = state["sequence"]
+        events: list[Any] = [
+            PhaseEvent(
+                run_id=request.run_id,
+                sequence=sequence,
+                node=phase.value,
+                phase=phase.value,
+                status=GraphPhaseStatus.STARTED.value,
+            )
+        ]
+        sequence += 1
+
+        try:
+            result = await service(build_node_context(state, phase=phase))
+            collected_provenance = list(result.provenance)
+            collected_evidence = list(result.evidence)
+            collected_artifacts = list(result.artifacts)
+
+            for retrieval in result.retrievals:
+                events.append(
+                    RetrievalEvent(
+                        run_id=request.run_id,
+                        sequence=sequence,
+                        node=phase.value,
+                        source=retrieval.source,
+                        query=retrieval.query,
+                        items=retrieval.items,
+                        duration_ms=retrieval.duration_ms,
+                    )
+                )
+                sequence += 1
+                collected_provenance.extend(item.provenance for item in retrieval.items)
+
+            for tool_call in result.tool_calls:
+                events.append(
+                    ToolCallEvent(
+                        run_id=request.run_id,
+                        sequence=sequence,
+                        node=phase.value,
+                        call_id=tool_call.call_id,
+                        tool_name=tool_call.tool_name,
+                        arguments=thaw_json_object(tool_call.arguments),
+                    )
+                )
+                sequence += 1
+
+            for tool_result in result.tool_results:
+                events.append(
+                    ToolResultEvent(
+                        run_id=request.run_id,
+                        sequence=sequence,
+                        node=phase.value,
+                        call_id=tool_result.call_id,
+                        tool_name=tool_result.tool_name,
+                        status=tool_result.status,
+                        summary=tool_result.summary,
+                        output=(
+                            thaw_json_value(tool_result.output)
+                            if tool_result.output is not None
+                            else None
+                        ),
+                        provenance=tool_result.provenance,
+                        evidence=tool_result.evidence,
+                        artifacts=tool_result.artifacts,
+                        duration_ms=tool_result.duration_ms,
+                    )
+                )
+                sequence += 1
+                collected_provenance.extend(tool_result.provenance)
+                collected_evidence.extend(tool_result.evidence)
+                collected_artifacts.extend(tool_result.artifacts)
+
+            if result.verification is not None:
+                events.append(
+                    VerificationEvent(
+                        run_id=request.run_id,
+                        sequence=sequence,
+                        node=phase.value,
+                        verifier=result.verification.verifier,
+                        status=result.verification.status,
+                        summary=result.verification.summary,
+                        provenance=result.verification.provenance,
+                        issues=result.verification.issues,
+                        evidence=result.verification.evidence,
+                    )
+                )
+                sequence += 1
+                collected_provenance.extend(result.verification.provenance)
+                collected_evidence.extend(result.verification.evidence)
+
+            if result.artifacts:
+                artifact_provenance = self._unique_by(
+                    [*state["provenance"], *collected_provenance],
+                    key=lambda record: record.provenance_id,
+                )
+                for artifact in result.artifacts:
+                    events.append(
+                        ArtifactEvent(
+                            run_id=request.run_id,
+                            sequence=sequence,
+                            node=phase.value,
+                            provenance=artifact_provenance,
+                            artifact=artifact,
+                        )
+                    )
+                    sequence += 1
+
+            answer_format = (
+                result.final_answer.format
+                if result.final_answer is not None
+                else (
+                    state["final_answer"].format
+                    if state["final_answer"] is not None
+                    else "markdown"
+                )
+            )
+            for chunk in result.answer_chunks:
+                events.append(
+                    AnswerDeltaEvent(
+                        run_id=request.run_id,
+                        sequence=sequence,
+                        node=phase.value,
+                        format=answer_format,
+                        delta=chunk,
+                    )
+                )
+                sequence += 1
+
+            events.append(
+                PhaseEvent(
+                    run_id=request.run_id,
+                    sequence=sequence,
+                    node=phase.value,
+                    phase=phase.value,
+                    status=GraphPhaseStatus.COMPLETED.value,
+                    message=result.message,
+                )
+            )
+            sequence += 1
+
+            merged_context = thaw_json_object(state["context"])
+            merged_context.update(thaw_json_object(result.state_updates))
+
+            return {
+                "status": GraphRunStatus.RUNNING,
+                "current_phase": phase,
+                "phase_history": [phase],
+                "events": events,
+                "sequence": sequence,
+                "context": freeze_json_object(merged_context),
+                "provenance": collected_provenance,
+                "evidence": collected_evidence,
+                "artifacts": collected_artifacts,
+                "answer_chunks": list(result.answer_chunks),
+                "final_answer": result.final_answer or state["final_answer"],
+                "usage": result.usage if result.usage is not None else state["usage"],
+                "duration_ms": state["duration_ms"],
+            }
+        except Exception as exc:
+            phase_error = self._build_phase_error(phase, exc)
+            events.append(
+                PhaseEvent(
+                    run_id=request.run_id,
+                    sequence=sequence,
+                    node=phase.value,
+                    phase=phase.value,
+                    status=GraphPhaseStatus.FAILED.value,
+                    message=phase_error.message,
+                    metadata=self._error_metadata(phase_error, exc),
+                )
+            )
+            sequence += 1
+            return {
+                "status": GraphRunStatus.FAILED,
+                "current_phase": phase,
+                "phase_history": [phase],
+                "events": events,
+                "sequence": sequence,
+                "error": phase_error,
+                "output": None,
+            }
+
+    @staticmethod
+    def _unique_by(items: Sequence[_T], *, key: Any) -> tuple[_T, ...]:
+        seen: set[str] = set()
+        ordered: list[_T] = []
+        for item in items:
+            item_key = key(item)
+            if item_key in seen:
+                continue
+            seen.add(item_key)
+            ordered.append(item)
+        return tuple(ordered)
+
+    @staticmethod
+    def _route_after_phase(next_node: str):
+        def _route(state: RuntimeGraphState) -> str:
+            if state["status"] == GraphRunStatus.FAILED:
+                return "finalize_failure"
+            return next_node
+
+        return _route
+
+    @staticmethod
+    def _build_phase_error(phase: GraphPhase, exc: Exception) -> RunError:
+        message = str(exc).strip() or f"{phase.value} phase failed"
+        return RunError(
+            code=f"{phase.name}_FAILED",
+            message=message,
+            retryable=False,
+            details={
+                "phase": phase.value,
+                "exception_type": exc.__class__.__name__,
+            },
+        )
+
+    @staticmethod
+    def _error_metadata(error: RunError, exc: Exception) -> dict[str, Any]:
+        return {
+            "error_code": error.code or "GRAPH_RUNTIME_FAILED",
+            "retryable": error.retryable,
+            "exception_type": exc.__class__.__name__,
+        }
+
+
+__all__ = [
+    "GraphNodeServices",
+    "LangGraphApp",
+]

@@ -5,13 +5,12 @@ Handles AI agent pipeline endpoints with Dependency Injection.
 
 Chat runtime:
 - /analyze/sse: Streaming analysis with native SSE
-
-Offline/manual verification:
-- /verify: Deterministic Guardian check against cached/manual ground truth
 """
 
 from __future__ import annotations
 
+import json
+import uuid
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -22,15 +21,15 @@ from vestry.application.services.analysis import AnalysisService
 from vestry.config import settings
 from vestry.logging import get_logger
 from vestry.presentation.dependencies import (
-    PipelineServiceDep,
     get_analysis_service,
-    get_guardian_agent,
-    get_memory_service,
+    get_langgraph_chat_service,
     get_proposal_service,
     verify_bearer_token,
 )
 from vestry.presentation.schemas.agents import (
     ChatStreamRequest,
+    ProviderSelectionRequest,
+    ProviderSelectionResponse,
     ProposalDecisionRequest,
     ProposalDecisionResponse,
     ProposalResponse,
@@ -38,13 +37,13 @@ from vestry.presentation.schemas.agents import (
     SessionTitleLookupRequest,
     SessionTitleLookupResponse,
     SessionTitleUpdate,
-    VerifyRequest,
-    VerifyResponse,
 )
-from vestry.presentation.schemas.streaming import DataReference, SseErrorPayload
+from vestry.runtime import RunError, RunFailedEvent, RuntimeStreamEvent
+from vestry.runtime.chat_service import LangGraphChatService
 
 logger = get_logger(__name__)
 router = APIRouter()
+_DEFAULT_RUNTIME_PROVIDER = "xai"
 
 
 def _proposal_response(record: object) -> ProposalResponse:
@@ -57,6 +56,33 @@ def _proposal_response(record: object) -> ProposalResponse:
     return ProposalResponse(**payload)
 
 
+def _runtime_event_to_sse(event: RuntimeStreamEvent) -> str:
+    payload = json.dumps(
+        event.model_dump(mode="json", exclude_none=True),
+        separators=(",", ":"),
+        ensure_ascii=False,
+    )
+    return f"event: {event.event}\ndata: {payload}\n\n"
+
+
+def _resolve_provider_selection(
+    provider: str | None,
+    provider_model: str | None,
+) -> ProviderSelectionResponse:
+    if provider == "gemini":
+        resolved_provider = "gemini"
+        default_model = settings.gemini_model
+    else:
+        resolved_provider = _DEFAULT_RUNTIME_PROVIDER
+        default_model = settings.xai_reasoning_model
+
+    resolved_model = provider_model.strip() if isinstance(provider_model, str) and provider_model.strip() else default_model
+    return ProviderSelectionResponse(
+        provider=resolved_provider,
+        provider_model=resolved_model,
+    )
+
+
 # =============================================================================
 # Chat endpoints
 # =============================================================================
@@ -65,60 +91,60 @@ def _proposal_response(record: object) -> ProposalResponse:
 @router.post(
     "/analyze/sse",
     dependencies=[Depends(verify_bearer_token)],
+    response_class=StreamingResponse,
+    responses={
+        200: {
+            "description": "Server-sent stream of LangGraph runtime events.",
+            "content": {
+                "text/event-stream": {
+                    "schema": {"$ref": "#/components/schemas/RuntimeStreamEvent"}
+                }
+            },
+        }
+    },
 )
 async def analyze_sse(
-    pipeline: PipelineServiceDep,
+    chat_service: Annotated[LangGraphChatService, Depends(get_langgraph_chat_service)],
     body: ChatStreamRequest,
     actor: Annotated[str, Depends(verify_bearer_token)],
 ) -> StreamingResponse:
     """
-    Native SSE analysis stream.
-
-    Emits `text/event-stream` with event types: `thinking`, `tool_start`,
-    `tool_end`, `text`, `ref`, `source`, terminal `done`, or `error`.
+    LangGraph-native SSE analysis stream.
     """
-    effective_provider = body.provider or settings.llm_provider
-    requested_model = body.model or "reasoning"
-    if effective_provider == "gemini":
-        resolved_model = settings.gemini_model
-    elif effective_provider == "deepseek":
-        resolved_model = (
-            settings.deepseek_model
-            if requested_model == "fast"
-            else settings.deepseek_reasoning_model
-        )
-    else:
-        resolved_model = settings.xai_model if requested_model == "fast" else settings.xai_reasoning_model
+    resolved_selection = _resolve_provider_selection(body.provider, body.provider_model)
     logger.info(
         "sse_request_received",
-        provider=effective_provider,
-        model=resolved_model,
-        model_lane=requested_model,
+        provider=resolved_selection.provider,
+        provider_model=resolved_selection.provider_model,
         query_preview=body.query[:50],
     )
 
     async def generate():
-        from vestry.application.services.pipeline import to_sse
-
         try:
             with proposal_runtime_context(
-                session_id=body.session_id or "analysis-sse",
+                session_id=body.session_id,
                 actor=actor,
             ):
-                async for chunk in pipeline.deep_scan_sse(
+                async for event in chat_service.stream(
                     query=body.query,
                     session_id=body.session_id,
-                    provider=body.provider,
-                    model=body.model,
+                    provider=resolved_selection.provider,
+                    provider_model=resolved_selection.provider_model,
+                    actor=actor,
                 ):
-                    yield chunk
-        except Exception as e:
-            import traceback
-
-            traceback.print_exc()
-            yield to_sse(
-                "error",
-                SseErrorPayload(detail=str(e), code="STREAM_HANDLER", recoverable=True),
+                    yield _runtime_event_to_sse(event)
+        except Exception as exc:
+            logger.exception("langgraph_sse_route_failed", error=str(exc))
+            yield _runtime_event_to_sse(
+                RunFailedEvent(
+                    run_id=str(uuid.uuid4()),
+                    sequence=0,
+                    error=RunError(
+                        code="ROUTER_STREAM_FAILED",
+                        message=str(exc).strip() or "LangGraph chat stream failed",
+                        retryable=True,
+                    ),
+                )
             )
 
     return StreamingResponse(
@@ -130,77 +156,6 @@ async def analyze_sse(
             "Connection": "keep-alive",
         },
     )
-
-
-# =============================================================================
-# v7.0 Verification Endpoint
-# =============================================================================
-
-
-@router.post(
-    "/verify",
-    dependencies=[Depends(verify_bearer_token)],
-    response_model=VerifyResponse,
-    responses={
-        200: {
-            "description": "Verification map with matched claims",
-        },
-        404: {
-            "description": "Verification context not found for session",
-        },
-    },
-)
-async def verify_response(
-    body: VerifyRequest,
-    guardian: Annotated[object, Depends(get_guardian_agent)],
-    memory: Annotated[object, Depends(get_memory_service)],
-) -> VerifyResponse:
-    """
-    Verify numbers in a markdown response against ground truth data.
-
-    Manual/offline verification endpoint for deterministic Guardian checks.
-
-    This is no longer part of the primary ChatPage SSE UX. It remains available
-    for offline evaluation, regression coverage, or explicit operator workflows
-    that seed verification context separately.
-
-    Flow:
-    1. Look up cached verification context by session_id
-    2. Run Guardian deterministic matcher against quant/scout ground truth
-    3. Return VerificationMap for frontend annotation engine
-    """
-    if memory is None:
-        raise HTTPException(
-            status_code=503,
-            detail="Memory service unavailable — verification requires cached context.",
-        )
-
-    ctx = await memory.get_verification_context(body.session_id)
-    if ctx is None:
-        raise HTTPException(
-            status_code=404,
-            detail=f"No verification context for session {body.session_id}. "
-            "Context expires after 1 hour or was never stored.",
-        )
-
-    # Reconstruct DataReference objects if available
-    references: list[DataReference] | None = None
-    if ctx.references:
-        try:
-            references = [DataReference(**r) for r in ctx.references]
-        except Exception:
-            references = None
-
-    try:
-        result = await guardian.verify(
-            markdown=body.markdown,
-            quant_data=ctx.quant_data,
-            scout_data=ctx.scout_data,
-            references=references,
-        )
-        return VerifyResponse(**result.model_dump())
-    except Exception as exc:
-        raise HTTPException(status_code=500, detail=str(exc)) from exc
 
 
 @router.post(
@@ -238,40 +193,23 @@ async def approve_proposal(
 @router.post(
     "/provider",
     dependencies=[Depends(verify_bearer_token)],
+    response_model=ProviderSelectionResponse,
 )
 async def switch_provider(
-    body: dict,
-) -> dict:
+    body: ProviderSelectionRequest,
+) -> ProviderSelectionResponse:
     """
-    Lightweight endpoint: frontend notifies backend of provider/model lane switch.
-
-    Returns the resolved provider + model so the frontend gets instant confirmation.
+    Resolve provider + provider-native model for the LangGraph chat runtime.
     """
-    requested_provider = body.get("provider", settings.llm_provider)
-    effective_provider = requested_provider if requested_provider in ("xai", "gemini", "deepseek") else "xai"
-    requested_model = body.get("model", "reasoning")
-    effective_model = requested_model if requested_model in ("fast", "reasoning") else "reasoning"
-
-    if effective_provider == "gemini":
-        model = settings.gemini_model
-    elif effective_provider == "deepseek":
-        model = settings.deepseek_model if effective_model == "fast" else settings.deepseek_reasoning_model
-    else:
-        model = settings.xai_model if effective_model == "fast" else settings.xai_reasoning_model
+    resolved = _resolve_provider_selection(body.provider, body.provider_model)
 
     logger.info(
         "provider_switched",
-        provider=effective_provider,
-        model_lane=effective_model,
-        model=model,
+        provider=resolved.provider,
+        provider_model=resolved.provider_model,
         source="frontend_config_panel",
     )
-    return {
-        "provider": effective_provider,
-        "model": model,
-        "model_lane": effective_model,
-        "status": "ok",
-    }
+    return resolved
 
 
 @router.get(

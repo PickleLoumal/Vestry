@@ -7,6 +7,7 @@ import {
   deriveMarkdownFromParts,
   deriveSourceUrlsFromFacts,
   ensureAnalysisParts,
+  factRowsFromRuntimeEvidence,
   formatReasoningTokenSummary,
   getStorageItem,
   hasAnalysisParts,
@@ -100,6 +101,54 @@ describe('indicatorValuesFromToolEvidence', () => {
   })
 })
 
+describe('factRowsFromRuntimeEvidence', () => {
+  it('maps runtime evidence payloads into structured fact rows', () => {
+    const rows = factRowsFromRuntimeEvidence({
+      records: [
+        {
+          record_id: 'evidence-1',
+          kind: 'metric',
+          label: 'Runway',
+          summary: 'Runway remains healthy.',
+          value: { months: 7.5 },
+          confidence: 0.95,
+          provenance_ids: ['prov-1'],
+          metadata: {
+            unit: 'months',
+            group: 'Liquidity',
+            display_order: 0,
+          },
+        },
+      ],
+      provenance: [
+        {
+          provenance_id: 'prov-1',
+          source_kind: 'web',
+          title: 'Runway report',
+          locator: { uri: 'https://example.com/runway-report', path: 'body' },
+          metadata: {},
+        },
+      ],
+    })
+
+    expect(rows).toHaveLength(1)
+    expect(rows[0]).toMatchObject({
+      id: 'evidence-1',
+      source: 'scout',
+      kind: 'metric',
+      label: 'Runway',
+      numeric_value: 7.5,
+      display_value: '7.5 months',
+      unit: 'months',
+      url: 'https://example.com/runway-report',
+      fact_scope: 'external_market',
+      group: 'Liquidity',
+      display_order: 0,
+      query_timestamp: expect.any(String),
+    })
+  })
+})
+
 describe('metadataForToolEnd', () => {
   it('returns {} when tool_name missing', () => {
     expect(metadataForToolEnd({ evidence: [] })).toEqual({})
@@ -183,6 +232,141 @@ describe('normalizeThinkingTimeline', () => {
       agent: 'scout',
       metadata: { source_urls: ['https://a'], sources: ['https://a'] },
     })
+  })
+
+  it('maps stored runtime events into the existing log timeline format', () => {
+    const steps = normalizeThinkingTimeline([
+      {
+        event: 'run_started',
+        run_id: 'run-1',
+        sequence: 0,
+        node: 'bootstrap',
+        graph: 'vestry_langgraph',
+        input: 'How is my runway?',
+        thread_id: 'session-1',
+      },
+      {
+        event: 'phase',
+        run_id: 'run-1',
+        sequence: 1,
+        node: 'planning',
+        phase: 'planning',
+        status: 'completed',
+        message: 'Prepared retrieval-first execution plan.',
+      },
+      {
+        event: 'retrieval',
+        run_id: 'run-1',
+        sequence: 2,
+        node: 'retrieval',
+        source: 'web',
+        query: 'runway context',
+        items: [
+          {
+            provenance: {
+              provenance_id: 'prov-1',
+              source_kind: 'web',
+              title: 'Runway report',
+              locator: { uri: 'https://example.com/report' },
+            },
+            score: 0.82,
+          },
+        ],
+        duration_ms: 14,
+      },
+      {
+        event: 'tool_call',
+        run_id: 'run-1',
+        sequence: 3,
+        node: 'tool_execution',
+        call_id: 'call-1',
+        tool_name: 'context_preflight',
+        arguments: { selected_context_items: 1 },
+      },
+      {
+        event: 'tool_result',
+        run_id: 'run-1',
+        sequence: 4,
+        node: 'tool_execution',
+        call_id: 'call-1',
+        tool_name: 'context_preflight',
+        status: 'success',
+        summary: 'Prepared retrieved context for synthesis.',
+        output: { selected_context_items: 1 },
+        provenance: [
+          {
+            provenance_id: 'prov-1',
+            source_kind: 'web',
+            title: 'Runway report',
+            locator: { uri: 'https://example.com/report' },
+          },
+        ],
+        evidence: [
+          {
+            record_id: 'evidence-1',
+            kind: 'metric',
+            label: 'Runway',
+            summary: 'Runway remains healthy.',
+            value: { months: 7.5 },
+            provenance_ids: ['prov-1'],
+          },
+        ],
+        artifacts: [],
+        duration_ms: 42,
+      },
+      {
+        event: 'verification',
+        run_id: 'run-1',
+        sequence: 5,
+        node: 'verification',
+        verifier: 'guardian',
+        status: 'flagged',
+        summary: 'Deterministic post-answer verification is not yet implemented.',
+        issues: [
+          {
+            severity: 'info',
+            message: 'Verification remains advisory for now.',
+            evidence_id: 'evidence-1',
+          },
+        ],
+      },
+      {
+        event: 'run_completed',
+        run_id: 'run-1',
+        sequence: 6,
+        node: null,
+        output: {
+          answer: { format: 'markdown', text: '## Runway\n\nHealthy.' },
+          usage: { input_tokens: 10, output_tokens: 20, reasoning_tokens: 30 },
+          duration_ms: 1200,
+        },
+      },
+    ])
+
+    expect(steps).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ type: 'log', action: 'Starting analysis pipeline' }),
+        expect.objectContaining({
+          type: 'log',
+          action: 'Completed context_preflight',
+          metadata: expect.objectContaining({
+            source_urls: ['https://example.com/report'],
+          }),
+        }),
+        expect.objectContaining({ type: 'log', action: 'Response ready' }),
+      ])
+    )
+  })
+
+  it('drops unknown runtime events instead of leaking invalid timeline entries', () => {
+    expect(
+      normalizeThinkingTimeline([
+        {
+          event: 'future_event',
+          timestamp: 123,
+        },
+      ])
+    ).toEqual([])
   })
 })
 
@@ -480,6 +664,129 @@ describe('remaining extracted stream helpers', () => {
     expect(messages[1]).toMatchObject({ role: 'strategist', content: 'Summary fallback' })
     expect(messages[3]).toMatchObject({ role: 'strategist', content: 'Analysis complete.' })
   })
+
+  it('prefers stored markdown for langgraph history replay when canonical parts are absent', async () => {
+    const { buildChatHistoryFromHistory } = (await import('../chatStreamUtils')) as unknown as {
+      buildChatHistoryFromHistory: (
+        history: Array<Record<string, unknown>>,
+        startingMessageId?: number,
+      ) => Array<{
+        role: 'user' | 'strategist' | 'system'
+        content: string
+        thinkingSteps?: Array<Record<string, unknown>>
+      }>
+    }
+
+    const facts: FactRow[] = [
+      {
+        id: 'evidence-1',
+        source: 'scout',
+        kind: 'metric',
+        label: 'Runway',
+        display_value: '7.5 months',
+        query_timestamp: '2026-03-24T12:34:56Z',
+        fact_scope: 'external_market',
+        url: 'https://example.com/runway-report',
+      },
+    ]
+
+    const messages = buildChatHistoryFromHistory(
+      [
+        {
+          id: 'hist-2',
+          query: 'How is my runway?',
+          created_at: '2026-03-24T12:34:56Z',
+          markdown: '## Runway\n\nHealthy.',
+          response_summary: 'Healthy.',
+          parts: null,
+          facts,
+          thinking_steps: [
+            {
+              event: 'run_started',
+              run_id: 'run-1',
+              sequence: 0,
+              node: 'bootstrap',
+              graph: 'vestry_langgraph',
+              input: 'How is my runway?',
+              thread_id: 'session-1',
+            },
+            {
+              event: 'run_completed',
+              run_id: 'run-1',
+              sequence: 1,
+              node: null,
+              output: {
+                answer: { format: 'markdown', text: '## Runway\n\nHealthy.' },
+                usage: { input_tokens: 10, output_tokens: 20, reasoning_tokens: 30 },
+                duration_ms: 1200,
+              },
+            },
+          ],
+        },
+      ],
+      1,
+    )
+
+    expect(messages[1]).toMatchObject({
+      role: 'strategist',
+      content: '## Runway\n\nHealthy.',
+      facts,
+      thinkingSteps: expect.arrayContaining([
+        expect.objectContaining({ type: 'log', action: 'Starting analysis pipeline' }),
+        expect.objectContaining({ type: 'log', action: 'Response ready' }),
+      ]),
+    })
+  })
+
+  it('replays failed history turns as system errors instead of strategist answers', async () => {
+    const { buildChatHistoryFromHistory } = (await import('../chatStreamUtils')) as unknown as {
+      buildChatHistoryFromHistory: (
+        history: Array<Record<string, unknown>>,
+        startingMessageId?: number,
+      ) => Array<{
+        role: 'user' | 'strategist' | 'system'
+        content: string
+        parts?: Array<Record<string, unknown>>
+        facts?: FactRow[]
+        sources?: SourceRow[]
+      }>
+    }
+
+    const messages = buildChatHistoryFromHistory(
+      [
+        {
+          id: 'hist-failed',
+          query: 'Why did this fail?',
+          created_at: '2026-03-24T12:34:56Z',
+          success: false,
+          markdown: '## Run failed\n\nProvider is unavailable.',
+          response_summary: 'Provider is unavailable.',
+          parts: [{ type: 'text', text: 'should be ignored' }],
+          facts: [
+            {
+              id: 'fact-1',
+              source: 'scout',
+              kind: 'metric',
+              label: 'Runway',
+              display_value: '7.5 months',
+              query_timestamp: '2026-03-24T12:34:56Z',
+              fact_scope: 'external_market',
+            },
+          ],
+          source_urls: ['https://example.com/runway-report'],
+        },
+      ],
+      1,
+    )
+
+    expect(messages[1]).toMatchObject({
+      role: 'system',
+      content: 'Error: Provider is unavailable.',
+      parts: [],
+      facts: [],
+      sources: [],
+    })
+  })
 })
 
 describe('analysis parts and facts', () => {
@@ -519,6 +826,33 @@ describe('analysis parts and facts', () => {
     expect(upsertFactRows([f1], f1b)).toEqual([f1b])
     const f2 = { ...f1, id: '2' }
     expect(upsertFactRows([f1], f2)).toEqual([f1, f2])
+  })
+
+  it('upsertFactRows preserves richer existing metadata when the next fact omits it', () => {
+    const original: FactRow = {
+      id: 'fact-1',
+      source: 'scout',
+      kind: 'metric',
+      label: 'Runway',
+      display_value: '7.5 months',
+      query_timestamp: '2026-03-24T12:34:56Z',
+      fact_scope: 'external_market',
+      tool_name: 'context_preflight',
+      url: 'https://example.com/runway-report',
+    }
+    const terminal = {
+      ...original,
+      tool_name: undefined,
+      url: undefined,
+    }
+
+    expect(upsertFactRows([original], terminal)).toEqual([
+      expect.objectContaining({
+        id: 'fact-1',
+        tool_name: 'context_preflight',
+        url: 'https://example.com/runway-report',
+      }),
+    ])
   })
 
   it('appendAnalysisPart appends a clone', () => {

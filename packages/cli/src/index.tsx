@@ -52,8 +52,12 @@ async function main(): Promise<void> {
       describe: "Headless prompt mode: run analyze stream and print result"
     })
     .option("provider", {
-      choices: ["xai", "gemini", "deepseek"] as const,
-      describe: "LLM provider for -p"
+      choices: ["xai", "gemini"] as const,
+      describe: "LLM provider for -p (defaults to xai)"
+    })
+    .option("provider-model", {
+      type: "string",
+      describe: "Provider model ID for -p"
     })
     .option("session-id", {
       type: "string",
@@ -69,7 +73,8 @@ async function main(): Promise<void> {
             const api = createApiFromArgv(argv);
             await runHeadless(api, {
               query: String(argv.p),
-              provider: (argv.provider as "xai" | "gemini" | "deepseek" | undefined) ?? undefined,
+              provider: (argv.provider as "xai" | "gemini" | undefined) ?? undefined,
+              providerModel: (argv.providerModel as string | undefined) ?? undefined,
               sessionId: (argv.sessionId as string | undefined) ?? undefined,
               outputFormat: (argv.outputFormat as "json" | "text" | undefined) ?? "text"
             });

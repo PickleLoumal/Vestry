@@ -4,10 +4,10 @@ import { Select } from '../ui'
 export interface ConfigPanelProps {
   apiUrl: string
   apiToken: string
-  provider: 'xai' | 'gemini' | 'deepseek'
+  provider: 'xai' | 'gemini'
   onUrlChange: (url: string) => void
   onTokenChange: (token: string) => void
-  onProviderChange: (provider: 'xai' | 'gemini' | 'deepseek') => void
+  onProviderChange: (provider: 'xai' | 'gemini') => void
 }
 
 export function ConfigPanel({ 
@@ -44,11 +44,10 @@ export function ConfigPanel({
             id="llm-provider"
             label="LLM Provider"
             value={provider}
-            onChange={(value) => onProviderChange(value as 'xai' | 'gemini' | 'deepseek')}
+            onChange={(value) => onProviderChange(value as 'xai' | 'gemini')}
             options={[
               { id: 'xai', name: 'xAI / Grok' },
               { id: 'gemini', name: 'Google Gemini' },
-              { id: 'deepseek', name: 'DeepSeek' },
             ]}
           />
         </div>

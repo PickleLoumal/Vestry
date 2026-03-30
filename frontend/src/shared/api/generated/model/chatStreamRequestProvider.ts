@@ -7,6 +7,6 @@
  */
 
 /**
- * LLM provider for the unified Responses-native pipeline (xAI, Gemini, or DeepSeek adapter).
+ * LLM provider for the LangGraph runtime (xAI or Gemini).
  */
-export type ChatStreamRequestProvider = 'xai' | 'gemini' | 'deepseek' | null
+export type ChatStreamRequestProvider = 'xai' | 'gemini' | null

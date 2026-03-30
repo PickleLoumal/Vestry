@@ -970,43 +970,9 @@ export interface paths {
         put?: never;
         /**
          * Analyze Sse
-         * @description Native SSE analysis stream.
-         *
-         *     Emits `text/event-stream` with event types: `thinking`, `tool_start`,
-         *     `tool_end`, `text`, `ref`, `source`, terminal `done`, or `error`.
+         * @description LangGraph-native SSE analysis stream.
          */
         post: operations["analyze_sse_agents_analyze_sse_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/agents/verify": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Verify Response
-         * @description Verify numbers in a markdown response against ground truth data.
-         *
-         *     Manual/offline verification endpoint for deterministic Guardian checks.
-         *
-         *     This is no longer part of the primary ChatPage SSE UX. It remains available
-         *     for offline evaluation, regression coverage, or explicit operator workflows
-         *     that seed verification context separately.
-         *
-         *     Flow:
-         *     1. Look up cached verification context by session_id
-         *     2. Run Guardian deterministic matcher against quant/scout ground truth
-         *     3. Return VerificationMap for frontend annotation engine
-         */
-        post: operations["verify_response_agents_verify_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1044,10 +1010,7 @@ export interface paths {
         put?: never;
         /**
          * Switch Provider
-         * @description Lightweight endpoint: frontend notifies backend of model lane switch.
-         *
-         *     Logs the switch and returns the resolved Grok model so the frontend
-         *     gets instant confirmation that the backend acknowledged the change.
+         * @description Resolve provider + provider-native model for the LangGraph chat runtime.
          */
         post: operations["switch_provider_agents_provider_post"];
         delete?: never;
@@ -1077,6 +1040,50 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/agents/session-titles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Lookup Session Titles
+         * @description Return persisted custom titles for the requested session ids.
+         */
+        post: operations["lookup_session_titles_agents_session_titles_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/agents/sessions/{session_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete Session
+         * @description Delete all stored messages and metadata for a session.
+         */
+        delete: operations["delete_session_agents_sessions__session_id__delete"];
+        options?: never;
+        head?: never;
+        /**
+         * Patch Session
+         * @description Set the user-visible title for a chat session.
+         */
+        patch: operations["patch_session_agents_sessions__session_id__patch"];
         trace?: never;
     };
     "/agents/sessions/{session_id}/history": {
@@ -1723,7 +1730,8 @@ export interface components {
          * ChatStreamRequest
          * @description Request schema for SDUI chat streaming.
          * @example {
-         *       "model": "reasoning",
+         *       "provider": "xai",
+         *       "provider_model": "grok-4",
          *       "query": "How is my portfolio doing compared to inflation?",
          *       "session_id": "550e8400-e29b-41d4-a716-446655440000"
          *     }
@@ -1741,14 +1749,14 @@ export interface components {
             session_id?: string;
             /**
              * Provider
-             * @description Deprecated provider override kept for backward compatibility. Non-xAI values are ignored by the Responses-native pipeline.
+             * @description LLM provider for the LangGraph runtime (xAI or Gemini).
              */
-            provider?: ("xai" | "gemini" | "deepseek") | null;
+            provider?: ("xai" | "gemini") | null;
             /**
-             * Model
-             * @description Preferred Grok lane. `fast` uses the standard xAI chat model; `reasoning` uses the Responses-native reasoning model.
+             * Provider Model
+             * @description Optional provider-native model override. When omitted, the backend resolves the default model for the selected provider.
              */
-            model?: ("fast" | "reasoning") | null;
+            provider_model?: string | null;
         };
         /**
          * DiagMonthResponse
@@ -2901,6 +2909,35 @@ export interface components {
             } | null;
         };
         /**
+         * ProviderSelectionRequest
+         * @description Request body for POST /agents/provider.
+         */
+        ProviderSelectionRequest: {
+            /** Provider */
+            provider?: ("xai" | "gemini") | null;
+            /** Provider Model */
+            provider_model?: string | null;
+        };
+        /**
+         * ProviderSelectionResponse
+         * @description Resolved provider selection for the new LangGraph chat runtime.
+         */
+        ProviderSelectionResponse: {
+            /**
+             * Provider
+             * @enum {string}
+             */
+            provider: "xai" | "gemini";
+            /** Provider Model */
+            provider_model: string;
+            /**
+             * Status
+             * @default ok
+             * @constant
+             */
+            status: "ok";
+        };
+        /**
          * QuantDeepScanRequest
          * @description Request parameters for Quant deep scan.
          */
@@ -2920,7 +2957,7 @@ export interface components {
             /**
              * Cash Flow Months
              * @description Number of months to analyze for cash flow
-             * @default 12
+             * @default 3
              */
             cash_flow_months: number;
             /**
@@ -3085,6 +3122,43 @@ export interface components {
             transactions_inserted?: number | null;
             /** Transactions Skipped */
             transactions_skipped?: number | null;
+        };
+        /**
+         * SessionDeleteResponse
+         * @description Response for DELETE /agents/sessions/{session_id}.
+         */
+        SessionDeleteResponse: {
+            /**
+             * Deleted
+             * @description Rows removed from rag_conversations
+             */
+            deleted: number;
+        };
+        /**
+         * SessionTitleLookupRequest
+         * @description Request body for POST /agents/session-titles.
+         */
+        SessionTitleLookupRequest: {
+            /** Session Ids */
+            session_ids: string[];
+        };
+        /**
+         * SessionTitleLookupResponse
+         * @description Custom titles keyed by session_id.
+         */
+        SessionTitleLookupResponse: {
+            /** Titles */
+            titles?: {
+                [key: string]: string;
+            };
+        };
+        /**
+         * SessionTitleUpdate
+         * @description Request body for PATCH /agents/sessions/{session_id}.
+         */
+        SessionTitleUpdate: {
+            /** Title */
+            title: string;
         };
         /**
          * ShockCase
@@ -3634,106 +3708,6 @@ export interface components {
             type: string;
         };
         /**
-         * VerifiedClaimSchema
-         * @description A single verified number claim for the frontend annotation engine.
-         */
-        VerifiedClaimSchema: {
-            /**
-             * Text
-             * @description Exact substring in rendered text
-             */
-            text: string;
-            /**
-             * Label
-             * @description Ground truth label
-             */
-            label: string;
-            /**
-             * Ground Truth
-             * @description Canonical value from ground truth
-             */
-            ground_truth: number | string;
-            /**
-             * Source
-             * @description Data origin: quant, calc, or scout
-             */
-            source: string;
-            /**
-             * Match Type
-             * @description exact, fuzzy, or semantic
-             */
-            match_type: string;
-            /**
-             * Confidence
-             * @description Match confidence
-             */
-            confidence: number;
-            /**
-             * Reference Id
-             * @description DataReference.id cross-ref
-             */
-            reference_id?: number | null;
-            /**
-             * Tooltip
-             * @description Hover tooltip text
-             */
-            tooltip: string;
-        };
-        /**
-         * VerifyRequest
-         * @description Request schema for POST /agents/verify.
-         * @example {
-         *       "markdown": "Your net worth is HKD 2,450,000 with a runway of 18.3 months.",
-         *       "session_id": "550e8400-e29b-41d4-a716-446655440000"
-         *     }
-         */
-        VerifyRequest: {
-            /**
-             * Session Id
-             * @description Session identifier to look up cached verification context.
-             */
-            session_id: string;
-            /**
-             * Markdown
-             * @description The markdown response to verify numbers in.
-             */
-            markdown: string;
-        };
-        /**
-         * VerifyResponse
-         * @description Response schema for POST /agents/verify.
-         */
-        VerifyResponse: {
-            /** Claims */
-            claims?: components["schemas"]["VerifiedClaimSchema"][];
-            /**
-             * Total Numbers Found
-             * @description Total numeric substrings extracted
-             */
-            total_numbers_found: number;
-            /**
-             * Total Verified
-             * @description Numbers matched against ground truth
-             */
-            total_verified: number;
-            /**
-             * Total Unverified
-             * @description Numbers with no ground truth match
-             */
-            total_unverified: number;
-            /**
-             * Verification Time Ms
-             * @description Wall-clock time in milliseconds
-             */
-            verification_time_ms: number;
-            /**
-             * Layer Used
-             * @description Which verification layers were invoked
-             * @default deterministic
-             */
-            layer_used: string;
-        };
-        /**
          * DataReference
          * @description Individual data source reference with provenance metadata.
          *
@@ -3931,8 +3905,10 @@ export interface components {
          */
         AnalysisTextPart: {
             /**
-             * @description Inline analysis part discriminator (enum property replaced by openapi-typescript)
-             * @enum {string}
+             * Type
+             * @description Inline analysis part discriminator
+             * @default text
+             * @constant
              */
             type: "text";
             /**
@@ -3947,8 +3923,10 @@ export interface components {
          */
         AnalysisRefPart: {
             /**
-             * @description Inline analysis part discriminator (enum property replaced by openapi-typescript)
-             * @enum {string}
+             * Type
+             * @description Inline analysis part discriminator
+             * @default ref
+             * @constant
              */
             type: "ref";
             /**
@@ -4002,550 +3980,572 @@ export interface components {
             reasoning_tokens: number;
         };
         /**
-         * SseThinkingPayload
-         * @description SSE `thinking`: reasoning-token progress or reasoning text delta.
+         * AnswerDeltaEvent
+         * @description Streaming answer delta envelope.
          */
-        SseThinkingPayload: {
+        AnswerDeltaEvent: {
             /**
-             * Reasoning Tokens
-             * @description Reasoning tokens used so far
-             * @default 0
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
              */
-            reasoning_tokens: number;
+            event: "answer_delta";
+            /** Run Id */
+            run_id: string;
+            /** Sequence */
+            sequence: number;
             /**
-             * Text
-             * @description Streaming reasoning summary text delta
+             * Node
+             * @description LangGraph node name when the event maps cleanly to one node.
              * @default null
              */
-            text: string | null;
+            node: string | null;
+            /**
+             * Format
+             * @default markdown
+             * @enum {string}
+             */
+            format: "markdown" | "text";
+            /** Delta */
+            delta: string;
         };
         /**
-         * SseToolStartPayload
-         * @description SSE `tool_start`: local or native tool invocation started.
+         * AnswerPayload
+         * @description Terminal assistant answer payload.
          */
-        SseToolStartPayload: {
-            /** Call Id */
-            call_id: string;
-            /** Tool Name */
-            tool_name: string;
+        AnswerPayload: {
             /**
-             * Is Native
-             * @description Whether xAI executed the tool server-side
+             * Format
+             * @default markdown
+             * @enum {string}
              */
-            is_native: boolean;
-        };
-        /**
-         * SseToolEndPayload
-         * @description SSE `tool_end`: tool finished with optional structured evidence.
-         */
-        SseToolEndPayload: {
-            /** Call Id */
-            call_id: string;
-            /** Tool Name */
-            tool_name: string;
-            /**
-             * Summary
-             * @description One-line summary of tool result
-             */
-            summary: string;
-            /**
-             * Duration Ms
-             * @description Tool runtime in milliseconds
-             */
-            duration_ms: number;
-            /**
-             * Evidence
-             * @description Optional fact rows emitted by this tool invocation
-             * @default null
-             */
-            evidence: components["schemas"]["FactRow"][] | null;
-            $defs: {
-                /**
-                 * FactRow
-                 * @description Single fact row for structured provenance alongside markdown.
-                 *
-                 *     Identifiers link to formula-to-fact mappings and client-side rendering.
-                 */
-                FactRow: {
-                    /**
-                     * Id
-                     * @description Stable fact identifier for cross-references (e.g. formula_fact_ids)
-                     */
-                    id: string;
-                    /**
-                     * Source
-                     * @description Data source: quant (ledger), calc (computed), scout (market/external)
-                     * @enum {string}
-                     */
-                    source: "quant" | "calc" | "scout";
-                    /**
-                     * Kind
-                     * @description Fact category for structured rendering and grouping
-                     * @enum {string}
-                     */
-                    kind: "metric" | "price" | "ratio" | "cashflow" | "simulation" | "derived";
-                    /**
-                     * Label
-                     * @description Human-readable label (e.g., 'Net Worth', 'Runway')
-                     */
-                    label: string;
-                    /**
-                     * Numeric Value
-                     * @description Numeric value when the fact has machine-readable magnitude
-                     * @default null
-                     */
-                    numeric_value: number | null;
-                    /**
-                     * Display Value
-                     * @description Formatted value string for display surfaces
-                     */
-                    display_value: string;
-                    /**
-                     * Unit
-                     * @description Unit label such as percent, months, shares, or currency
-                     * @default null
-                     */
-                    unit: string | null;
-                    /**
-                     * Currency
-                     * @description Currency code when the fact is currency-denominated
-                     * @default null
-                     */
-                    currency: string | null;
-                    /**
-                     * Query Timestamp
-                     * @description ISO timestamp when the underlying data was fetched or derived
-                     */
-                    query_timestamp: string;
-                    /**
-                     * Tool Name
-                     * @description Tool or workflow name that produced this fact
-                     * @default null
-                     */
-                    tool_name: string | null;
-                    /**
-                     * Api Endpoint
-                     * @description Endpoint or internal query identifier for provenance
-                     * @default null
-                     */
-                    api_endpoint: string | null;
-                    /**
-                     * Field Path
-                     * @description Path to the originating field in the source payload
-                     * @default null
-                     */
-                    field_path: string | null;
-                    /**
-                     * Raw Fields
-                     * @description Raw source fields used to construct this fact
-                     * @default null
-                     */
-                    raw_fields: string[] | null;
-                    /**
-                     * Url
-                     * @description External URL for scout facts when applicable
-                     * @default null
-                     */
-                    url: string | null;
-                    /**
-                     * Calculation Method
-                     * @description Human-readable derivation note for calculated facts
-                     * @default null
-                     */
-                    calculation_method: string | null;
-                    /**
-                     * Confidence
-                     * @description Optional confidence score for non-deterministic facts
-                     * @default null
-                     */
-                    confidence: number | null;
-                    /**
-                     * Fact Scope
-                     * @description Scope of the fact for downstream display and trust semantics
-                     * @enum {string}
-                     */
-                    fact_scope: "user_financial" | "external_market" | "derived";
-                    /**
-                     * Group
-                     * @description Optional UI grouping key
-                     * @default null
-                     */
-                    group: string | null;
-                    /**
-                     * Display Order
-                     * @description Optional stable ordering within a group or section
-                     * @default null
-                     */
-                    display_order: number | null;
-                };
-            };
-        };
-        /**
-         * SseTextPayload
-         * @description SSE `text`: one streamed prose fragment.
-         */
-        SseTextPayload: {
-            /**
-             * Text
-             * @description Text fragment to append to the flat parts buffer
-             */
+            format: "markdown" | "text";
+            /** Text */
             text: string;
         };
         /**
-         * SseRefPayload
-         * @description SSE `ref`: one streamed fact reference.
+         * ArtifactEvent
+         * @description Artifact emission envelope.
          */
-        SseRefPayload: {
+        ArtifactEvent: {
             /**
-             * Fact Id
-             * @description FactRow.id already emitted via `fact`
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
              */
-            fact_id: string;
-        };
-        /**
-         * SseApprovalPayload
-         * @description SSE `approval`: a pending ledger mutation awaiting user confirmation.
-         */
-        SseApprovalPayload: {
-            /** Proposal Id */
-            proposal_id: string;
-            /** Action Type */
-            action_type: string;
-            /** Summary */
-            summary: string;
-            /** Details */
-            details?: {
-                [key: string]: unknown;
-            };
+            event: "artifact";
+            /** Run Id */
+            run_id: string;
+            /** Sequence */
+            sequence: number;
             /**
-             * Impact
+             * Node
+             * @description LangGraph node name when the event maps cleanly to one node.
              * @default null
              */
-            impact: {
-                [key: string]: unknown;
-            } | null;
+            node: string | null;
+            /** Provenance */
+            provenance?: components["schemas"]["ProvenanceRecord"][];
+            artifact: components["schemas"]["ArtifactPayload"];
         };
         /**
-         * SseDonePayload
-         * @description SSE `done`: terminal flat artifact for the Responses-native stream.
+         * ArtifactPayload
+         * @description Renderable artifact emitted during or after a run.
          */
-        SseDonePayload: {
+        ArtifactPayload: {
+            /** Artifact Id */
+            artifact_id: string;
             /**
-             * Response Id
-             * @description Final xAI response id
+             * Kind
+             * @enum {string}
              */
-            response_id: string;
-            /**
-             * Parts
-             * @description Ordered flat parts composing the final analysis
-             */
-            parts?: (components["schemas"]["AnalysisTextPart"] | components["schemas"]["AnalysisRefPart"])[];
-            /**
-             * Facts
-             * @description Full fact table snapshot aligned with `parts`
-             */
-            facts?: components["schemas"]["FactRow"][];
-            /**
-             * Sources
-             * @description External sources gathered during native tool execution
-             */
-            sources?: components["schemas"]["SourceRow"][];
-            /**
-             * Approvals
-             * @description Pending approval cards surfaced during the turn
-             */
-            approvals?: components["schemas"]["SseApprovalPayload"][];
-            /** @description Final token usage summary */
-            usage?: components["schemas"]["UsageSummary"];
-            /**
-             * Duration Ms
-             * @description End-to-end pipeline duration in milliseconds
-             */
-            duration_ms: number;
-            /**
-             * Formulas
-             * @description Optional LaTeX keyed formulas from Quant
-             */
-            formulas?: {
-                [key: string]: string;
-            };
-            /**
-             * Formula Fact Ids
-             * @description Optional formula-to-fact linkage for structured replay
-             */
-            formula_fact_ids?: {
-                [key: string]: string[];
-            };
-            $defs: {
-                /**
-                 * AnalysisRefPart
-                 * @description Structured fact reference for the simplified analysis stream.
-                 */
-                AnalysisRefPart: {
-                    /**
-                     * Type
-                     * @description Inline analysis part discriminator
-                     * @default ref
-                     * @constant
-                     */
-                    type: "ref";
-                    /**
-                     * Fact Id
-                     * @description FactRow.id already emitted to the client
-                     */
-                    fact_id: string;
-                };
-                /**
-                 * AnalysisTextPart
-                 * @description Flat text fragment for the simplified analysis stream.
-                 */
-                AnalysisTextPart: {
-                    /**
-                     * Type
-                     * @description Inline analysis part discriminator
-                     * @default text
-                     * @constant
-                     */
-                    type: "text";
-                    /**
-                     * Text
-                     * @description Natural-language text fragment
-                     */
-                    text: string;
-                };
-                /**
-                 * FactRow
-                 * @description Single fact row for structured provenance alongside markdown.
-                 *
-                 *     Identifiers link to formula-to-fact mappings and client-side rendering.
-                 */
-                FactRow: {
-                    /**
-                     * Id
-                     * @description Stable fact identifier for cross-references (e.g. formula_fact_ids)
-                     */
-                    id: string;
-                    /**
-                     * Source
-                     * @description Data source: quant (ledger), calc (computed), scout (market/external)
-                     * @enum {string}
-                     */
-                    source: "quant" | "calc" | "scout";
-                    /**
-                     * Kind
-                     * @description Fact category for structured rendering and grouping
-                     * @enum {string}
-                     */
-                    kind: "metric" | "price" | "ratio" | "cashflow" | "simulation" | "derived";
-                    /**
-                     * Label
-                     * @description Human-readable label (e.g., 'Net Worth', 'Runway')
-                     */
-                    label: string;
-                    /**
-                     * Numeric Value
-                     * @description Numeric value when the fact has machine-readable magnitude
-                     * @default null
-                     */
-                    numeric_value: number | null;
-                    /**
-                     * Display Value
-                     * @description Formatted value string for display surfaces
-                     */
-                    display_value: string;
-                    /**
-                     * Unit
-                     * @description Unit label such as percent, months, shares, or currency
-                     * @default null
-                     */
-                    unit: string | null;
-                    /**
-                     * Currency
-                     * @description Currency code when the fact is currency-denominated
-                     * @default null
-                     */
-                    currency: string | null;
-                    /**
-                     * Query Timestamp
-                     * @description ISO timestamp when the underlying data was fetched or derived
-                     */
-                    query_timestamp: string;
-                    /**
-                     * Tool Name
-                     * @description Tool or workflow name that produced this fact
-                     * @default null
-                     */
-                    tool_name: string | null;
-                    /**
-                     * Api Endpoint
-                     * @description Endpoint or internal query identifier for provenance
-                     * @default null
-                     */
-                    api_endpoint: string | null;
-                    /**
-                     * Field Path
-                     * @description Path to the originating field in the source payload
-                     * @default null
-                     */
-                    field_path: string | null;
-                    /**
-                     * Raw Fields
-                     * @description Raw source fields used to construct this fact
-                     * @default null
-                     */
-                    raw_fields: string[] | null;
-                    /**
-                     * Url
-                     * @description External URL for scout facts when applicable
-                     * @default null
-                     */
-                    url: string | null;
-                    /**
-                     * Calculation Method
-                     * @description Human-readable derivation note for calculated facts
-                     * @default null
-                     */
-                    calculation_method: string | null;
-                    /**
-                     * Confidence
-                     * @description Optional confidence score for non-deterministic facts
-                     * @default null
-                     */
-                    confidence: number | null;
-                    /**
-                     * Fact Scope
-                     * @description Scope of the fact for downstream display and trust semantics
-                     * @enum {string}
-                     */
-                    fact_scope: "user_financial" | "external_market" | "derived";
-                    /**
-                     * Group
-                     * @description Optional UI grouping key
-                     * @default null
-                     */
-                    group: string | null;
-                    /**
-                     * Display Order
-                     * @description Optional stable ordering within a group or section
-                     * @default null
-                     */
-                    display_order: number | null;
-                };
-                /**
-                 * SourceRow
-                 * @description Structured external source surfaced by native xAI tools.
-                 */
-                SourceRow: {
-                    /**
-                     * Url
-                     * @description Canonical source URL
-                     */
-                    url: string;
-                    /**
-                     * Title
-                     * @description Optional source title
-                     * @default null
-                     */
-                    title: string | null;
-                    /**
-                     * Source Type
-                     * @description Source family such as web or x
-                     * @default web
-                     */
-                    source_type: string;
-                };
-                /**
-                 * SseApprovalPayload
-                 * @description SSE `approval`: a pending ledger mutation awaiting user confirmation.
-                 */
-                SseApprovalPayload: {
-                    /** Proposal Id */
-                    proposal_id: string;
-                    /** Action Type */
-                    action_type: string;
-                    /** Summary */
-                    summary: string;
-                    /** Details */
-                    details?: {
-                        [key: string]: unknown;
-                    };
-                    /**
-                     * Impact
-                     * @default null
-                     */
-                    impact: {
-                        [key: string]: unknown;
-                    } | null;
-                };
-                /**
-                 * UsageSummary
-                 * @description Compact token accounting for the final Responses turn.
-                 */
-                UsageSummary: {
-                    /**
-                     * Input Tokens
-                     * @default 0
-                     */
-                    input_tokens: number;
-                    /**
-                     * Output Tokens
-                     * @default 0
-                     */
-                    output_tokens: number;
-                    /**
-                     * Reasoning Tokens
-                     * @default 0
-                     */
-                    reasoning_tokens: number;
-                };
-            };
-        };
-        /**
-         * SseErrorPayload
-         * @description SSE `error`: terminal or inline failure envelope.
-         */
-        SseErrorPayload: {
-            /**
-             * Detail
-             * @description Human-readable error message
-             */
-            detail: string;
-            /**
-             * Code
-             * @description Machine-readable error code
-             * @default null
-             */
-            code: string | null;
-            /**
-             * Recoverable
-             * @description Whether the client may retry
-             * @default true
-             */
-            recoverable: boolean;
-        };
-        /**
-         * SseSourcePayload
-         * @description SSE `source`: one external source surfaced during streaming.
-         */
-        SseSourcePayload: {
-            /**
-             * Url
-             * @description Canonical source URL
-             */
-            url: string;
+            kind: "table" | "chart" | "json" | "markdown" | "text" | "formula" | "timeseries" | "other";
             /**
              * Title
-             * @description Optional source title
              * @default null
              */
             title: string | null;
-            /**
-             * Source Type
-             * @description Source family such as web or x
-             * @default web
-             */
-            source_type: string;
+            /** Mime Type */
+            mime_type: string;
+            /** @description Artifact payload suitable for JSON serialization and replay. */
+            data: components["schemas"]["JsonValue"];
+            /** Provenance Ids */
+            provenance_ids?: string[];
+            /** Metadata */
+            metadata?: {
+                [key: string]: components["schemas"]["JsonValue"];
+            };
         };
+        /**
+         * EvidencePayload
+         * @description Terminal evidence bundle paired with the final answer.
+         */
+        EvidencePayload: {
+            /** Records */
+            records?: components["schemas"]["EvidenceRecord"][];
+            /** Provenance */
+            provenance?: components["schemas"]["ProvenanceRecord"][];
+        };
+        /**
+         * EvidenceRecord
+         * @description Structured evidence record decoupled from any citation rendering format.
+         */
+        EvidenceRecord: {
+            /** Record Id */
+            record_id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "fact" | "metric" | "finding" | "verification" | "calculation" | "quote";
+            /** Label */
+            label: string;
+            /** Summary */
+            summary: string;
+            /**
+             * @description Structured machine-readable payload for downstream rendering.
+             * @default null
+             */
+            value: components["schemas"]["JsonValue"] | null;
+            /**
+             * Confidence
+             * @default null
+             */
+            confidence: number | null;
+            /** Provenance Ids */
+            provenance_ids?: string[];
+            /** Metadata */
+            metadata?: {
+                [key: string]: components["schemas"]["JsonValue"];
+            };
+        };
+        JsonValue: unknown;
+        /**
+         * PhaseEvent
+         * @description Phase transition or phase progress envelope.
+         */
+        PhaseEvent: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            event: "phase";
+            /** Run Id */
+            run_id: string;
+            /** Sequence */
+            sequence: number;
+            /**
+             * Node
+             * @description LangGraph node name when the event maps cleanly to one node.
+             * @default null
+             */
+            node: string | null;
+            /** Phase */
+            phase: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "started" | "completed" | "failed";
+            /**
+             * Message
+             * @default null
+             */
+            message: string | null;
+            /** Metadata */
+            metadata?: {
+                [key: string]: components["schemas"]["JsonValue"];
+            };
+        };
+        /**
+         * ProvenanceLocator
+         * @description Stable source locator for future citation and replay layers.
+         */
+        ProvenanceLocator: {
+            /**
+             * Uri
+             * @description Canonical resource identifier such as a URL or internal URI.
+             * @default null
+             */
+            uri: string | null;
+            /**
+             * Path
+             * @description Logical path inside the resource payload.
+             * @default null
+             */
+            path: string | null;
+            /**
+             * Record Key
+             * @description Stable record identifier inside the upstream source.
+             * @default null
+             */
+            record_key: string | null;
+            /**
+             * Start Char
+             * @description Optional inclusive text span start within the source.
+             * @default null
+             */
+            start_char: number | null;
+            /**
+             * End Char
+             * @description Optional exclusive text span end within the source.
+             * @default null
+             */
+            end_char: number | null;
+        };
+        /**
+         * ProvenanceRecord
+         * @description Internal provenance unit carried through retrieval, tools, and final output.
+         */
+        ProvenanceRecord: {
+            /** Provenance Id */
+            provenance_id: string;
+            /**
+             * Source Kind
+             * @enum {string}
+             */
+            source_kind: "ledger" | "tool" | "memory" | "document" | "web" | "market" | "user" | "system" | "derived";
+            /** Title */
+            title: string;
+            /**
+             * Snippet
+             * @description Short human-readable excerpt or summary from the source.
+             * @default null
+             */
+            snippet: string | null;
+            /** @default null */
+            locator: components["schemas"]["ProvenanceLocator"] | null;
+            /** Metadata */
+            metadata?: {
+                [key: string]: components["schemas"]["JsonValue"];
+            };
+        };
+        /**
+         * RetrievalEvent
+         * @description Context retrieval envelope.
+         */
+        RetrievalEvent: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            event: "retrieval";
+            /** Run Id */
+            run_id: string;
+            /** Sequence */
+            sequence: number;
+            /**
+             * Node
+             * @description LangGraph node name when the event maps cleanly to one node.
+             * @default null
+             */
+            node: string | null;
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "memory" | "knowledge" | "success_cases" | "domain_knowledge" | "web" | "market" | "ledger" | "other";
+            /** Query */
+            query: string;
+            /** Items */
+            items?: components["schemas"]["RetrievalItem"][];
+            /**
+             * Duration Ms
+             * @default null
+             */
+            duration_ms: number | null;
+        };
+        /**
+         * RetrievalItem
+         * @description Single retrieved context item surfaced during a retrieval step.
+         */
+        RetrievalItem: {
+            provenance: components["schemas"]["ProvenanceRecord"];
+            /**
+             * Score
+             * @default null
+             */
+            score: number | null;
+        };
+        /**
+         * RunCompletedEvent
+         * @description Successful terminal envelope.
+         */
+        RunCompletedEvent: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            event: "run_completed";
+            /** Run Id */
+            run_id: string;
+            /** Sequence */
+            sequence: number;
+            /**
+             * Node
+             * @description LangGraph node name when the event maps cleanly to one node.
+             * @default null
+             */
+            node: string | null;
+            output: components["schemas"]["RunOutput"];
+        };
+        /**
+         * RunError
+         * @description Terminal failure payload.
+         */
+        RunError: {
+            /**
+             * Code
+             * @default null
+             */
+            code: string | null;
+            /** Message */
+            message: string;
+            /**
+             * Retryable
+             * @default false
+             */
+            retryable: boolean;
+            /** Details */
+            details?: {
+                [key: string]: components["schemas"]["JsonValue"];
+            };
+        };
+        /**
+         * RunFailedEvent
+         * @description Failed terminal envelope.
+         */
+        RunFailedEvent: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            event: "run_failed";
+            /** Run Id */
+            run_id: string;
+            /** Sequence */
+            sequence: number;
+            /**
+             * Node
+             * @description LangGraph node name when the event maps cleanly to one node.
+             * @default null
+             */
+            node: string | null;
+            error: components["schemas"]["RunError"];
+        };
+        /**
+         * RunOutput
+         * @description Terminal run payload exposed to consumers on completion.
+         */
+        RunOutput: {
+            answer: components["schemas"]["AnswerPayload"];
+            evidence?: components["schemas"]["EvidencePayload"];
+            /** Artifacts */
+            artifacts?: components["schemas"]["ArtifactPayload"][];
+            /** @default null */
+            usage: components["schemas"]["TokenUsage"] | null;
+            /**
+             * Duration Ms
+             * @default null
+             */
+            duration_ms: number | null;
+        };
+        /**
+         * RunStartedEvent
+         * @description Start-of-run envelope.
+         */
+        RunStartedEvent: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            event: "run_started";
+            /** Run Id */
+            run_id: string;
+            /** Sequence */
+            sequence: number;
+            /**
+             * Node
+             * @description LangGraph node name when the event maps cleanly to one node.
+             * @default null
+             */
+            node: string | null;
+            /**
+             * Graph
+             * @default vestry
+             */
+            graph: string;
+            /** Input */
+            input: string;
+            /**
+             * Thread Id
+             * @default null
+             */
+            thread_id: string | null;
+            /**
+             * Assistant Id
+             * @default null
+             */
+            assistant_id: string | null;
+            /** Metadata */
+            metadata?: {
+                [key: string]: components["schemas"]["JsonValue"];
+            };
+        };
+        /**
+         * TokenUsage
+         * @description Compact token accounting for the completed run.
+         */
+        TokenUsage: {
+            /**
+             * Input Tokens
+             * @default 0
+             */
+            input_tokens: number;
+            /**
+             * Output Tokens
+             * @default 0
+             */
+            output_tokens: number;
+            /**
+             * Reasoning Tokens
+             * @default 0
+             */
+            reasoning_tokens: number;
+        };
+        /**
+         * ToolCallEvent
+         * @description Tool invocation envelope.
+         */
+        ToolCallEvent: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            event: "tool_call";
+            /** Run Id */
+            run_id: string;
+            /** Sequence */
+            sequence: number;
+            /**
+             * Node
+             * @description LangGraph node name when the event maps cleanly to one node.
+             * @default null
+             */
+            node: string | null;
+            /** Call Id */
+            call_id: string;
+            /** Tool Name */
+            tool_name: string;
+            /** Arguments */
+            arguments?: {
+                [key: string]: components["schemas"]["JsonValue"];
+            };
+        };
+        /**
+         * ToolResultEvent
+         * @description Tool result envelope.
+         */
+        ToolResultEvent: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            event: "tool_result";
+            /** Run Id */
+            run_id: string;
+            /** Sequence */
+            sequence: number;
+            /**
+             * Node
+             * @description LangGraph node name when the event maps cleanly to one node.
+             * @default null
+             */
+            node: string | null;
+            /** Call Id */
+            call_id: string;
+            /** Tool Name */
+            tool_name: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "success" | "error";
+            /**
+             * Summary
+             * @default null
+             */
+            summary: string | null;
+            /** @default null */
+            output: components["schemas"]["JsonValue"] | null;
+            /** Provenance */
+            provenance?: components["schemas"]["ProvenanceRecord"][];
+            /** Evidence */
+            evidence?: components["schemas"]["EvidenceRecord"][];
+            /** Artifacts */
+            artifacts?: components["schemas"]["ArtifactPayload"][];
+            /**
+             * Duration Ms
+             * @default null
+             */
+            duration_ms: number | null;
+        };
+        /**
+         * VerificationEvent
+         * @description Verification envelope for deterministic or semantic checks.
+         */
+        VerificationEvent: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            event: "verification";
+            /** Run Id */
+            run_id: string;
+            /** Sequence */
+            sequence: number;
+            /**
+             * Node
+             * @description LangGraph node name when the event maps cleanly to one node.
+             * @default null
+             */
+            node: string | null;
+            /**
+             * Verifier
+             * @default guardian
+             */
+            verifier: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "passed" | "flagged" | "failed";
+            /** Summary */
+            summary: string;
+            /** Provenance */
+            provenance?: components["schemas"]["ProvenanceRecord"][];
+            /** Issues */
+            issues?: components["schemas"]["VerificationIssue"][];
+            /** Evidence */
+            evidence?: components["schemas"]["EvidenceRecord"][];
+        };
+        /**
+         * VerificationIssue
+         * @description Structured verification issue surfaced by a verifier.
+         */
+        VerificationIssue: {
+            /**
+             * Severity
+             * @enum {string}
+             */
+            severity: "info" | "warning" | "error";
+            /** Message */
+            message: string;
+            /**
+             * Evidence Id
+             * @default null
+             */
+            evidence_id: string | null;
+        };
+        RuntimeStreamEvent: components["schemas"]["RunStartedEvent"] | components["schemas"]["PhaseEvent"] | components["schemas"]["RetrievalEvent"] | components["schemas"]["ToolCallEvent"] | components["schemas"]["ToolResultEvent"] | components["schemas"]["VerificationEvent"] | components["schemas"]["AnswerDeltaEvent"] | components["schemas"]["ArtifactEvent"] | components["schemas"]["RunCompletedEvent"] | components["schemas"]["RunFailedEvent"];
     };
     responses: never;
     parameters: never;
@@ -6733,57 +6733,14 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Successful Response */
+            /** @description Server-sent stream of LangGraph runtime events. */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "text/event-stream": components["schemas"]["RuntimeStreamEvent"];
                 };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    verify_response_agents_verify_post: {
-        parameters: {
-            query?: never;
-            header: {
-                /** @description Bearer token for authentication */
-                authorization: string;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["VerifyRequest"];
-            };
-        };
-        responses: {
-            /** @description Verification map with matched claims */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["VerifyResponse"];
-                };
-            };
-            /** @description Verification context not found for session */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
             };
             /** @description Validation Error */
             422: {
@@ -6844,9 +6801,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": {
-                    [key: string]: unknown;
-                };
+                "application/json": components["schemas"]["ProviderSelectionRequest"];
             };
         };
         responses: {
@@ -6856,9 +6811,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["ProviderSelectionResponse"];
                 };
             };
             /** @description Validation Error */
@@ -6893,6 +6846,116 @@ export interface operations {
                 };
                 content: {
                     "application/json": string[];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    lookup_session_titles_agents_session_titles_post: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Bearer token for authentication */
+                authorization: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SessionTitleLookupRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionTitleLookupResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_session_agents_sessions__session_id__delete: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Bearer token for authentication */
+                authorization: string;
+            };
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionDeleteResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    patch_session_agents_sessions__session_id__patch: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Bearer token for authentication */
+                authorization: string;
+            };
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SessionTitleUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: string;
+                    };
                 };
             };
             /** @description Validation Error */

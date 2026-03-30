@@ -264,7 +264,6 @@ class UsageSummary(BaseModel):
     reasoning_tokens: int = Field(default=0)
 
 
-@agent_event
 class SseThinkingPayload(BaseModel):
     """SSE `thinking`: reasoning-token progress or reasoning text delta."""
 
@@ -274,7 +273,6 @@ class SseThinkingPayload(BaseModel):
     text: str | None = Field(default=None, description="Streaming reasoning summary text delta")
 
 
-@agent_event
 class SseToolStartPayload(BaseModel):
     """SSE `tool_start`: local or native tool invocation started."""
 
@@ -285,7 +283,6 @@ class SseToolStartPayload(BaseModel):
     is_native: bool = Field(description="Whether xAI executed the tool server-side")
 
 
-@agent_event
 class SseToolEndPayload(BaseModel):
     """SSE `tool_end`: tool finished with optional structured evidence."""
 
@@ -301,7 +298,6 @@ class SseToolEndPayload(BaseModel):
     )
 
 
-@agent_event
 class SseTextPayload(BaseModel):
     """SSE `text`: one streamed prose fragment."""
 
@@ -313,7 +309,6 @@ class SseTextPayload(BaseModel):
     text: str = Field(description="Text fragment to append to the flat parts buffer")
 
 
-@agent_event
 class SseRefPayload(BaseModel):
     """SSE `ref`: one streamed fact reference."""
 
@@ -325,7 +320,6 @@ class SseRefPayload(BaseModel):
     )
 
 
-@agent_event
 class SseApprovalPayload(BaseModel):
     """SSE `approval`: a pending ledger mutation awaiting user confirmation."""
 
@@ -338,7 +332,6 @@ class SseApprovalPayload(BaseModel):
     impact: dict[str, Any] | None = Field(default=None)
 
 
-@agent_event
 class SseDonePayload(BaseModel):
     """SSE `done`: terminal flat artifact for the Responses-native stream."""
 
@@ -379,7 +372,6 @@ class SseDonePayload(BaseModel):
     )
 
 
-@agent_event
 class SseErrorPayload(BaseModel):
     """SSE `error`: terminal or inline failure envelope."""
 
@@ -390,7 +382,6 @@ class SseErrorPayload(BaseModel):
     recoverable: bool = Field(default=True, description="Whether the client may retry")
 
 
-@agent_event
 class SseSourcePayload(SourceRow):
     """SSE `source`: one external source surfaced during streaming."""
 

@@ -2,8 +2,9 @@ import { streamAgentChat } from '@/shared/api'
 import type {
   AnalysisPart,
   FactRow,
+  RunCompletedEvent,
+  RuntimeStreamEvent,
   SourceRow,
-  UsageSummary,
 } from '@/shared/api/streaming'
 import {
   useCallback,
@@ -16,13 +17,19 @@ import {
 import { getModelById } from './ChatInput'
 import { chatPageActions, type ChatPageAction } from './chatPageReducer'
 import {
+  analysisPartsFromMarkdown,
   createBatchedThrottle,
   EMPTY_PARTS,
+  factRowsFromRuntimeEvidence,
+  factRowsFromRuntimeRecords,
   isAbortError,
-  metadataForToolEnd,
+  runtimeEventToThinkingTimeline,
+  sourceRowsFromRuntimeProvenance,
   THROTTLE_INTERVAL_MS,
+  upsertFactRows,
+  upsertSourceRows,
 } from './chatStreamUtils'
-import type { ApprovalRequest, ChatMessage, ThinkingTimelineEvent } from './types'
+import type { ChatMessage, ThinkingTimelineEvent } from './types'
 import { getTimeCode } from './utils'
 
 interface ActiveStreamRequest {
@@ -82,17 +89,20 @@ const buildLoadingMessage = (
   selectedFactId: null,
 })
 
-const getModelLane = (modelPreference: string): string | undefined => {
-  const selectedModel = getModelById(modelPreference)
-
-  switch (selectedModel.provider) {
-    case 'xai':
-      return modelPreference === 'fast' ? 'fast' : 'reasoning'
-    case 'deepseek':
-      return modelPreference === 'deepseek-chat' ? 'fast' : 'reasoning'
-    default:
-      return undefined
+const buildCanonicalAssistantParts = (
+  payload: RunCompletedEvent,
+  streamedMarkdown: string
+): AnalysisPart[] => {
+  const answerText = payload.output.answer.text.trim()
+  if (answerText.length > 0) {
+    return analysisPartsFromMarkdown(payload.output.answer.text)
   }
+
+  if (streamedMarkdown.trim().length > 0) {
+    return analysisPartsFromMarkdown(streamedMarkdown)
+  }
+
+  return [...EMPTY_PARTS]
 }
 
 export function useAgentAnalyzeStream({
@@ -189,79 +199,93 @@ export function useAgentAnalyzeStream({
       createBatchedThrottle(updateThinkingSteps, THROTTLE_INTERVAL_MS)
 
     let hasCommittedParts = false
+    let terminalEventReceived = false
+    let streamedMarkdown = ''
+    let collectedFacts: FactRow[] = []
+    let collectedSources: SourceRow[] = []
 
-    const handleFact = (fact: FactRow) => {
+    const upsertSources = (sources: SourceRow[]) => {
       if (!isCurrentRequest()) {
         return
       }
 
-      dispatchChatHistory(chatPageActions.upsertFact(loadingMessageId, fact))
+      for (const source of sources) {
+        if (!collectedSources.some((existing) => existing.url === source.url)) {
+          collectedSources = [...collectedSources, source]
+        }
+
+        dispatchChatHistory(
+          chatPageActions.upsertSource(loadingMessageId, source)
+        )
+      }
     }
 
-    const handleSource = (source: SourceRow) => {
+    const upsertFacts = (facts: FactRow[]) => {
       if (!isCurrentRequest()) {
         return
       }
 
-      dispatchChatHistory(chatPageActions.upsertSource(loadingMessageId, source))
+      for (const fact of facts) {
+        collectedFacts = upsertFactRows(collectedFacts, fact)
+        dispatchChatHistory(chatPageActions.upsertFact(loadingMessageId, fact))
+      }
     }
 
-    const handleApproval = (approval: ApprovalRequest) => {
+    const addRuntimeEvent = (event: RuntimeStreamEvent) => {
       if (!isCurrentRequest()) {
         return
       }
 
-      dispatchChatHistory(
-        chatPageActions.upsertApproval(loadingMessageId, approval)
-      )
+      const nextChunks = runtimeEventToThinkingTimeline(event, {
+        timestamp: Date.now(),
+        elapsedMs: Date.now() - thinkingStartTime,
+      })
+
+      for (const chunk of nextChunks) {
+        addThinkingStep(chunk)
+      }
     }
 
-    const handleText = (text: string) => {
+    const handleAnswerDelta = (text: string) => {
       if (!isCurrentRequest()) {
         return
       }
 
+      streamedMarkdown += text
       dispatchChatHistory(
         chatPageActions.appendTextPart(loadingMessageId, text)
       )
     }
 
-    const handleRef = (factId: string) => {
-      if (!isCurrentRequest()) {
-        return
-      }
-
-      dispatchChatHistory(chatPageActions.appendRefPart(loadingMessageId, factId))
-    }
-
-    const handleDone = (payload: {
-      response_id: string
-      parts: AnalysisPart[]
-      facts: FactRow[]
-      sources: SourceRow[]
-      approvals: ApprovalRequest[]
-      usage: UsageSummary
-      duration_ms: number
-      formulas: Record<string, string>
-      formula_fact_ids: Record<string, string[]>
-    }) => {
+    const handleDone = (payload: RunCompletedEvent) => {
       if (hasCommittedParts || !isCurrentRequest()) {
         return
       }
 
       hasCommittedParts = true
+      const canonicalParts = buildCanonicalAssistantParts(
+        payload,
+        streamedMarkdown
+      )
+      const completedSources = sourceRowsFromRuntimeProvenance(
+        payload.output.evidence.provenance
+      )
+      const committedSources = completedSources.reduce(
+        (sources, source) => upsertSourceRows(sources, source),
+        collectedSources
+      )
 
       dispatchChatHistory(
         chatPageActions.commitAssistantDone({
           messageId: loadingMessageId,
-          parts: payload.parts,
-          facts: payload.facts ?? [],
-          sources: payload.sources ?? [],
-          approvals: payload.approvals ?? [],
-          usage: payload.usage ?? null,
-          durationMs: payload.duration_ms ?? null,
-          formulas: payload.formulas ?? {},
-          formulaFactIds: payload.formula_fact_ids ?? {},
+          parts: canonicalParts,
+          facts: collectedFacts,
+          sources: committedSources,
+          approvals: [],
+          usage: payload.output.usage ?? null,
+          durationMs: payload.output.duration_ms ?? null,
+          formulas: {},
+          formulaFactIds: {},
           timestamp: getTimeCode(),
           ref: `REC-${Math.floor(Math.random() * 900) + 100}`,
         })
@@ -276,95 +300,61 @@ export function useAgentAnalyzeStream({
           query,
           session_id: sessionId,
           provider: selectedModel.provider,
-          model: getModelLane(modelPreference),
+          provider_model: selectedModel.providerModel,
         },
         signal: controller.signal,
-        onThinking: (payload) => {
-          if (!payload.text) {
-            return
-          }
-
-          if (!isCurrentRequest()) {
-            return
-          }
-
-          dispatchChatHistory(
-            chatPageActions.appendReasoningText(
-              loadingMessageId,
-              payload.text
+        onRunStarted: (payload) => {
+          addRuntimeEvent(payload)
+        },
+        onPhase: (payload) => {
+          addRuntimeEvent(payload)
+        },
+        onRetrieval: (payload) => {
+          addRuntimeEvent(payload)
+          upsertSources(
+            sourceRowsFromRuntimeProvenance(
+              payload.items.map((item) => item.provenance)
             )
           )
-          addThinkingStep({
-            type: 'reasoning_delta' as const,
-            text: payload.text,
-            timestamp: Date.now(),
-            elapsed_ms: Date.now() - thinkingStartTime,
-          })
         },
-        onToolStart: (payload) => {
-          addThinkingStep({
-            type: 'log' as const,
-            agent: 'orchestrator' as const,
-            action: `Calling ${payload.tool_name}`,
-            timestamp: Date.now(),
-            elapsed_ms: Date.now() - thinkingStartTime,
-            metadata: {
-              tool: payload.tool_name,
-              call_id: payload.call_id,
-              is_native: payload.is_native,
-            },
-          })
+        onToolCall: (payload) => {
+          addRuntimeEvent(payload)
         },
-        onToolEnd: (payload) => {
-          addThinkingStep({
-            type: 'log' as const,
-            agent: 'orchestrator' as const,
-            action: `Completed ${payload.tool_name}`,
-            timestamp: Date.now(),
-            elapsed_ms: Date.now() - thinkingStartTime,
-            metadata: metadataForToolEnd(
-              payload as unknown as Record<string, unknown>
-            ),
-          })
-
-          for (const fact of payload.evidence ?? []) {
-            handleFact(fact)
-          }
+        onToolResult: (payload) => {
+          addRuntimeEvent(payload)
+          upsertSources(sourceRowsFromRuntimeProvenance(payload.provenance))
+          upsertFacts(
+            factRowsFromRuntimeRecords(payload.evidence, payload.provenance, {
+              toolName: payload.tool_name,
+            })
+          )
         },
-        onText: (payload) => {
-          handleText(payload.text)
+        onVerification: (payload) => {
+          addRuntimeEvent(payload)
+          upsertSources(sourceRowsFromRuntimeProvenance(payload.provenance))
+          upsertFacts(factRowsFromRuntimeRecords(payload.evidence, payload.provenance))
         },
-        onRef: (payload) => {
-          handleRef(payload.fact_id)
+        onArtifact: (payload) => {
+          addRuntimeEvent(payload)
+          upsertSources(sourceRowsFromRuntimeProvenance(payload.provenance))
         },
-        onSource: (payload) => {
-          addThinkingStep({
-            type: 'log' as const,
-            agent: 'scout' as const,
-            action: `Found source: ${payload.title ?? payload.url}`,
-            timestamp: Date.now(),
-            elapsed_ms: Date.now() - thinkingStartTime,
-            metadata: { source_urls: [payload.url], sources: [payload.url] },
-          })
-          handleSource({
-            url: payload.url,
-            title: payload.title,
-            source_type: payload.source_type,
-          })
+        onAnswerDelta: (payload) => {
+          handleAnswerDelta(payload.delta)
         },
-        onApproval: (payload) => {
-          handleApproval({
-            ...payload,
-            status: 'pending',
-            executionResult: null,
-          })
-        },
-        onDone: (payload) => {
+        onRunCompleted: (payload) => {
+          terminalEventReceived = true
+          addRuntimeEvent(payload)
+          upsertSources(
+            sourceRowsFromRuntimeProvenance(payload.output.evidence.provenance)
+          )
+          upsertFacts(factRowsFromRuntimeEvidence(payload.output.evidence))
           flushThinkingSteps()
           handleDone(payload)
         },
-        onError: (chunk) => {
-          throw new Error(chunk.detail || 'Unknown error')
+        onRunFailed: (payload) => {
+          terminalEventReceived = true
+          addRuntimeEvent(payload)
+          throw new Error(payload.error.message || 'Unknown error')
         },
         onValidationError: (error, rawLine) => {
           if (import.meta.env?.DEV) {
@@ -376,7 +366,12 @@ export function useAgentAnalyzeStream({
             )
           }
         },
+        throwOnValidationError: true,
       })
+
+      if (!terminalEventReceived) {
+        throw new Error('LangGraph stream ended without a terminal event')
+      }
     } catch (error) {
       if (isAbortError(error)) {
         return

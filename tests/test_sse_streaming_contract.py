@@ -1,28 +1,18 @@
-"""Contract tests for the Responses-native SSE helpers."""
+"""Live LangGraph SSE contract coverage plus isolated legacy helper regressions."""
 
 from __future__ import annotations
 
-import inspect
 import json
-from types import SimpleNamespace
 from typing import Annotated, get_args, get_origin, get_type_hints
-from unittest.mock import AsyncMock, MagicMock
-
-import pytest
 
 from vestry.application.services.analysis import AnalysisService
-from vestry.application.services.pipeline import PipelineService, build_done_event, to_sse
-from vestry.domain.interfaces.agents import IPipelineService
-from vestry.orchestrator.responses_loop import (
-    RuntimeCompleted,
-    RuntimeReasoning,
-    RuntimeSource,
-    RuntimeTextDelta,
-    RuntimeToolEnd,
-    RuntimeToolStart,
-)
-from vestry.presentation.routers.agents import analyze_sse, router as agents_router
+from vestry.application.services.pipeline import build_done_event, to_sse
 from vestry.presentation.app import app
+from vestry.presentation.routers.agents import (
+    _runtime_event_to_sse,
+    analyze_sse,
+    router as agents_router,
+)
 from vestry.presentation.schemas.streaming import (
     FactRow,
     SourceRow,
@@ -30,9 +20,11 @@ from vestry.presentation.schemas.streaming import (
     SseDonePayload,
     SseTextPayload,
 )
+from vestry.runtime import RunStartedEvent
+from vestry.runtime.chat_service import LangGraphChatService
 
 
-def test_to_sse_text_single_line_compact_json() -> None:
+def test_legacy_pipeline_to_sse_text_single_line_compact_json() -> None:
     payload = SseTextPayload(text="Runway is ")
     frame = to_sse("text", payload)
     assert frame.startswith("event: text\n")
@@ -83,7 +75,7 @@ def _approval_payload() -> SseApprovalPayload:
     )
 
 
-def test_build_done_event_fields() -> None:
+def test_legacy_pipeline_build_done_event_fields() -> None:
     fact = _fact_row()
     source = SourceRow(url="https://example.com", title="Example", source_type="web")
     approval = _approval_payload()
@@ -129,11 +121,30 @@ def test_build_done_event_fields() -> None:
     assert "markdown_compat" not in dumped
 
 
-def test_pipeline_protocol_declares_deep_scan_sse() -> None:
-    assert "deep_scan_sse" in IPipelineService.__dict__
-    assert "deep_scan_stream" not in IPipelineService.__dict__
-    signature = inspect.signature(IPipelineService.__dict__["deep_scan_sse"])
-    assert list(signature.parameters) == ["self", "query", "session_id", "provider", "model"]
+def _parse_sse_frame(frame: str) -> tuple[str, dict[str, object]]:
+    lines = [ln for ln in frame.split("\n") if ln]
+    assert len(lines) == 2
+    assert lines[0].startswith("event: ")
+    assert lines[1].startswith("data: ")
+    return lines[0].removeprefix("event: "), json.loads(lines[1][len("data: ") :])
+
+
+def test_runtime_event_to_sse_emits_runtime_event_name_and_payload() -> None:
+    frame = _runtime_event_to_sse(
+        RunStartedEvent(
+            run_id="run-123",
+            sequence=0,
+            graph="vestry_langgraph",
+            input="How is my runway?",
+            thread_id="session-123",
+        )
+    )
+
+    event_name, payload = _parse_sse_frame(frame)
+    assert event_name == "run_started"
+    assert payload["event"] == "run_started"
+    assert payload["run_id"] == "run-123"
+    assert payload["thread_id"] == "session-123"
 
 
 def test_analysis_service_is_history_only_surface() -> None:
@@ -144,119 +155,61 @@ def test_agents_router_exposes_only_sse_chat_stream() -> None:
     route_paths = {route.path for route in agents_router.routes}
     assert "/analyze/sse" in route_paths
     assert "/analyze/stream" not in route_paths
+    assert "/verify" not in route_paths
 
 
-def test_analyze_sse_route_uses_pipeline_protocol_dependency() -> None:
-    annotation = get_type_hints(analyze_sse, include_extras=True)["pipeline"]
+def test_analyze_sse_route_uses_langgraph_chat_service_dependency() -> None:
+    annotation = get_type_hints(analyze_sse, include_extras=True)["chat_service"]
     assert get_origin(annotation) is Annotated
-    assert get_args(annotation)[0] is IPipelineService
+    assert get_args(annotation)[0] is LangGraphChatService
 
 
-def _parse_sse_frame(frame: str) -> tuple[str, dict[str, object]]:
-    lines = [ln for ln in frame.split("\n") if ln]
-    assert len(lines) == 2
-    assert lines[0].startswith("event: ")
-    assert lines[1].startswith("data: ")
-    return lines[0].removeprefix("event: "), json.loads(lines[1][len("data: ") :])
+def test_openapi_advertises_runtime_text_event_stream_contract() -> None:
+    schema = app.openapi()
+    analyze_sse_operation = schema["paths"]["/agents/analyze/sse"]["post"]
+    success_content = analyze_sse_operation["responses"]["200"]["content"]
 
-
-class _FakeOrchestrator:
-    def __init__(self, events: list[object]) -> None:
-        self._events = events
-
-    async def close(self) -> None:
-        return None
-
-    async def run(self, *args, **kwargs):
-        for event in self._events:
-            yield event
-
-
-@pytest.mark.asyncio
-async def test_deep_scan_sse_wire_shape_includes_reasoning_token_updates() -> None:
-    fact = _fact_row()
-    approval = _approval_payload()
-    orchestrator = _FakeOrchestrator(
-        [
-            RuntimeReasoning(reasoning_tokens=12),
-            RuntimeToolStart(call_id="call_1", tool_name="quant_deep_scan", is_native=False),
-            RuntimeToolEnd(
-                call_id="call_1",
-                tool_name="quant_deep_scan",
-                is_native=False,
-                summary="Computed deep financial health scan",
-                output={
-                    "summary": "Computed deep financial health scan",
-                    "proposal": approval.model_dump(mode="json"),
-                },
-                duration_ms=47,
-                facts=[fact.model_dump(mode="json")],
-            ),
-            RuntimeTextDelta(text="Runway is [ref:q_001]."),
-            RuntimeSource(url="https://example.com", title="Example", source_type="web"),
-            RuntimeCompleted(
-                response_id="resp_123",
-                usage={"input_tokens": 8, "output_tokens": 12, "reasoning_tokens": 5},
-            ),
-        ]
-    )
-    service = PipelineService(
-        orchestrator=orchestrator,
-        guardian_agent=MagicMock(),
-        memory_service=None,
-    )
-    service._sql_repo = SimpleNamespace(get_expense_category_names=AsyncMock(return_value=[]))
-    service._store_success_case = AsyncMock()
-
-    frames = [frame async for frame in service.deep_scan_sse(query="q", session_id="sse-1")]
-    parsed = [_parse_sse_frame(frame) for frame in frames]
-    event_names = [event for event, _payload in parsed]
-
-    assert event_names == [
-        "thinking",
-        "tool_start",
-        "tool_end",
-        "approval",
-        "text",
-        "ref",
-        "text",
-        "source",
-        "done",
-    ]
-
-    thinking_payload = [payload for event, payload in parsed if event == "thinking"][0]
-    assert thinking_payload == {"reasoning_tokens": 12}
-
-    tool_end_payload = [payload for event, payload in parsed if event == "tool_end"][0]
-    assert tool_end_payload["tool_name"] == "quant_deep_scan"
-    assert tool_end_payload["evidence"][0]["id"] == "q_001"
-
-    approval_payload = [payload for event, payload in parsed if event == "approval"][0]
-    assert approval_payload == approval.model_dump(mode="json")
-
-    done_payload = [payload for event, payload in parsed if event == "done"][-1]
-    assert done_payload["response_id"] == "resp_123"
-    assert done_payload["parts"] == [
-        {"type": "text", "text": "Runway is "},
-        {"type": "ref", "fact_id": "q_001"},
-        {"type": "text", "text": "."},
-    ]
-    assert done_payload["facts"][0]["id"] == "q_001"
-    assert done_payload["sources"] == [
-        {"url": "https://example.com", "title": "Example", "source_type": "web"}
-    ]
-    assert done_payload["approvals"] == [approval.model_dump(mode="json")]
-    assert done_payload["usage"] == {
-        "input_tokens": 8,
-        "output_tokens": 12,
-        "reasoning_tokens": 5,
+    assert "text/event-stream" in success_content
+    assert "application/json" not in success_content
+    assert success_content["text/event-stream"]["schema"] == {
+        "$ref": "#/components/schemas/RuntimeStreamEvent"
     }
-    assert "stream_version" not in done_payload
-    assert "markdown_compat" not in done_payload
+
+    runtime_components = schema["components"]["schemas"]
+    expected_names = {
+        "RuntimeStreamEvent",
+        "RunStartedEvent",
+        "PhaseEvent",
+        "RetrievalEvent",
+        "ToolCallEvent",
+        "ToolResultEvent",
+        "VerificationEvent",
+        "AnswerDeltaEvent",
+        "ArtifactEvent",
+        "RunCompletedEvent",
+        "RunFailedEvent",
+    }
+    assert expected_names.issubset(runtime_components)
+    assert (
+        runtime_components["RuntimeStreamEvent"]["discriminator"]["propertyName"]
+        == "event"
+    )
+    assert len(runtime_components["RuntimeStreamEvent"]["oneOf"]) == 10
 
 
 def test_openapi_no_longer_advertises_dead_stream_models() -> None:
     schema_names = set(app.openapi()["components"]["schemas"])
+    assert "VerifyRequest" not in schema_names
+    assert "VerifyResponse" not in schema_names
+    assert "SseThinkingPayload" not in schema_names
+    assert "SseToolStartPayload" not in schema_names
+    assert "SseToolEndPayload" not in schema_names
+    assert "SseTextPayload" not in schema_names
+    assert "SseRefPayload" not in schema_names
+    assert "SseApprovalPayload" not in schema_names
+    assert "SseDonePayload" not in schema_names
+    assert "SseErrorPayload" not in schema_names
+    assert "SseSourcePayload" not in schema_names
     assert "SseFactPayload" not in schema_names
     assert "SseLogPayload" not in schema_names
     assert "LogChunk" not in schema_names
@@ -264,62 +217,3 @@ def test_openapi_no_longer_advertises_dead_stream_models() -> None:
     assert "ResultChunk" not in schema_names
     assert "TextStreamChunk" not in schema_names
     assert "StreamChunk" not in schema_names
-
-
-@pytest.mark.asyncio
-async def test_deep_scan_sse_persists_same_parts_shape_as_wire_done() -> None:
-    fact = _fact_row()
-    approval = _approval_payload()
-    orchestrator = _FakeOrchestrator(
-        [
-            RuntimeToolStart(call_id="call_1", tool_name="quant_deep_scan", is_native=False),
-            RuntimeToolEnd(
-                call_id="call_1",
-                tool_name="quant_deep_scan",
-                is_native=False,
-                summary="Computed deep financial health scan",
-                output={
-                    "summary": "Computed deep financial health scan",
-                    "proposal": approval.model_dump(mode="json"),
-                },
-                duration_ms=47,
-                facts=[fact.model_dump(mode="json")],
-            ),
-            RuntimeTextDelta(text="Runway is [ref:q_001]."),
-            RuntimeCompleted(
-                response_id="resp_123",
-                usage={"input_tokens": 8, "output_tokens": 12, "reasoning_tokens": 5},
-            ),
-        ]
-    )
-    memory = MagicMock()
-    memory.retrieve_context = AsyncMock(
-        return_value=SimpleNamespace(
-            is_empty=True,
-            total_interactions=0,
-            session_interactions=[],
-            similar_interactions=[],
-        )
-    )
-    memory.store_interaction = AsyncMock()
-    memory.store_verification_context = AsyncMock()
-
-    service = PipelineService(
-        orchestrator=orchestrator,
-        guardian_agent=MagicMock(),
-        memory_service=memory,
-    )
-    service._sql_repo = SimpleNamespace(get_expense_category_names=AsyncMock(return_value=[]))
-    service._store_success_case = AsyncMock()
-
-    frames = [frame async for frame in service.deep_scan_sse(query="q", session_id="sse-2")]
-    parsed = [_parse_sse_frame(frame) for frame in frames]
-    done_payload = [payload for event, payload in parsed if event == "done"][-1]
-
-    memory.store_interaction.assert_awaited_once()
-    stored = memory.store_interaction.await_args.args[0]
-    assert stored.document == done_payload["parts"]
-    assert stored.facts == done_payload["facts"]
-    assert stored.approvals == done_payload["approvals"]
-    assert stored.stream_version == "sse_v3"
-    assert stored.markdown_compat == "Runway is 7.5 months."

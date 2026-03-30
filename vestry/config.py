@@ -43,10 +43,10 @@ class Settings(BaseSettings):
     # LLM Provider Configuration
     # =====================================================
 
-    llm_provider: Literal["xai", "gemini", "deepseek"] = Field(
+    llm_provider: Literal["xai", "gemini"] = Field(
         default="xai",
         validation_alias=AliasChoices("llm_provider", "LLM_PROVIDER"),
-        description="LLM provider: xAI/Grok, Google Gemini, or DeepSeek (chat completions, Responses-loop adapter)",
+        description="LLM provider: xAI/Grok or Google Gemini.",
     )
 
     # =====================================================
@@ -317,10 +317,8 @@ class Settings(BaseSettings):
         """Check if LLM is configured for the selected provider."""
         if self.llm_provider == "xai":
             return bool(self.xai_api_key or self.grok_api_key)
-        elif self.llm_provider == "gemini":
+        if self.llm_provider == "gemini":
             return bool(self.gemini_api_key)
-        elif self.llm_provider == "deepseek":
-            return bool(self.deepseek_api_key)
         return False
 
     @property
