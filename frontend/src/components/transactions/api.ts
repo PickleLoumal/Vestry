@@ -5,7 +5,12 @@
  * After running `npm run codegen`, these can be replaced with generated hooks.
  */
 
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import {
+  keepPreviousData,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query'
 import { customFetch } from '@/shared/api/fetcher'
 import type {
   TransactionType,
@@ -70,6 +75,7 @@ export function useTransactionsList(params: {
         { method: 'GET' }
       )
     },
+    placeholderData: keepPreviousData,
     staleTime: 30_000, // 30 seconds
   })
 }
@@ -78,11 +84,13 @@ export function useTransactionSummary(params: {
   startDate?: string
   endDate?: string
   tag?: string
+  enabled?: boolean
 } = {}) {
-  const { startDate, endDate, tag } = params
+  const { startDate, endDate, tag, enabled = true } = params
 
   return useQuery({
-    queryKey: transactionKeys.summary(params),
+    queryKey: transactionKeys.summary({ startDate, endDate, tag }),
+    enabled,
     queryFn: async () => {
       const searchParams = new URLSearchParams()
       if (startDate) searchParams.set('start_date', startDate)
@@ -95,6 +103,7 @@ export function useTransactionSummary(params: {
         { method: 'GET' }
       )
     },
+    placeholderData: keepPreviousData,
     staleTime: 30_000,
   })
 }

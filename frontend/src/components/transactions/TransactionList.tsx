@@ -1,10 +1,13 @@
-import { useState, useMemo, useEffect } from 'react'
+import NumberFlow, { type Format, NumberFlowGroup } from '@number-flow/react'
+import { useEffect, useMemo, useState } from 'react'
+import { cn } from '../../lib/utils'
 import { DatePicker } from '../ui/DatePicker'
+import { type MonthCursor, type Period, PeriodSelector } from './PeriodSelector'
 import { TransactionCard } from './TransactionCard'
-import { PeriodSelector, type Period } from './PeriodSelector'
-import { useTransactionsList, useTransactionSummary } from './api'
-import { cn, formatCurrency } from '../../lib/utils'
+import { useTransactionSummary, useTransactionsList } from './api'
 import type { TransactionResponse } from './types'
+
+type MetricKind = 'expense' | 'income' | 'balance'
 
 interface TransactionListProps {
   onEdit?: (transaction: TransactionResponse) => void
@@ -35,18 +38,14 @@ function formatLocalDate(date: Date): string {
   return `${year}-${month}-${day}`
 }
 
-function getPeriodDates(period: Period): { start: string; end: string } | null {
+function getPeriodDates(period: Period, monthCursor: MonthCursor): { start: string; end: string } | null {
   const now = new Date()
 
   switch (period) {
-    case 'this_month': {
-      const start = formatLocalDate(new Date(now.getFullYear(), now.getMonth(), 1))
-      const end = formatLocalDate(new Date(now.getFullYear(), now.getMonth() + 1, 0))
-      return { start, end }
-    }
-    case 'last_month': {
-      const start = formatLocalDate(new Date(now.getFullYear(), now.getMonth() - 1, 1))
-      const end = formatLocalDate(new Date(now.getFullYear(), now.getMonth(), 0))
+    case 'month': {
+      const { year, monthIndex } = monthCursor
+      const start = formatLocalDate(new Date(year, monthIndex, 1))
+      const end = formatLocalDate(new Date(year, monthIndex + 1, 0))
       return { start, end }
     }
     case 'this_year': {
@@ -63,7 +62,189 @@ function getPeriodDates(period: Period): { start: string; end: string } | null {
   }
 }
 
-const TX_LIST_DECIMALS = { minimumFractionDigits: 2, maximumFractionDigits: 2 } as const
+/** Matches `formatCurrency(..., 'HKD', { min/max 2 })` for summary NumberFlow. */
+const SUMMARY_HKD_FORMAT: Format = {
+  style: 'currency',
+  currency: 'HKD',
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+}
+
+const DELTA_PCT_FORMAT: Format = {
+  style: 'percent',
+  maximumFractionDigits: 1,
+  minimumFractionDigits: 0,
+  signDisplay: 'never',
+}
+
+const BALANCE_SUMMARY_FORMAT: Format = {
+  ...SUMMARY_HKD_FORMAT,
+  signDisplay: 'always',
+}
+
+const DELTA_TONE = {
+  up: 'text-emerald-600',
+  down: 'text-red-600',
+  neutral: 'text-zinc-400',
+} as const
+
+function parseLocalYmd(ymd: string): Date {
+  const [y, m, d] = ymd.split('-').map((x) => Number.parseInt(x, 10))
+  return new Date(y, m - 1, d)
+}
+
+function addCalendarDays(d: Date, days: number): Date {
+  const x = new Date(d.getFullYear(), d.getMonth(), d.getDate())
+  x.setDate(x.getDate() + days)
+  return x
+}
+
+/** Prior window for period-over-period / range-over-range comparison. */
+function getComparisonSummaryParams(
+  period: Period,
+  startDate: string | undefined,
+  endDate: string | undefined,
+  monthCursor: MonthCursor,
+): { startDate: string; endDate: string } | null {
+  if (period === 'all') return null
+  const now = new Date()
+  if (period === 'month') {
+    const { year, monthIndex } = monthCursor
+    const ps = new Date(year, monthIndex - 1, 1)
+    const pe = new Date(year, monthIndex, 0)
+    return { startDate: formatLocalDate(ps), endDate: formatLocalDate(pe) }
+  }
+  if (period === 'this_year') {
+    const y = now.getFullYear() - 1
+    return {
+      startDate: formatLocalDate(new Date(y, 0, 1)),
+      endDate: formatLocalDate(new Date(y, 11, 31)),
+    }
+  }
+  if (period === 'custom' && startDate && endDate) {
+    const s = parseLocalYmd(startDate)
+    const e = parseLocalYmd(endDate)
+    const msPerDay = 24 * 60 * 60 * 1000
+    const daySpan = Math.round((e.getTime() - s.getTime()) / msPerDay) + 1
+    const prevEnd = addCalendarDays(s, -1)
+    const prevStart = addCalendarDays(prevEnd, -(daySpan - 1))
+    return {
+      startDate: formatLocalDate(prevStart),
+      endDate: formatLocalDate(prevEnd),
+    }
+  }
+  return null
+}
+
+function relChangeRatio(current: number, prior: number): number | null {
+  if (prior === 0) {
+    if (current === 0) return 0
+    return null
+  }
+  return (current - prior) / prior
+}
+
+function metricDeltaUi(
+  kind: MetricKind,
+  current: number,
+  prior: number,
+):
+  | { mode: 'dash' }
+  | { mode: 'flow'; sign: '+' | '-' | null; absRatio: number; tone: keyof typeof DELTA_TONE } {
+  const r = relChangeRatio(current, prior)
+  if (r === null) return { mode: 'dash' }
+  if (Math.abs(r) < 1e-12) {
+    return { mode: 'flow', sign: null, absRatio: 0, tone: 'neutral' }
+  }
+  const up = r > 0
+  const sign = up ? ('+' as const) : ('-' as const)
+  const absRatio = Math.abs(r)
+  if (kind === 'expense') {
+    return { mode: 'flow', sign, absRatio, tone: up ? 'down' : 'up' }
+  }
+  return { mode: 'flow', sign, absRatio, tone: up ? 'up' : 'down' }
+}
+
+function SummaryRowWithDelta({
+  label,
+  kind,
+  current,
+  prior,
+  valueFormat,
+  mainClassName,
+  summarySkeleton,
+  showComparison,
+  priorLoading,
+  showDelta = true,
+}: {
+  label: string
+  kind: MetricKind
+  current: number
+  prior: number
+  valueFormat: Format
+  mainClassName: string
+  summarySkeleton: boolean
+  showComparison: boolean
+  priorLoading: boolean
+  showDelta?: boolean
+}) {
+  const delta = showDelta ? metricDeltaUi(kind, current, prior) : null
+
+  const main = (
+    <div
+      className={cn(
+        'text-2xl font-light',
+        mainClassName,
+        summarySkeleton && 'animate-pulse text-zinc-300'
+      )}
+    >
+      <NumberFlow
+        value={current}
+        locales="en-HK"
+        format={valueFormat}
+        animated={!summarySkeleton}
+        className="tabular-nums"
+      />
+    </div>
+  )
+
+  return (
+    <div className="space-y-1">
+      <div className="text-[11px] font-medium text-zinc-500">{label}</div>
+      {showDelta ? (
+        <NumberFlowGroup>
+          <div className="flex flex-col items-start gap-0.5">
+            {main}
+            {showComparison && delta != null && (
+              <div className="flex items-baseline gap-1 text-sm font-light">
+                {priorLoading ? (
+                  <span className="tabular-nums text-zinc-400">…</span>
+                ) : delta.mode === 'dash' ? (
+                  <span className="tabular-nums text-zinc-400">—</span>
+                ) : (
+                  <>
+                    {delta.sign != null && (
+                      <span className={cn('tabular-nums', DELTA_TONE[delta.tone])}>{delta.sign}</span>
+                    )}
+                    <NumberFlow
+                      value={delta.absRatio}
+                      locales="en-HK"
+                      format={DELTA_PCT_FORMAT}
+                      animated={!summarySkeleton}
+                      className={cn('tabular-nums', DELTA_TONE[delta.tone])}
+                    />
+                  </>
+                )}
+              </div>
+            )}
+          </div>
+        </NumberFlowGroup>
+      ) : (
+        main
+      )}
+    </div>
+  )
+}
 
 const TAG_VIEW_OPTIONS = [
   { value: 'all', label: 'All' },
@@ -79,7 +260,11 @@ export function TransactionList({
   className,
 }: TransactionListProps) {
   const [internalTag, setInternalTag] = useState<string>('all')
-  const [period, setPeriod] = useState<Period>('this_month')
+  const [period, setPeriod] = useState<Period>('month')
+  const [monthCursor, setMonthCursor] = useState<MonthCursor>(() => {
+    const n = new Date()
+    return { year: n.getFullYear(), monthIndex: n.getMonth() }
+  })
   const [page, setPage] = useState(1)
   const [customStartDate, setCustomStartDate] = useState('')
   const [customEndDate, setCustomEndDate] = useState('')
@@ -89,24 +274,28 @@ export function TransactionList({
   const setSelectedTag = isControlled ? onTagChange : setInternalTag
 
   // Calculate dates based on period
-  const periodDates = useMemo(() => getPeriodDates(period), [period])
-  
+  const periodDates = useMemo(
+    () => getPeriodDates(period, monthCursor),
+    [period, monthCursor.year, monthCursor.monthIndex],
+  )
+
   const startDate = period === 'custom' ? customStartDate : periodDates?.start
   const endDate = period === 'custom' ? customEndDate : periodDates?.end
 
   // Monthly periods don't need pagination - fetch all (up to 500)
   // Longer periods use smaller limit with pagination
-  const isMonthlyPeriod = period === 'this_month' || period === 'last_month'
+  const isMonthlyPeriod = period === 'month'
   const limit = isMonthlyPeriod ? 500 : 100
 
   // Fetch transaction list for display
-  const { data, isLoading, isError, error, refetch } = useTransactionsList({
+  const { data, isPending, isError, error, refetch } = useTransactionsList({
     page,
     limit,
     startDate: startDate || undefined,
     endDate: endDate || undefined,
     tag: selectedTag,
   })
+  const showListSkeleton = isPending && data === undefined
 
   const summaryParams = {
     startDate: startDate || undefined,
@@ -114,12 +303,29 @@ export function TransactionList({
     tag: selectedTag,
   }
 
-  const { data: summaryData, isLoading: summaryLoading } = useTransactionSummary(summaryParams)
+  const { data: summaryData, isPending: summaryPending } = useTransactionSummary(summaryParams)
+  const summarySkeleton = summaryPending && summaryData === undefined
 
-  // Reset page when period changes
+  const comparisonSummaryParams = useMemo(
+    () => getComparisonSummaryParams(period, startDate, endDate, monthCursor),
+    [period, startDate, endDate, monthCursor.year, monthCursor.monthIndex],
+  )
+  const showComparison = comparisonSummaryParams !== null
+
+  const { data: priorSummaryData, isPending: priorSummaryPending } = useTransactionSummary({
+    ...(comparisonSummaryParams ?? {}),
+    tag: selectedTag,
+    enabled: showComparison,
+  })
+  const priorLoading = showComparison && priorSummaryPending && priorSummaryData === undefined
+  const priorExpense = priorSummaryData?.expense ?? 0
+  const priorIncome = priorSummaryData?.income ?? 0
+  const priorBalance = priorSummaryData?.balance ?? 0
+
+  // Reset page when period / month / tag changes
   useEffect(() => {
     setPage(1)
-  }, [period, selectedTag])
+  }, [period, selectedTag, monthCursor.year, monthCursor.monthIndex])
 
   const summary = summaryData ?? { income: 0, expense: 0, balance: 0, entries: 0 }
   const entryCount = summaryData?.entries ?? data?.total ?? 0
@@ -156,7 +362,7 @@ export function TransactionList({
         day: 'numeric',
         weekday: 'long',
       })
-      
+
       const day = dateObj.getDate().toString().padStart(2, '0')
       const month = dateObj.toLocaleDateString('en-US', { month: 'short' }).toUpperCase()
       const weekday = dateObj.toLocaleDateString('en-US', { weekday: 'short' }).toUpperCase()
@@ -181,7 +387,7 @@ export function TransactionList({
     <div className={cn('h-full flex flex-col relative font-sans', className)}>
       {/* Background Noise Texture */}
       <div className="absolute inset-0 bg-noise opacity-30 pointer-events-none mix-blend-multiply" />
-      
+
       {/* Header & Period Selector */}
       <div className="mb-16 relative z-10 space-y-12">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
@@ -208,12 +414,17 @@ export function TransactionList({
               </button>
             ))}
           </div>
-          <PeriodSelector value={period} onChange={setPeriod} />
+          <PeriodSelector
+            value={period}
+            onChange={setPeriod}
+            monthCursor={monthCursor}
+            onMonthCursorChange={setMonthCursor}
+          />
         </div>
 
         {/* Custom Date Pickers (Only visible when 'custom' is selected) */}
         {period === 'custom' && (
-          <div className="flex gap-12 border-b border-zinc-100 pb-8 animate-fade-in">
+          <div className="flex gap-12 border-b border-zinc-100 pb-8">
             <div className="w-32 group">
               <DatePicker
                 label="From"
@@ -239,45 +450,62 @@ export function TransactionList({
           </div>
         )}
 
-        <div
-          className="grid grid-cols-2 gap-8 border-y border-zinc-100/50 py-8 animate-slide-up lg:grid-cols-4"
-          style={{ animationDelay: '0.1s' }}
-        >
-          <div className="space-y-1">
-            <div className="text-[11px] font-medium text-zinc-500">Expense</div>
-            <div
-              className={cn('text-2xl font-light text-zinc-900', summaryLoading && 'animate-pulse text-zinc-300')}
-            >
-              {formatCurrency(summary.expense, 'HKD', TX_LIST_DECIMALS)}
-            </div>
-          </div>
-          <div className="space-y-1">
-            <div className="text-[11px] font-medium text-zinc-500">Income</div>
-            <div
-              className={cn('text-2xl font-light text-emerald-600', summaryLoading && 'animate-pulse text-zinc-300')}
-            >
-              {formatCurrency(summary.income, 'HKD', TX_LIST_DECIMALS)}
-            </div>
-          </div>
-          <div className="space-y-1">
-            <div className="text-[11px] font-medium text-zinc-500">Balance</div>
-            <div
-              className={cn(
-                'text-2xl font-light',
-                summaryLoading && 'animate-pulse text-zinc-300',
-                !summaryLoading && (summary.balance >= 0 ? 'text-zinc-900' : 'text-red-500')
-              )}
-            >
-              {summary.balance >= 0 ? '+' : ''}
-              {formatCurrency(summary.balance, 'HKD', TX_LIST_DECIMALS)}
-            </div>
-          </div>
+        <div className="grid grid-cols-2 gap-8 border-y border-zinc-100/50 py-8 lg:grid-cols-4">
+          <SummaryRowWithDelta
+            label="Expense"
+            kind="expense"
+            current={summary.expense}
+            prior={priorExpense}
+            valueFormat={SUMMARY_HKD_FORMAT}
+            mainClassName="text-zinc-900"
+            summarySkeleton={summarySkeleton}
+            showComparison={showComparison}
+            priorLoading={priorLoading}
+          />
+          <SummaryRowWithDelta
+            label="Income"
+            kind="income"
+            current={summary.income}
+            prior={priorIncome}
+            valueFormat={SUMMARY_HKD_FORMAT}
+            mainClassName="text-emerald-600"
+            summarySkeleton={summarySkeleton}
+            showComparison={showComparison}
+            priorLoading={priorLoading}
+          />
+          <SummaryRowWithDelta
+            label="Balance"
+            kind="balance"
+            current={summary.balance}
+            prior={priorBalance}
+            valueFormat={BALANCE_SUMMARY_FORMAT}
+            mainClassName={
+              summarySkeleton
+                ? ''
+                : summary.balance >= 0
+                  ? 'text-zinc-900'
+                  : 'text-red-600'
+            }
+            summarySkeleton={summarySkeleton}
+            showComparison={showComparison}
+            priorLoading={priorLoading}
+            showDelta={false}
+          />
           <div className="space-y-1">
             <div className="text-[11px] font-medium text-zinc-500">Entries</div>
             <div
-              className={cn('font-mono text-2xl font-light text-zinc-900', summaryLoading && 'animate-pulse text-zinc-300')}
+              className={cn(
+                'text-2xl font-light text-zinc-900',
+                summarySkeleton && 'animate-pulse text-zinc-300'
+              )}
             >
-              {entryCount}
+              <NumberFlow
+                value={entryCount}
+                locales="en-HK"
+                format={{ maximumFractionDigits: 0, minimumFractionDigits: 0 }}
+                animated={!summarySkeleton}
+                className="tabular-nums"
+              />
             </div>
           </div>
         </div>
@@ -285,9 +513,8 @@ export function TransactionList({
 
       {/* Content Area */}
       <div className="flex-1 relative z-10">
-        
         {/* Loading */}
-        {isLoading && (
+        {showListSkeleton && (
           <div className="py-32 text-center">
             <div className="text-[11px] font-medium text-zinc-400 animate-pulse">
               Loading journal...
@@ -301,28 +528,27 @@ export function TransactionList({
             <p className="text-red-500 text-sm font-light mb-4">
               {error?.message || 'Unable to load transactions'}
             </p>
-            <button onClick={() => refetch()} className="text-[11px] font-medium text-zinc-700 border-b border-zinc-900 pb-px hover:opacity-50 transition-opacity">
+            <button
+              onClick={() => refetch()}
+              className="text-[11px] font-medium text-zinc-700 border-b border-zinc-900 pb-px hover:opacity-50 transition-opacity"
+            >
               Retry
             </button>
           </div>
         )}
 
         {/* Empty */}
-        {!isLoading && !isError && groupedTransactions.length === 0 && (
+        {!showListSkeleton && !isError && groupedTransactions.length === 0 && (
           <div className="py-32 text-center">
             <p className="text-3xl font-light text-zinc-200 tracking-tight">No Entries</p>
           </div>
         )}
 
         {/* List */}
-        {!isLoading && !isError && groupedTransactions.length > 0 && (
+        {!showListSkeleton && !isError && groupedTransactions.length > 0 && (
           <div className="space-y-24">
-            {groupedTransactions.map((group, groupIndex) => (
-              <div 
-                key={group.date} 
-                className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-16 animate-slide-up group/date"
-                style={{ animationDelay: `${0.2 + groupIndex * 0.1}s` }}
-              >
+            {groupedTransactions.map((group) => (
+              <div key={group.date} className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-16 group/date">
                 {/* Date Column - Sticky (top-[72px] = nav height 54px + padding 18px) */}
                 <div className="lg:col-span-3 relative">
                   <div className="sticky top-[72px] flex flex-col items-start pt-2">
@@ -334,7 +560,7 @@ export function TransactionList({
                       <span className="w-1 h-1 rounded-full bg-zinc-200" />
                       <span>{group.weekday}</span>
                     </div>
-                    
+
                     {/* Daily Summary */}
                     <div className="mt-6 space-y-1 text-[10px] font-mono text-zinc-300 opacity-0 group-hover/date:opacity-100 transition-opacity duration-500">
                       {group.totalIncome > 0 && (
@@ -369,7 +595,7 @@ export function TransactionList({
                 <div className="lg:col-span-9 space-y-1 relative border-l border-zinc-100/50 pl-8 lg:pl-16 -ml-8 lg:-ml-16">
                   {/* Timeline Line Overlay - Optional visual guide */}
                   <div className="absolute left-0 top-0 bottom-0 w-px bg-gradient-to-b from-transparent via-zinc-100 to-transparent hidden" />
-                  
+
                   {group.transactions.map((tx) => (
                     <div key={tx.id} className="relative">
                       <TransactionCard transaction={tx} onEdit={onEdit} />
@@ -380,29 +606,31 @@ export function TransactionList({
             ))}
 
             {/* Pagination - Only for longer periods (not monthly views) */}
-            {data && data.total > limit && (period === 'this_year' || period === 'all' || period === 'custom') && (
-              <div className="pt-32 pb-12 flex items-center justify-between border-t border-zinc-100 mt-32 animate-fade-in">
-                <span className="text-[11px] font-mono tracking-tight text-zinc-400">
-                  Page {page} of {totalPages}
-                </span>
-                <div className="flex gap-12 text-[11px] font-medium text-zinc-500">
-                  <button
-                    onClick={() => setPage((p) => Math.max(1, p - 1))}
-                    disabled={page === 1}
-                    className="hover:text-zinc-900 disabled:opacity-20 disabled:cursor-not-allowed transition-colors"
-                  >
-                    Previous
-                  </button>
-                  <button
-                    onClick={() => setPage((p) => p + 1)}
-                    disabled={!hasMore}
-                    className="hover:text-zinc-900 disabled:opacity-20 disabled:cursor-not-allowed transition-colors"
-                  >
-                    Next
-                  </button>
+            {data &&
+              data.total > limit &&
+              (period === 'this_year' || period === 'all' || period === 'custom') && (
+                <div className="pt-32 pb-12 flex items-center justify-between border-t border-zinc-100 mt-32">
+                  <span className="text-[11px] font-mono tracking-tight text-zinc-400">
+                    Page {page} of {totalPages}
+                  </span>
+                  <div className="flex gap-12 text-[11px] font-medium text-zinc-500">
+                    <button
+                      onClick={() => setPage((p) => Math.max(1, p - 1))}
+                      disabled={page === 1}
+                      className="hover:text-zinc-900 disabled:opacity-20 disabled:cursor-not-allowed transition-colors"
+                    >
+                      Previous
+                    </button>
+                    <button
+                      onClick={() => setPage((p) => p + 1)}
+                      disabled={!hasMore}
+                      className="hover:text-zinc-900 disabled:opacity-20 disabled:cursor-not-allowed transition-colors"
+                    >
+                      Next
+                    </button>
+                  </div>
                 </div>
-              </div>
-            )}
+              )}
           </div>
         )}
       </div>

@@ -1,40 +1,108 @@
+import { ChevronLeft, ChevronRight } from 'lucide-react'
+
 import { cn } from '../../lib/utils'
 
-export type Period = 'this_month' | 'last_month' | 'this_year' | 'all' | 'custom'
+export type Period = 'month' | 'this_year' | 'all' | 'custom'
+
+/** Calendar month for `period === 'month'` (monthIndex 0–11). */
+export type MonthCursor = { year: number; monthIndex: number }
+
+export function shiftMonthCursor(cursor: MonthCursor, deltaMonths: number): MonthCursor {
+  const d = new Date(cursor.year, cursor.monthIndex + deltaMonths, 1)
+  return { year: d.getFullYear(), monthIndex: d.getMonth() }
+}
 
 interface PeriodSelectorProps {
   value: Period
   onChange: (period: Period) => void
+  monthCursor: MonthCursor
+  onMonthCursorChange: (next: MonthCursor) => void
   className?: string
 }
 
-export function PeriodSelector({ value, onChange, className }: PeriodSelectorProps) {
-  const periods: { value: Period; label: string }[] = [
-    { value: 'this_month', label: 'This Month' },
-    { value: 'last_month', label: 'Last Month' },
-    { value: 'this_year', label: 'This Year' },
-    { value: 'all', label: 'All Time' },
-    { value: 'custom', label: 'Custom' },
+export function PeriodSelector({
+  value,
+  onChange,
+  monthCursor,
+  onMonthCursorChange,
+  className,
+}: PeriodSelectorProps) {
+  const monthLabel = new Date(monthCursor.year, monthCursor.monthIndex, 1).toLocaleDateString(
+    'en-US',
+    { month: 'short' },
+  )
+
+  const goMonth = (delta: number) => {
+    onChange('month')
+    onMonthCursorChange(shiftMonthCursor(monthCursor, delta))
+  }
+
+  const tabs: { value: Period; label: string }[] = [
+    { value: 'this_year', label: 'this year' },
+    { value: 'all', label: 'all time' },
+    { value: 'custom', label: 'custom' },
   ]
 
+  const controlText = 'text-sm font-medium tabular-nums'
+
   return (
-    <div className={cn("flex gap-8", className)}>
-      {periods.map((period) => (
+    <div className={cn('flex flex-wrap items-center gap-7 sm:gap-9', className)}>
+      <div
+        className={cn(
+          'flex items-center gap-1',
+          controlText,
+          value === 'month' ? 'text-zinc-900' : 'text-zinc-400',
+        )}
+      >
         <button
-          key={period.value}
-          onClick={() => onChange(period.value)}
+          type="button"
+          aria-label="Next month"
+          onClick={() => goMonth(1)}
+          className="inline-flex size-8 shrink-0 items-center justify-center rounded-sm text-zinc-400 transition-colors hover:bg-zinc-100 hover:text-zinc-900"
+        >
+          <ChevronLeft className="size-5" aria-hidden />
+        </button>
+        <button
+          type="button"
+          onClick={() => onChange('month')}
           className={cn(
-            "text-[11px] font-medium text-zinc-500 transition-all duration-300 relative pb-2",
-            value === period.value 
-              ? "text-zinc-900 font-medium" 
-              : "text-zinc-400 hover:text-zinc-600"
+            'px-1 text-left transition-colors hover:text-zinc-900',
+            value === 'month' ? 'text-zinc-900' : 'text-zinc-500',
           )}
         >
-          {period.label}
-          <span className={cn(
-            "absolute bottom-0 left-0 w-full h-px bg-zinc-900 transition-transform duration-300 origin-left",
-            value === period.value ? "scale-x-100" : "scale-x-0"
-          )} />
+          {monthLabel}
+        </button>
+        <button
+          type="button"
+          aria-label="Previous month"
+          onClick={() => goMonth(-1)}
+          className="inline-flex size-8 shrink-0 items-center justify-center rounded-sm text-zinc-400 transition-colors hover:bg-zinc-100 hover:text-zinc-900"
+        >
+          <ChevronRight className="size-5" aria-hidden />
+        </button>
+        <button
+          type="button"
+          onClick={() => onChange('month')}
+          className={cn(
+            'transition-colors hover:text-zinc-900',
+            value === 'month' ? 'text-zinc-900' : 'text-zinc-500',
+          )}
+        >
+          {monthCursor.year}
+        </button>
+      </div>
+
+      {tabs.map((tab) => (
+        <button
+          key={tab.value}
+          type="button"
+          onClick={() => onChange(tab.value)}
+          className={cn(
+            'text-sm font-medium capitalize transition-colors duration-300',
+            value === tab.value ? 'text-zinc-900' : 'text-zinc-400 hover:text-zinc-600',
+          )}
+        >
+          {tab.label}
         </button>
       ))}
     </div>
