@@ -103,20 +103,11 @@ def get_guardian_agent() -> IGuardianAgent:
     """
     Get the Guardian Agent singleton.
 
-    Guardian is stateless (rule-based validation).
-    Injects shared quant tool implementation for Phase 3 secondary verification.
+    Guardian is stateless and performs deterministic fact-id verification only.
     """
     from vestry.agents.guardian import GuardianAgent
-    from vestry.agents.quant.tools import quant_eval_formula_impl
 
-    quant_agent = get_quant_agent()
-    quant_tools = list(get_quant_tools())
-
-    return GuardianAgent(
-        eval_formula_impl=quant_eval_formula_impl,
-        quant_agent=quant_agent,
-        quant_tools=quant_tools,
-    )
+    return GuardianAgent()
 
 
 @lru_cache(maxsize=1)
@@ -279,11 +270,13 @@ def get_graph_runtime_service() -> GraphRuntimeService:
 
     retrieval_service = get_langgraph_retrieval_service()
     tool_registry = _get_tool_registry()
+    guardian_agent = get_guardian_agent()
     return GraphRuntimeService(
         node_services=build_production_node_services(
             retrieval_service=retrieval_service,
             tool_registry=tool_registry,
             system_prompt_builder=build_unified_system_prompt,
+            guardian_agent=guardian_agent,
         )
     )
 

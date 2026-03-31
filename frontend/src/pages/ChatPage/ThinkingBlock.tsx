@@ -759,10 +759,6 @@ const ToolStepRow = ({ step }: { step: LogChunk }) => {
     if (!step.action.startsWith('Completed ') && !step.action.startsWith('Generated ')) {
       return;
     }
-    // #region agent log
-    fetch('http://127.0.0.1:7778/ingest/23adafe9-4793-48b0-8ec0-f7b79db948ed',{method:'POST',headers:{'Content-Type':'application/json','X-Debug-Session-Id':'d0d946'},body:JSON.stringify({sessionId:'d0d946',hypothesisId:'H2',location:'frontend/src/pages/ChatPage/ThinkingBlock.tsx:748',message:'thinking block rendered actionable row',data:{action:step.action,hasMetadata,metadataKeys,sourceItemCount:sourceItems.length,indicatorCount:indicatorValues.length,tickerCount:tickerValues.length,hasReason:Boolean(reasoning),headerMeta},timestamp:Date.now()})}).catch(()=>{})
-    fetch('http://127.0.0.1:7778/ingest/23adafe9-4793-48b0-8ec0-f7b79db948ed',{method:'POST',headers:{'Content-Type':'application/json','X-Debug-Session-Id':'d0d946'},body:JSON.stringify({sessionId:'d0d946',hypothesisId:'H7',location:'frontend/src/pages/ChatPage/ThinkingBlock.tsx:749',message:'thinking block source preview',data:{action:step.action,sourcePreview:sourceItems.slice(0,3).map((item)=>item.label),sourceHrefPreview:sourceItems.slice(0,3).map((item)=>item.href ?? null),rawSources:sources.slice(0,3),rawSourceUrls:sourceUrls.slice(0,3)},timestamp:Date.now()})}).catch(()=>{})
-    // #endregion
   }, [
     step.action,
     hasMetadata,

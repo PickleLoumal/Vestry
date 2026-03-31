@@ -57,6 +57,124 @@ def _truncate(value: str, *, limit: int) -> str:
     return f"{value[: limit - 3].rstrip()}..."
 
 
+_FACT_SOURCE_VALUES = {"quant", "calc", "scout"}
+_FACT_KIND_VALUES = {"metric", "price", "ratio", "cashflow", "simulation", "derived"}
+_FACT_SCOPE_VALUES = {"user_financial", "external_market", "derived"}
+
+
+def _normalized_string(value: Any) -> str | None:
+    if not isinstance(value, str):
+        return None
+    normalized = value.strip()
+    return normalized or None
+
+
+def _string_list(value: Any) -> list[str] | None:
+    if not isinstance(value, list | tuple):
+        return None
+    normalized = [item.strip() for item in value if isinstance(item, str) and item.strip()]
+    return normalized or None
+
+
+def _fact_source(value: Any) -> str | None:
+    normalized = _normalized_string(value)
+    return normalized if normalized in _FACT_SOURCE_VALUES else None
+
+
+def _fact_kind(value: Any) -> str | None:
+    normalized = _normalized_string(value)
+    return normalized if normalized in _FACT_KIND_VALUES else None
+
+
+def _fact_scope(value: Any) -> str | None:
+    normalized = _normalized_string(value)
+    return normalized if normalized in _FACT_SCOPE_VALUES else None
+
+
+def _evidence_kind_from_fact_kind(fact_kind: str | None) -> str:
+    if fact_kind in {"ratio", "cashflow", "simulation", "derived"}:
+        return "calculation"
+    return "metric"
+
+
+def _provenance_source_kind_for_fact(
+    *,
+    fact_source: str | None,
+    fact_kind: str | None,
+    tool_name: str | None,
+) -> str:
+    if fact_source == "quant":
+        return "ledger"
+    if fact_source == "calc":
+        return "derived"
+    if fact_source == "scout":
+        if fact_kind == "price" or (tool_name or "").startswith("market_"):
+            return "market"
+        return "web"
+    if fact_kind == "price" or (tool_name or "").startswith("market_"):
+        return "market"
+    return "tool"
+
+
+def _fallback_fact_uri(
+    *,
+    source_kind: str,
+    tool_name: str | None,
+    record_id: str,
+) -> str:
+    tool_segment = (tool_name or "fact").strip() or "fact"
+    return f"{source_kind}://{tool_segment}/{record_id}"
+
+
+def _build_fact_provenance(
+    *,
+    record_id: str,
+    label: str,
+    summary_text: str,
+    fact_source: str | None,
+    fact_kind: str | None,
+    tool_name: str | None,
+    url: str | None,
+    field_path: str | None,
+    api_endpoint: str | None,
+) -> ProvenanceRecord:
+    source_kind = _provenance_source_kind_for_fact(
+        fact_source=fact_source,
+        fact_kind=fact_kind,
+        tool_name=tool_name,
+    )
+    locator_uri = (
+        url
+        or (api_endpoint if api_endpoint and "://" in api_endpoint else None)
+        or _fallback_fact_uri(
+            source_kind=source_kind,
+            tool_name=tool_name,
+            record_id=record_id,
+        )
+    )
+    return ProvenanceRecord(
+        provenance_id=f"fact:{record_id}",
+        source_kind=source_kind,
+        title=label or tool_name or record_id,
+        snippet=summary_text or None,
+        locator={
+            "uri": locator_uri,
+            "path": field_path,
+            "record_key": record_id,
+        },
+        metadata={
+            key: value
+            for key, value in {
+                "tool_name": tool_name,
+                "api_endpoint": api_endpoint,
+                "source": fact_source,
+                "fact_kind": fact_kind,
+            }.items()
+            if value is not None
+        },
+    )
+
+
 def _retrieval_state_from_context(context: GraphNodeContext) -> RetrievalState | None:
     raw = context.context.get("retrieval")
     if raw is None:
@@ -289,26 +407,60 @@ class SynthesisNodeService:
                         if not isinstance(fact, dict):
                             continue
                         record_id = fact.get("id") or str(uuid.uuid4())[:8]
-                        label = fact.get("label", fact.get("tool_name", event.tool_name))
+                        label = str(fact.get("label", fact.get("tool_name", event.tool_name)))
                         display_value = fact.get("display_value", "")
-                        summary_text = fact.get("summary", str(display_value))
+                        summary_text = _normalized_string(fact.get("summary")) or str(
+                            display_value
+                        )
                         numeric_value = fact.get("numeric_value")
                         value: Any = numeric_value if numeric_value is not None else display_value
+                        tool_name = _normalized_string(fact.get("tool_name")) or event.tool_name
+                        url = _normalized_string(fact.get("url"))
+                        field_path = _normalized_string(fact.get("field_path"))
+                        api_endpoint = _normalized_string(fact.get("api_endpoint"))
+                        fact_source = _fact_source(fact.get("source"))
+                        fact_kind = _fact_kind(fact.get("kind"))
+                        fact_scope = _fact_scope(fact.get("fact_scope"))
+                        provenance = _build_fact_provenance(
+                            record_id=str(record_id),
+                            label=label,
+                            summary_text=summary_text,
+                            fact_source=fact_source,
+                            fact_kind=fact_kind,
+                            tool_name=tool_name,
+                            url=url,
+                            field_path=field_path,
+                            api_endpoint=api_endpoint,
+                        )
+                        provenance_records.append(provenance)
 
                         evidence_records.append(EvidenceRecord(
                             record_id=str(record_id),
-                            kind="metric",
-                            label=str(label),
-                            summary=str(summary_text) or str(label),
+                            kind=_evidence_kind_from_fact_kind(fact_kind),
+                            label=label,
+                            summary=summary_text or label,
                             value=value,
                             confidence=fact.get("confidence"),
-                            provenance_ids=[],
+                            provenance_ids=(provenance.provenance_id,),
                             metadata={
                                 k: v for k, v in {
-                                    "tool_name": event.tool_name,
+                                    "tool_name": tool_name,
                                     "display_value": str(display_value) if display_value else None,
                                     "unit": fact.get("unit"),
                                     "currency": fact.get("currency"),
+                                    "query_timestamp": _normalized_string(
+                                        fact.get("query_timestamp")
+                                    ),
+                                    "api_endpoint": api_endpoint,
+                                    "field_path": field_path,
+                                    "raw_fields": _string_list(fact.get("raw_fields")),
+                                    "url": url,
+                                    "calculation_method": _normalized_string(
+                                        fact.get("calculation_method")
+                                    ),
+                                    "source": fact_source,
+                                    "fact_kind": fact_kind,
+                                    "fact_scope": fact_scope,
                                     "group": fact.get("group"),
                                     "display_order": fact.get("display_order"),
                                 }.items() if v is not None
@@ -387,6 +539,7 @@ class SynthesisNodeService:
         return GraphNodeResult(
             message="Synthesized final answer with agentic tool loop.",
             answer_chunks=tuple(answer_chunks),
+            collected_facts=tuple(fact_collector.get_facts()),
             final_answer=AnswerPayload(format="markdown", text=answer_text),
             usage=usage,
             tool_calls=tuple(tool_calls),
@@ -473,11 +626,19 @@ class SynthesisNodeService:
 
 
 class VerificationNodeService:
+    def __init__(self, *, guardian_agent: Any) -> None:
+        self._guardian_agent = guardian_agent
+
     async def __call__(self, context: GraphNodeContext) -> GraphNodeResult:
         retrieval_state = _retrieval_state_from_context(context)
         selected_items = retrieval_state.selected_item_count if retrieval_state is not None else 0
+        answer_text = (
+            context.final_answer.text
+            if context.final_answer is not None
+            else "".join(context.answer_chunks)
+        ).strip()
 
-        if context.final_answer is None and not context.answer_chunks:
+        if answer_text == "":
             return GraphNodeResult(
                 verification=VerificationRecord(
                     status="failed",
@@ -491,22 +652,55 @@ class VerificationNodeService:
                 )
             )
 
-        return GraphNodeResult(
-            verification=VerificationRecord(
-                status="flagged",
-                summary=(
-                    "Deterministic post-answer verification is not yet implemented; "
-                    f"answer was synthesized from {selected_items} retrieved context items."
+        if not context.collected_facts:
+            issues = (
+                VerificationIssue(
+                    severity="warning",
+                    message="No collected facts were available for deterministic verification.",
                 ),
-                issues=(
-                    VerificationIssue(
-                        severity="info",
-                        message=(
-                            "This LangGraph runtime path emits verification state, but it does not "
-                            "yet perform deterministic numeric claim verification."
-                        ),
+            )
+            return GraphNodeResult(
+                verification=VerificationRecord(
+                    status="flagged",
+                    summary=(
+                        "No fact rows were available for deterministic verification; "
+                        f"answer was synthesized from {selected_items} retrieved context items."
                     ),
-                ),
+                    issues=issues,
+                )
+            )
+
+        verification_map = await self._guardian_agent.verify_facts(
+            answer_text,
+            context.collected_facts,
+        )
+        claims = tuple(verification_map.claims)
+        issues = tuple(verification_map.issues)
+        if any(issue.severity == "error" for issue in issues):
+            status = "failed" if not claims else "flagged"
+        elif issues or not claims:
+            status = "flagged"
+        else:
+            status = "passed"
+
+        if issues:
+            summary = (
+                f"Verified {len(claims)} fact-backed claim(s) with {len(issues)} issue(s) "
+                f"across {len(context.collected_facts)} collected fact row(s)."
+            )
+        else:
+            summary = (
+                f"Verified {len(claims)} fact-backed claim(s) against "
+                f"{len(context.collected_facts)} collected fact row(s)."
+            )
+
+        return GraphNodeResult(
+            verified_claims=claims,
+            verification=VerificationRecord(
+                status=status,
+                summary=summary,
+                claims=claims,
+                issues=issues,
             )
         )
 
@@ -516,6 +710,7 @@ def build_production_node_services(
     retrieval_service: LangGraphRetrievalService,
     tool_registry: ResponseToolRegistry,
     system_prompt_builder: Any,
+    guardian_agent: Any,
 ) -> GraphNodeServices:
     return GraphNodeServices(
         planning=PlanningNodeService(),
@@ -525,7 +720,7 @@ def build_production_node_services(
             tool_registry=tool_registry,
             system_prompt_builder=system_prompt_builder,
         ),
-        verification=VerificationNodeService(),
+        verification=VerificationNodeService(guardian_agent=guardian_agent),
     )
 
 

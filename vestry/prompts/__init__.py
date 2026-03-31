@@ -24,9 +24,6 @@ Architecture:
     ├── planner.py                  # Search planning prompt
     └── synthesizer.py              # Research synthesis prompt
 
-    guardian/                        # Guardian-specific prompts
-    └── auditor.py                  # Semantic audit prompt
-
     assembler.py                     # Runtime composition engine
     registry.py                      # Prompt version registry
     ```

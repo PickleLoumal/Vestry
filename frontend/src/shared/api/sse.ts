@@ -99,6 +99,18 @@ export const VerificationIssueSchema = z.object({
   evidence_id: z.string().nullable().optional().default(null),
 })
 
+export const VerifiedClaimSchema = z.object({
+  fact_id: z.string().min(1),
+  label: z.string().min(1),
+  source: z.enum(['quant', 'calc', 'scout']),
+  display_value: z.string().min(1),
+  numeric_value: z.number().nullable().optional().default(null),
+  unit: z.string().nullable().optional().default(null),
+  match_type: z.enum(['exact', 'fuzzy']),
+  confidence: z.number().min(0).max(1),
+  tooltip: z.string().min(1),
+})
+
 type EvidenceLinkageEnvelope = {
   records: Array<{ record_id: string; provenance_ids: string[] }>
   provenance: Array<{ provenance_id: string }>
@@ -266,6 +278,7 @@ export const VerificationEventSchema = RuntimeEventBaseSchema.extend({
   status: z.enum(['passed', 'flagged', 'failed']),
   summary: z.string().min(1),
   provenance: z.array(ProvenanceRecordSchema).default([]),
+  claims: z.array(VerifiedClaimSchema).default([]),
   issues: z.array(VerificationIssueSchema).default([]),
   evidence: z.array(EvidenceRecordSchema).default([]),
 })

@@ -73,6 +73,7 @@ export const StructuredStrategistRow = ({
           <StructuredDocumentRenderer
             parts={parts}
             facts={facts}
+            verifiedClaims={msg.verifiedClaims}
             selectedFactId={msg.selectedFactId ?? null}
             onFactSelect={(factId) => onFactSelect(msg.id, factId)}
           />
@@ -113,6 +114,7 @@ export const StructuredStrategistRow = ({
         <ReferenceList
           scopeId={messageScopeId}
           facts={facts}
+          verifiedClaims={msg.verifiedClaims}
           references={msg.references}
           selectedFactId={msg.selectedFactId ?? null}
         />

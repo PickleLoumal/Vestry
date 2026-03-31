@@ -112,6 +112,7 @@ class MemoryService:
                 thinking_start_ms BIGINT,
                 approvals JSONB,
                 parts JSONB,
+                verified_claims JSONB,
                 embedding vector({self._embedding_dim}),
                 success BOOLEAN DEFAULT TRUE,
                 created_at TIMESTAMPTZ DEFAULT NOW()
@@ -166,6 +167,10 @@ class MemoryService:
         await conn.execute("""
             ALTER TABLE rag_conversations
             ADD COLUMN IF NOT EXISTS facts JSONB
+        """)
+        await conn.execute("""
+            ALTER TABLE rag_conversations
+            ADD COLUMN IF NOT EXISTS verified_claims JSONB
         """)
         await conn.execute("""
             ALTER TABLE rag_conversations
@@ -235,6 +240,7 @@ class MemoryService:
                 "references" JSONB,
                 formulas JSONB,
                 parts JSONB,
+                verified_claims JSONB,
                 embedding vector({dim}),
                 success BOOLEAN DEFAULT TRUE,
                 importance_weight REAL DEFAULT 1.0,
@@ -360,6 +366,10 @@ class MemoryService:
         await conn.execute("""
             ALTER TABLE rag_memory_short
             ADD COLUMN IF NOT EXISTS facts JSONB
+        """)
+        await conn.execute("""
+            ALTER TABLE rag_memory_short
+            ADD COLUMN IF NOT EXISTS verified_claims JSONB
         """)
         await conn.execute("""
             ALTER TABLE rag_memory_short
@@ -552,6 +562,15 @@ class MemoryService:
         return out
 
     @staticmethod
+    def _verified_claims_list_from_jsonb(value: Any) -> list[dict[str, Any]] | None:
+        raw = MemoryService._parse_jsonb(value)
+        if raw is None:
+            return None
+        if not isinstance(raw, list):
+            return None
+        return [x for x in raw if isinstance(x, dict)]
+
+    @staticmethod
     def _formula_fact_ids_from_jsonb(value: Any) -> dict[str, list[str]] | None:
         raw = MemoryService._parse_jsonb(value)
         if raw is None or not isinstance(raw, dict):
@@ -623,6 +642,9 @@ class MemoryService:
             parts=parts,
             document=self._document_from_jsonb(row.get("document")),
             facts=self._facts_list_from_jsonb(row.get("facts")),
+            verified_claims=self._verified_claims_list_from_jsonb(
+                row.get("verified_claims")
+            ),
             formula_fact_ids=self._formula_fact_ids_from_jsonb(
                 row.get("formula_fact_ids")
             ),
@@ -684,6 +706,11 @@ class MemoryService:
             if interaction.facts
             else None
         )
+        verified_claims_json = (
+            json_lib.dumps(interaction.verified_claims)
+            if interaction.verified_claims
+            else None
+        )
         formula_fact_ids_json = (
             json_lib.dumps(interaction.formula_fact_ids)
             if interaction.formula_fact_ids
@@ -702,11 +729,11 @@ class MemoryService:
                 (id, session_id, query, response_summary, tools_used, output_schema,
                  markdown, source_urls, thinking_steps, thinking_start_ms,
                  reasoning_text,
-                 approvals, "references", formulas, parts, document, facts, formula_fact_ids,
-                 stream_version, markdown_compat, embedding, success, created_at)
+                 approvals, "references", formulas, parts, document, facts, verified_claims,
+                 formula_fact_ids, stream_version, markdown_compat, embedding, success, created_at)
                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10, $11,
                         $12::jsonb, $13::jsonb, $14::jsonb, $15::jsonb, NULL, $16::jsonb, $17::jsonb,
-                        $18, $19, $20::vector, $21, $22)
+                        $18::jsonb, $19, $20, $21::vector, $22, $23)
                 ON CONFLICT (id) DO UPDATE SET
                     response_summary = EXCLUDED.response_summary,
                     tools_used = EXCLUDED.tools_used,
@@ -722,6 +749,7 @@ class MemoryService:
                     parts = EXCLUDED.parts,
                     document = EXCLUDED.document,
                     facts = EXCLUDED.facts,
+                    verified_claims = EXCLUDED.verified_claims,
                     formula_fact_ids = EXCLUDED.formula_fact_ids,
                     stream_version = EXCLUDED.stream_version,
                     markdown_compat = EXCLUDED.markdown_compat,
@@ -743,6 +771,7 @@ class MemoryService:
                 formulas_json,
                 parts_json,
                 facts_json,
+                verified_claims_json,
                 formula_fact_ids_json,
                 interaction.stream_version,
                 None,
@@ -796,6 +825,11 @@ class MemoryService:
             if interaction.facts
             else None
         )
+        verified_claims_json = (
+            json_lib.dumps(interaction.verified_claims)
+            if interaction.verified_claims
+            else None
+        )
         formula_fact_ids_json = (
             json_lib.dumps(interaction.formula_fact_ids)
             if interaction.formula_fact_ids
@@ -814,13 +848,13 @@ class MemoryService:
                 (id, session_id, query, response_summary, tools_used, output_schema,
                  markdown, source_urls, thinking_steps, thinking_start_ms,
                  reasoning_text,
-                 approvals, "references", formulas, parts, document, facts, formula_fact_ids,
-                 stream_version, markdown_compat, embedding, success, importance_weight,
+                 approvals, "references", formulas, parts, document, facts, verified_claims,
+                 formula_fact_ids, stream_version, markdown_compat, embedding, success, importance_weight,
                  created_at, expires_at)
                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10, $11,
                         $12::jsonb, $13::jsonb, $14::jsonb, $15::jsonb, NULL, $16::jsonb, $17::jsonb,
-                        $18, $19, $20::vector, $21, $22, $23,
-                        $23 + INTERVAL '7 days')
+                        $18::jsonb, $19, $20, $21::vector, $22, $23, $24,
+                        $24 + INTERVAL '7 days')
                 ON CONFLICT (id) DO UPDATE SET
                     response_summary = EXCLUDED.response_summary,
                     tools_used = EXCLUDED.tools_used,
@@ -836,6 +870,7 @@ class MemoryService:
                     parts = EXCLUDED.parts,
                     document = EXCLUDED.document,
                     facts = EXCLUDED.facts,
+                    verified_claims = EXCLUDED.verified_claims,
                     formula_fact_ids = EXCLUDED.formula_fact_ids,
                     stream_version = EXCLUDED.stream_version,
                     markdown_compat = EXCLUDED.markdown_compat,
@@ -857,6 +892,7 @@ class MemoryService:
                 formulas_json,
                 parts_json,
                 facts_json,
+                verified_claims_json,
                 formula_fact_ids_json,
                 interaction.stream_version,
                 None,
@@ -1061,8 +1097,8 @@ class MemoryService:
                 SELECT id, session_id, query, response_summary, tools_used,
                        output_schema, markdown, source_urls, thinking_steps,
                        thinking_start_ms, reasoning_text, "references", formulas,
-                       parts, document, facts, formula_fact_ids, stream_version,
-                       markdown_compat, success, created_at
+                       parts, document, facts, verified_claims, formula_fact_ids,
+                       stream_version, markdown_compat, success, created_at
                 FROM rag_conversations
                 WHERE session_id = $1
                 ORDER BY created_at DESC
@@ -1127,8 +1163,8 @@ class MemoryService:
                     SELECT id, session_id, query, response_summary, tools_used,
                            output_schema, markdown, source_urls, thinking_steps,
                            thinking_start_ms, "references", formulas, parts,
-                           document, facts, formula_fact_ids, stream_version,
-                           markdown_compat, success, created_at,
+                           document, facts, verified_claims, formula_fact_ids,
+                           stream_version, markdown_compat, success, created_at,
                            1 - (embedding <=> $1::vector) AS similarity
                     FROM rag_conversations
                     WHERE session_id != $3
@@ -1145,8 +1181,8 @@ class MemoryService:
                     SELECT id, session_id, query, response_summary, tools_used,
                            output_schema, markdown, source_urls, thinking_steps,
                            thinking_start_ms, "references", formulas, parts,
-                           document, facts, formula_fact_ids, stream_version,
-                           markdown_compat, success, created_at,
+                           document, facts, verified_claims, formula_fact_ids,
+                           stream_version, markdown_compat, success, created_at,
                            1 - (embedding <=> $1::vector) AS similarity
                     FROM rag_conversations
                     ORDER BY embedding <=> $1::vector
@@ -1265,8 +1301,8 @@ class MemoryService:
                 SELECT id, session_id, query, response_summary, tools_used,
                        output_schema, markdown, source_urls, thinking_steps,
                        thinking_start_ms, reasoning_text, "references", formulas,
-                       parts, document, facts, formula_fact_ids, stream_version,
-                       markdown_compat, success, created_at
+                       parts, document, facts, verified_claims, formula_fact_ids,
+                       stream_version, markdown_compat, success, created_at
                 FROM rag_memory_short
                 WHERE session_id = $1 AND expires_at > NOW()
                 ORDER BY created_at DESC
@@ -1300,6 +1336,9 @@ class MemoryService:
                     ),
                     document=self._document_from_jsonb(row.get("document")),
                     facts=self._facts_list_from_jsonb(row.get("facts")),
+                    verified_claims=self._verified_claims_list_from_jsonb(
+                        row.get("verified_claims")
+                    ),
                     formula_fact_ids=self._formula_fact_ids_from_jsonb(
                         row.get("formula_fact_ids")
                     ),

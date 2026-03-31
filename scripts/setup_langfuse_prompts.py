@@ -69,9 +69,6 @@ Setup Complete Checklist:
 [ ] orchestrator/system-v1
 [ ] scout/planner-v1
 [ ] scout/synthesizer-v1
-[ ] guardian/auditor-v1
-[ ] guardian/extractor-v1
-[ ] guardian/formula-generator-v1
 
 After creating prompts:
 1. Add "production" label to prompts ready for production

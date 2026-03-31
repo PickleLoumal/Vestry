@@ -126,6 +126,12 @@ def _normalize_history_facts(value: Any) -> list[dict[str, Any]]:
     ]
 
 
+def _normalize_history_verified_claims(value: Any) -> list[dict[str, Any]]:
+    if not isinstance(value, list):
+        return []
+    return [claim for claim in value if isinstance(claim, dict)]
+
+
 def _normalize_history_thinking_steps(value: Any) -> Any:
     if not isinstance(value, list):
         return value
@@ -162,6 +168,7 @@ def _normalize_session_history_item(item: dict[str, Any]) -> dict[str, Any]:
         "formulas": item.get("formulas") or {},
         "parts": _canonical_parts(item),
         "facts": facts,
+        "verified_claims": _normalize_history_verified_claims(item.get("verified_claims")),
         "formula_fact_ids": formula_fact_ids if formula_fact_ids is not None else {},
         "approvals": item.get("approvals") or [],
         "success": success is not False,

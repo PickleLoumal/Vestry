@@ -19,28 +19,15 @@ def _clear_provider_caches() -> None:
     providers.get_graph_runtime_service.cache_clear()
     providers.get_langgraph_chat_service.cache_clear()
     providers.get_session_history_service.cache_clear()
-def test_get_guardian_agent_injects_quant_eval_impl_and_quant_tools():
+
+
+def test_get_guardian_agent_builds_stateless_deterministic_guardian():
     _clear_provider_caches()
     try:
-        quant_agent = SimpleNamespace(name="quant-agent")
-        quant_tools = [SimpleNamespace(name="quant_eval_formula")]
-
-        async def _eval_formula_impl(*_args, **_kwargs):
-            return {"ok": True}
-
-        with (
-            patch.object(providers, "get_quant_agent", return_value=quant_agent),
-            patch.object(providers, "get_quant_tools", return_value=tuple(quant_tools)),
-            patch("vestry.agents.quant.tools.quant_eval_formula_impl", new=_eval_formula_impl),
-            patch("vestry.agents.guardian.GuardianAgent") as mock_guardian_cls,
-        ):
+        with patch("vestry.agents.guardian.GuardianAgent") as mock_guardian_cls:
             _ = providers.get_guardian_agent()
 
-        mock_guardian_cls.assert_called_once_with(
-            eval_formula_impl=_eval_formula_impl,
-            quant_agent=quant_agent,
-            quant_tools=quant_tools,
-        )
+        mock_guardian_cls.assert_called_once_with()
     finally:
         _clear_provider_caches()
 
@@ -49,6 +36,8 @@ def test_get_graph_runtime_service_builds_langgraph_runtime_from_production_node
     _clear_provider_caches()
     try:
         retrieval_service = SimpleNamespace(name="retrieval-service")
+        guardian_agent = SimpleNamespace(name="guardian-agent")
+        tool_registry = SimpleNamespace(name="tool-registry")
         node_services = SimpleNamespace(name="production-node-services")
         runtime_service = SimpleNamespace(name="graph-runtime-service")
 
@@ -57,6 +46,16 @@ def test_get_graph_runtime_service_builds_langgraph_runtime_from_production_node
                 providers,
                 "get_langgraph_retrieval_service",
                 return_value=retrieval_service,
+            ),
+            patch.object(
+                providers,
+                "get_guardian_agent",
+                return_value=guardian_agent,
+            ),
+            patch.object(
+                providers,
+                "_get_tool_registry",
+                return_value=tool_registry,
             ),
             patch(
                 "vestry.orchestrator.langgraph.nodes.build_production_node_services",
@@ -70,7 +69,11 @@ def test_get_graph_runtime_service_builds_langgraph_runtime_from_production_node
             service = providers.get_graph_runtime_service()
 
         assert service is runtime_service
-        mock_build_nodes.assert_called_once_with(retrieval_service=retrieval_service)
+        build_kwargs = mock_build_nodes.call_args.kwargs
+        assert build_kwargs["retrieval_service"] is retrieval_service
+        assert build_kwargs["guardian_agent"] is guardian_agent
+        assert build_kwargs["tool_registry"] is tool_registry
+        assert callable(build_kwargs["system_prompt_builder"])
         mock_runtime_cls.assert_called_once_with(node_services=node_services)
     finally:
         _clear_provider_caches()

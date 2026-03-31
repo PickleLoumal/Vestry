@@ -92,6 +92,10 @@ class Interaction(BaseModel):
         default=None,
         description="Serialized FactRow payloads for structured replay",
     )
+    verified_claims: list[dict[str, Any]] | None = Field(
+        default=None,
+        description="Serialized VerifiedClaim payloads for structured replay",
+    )
     formula_fact_ids: dict[str, list[str]] | None = Field(
         default=None,
         description="Maps Quant formula keys to fact ids used in their derivation",

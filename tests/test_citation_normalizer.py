@@ -145,3 +145,109 @@ async def test_synthesis_node_service_normalizes_streamed_citations(monkeypatch:
     assert [event.delta for event in written_events if isinstance(event, AnswerDeltaEvent)] == [
         "Runway {{FACT:q_001}} and hedge {{FACT:q_002}}."
     ]
+
+
+@pytest.mark.asyncio
+async def test_synthesis_node_service_preserves_fact_contract_in_tool_evidence(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from vestry.orchestrator.langgraph.nodes import SynthesisNodeService
+    from vestry.orchestrator.responses_loop import (
+        RuntimeCompleted,
+        RuntimeTextDelta,
+        RuntimeToolEnd,
+    )
+
+    class _FakeResponsesAgentLoop:
+        def __init__(self, *, client, custom_tool_handlers):
+            del client, custom_tool_handlers
+
+        async def run(self, **kwargs):
+            del kwargs
+            yield RuntimeToolEnd(
+                call_id="call_market_1",
+                tool_name="market_snapshot",
+                is_native=False,
+                summary="Snapshot ready",
+                output={},
+                duration_ms=8,
+                facts=[
+                    {
+                        "id": "q_028",
+                        "source": "scout",
+                        "kind": "price",
+                        "label": "VTI Price",
+                        "display_value": "USD 313.62",
+                        "numeric_value": 313.62,
+                        "unit": "currency",
+                        "currency": "USD",
+                        "query_timestamp": "2026-03-31T00:38:00Z",
+                        "tool_name": "market_snapshot",
+                        "field_path": "prices.VTI",
+                        "url": "https://finance.yahoo.com/quote/VTI",
+                        "display_order": 1,
+                    },
+                    {
+                        "id": "q_031",
+                        "source": "calc",
+                        "kind": "simulation",
+                        "label": "Runway",
+                        "display_value": "2.9个月",
+                        "numeric_value": 2.9,
+                        "unit": "months",
+                        "tool_name": "quant_simulate_spending",
+                        "field_path": "simulation.runway_pre_months",
+                        "calculation_method": "Cashflow projection",
+                        "display_order": 2,
+                    },
+                ],
+            )
+            yield RuntimeTextDelta(text="Market snapshot ready.")
+            yield RuntimeCompleted(
+                response_id="resp_contract_1",
+                usage={"input_tokens": 1, "output_tokens": 1, "reasoning_tokens": 0},
+            )
+
+    monkeypatch.setattr(
+        "vestry.orchestrator.langgraph.nodes.get_stream_writer",
+        lambda: (lambda _event: None),
+    )
+    monkeypatch.setattr(
+        "vestry.orchestrator.langgraph.nodes.ResponsesAgentLoop",
+        _FakeResponsesAgentLoop,
+    )
+
+    service = SynthesisNodeService(
+        tool_registry=SimpleNamespace(tools=[], custom_tool_handlers={}),
+        system_prompt_builder=lambda **_: "You are helpful.",
+    )
+
+    result = await service(_graph_context())
+
+    assert len(result.tool_results) == 1
+    tool_result = result.tool_results[0]
+    assert len(tool_result.evidence) == 2
+    assert len(tool_result.provenance) == 2
+
+    price_evidence = tool_result.evidence[0]
+    calc_evidence = tool_result.evidence[1]
+    price_provenance = tool_result.provenance[0]
+    calc_provenance = tool_result.provenance[1]
+
+    assert price_evidence.kind == "metric"
+    assert price_evidence.provenance_ids == (price_provenance.provenance_id,)
+    assert price_evidence.metadata["source"] == "scout"
+    assert price_evidence.metadata["fact_kind"] == "price"
+    assert price_evidence.metadata["url"] == "https://finance.yahoo.com/quote/VTI"
+    assert price_provenance.source_kind == "market"
+    assert price_provenance.locator is not None
+    assert price_provenance.locator.uri == "https://finance.yahoo.com/quote/VTI"
+    assert price_provenance.locator.path == "prices.VTI"
+
+    assert calc_evidence.kind == "calculation"
+    assert calc_evidence.provenance_ids == (calc_provenance.provenance_id,)
+    assert calc_evidence.metadata["source"] == "calc"
+    assert calc_evidence.metadata["fact_kind"] == "simulation"
+    assert calc_provenance.source_kind == "derived"
+    assert calc_provenance.locator is not None
+    assert calc_provenance.locator.path == "simulation.runway_pre_months"

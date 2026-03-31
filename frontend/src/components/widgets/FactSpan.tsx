@@ -8,13 +8,14 @@ import {
 } from 'react'
 import { createPortal } from 'react-dom'
 
-import type { FactRow } from '@/shared/api/streaming'
+import type { FactRow, VerifiedClaim } from '@/shared/api/streaming'
 import { cn } from '../../lib/utils'
 
 import { briefFactNoteEn, formatFactHoverTime, sourceLabelEn } from './factHoverCopy'
 
 interface FactSpanProps {
   fact: FactRow
+  verification?: VerifiedClaim | null
   onSelect?: (factId: string) => void
   selected?: boolean
   className?: string
@@ -22,7 +23,17 @@ interface FactSpanProps {
 
 const HOVER_SHOW_MS = 200
 
-export const FactSpan = ({ fact, onSelect, selected = false, className }: FactSpanProps) => {
+const verificationUnderline = (v: VerifiedClaim | null | undefined): string => {
+  if (!v) return 'decoration-zinc-300'
+  if (v.confidence >= 0.9) return 'decoration-emerald-400'
+  if (v.confidence >= 0.7) return 'decoration-amber-400'
+  return 'decoration-red-400'
+}
+
+const confidenceLabel = (v: VerifiedClaim): string =>
+  `${Math.round(v.confidence * 100)}% ${v.match_type}`
+
+export const FactSpan = ({ fact, verification, onSelect, selected = false, className }: FactSpanProps) => {
   const triggerRef = useRef<HTMLButtonElement>(null)
   const [open, setOpen] = useState(false)
   const [cardStyle, setCardStyle] = useState<CSSProperties>({})
@@ -117,7 +128,8 @@ export const FactSpan = ({ fact, onSelect, selected = false, className }: FactSp
         onMouseEnter={scheduleShow}
         onMouseLeave={hideCard}
         className={cn(
-          'inline rounded-sm text-zinc-900 tabular-nums underline decoration-zinc-300 underline-offset-2 transition-colors',
+          'inline rounded-sm text-zinc-900 tabular-nums underline underline-offset-2 transition-colors',
+          verificationUnderline(verification),
           'hover:decoration-zinc-700 focus-visible:outline-none focus-visible:decoration-zinc-900',
           selected && 'decoration-zinc-900',
           className
@@ -136,7 +148,17 @@ export const FactSpan = ({ fact, onSelect, selected = false, className }: FactSp
               'text-left max-w-[16rem]'
             )}
           >
-            <div className="text-[11px] font-medium text-zinc-500 select-none">{fact.label}</div>
+            <div className="flex items-center gap-1.5">
+              <div className="text-[11px] font-medium text-zinc-500 select-none">{fact.label}</div>
+              {verification && (
+                <span className={cn(
+                  'text-[10px] font-medium tabular-nums',
+                  verification.confidence >= 0.9 ? 'text-emerald-600' : verification.confidence >= 0.7 ? 'text-amber-600' : 'text-red-500'
+                )}>
+                  {confidenceLabel(verification)}
+                </span>
+              )}
+            </div>
             <div className="mt-0.5 text-[13px] text-zinc-900 tabular-nums">
               {fact.display_value}
             </div>

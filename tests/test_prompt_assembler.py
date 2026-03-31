@@ -40,9 +40,6 @@ class TestPromptRegistry:
         assert "orchestrator/system-v1" in FALLBACK_REGISTRY
         assert "scout/planner-v1" in FALLBACK_REGISTRY
         assert "scout/synthesizer-v1" in FALLBACK_REGISTRY
-        assert "guardian/auditor-v1" in FALLBACK_REGISTRY
-        assert "guardian/extractor-v1" in FALLBACK_REGISTRY
-        assert "guardian/formula-generator-v1" in FALLBACK_REGISTRY
 
     def test_deprecated_citation_not_in_registry(self):
         """CITATION_REQUIRED should no longer be in the registry."""

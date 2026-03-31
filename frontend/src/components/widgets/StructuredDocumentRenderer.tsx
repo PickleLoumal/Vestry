@@ -6,19 +6,21 @@ import rehypeKatex from 'rehype-katex'
 import remarkGfm from 'remark-gfm'
 import remarkMath from 'remark-math'
 
-import type { AnalysisPart, FactRow } from '@/shared/api/streaming'
+import type { AnalysisPart, FactRow, VerifiedClaim } from '@/shared/api/streaming'
 
 import { FactSpan } from './FactSpan'
 
 interface StructuredDocumentRendererProps {
   parts?: AnalysisPart[] | null
   facts?: FactRow[]
+  verifiedClaims?: VerifiedClaim[]
   selectedFactId?: string | null
   onFactSelect?: (factId: string) => void
 }
 
 interface FactRenderContext {
   factLookup: Map<string, FactRow>
+  claimLookup: Map<string, VerifiedClaim>
   onFactSelect?: (factId: string) => void
   selectedFactId?: string | null
 }
@@ -65,6 +67,7 @@ const renderFactString = (
           <FactSpan
             key={`${keyPrefix}-fact-${index}-${factId}`}
             fact={fact}
+            verification={context.claimLookup.get(factId) ?? null}
             selected={context.selectedFactId === fact.id}
             onSelect={context.onFactSelect}
           />
@@ -124,11 +127,16 @@ const replaceFactTokens = (
 export const StructuredDocumentRenderer = ({
   parts,
   facts = [],
+  verifiedClaims = [],
   selectedFactId,
   onFactSelect,
 }: StructuredDocumentRendererProps) => {
   const document = useMemo(() => buildTokenizedMarkdown(parts), [parts])
   const factLookup = useMemo(() => new Map(facts.map((fact) => [fact.id, fact])), [facts])
+  const claimLookup = useMemo(
+    () => new Map(verifiedClaims.map((claim) => [claim.fact_id, claim])),
+    [verifiedClaims]
+  )
 
   if (!document) {
     return null
@@ -136,6 +144,7 @@ export const StructuredDocumentRenderer = ({
 
   const context: FactRenderContext = {
     factLookup,
+    claimLookup,
     onFactSelect,
     selectedFactId,
   }

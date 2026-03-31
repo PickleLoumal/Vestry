@@ -6,6 +6,7 @@ from enum import StrEnum
 from types import MappingProxyType
 from typing import Any, Literal, Protocol
 
+from vestry.presentation.schemas.streaming import FactRow
 from vestry.runtime import (
     AnswerPayload,
     ArtifactPayload,
@@ -17,6 +18,7 @@ from vestry.runtime import (
     RunError,
     RunOutput,
     TokenUsage,
+    VerifiedClaim,
     VerificationIssue,
 )
 from vestry.runtime.contracts import RetrievalSourceKind
@@ -26,6 +28,20 @@ _IMMUTABLE_SCALARS = (str, int, float, bool, type(None))
 
 def _coerce_tuple(value: object) -> tuple[Any, ...]:
     return tuple(value)  # type: ignore[arg-type]
+
+
+def _coerce_fact_rows(value: object) -> tuple[FactRow, ...]:
+    return tuple(
+        item if isinstance(item, FactRow) else FactRow.model_validate(item)
+        for item in _coerce_tuple(value)
+    )
+
+
+def _coerce_verified_claims(value: object) -> tuple[VerifiedClaim, ...]:
+    return tuple(
+        item if isinstance(item, VerifiedClaim) else VerifiedClaim.model_validate(item)
+        for item in _coerce_tuple(value)
+    )
 
 
 def freeze_json_value(value: object) -> JsonValue | Mapping[str, JsonValue] | tuple[object, ...]:
@@ -216,11 +232,19 @@ class GraphRunResult:
     current_phase: GraphPhase | None = None
     output: RunOutput | None = None
     error: RunError | None = None
+    collected_facts: tuple[FactRow, ...] = ()
+    verified_claims: tuple[VerifiedClaim, ...] = ()
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "phase_history", _coerce_tuple(self.phase_history))
         object.__setattr__(self, "events", _coerce_tuple(self.events))
         object.__setattr__(self, "context", freeze_json_object(self.context))
+        object.__setattr__(self, "collected_facts", _coerce_fact_rows(self.collected_facts))
+        object.__setattr__(
+            self,
+            "verified_claims",
+            _coerce_verified_claims(self.verified_claims),
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -270,11 +294,13 @@ class VerificationRecord:
     summary: str
     verifier: str = "guardian"
     provenance: tuple[ProvenanceRecord, ...] = ()
+    claims: tuple[VerifiedClaim, ...] = ()
     issues: tuple[VerificationIssue, ...] = ()
     evidence: tuple[EvidenceRecord, ...] = ()
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "provenance", _coerce_tuple(self.provenance))
+        object.__setattr__(self, "claims", _coerce_verified_claims(self.claims))
         object.__setattr__(self, "issues", _coerce_tuple(self.issues))
         object.__setattr__(self, "evidence", _coerce_tuple(self.evidence))
 
@@ -297,6 +323,8 @@ class GraphNodeContext:
     usage: TokenUsage | None
     output: RunOutput | None
     error: RunError | None
+    collected_facts: tuple[FactRow, ...] = ()
+    verified_claims: tuple[VerifiedClaim, ...] = ()
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "phase_history", _coerce_tuple(self.phase_history))
@@ -305,6 +333,12 @@ class GraphNodeContext:
         object.__setattr__(self, "evidence", _coerce_tuple(self.evidence))
         object.__setattr__(self, "artifacts", _coerce_tuple(self.artifacts))
         object.__setattr__(self, "answer_chunks", _coerce_tuple(self.answer_chunks))
+        object.__setattr__(self, "collected_facts", _coerce_fact_rows(self.collected_facts))
+        object.__setattr__(
+            self,
+            "verified_claims",
+            _coerce_verified_claims(self.verified_claims),
+        )
         object.__setattr__(self, "context", freeze_json_object(self.context))
 
 
@@ -316,6 +350,8 @@ class GraphNodeResult:
     tool_calls: tuple[ToolCallRecord, ...] = ()
     tool_results: tuple[ToolResultRecord, ...] = ()
     verification: VerificationRecord | None = None
+    collected_facts: tuple[FactRow, ...] = ()
+    verified_claims: tuple[VerifiedClaim, ...] = ()
     provenance: tuple[ProvenanceRecord, ...] = ()
     evidence: tuple[EvidenceRecord, ...] = ()
     artifacts: tuple[ArtifactPayload, ...] = ()
@@ -329,6 +365,12 @@ class GraphNodeResult:
         object.__setattr__(self, "retrievals", tuple(self.retrievals))
         object.__setattr__(self, "tool_calls", tuple(self.tool_calls))
         object.__setattr__(self, "tool_results", tuple(self.tool_results))
+        object.__setattr__(self, "collected_facts", _coerce_fact_rows(self.collected_facts))
+        object.__setattr__(
+            self,
+            "verified_claims",
+            _coerce_verified_claims(self.verified_claims),
+        )
         object.__setattr__(self, "provenance", tuple(self.provenance))
         object.__setattr__(self, "evidence", tuple(self.evidence))
         object.__setattr__(self, "artifacts", tuple(self.artifacts))

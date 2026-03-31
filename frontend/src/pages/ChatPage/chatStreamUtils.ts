@@ -11,6 +11,7 @@ import type {
   ToolResultEvent,
   SourceRow,
   UsageSummary,
+  VerifiedClaim,
 } from '@/shared/api/streaming'
 import type { ApprovalRequest, ChatMessage, ThinkingTimelineEvent } from './types'
 
@@ -43,6 +44,7 @@ export interface SessionHistoryItem {
   formulas?: ChatMessage['formulas'] | null
   parts?: unknown
   facts?: FactRow[] | null
+  verified_claims?: VerifiedClaim[] | null
   formula_fact_ids?: ChatMessage['formulaFactIds'] | null
 }
 
@@ -71,6 +73,20 @@ export const setStorageItem = (key: string, value: string): void => {
 
 /** Max fact rows to mirror into each completed-tool row for the thinking panel */
 const TOOL_RESULT_PREVIEW_LIMIT = 28
+const FACT_SOURCE_VALUES = new Set<FactRow['source']>(['quant', 'calc', 'scout'])
+const FACT_KIND_VALUES = new Set<FactRow['kind']>([
+  'metric',
+  'price',
+  'ratio',
+  'cashflow',
+  'simulation',
+  'derived',
+])
+const FACT_SCOPE_VALUES = new Set<FactRow['fact_scope']>([
+  'user_financial',
+  'external_market',
+  'derived',
+])
 
 export function indicatorValuesFromToolEvidence(
   evidence: unknown,
@@ -167,6 +183,36 @@ const stringArrayFromUnknownRecord = (
   return normalized.length > 0 ? normalized : null
 }
 
+const factSourceFromMetadata = (
+  record: Record<string, unknown> | null | undefined,
+  key = 'source'
+): FactRow['source'] | null => {
+  const value = stringFromUnknownRecord(record, key)
+  return value && FACT_SOURCE_VALUES.has(value as FactRow['source'])
+    ? (value as FactRow['source'])
+    : null
+}
+
+const factKindFromMetadata = (
+  record: Record<string, unknown> | null | undefined,
+  key = 'fact_kind'
+): FactRow['kind'] | null => {
+  const value = stringFromUnknownRecord(record, key)
+  return value && FACT_KIND_VALUES.has(value as FactRow['kind'])
+    ? (value as FactRow['kind'])
+    : null
+}
+
+const factScopeFromMetadata = (
+  record: Record<string, unknown> | null | undefined,
+  key = 'fact_scope'
+): FactRow['fact_scope'] | null => {
+  const value = stringFromUnknownRecord(record, key)
+  return value && FACT_SCOPE_VALUES.has(value as FactRow['fact_scope'])
+    ? (value as FactRow['fact_scope'])
+    : null
+}
+
 const firstPrimitiveEntry = (
   value: unknown
 ): { key: string | null; value: string | number | boolean } | null => {
@@ -199,6 +245,12 @@ const runtimeSourceFromEvidence = (
   record: EvidenceRecord,
   provenance: ProvenanceRecord | null
 ): FactRow['source'] => {
+  const metadata = isPlainRecord(record.metadata) ? record.metadata : null
+  const explicit = factSourceFromMetadata(metadata)
+  if (explicit) {
+    return explicit
+  }
+
   if (provenance?.source_kind === 'ledger') {
     return 'quant'
   }
@@ -222,6 +274,12 @@ const runtimeKindFromEvidence = (
   record: EvidenceRecord,
   provenance: ProvenanceRecord | null
 ): FactRow['kind'] => {
+  const metadata = isPlainRecord(record.metadata) ? record.metadata : null
+  const explicit = factKindFromMetadata(metadata)
+  if (explicit) {
+    return explicit
+  }
+
   if (provenance?.source_kind === 'market') {
     return 'price'
   }
@@ -237,8 +295,15 @@ const runtimeKindFromEvidence = (
 }
 
 const runtimeFactScopeFromEvidence = (
+  record: EvidenceRecord,
   provenance: ProvenanceRecord | null
 ): FactRow['fact_scope'] => {
+  const metadata = isPlainRecord(record.metadata) ? record.metadata : null
+  const explicit = factScopeFromMetadata(metadata)
+  if (explicit) {
+    return explicit
+  }
+
   if (provenance?.source_kind === 'ledger') {
     return 'user_financial'
   }
@@ -252,6 +317,18 @@ const runtimeFactScopeFromEvidence = (
   }
 
   return 'derived'
+}
+
+const runtimeUrlFromEvidence = (
+  record: EvidenceRecord,
+  provenance: ProvenanceRecord | null
+): string | null => {
+  const metadata = isPlainRecord(record.metadata) ? record.metadata : null
+  const explicit = stringFromUnknownRecord(metadata, 'url')
+  if (explicit) {
+    return explicit
+  }
+  return runtimeSourceUrlFromProvenance(provenance)
 }
 
 const runtimeNumericValueFromEvidence = (
@@ -360,12 +437,12 @@ export const factRowsFromRuntimeRecords = (
         stringFromUnknownRecord(metadata, 'field_path') ??
         stringFromUnknownRecord(linkedProvenance?.locator ?? null, 'path'),
       raw_fields: stringArrayFromUnknownRecord(metadata, 'raw_fields'),
-      url: runtimeSourceUrlFromProvenance(linkedProvenance),
+      url: runtimeUrlFromEvidence(record, linkedProvenance),
       calculation_method:
         stringFromUnknownRecord(metadata, 'calculation_method') ??
         (record.kind === 'calculation' ? record.summary : null),
       confidence: typeof record.confidence === 'number' ? record.confidence : null,
-      fact_scope: runtimeFactScopeFromEvidence(linkedProvenance),
+      fact_scope: runtimeFactScopeFromEvidence(record, linkedProvenance),
       group: stringFromUnknownRecord(metadata, 'group'),
       display_order:
         numberFromUnknownRecord(metadata, 'display_order') ?? index + 1,
@@ -937,6 +1014,45 @@ export const normalizeStoredAnalysisParts = (value: unknown): AnalysisPart[] => 
   return normalized
 }
 
+export const normalizeStoredVerifiedClaims = (value: unknown): VerifiedClaim[] => {
+  if (!Array.isArray(value)) {
+    return []
+  }
+
+  const normalized: VerifiedClaim[] = []
+  for (const claim of value) {
+    if (!claim || typeof claim !== 'object') {
+      continue
+    }
+
+    const candidate = claim as Partial<VerifiedClaim>
+    if (
+      typeof candidate.fact_id === 'string' &&
+      candidate.fact_id.length > 0 &&
+      typeof candidate.label === 'string' &&
+      typeof candidate.source === 'string' &&
+      typeof candidate.display_value === 'string' &&
+      typeof candidate.match_type === 'string' &&
+      typeof candidate.confidence === 'number' &&
+      typeof candidate.tooltip === 'string'
+    ) {
+      normalized.push({
+        fact_id: candidate.fact_id,
+        label: candidate.label,
+        source: candidate.source as VerifiedClaim['source'],
+        display_value: candidate.display_value,
+        numeric_value: typeof candidate.numeric_value === 'number' ? candidate.numeric_value : null,
+        unit: typeof candidate.unit === 'string' ? candidate.unit : null,
+        match_type: candidate.match_type as VerifiedClaim['match_type'],
+        confidence: candidate.confidence,
+        tooltip: candidate.tooltip,
+      })
+    }
+  }
+
+  return normalized
+}
+
 export const hasAnalysisParts = (
   parts: AnalysisPart[] | null | undefined
 ): parts is AnalysisPart[] => Array.isArray(parts) && parts.length > 0
@@ -977,6 +1093,9 @@ export const upsertFactRows = (existing: FactRow[] | undefined, nextFact: FactRo
   const mergedFact: FactRow = {
     ...previousFact,
     ...nextFact,
+    source: previousFact.source,
+    kind: previousFact.kind,
+    fact_scope: previousFact.fact_scope,
     numeric_value: nextFact.numeric_value ?? previousFact.numeric_value,
     unit: nextFact.unit ?? previousFact.unit,
     currency: nextFact.currency ?? previousFact.currency,
@@ -1119,6 +1238,7 @@ export const buildChatHistoryFromHistory = (
     const formulas = succeeded ? (item.formulas ?? {}) : {}
     const storedParts = succeeded ? normalizeStoredAnalysisParts(item.parts) : [...EMPTY_PARTS]
     const facts = succeeded && Array.isArray(item.facts) ? item.facts : []
+    const verifiedClaims = succeeded ? normalizeStoredVerifiedClaims(item.verified_claims) : []
     const formulaFactIds = succeeded ? (item.formula_fact_ids ?? {}) : {}
     const markdown = isNonEmptyString(item.markdown) ? item.markdown : null
     const parts = succeeded
@@ -1145,6 +1265,7 @@ export const buildChatHistoryFromHistory = (
       formulas,
       parts,
       facts,
+      verifiedClaims,
       formulaFactIds,
       selectedFactId: null,
       references,

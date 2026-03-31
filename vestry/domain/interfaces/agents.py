@@ -21,9 +21,11 @@ v6.3 Contract note:
 from __future__ import annotations
 
 from abc import abstractmethod
+from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Any, AsyncGenerator, Callable, Literal, Protocol
 
 if TYPE_CHECKING:
+    from vestry.agents.guardian.verification import VerificationMap
     from vestry.agents.quant.models import (
         QuantReport,
         QuantResultWithHealth,
@@ -33,6 +35,7 @@ if TYPE_CHECKING:
     from vestry.infrastructure.rag.models import MemoryContext
     from vestry.orchestrator.models import OrchestrationResult, QuantDirectives, ScoutDirectives
     from vestry.orchestrator.responses_loop import RuntimeEvent
+    from vestry.presentation.schemas.streaming import FactRow
 
 
 class IOrchestrator(Protocol):
@@ -185,7 +188,7 @@ class IGuardianAgent(Protocol):
     - Data integrity validation
     - Anomaly detection
     - Rule-based sanity checks
-    - Number verification against ground truth (Phase 2)
+    - Deterministic fact-id verification for structured answers
     """
 
     @abstractmethod
@@ -215,41 +218,20 @@ class IGuardianAgent(Protocol):
         ...
 
     @abstractmethod
-    async def audit(self, context: str, response: str) -> list[str]:
-        """
-        Run LLM-based audit on a response.
-
-        Args:
-            context: The context/question asked.
-            response: The response to audit.
-
-        Returns:
-            List of audit findings.
-        """
-        ...
-
-    @abstractmethod
-    async def verify(
+    async def verify_facts(
         self,
-        markdown: str,
-        quant_data: dict[str, Any] | None = None,
-        scout_data: dict[str, Any] | None = None,
-        references: list[Any] | None = None,
-    ) -> Any:
+        answer_text: str,
+        facts: Sequence["FactRow" | Mapping[str, Any]],
+    ) -> "VerificationMap":
         """
-        Verify numbers in rendered markdown against ground truth data.
-
-        Layer 1 (deterministic): extract numbers, match against Quant/Scout data.
-        Returns VerificationMap for frontend annotation engine.
+        Verify structured answer text against collected fact rows.
 
         Args:
-            markdown: The markdown response to verify.
-            quant_data: Serialized QuantReport dict.
-            scout_data: Serialized IntelligencePayload dict.
-            references: DataReference list for cross-referencing.
+            answer_text: Final answer text containing optional `{{FACT:id}}` markers.
+            facts: Structured fact rows carried through LangGraph state.
 
         Returns:
-            VerificationMap with verified claims and statistics.
+            Verification result containing deterministic claim matches and issues.
         """
         ...
 

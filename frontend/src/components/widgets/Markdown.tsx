@@ -6,7 +6,7 @@ import rehypeKatex from 'rehype-katex'
 import 'katex/dist/katex.min.css'
 import { cn } from '../../lib/utils'
 import { CitationText } from './CitationText'
-import type { DataReference, VerifiedClaim } from '@/shared/api/streaming'
+import type { DataReference } from '@/shared/api/streaming'
 
 interface MarkdownProps {
   content: string
@@ -18,10 +18,6 @@ interface MarkdownProps {
   formulas?: Record<string, string>
   /** Data source references for citation provenance tracking */
   references?: DataReference[]
-  /** Verified claims from Guardian for number annotation */
-  verifiedClaims?: VerifiedClaim[]
-  /** Whether the verified claim annotations have been revealed (for staggered animation) */
-  claimsRevealed?: boolean
 }
 
 /** Humanize formula names: opportunity_cost_10yr → Opportunity Cost (10yr) */
@@ -38,8 +34,6 @@ export const Markdown: React.FC<MarkdownProps> = ({
   showFormulaAccordion = true,
   formulas,
   references = [],
-  verifiedClaims,
-  claimsRevealed,
 }) => {
   /** Scroll to reference when citation is clicked */
   const scrollToRef = useCallback((refId: number) => {
@@ -85,7 +79,7 @@ export const Markdown: React.FC<MarkdownProps> = ({
           components={{
             p: ({ children }) => (
               <p className="mb-4 last:mb-0 text-[16px] font-normal text-brown-900 leading-7">
-                <CitationText references={references} onCitationClick={scrollToRef} verifiedClaims={verifiedClaims} claimsRevealed={claimsRevealed}>{children}</CitationText>
+                <CitationText references={references} onCitationClick={scrollToRef}>{children}</CitationText>
               </p>
             ),
             strong: ({ children }) => {
@@ -112,7 +106,7 @@ export const Markdown: React.FC<MarkdownProps> = ({
               if (isSectionHeader) {
                 return (
                   <span className="block font-semibold text-brown-900 text-[15px] mt-7 first:mt-0 mb-2 tracking-tight">
-                    <CitationText references={references} onCitationClick={scrollToRef} verifiedClaims={verifiedClaims} claimsRevealed={claimsRevealed}>{children}</CitationText>
+                    <CitationText references={references} onCitationClick={scrollToRef}>{children}</CitationText>
                   </span>
                 );
               }
@@ -120,7 +114,7 @@ export const Markdown: React.FC<MarkdownProps> = ({
               if (isSubsectionLabel) {
                 return (
                   <span className="font-semibold text-brown-900">
-                    <CitationText references={references} onCitationClick={scrollToRef} verifiedClaims={verifiedClaims} claimsRevealed={claimsRevealed}>{children}</CitationText>
+                    <CitationText references={references} onCitationClick={scrollToRef}>{children}</CitationText>
                   </span>
                 );
               }
@@ -128,7 +122,7 @@ export const Markdown: React.FC<MarkdownProps> = ({
               // All other bold: render with actual font-weight emphasis
               return (
                 <span className="font-semibold text-brown-900">
-                  <CitationText references={references} onCitationClick={scrollToRef} verifiedClaims={verifiedClaims} claimsRevealed={claimsRevealed}>{children}</CitationText>
+                  <CitationText references={references} onCitationClick={scrollToRef}>{children}</CitationText>
                 </span>
               );
             },
@@ -136,7 +130,7 @@ export const Markdown: React.FC<MarkdownProps> = ({
             ol: ({ children }) => <ol className="list-outside list-decimal pl-6 mb-4 space-y-3">{children}</ol>,
             li: ({ children }) => (
               <li className="text-[16px] font-normal text-brown-900 leading-7">
-                <CitationText references={references} onCitationClick={scrollToRef} verifiedClaims={verifiedClaims} claimsRevealed={claimsRevealed}>{children}</CitationText>
+                <CitationText references={references} onCitationClick={scrollToRef}>{children}</CitationText>
               </li>
             ),
             h1: ({ children }) => (
@@ -247,12 +241,12 @@ export const Markdown: React.FC<MarkdownProps> = ({
             ),
             th: ({ children }) => (
               <th className="px-4 py-2.5 text-left text-[12px] font-medium text-brown-900 tracking-tight">
-                <CitationText references={references} onCitationClick={scrollToRef} verifiedClaims={verifiedClaims} claimsRevealed={claimsRevealed}>{children}</CitationText>
+                <CitationText references={references} onCitationClick={scrollToRef}>{children}</CitationText>
               </th>
             ),
             td: ({ children }) => (
               <td className="px-4 py-2.5 text-[14px] font-normal text-brown-900">
-                <CitationText references={references} onCitationClick={scrollToRef} verifiedClaims={verifiedClaims} claimsRevealed={claimsRevealed}>{children}</CitationText>
+                <CitationText references={references} onCitationClick={scrollToRef}>{children}</CitationText>
               </td>
             ),
           }}

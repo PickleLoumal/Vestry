@@ -5,6 +5,7 @@ import type {
   RunCompletedEvent,
   RuntimeStreamEvent,
   SourceRow,
+  VerifiedClaim,
 } from '@/shared/api/streaming'
 import {
   useCallback,
@@ -85,6 +86,7 @@ const buildLoadingMessage = (
   approvals: [],
   usage: null,
   durationMs: null,
+  verifiedClaims: [],
   formulaFactIds: {},
   selectedFactId: null,
 })
@@ -202,6 +204,7 @@ export function useAgentAnalyzeStream({
     let terminalEventReceived = false
     let streamedMarkdown = ''
     let collectedFacts: FactRow[] = []
+    let collectedVerifiedClaims: VerifiedClaim[] = []
     let collectedSources: SourceRow[] = []
 
     const upsertSources = (sources: SourceRow[]) => {
@@ -228,6 +231,21 @@ export function useAgentAnalyzeStream({
       for (const fact of facts) {
         collectedFacts = upsertFactRows(collectedFacts, fact)
         dispatchChatHistory(chatPageActions.upsertFact(loadingMessageId, fact))
+      }
+    }
+
+    const upsertVerifiedClaims = (claims: VerifiedClaim[]) => {
+      for (const claim of claims) {
+        const nextIndex = collectedVerifiedClaims.findIndex(
+          (existing) => existing.fact_id === claim.fact_id
+        )
+        if (nextIndex < 0) {
+          collectedVerifiedClaims = [...collectedVerifiedClaims, claim]
+          continue
+        }
+        collectedVerifiedClaims = collectedVerifiedClaims.map((existing, index) =>
+          index === nextIndex ? claim : existing
+        )
       }
     }
 
@@ -283,6 +301,7 @@ export function useAgentAnalyzeStream({
           approvals: [],
           usage: payload.output.usage ?? null,
           durationMs: payload.output.duration_ms ?? null,
+          verifiedClaims: collectedVerifiedClaims,
           formulas: {},
           formulaFactIds: {},
           timestamp: getTimeCode(),
@@ -332,6 +351,7 @@ export function useAgentAnalyzeStream({
           addRuntimeEvent(payload)
           upsertSources(sourceRowsFromRuntimeProvenance(payload.provenance))
           upsertFacts(factRowsFromRuntimeRecords(payload.evidence, payload.provenance))
+          upsertVerifiedClaims(payload.claims)
         },
         onArtifact: (payload) => {
           addRuntimeEvent(payload)

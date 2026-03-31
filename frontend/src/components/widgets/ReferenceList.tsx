@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react'
 
 import { cn } from '../../lib/utils'
-import type { DataReference, FactRow } from '@/shared/api/streaming'
+import type { DataReference, FactRow, VerifiedClaim } from '@/shared/api/streaming'
 
 interface ReferenceListProps {
   facts?: FactRow[]
+  verifiedClaims?: VerifiedClaim[]
   references?: DataReference[]
   selectedFactId?: string | null
   scopeId?: string
@@ -50,13 +51,31 @@ const getScopedPanelId = (kind: 'fact' | 'ref', itemId: string, scopeId?: string
 /**
  * ReferenceList - structured fact evidence panel with legacy reference fallback.
  */
+const verificationBadge = (claim: VerifiedClaim | undefined) => {
+  if (!claim) return null
+  const pct = Math.round(claim.confidence * 100)
+  const color =
+    claim.confidence >= 0.9
+      ? 'text-emerald-600 bg-emerald-50'
+      : claim.confidence >= 0.7
+        ? 'text-amber-600 bg-amber-50'
+        : 'text-red-500 bg-red-50'
+  return (
+    <span className={cn('text-[10px] font-medium tabular-nums px-1 py-0.5 rounded-sm', color)}>
+      {pct}% {claim.match_type}
+    </span>
+  )
+}
+
 export const ReferenceList = ({
   facts = [],
+  verifiedClaims = [],
   references = [],
   selectedFactId = null,
   scopeId,
   defaultOpen = false,
 }: ReferenceListProps) => {
+  const claimLookup = new Map(verifiedClaims.map((c) => [c.fact_id, c]))
   const [isOpen, setIsOpen] = useState(defaultOpen)
 
   useEffect(() => {
@@ -133,6 +152,7 @@ export const ReferenceList = ({
                       >
                         {fact.source}
                       </span>
+                      {verificationBadge(claimLookup.get(fact.id))}
                     </div>
 
                     <div className="mt-1 flex flex-wrap gap-x-2 gap-y-1 text-[11px] text-zinc-500">

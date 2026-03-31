@@ -9,6 +9,7 @@ import type { VerificationEventEvent } from './verificationEventEvent'
 import type { VerificationEventNode } from './verificationEventNode'
 import type { VerificationEventStatus } from './verificationEventStatus'
 import type { ProvenanceRecord } from './provenanceRecord'
+import type { VerifiedClaim } from './verifiedClaim'
 import type { VerificationIssue } from './verificationIssue'
 import type { EvidenceRecord } from './evidenceRecord'
 
@@ -29,6 +30,7 @@ export interface VerificationEvent {
   /** @minLength 1 */
   summary: string
   provenance?: ProvenanceRecord[]
+  claims?: VerifiedClaim[]
   issues?: VerificationIssue[]
   evidence?: EvidenceRecord[]
 }

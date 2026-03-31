@@ -4,6 +4,7 @@ import operator
 import time
 from typing import Annotated, TypedDict
 
+from vestry.presentation.schemas.streaming import FactRow
 from vestry.runtime import (
     AnswerPayload,
     ArtifactPayload,
@@ -14,6 +15,7 @@ from vestry.runtime import (
     RunError,
     RunOutput,
     TokenUsage,
+    VerifiedClaim,
 )
 
 from .types import (
@@ -41,6 +43,8 @@ class RuntimeGraphState(TypedDict):
     evidence: Annotated[list[EvidenceRecord], operator.add]
     artifacts: Annotated[list[ArtifactPayload], operator.add]
     answer_chunks: Annotated[list[str], operator.add]
+    collected_facts: list[FactRow]
+    verified_claims: list[VerifiedClaim]
     final_answer: AnswerPayload | None
     usage: TokenUsage | None
     duration_ms: int | None
@@ -66,6 +70,8 @@ def build_initial_state(
         evidence=[],
         artifacts=[],
         answer_chunks=[],
+        collected_facts=[],
+        verified_claims=[],
         final_answer=None,
         usage=None,
         duration_ms=None,
@@ -92,6 +98,8 @@ def build_node_context(
         evidence=tuple(state["evidence"]),
         artifacts=tuple(state["artifacts"]),
         answer_chunks=tuple(state["answer_chunks"]),
+        collected_facts=tuple(state["collected_facts"]),
+        verified_claims=tuple(state["verified_claims"]),
         final_answer=state["final_answer"],
         usage=state["usage"],
         output=state["output"],
@@ -108,6 +116,8 @@ def state_to_result(state: RuntimeGraphState) -> GraphRunResult:
         phase_history=tuple(state["phase_history"]),
         events=tuple(state["events"]),
         context=state["context"],
+        collected_facts=tuple(state["collected_facts"]),
+        verified_claims=tuple(state["verified_claims"]),
         output=state["output"],
         error=state["error"],
     )

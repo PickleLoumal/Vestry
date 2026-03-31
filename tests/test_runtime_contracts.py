@@ -28,6 +28,7 @@ from vestry.runtime import (
     ToolCallEvent,
     ToolResultEvent,
     VerificationEvent,
+    VerifiedClaim,
 )
 
 
@@ -80,6 +81,22 @@ def _artifact_payload(**overrides: object) -> dict[str, object]:
         },
         "provenance_ids": ["prov_ledger_1"],
         "metadata": {"renderer": "table"},
+    }
+    payload.update(overrides)
+    return payload
+
+
+def _verified_claim(**overrides: object) -> dict[str, object]:
+    payload: dict[str, object] = {
+        "fact_id": "q_001",
+        "label": "Runway",
+        "source": "calc",
+        "display_value": "7.2 months",
+        "numeric_value": 7.2,
+        "unit": "months",
+        "match_type": "exact",
+        "confidence": 1.0,
+        "tooltip": "Source: Calc | 7.2 months",
     }
     payload.update(overrides)
     return payload
@@ -328,6 +345,7 @@ def test_runtime_dtos_are_frozen_and_tuple_backed() -> None:
     provenance = ProvenanceRecord.model_validate(_provenance_record())
     evidence = EvidenceRecord.model_validate(_evidence_record())
     artifact = ArtifactPayload.model_validate(_artifact_payload())
+    claim = VerifiedClaim.model_validate(_verified_claim())
 
     payload = EvidencePayload(
         records=[evidence],
@@ -351,6 +369,7 @@ def test_runtime_dtos_are_frozen_and_tuple_backed() -> None:
         status="passed",
         summary="Evidence links are intact.",
         provenance=[provenance],
+        claims=[claim],
         evidence=[evidence],
         issues=[],
     )
@@ -369,6 +388,7 @@ def test_runtime_dtos_are_frozen_and_tuple_backed() -> None:
     assert isinstance(tool_result.evidence, tuple)
     assert isinstance(tool_result.artifacts, tuple)
     assert isinstance(verification.provenance, tuple)
+    assert isinstance(verification.claims, tuple)
     assert isinstance(verification.evidence, tuple)
     assert isinstance(verification.issues, tuple)
     assert isinstance(output.artifacts, tuple)
@@ -382,6 +402,8 @@ def test_runtime_dtos_are_frozen_and_tuple_backed() -> None:
         evidence.provenance_ids.append("prov_other")
     with pytest.raises(AttributeError):
         tool_result.evidence.append(evidence)
+    with pytest.raises(AttributeError):
+        verification.claims.append(claim)
     with pytest.raises(AttributeError):
         verification.issues.append(
             {"severity": "warning", "message": "late mutation"}

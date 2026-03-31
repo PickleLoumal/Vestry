@@ -13,6 +13,7 @@ import type {
   ApprovalRow,
   SourceRow,
   UsageSummary,
+  VerifiedClaim,
 } from '@/shared/api/streaming';
 
 // Re-export for convenience
@@ -59,6 +60,8 @@ export interface ChatMessage {
   parts?: AnalysisPart[] | null;
   /** Structured facts backing the narrative */
   facts?: FactRow[];
+  /** Deterministic Guardian verification results for this answer */
+  verifiedClaims?: VerifiedClaim[];
   /** Structured external sources emitted by native tools */
   sources?: SourceRow[];
   /** Approval cards for pending ledger mutations */

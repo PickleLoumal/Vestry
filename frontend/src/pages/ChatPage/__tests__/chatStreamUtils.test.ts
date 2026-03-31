@@ -150,6 +150,53 @@ describe('factRowsFromRuntimeEvidence', () => {
     })
   })
 
+  it('prefers preserved fact source and kind over market heuristics', () => {
+    const rows = factRowsFromRuntimeEvidence({
+      records: [
+        {
+          record_id: 'evidence-fx-1',
+          kind: 'metric',
+          label: 'FX USD_HKD',
+          summary: 'Live FX quote',
+          value: 7.8361,
+          confidence: 1,
+          provenance_ids: ['prov-market-fx-1'],
+          metadata: {
+            display_value: '7.836100',
+            unit: 'rate',
+            source: 'scout',
+            fact_kind: 'metric',
+            fact_scope: 'external_market',
+            tool_name: 'market_fx_rates',
+            field_path: 'rates.USD_HKD',
+            url: 'https://example.com/fx/usd-hkd',
+            display_order: 1,
+          },
+        },
+      ],
+      provenance: [
+        {
+          provenance_id: 'prov-market-fx-1',
+          source_kind: 'market',
+          title: 'FX USD_HKD',
+          locator: { uri: 'https://example.com/fx/usd-hkd', path: 'rates.USD_HKD' },
+          metadata: {},
+        },
+      ],
+    })
+
+    expect(rows).toHaveLength(1)
+    expect(rows[0]).toMatchObject({
+      id: 'evidence-fx-1',
+      source: 'scout',
+      kind: 'metric',
+      display_value: '7.836100',
+      fact_scope: 'external_market',
+      tool_name: 'market_fx_rates',
+      url: 'https://example.com/fx/usd-hkd',
+    })
+  })
+
   it('drops non-http provenance URIs from user-visible source rows', () => {
     const rows = sourceRowsFromRuntimeProvenance([
       {
@@ -896,6 +943,39 @@ describe('analysis parts and facts', () => {
         id: 'fact-1',
         tool_name: 'context_preflight',
         url: 'https://example.com/runway-report',
+      }),
+    ])
+  })
+
+  it('upsertFactRows preserves fact identity fields on duplicate ids', () => {
+    const original: FactRow = {
+      id: 'fact-1',
+      source: 'scout',
+      kind: 'metric',
+      label: 'FX USD_HKD',
+      display_value: '7.836100',
+      query_timestamp: '2026-03-31T00:38:00Z',
+      fact_scope: 'external_market',
+      tool_name: 'market_fx_rates',
+      url: 'https://example.com/fx/usd-hkd',
+    }
+    const weaker: FactRow = {
+      ...original,
+      source: 'quant',
+      kind: 'price',
+      fact_scope: 'derived',
+      tool_name: undefined,
+      url: undefined,
+    }
+
+    expect(upsertFactRows([original], weaker)).toEqual([
+      expect.objectContaining({
+        id: 'fact-1',
+        source: 'scout',
+        kind: 'metric',
+        fact_scope: 'external_market',
+        tool_name: 'market_fx_rates',
+        url: 'https://example.com/fx/usd-hkd',
       }),
     ])
   })

@@ -626,12 +626,45 @@ async def test_graph_runtime_service_invocation_traverses_phases_and_builds_runt
         ToolResultRecord,
         VerificationRecord,
     )
+    from vestry.runtime import VerifiedClaim
     from vestry.runtime.graph_service import GraphRunRequest, GraphRuntimeService
 
     provenance = _provenance_record()
     evidence = _evidence_record()
     artifact = _artifact_payload()
     phase_artifact = _artifact_payload(artifact_id="artifact_runway_summary")
+    fact_row = {
+        "id": "q_001",
+        "source": "calc",
+        "kind": "metric",
+        "label": "Runway",
+        "numeric_value": 8.4,
+        "display_value": "8.4 months",
+        "unit": "months",
+        "currency": None,
+        "query_timestamp": "2026-03-30T00:00:00Z",
+        "tool_name": "quant_deep_scan",
+        "api_endpoint": "quant://deep_scan",
+        "field_path": "metrics.survival_runway.months",
+        "raw_fields": ["metrics.survival_runway.months"],
+        "url": None,
+        "calculation_method": "cash balance / monthly burn",
+        "confidence": 1.0,
+        "fact_scope": "user_financial",
+        "group": "summary",
+        "display_order": 1,
+    }
+    verified_claim = VerifiedClaim(
+        fact_id="q_001",
+        label="Runway",
+        source="calc",
+        display_value="8.4 months",
+        numeric_value=8.4,
+        unit="months",
+        match_type="exact",
+        confidence=1.0,
+        tooltip="Source: Calc | 8.4 months",
+    )
     seen_current_phases: list[GraphPhase] = []
 
     async def _planning(context):
@@ -688,6 +721,7 @@ async def test_graph_runtime_service_invocation_traverses_phases_and_builds_runt
         return GraphNodeResult(
             provenance=(provenance,),
             artifacts=(phase_artifact,),
+            collected_facts=(fact_row,),
             answer_chunks=("Runway looks stable at 8.4 months.",),
             final_answer=AnswerPayload(
                 format="markdown",
@@ -695,12 +729,17 @@ async def test_graph_runtime_service_invocation_traverses_phases_and_builds_runt
             ),
         )
 
-    async def _verification(_context):
+    async def _verification(context):
+        assert len(context.collected_facts) == 1
+        assert context.collected_facts[0].id == "q_001"
+        assert context.verified_claims == ()
         return GraphNodeResult(
+            verified_claims=(verified_claim,),
             verification=VerificationRecord(
                 status="passed",
                 summary="Verified runway against the deterministic ledger snapshot.",
                 provenance=(provenance,),
+                claims=(verified_claim,),
                 evidence=(evidence,),
             )
         )
@@ -751,6 +790,8 @@ async def test_graph_runtime_service_invocation_traverses_phases_and_builds_runt
     }
     assert result.output is not None
     assert result.output.answer.text == "Runway looks stable at 8.4 months."
+    assert result.collected_facts[0].id == "q_001"
+    assert result.verified_claims[0].fact_id == "q_001"
     assert result.output.evidence.records[0].record_id == "evidence_runway"
     assert result.output.evidence.provenance[0].provenance_id == "prov_ledger_runway"
     assert result.output.artifacts[0].artifact_id == "artifact_runway_table"
@@ -763,6 +804,10 @@ async def test_graph_runtime_service_invocation_traverses_phases_and_builds_runt
     assert any(isinstance(event, ToolCallEvent) for event in result.events)
     assert any(isinstance(event, ToolResultEvent) for event in result.events)
     assert any(isinstance(event, VerificationEvent) for event in result.events)
+    verification_event = next(
+        event for event in result.events if isinstance(event, VerificationEvent)
+    )
+    assert verification_event.claims[0].fact_id == "q_001"
     assert any(
         isinstance(event, ArtifactEvent)
         and event.artifact.artifact_id == "artifact_runway_summary"
@@ -845,7 +890,7 @@ async def test_graph_runtime_service_stream_yields_incremental_events_and_termin
     assert result_updates[0].result.output is not None
     assert result_updates[0].result.output.answer.text == "Runway remains healthy."
     assert events[0].event == "run_started"
-    assert any(event.event == "answer_delta" for event in events)
+    assert any(event.event == "phase" for event in events)
     assert events[-1].event == "run_completed"
 
 

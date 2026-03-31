@@ -1,127 +1,101 @@
-"""
-Unit tests for Guardian quant-tool integration after MCP removal.
-"""
+"""Guardian fact-id verification coverage."""
 
 from __future__ import annotations
-
-import json
-from types import SimpleNamespace
-from unittest.mock import AsyncMock
 
 import pytest
 
 from vestry.agents.guardian.agent import GuardianAgent
-from vestry.agents.guardian.verification import GroundTruthEntry
 
 
-class _FakeLLM:
-    def __init__(self, *, enabled: bool, response: str = '{"formulas": []}') -> None:
-        self.enabled = enabled
-        self._response = response
+class _DisabledLLM:
+    enabled = False
 
-    async def chat(self, **_kwargs):
-        return self._response
+    async def chat(self, **_kwargs):  # pragma: no cover - should never be used
+        raise AssertionError("verify_facts must remain deterministic")
 
 
-def test_get_quant_tool_docs_only_includes_relevant_tools():
-    guardian = GuardianAgent(
-        llm_client=_FakeLLM(enabled=False),
-        quant_tools=[
-            SimpleNamespace(name="quant_eval_formula", description="Evaluate formulas"),
-            SimpleNamespace(name="valuation_debt_score", description="Debt scoring"),
-            SimpleNamespace(name="irrelevant_tool", description="Should not appear"),
-        ],
-    )
-
-    docs = guardian._get_quant_tool_docs()
-    assert "quant_eval_formula" in docs
-    assert "valuation_debt_score" in docs
-    assert "irrelevant_tool" not in docs
-
-
-@pytest.mark.asyncio
-async def test_secondary_verify_returns_empty_without_injected_dependencies():
-    guardian = GuardianAgent(
-        llm_client=_FakeLLM(enabled=True),
-        eval_formula_impl=None,
-        quant_agent=None,
-        quant_tools=[],
-    )
-
-    claims = await guardian._secondary_verify(
-        unconfirmed=[{"text": "5.5%", "label": "Debt ratio", "value": 5.5, "unit": "%"}],
-        registry=[
-            GroundTruthEntry(
-                label="Net Worth",
-                value=100000,
-                display_value="HKD 100,000",
-                source="quant",
-                unit="HKD",
-            )
-        ],
-        references=None,
-    )
-
-    assert claims == []
+def _fact(
+    *,
+    fact_id: str = "q_001",
+    label: str = "Runway",
+    numeric_value: float | None = 7.5,
+    display_value: str = "7.5 months",
+    unit: str | None = "months",
+) -> dict[str, object]:
+    return {
+        "id": fact_id,
+        "source": "calc",
+        "kind": "metric",
+        "label": label,
+        "numeric_value": numeric_value,
+        "display_value": display_value,
+        "unit": unit,
+        "currency": None,
+        "query_timestamp": "2026-03-30T00:00:00Z",
+        "tool_name": "quant_deep_scan",
+        "api_endpoint": "quant://deep_scan",
+        "field_path": "metrics.survival_runway.months",
+        "raw_fields": ["metrics.survival_runway.months"],
+        "url": None,
+        "calculation_method": "liquid assets / burn rate",
+        "confidence": 1.0,
+        "fact_scope": "user_financial",
+        "group": "summary",
+        "display_order": 1,
+    }
 
 
 @pytest.mark.asyncio
-async def test_secondary_verify_uses_llm_formulas_and_quant_eval_impl():
-    llm_response = json.dumps(
-        {
-            "formulas": [
-                {
-                    "index": 0,
-                    "formula": "total_liabilities / net_worth * 100",
-                    "expected": 5.5,
-                    "label": "debt ratio",
-                }
-            ]
-        }
-    )
-    eval_formula_impl = AsyncMock(
-        return_value={
-            "results": [
-                {
-                    "ok": True,
-                    "computed": 5.4,
-                    "formula": "total_liabilities / net_worth * 100",
-                    "match": True,
-                    "rel_error": 0.01,
-                }
-            ]
-        }
+async def test_verify_facts_emits_verified_claim_for_fact_token() -> None:
+    guardian = GuardianAgent(llm_client=_DisabledLLM())
+
+    result = await guardian.verify_facts(
+        "Runway remains {{FACT:q_001}} after the adjustment.",
+        [_fact()],
     )
 
-    guardian = GuardianAgent(
-        llm_client=_FakeLLM(enabled=True, response=llm_response),
-        eval_formula_impl=eval_formula_impl,
-        quant_agent=SimpleNamespace(name="quant-agent"),
-        quant_tools=[SimpleNamespace(name="quant_eval_formula", description="Evaluate")],
+    assert [claim.fact_id for claim in result.claims] == ["q_001"]
+    assert result.claims[0].match_type == "exact"
+    assert result.claims[0].source == "calc"
+    assert list(result.issues) == []
+
+
+@pytest.mark.asyncio
+async def test_verify_facts_reports_orphan_fact_tokens() -> None:
+    guardian = GuardianAgent(llm_client=_DisabledLLM())
+
+    result = await guardian.verify_facts(
+        "Runway remains {{FACT:q_missing}} after the adjustment.",
+        [_fact()],
     )
 
-    claims = await guardian._secondary_verify(
-        unconfirmed=[{"text": "5.5%", "label": "Debt Ratio", "value": 5.5, "unit": "%"}],
-        registry=[
-            GroundTruthEntry(
-                label="Net Worth",
-                value=100000,
-                display_value="HKD 100,000",
-                source="quant",
-                unit="HKD",
-            ),
-            GroundTruthEntry(
-                label="Total Liabilities",
-                value=5500,
-                display_value="HKD 5,500",
-                source="quant",
-                unit="HKD",
-            ),
-        ],
-        references=None,
+    assert list(result.claims) == []
+    assert len(result.issues) == 1
+    assert result.issues[0].message == "Fact token references missing fact row: q_missing"
+
+
+@pytest.mark.asyncio
+async def test_verify_facts_falls_back_to_bare_number_matching() -> None:
+    guardian = GuardianAgent(llm_client=_DisabledLLM())
+
+    result = await guardian.verify_facts(
+        "Runway remains 7.5 months after the adjustment.",
+        [_fact()],
     )
 
-    eval_formula_impl.assert_awaited_once()
-    assert len(claims) == 1
-    assert claims[0].source == "quant"
-    assert claims[0].match_type in {"exact", "corrected"}
+    assert [claim.fact_id for claim in result.claims] == ["q_001"]
+    assert result.claims[0].match_type == "exact"
+    assert list(result.issues) == []
+
+
+@pytest.mark.asyncio
+async def test_verify_facts_avoids_double_counting_token_and_bare_number() -> None:
+    guardian = GuardianAgent(llm_client=_DisabledLLM())
+
+    result = await guardian.verify_facts(
+        "Runway remains {{FACT:q_001}} (7.5 months) after the adjustment.",
+        [_fact()],
+    )
+
+    assert [claim.fact_id for claim in result.claims] == ["q_001"]
+    assert list(result.issues) == []

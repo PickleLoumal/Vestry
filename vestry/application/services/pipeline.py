@@ -620,6 +620,7 @@ class PipelineService:
                     "formulas": i.formulas,
                     "parts": i.parts,
                     "facts": i.facts,
+                    "verified_claims": i.verified_claims,
                     "formula_fact_ids": i.formula_fact_ids,
                     "approvals": i.approvals,
                     "created_at": i.created_at.isoformat(),

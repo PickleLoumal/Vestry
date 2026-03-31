@@ -52,6 +52,7 @@ def _interaction_to_history_row(interaction: Interaction) -> dict[str, Any]:
         "parts": interaction.parts,
         "document": interaction.document,
         "facts": interaction.facts,
+        "verified_claims": interaction.verified_claims,
         "formula_fact_ids": interaction.formula_fact_ids,
         "approvals": interaction.approvals,
         "stream_version": interaction.stream_version,

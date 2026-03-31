@@ -81,6 +81,19 @@ async def test_store_and_retrieve_structured_interaction_fields(memory_service: 
     ]
     formulas = {"opportunity_cost": r"\frac{a}{b}"}
     formula_fact_ids = {"opportunity_cost": ["fact_0001"]}
+    verified_claims = [
+        {
+            "fact_id": "fact_0001",
+            "label": "Net Worth",
+            "source": "quant",
+            "display_value": "HKD 1",
+            "numeric_value": 1.0,
+            "unit": "HKD",
+            "match_type": "exact",
+            "confidence": 1.0,
+            "tooltip": "Source: Quant | HKD 1",
+        }
+    ]
 
     interaction = Interaction(
         interaction_id=str(uuid.uuid4()),
@@ -99,6 +112,7 @@ async def test_store_and_retrieve_structured_interaction_fields(memory_service: 
         parts=parts,
         document={"blocks": [], "kind": "ignored-legacy-shape"},
         facts=facts,
+        verified_claims=verified_claims,
         formula_fact_ids=formula_fact_ids,
         stream_version="ndjson_v1",
         success=True,
@@ -113,6 +127,7 @@ async def test_store_and_retrieve_structured_interaction_fields(memory_service: 
     assert got.parts == parts
     assert got.document is None
     assert got.facts == facts
+    assert got.verified_claims == verified_claims
     assert got.formulas == formulas
     assert got.formula_fact_ids == formula_fact_ids
     assert got.stream_version == "ndjson_v1"
@@ -122,7 +137,7 @@ async def test_store_and_retrieve_structured_interaction_fields(memory_service: 
 
     async with memory_service._connection() as conn:
         row = await conn.fetchrow(
-            "SELECT parts, document, markdown_compat FROM rag_conversations WHERE id = $1",
+            "SELECT parts, document, markdown_compat, verified_claims FROM rag_conversations WHERE id = $1",
             interaction.interaction_id,
         )
     assert row is not None
@@ -130,6 +145,12 @@ async def test_store_and_retrieve_structured_interaction_fields(memory_service: 
     assert stored_parts == parts
     assert row["document"] is None
     assert row["markdown_compat"] is None
+    stored_verified_claims = (
+        json.loads(row["verified_claims"])
+        if isinstance(row["verified_claims"], str)
+        else row["verified_claims"]
+    )
+    assert stored_verified_claims == verified_claims
 
     deleted = await memory_service.delete_session(session_id)
     assert deleted >= 1
@@ -151,6 +172,19 @@ async def test_retrieve_similar_round_trips_structured_fields(memory_service: Me
     facts: list[dict[str, Any]] = [{"id": "fact_0001", "label": "L"}]
     formulas = {"k": r"\alpha"}
     formula_fact_ids = {"k": ["fact_0001"]}
+    verified_claims = [
+        {
+            "fact_id": "fact_0001",
+            "label": "L",
+            "source": "quant",
+            "display_value": "1",
+            "numeric_value": 1.0,
+            "unit": None,
+            "match_type": "exact",
+            "confidence": 1.0,
+            "tooltip": "Source: Quant | 1",
+        }
+    ]
 
     interaction = Interaction(
         interaction_id=str(uuid.uuid4()),
@@ -169,6 +203,7 @@ async def test_retrieve_similar_round_trips_structured_fields(memory_service: Me
         parts=parts,
         document={"blocks": [], "kind": "ignored"},
         facts=facts,
+        verified_claims=verified_claims,
         formula_fact_ids=formula_fact_ids,
         stream_version="ndjson_v1",
         success=True,
@@ -186,6 +221,7 @@ async def test_retrieve_similar_round_trips_structured_fields(memory_service: Me
     assert ours.parts == parts
     assert ours.document is None
     assert ours.facts == facts
+    assert ours.verified_claims == verified_claims
     assert ours.formulas == formulas
     assert ours.formula_fact_ids == formula_fact_ids
     assert ours.stream_version == "ndjson_v1"
@@ -241,6 +277,19 @@ async def test_analysis_session_history_normalizes_legacy_and_structured_shapes(
                     "formulas": {"k": "v"},
                     "parts": [{"type": "text", "text": "Structured answer"}],
                     "facts": [{"id": "fact_0001", "label": "L"}],
+                    "verified_claims": [
+                        {
+                            "fact_id": "fact_0001",
+                            "label": "L",
+                            "source": "quant",
+                            "display_value": "1",
+                            "numeric_value": 1.0,
+                            "unit": None,
+                            "match_type": "exact",
+                            "confidence": 1.0,
+                            "tooltip": "Source: Quant | 1",
+                        }
+                    ],
                     "formula_fact_ids": {"k": ["fact_0001"]},
                     "stream_version": "ndjson_v1",
                     "markdown_compat": "## Structured answer",
@@ -265,6 +314,19 @@ async def test_analysis_session_history_normalizes_legacy_and_structured_shapes(
     new = hist[1]
     assert new["parts"] == [{"type": "text", "text": "Structured answer"}]
     assert new["facts"] == [{"id": "fact_0001", "label": "L"}]
+    assert new["verified_claims"] == [
+        {
+            "fact_id": "fact_0001",
+            "label": "L",
+            "source": "quant",
+            "display_value": "1",
+            "numeric_value": 1.0,
+            "unit": None,
+            "match_type": "exact",
+            "confidence": 1.0,
+            "tooltip": "Source: Quant | 1",
+        }
+    ]
     assert new["formula_fact_ids"] == {"k": ["fact_0001"]}
     assert new["success"] is True
     assert "document" not in new
@@ -392,6 +454,19 @@ async def test_pipeline_get_session_history_includes_structured_fields_from_inte
                 parts=[{"type": "text", "text": "sum"}],
                 document={"x": 1},
                 facts=[{"id": "f1"}],
+                verified_claims=[
+                    {
+                        "fact_id": "f1",
+                        "label": "Runway",
+                        "source": "calc",
+                        "display_value": "7.5 months",
+                        "numeric_value": 7.5,
+                        "unit": "months",
+                        "match_type": "exact",
+                        "confidence": 1.0,
+                        "tooltip": "Source: Calc | 7.5 months",
+                    }
+                ],
                 formulas={"a": "b"},
                 formula_fact_ids={"a": ["f1"]},
                 stream_version="ndjson_v1",
@@ -412,6 +487,19 @@ async def test_pipeline_get_session_history_includes_structured_fields_from_inte
     row = out[0]
     assert row["parts"] == [{"type": "text", "text": "sum"}]
     assert row["facts"] == [{"id": "f1"}]
+    assert row["verified_claims"] == [
+        {
+            "fact_id": "f1",
+            "label": "Runway",
+            "source": "calc",
+            "display_value": "7.5 months",
+            "numeric_value": 7.5,
+            "unit": "months",
+            "match_type": "exact",
+            "confidence": 1.0,
+            "tooltip": "Source: Calc | 7.5 months",
+        }
+    ]
     assert row["formulas"] == {"a": "b"}
     assert row["formula_fact_ids"] == {"a": ["f1"]}
     assert "document" not in row

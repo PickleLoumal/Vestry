@@ -1,6 +1,6 @@
-import React, { useMemo, type CSSProperties } from 'react'
+import React, { useMemo } from 'react'
 import { cn } from '../../lib/utils'
-import type { DataReference, VerifiedClaim } from '@/shared/api/streaming'
+import type { DataReference } from '@/shared/api/streaming'
 
 /**
  * Citation System - Supports STRICT formats only:
@@ -231,105 +231,12 @@ export const parseCitations = (
   return parts.length > 0 ? parts : text
 }
 
-// =============================================================================
-// Verification Annotation Engine
-// =============================================================================
-
-interface AnnotatedSegment {
-  text: string
-  isClaim: boolean
-  claimIndex: number
-  claim?: VerifiedClaim
-}
-
-/**
- * Annotate text with verified claims by wrapping matched substrings with <mark>.
- * Scans left-to-right, resolves overlapping matches by earliest-start/longest-match.
- */
-function annotateVerifiedClaims(
-  text: string,
-  claims: VerifiedClaim[],
-  revealed: boolean,
-): React.ReactNode[] {
-  if (!claims.length) return [text]
-
-  // Find all claim.text occurrences in the text
-  type Match = { start: number; end: number; claimIndex: number; claim: VerifiedClaim }
-  const matches: Match[] = []
-
-  for (let ci = 0; ci < claims.length; ci++) {
-    const claim = claims[ci]
-    if (!claim.text) continue
-    let searchFrom = 0
-    // Find all occurrences of claim.text in text (case-insensitive)
-    const lowerText = text.toLowerCase()
-    const lowerClaim = claim.text.toLowerCase()
-    while (searchFrom < text.length) {
-      const idx = lowerText.indexOf(lowerClaim, searchFrom)
-      if (idx === -1) break
-      matches.push({ start: idx, end: idx + claim.text.length, claimIndex: ci, claim })
-      searchFrom = idx + 1
-    }
-  }
-
-  if (!matches.length) return [text]
-
-  // Sort by position (leftmost first), then by length (longest first for ties)
-  matches.sort((a, b) => a.start - b.start || (b.end - b.start) - (a.end - a.start))
-
-  // Build non-overlapping segments (greedy left-to-right)
-  const segments: AnnotatedSegment[] = []
-  let cursor = 0
-
-  for (const m of matches) {
-    if (m.start < cursor) continue // Skip overlapping match
-    if (m.start > cursor) {
-      segments.push({ text: text.slice(cursor, m.start), isClaim: false, claimIndex: -1 })
-    }
-    segments.push({
-      text: text.slice(m.start, m.end),
-      isClaim: true,
-      claimIndex: m.claimIndex,
-      claim: m.claim,
-    })
-    cursor = m.end
-  }
-
-  if (cursor < text.length) {
-    segments.push({ text: text.slice(cursor), isClaim: false, claimIndex: -1 })
-  }
-
-  return segments.map((seg, i) =>
-    seg.isClaim ? (
-      <mark
-        key={`vc-${i}`}
-        className={`verified-claim ${revealed ? 'revealed' : ''}`}
-        data-source={seg.claim!.source}
-        style={{ '--claim-index': seg.claimIndex } as CSSProperties}
-        title={seg.claim!.tooltip}
-      >
-        {seg.text}
-      </mark>
-    ) : (
-      <React.Fragment key={`vt-${i}`}>{seg.text}</React.Fragment>
-    ),
-  )
-}
-
-// =============================================================================
-// CitationText Component
-// =============================================================================
-
 interface CitationTextProps {
   children: React.ReactNode
   /** Data references for citation provenance matching */
   references?: DataReference[]
   /** Callback when user clicks a matched citation (scroll to reference list) */
   onCitationClick?: (refId: number) => void
-  /** Verified claims from Guardian for number annotation */
-  verifiedClaims?: VerifiedClaim[]
-  /** Whether claim annotations are revealed (staggered animation) */
-  claimsRevealed?: boolean
 }
 
 /**
@@ -343,48 +250,9 @@ export const CitationText: React.FC<CitationTextProps> = ({
   children,
   references = [],
   onCitationClick,
-  verifiedClaims,
-  claimsRevealed = false,
 }) => {
   const options = useMemo(() => ({ references, onCitationClick }), [references, onCitationClick])
-  const hasClaims = verifiedClaims && verifiedClaims.length > 0
-
-  /**
-   * Two-pass pipeline:
-   * 1. parseCitations() → resolves [[citations]] and [N] references
-   * 2. annotateVerifiedClaims() → wraps verified numbers with <mark>
-   * 
-   * Pass 2 only runs on plain-text segments left by pass 1.
-   */
-  const processText = (text: string): React.ReactNode => {
-    const citationResult = parseCitations(text, options)
-
-    if (!hasClaims) return citationResult
-
-    // If parseCitations returned a flat string (no citations found), annotate directly
-    if (typeof citationResult === 'string') {
-      return <>{annotateVerifiedClaims(citationResult, verifiedClaims!, claimsRevealed)}</>
-    }
-
-    // If it returned an array, annotate only string segments (preserve citation elements)
-    if (Array.isArray(citationResult)) {
-      return (
-        <>
-          {citationResult.map((part, i) =>
-            typeof part === 'string' ? (
-              <React.Fragment key={`ap-${i}`}>
-                {annotateVerifiedClaims(part, verifiedClaims!, claimsRevealed)}
-              </React.Fragment>
-            ) : (
-              <React.Fragment key={`ap-${i}`}>{part}</React.Fragment>
-            ),
-          )}
-        </>
-      )
-    }
-
-    return citationResult
-  }
+  const processText = (text: string): React.ReactNode => parseCitations(text, options)
 
   if (typeof children === 'string') {
     return <>{processText(children)}</>

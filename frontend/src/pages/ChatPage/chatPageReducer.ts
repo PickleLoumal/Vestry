@@ -3,6 +3,7 @@ import type {
   FactRow,
   SourceRow,
   UsageSummary,
+  VerifiedClaim,
 } from '@/shared/api/streaming'
 import {
   analysisPartsFromMarkdown,
@@ -24,6 +25,7 @@ export interface CommitAssistantDonePayload {
   messageId: number
   parts: AnalysisPart[]
   facts: FactRow[]
+  verifiedClaims: VerifiedClaim[]
   sources: SourceRow[]
   approvals: ApprovalRequest[]
   usage: UsageSummary | null
@@ -113,6 +115,7 @@ const commitAssistantDone = (
     content: derivedContent,
     parts: nextParts,
     facts: nextFacts,
+    verifiedClaims: payload.verifiedClaims ?? [],
     sources: payload.sources ?? [],
     approvals: payload.approvals ?? [],
     usage: payload.usage ?? null,

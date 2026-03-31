@@ -101,23 +101,26 @@ export const DataReferenceSchema = z.object({
 })
 
 export const VerifiedClaimSchema = z.object({
-  text: z.string(),
+  fact_id: z.string().min(1),
   label: z.string(),
-  ground_truth: z.union([z.number(), z.string()]),
   source: z.enum(['quant', 'calc', 'scout']),
-  match_type: z.enum(['exact', 'fuzzy', 'semantic']),
+  display_value: z.string().min(1),
+  numeric_value: z.number().nullable().optional(),
+  unit: z.string().nullable().optional(),
+  match_type: z.enum(['exact', 'fuzzy']),
   confidence: z.number().min(0).max(1),
-  reference_id: z.number().nullable().optional(),
   tooltip: z.string(),
 })
 
 export const VerificationMapSchema = z.object({
   claims: z.array(VerifiedClaimSchema),
-  total_numbers_found: z.number(),
-  total_verified: z.number(),
-  total_unverified: z.number(),
-  verification_time_ms: z.number(),
-  layer_used: z.string().default('deterministic'),
+  issues: z.array(
+    z.object({
+      severity: z.enum(['info', 'warning', 'error']),
+      message: z.string().min(1),
+      evidence_id: z.string().nullable().optional(),
+    })
+  ),
 })
 
 export type LogChunk = z.infer<typeof LogChunkSchema>

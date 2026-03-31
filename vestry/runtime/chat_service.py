@@ -3,6 +3,7 @@ from __future__ import annotations
 import uuid
 from collections.abc import AsyncGenerator, Iterable, Mapping
 from datetime import datetime, timezone
+import re
 from typing import Any
 
 from vestry.infrastructure.rag import Interaction, MemoryService
@@ -29,6 +30,10 @@ from vestry.runtime import (
 from vestry.runtime.graph_service import GraphRuntimeService
 
 logger = get_logger(__name__)
+_FACT_TOKEN_RE = re.compile(r"\{\{FACT:([^}]+)\}\}")
+_FACT_SOURCE_VALUES = {"quant", "calc", "scout"}
+_FACT_KIND_VALUES = {"metric", "price", "ratio", "cashflow", "simulation", "derived"}
+_FACT_SCOPE_VALUES = {"user_financial", "external_market", "derived"}
 
 
 def _normalize_provider(provider: str | None) -> ProviderName:
@@ -50,6 +55,58 @@ def _summarize_markdown(markdown: str) -> str:
     if len(summary) <= 300:
         return summary
     return f"{summary[:297].rstrip()}..."
+
+
+def _analysis_parts_from_markdown(markdown: str) -> list[dict[str, str]]:
+    if not markdown.strip():
+        return []
+
+    parts: list[dict[str, str]] = []
+    last_index = 0
+    for match in _FACT_TOKEN_RE.finditer(markdown):
+        token_index = match.start()
+        fact_id = (match.group(1) or "").strip()
+        if token_index > last_index:
+            parts.append({"type": "text", "text": markdown[last_index:token_index]})
+        if fact_id:
+            parts.append({"type": "ref", "fact_id": fact_id})
+        else:
+            parts.append({"type": "text", "text": match.group(0)})
+        last_index = match.end()
+
+    if last_index < len(markdown):
+        parts.append({"type": "text", "text": markdown[last_index:]})
+
+    return parts if parts else [{"type": "text", "text": markdown}]
+
+
+def _display_markdown_from_parts(
+    parts: list[dict[str, str]],
+    facts: list[dict[str, object]] | None,
+) -> str:
+    if not parts:
+        return ""
+    fact_lookup = {
+        fact["id"]: fact.get("display_value")
+        for fact in facts or []
+        if isinstance(fact.get("id"), str)
+    }
+    fragments: list[str] = []
+    for part in parts:
+        if part.get("type") == "text":
+            text = part.get("text")
+            if isinstance(text, str):
+                fragments.append(text)
+            continue
+        if part.get("type") == "ref":
+            fact_id = part.get("fact_id")
+            if isinstance(fact_id, str):
+                display_value = fact_lookup.get(fact_id)
+                if isinstance(display_value, str) and display_value:
+                    fragments.append(display_value)
+                else:
+                    fragments.append(f"[{fact_id}]")
+    return "".join(fragments)
 
 
 def _normalized_string(value: object) -> str | None:
@@ -87,6 +144,30 @@ def _string_list_from_mapping(
     return normalized or None
 
 
+def _fact_source_from_mapping(
+    mapping: Mapping[str, object] | None,
+    key: str = "source",
+) -> str | None:
+    value = _string_from_mapping(mapping, key)
+    return value if value in _FACT_SOURCE_VALUES else None
+
+
+def _fact_kind_from_mapping(
+    mapping: Mapping[str, object] | None,
+    key: str = "fact_kind",
+) -> str | None:
+    value = _string_from_mapping(mapping, key)
+    return value if value in _FACT_KIND_VALUES else None
+
+
+def _fact_scope_from_mapping(
+    mapping: Mapping[str, object] | None,
+    key: str = "fact_scope",
+) -> str | None:
+    value = _string_from_mapping(mapping, key)
+    return value if value in _FACT_SCOPE_VALUES else None
+
+
 def _first_primitive_entry(
     value: object,
 ) -> tuple[str | None, str | int | float | bool] | None:
@@ -107,6 +188,10 @@ def _source_from_evidence(
     record: EvidenceRecord,
     provenance: ProvenanceRecord | None,
 ) -> str:
+    metadata = record.metadata if isinstance(record.metadata, Mapping) else None
+    explicit = _fact_source_from_mapping(metadata)
+    if explicit is not None:
+        return explicit
     if provenance is not None and provenance.source_kind == "ledger":
         return "quant"
     if provenance is not None and provenance.source_kind in {"web", "market", "document"}:
@@ -120,6 +205,10 @@ def _kind_from_evidence(
     record: EvidenceRecord,
     provenance: ProvenanceRecord | None,
 ) -> str:
+    metadata = record.metadata if isinstance(record.metadata, Mapping) else None
+    explicit = _fact_kind_from_mapping(metadata)
+    if explicit is not None:
+        return explicit
     if provenance is not None and provenance.source_kind == "market":
         return "price"
     if record.kind == "metric":
@@ -127,12 +216,31 @@ def _kind_from_evidence(
     return "derived"
 
 
-def _fact_scope_from_provenance(provenance: ProvenanceRecord | None) -> str:
+def _fact_scope_from_provenance(
+    record: EvidenceRecord,
+    provenance: ProvenanceRecord | None,
+) -> str:
+    metadata = record.metadata if isinstance(record.metadata, Mapping) else None
+    explicit = _fact_scope_from_mapping(metadata)
+    if explicit is not None:
+        return explicit
     if provenance is not None and provenance.source_kind == "ledger":
         return "user_financial"
     if provenance is not None and provenance.source_kind in {"web", "market", "document"}:
         return "external_market"
     return "derived"
+
+
+def _url_from_evidence(
+    record: EvidenceRecord,
+    provenance: ProvenanceRecord | None,
+) -> str | None:
+    metadata = record.metadata if isinstance(record.metadata, Mapping) else None
+    explicit = _string_from_mapping(metadata, "url")
+    if explicit is not None:
+        return explicit
+    locator = provenance.locator if provenance is not None else None
+    return _normalized_string(locator.uri) if locator is not None else None
 
 
 def _numeric_value_from_evidence(record: EvidenceRecord) -> float | None:
@@ -204,7 +312,7 @@ def _fact_rows_from_records(
         provenance = _linked_provenance(record, provenance_index)
         display_value, unit = _display_value_from_evidence(record)
         locator = provenance.locator if provenance is not None else None
-        url = _normalized_string(locator.uri) if locator is not None else None
+        url = _url_from_evidence(record, provenance)
         field_path = _string_from_mapping(metadata, "field_path")
         if field_path is None and locator is not None:
             field_path = _normalized_string(locator.path)
@@ -233,7 +341,7 @@ def _fact_rows_from_records(
                 )
                 or (record.summary if record.kind == "calculation" else None),
                 "confidence": record.confidence,
-                "fact_scope": _fact_scope_from_provenance(provenance),
+                "fact_scope": _fact_scope_from_provenance(record, provenance),
                 "group": _string_from_mapping(metadata, "group"),
                 "display_order": (
                     int(display_order)
@@ -267,6 +375,9 @@ def _upsert_fact_row(
 
         merged = dict(previous)
         merged.update(next_fact)
+        for key in ("source", "kind", "fact_scope"):
+            if previous.get(key) is not None:
+                merged[key] = previous.get(key)
         for key in (
             "numeric_value",
             "unit",
@@ -322,6 +433,22 @@ def _facts_from_events(
             facts = _upsert_fact_row(facts, fact)
 
     return facts or None
+
+
+def _verified_claims_from_events(
+    events: Iterable[RuntimeStreamEvent],
+) -> list[dict[str, object]] | None:
+    claims: list[dict[str, object]] = []
+    seen_fact_ids: set[str] = set()
+    for event in events:
+        if not isinstance(event, VerificationEvent):
+            continue
+        for claim in event.claims:
+            if claim.fact_id in seen_fact_ids:
+                continue
+            seen_fact_ids.add(claim.fact_id)
+            claims.append(claim.model_dump(mode="json"))
+    return claims or None
 
 
 class LangGraphChatService:
@@ -432,13 +559,26 @@ class LangGraphChatService:
 
         markdown = self._markdown_from_result(result)
         success = result.status is GraphRunStatus.COMPLETED
-        facts = _facts_from_events(events, result) if success else None
+        facts = (
+            [fact.model_dump(mode="json") for fact in result.collected_facts]
+            if success and result.collected_facts
+            else _facts_from_events(events, result) if success else None
+        )
+        verified_claims = (
+            [claim.model_dump(mode="json") for claim in result.verified_claims]
+            if success and result.verified_claims
+            else _verified_claims_from_events(events) if success else None
+        )
+        parts = _analysis_parts_from_markdown(markdown) if success else None
+        response_markdown = (
+            _display_markdown_from_parts(parts or [], facts) if success else markdown
+        )
         source_urls = self._collect_source_urls(events) if success else []
         interaction = Interaction(
             interaction_id=request.run_id,
             session_id=request.thread_id or request.run_id,
             query=request.query,
-            response_summary=_summarize_markdown(markdown),
+            response_summary=_summarize_markdown(response_markdown or markdown),
             tools_used=self._collect_tool_names(events),
             output_schema="langgraph_runtime",
             markdown=markdown,
@@ -451,8 +591,9 @@ class LangGraphChatService:
             reasoning_text=None,
             references=None,
             formulas=None,
-            parts=None,
+            parts=parts,
             facts=facts,
+            verified_claims=verified_claims,
             formula_fact_ids=None,
             approvals=None,
             stream_version="langgraph_runtime_v1",

@@ -16,12 +16,18 @@
 1. Ensure Docker daemon is running (`sudo dockerd &>/tmp/dockerd.log &` if needed)
 2. `docker compose up -d ledger_db` — wait for healthy
 3. `source venv/bin/activate && alembic upgrade head` — apply any pending migrations
-4. Start backend: `uvicorn vestry.presentation.app:app --reload --host 0.0.0.0 --port 8000 &`
+4. Start backend: `source venv/bin/activate && uvicorn vestry.presentation.app:app --reload --host 0.0.0.0 --port 8000 &`
 5. Start frontend: `cd frontend && npx vite --host 0.0.0.0 --port 5173 &`
 
 ### Auth
 
 All API endpoints require an `Authorization: Bearer <token>` header. In dev mode (no `VESTRY_API_TOKEN` env var), any token value works — e.g. `Bearer dev-token`.
+
+### Python environment (`venv`)
+
+- Local backend/tooling uses a **stdlib `venv` at the repo root** (`venv/`), not Poetry, Conda, or an implicit `.venv` unless the team documents a switch.
+- **Always** `source venv/bin/activate` before `uvicorn`, `alembic`, `pytest`, `just test`, `ruff`, or `pip install …` in a fresh shell. If imports or entrypoints fail with “module not found,” the first check is whether the active interpreter is `venv/bin/python`.
+- Cloud agents and docs should keep examples consistent with that path (`source venv/bin/activate && …`).
 
 ### Gotchas
 
@@ -45,8 +51,13 @@ See `CLAUDE.md` for the full command reference. Key commands:
 - When debugging, the user prefers checking evidence and official provider documentation over guessing.
 - **Commit messages:** Prefer Conventional Commits-style subject (`type(scope): imperative summary`), one blank line, then body as **`-` bullet lines** (same shape as `7e1b059` — multi-line, readable prose, not a single wrapped paragraph). Supply text for the user to paste; **do not** run `git commit` unless they explicitly ask.
 - **Git staging:** When they ask to commit only “this round” of work, `git add` just those paths; they may use `git reset --soft` to the parent commit and recommit with the supplied message.
+- When they push back on “quick fix” framing, they usually want a **traced hypothesis**: which layer owns the bug (UI → SSE client → API → LangGraph node → persistence), what was observed at each step, and a fix that survives the next scenario — not a single hotfix in isolation.
+- For fundraising or positioning copy, treat their draft as the source of truth for **voice, ICP, and stakes**. Revise in place; avoid swapping in generic VC-template structure unless they ask for a format change.
 
 ## Learned Workspace Facts
 
 - In `ThinkingBlock.tsx`, hooks must not run after conditional early returns; a `useMemo` placed below `if (!hasContent && !isComplete) return ...` once caused a full white screen after sending a chat message (Rules of Hooks violation).
 - If the chat “Thinking” shimmer appears to stall mid-sweep, inspect `ThinkingBlock` (motion `key`, stage label churn, CSS easing) before assuming the SSE or backend failed.
+- **Guardian / verification “not running”** is often a **integrations** problem, not a missing agent class: confirm the LangGraph branch actually emits verification events, that SSE (`streaming` / `sse`) forwards the payload shape the client expects, and that the chat reducer and hooks (`useAgentAnalyzeStream`, `chatPageReducer`) merge those events into visible state. Backend-only changes won’t show up if the stream or UI drops the event type.
+- They sometimes sequence multi-track work explicitly (for example deferring citation polish while verification is in flight); follow the ordering they state and avoid landing UI that assumes a pipeline stage that is intentionally later.
+- **Noisy or empty “thinking”** (nonsense stage labels, repeated tool/retrieval tokens, reasoning that disappears): before re-tuning prompts or swapping models, inspect **session/history assembly** (`session_history`, chat service contracts) and **stream framing** (chunk boundaries, deduping, ordering). Glitches often reproduce from replay/hydration or duplicate deltas, not from the base completion.

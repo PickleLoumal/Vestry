@@ -454,6 +454,7 @@ class LangGraphApp:
                         status=result.verification.status,
                         summary=result.verification.summary,
                         provenance=result.verification.provenance,
+                        claims=result.verification.claims,
                         issues=result.verification.issues,
                         evidence=result.verification.evidence,
                     )
@@ -515,6 +516,18 @@ class LangGraphApp:
 
             merged_context = thaw_json_object(state["context"])
             merged_context.update(thaw_json_object(result.state_updates))
+            phase_verified_claims = self._unique_by(
+                [*result.verified_claims, *(result.verification.claims if result.verification is not None else ())],
+                key=lambda claim: claim.fact_id,
+            )
+            merged_collected_facts = self._unique_by(
+                [*state["collected_facts"], *result.collected_facts],
+                key=lambda fact: fact.id,
+            )
+            merged_verified_claims = self._unique_by(
+                [*state["verified_claims"], *phase_verified_claims],
+                key=lambda claim: claim.fact_id,
+            )
 
             return {
                 "status": GraphRunStatus.RUNNING,
@@ -527,6 +540,8 @@ class LangGraphApp:
                 "evidence": collected_evidence,
                 "artifacts": collected_artifacts,
                 "answer_chunks": list(result.answer_chunks),
+                "collected_facts": list(merged_collected_facts),
+                "verified_claims": list(merged_verified_claims),
                 "final_answer": result.final_answer or state["final_answer"],
                 "usage": result.usage if result.usage is not None else state["usage"],
                 "duration_ms": state["duration_ms"],

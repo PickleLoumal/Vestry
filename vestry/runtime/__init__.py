@@ -23,6 +23,7 @@ from .contracts import (
     ToolCallEvent,
     ToolResultEvent,
     VerificationEvent,
+    VerifiedClaim,
     VerificationIssue,
 )
 __all__ = [
@@ -48,5 +49,6 @@ __all__ = [
     "ToolCallEvent",
     "ToolResultEvent",
     "VerificationEvent",
+    "VerifiedClaim",
     "VerificationIssue",
 ]

@@ -133,6 +133,10 @@ RetrievalItemTuple = Annotated[
     tuple["RetrievalItem", ...],
     BeforeValidator(_coerce_tuple),
 ]
+VerifiedClaimTuple = Annotated[
+    tuple["VerifiedClaim", ...],
+    BeforeValidator(_coerce_tuple),
+]
 VerificationIssueTuple = Annotated[
     tuple["VerificationIssue", ...],
     BeforeValidator(_coerce_tuple),
@@ -368,6 +372,20 @@ class VerificationIssue(RuntimeModel):
     evidence_id: str | None = Field(default=None)
 
 
+class VerifiedClaim(RuntimeModel):
+    """Deterministic verification metadata for one fact-backed claim."""
+
+    fact_id: str = Field(min_length=1)
+    label: str = Field(min_length=1)
+    source: Literal["quant", "calc", "scout"]
+    display_value: str = Field(min_length=1)
+    numeric_value: float | None = Field(default=None)
+    unit: str | None = Field(default=None)
+    match_type: Literal["exact", "fuzzy"]
+    confidence: float = Field(ge=0.0, le=1.0)
+    tooltip: str = Field(min_length=1)
+
+
 class RuntimeEventBase(RuntimeModel):
     """Base envelope shared by all public runtime stream events."""
 
@@ -475,6 +493,7 @@ class VerificationEvent(RuntimeEventBase):
     status: Literal["passed", "flagged", "failed"]
     summary: str = Field(min_length=1)
     provenance: ProvenanceTuple = Field(default_factory=tuple)
+    claims: VerifiedClaimTuple = Field(default_factory=tuple)
     issues: VerificationIssueTuple = Field(default_factory=tuple)
     evidence: EvidenceTuple = Field(default_factory=tuple)
 
@@ -593,5 +612,6 @@ __all__ = [
     "ToolCallEvent",
     "ToolResultEvent",
     "VerificationEvent",
+    "VerifiedClaim",
     "VerificationIssue",
 ]

@@ -17,9 +17,6 @@ from vestry.prompts.shared.rules import JSON_OUTPUT_STRICT, SAFETY_RAILS_V1
 from vestry.prompts.shared.skills import CHAIN_OF_THOUGHT_V1
 from vestry.prompts.strategist import STRATEGIST_IDENTITY
 from vestry.prompts.scout import SCOUT_PLANNER, SCOUT_SYNTHESIZER
-from vestry.prompts.guardian import GUARDIAN_AUDITOR
-from vestry.prompts.guardian.extractor import GUARDIAN_EXTRACTOR
-from vestry.prompts.guardian.formula_generator import GUARDIAN_FORMULA_GENERATOR
 from vestry.prompts.orchestrator.system import ORCHESTRATOR_SYSTEM_PROMPT
 
 # =====================================================
@@ -48,10 +45,6 @@ FALLBACK_REGISTRY: dict[str, str] = {
     "scout/planner-v1": SCOUT_PLANNER,
     "scout/synthesizer-v1": SCOUT_SYNTHESIZER,
     
-    # ===== Guardian =====
-    "guardian/auditor-v1": GUARDIAN_AUDITOR,
-    "guardian/extractor-v1": GUARDIAN_EXTRACTOR,
-    "guardian/formula-generator-v1": GUARDIAN_FORMULA_GENERATOR,
 }
 
 
