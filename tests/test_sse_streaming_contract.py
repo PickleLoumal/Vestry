@@ -182,6 +182,8 @@ def test_openapi_advertises_runtime_text_event_stream_contract() -> None:
         "PhaseEvent",
         "RetrievalEvent",
         "ToolCallEvent",
+        "ToolPermissionRequestEvent",
+        "ToolPermissionResolvedEvent",
         "ToolResultEvent",
         "VerificationEvent",
         "AnswerDeltaEvent",
@@ -194,7 +196,7 @@ def test_openapi_advertises_runtime_text_event_stream_contract() -> None:
         runtime_components["RuntimeStreamEvent"]["discriminator"]["propertyName"]
         == "event"
     )
-    assert len(runtime_components["RuntimeStreamEvent"]["oneOf"]) == 10
+    assert len(runtime_components["RuntimeStreamEvent"]["oneOf"]) == 12
 
 
 def test_openapi_no_longer_advertises_dead_stream_models() -> None:

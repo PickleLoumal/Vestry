@@ -29,6 +29,20 @@ if TYPE_CHECKING:
 logger = get_logger(__name__)
 
 
+def _is_chat_turn_kind(kind: str | None) -> bool:
+    return kind in {None, "", "chat_turn"}
+
+
+def _filter_chat_turn_interactions(
+    interactions: list[Interaction],
+) -> list[Interaction]:
+    return [
+        interaction
+        for interaction in interactions
+        if _is_chat_turn_kind(interaction.interaction_kind)
+    ]
+
+
 class MemoryService:
     """
     Conversation memory backed by rag_conversations table.
@@ -110,7 +124,10 @@ class MemoryService:
                 source_urls TEXT[],
                 thinking_steps JSONB,
                 thinking_start_ms BIGINT,
+                interaction_kind TEXT,
+                interaction_metadata JSONB,
                 approvals JSONB,
+                tool_permissions JSONB,
                 parts JSONB,
                 verified_claims JSONB,
                 embedding vector({self._embedding_dim}),
@@ -190,6 +207,18 @@ class MemoryService:
         """)
         await conn.execute("""
             ALTER TABLE rag_conversations
+            ADD COLUMN IF NOT EXISTS interaction_kind TEXT
+        """)
+        await conn.execute("""
+            ALTER TABLE rag_conversations
+            ADD COLUMN IF NOT EXISTS interaction_metadata JSONB
+        """)
+        await conn.execute("""
+            ALTER TABLE rag_conversations
+            ADD COLUMN IF NOT EXISTS tool_permissions JSONB
+        """)
+        await conn.execute("""
+            ALTER TABLE rag_conversations
             ADD COLUMN IF NOT EXISTS reasoning_text TEXT
         """)
 
@@ -236,7 +265,10 @@ class MemoryService:
                 source_urls TEXT[],
                 thinking_steps JSONB,
                 thinking_start_ms BIGINT,
+                interaction_kind TEXT,
+                interaction_metadata JSONB,
                 approvals JSONB,
+                tool_permissions JSONB,
                 "references" JSONB,
                 formulas JSONB,
                 parts JSONB,
@@ -267,6 +299,18 @@ class MemoryService:
         await conn.execute("""
             ALTER TABLE rag_memory_short
             ADD COLUMN IF NOT EXISTS approvals JSONB
+        """)
+        await conn.execute("""
+            ALTER TABLE rag_memory_short
+            ADD COLUMN IF NOT EXISTS interaction_kind TEXT
+        """)
+        await conn.execute("""
+            ALTER TABLE rag_memory_short
+            ADD COLUMN IF NOT EXISTS interaction_metadata JSONB
+        """)
+        await conn.execute("""
+            ALTER TABLE rag_memory_short
+            ADD COLUMN IF NOT EXISTS tool_permissions JSONB
         """)
         await conn.execute("""
             ALTER TABLE rag_memory_short
@@ -618,6 +662,8 @@ class MemoryService:
         references = self._parse_jsonb(row["references"])
         formulas = self._parse_jsonb(row["formulas"])
         approvals = self._parse_jsonb(row.get("approvals"))
+        tool_permissions = self._parse_jsonb(row.get("tool_permissions"))
+        interaction_metadata = self._parse_jsonb(row.get("interaction_metadata"))
         parts = self._canonical_parts(
             parts=row.get("parts"),
             document=row.get("document"),
@@ -636,7 +682,10 @@ class MemoryService:
             thinking_steps=thinking_steps,
             thinking_start_ms=row.get("thinking_start_ms"),
             reasoning_text=row.get("reasoning_text"),
+            interaction_kind=row.get("interaction_kind"),
+            interaction_metadata=interaction_metadata,
             approvals=approvals,
+            tool_permissions=tool_permissions,
             references=references,
             formulas=formulas,
             parts=parts,
@@ -721,6 +770,16 @@ class MemoryService:
             if interaction.approvals
             else None
         )
+        interaction_metadata_json = (
+            json_lib.dumps(interaction.interaction_metadata)
+            if interaction.interaction_metadata
+            else None
+        )
+        tool_permissions_json = (
+            json_lib.dumps(interaction.tool_permissions)
+            if interaction.tool_permissions
+            else None
+        )
 
         async with self._connection() as conn:
             await conn.execute(
@@ -728,12 +787,14 @@ class MemoryService:
                 INSERT INTO rag_conversations
                 (id, session_id, query, response_summary, tools_used, output_schema,
                  markdown, source_urls, thinking_steps, thinking_start_ms,
-                 reasoning_text,
-                 approvals, "references", formulas, parts, document, facts, verified_claims,
-                 formula_fact_ids, stream_version, markdown_compat, embedding, success, created_at)
+                 reasoning_text, interaction_kind, interaction_metadata,
+                 approvals, tool_permissions, "references", formulas, parts, document, facts,
+                 verified_claims, formula_fact_ids, stream_version, markdown_compat, embedding,
+                 success, created_at)
                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10, $11,
-                        $12::jsonb, $13::jsonb, $14::jsonb, $15::jsonb, NULL, $16::jsonb, $17::jsonb,
-                        $18::jsonb, $19, $20, $21::vector, $22, $23)
+                        $12, $13::jsonb, $14::jsonb, $15::jsonb, $16::jsonb, $17::jsonb,
+                        $18::jsonb, NULL, $19::jsonb, $20::jsonb, $21::jsonb, $22, $23,
+                        $24::vector, $25, $26)
                 ON CONFLICT (id) DO UPDATE SET
                     response_summary = EXCLUDED.response_summary,
                     tools_used = EXCLUDED.tools_used,
@@ -743,7 +804,10 @@ class MemoryService:
                     thinking_steps = EXCLUDED.thinking_steps,
                     thinking_start_ms = EXCLUDED.thinking_start_ms,
                     reasoning_text = EXCLUDED.reasoning_text,
+                    interaction_kind = EXCLUDED.interaction_kind,
+                    interaction_metadata = EXCLUDED.interaction_metadata,
                     approvals = EXCLUDED.approvals,
+                    tool_permissions = EXCLUDED.tool_permissions,
                     "references" = EXCLUDED."references",
                     formulas = EXCLUDED.formulas,
                     parts = EXCLUDED.parts,
@@ -766,7 +830,10 @@ class MemoryService:
                 thinking_steps_json,
                 interaction.thinking_start_ms,
                 interaction.reasoning_text,
+                interaction.interaction_kind,
+                interaction_metadata_json,
                 approvals_json,
+                tool_permissions_json,
                 references_json,
                 formulas_json,
                 parts_json,
@@ -840,6 +907,16 @@ class MemoryService:
             if interaction.approvals
             else None
         )
+        interaction_metadata_json = (
+            json_lib.dumps(interaction.interaction_metadata)
+            if interaction.interaction_metadata
+            else None
+        )
+        tool_permissions_json = (
+            json_lib.dumps(interaction.tool_permissions)
+            if interaction.tool_permissions
+            else None
+        )
 
         async with self._connection() as conn:
             await conn.execute(
@@ -847,14 +924,15 @@ class MemoryService:
                 INSERT INTO rag_memory_short
                 (id, session_id, query, response_summary, tools_used, output_schema,
                  markdown, source_urls, thinking_steps, thinking_start_ms,
-                 reasoning_text,
-                 approvals, "references", formulas, parts, document, facts, verified_claims,
-                 formula_fact_ids, stream_version, markdown_compat, embedding, success, importance_weight,
-                 created_at, expires_at)
+                 reasoning_text, interaction_kind, interaction_metadata,
+                 approvals, tool_permissions, "references", formulas, parts, document, facts,
+                 verified_claims, formula_fact_ids, stream_version, markdown_compat, embedding,
+                 success, importance_weight, created_at, expires_at)
                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10, $11,
-                        $12::jsonb, $13::jsonb, $14::jsonb, $15::jsonb, NULL, $16::jsonb, $17::jsonb,
-                        $18::jsonb, $19, $20, $21::vector, $22, $23, $24,
-                        $24 + INTERVAL '7 days')
+                        $12, $13::jsonb, $14::jsonb, $15::jsonb, $16::jsonb, $17::jsonb,
+                        $18::jsonb, NULL, $19::jsonb, $20::jsonb, $21::jsonb, $22, $23,
+                        $24::vector, $25, $26, $27::timestamptz,
+                        $27::timestamptz + INTERVAL '7 days')
                 ON CONFLICT (id) DO UPDATE SET
                     response_summary = EXCLUDED.response_summary,
                     tools_used = EXCLUDED.tools_used,
@@ -864,7 +942,10 @@ class MemoryService:
                     thinking_steps = EXCLUDED.thinking_steps,
                     thinking_start_ms = EXCLUDED.thinking_start_ms,
                     reasoning_text = EXCLUDED.reasoning_text,
+                    interaction_kind = EXCLUDED.interaction_kind,
+                    interaction_metadata = EXCLUDED.interaction_metadata,
                     approvals = EXCLUDED.approvals,
+                    tool_permissions = EXCLUDED.tool_permissions,
                     "references" = EXCLUDED."references",
                     formulas = EXCLUDED.formulas,
                     parts = EXCLUDED.parts,
@@ -887,7 +968,10 @@ class MemoryService:
                 thinking_steps_json,
                 interaction.thinking_start_ms,
                 interaction.reasoning_text,
+                interaction.interaction_kind,
+                interaction_metadata_json,
                 approvals_json,
+                tool_permissions_json,
                 references_json,
                 formulas_json,
                 parts_json,
@@ -1096,7 +1180,9 @@ class MemoryService:
                 """
                 SELECT id, session_id, query, response_summary, tools_used,
                        output_schema, markdown, source_urls, thinking_steps,
-                       thinking_start_ms, reasoning_text, "references", formulas,
+                       thinking_start_ms, reasoning_text, interaction_kind, interaction_metadata,
+                       approvals, tool_permissions,
+                       "references", formulas,
                        parts, document, facts, verified_claims, formula_fact_ids,
                        stream_version, markdown_compat, success, created_at
                 FROM rag_conversations
@@ -1162,12 +1248,14 @@ class MemoryService:
                     """
                     SELECT id, session_id, query, response_summary, tools_used,
                            output_schema, markdown, source_urls, thinking_steps,
-                           thinking_start_ms, "references", formulas, parts,
-                           document, facts, verified_claims, formula_fact_ids,
+                           thinking_start_ms, interaction_kind, interaction_metadata, approvals,
+                           tool_permissions, "references", formulas, parts, document, facts,
+                           verified_claims, formula_fact_ids,
                            stream_version, markdown_compat, success, created_at,
                            1 - (embedding <=> $1::vector) AS similarity
                     FROM rag_conversations
                     WHERE session_id != $3
+                      AND COALESCE(interaction_kind, 'chat_turn') = 'chat_turn'
                     ORDER BY embedding <=> $1::vector
                     LIMIT $2
                     """,
@@ -1180,11 +1268,13 @@ class MemoryService:
                     """
                     SELECT id, session_id, query, response_summary, tools_used,
                            output_schema, markdown, source_urls, thinking_steps,
-                           thinking_start_ms, "references", formulas, parts,
-                           document, facts, verified_claims, formula_fact_ids,
+                           thinking_start_ms, interaction_kind, interaction_metadata, approvals,
+                           tool_permissions, "references", formulas, parts, document, facts,
+                           verified_claims, formula_fact_ids,
                            stream_version, markdown_compat, success, created_at,
                            1 - (embedding <=> $1::vector) AS similarity
                     FROM rag_conversations
+                    WHERE COALESCE(interaction_kind, 'chat_turn') = 'chat_turn'
                     ORDER BY embedding <=> $1::vector
                     LIMIT $2
                     """,
@@ -1258,6 +1348,7 @@ class MemoryService:
             session_id,
             limit=session_limit,
         )
+        session_history = _filter_chat_turn_interactions(session_history)
 
         similar_across_sessions = await self.retrieve_similar(
             query,
@@ -1300,11 +1391,15 @@ class MemoryService:
                 """
                 SELECT id, session_id, query, response_summary, tools_used,
                        output_schema, markdown, source_urls, thinking_steps,
-                       thinking_start_ms, reasoning_text, "references", formulas,
+                       thinking_start_ms, reasoning_text, interaction_kind, interaction_metadata,
+                       approvals, tool_permissions,
+                       "references", formulas,
                        parts, document, facts, verified_claims, formula_fact_ids,
                        stream_version, markdown_compat, success, created_at
                 FROM rag_memory_short
-                WHERE session_id = $1 AND expires_at > NOW()
+                WHERE session_id = $1
+                  AND expires_at > NOW()
+                  AND COALESCE(interaction_kind, 'chat_turn') = 'chat_turn'
                 ORDER BY created_at DESC
                 LIMIT $2
                 """,
@@ -1326,6 +1421,12 @@ class MemoryService:
                     thinking_steps=self._parse_jsonb(row["thinking_steps"]),
                     thinking_start_ms=row.get("thinking_start_ms"),
                     reasoning_text=row.get("reasoning_text"),
+                    interaction_kind=row.get("interaction_kind"),
+                    interaction_metadata=self._parse_jsonb(
+                        row.get("interaction_metadata")
+                    ),
+                    approvals=self._parse_jsonb(row.get("approvals")),
+                    tool_permissions=self._parse_jsonb(row.get("tool_permissions")),
                     references=self._parse_jsonb(row["references"]),
                     formulas=self._parse_jsonb(row["formulas"]),
                     parts=self._canonical_parts(
@@ -1532,6 +1633,7 @@ class MemoryService:
             session_history = await self.retrieve_session_history(
                 session_id, limit=session_limit
             )
+            session_history = _filter_chat_turn_interactions(session_history)
 
         # 2. Past session digests (time-decayed)
         digests = await self.retrieve_digests(
@@ -1577,7 +1679,9 @@ class MemoryService:
             row = await conn.fetchrow(
                 """
                 SELECT COUNT(*) as cnt FROM rag_memory_short
-                WHERE session_id = $1 AND expires_at > NOW()
+                WHERE session_id = $1
+                  AND expires_at > NOW()
+                  AND COALESCE(interaction_kind, 'chat_turn') = 'chat_turn'
                 """,
                 session_id,
             )

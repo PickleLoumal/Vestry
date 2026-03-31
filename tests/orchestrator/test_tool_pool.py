@@ -1,0 +1,166 @@
+from __future__ import annotations
+
+from types import SimpleNamespace
+
+from vestry.orchestrator.tool_contract import (
+    NativeToolAdapter,
+    ToolDef,
+    ToolSemanticsSpec,
+)
+from vestry.orchestrator.tool_pool import (
+    ToolPoolRequest,
+    ToolRegistry,
+    assemble_tool_pool,
+    build_langgraph_tool_pool_request,
+    build_orchestrator_tool_pool_request,
+)
+
+
+async def _balance_handler(arguments: dict[str, object]) -> dict[str, object]:
+    return {"arguments": arguments}
+
+
+async def _expenses_handler(arguments: dict[str, object]) -> dict[str, object]:
+    return {"arguments": arguments}
+
+
+def test_assemble_tool_pool_filters_by_enabled_names_and_keeps_handlers() -> None:
+    registry = ToolRegistry(
+        tool_defs=(
+            ToolDef(
+                name="web_search",
+                input_schema={},
+                handler=NativeToolAdapter(name="web_search"),
+                description_builder="Search the web.",
+            ),
+            ToolDef(
+                name="quant_get_balance",
+                input_schema={"type": "object", "properties": {}},
+                handler=_balance_handler,
+                description_builder="Get balance.",
+            ).with_aliases("balance_snapshot"),
+            ToolDef(
+                name="quant_get_expenses",
+                input_schema={"type": "object", "properties": {}},
+                handler=_expenses_handler,
+                description_builder="Get expenses.",
+            ),
+        )
+    )
+
+    pool = assemble_tool_pool(
+        registry,
+        ToolPoolRequest(enabled_tool_names=frozenset({"balance_snapshot"})),
+    )
+
+    assert [tool["name"] for tool in pool.rendered_tools] == ["quant_get_balance"]
+    assert pool.custom_tool_handlers == {"quant_get_balance": _balance_handler}
+
+
+def test_assemble_tool_pool_skips_deferred_tools_until_discovered() -> None:
+    deferred_tool = ToolDef(
+        name="tool_search",
+        input_schema={"type": "object", "properties": {}},
+        handler=_expenses_handler,
+        description_builder="Search available tools.",
+        semantics=ToolSemanticsSpec(should_defer=True),
+    )
+    registry = ToolRegistry(tool_defs=(deferred_tool,))
+
+    hidden_pool = assemble_tool_pool(registry, ToolPoolRequest())
+    discovered_pool = assemble_tool_pool(
+        registry,
+        ToolPoolRequest(discovered_tool_names=frozenset({"tool_search"})),
+    )
+
+    assert hidden_pool.rendered_tools == ()
+    assert [tool["name"] for tool in discovered_pool.rendered_tools] == ["tool_search"]
+
+
+def test_assemble_tool_pool_uses_request_context_predicates() -> None:
+    registry = ToolRegistry(
+        tool_defs=(
+            ToolDef(
+                name="x_search",
+                input_schema={},
+                handler=NativeToolAdapter(name="x_search"),
+                description_builder="Search X.",
+                semantics=ToolSemanticsSpec(is_enabled=lambda request: request.provider == "xai"),
+            ),
+        )
+    )
+
+    xai_pool = assemble_tool_pool(registry, ToolPoolRequest(provider="xai"))
+    gemini_pool = assemble_tool_pool(registry, ToolPoolRequest(provider="gemini"))
+
+    assert xai_pool.rendered_tools == ({"type": "x_search"},)
+    assert gemini_pool.rendered_tools == ()
+
+
+def test_tool_registry_get_resolves_aliases() -> None:
+    registry = ToolRegistry(
+        tool_defs=(
+            ToolDef(
+                name="market_snapshot",
+                input_schema={"type": "object", "properties": {}},
+                handler=_expenses_handler,
+                description_builder="Get live market data.",
+            ).with_aliases("scout_market_snapshot"),
+        )
+    )
+
+    resolved = registry.get("scout_market_snapshot")
+
+    assert resolved is not None
+    assert resolved.name == "market_snapshot"
+
+
+def test_create_all_tools_preserves_legacy_registry_shape() -> None:
+    from vestry.orchestrator.tools import create_all_tools
+
+    registry = create_all_tools(
+        quant_agent=SimpleNamespace(),
+        scout_agent=SimpleNamespace(),
+        proposal_service=None,
+    )
+
+    assert registry.tools[:3] == [
+        {"type": "web_search"},
+        {"type": "x_search"},
+        {"type": "code_interpreter"},
+    ]
+
+    function_tools = [tool for tool in registry.tools if tool.get("type") == "function"]
+    function_names = {tool["name"] for tool in function_tools}
+    assert "quant_get_balance" in function_names
+    assert "propose_transaction" in function_names
+
+    balance_tool = next(tool for tool in function_tools if tool["name"] == "quant_get_balance")
+    assert balance_tool["strict"] is False
+    assert balance_tool["parameters"]["type"] == "object"
+    assert isinstance(balance_tool["description"], str)
+    assert "quant_get_balance" in registry.custom_tool_handlers
+
+
+def test_default_tool_pool_request_builders_encode_route_and_mode() -> None:
+    orchestrator_request = build_orchestrator_tool_pool_request(
+        provider="xai",
+        model="grok-test",
+    )
+    langgraph_request = build_langgraph_tool_pool_request(
+        provider="gemini",
+        model="gemini-test",
+    )
+
+    assert orchestrator_request == ToolPoolRequest(
+        provider="xai",
+        model="grok-test",
+        route="orchestrator",
+        mode="analysis",
+    )
+    assert langgraph_request == ToolPoolRequest(
+        provider="gemini",
+        model="gemini-test",
+        route="langgraph",
+        mode="chat",
+    )

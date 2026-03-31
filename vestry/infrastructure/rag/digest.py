@@ -27,6 +27,14 @@ if TYPE_CHECKING:
 
 logger = get_logger(__name__)
 
+
+def _chat_turn_interactions(interactions: list) -> list:
+    return [
+        interaction
+        for interaction in interactions
+        if getattr(interaction, "interaction_kind", None) in {None, "", "chat_turn"}
+    ]
+
 _DIGEST_SYSTEM_PROMPT = """\
 You are a financial conversation analyst. Compress a session \
 of user-advisor interactions into a structured JSON digest. \
@@ -96,6 +104,9 @@ class SessionDigestService:
             interactions = await self._memory.retrieve_session_from_short(
                 session_id, limit=50
             )
+            interactions = _chat_turn_interactions(interactions)
+            if not force and len(interactions) < self._threshold:
+                return None
             if not interactions:
                 return None
 

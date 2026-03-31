@@ -259,6 +259,24 @@ export const ToolCallEventSchema = RuntimeEventBaseSchema.extend({
   arguments: JsonObjectSchema.optional().default({}),
 })
 
+export const ToolPermissionRequestEventSchema = RuntimeEventBaseSchema.extend({
+  event: z.literal('tool_permission_request'),
+  call_id: z.string().min(1),
+  tool_name: z.string().min(1),
+  arguments: JsonObjectSchema.optional().default({}),
+  reason: z.string().nullable().optional().default(null),
+  matched_rule: z.string().nullable().optional().default(null),
+})
+
+export const ToolPermissionResolvedEventSchema = RuntimeEventBaseSchema.extend({
+  event: z.literal('tool_permission_resolved'),
+  call_id: z.string().min(1),
+  tool_name: z.string().min(1),
+  decision: z.enum(['allow', 'ask', 'deny', 'passthrough']),
+  reason: z.string().nullable().optional().default(null),
+  matched_rule: z.string().nullable().optional().default(null),
+})
+
 export const ToolResultEventSchema = RuntimeEventBaseSchema.extend({
   event: z.literal('tool_result'),
   call_id: z.string().min(1),
@@ -310,6 +328,8 @@ export const RuntimeStreamEventSchema = z.discriminatedUnion('event', [
   PhaseEventSchema,
   RetrievalEventSchema,
   ToolCallEventSchema,
+  ToolPermissionRequestEventSchema,
+  ToolPermissionResolvedEventSchema,
   ToolResultEventSchema,
   VerificationEventSchema,
   AnswerDeltaEventSchema,
@@ -365,6 +385,8 @@ export type RunStartedEvent = z.infer<typeof RunStartedEventSchema>
 export type PhaseEvent = z.infer<typeof PhaseEventSchema>
 export type RetrievalEvent = z.infer<typeof RetrievalEventSchema>
 export type ToolCallEvent = z.infer<typeof ToolCallEventSchema>
+export type ToolPermissionRequestEvent = z.infer<typeof ToolPermissionRequestEventSchema>
+export type ToolPermissionResolvedEvent = z.infer<typeof ToolPermissionResolvedEventSchema>
 export type ToolResultEvent = z.infer<typeof ToolResultEventSchema>
 export type VerificationEvent = z.infer<typeof VerificationEventSchema>
 export type AnswerDeltaEvent = z.infer<typeof AnswerDeltaEventSchema>
@@ -390,6 +412,8 @@ export interface SseParserOptions {
   onPhase?: (payload: PhaseEvent) => void
   onRetrieval?: (payload: RetrievalEvent) => void
   onToolCall?: (payload: ToolCallEvent) => void
+  onToolPermissionRequest?: (payload: ToolPermissionRequestEvent) => void
+  onToolPermissionResolved?: (payload: ToolPermissionResolvedEvent) => void
   onToolResult?: (payload: ToolResultEvent) => void
   onVerification?: (payload: VerificationEvent) => void
   onAnswerDelta?: (payload: AnswerDeltaEvent) => void
@@ -524,6 +548,12 @@ function processFrame(
       break
     case 'tool_call':
       options.onToolCall?.(parsedEvent)
+      break
+    case 'tool_permission_request':
+      options.onToolPermissionRequest?.(parsedEvent)
+      break
+    case 'tool_permission_resolved':
+      options.onToolPermissionResolved?.(parsedEvent)
       break
     case 'tool_result':
       options.onToolResult?.(parsedEvent)

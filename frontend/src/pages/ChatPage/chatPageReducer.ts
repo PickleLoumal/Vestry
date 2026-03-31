@@ -16,8 +16,14 @@ import {
   upsertApprovalRequests,
   upsertFactRows,
   upsertSourceRows,
+  upsertToolPermissions,
 } from './chatStreamUtils'
-import type { ApprovalRequest, ChatMessage, ThinkingTimelineEvent } from './types'
+import type {
+  ApprovalRequest,
+  ChatMessage,
+  ThinkingTimelineEvent,
+  ToolPermissionState,
+} from './types'
 
 export type ChatHistoryState = ChatMessage[]
 
@@ -55,6 +61,7 @@ export type ChatPageAction =
   | { type: 'upsert_fact'; messageId: number; fact: FactRow }
   | { type: 'upsert_source'; messageId: number; source: SourceRow }
   | { type: 'upsert_approval'; messageId: number; approval: ApprovalRequest }
+  | { type: 'upsert_tool_permission'; messageId: number; permission: ToolPermissionState }
   | { type: 'append_text_part'; messageId: number; text: string }
   | { type: 'append_ref_part'; messageId: number; factId: string }
   | { type: 'commit_assistant_done'; payload: CommitAssistantDonePayload }
@@ -185,6 +192,14 @@ export const chatPageActions = {
     messageId,
     approval,
   }),
+  upsertToolPermission: (
+    messageId: number,
+    permission: ToolPermissionState
+  ): ChatPageAction => ({
+    type: 'upsert_tool_permission',
+    messageId,
+    permission,
+  }),
   appendTextPart: (messageId: number, text: string): ChatPageAction => ({
     type: 'append_text_part',
     messageId,
@@ -271,6 +286,12 @@ export const chatPageReducer = (
       return updateMessageById(state, action.messageId, (message) => ({
         ...message,
         approvals: upsertApprovalRequests(message.approvals, action.approval),
+      }))
+
+    case 'upsert_tool_permission':
+      return updateMessageById(state, action.messageId, (message) => ({
+        ...message,
+        toolPermissions: upsertToolPermissions(message.toolPermissions, action.permission),
       }))
 
     case 'append_text_part':

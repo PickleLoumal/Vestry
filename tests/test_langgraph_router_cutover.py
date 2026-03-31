@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -31,6 +32,7 @@ from vestry.runtime import (
     RunFailedEvent,
     RunOutput,
     RunStartedEvent,
+    ToolPermissionRequestEvent,
     ToolResultEvent,
     VerificationEvent,
     VerifiedClaim,
@@ -92,6 +94,7 @@ def _completed_result(
     evidence: EvidencePayload | None = None,
     collected_facts: tuple[FactRow, ...] = (),
     verified_claims: tuple[VerifiedClaim, ...] = (),
+    context: dict[str, object] | None = None,
 ) -> GraphRunResult:
     return GraphRunResult(
         request=request,
@@ -109,7 +112,7 @@ def _completed_result(
                 ),
             ),
         ),
-        context={},
+        context=context or {},
         collected_facts=collected_facts,
         verified_claims=verified_claims,
         output=RunOutput(
@@ -255,13 +258,22 @@ async def test_langgraph_chat_service_persists_completed_runs_with_tokenized_par
                         artifacts=(),
                         duration_ms=42,
                     ),
+                    ToolPermissionRequestEvent(
+                        run_id=request.run_id,
+                        sequence=3,
+                        call_id="call-ask-1",
+                        tool_name="propose_transaction",
+                        arguments={"amount": 88.2},
+                        reason="Approval required.",
+                        matched_rule="requires-user-interaction",
+                    ),
                 ),
             ),
             GraphStreamUpdate(
                 events=(
                     VerificationEvent(
                         run_id=request.run_id,
-                        sequence=3,
+                        sequence=4,
                         verifier="guardian",
                         status="passed",
                         summary="Verified runway",
@@ -272,7 +284,7 @@ async def test_langgraph_chat_service_persists_completed_runs_with_tokenized_par
                     ),
                     RunCompletedEvent(
                         run_id=request.run_id,
-                        sequence=4,
+                        sequence=5,
                         output=RunOutput(
                             answer=AnswerPayload(
                                 format="markdown",
@@ -308,6 +320,7 @@ async def test_langgraph_chat_service_persists_completed_runs_with_tokenized_par
         "run_started",
         "answer_delta",
         "tool_result",
+        "tool_permission_request",
         "verification",
         "run_completed",
     ]
@@ -334,9 +347,108 @@ async def test_langgraph_chat_service_persists_completed_runs_with_tokenized_par
     assert stored.facts == [fact.model_dump(mode="json")]
     assert stored.verified_claims == [claim.model_dump(mode="json")]
     assert stored.approvals is None
+    assert stored.tool_permissions == [
+        {
+            "call_id": "call-ask-1",
+            "tool_name": "propose_transaction",
+            "arguments": {"amount": 88.2},
+            "decision": "ask",
+            "status": "pending",
+            "reason": "Approval required.",
+            "matched_rule": "requires-user-interaction",
+        }
+    ]
+    assert stored.interaction_kind == "chat_turn"
+    assert stored.interaction_metadata is None
     assert stored.thinking_steps is not None
     assert stored.thinking_steps[0]["event"] == "run_started"
     assert stored.thinking_steps[-1]["event"] == "run_completed"
+
+
+@pytest.mark.asyncio
+async def test_langgraph_chat_service_persists_tool_runtime_state_when_present() -> None:
+    memory = SimpleNamespace(store_interaction=AsyncMock())
+    runtime_state = {
+        "discovered_tool_names": [],
+        "permission_overrides": {},
+        "content_replacements": [
+            {
+                "call_id": "call-heavy-1",
+                "tool_name": "quant_deep_scan",
+                "persisted": True,
+                "original_char_count": 16384,
+                "model_char_count": 384,
+                "reference_id": "tr_123",
+                "replacement_reason": "persist_above_chars",
+            }
+        ],
+        "tool_result_refs": [
+            {
+                "reference_id": "tr_123",
+                "session_id": "sess-1",
+                "tool_name": "quant_deep_scan",
+                "call_id": "call-heavy-1",
+                "path": "/tmp/tool-results/tr_123.json",
+                "content_hash": "abc123",
+                "size_bytes": 2048,
+                "created_at": "2026-03-31T00:00:00+00:00",
+                "summary": "Heavy ledger export",
+                "preview": {
+                    "summary": "Heavy ledger export",
+                    "key_metrics": {"metrics.runway_months": 7.5},
+                },
+                "reference_kind": "json_ref",
+                "fetch_tool_name": "tool_result_fetch",
+            }
+        ],
+    }
+    runtime = _FakeRuntimeService(
+        lambda request: [
+            GraphStreamUpdate(
+                events=(
+                    RunStartedEvent(
+                        run_id=request.run_id,
+                        sequence=0,
+                        graph="vestry_langgraph",
+                        input=request.query,
+                        thread_id=request.thread_id,
+                    ),
+                    RunCompletedEvent(
+                        run_id=request.run_id,
+                        sequence=1,
+                        output=RunOutput(
+                            answer=AnswerPayload(
+                                format="markdown",
+                                text="Runway remains healthy.",
+                            ),
+                            duration_ms=120,
+                        ),
+                    ),
+                ),
+                result=_completed_result(
+                    request,
+                    answer_text="Runway remains healthy.",
+                    context={"tool_runtime_state": runtime_state},
+                ),
+            ),
+        ]
+    )
+    service = LangGraphChatService(runtime_service=runtime, memory_service=memory)
+
+    _ = [
+        event
+        async for event in service.stream(
+            query="How is my runway?",
+            session_id="sess-1",
+            provider="xai",
+            provider_model="grok-test",
+            actor="dev-token",
+        )
+    ]
+
+    memory.store_interaction.assert_awaited_once()
+    stored = memory.store_interaction.await_args.args[0]
+    assert stored.interaction_metadata == {"tool_runtime_state": runtime_state}
 
 
 @pytest.mark.asyncio
@@ -707,6 +819,833 @@ def test_agents_analyze_sse_route_streams_runtime_events_from_chat_service() -> 
             "actor": "dev-token",
         }
     ]
+
+
+@pytest.mark.asyncio
+async def test_langgraph_chat_service_resolves_pending_tool_permission_via_previous_response_id() -> None:
+    from vestry.infrastructure.clients.responses_types import ResponseCompleted, ResponseTextDelta
+    from vestry.orchestrator.tool_contract import ToolDef, ToolSemanticsSpec
+    from vestry.orchestrator.tool_policy import InMemoryToolPermissionStore, PendingToolPermission
+    from vestry.orchestrator.tool_pool import build_langgraph_tool_pool_request
+    from vestry.orchestrator.tools import ResponseToolRegistry
+
+    class _FakeResponsesClient:
+        enabled = True
+
+        def __init__(self) -> None:
+            self.create_calls: list[dict[str, object]] = []
+
+        async def close(self) -> None:
+            return None
+
+        async def create(self, **kwargs: object):
+            self.create_calls.append(kwargs)
+
+            async def _gen():
+                yield ResponseTextDelta(text="Transaction recorded.")
+                yield ResponseCompleted(
+                    response_id="resp_resume_1",
+                    usage={
+                        "input_tokens": 3,
+                        "output_tokens": 4,
+                        "reasoning_tokens": 0,
+                    },
+                    sources=[],
+                )
+
+            return _gen()
+
+    client = _FakeResponsesClient()
+    permission_store = InMemoryToolPermissionStore()
+    permission_store.put(
+        PendingToolPermission(
+            session_id="sess-1",
+            actor="dev-token",
+            call_id="call_ask_1",
+            tool_name="propose_transaction",
+            arguments={"amount": 88.2},
+            previous_response_id="resp_pending_1",
+            provider="xai",
+            provider_model="grok-test",
+            prepared_outputs=(),
+        )
+    )
+
+    handler_calls: list[dict[str, object]] = []
+
+    async def _proposal_handler(arguments: dict[str, object]) -> dict[str, object]:
+        handler_calls.append(arguments)
+        return {
+            "summary": "Recorded transaction",
+            "facts": [],
+            "transaction_id": "tx_123",
+        }
+
+    registry = ResponseToolRegistry(
+        tools=[
+            {
+                "type": "function",
+                "name": "propose_transaction",
+                "description": "Prepare a transaction proposal.",
+                "parameters": {"type": "object", "properties": {"amount": {"type": "number"}}},
+                "strict": False,
+            }
+        ],
+        custom_tool_handlers={"propose_transaction": _proposal_handler},
+        tool_defs=(
+            ToolDef(
+                name="propose_transaction",
+                input_schema={"type": "object", "properties": {"amount": {"type": "number"}}},
+                handler=_proposal_handler,
+                description_builder="Prepare a transaction proposal.",
+                semantics=ToolSemanticsSpec(requires_user_interaction=True),
+            ),
+        ),
+        request_ctx=build_langgraph_tool_pool_request(provider="xai", model="grok-test"),
+    )
+    runtime = _FakeRuntimeService(lambda _request: [])
+    memory = SimpleNamespace(store_interaction=AsyncMock())
+    service = LangGraphChatService(
+        runtime_service=runtime,
+        memory_service=memory,
+        tool_permission_store=permission_store,
+        tool_registry_factory=lambda _request_ctx: registry,
+        provider_resolver=lambda *, provider, provider_model: ResolvedProvider(
+            name=ProviderName.XAI,
+            model=provider_model or "grok-test",
+            client=client,
+            capabilities=ProviderCapabilities(
+                supports_request_metadata=True,
+                supports_reasoning_encryption=True,
+                supports_non_streaming=True,
+                supports_tool_resumption=True,
+            ),
+        ),
+    )
+
+    events = [
+        event
+        async for event in service.resolve_tool_permission_stream(
+            session_id="sess-1",
+            call_id="call_ask_1",
+            approved=True,
+            actor="dev-token",
+        )
+    ]
+
+    assert [event.event for event in events] == [
+        "tool_permission_resolved",
+        "answer_delta",
+        "run_completed",
+    ]
+    assert handler_calls == [{"amount": 88.2}]
+    assert client.create_calls[0]["previous_response_id"] == "resp_pending_1"
+    assert client.create_calls[0]["input"] == [
+        {
+            "type": "function_call_output",
+            "call_id": "call_ask_1",
+            "output": json.dumps(
+                {
+                    "summary": "Recorded transaction",
+                    "facts": [],
+                    "transaction_id": "tx_123",
+                },
+                ensure_ascii=False,
+                separators=(",", ":"),
+            ),
+        }
+    ]
+    memory.store_interaction.assert_awaited_once()
+    stored = memory.store_interaction.await_args.args[0]
+    assert stored.session_id == "sess-1"
+    assert stored.response_summary == "Transaction recorded."
+    assert stored.markdown == "Transaction recorded."
+    assert stored.tools_used == ["propose_transaction"]
+    assert stored.interaction_kind == "tool_permission_decision"
+    assert stored.interaction_metadata == {
+        "call_id": "call_ask_1",
+        "tool_name": "propose_transaction",
+        "decision": "allow",
+        "approved": True,
+        "reason": "User approved the action.",
+        "matched_rule": "user-decision",
+    }
+    assert stored.tool_permissions == [
+        {
+            "call_id": "call_ask_1",
+            "tool_name": "propose_transaction",
+            "arguments": {},
+            "decision": "allow",
+            "status": "allowed",
+            "reason": "User approved the action.",
+            "matched_rule": "user-decision",
+        }
+    ]
+    assert stored.thinking_steps is not None
+    assert [step["event"] for step in stored.thinking_steps] == [
+        "tool_permission_resolved",
+        "answer_delta",
+        "run_completed",
+    ]
+
+
+@pytest.mark.asyncio
+async def test_langgraph_chat_service_persists_tool_runtime_state_for_heavy_permission_continuations(
+    tmp_path: Path,
+) -> None:
+    from vestry.infrastructure.clients.responses_types import ResponseCompleted, ResponseTextDelta
+    from vestry.orchestrator.tool_contract import ToolDef, ToolResultSpec, ToolSemanticsSpec
+    from vestry.orchestrator.tool_policy import InMemoryToolPermissionStore, PendingToolPermission
+    from vestry.orchestrator.tool_pool import build_langgraph_tool_pool_request
+    from vestry.orchestrator.tool_result_store import FileToolResultStore
+    from vestry.orchestrator.tools import ResponseToolRegistry
+
+    class _FakeResponsesClient:
+        enabled = True
+
+        def __init__(self) -> None:
+            self.create_calls: list[dict[str, object]] = []
+
+        async def close(self) -> None:
+            return None
+
+        async def create(self, **kwargs: object):
+            self.create_calls.append(kwargs)
+
+            async def _gen():
+                yield ResponseTextDelta(text="Heavy result resumed.")
+                yield ResponseCompleted(
+                    response_id="resp_resume_heavy",
+                    usage={
+                        "input_tokens": 3,
+                        "output_tokens": 4,
+                        "reasoning_tokens": 0,
+                    },
+                    sources=[],
+                )
+
+            return _gen()
+
+    client = _FakeResponsesClient()
+    permission_store = InMemoryToolPermissionStore()
+    permission_store.put(
+        PendingToolPermission(
+            session_id="sess-1",
+            actor="dev-token",
+            call_id="call_heavy_1",
+            tool_name="propose_transaction",
+            arguments={"amount": 88.2},
+            previous_response_id="resp_pending_heavy",
+            provider="xai",
+            provider_model="grok-test",
+            prepared_outputs=(),
+        )
+    )
+
+    async def _proposal_handler(arguments: dict[str, object]) -> dict[str, object]:
+        return {
+            "summary": "Recorded transaction",
+            "metrics": {"amount": arguments["amount"], "runway_months": 7.5},
+            "rows": [
+                {"index": index, "value": f"line-{index:02d}"}
+                for index in range(32)
+            ],
+        }
+
+    registry = ResponseToolRegistry(
+        tools=[
+            {
+                "type": "function",
+                "name": "propose_transaction",
+                "description": "Prepare a transaction proposal.",
+                "parameters": {"type": "object", "properties": {"amount": {"type": "number"}}},
+                "strict": False,
+            }
+        ],
+        custom_tool_handlers={"propose_transaction": _proposal_handler},
+        tool_defs=(
+            ToolDef(
+                name="propose_transaction",
+                input_schema={"type": "object", "properties": {"amount": {"type": "number"}}},
+                handler=_proposal_handler,
+                description_builder="Prepare a transaction proposal.",
+                semantics=ToolSemanticsSpec(requires_user_interaction=True),
+                results=ToolResultSpec(
+                    persist_above_chars=120,
+                    fetch_tool_name="tool_result_fetch",
+                ),
+            ),
+        ),
+        request_ctx=build_langgraph_tool_pool_request(provider="xai", model="grok-test"),
+    )
+    memory = SimpleNamespace(store_interaction=AsyncMock())
+    tool_result_store = FileToolResultStore(base_dir=tmp_path)
+    runtime = _FakeRuntimeService(lambda _request: [])
+    service = LangGraphChatService(
+        runtime_service=runtime,
+        memory_service=memory,
+        tool_permission_store=permission_store,
+        tool_result_store=tool_result_store,
+        tool_registry_factory=lambda _request_ctx: registry,
+        provider_resolver=lambda *, provider, provider_model: ResolvedProvider(
+            name=ProviderName.XAI,
+            model=provider_model or "grok-test",
+            client=client,
+            capabilities=ProviderCapabilities(
+                supports_request_metadata=True,
+                supports_reasoning_encryption=True,
+                supports_non_streaming=True,
+                supports_tool_resumption=True,
+            ),
+        ),
+    )
+
+    _ = [
+        event
+        async for event in service.resolve_tool_permission_stream(
+            session_id="sess-1",
+            call_id="call_heavy_1",
+            approved=True,
+            actor="dev-token",
+        )
+    ]
+
+    assert client.create_calls[0]["previous_response_id"] == "resp_pending_heavy"
+    resumed_output = json.loads(client.create_calls[0]["input"][0]["output"])
+    assert resumed_output["kind"] == "tool_result_reference"
+    assert resumed_output["tool_name"] == "propose_transaction"
+    assert resumed_output["fetch_tool"] == "tool_result_fetch"
+
+    memory.store_interaction.assert_awaited_once()
+    stored = memory.store_interaction.await_args.args[0]
+    assert stored.interaction_kind == "tool_permission_decision"
+    assert stored.interaction_metadata is not None
+    assert stored.interaction_metadata["call_id"] == "call_heavy_1"
+    assert stored.interaction_metadata["tool_runtime_state"]["content_replacements"] == [
+        {
+            "call_id": "call_heavy_1",
+            "tool_name": "propose_transaction",
+            "persisted": True,
+            "original_char_count": stored.interaction_metadata["tool_runtime_state"]["content_replacements"][0]["original_char_count"],
+            "model_char_count": stored.interaction_metadata["tool_runtime_state"]["content_replacements"][0]["model_char_count"],
+            "reference_id": resumed_output["reference_id"],
+            "replacement_reason": "persist_above_chars",
+        }
+    ]
+    assert stored.interaction_metadata["tool_runtime_state"]["tool_result_refs"][0]["reference_id"] == resumed_output["reference_id"]
+
+
+@pytest.mark.asyncio
+async def test_langgraph_chat_service_resolve_tool_permission_uses_proposal_runtime_context() -> None:
+    from vestry.agents.ledger.tools import _current_runtime_context
+    from vestry.infrastructure.clients.responses_types import ResponseCompleted, ResponseTextDelta
+    from vestry.orchestrator.tool_contract import ToolDef, ToolSemanticsSpec
+    from vestry.orchestrator.tool_policy import InMemoryToolPermissionStore, PendingToolPermission
+    from vestry.orchestrator.tool_pool import build_langgraph_tool_pool_request
+    from vestry.orchestrator.tools import ResponseToolRegistry
+
+    class _FakeResponsesClient:
+        enabled = True
+
+        def __init__(self) -> None:
+            self.create_calls: list[dict[str, object]] = []
+
+        async def close(self) -> None:
+            return None
+
+        async def create(self, **kwargs: object):
+            self.create_calls.append(kwargs)
+
+            async def _gen():
+                yield ResponseTextDelta(text="Proposal resumed.")
+                yield ResponseCompleted(
+                    response_id="resp_resume_context",
+                    usage={
+                        "input_tokens": 3,
+                        "output_tokens": 4,
+                        "reasoning_tokens": 0,
+                    },
+                    sources=[],
+                )
+
+            return _gen()
+
+    client = _FakeResponsesClient()
+    permission_store = InMemoryToolPermissionStore()
+    permission_store.put(
+        PendingToolPermission(
+            session_id="sess-context-1",
+            actor="dev-token",
+            call_id="call_context_1",
+            tool_name="propose_transaction",
+            arguments={"amount": 88.2},
+            previous_response_id="resp_pending_context",
+            provider="xai",
+            provider_model="grok-test",
+            prepared_outputs=(),
+        )
+    )
+
+    async def _proposal_handler(_arguments: dict[str, object]) -> dict[str, object]:
+        runtime_context = _current_runtime_context()
+        return {
+            "summary": "Recorded transaction",
+            "session_id": runtime_context.session_id,
+            "actor": runtime_context.actor,
+        }
+
+    registry = ResponseToolRegistry(
+        tools=[
+            {
+                "type": "function",
+                "name": "propose_transaction",
+                "description": "Prepare a transaction proposal.",
+                "parameters": {"type": "object", "properties": {"amount": {"type": "number"}}},
+                "strict": False,
+            }
+        ],
+        custom_tool_handlers={"propose_transaction": _proposal_handler},
+        tool_defs=(
+            ToolDef(
+                name="propose_transaction",
+                input_schema={"type": "object", "properties": {"amount": {"type": "number"}}},
+                handler=_proposal_handler,
+                description_builder="Prepare a transaction proposal.",
+                semantics=ToolSemanticsSpec(requires_user_interaction=True),
+            ),
+        ),
+        request_ctx=build_langgraph_tool_pool_request(provider="xai", model="grok-test"),
+    )
+    runtime = _FakeRuntimeService(lambda _request: [])
+    service = LangGraphChatService(
+        runtime_service=runtime,
+        memory_service=SimpleNamespace(store_interaction=AsyncMock()),
+        tool_permission_store=permission_store,
+        tool_registry_factory=lambda _request_ctx: registry,
+        provider_resolver=lambda *, provider, provider_model: ResolvedProvider(
+            name=ProviderName.XAI,
+            model=provider_model or "grok-test",
+            client=client,
+            capabilities=ProviderCapabilities(
+                supports_request_metadata=True,
+                supports_reasoning_encryption=True,
+                supports_non_streaming=True,
+                supports_tool_resumption=True,
+            ),
+        ),
+    )
+
+    _ = [
+        event
+        async for event in service.resolve_tool_permission_stream(
+            session_id="sess-context-1",
+            call_id="call_context_1",
+            approved=True,
+            actor="dev-token",
+        )
+    ]
+
+    resumed_output = json.loads(client.create_calls[0]["input"][0]["output"])
+    assert resumed_output == {
+        "summary": "Recorded transaction",
+        "session_id": "sess-context-1",
+        "actor": "dev-token",
+    }
+
+
+@pytest.mark.asyncio
+async def test_langgraph_chat_service_resolve_tool_permission_keeps_runtime_metadata_when_provider_flag_is_false() -> None:
+    from vestry.infrastructure.clients.responses_types import ResponseCompleted, ResponseTextDelta
+    from vestry.orchestrator.tool_contract import ToolDef, ToolSemanticsSpec
+    from vestry.orchestrator.tool_policy import InMemoryToolPermissionStore, PendingToolPermission
+    from vestry.orchestrator.tool_pool import build_langgraph_tool_pool_request
+    from vestry.orchestrator.tools import ResponseToolRegistry
+
+    class _FakeResponsesClient:
+        enabled = True
+
+        def __init__(self) -> None:
+            self.create_calls: list[dict[str, object]] = []
+
+        async def close(self) -> None:
+            return None
+
+        async def create(self, **kwargs: object):
+            self.create_calls.append(kwargs)
+
+            async def _gen():
+                yield ResponseTextDelta(text="Metadata preserved.")
+                yield ResponseCompleted(
+                    response_id="resp_resume_metadata",
+                    usage={
+                        "input_tokens": 3,
+                        "output_tokens": 4,
+                        "reasoning_tokens": 0,
+                    },
+                    sources=[],
+                )
+
+            return _gen()
+
+    client = _FakeResponsesClient()
+    permission_store = InMemoryToolPermissionStore()
+    permission_store.put(
+        PendingToolPermission(
+            session_id="sess-meta-1",
+            actor="dev-token",
+            call_id="call_meta_1",
+            tool_name="propose_transaction",
+            arguments={"amount": 88.2},
+            previous_response_id="resp_pending_meta",
+            provider="xai",
+            provider_model="grok-test",
+            prepared_outputs=(),
+        )
+    )
+
+    async def _proposal_handler(arguments: dict[str, object]) -> dict[str, object]:
+        return {
+            "summary": "Recorded transaction",
+            "facts": [],
+            "transaction_id": "tx_123",
+            "amount": arguments["amount"],
+        }
+
+    registry = ResponseToolRegistry(
+        tools=[
+            {
+                "type": "function",
+                "name": "propose_transaction",
+                "description": "Prepare a transaction proposal.",
+                "parameters": {"type": "object", "properties": {"amount": {"type": "number"}}},
+                "strict": False,
+            }
+        ],
+        custom_tool_handlers={"propose_transaction": _proposal_handler},
+        tool_defs=(
+            ToolDef(
+                name="propose_transaction",
+                input_schema={"type": "object", "properties": {"amount": {"type": "number"}}},
+                handler=_proposal_handler,
+                description_builder="Prepare a transaction proposal.",
+                semantics=ToolSemanticsSpec(requires_user_interaction=True),
+            ),
+        ),
+        request_ctx=build_langgraph_tool_pool_request(provider="xai", model="grok-test"),
+    )
+    runtime = _FakeRuntimeService(lambda _request: [])
+    service = LangGraphChatService(
+        runtime_service=runtime,
+        memory_service=SimpleNamespace(store_interaction=AsyncMock()),
+        tool_permission_store=permission_store,
+        tool_registry_factory=lambda _request_ctx: registry,
+        provider_resolver=lambda *, provider, provider_model: ResolvedProvider(
+            name=ProviderName.XAI,
+            model=provider_model or "grok-test",
+            client=client,
+            capabilities=ProviderCapabilities(
+                supports_request_metadata=False,
+                supports_reasoning_encryption=True,
+                supports_non_streaming=True,
+                supports_tool_resumption=True,
+            ),
+        ),
+    )
+
+    _ = [
+        event
+        async for event in service.resolve_tool_permission_stream(
+            session_id="sess-meta-1",
+            call_id="call_meta_1",
+            approved=True,
+            actor="dev-token",
+        )
+    ]
+
+    assert client.create_calls[0]["metadata"] == {
+        "session_id": "sess-meta-1",
+        "actor": "dev-token",
+        "surface": "agents.tool-permissions.resolve.sse",
+        "provider": "xai",
+    }
+
+
+@pytest.mark.asyncio
+async def test_langgraph_chat_service_resolve_tool_permission_retry_reuses_prepared_output_after_resume_failure() -> None:
+    from vestry.infrastructure.clients.responses_types import ResponseCompleted, ResponseTextDelta
+    from vestry.orchestrator.tool_contract import ToolDef, ToolSemanticsSpec
+    from vestry.orchestrator.tool_policy import InMemoryToolPermissionStore, PendingToolPermission
+    from vestry.orchestrator.tool_pool import build_langgraph_tool_pool_request
+    from vestry.orchestrator.tools import ResponseToolRegistry
+
+    class _FlakyResponsesClient:
+        enabled = True
+
+        def __init__(self) -> None:
+            self.create_calls: list[dict[str, object]] = []
+
+        async def close(self) -> None:
+            return None
+
+        async def create(self, **kwargs: object):
+            self.create_calls.append(kwargs)
+            if len(self.create_calls) == 1:
+                raise RuntimeError("transport down")
+
+            async def _gen():
+                yield ResponseTextDelta(text="Retry succeeded.")
+                yield ResponseCompleted(
+                    response_id="resp_retry_ok",
+                    usage={
+                        "input_tokens": 3,
+                        "output_tokens": 4,
+                        "reasoning_tokens": 0,
+                    },
+                    sources=[],
+                )
+
+            return _gen()
+
+    client = _FlakyResponsesClient()
+    permission_store = InMemoryToolPermissionStore()
+    permission_store.put(
+        PendingToolPermission(
+            session_id="sess-retry-1",
+            actor="dev-token",
+            call_id="call_retry_1",
+            tool_name="propose_transaction",
+            arguments={"amount": 88.2},
+            previous_response_id="resp_pending_retry",
+            provider="xai",
+            provider_model="grok-test",
+            prepared_outputs=(),
+        )
+    )
+
+    handler_calls: list[dict[str, object]] = []
+
+    async def _proposal_handler(arguments: dict[str, object]) -> dict[str, object]:
+        handler_calls.append(arguments)
+        return {
+            "summary": "Recorded transaction",
+            "facts": [],
+            "transaction_id": "tx_retry_123",
+        }
+
+    registry = ResponseToolRegistry(
+        tools=[
+            {
+                "type": "function",
+                "name": "propose_transaction",
+                "description": "Prepare a transaction proposal.",
+                "parameters": {"type": "object", "properties": {"amount": {"type": "number"}}},
+                "strict": False,
+            }
+        ],
+        custom_tool_handlers={"propose_transaction": _proposal_handler},
+        tool_defs=(
+            ToolDef(
+                name="propose_transaction",
+                input_schema={"type": "object", "properties": {"amount": {"type": "number"}}},
+                handler=_proposal_handler,
+                description_builder="Prepare a transaction proposal.",
+                semantics=ToolSemanticsSpec(requires_user_interaction=True),
+            ),
+        ),
+        request_ctx=build_langgraph_tool_pool_request(provider="xai", model="grok-test"),
+    )
+    service = LangGraphChatService(
+        runtime_service=_FakeRuntimeService(lambda _request: []),
+        memory_service=SimpleNamespace(store_interaction=AsyncMock()),
+        tool_permission_store=permission_store,
+        tool_registry_factory=lambda _request_ctx: registry,
+        provider_resolver=lambda *, provider, provider_model: ResolvedProvider(
+            name=ProviderName.XAI,
+            model=provider_model or "grok-test",
+            client=client,
+            capabilities=ProviderCapabilities(
+                supports_request_metadata=True,
+                supports_reasoning_encryption=True,
+                supports_non_streaming=True,
+                supports_tool_resumption=True,
+            ),
+        ),
+    )
+
+    with pytest.raises(RuntimeError, match="transport down"):
+        _ = [
+            event
+            async for event in service.resolve_tool_permission_stream(
+                session_id="sess-retry-1",
+                call_id="call_retry_1",
+                approved=True,
+                actor="dev-token",
+            )
+        ]
+
+    pending = permission_store.get(
+        session_id="sess-retry-1",
+        call_id="call_retry_1",
+        actor="dev-token",
+    )
+    assert len(pending.prepared_outputs) == 1
+    assert handler_calls == [{"amount": 88.2}]
+
+    _ = [
+        event
+        async for event in service.resolve_tool_permission_stream(
+            session_id="sess-retry-1",
+            call_id="call_retry_1",
+            approved=True,
+            actor="dev-token",
+        )
+    ]
+
+    assert handler_calls == [{"amount": 88.2}]
+    with pytest.raises(KeyError):
+        permission_store.get(
+            session_id="sess-retry-1",
+            call_id="call_retry_1",
+            actor="dev-token",
+        )
+
+
+@pytest.mark.asyncio
+async def test_langgraph_chat_service_resolve_tool_permission_emits_follow_up_permission_request() -> None:
+    from vestry.infrastructure.clients.responses_types import ResponseCompleted, ResponseToolCall
+    from vestry.orchestrator.tool_contract import ToolDef, ToolSemanticsSpec
+    from vestry.orchestrator.tool_policy import InMemoryToolPermissionStore, PendingToolPermission
+    from vestry.orchestrator.tool_pool import build_langgraph_tool_pool_request
+    from vestry.orchestrator.tools import ResponseToolRegistry
+
+    class _FakeResponsesClient:
+        enabled = True
+
+        async def close(self) -> None:
+            return None
+
+        async def create(self, **kwargs: object):
+            del kwargs
+
+            async def _gen():
+                yield ResponseToolCall(
+                    call_id="call_follow_up_2",
+                    tool_name="propose_budget",
+                    arguments='{"amount":1200}',
+                )
+                yield ResponseCompleted(
+                    response_id="resp_follow_up_2",
+                    usage={
+                        "input_tokens": 3,
+                        "output_tokens": 4,
+                        "reasoning_tokens": 0,
+                    },
+                    sources=[],
+                )
+
+            return _gen()
+
+    permission_store = InMemoryToolPermissionStore()
+    permission_store.put(
+        PendingToolPermission(
+            session_id="sess-follow-up-1",
+            actor="dev-token",
+            call_id="call_follow_up_1",
+            tool_name="propose_transaction",
+            arguments={"amount": 88.2},
+            previous_response_id="resp_pending_follow_up",
+            provider="xai",
+            provider_model="grok-test",
+            prepared_outputs=(),
+        )
+    )
+
+    async def _proposal_handler(arguments: dict[str, object]) -> dict[str, object]:
+        return {
+            "summary": "Recorded transaction",
+            "facts": [],
+            "transaction_id": f"tx_{arguments['amount']}",
+        }
+
+    registry = ResponseToolRegistry(
+        tools=[
+            {
+                "type": "function",
+                "name": "propose_transaction",
+                "description": "Prepare a transaction proposal.",
+                "parameters": {"type": "object", "properties": {"amount": {"type": "number"}}},
+                "strict": False,
+            },
+            {
+                "type": "function",
+                "name": "propose_budget",
+                "description": "Prepare a budget proposal.",
+                "parameters": {"type": "object", "properties": {"amount": {"type": "number"}}},
+                "strict": False,
+            },
+        ],
+        custom_tool_handlers={
+            "propose_transaction": _proposal_handler,
+            "propose_budget": _proposal_handler,
+        },
+        tool_defs=(
+            ToolDef(
+                name="propose_transaction",
+                input_schema={"type": "object", "properties": {"amount": {"type": "number"}}},
+                handler=_proposal_handler,
+                description_builder="Prepare a transaction proposal.",
+                semantics=ToolSemanticsSpec(requires_user_interaction=True),
+            ),
+            ToolDef(
+                name="propose_budget",
+                input_schema={"type": "object", "properties": {"amount": {"type": "number"}}},
+                handler=_proposal_handler,
+                description_builder="Prepare a budget proposal.",
+                semantics=ToolSemanticsSpec(requires_user_interaction=True),
+            ),
+        ),
+        request_ctx=build_langgraph_tool_pool_request(provider="xai", model="grok-test"),
+    )
+    service = LangGraphChatService(
+        runtime_service=_FakeRuntimeService(lambda _request: []),
+        memory_service=SimpleNamespace(store_interaction=AsyncMock()),
+        tool_permission_store=permission_store,
+        tool_registry_factory=lambda _request_ctx: registry,
+        provider_resolver=lambda *, provider, provider_model: ResolvedProvider(
+            name=ProviderName.XAI,
+            model=provider_model or "grok-test",
+            client=_FakeResponsesClient(),
+            capabilities=ProviderCapabilities(
+                supports_request_metadata=True,
+                supports_reasoning_encryption=True,
+                supports_non_streaming=True,
+                supports_tool_resumption=True,
+            ),
+        ),
+    )
+
+    events = [
+        event
+        async for event in service.resolve_tool_permission_stream(
+            session_id="sess-follow-up-1",
+            call_id="call_follow_up_1",
+            approved=True,
+            actor="dev-token",
+        )
+    ]
+
+    assert [event.event for event in events] == [
+        "tool_permission_resolved",
+        "tool_permission_request",
+        "answer_delta",
+        "run_completed",
+    ]
+    follow_up_pending = permission_store.get(
+        session_id="sess-follow-up-1",
+        call_id="call_follow_up_2",
+        actor="dev-token",
+    )
+    assert follow_up_pending.tool_name == "propose_budget"
 
 
 def test_agents_analyze_sse_route_streams_run_failed_terminal_events() -> None:

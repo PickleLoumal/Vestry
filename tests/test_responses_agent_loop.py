@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import AsyncGenerator
+from pathlib import Path
 
 import pytest
 
@@ -125,8 +126,11 @@ async def test_responses_agent_loop_executes_tool_cycle_and_resumes_previous_res
             ],
         )
     ]
+    non_reasoning_events = [
+        event for event in events if type(event).__name__ != "RuntimeReasoning"
+    ]
 
-    assert [type(event).__name__ for event in events] == [
+    assert [type(event).__name__ for event in non_reasoning_events] == [
         "RuntimeToolStart",
         "RuntimeToolEnd",
         "RuntimeTextDelta",
@@ -134,12 +138,12 @@ async def test_responses_agent_loop_executes_tool_cycle_and_resumes_previous_res
         "RuntimeCompleted",
     ]
 
-    assert events[0] == RuntimeToolStart(
+    assert non_reasoning_events[0] == RuntimeToolStart(
         call_id="call_1",
         tool_name="quant_get_balance",
         is_native=False,
     )
-    assert events[1] == RuntimeToolEnd(
+    assert non_reasoning_events[1] == RuntimeToolEnd(
         call_id="call_1",
         tool_name="quant_get_balance",
         is_native=False,
@@ -155,7 +159,7 @@ async def test_responses_agent_loop_executes_tool_cycle_and_resumes_previous_res
             ],
             "balance": {"net_worth": 100},
         },
-        duration_ms=events[1].duration_ms,
+        duration_ms=non_reasoning_events[1].duration_ms,
         facts=[
             {
                 "id": "q_001",
@@ -164,14 +168,14 @@ async def test_responses_agent_loop_executes_tool_cycle_and_resumes_previous_res
             }
         ],
     )
-    assert events[1].duration_ms >= 0
-    assert events[2] == RuntimeTextDelta(text="Net worth is [ref:q_001].")
-    assert events[3] == RuntimeSource(
+    assert non_reasoning_events[1].duration_ms >= 0
+    assert non_reasoning_events[2] == RuntimeTextDelta(text="Net worth is [ref:q_001].")
+    assert non_reasoning_events[3] == RuntimeSource(
         url="https://example.com/runway",
         title="Runway note",
         source_type="web",
     )
-    assert events[4] == RuntimeCompleted(
+    assert non_reasoning_events[4] == RuntimeCompleted(
         response_id="resp_2",
         usage={
             "input_tokens": 4,
@@ -202,6 +206,450 @@ async def test_responses_agent_loop_executes_tool_cycle_and_resumes_previous_res
                     ],
                     "balance": {"net_worth": 100},
                 },
+                ensure_ascii=False,
+                separators=(",", ":"),
+            ),
+        }
+    ]
+
+
+@pytest.mark.asyncio
+async def test_responses_agent_loop_emits_permission_request_and_stores_pending_resume_state() -> None:
+    from vestry.orchestrator.responses_loop import (
+        ResponsesAgentLoop,
+        RuntimeCompleted,
+        RuntimeTextDelta,
+        RuntimeToolPermissionRequest,
+    )
+    from vestry.orchestrator.tool_contract import ToolDef, ToolSemanticsSpec
+    from vestry.orchestrator.tool_policy import InMemoryToolPermissionStore
+    from vestry.orchestrator.tool_pool import build_orchestrator_tool_pool_request
+    from vestry.orchestrator.tools import ResponseToolRegistry
+
+    client = _FakeResponsesClient(
+        streams=[
+            [
+                ResponseToolCall(
+                    call_id="call_ask_1",
+                    tool_name="propose_transaction",
+                    arguments='{"amount":88.2}',
+                ),
+                ResponseCompleted(
+                    response_id="resp_ask_1",
+                    usage={
+                        "input_tokens": 10,
+                        "output_tokens": 8,
+                        "reasoning_tokens": 0,
+                    },
+                    sources=[],
+                ),
+            ],
+        ]
+    )
+    permission_store = InMemoryToolPermissionStore()
+
+    handler_called = False
+
+    async def propose_transaction(arguments: dict[str, object]) -> dict[str, object]:
+        nonlocal handler_called
+        handler_called = True
+        return {"arguments": arguments}
+
+    registry = ResponseToolRegistry(
+        tools=[
+            {
+                "type": "function",
+                "name": "propose_transaction",
+                "description": "Prepare a transaction proposal.",
+                "parameters": {"type": "object", "properties": {"amount": {"type": "number"}}},
+                "strict": False,
+            }
+        ],
+        custom_tool_handlers={"propose_transaction": propose_transaction},
+        tool_defs=(
+            ToolDef(
+                name="propose_transaction",
+                input_schema={"type": "object", "properties": {"amount": {"type": "number"}}},
+                handler=propose_transaction,
+                description_builder="Prepare a transaction proposal.",
+                semantics=ToolSemanticsSpec(requires_user_interaction=True),
+            ),
+        ),
+        request_ctx=build_orchestrator_tool_pool_request(provider="xai", model="grok-test"),
+    )
+
+    loop = ResponsesAgentLoop(
+        client=client,
+        tool_registry=registry,
+        tool_permission_store=permission_store,
+    )
+
+    events = [
+        event
+        async for event in loop.run(
+            model="grok-4.20-reasoning",
+            input=[{"role": "user", "content": "Record a transaction"}],
+            tools=registry.tools,
+            metadata={
+                "session_id": "sess-1",
+                "actor": "dev-token",
+                "provider": "xai",
+            },
+        )
+    ]
+    non_reasoning_events = [
+        event for event in events if type(event).__name__ != "RuntimeReasoning"
+    ]
+
+    assert handler_called is False
+    assert non_reasoning_events[0] == RuntimeToolPermissionRequest(
+        call_id="call_ask_1",
+        tool_name="propose_transaction",
+        arguments={"amount": 88.2},
+        reason="This tool requires explicit user interaction before it can run.",
+        matched_rule="requires-user-interaction",
+    )
+    assert non_reasoning_events[1] == RuntimeTextDelta(
+        text="Approval required before continuing with propose_transaction."
+    )
+    assert non_reasoning_events[2] == RuntimeCompleted(
+        response_id="resp_ask_1",
+        usage={
+            "input_tokens": 10,
+            "output_tokens": 8,
+            "reasoning_tokens": 0,
+        },
+    )
+    assert len(client.create_calls) == 1
+    pending = permission_store.get(
+        session_id="sess-1",
+        call_id="call_ask_1",
+        actor="dev-token",
+    )
+    assert pending.tool_name == "propose_transaction"
+    assert pending.arguments == {"amount": 88.2}
+    assert pending.previous_response_id == "resp_ask_1"
+    assert pending.provider == "xai"
+    assert pending.provider_model == "grok-4.20-reasoning"
+    assert pending.prepared_outputs == ()
+
+
+@pytest.mark.asyncio
+async def test_responses_agent_loop_replaces_large_tool_outputs_with_persisted_reference(
+    tmp_path: Path,
+) -> None:
+    from vestry.orchestrator.responses_loop import (
+        ResponsesAgentLoop,
+        RuntimeCompleted,
+        RuntimeTextDelta,
+        RuntimeToolEnd,
+        RuntimeToolStart,
+    )
+    from vestry.orchestrator.tool_contract import ToolDef, ToolResultSpec
+    from vestry.orchestrator.tool_pool import build_orchestrator_tool_pool_request
+    from vestry.orchestrator.tool_result_store import FileToolResultStore
+    from vestry.orchestrator.tool_runtime_state import ToolRuntimeState
+    from vestry.orchestrator.tools import ResponseToolRegistry
+
+    client = _FakeResponsesClient(
+        streams=[
+            [
+                ResponseToolCall(
+                    call_id="call_heavy_1",
+                    tool_name="quant_deep_scan",
+                    arguments="{}",
+                ),
+                ResponseCompleted(
+                    response_id="resp_heavy_1",
+                    usage={
+                        "input_tokens": 10,
+                        "output_tokens": 8,
+                        "reasoning_tokens": 0,
+                    },
+                    sources=[],
+                ),
+            ],
+            [
+                ResponseTextDelta(text="Referenced heavy result."),
+                ResponseCompleted(
+                    response_id="resp_heavy_2",
+                    usage={
+                        "input_tokens": 4,
+                        "output_tokens": 6,
+                        "reasoning_tokens": 0,
+                    },
+                    sources=[],
+                ),
+            ],
+        ]
+    )
+
+    async def quant_deep_scan(_arguments: dict[str, object]) -> dict[str, object]:
+        return {
+            "summary": "Heavy ledger export",
+            "metrics": {
+                "runway_months": 7.5,
+                "avg_burn": 12_500,
+            },
+            "rows": [
+                {"month": f"2026-{index:02d}", "net_cash_flow": -18_000 - index}
+                for index in range(1, 24)
+            ],
+        }
+
+    registry = ResponseToolRegistry(
+        tools=[
+            {
+                "type": "function",
+                "name": "quant_deep_scan",
+                "description": "Run deep financial scan.",
+                "parameters": {"type": "object", "properties": {}, "additionalProperties": False},
+                "strict": False,
+            }
+        ],
+        custom_tool_handlers={"quant_deep_scan": quant_deep_scan},
+        tool_defs=(
+            ToolDef(
+                name="quant_deep_scan",
+                input_schema={"type": "object", "properties": {}, "additionalProperties": False},
+                handler=quant_deep_scan,
+                description_builder="Run deep financial scan.",
+                results=ToolResultSpec(
+                    persist_above_chars=120,
+                    fetch_tool_name="tool_result_fetch",
+                ),
+            ),
+        ),
+        request_ctx=build_orchestrator_tool_pool_request(provider="xai", model="grok-test"),
+    )
+    result_store = FileToolResultStore(base_dir=tmp_path)
+    runtime_state = ToolRuntimeState()
+    loop = ResponsesAgentLoop(
+        client=client,
+        tool_registry=registry,
+        tool_result_store=result_store,
+        tool_runtime_state=runtime_state,
+    )
+
+    events = [
+        event
+        async for event in loop.run(
+            model="grok-4.20-reasoning",
+            input=[{"role": "user", "content": "Run the deep scan"}],
+            tools=registry.tools,
+            metadata={"session_id": "sess-1"},
+        )
+    ]
+    non_reasoning_events = [
+        event for event in events if type(event).__name__ != "RuntimeReasoning"
+    ]
+
+    assert non_reasoning_events[0] == RuntimeToolStart(
+        call_id="call_heavy_1",
+        tool_name="quant_deep_scan",
+        is_native=False,
+    )
+    assert isinstance(non_reasoning_events[1], RuntimeToolEnd)
+    assert non_reasoning_events[1].tool_name == "quant_deep_scan"
+    assert non_reasoning_events[1].output["kind"] == "tool_result_reference"
+    assert non_reasoning_events[1].output["tool_name"] == "quant_deep_scan"
+    assert non_reasoning_events[1].output["fetch_tool"] == "tool_result_fetch"
+    assert non_reasoning_events[1].output["preview"] == {
+        "summary": "Heavy ledger export",
+        "key_metrics": {
+            "metrics.runway_months": 7.5,
+            "metrics.avg_burn": 12_500,
+        },
+    }
+    assert non_reasoning_events[2] == RuntimeTextDelta(text="Referenced heavy result.")
+    assert non_reasoning_events[3] == RuntimeCompleted(
+        response_id="resp_heavy_2",
+        usage={
+            "input_tokens": 4,
+            "output_tokens": 6,
+            "reasoning_tokens": 0,
+        },
+    )
+
+    reference_id = non_reasoning_events[1].output["reference_id"]
+    persisted = runtime_state.reference_for_call("call_heavy_1")
+    assert persisted is not None
+    assert persisted.reference_id == reference_id
+    assert Path(persisted.path).exists()
+    assert client.create_calls[1]["previous_response_id"] == "resp_heavy_1"
+    assert client.create_calls[1]["input"] == [
+        {
+            "type": "function_call_output",
+            "call_id": "call_heavy_1",
+            "output": json.dumps(
+                non_reasoning_events[1].output,
+                ensure_ascii=False,
+                separators=(",", ":"),
+            ),
+        }
+    ]
+
+
+@pytest.mark.asyncio
+async def test_responses_agent_loop_handles_tool_result_fetch_calls(
+    tmp_path: Path,
+) -> None:
+    from vestry.orchestrator.responses_loop import (
+        ResponsesAgentLoop,
+        RuntimeCompleted,
+        RuntimeTextDelta,
+        RuntimeToolEnd,
+        RuntimeToolStart,
+    )
+    from vestry.orchestrator.tool_contract import ToolDef, ToolResultSpec
+    from vestry.orchestrator.tool_pool import build_orchestrator_tool_pool_request
+    from vestry.orchestrator.tool_result_store import FileToolResultStore
+    from vestry.orchestrator.tool_runtime_state import ToolRuntimeState
+    from vestry.orchestrator.tools import ResponseToolRegistry
+
+    client = _FakeResponsesClient(
+        streams=[
+            [
+                ResponseToolCall(
+                    call_id="call_fetch_1",
+                    tool_name="tool_result_fetch",
+                    arguments='{"reference_id":"tr_fetch_1","view":"full","select_path":"metrics.runway_months"}',
+                ),
+                ResponseCompleted(
+                    response_id="resp_fetch_1",
+                    usage={
+                        "input_tokens": 6,
+                        "output_tokens": 5,
+                        "reasoning_tokens": 0,
+                    },
+                    sources=[],
+                ),
+            ],
+            [
+                ResponseTextDelta(text="Fetched persisted result."),
+                ResponseCompleted(
+                    response_id="resp_fetch_2",
+                    usage={
+                        "input_tokens": 4,
+                        "output_tokens": 7,
+                        "reasoning_tokens": 0,
+                    },
+                    sources=[],
+                ),
+            ],
+        ]
+    )
+
+    async def _placeholder_handler(arguments: dict[str, object]) -> dict[str, object]:
+        return {"arguments": arguments}
+
+    registry = ResponseToolRegistry(
+        tools=[
+            {
+                "type": "function",
+                "name": "tool_result_fetch",
+                "description": "Fetch a persisted tool result reference.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "reference_id": {"type": "string"},
+                        "view": {"type": "string"},
+                        "select_path": {"type": "string"},
+                    },
+                    "required": ["reference_id"],
+                    "additionalProperties": False,
+                },
+                "strict": False,
+            }
+        ],
+        custom_tool_handlers={"tool_result_fetch": _placeholder_handler},
+        tool_defs=(
+            ToolDef(
+                name="tool_result_fetch",
+                input_schema={
+                    "type": "object",
+                    "properties": {
+                        "reference_id": {"type": "string"},
+                        "view": {"type": "string"},
+                        "select_path": {"type": "string"},
+                    },
+                    "required": ["reference_id"],
+                    "additionalProperties": False,
+                },
+                handler=_placeholder_handler,
+                description_builder="Fetch a persisted tool result reference.",
+                results=ToolResultSpec(
+                    never_persist=True,
+                    persist_above_chars=None,
+                    fetch_tool_name=None,
+                ),
+            ),
+        ),
+        request_ctx=build_orchestrator_tool_pool_request(provider="xai", model="grok-test"),
+    )
+    result_store = FileToolResultStore(base_dir=tmp_path)
+    result_store.persist(
+        session_id="sess-1",
+        call_id="call_heavy_1",
+        tool_name="quant_deep_scan",
+        output={
+            "summary": "Heavy ledger export",
+            "metrics": {"runway_months": 7.5, "avg_burn": 12_500},
+        },
+        summary="Heavy ledger export",
+        reference_kind="json_ref",
+        fetch_tool_name="tool_result_fetch",
+        reference_id="tr_fetch_1",
+    )
+    loop = ResponsesAgentLoop(
+        client=client,
+        tool_registry=registry,
+        tool_result_store=result_store,
+        tool_runtime_state=ToolRuntimeState(),
+    )
+
+    events = [
+        event
+        async for event in loop.run(
+            model="grok-4.20-reasoning",
+            input=[{"role": "user", "content": "Fetch that persisted result"}],
+            tools=registry.tools,
+            metadata={"session_id": "sess-1"},
+        )
+    ]
+    non_reasoning_events = [
+        event for event in events if type(event).__name__ != "RuntimeReasoning"
+    ]
+
+    assert non_reasoning_events[0] == RuntimeToolStart(
+        call_id="call_fetch_1",
+        tool_name="tool_result_fetch",
+        is_native=False,
+    )
+    assert isinstance(non_reasoning_events[1], RuntimeToolEnd)
+    assert non_reasoning_events[1].output == {
+        "kind": "tool_result_fetch_result",
+        "reference_id": "tr_fetch_1",
+        "tool_name": "quant_deep_scan",
+        "view": "full",
+        "selected_path": "metrics.runway_months",
+        "value": 7.5,
+    }
+    assert non_reasoning_events[2] == RuntimeTextDelta(text="Fetched persisted result.")
+    assert non_reasoning_events[3] == RuntimeCompleted(
+        response_id="resp_fetch_2",
+        usage={
+            "input_tokens": 4,
+            "output_tokens": 7,
+            "reasoning_tokens": 0,
+        },
+    )
+    assert client.create_calls[1]["input"] == [
+        {
+            "type": "function_call_output",
+            "call_id": "call_fetch_1",
+            "output": json.dumps(
+                non_reasoning_events[1].output,
                 ensure_ascii=False,
                 separators=(",", ":"),
             ),

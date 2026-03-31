@@ -27,6 +27,10 @@ from vestry.domain.interfaces import (
     IScoutAgent,
 )
 from vestry.logging import get_logger
+from vestry.orchestrator.tool_pool import (
+    ToolPoolRequest,
+    build_langgraph_tool_pool_request,
+)
 
 if TYPE_CHECKING:
     from vestry.infrastructure.rag import MemoryService, RagStore
@@ -34,6 +38,7 @@ if TYPE_CHECKING:
     from vestry.infrastructure.rag.entity_extractor import EntityExtractor
     from vestry.infrastructure.rag.knowledge_store import KnowledgeStore
     from vestry.orchestrator.langgraph.retrieval import LangGraphRetrievalService
+    from vestry.orchestrator.tools import ResponseToolRegistry
     from vestry.runtime.chat_service import LangGraphChatService
     from vestry.runtime.graph_service import GraphRuntimeService
 
@@ -224,7 +229,9 @@ def get_langgraph_retrieval_service() -> LangGraphRetrievalService:
     """
     Get the LangGraph retrieval service with runtime-aware source availability.
     """
-    from vestry.orchestrator.langgraph.nodes import AvailableSourceRetrievalQueryRewriter
+    from vestry.orchestrator.langgraph.nodes import (
+        AvailableSourceRetrievalQueryRewriter,
+    )
     from vestry.orchestrator.langgraph.retrieval import LangGraphRetrievalService
 
     memory_service = get_memory_service()
@@ -245,18 +252,54 @@ def get_langgraph_retrieval_service() -> LangGraphRetrievalService:
 
 
 @lru_cache(maxsize=1)
-def _get_tool_registry() -> "ResponseToolRegistry":
-    """Build the full Responses-native tool registry (Quant + Scout + proposals)."""
-    from vestry.orchestrator.tools import create_all_tools
+def _get_tool_definition_registry():
+    """Build the immutable tool definition registry once per process."""
+    from vestry.orchestrator.tools import create_tool_registry
 
     quant = get_quant_agent()
     scout = get_scout_agent()
     proposal = get_proposal_service()
-    return create_all_tools(
+    return create_tool_registry(
         quant_agent=quant,
         scout_agent=scout,
         proposal_service=proposal,
     )
+
+
+@lru_cache(maxsize=32)
+def _get_tool_registry(*, request_ctx: ToolPoolRequest) -> ResponseToolRegistry:
+    """Assemble a request-scoped Responses-native tool registry."""
+    from vestry.orchestrator.tool_pool import assemble_tool_pool
+    from vestry.orchestrator.tools import ResponseToolRegistry
+
+    tool_pool = assemble_tool_pool(_get_tool_definition_registry(), request_ctx)
+    return ResponseToolRegistry(
+        tools=list(tool_pool.rendered_tools),
+        custom_tool_handlers=tool_pool.custom_tool_handlers,
+        tool_defs=tool_pool.tool_defs,
+        request_ctx=tool_pool.request,
+    )
+
+
+@lru_cache(maxsize=1)
+def get_tool_permission_store():
+    from vestry.orchestrator.tool_policy import InMemoryToolPermissionStore
+
+    return InMemoryToolPermissionStore()
+
+
+@lru_cache(maxsize=1)
+def get_tool_result_store():
+    from vestry.orchestrator.tool_result_store import FileToolResultStore
+
+    return FileToolResultStore()
+
+
+@lru_cache(maxsize=1)
+def get_langgraph_provider_registry():
+    from vestry.orchestrator.langgraph.providers.base import ProviderRegistry
+
+    return ProviderRegistry()
 
 
 @lru_cache(maxsize=1)
@@ -269,7 +312,9 @@ def get_graph_runtime_service() -> GraphRuntimeService:
     from vestry.runtime.graph_service import GraphRuntimeService
 
     retrieval_service = get_langgraph_retrieval_service()
-    tool_registry = _get_tool_registry()
+    tool_registry = _get_tool_registry(
+        request_ctx=build_langgraph_tool_pool_request(),
+    )
     guardian_agent = get_guardian_agent()
     return GraphRuntimeService(
         node_services=build_production_node_services(
@@ -277,6 +322,8 @@ def get_graph_runtime_service() -> GraphRuntimeService:
             tool_registry=tool_registry,
             system_prompt_builder=build_unified_system_prompt,
             guardian_agent=guardian_agent,
+            tool_permission_store=get_tool_permission_store(),
+            tool_result_store=get_tool_result_store(),
         )
     )
 
@@ -291,6 +338,13 @@ def get_langgraph_chat_service() -> LangGraphChatService:
     return LangGraphChatService(
         runtime_service=get_graph_runtime_service(),
         memory_service=get_memory_service(),
+        tool_permission_store=get_tool_permission_store(),
+        tool_result_store=get_tool_result_store(),
+        tool_registry_factory=lambda request_ctx: _get_tool_registry(request_ctx=request_ctx),
+        provider_resolver=lambda *, provider, provider_model: get_langgraph_provider_registry().resolve(
+            provider=provider,
+            provider_model=provider_model,
+        ),
     )
 
 

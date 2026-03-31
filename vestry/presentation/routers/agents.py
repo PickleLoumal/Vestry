@@ -28,15 +28,16 @@ from vestry.presentation.dependencies import (
 )
 from vestry.presentation.schemas.agents import (
     ChatStreamRequest,
-    ProviderSelectionRequest,
-    ProviderSelectionResponse,
     ProposalDecisionRequest,
     ProposalDecisionResponse,
     ProposalResponse,
+    ProviderSelectionRequest,
+    ProviderSelectionResponse,
     SessionDeleteResponse,
     SessionTitleLookupRequest,
     SessionTitleLookupResponse,
     SessionTitleUpdate,
+    ToolPermissionDecisionRequest,
 )
 from vestry.runtime import RunError, RunFailedEvent, RuntimeStreamEvent
 from vestry.runtime.chat_service import LangGraphChatService
@@ -142,6 +143,60 @@ async def analyze_sse(
                     error=RunError(
                         code="ROUTER_STREAM_FAILED",
                         message=str(exc).strip() or "LangGraph chat stream failed",
+                        retryable=True,
+                    ),
+                )
+            )
+
+    return StreamingResponse(
+        generate(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache, no-store, must-revalidate",
+            "X-Accel-Buffering": "no",
+            "Connection": "keep-alive",
+        },
+    )
+
+
+@router.post(
+    "/tool-permissions/resolve/sse",
+    dependencies=[Depends(verify_bearer_token)],
+    response_class=StreamingResponse,
+    responses={
+        200: {
+            "description": "Server-sent stream for tool permission continuations.",
+            "content": {
+                "text/event-stream": {
+                    "schema": {"$ref": "#/components/schemas/RuntimeStreamEvent"}
+                }
+            },
+        }
+    },
+)
+async def resolve_tool_permission_sse(
+    chat_service: Annotated[LangGraphChatService, Depends(get_langgraph_chat_service)],
+    body: ToolPermissionDecisionRequest,
+    actor: Annotated[str, Depends(verify_bearer_token)],
+) -> StreamingResponse:
+    async def generate():
+        try:
+            async for event in chat_service.resolve_tool_permission_stream(
+                session_id=body.session_id,
+                call_id=body.call_id,
+                approved=body.approved,
+                actor=actor,
+            ):
+                yield _runtime_event_to_sse(event)
+        except Exception as exc:
+            logger.exception("tool_permission_resolution_failed", error=str(exc))
+            yield _runtime_event_to_sse(
+                RunFailedEvent(
+                    run_id=str(uuid.uuid4()),
+                    sequence=0,
+                    error=RunError(
+                        code="TOOL_PERMISSION_RESOLUTION_FAILED",
+                        message=str(exc).strip() or "Tool permission resolution failed",
                         retryable=True,
                     ),
                 )

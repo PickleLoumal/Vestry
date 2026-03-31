@@ -5,8 +5,12 @@ Unit tests for dependency providers after MCP -> LangGraph migration.
 from __future__ import annotations
 
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import ANY, patch
 
+from vestry.orchestrator.tool_pool import (
+    RequestScopedToolPool,
+    build_langgraph_tool_pool_request,
+)
 from vestry.presentation.dependencies import providers
 
 
@@ -16,8 +20,12 @@ def _clear_provider_caches() -> None:
     providers.get_guardian_agent.cache_clear()
     providers.get_knowledge_store.cache_clear()
     providers.get_langgraph_retrieval_service.cache_clear()
+    providers._get_tool_definition_registry.cache_clear()
+    providers._get_tool_registry.cache_clear()
     providers.get_graph_runtime_service.cache_clear()
     providers.get_langgraph_chat_service.cache_clear()
+    providers.get_tool_permission_store.cache_clear()
+    providers.get_langgraph_provider_registry.cache_clear()
     providers.get_session_history_service.cache_clear()
 
 
@@ -38,6 +46,7 @@ def test_get_graph_runtime_service_builds_langgraph_runtime_from_production_node
         retrieval_service = SimpleNamespace(name="retrieval-service")
         guardian_agent = SimpleNamespace(name="guardian-agent")
         tool_registry = SimpleNamespace(name="tool-registry")
+        tool_pool_request = SimpleNamespace(name="langgraph-tool-pool-request")
         node_services = SimpleNamespace(name="production-node-services")
         runtime_service = SimpleNamespace(name="graph-runtime-service")
 
@@ -54,9 +63,14 @@ def test_get_graph_runtime_service_builds_langgraph_runtime_from_production_node
             ),
             patch.object(
                 providers,
+                "build_langgraph_tool_pool_request",
+                return_value=tool_pool_request,
+            ),
+            patch.object(
+                providers,
                 "_get_tool_registry",
                 return_value=tool_registry,
-            ),
+            ) as mock_get_tool_registry,
             patch(
                 "vestry.orchestrator.langgraph.nodes.build_production_node_services",
                 return_value=node_services,
@@ -74,6 +88,7 @@ def test_get_graph_runtime_service_builds_langgraph_runtime_from_production_node
         assert build_kwargs["guardian_agent"] is guardian_agent
         assert build_kwargs["tool_registry"] is tool_registry
         assert callable(build_kwargs["system_prompt_builder"])
+        mock_get_tool_registry.assert_called_once_with(request_ctx=tool_pool_request)
         mock_runtime_cls.assert_called_once_with(node_services=node_services)
     finally:
         _clear_provider_caches()
@@ -108,7 +123,83 @@ def test_get_langgraph_chat_service_wires_runtime_and_memory_services():
         mock_chat_service_cls.assert_called_once_with(
             runtime_service=runtime_service,
             memory_service=memory_service,
+            tool_permission_store=ANY,
+            tool_result_store=ANY,
+            tool_registry_factory=ANY,
+            provider_resolver=ANY,
         )
+    finally:
+        _clear_provider_caches()
+
+
+def test_get_tool_registry_reuses_base_registry_across_request_contexts():
+    _clear_provider_caches()
+    try:
+        quant_agent = SimpleNamespace(name="quant-agent")
+        scout_agent = SimpleNamespace(name="scout-agent")
+        proposal_service = SimpleNamespace(name="proposal-service")
+        base_registry = SimpleNamespace(name="base-tool-registry")
+
+        first_request = build_langgraph_tool_pool_request(
+            provider="xai",
+            model="grok-test",
+        )
+        second_request = build_langgraph_tool_pool_request(
+            provider="gemini",
+            model="gemini-test",
+        )
+
+        def _assemble_pool(base, request):
+            return RequestScopedToolPool(
+                request=request,
+                tool_defs=(),
+                rendered_tools=(
+                    {
+                        "type": "function",
+                        "name": f"tool-for-{request.provider}",
+                        "description": "",
+                        "parameters": {"type": "object", "properties": {}},
+                        "strict": False,
+                    },
+                ),
+                custom_tool_handlers={},
+            )
+
+        with (
+            patch.object(
+                providers,
+                "get_quant_agent",
+                return_value=quant_agent,
+            ),
+            patch.object(
+                providers,
+                "get_scout_agent",
+                return_value=scout_agent,
+            ),
+            patch.object(
+                providers,
+                "get_proposal_service",
+                return_value=proposal_service,
+            ),
+            patch(
+                "vestry.orchestrator.tools.create_tool_registry",
+                return_value=base_registry,
+            ) as mock_create_registry,
+            patch(
+                "vestry.orchestrator.tool_pool.assemble_tool_pool",
+                side_effect=_assemble_pool,
+            ) as mock_assemble_pool,
+        ):
+            first_registry = providers._get_tool_registry(request_ctx=first_request)
+            second_registry = providers._get_tool_registry(request_ctx=second_request)
+
+        assert mock_create_registry.call_count == 1
+        mock_assemble_pool.assert_any_call(base_registry, first_request)
+        mock_assemble_pool.assert_any_call(base_registry, second_request)
+        assert first_registry.request_ctx == first_request
+        assert second_registry.request_ctx == second_request
+        assert first_registry.tools[0]["name"] == "tool-for-xai"
+        assert second_registry.tools[0]["name"] == "tool-for-gemini"
     finally:
         _clear_provider_caches()
 

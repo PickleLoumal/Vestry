@@ -105,7 +105,12 @@ export function useChatPageController() {
     requestStartedHandlerRef.current()
   }, [invalidateHistoryLoads])
 
-  const { abortActiveStream, handleSend, isProcessing } = useAgentAnalyzeStream({
+  const {
+    abortActiveStream,
+    handleSend,
+    handleToolPermissionDecision,
+    isProcessing,
+  } = useAgentAnalyzeStream({
     input,
     setInput,
     sessionId,
@@ -280,6 +285,7 @@ export function useChatPageController() {
     handleSessionDeleted,
     handleFactSelect,
     handleApprovalDecision,
+    handleToolPermissionDecision,
     messagesEndRef,
     scrollContainerRef,
   }

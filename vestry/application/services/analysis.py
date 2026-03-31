@@ -170,7 +170,10 @@ def _normalize_session_history_item(item: dict[str, Any]) -> dict[str, Any]:
         "facts": facts,
         "verified_claims": _normalize_history_verified_claims(item.get("verified_claims")),
         "formula_fact_ids": formula_fact_ids if formula_fact_ids is not None else {},
+        "interaction_kind": item.get("interaction_kind") or "chat_turn",
+        "interaction_metadata": item.get("interaction_metadata"),
         "approvals": item.get("approvals") or [],
+        "tool_permissions": item.get("tool_permissions") or [],
         "success": success is not False,
         "created_at": item.get("created_at"),
     }

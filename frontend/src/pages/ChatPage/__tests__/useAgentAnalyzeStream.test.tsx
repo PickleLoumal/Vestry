@@ -128,6 +128,28 @@ type StreamCall = {
     tool_name: string
     arguments?: Record<string, unknown>
   }) => void
+  onToolPermissionRequest?: (payload: {
+    event: 'tool_permission_request'
+    run_id: string
+    sequence: number
+    node: string | null
+    call_id: string
+    tool_name: string
+    arguments?: Record<string, unknown>
+    reason?: string | null
+    matched_rule?: string | null
+  }) => void
+  onToolPermissionResolved?: (payload: {
+    event: 'tool_permission_resolved'
+    run_id: string
+    sequence: number
+    node: string | null
+    call_id: string
+    tool_name: string
+    decision: 'allow' | 'ask' | 'deny' | 'passthrough'
+    reason?: string | null
+    matched_rule?: string | null
+  }) => void
   onToolResult?: (payload: {
     event: 'tool_result'
     run_id: string
@@ -462,10 +484,32 @@ describe('useAgentAnalyzeStream', () => {
         tool_name: 'context_preflight',
         arguments: { selected_context_items: 1 },
       })
+      streamCalls[0].onToolPermissionRequest?.({
+        event: 'tool_permission_request',
+        run_id: 'run-1',
+        sequence: 4,
+        node: 'tool_execution',
+        call_id: 'call-2',
+        tool_name: 'propose_transaction',
+        arguments: { amount: 88.2 },
+        reason: 'Approval required.',
+        matched_rule: 'requires-user-interaction',
+      })
+      streamCalls[0].onToolPermissionResolved?.({
+        event: 'tool_permission_resolved',
+        run_id: 'run-1',
+        sequence: 5,
+        node: 'tool_execution',
+        call_id: 'call-2',
+        tool_name: 'propose_transaction',
+        decision: 'deny',
+        reason: 'Policy denied the request.',
+        matched_rule: 'deny-ledger-write',
+      })
       streamCalls[0].onToolResult?.({
         event: 'tool_result',
         run_id: 'run-1',
-        sequence: 4,
+        sequence: 6,
         node: 'tool_execution',
         call_id: 'call-1',
         tool_name: 'context_preflight',
@@ -480,7 +524,7 @@ describe('useAgentAnalyzeStream', () => {
       streamCalls[0].onAnswerDelta?.({
         event: 'answer_delta',
         run_id: 'run-1',
-        sequence: 5,
+        sequence: 7,
         node: 'synthesis',
         format: 'markdown',
         delta: '## Runway\n\n',
@@ -488,7 +532,7 @@ describe('useAgentAnalyzeStream', () => {
       streamCalls[0].onAnswerDelta?.({
         event: 'answer_delta',
         run_id: 'run-1',
-        sequence: 6,
+        sequence: 8,
         node: 'synthesis',
         format: 'markdown',
         delta: 'Healthy.',
@@ -496,7 +540,7 @@ describe('useAgentAnalyzeStream', () => {
       streamCalls[0].onVerification?.({
         event: 'verification',
         run_id: 'run-1',
-        sequence: 7,
+        sequence: 9,
         node: 'verification',
         verifier: 'guardian',
         status: 'flagged',
@@ -530,6 +574,16 @@ describe('useAgentAnalyzeStream', () => {
       sseComplete: true,
       content: '## Runway\n\nHealthy.',
       approvals: [],
+      toolPermissions: [
+        {
+          callId: 'call-2',
+          toolName: 'propose_transaction',
+          decision: 'deny',
+          status: 'denied',
+          reason: 'Policy denied the request.',
+          matchedRule: 'deny-ledger-write',
+        },
+      ],
       sources: [buildSource()],
       formulas: {},
       parts: [
@@ -552,6 +606,8 @@ describe('useAgentAnalyzeStream', () => {
       expect.arrayContaining([
         expect.objectContaining({ type: 'log', action: 'Starting analysis pipeline' }),
         expect.objectContaining({ type: 'log', action: 'Calling context_preflight' }),
+        expect.objectContaining({ type: 'log', action: 'Permission required for propose_transaction' }),
+        expect.objectContaining({ type: 'log', action: 'Permission denied for propose_transaction' }),
         expect.objectContaining({ type: 'log', action: 'Completed context_preflight' }),
         expect.objectContaining({ type: 'log', action: 'Response ready' }),
       ])
@@ -571,6 +627,122 @@ describe('useAgentAnalyzeStream', () => {
     expect(result.current.actions[markCompleteIndex]).toMatchObject({
       type: 'mark_sse_complete',
       messageId: loadingMessageId,
+    })
+  })
+
+  it('submits tool-permission decisions through a continuation SSE stream', async () => {
+    const { result } = renderHook(() => useHarness())
+
+    await startRequest(result, 'record that card spend')
+
+    act(() => {
+      streamCalls[0].onToolPermissionRequest?.({
+        event: 'tool_permission_request',
+        run_id: 'run-1',
+        sequence: 1,
+        node: 'tool_execution',
+        call_id: 'call-ask-1',
+        tool_name: 'propose_transaction',
+        arguments: { amount: 88.2 },
+        reason: 'Approval required.',
+        matched_rule: 'requires-user-interaction',
+      })
+      streamCalls[0].onAnswerDelta?.({
+        event: 'answer_delta',
+        run_id: 'run-1',
+        sequence: 2,
+        node: 'synthesis',
+        format: 'markdown',
+        delta: 'Approval required before continuing.',
+      })
+      streamCalls[0].onRunCompleted?.(
+        buildRunCompleted('Approval required before continuing.', {
+          sequence: 3,
+        })
+      )
+    })
+
+    await act(async () => {
+      streamCalls[0].resolve?.()
+    })
+
+    await waitFor(() => {
+      expect(result.current.chatHistory[1]?.toolPermissions?.[0]?.status).toBe('pending')
+    })
+
+    const permissionMessage = result.current.chatHistory[1]
+    const permission = permissionMessage?.toolPermissions?.[0]
+    expect(permissionMessage).toBeDefined()
+    expect(permission).toBeDefined()
+
+    act(() => {
+      void result.current.handleToolPermissionDecision(permissionMessage!.id, permission!, true)
+    })
+
+    await waitFor(() => {
+      expect(streamCalls).toHaveLength(2)
+    })
+
+    expect(streamCalls[1].endpoint).toBe('/agents/tool-permissions/resolve/sse')
+    expect(streamCalls[1].body).toMatchObject({
+      session_id: 'session-1',
+      call_id: 'call-ask-1',
+      approved: true,
+    })
+    expect(result.current.chatHistory[1]?.toolPermissions?.[0]?.status).toBe('allowed')
+    expect(result.current.chatHistory).toHaveLength(3)
+    expect(result.current.chatHistory[2]).toMatchObject({
+      role: 'strategist',
+      isLoading: true,
+      content: '',
+    })
+
+    act(() => {
+      streamCalls[1].onToolPermissionResolved?.({
+        event: 'tool_permission_resolved',
+        run_id: 'run-2',
+        sequence: 1,
+        node: 'tool_execution',
+        call_id: 'call-ask-1',
+        tool_name: 'propose_transaction',
+        decision: 'allow',
+        reason: 'User approved the action.',
+        matched_rule: 'requires-user-interaction',
+      })
+      streamCalls[1].onAnswerDelta?.({
+        event: 'answer_delta',
+        run_id: 'run-2',
+        sequence: 2,
+        node: 'synthesis',
+        format: 'markdown',
+        delta: 'Transaction recorded.',
+      })
+      streamCalls[1].onRunCompleted?.(
+        buildRunCompleted('Transaction recorded.', {
+          run_id: 'run-2',
+          sequence: 3,
+        })
+      )
+    })
+
+    await act(async () => {
+      streamCalls[1].resolve?.()
+    })
+
+    await waitFor(() => {
+      expect(result.current.chatHistory[2]?.isLoading).toBe(false)
+    })
+
+    expect(result.current.chatHistory[2]).toMatchObject({
+      role: 'strategist',
+      content: 'Transaction recorded.',
+      toolPermissions: [
+        {
+          callId: 'call-ask-1',
+          status: 'allowed',
+          decision: 'allow',
+        },
+      ],
     })
   })
 

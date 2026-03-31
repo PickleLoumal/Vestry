@@ -6,6 +6,7 @@ import {
 } from '@/components/widgets'
 import { ApprovalCard } from './ApprovalCard'
 import { ThinkingBlock } from './ThinkingBlock'
+import { ToolPermissionCard } from './ToolPermissionCard'
 import {
   deriveSourceUrlsFromFacts,
   EMPTY_PARTS,
@@ -19,6 +20,11 @@ export interface StructuredStrategistRowProps {
   onApprovalDecision: (
     messageId: number,
     proposalId: string,
+    approved: boolean
+  ) => Promise<void> | void
+  onToolPermissionDecision: (
+    messageId: number,
+    permission: NonNullable<ChatMessage['toolPermissions']>[number],
     approved: boolean
   ) => Promise<void> | void
 }
@@ -35,11 +41,13 @@ export const StructuredStrategistRow = ({
   msg,
   onFactSelect,
   onApprovalDecision,
+  onToolPermissionDecision,
 }: StructuredStrategistRowProps) => {
   const thinkingSteps = msg.thinkingSteps ?? []
   const parts = msg.parts ?? EMPTY_PARTS
   const facts = msg.facts ?? []
   const approvals = msg.approvals ?? []
+  const toolPermissions = msg.toolPermissions ?? []
   const messageScopeId = `message-${msg.id}`
   const sourceUrls = deriveSourceUrlsFromFacts(facts, msg.sourceUrls, msg.sources)
   const hasStructuredNarrative = hasAnalysisParts(parts)
@@ -47,6 +55,7 @@ export const StructuredStrategistRow = ({
     !hasStructuredNarrative && msg.content.trim().length > 0
   const hasSourceUrls = sourceUrls.length > 0
   const hasFormulas = !!msg.formulas && Object.keys(msg.formulas).length > 0
+  const canResolveToolPermissions = msg.sseComplete !== undefined
 
   return (
     <div className="py-1">
@@ -98,6 +107,26 @@ export const StructuredStrategistRow = ({
               approval={approval}
               onDecision={(proposalId, approved) =>
                 onApprovalDecision(msg.id, proposalId, approved)
+              }
+            />
+          ))}
+        </div>
+      )}
+
+      {!msg.isLoading && toolPermissions.length > 0 && (
+        <div className="mt-4 max-w-3xl space-y-3">
+          {toolPermissions.map((permission) => (
+            <ToolPermissionCard
+              key={permission.callId}
+              permission={permission}
+              onDecision={
+                canResolveToolPermissions
+                  ? (callId, approved) => {
+                      const nextPermission =
+                        toolPermissions.find((candidate) => candidate.callId === callId) ?? permission
+                      return onToolPermissionDecision(msg.id, nextPermission, approved)
+                    }
+                  : undefined
               }
             />
           ))}

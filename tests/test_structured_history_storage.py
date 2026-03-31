@@ -62,6 +62,19 @@ async def memory_service():
     await svc.close()
 
 
+@pytest.fixture
+async def tiered_memory_service():
+    dsn = await _rag_connect_or_skip()
+    svc = MemoryService(
+        dsn=dsn,
+        use_voyage_embeddings=False,
+        use_tiered_memory=True,
+    )
+    await svc.initialize()
+    yield svc
+    await svc.close()
+
+
 @pytest.mark.asyncio
 async def test_store_and_retrieve_structured_interaction_fields(memory_service: MemoryService):
     session_id = f"test-struct-{uuid.uuid4().hex[:12]}"
@@ -233,6 +246,135 @@ async def test_retrieve_similar_round_trips_structured_fields(memory_service: Me
 
 
 @pytest.mark.asyncio
+async def test_retrieve_context_excludes_tool_permission_decisions_from_memory_context(
+    memory_service: MemoryService,
+):
+    dim = get_settings().rag_embedding_dim
+    memory_service._embedder = lambda texts: [  # noqa: E731
+        _deterministic_embedding(t, dim) for t in texts
+    ]
+
+    session_id = f"context-main-{uuid.uuid4().hex[:8]}"
+    other_session_id = f"context-other-{uuid.uuid4().hex[:8]}"
+    shared_query = f"context-shared-{uuid.uuid4().hex}"
+    created_at = datetime.now(timezone.utc)
+
+    await memory_service.store_interaction(
+        Interaction(
+            interaction_id=str(uuid.uuid4()),
+            session_id=session_id,
+            query=shared_query,
+            response_summary="Runway is healthy.",
+            tools_used=["quant_deep_scan"],
+            interaction_kind="chat_turn",
+            created_at=created_at,
+        )
+    )
+    await memory_service.store_interaction(
+        Interaction(
+            interaction_id=str(uuid.uuid4()),
+            session_id=session_id,
+            query="Approved tool permission for propose_transaction.",
+            response_summary="Transaction recorded.",
+            tools_used=["propose_transaction"],
+            interaction_kind="tool_permission_decision",
+            interaction_metadata={"call_id": "call-ask-1"},
+            created_at=created_at,
+        )
+    )
+    await memory_service.store_interaction(
+        Interaction(
+            interaction_id=str(uuid.uuid4()),
+            session_id=other_session_id,
+            query=shared_query,
+            response_summary="Historical runway answer.",
+            tools_used=["quant_deep_scan"],
+            interaction_kind="chat_turn",
+            created_at=created_at,
+        )
+    )
+    await memory_service.store_interaction(
+        Interaction(
+            interaction_id=str(uuid.uuid4()),
+            session_id=other_session_id,
+            query="Denied tool permission for propose_transaction.",
+            response_summary="Permission denied.",
+            tools_used=[],
+            interaction_kind="tool_permission_decision",
+            interaction_metadata={"call_id": "call-ask-2"},
+            created_at=created_at,
+        )
+    )
+
+    context = await memory_service.retrieve_context(
+        session_id=session_id,
+        query=shared_query,
+        session_limit=10,
+        similar_limit=10,
+        similarity_threshold=0.0,
+    )
+
+    assert [interaction.interaction_kind for interaction in context.session_interactions] == [
+        "chat_turn"
+    ]
+    assert [interaction.query for interaction in context.session_interactions] == [shared_query]
+    assert all(
+        interaction.interaction_kind in {None, "chat_turn"}
+        for interaction in context.similar_interactions
+    )
+    assert other_session_id in {
+        interaction.session_id for interaction in context.similar_interactions
+    }
+
+    await memory_service.delete_session(session_id)
+    await memory_service.delete_session(other_session_id)
+
+
+@pytest.mark.asyncio
+async def test_tiered_short_memory_counts_and_retrieves_only_chat_turns(
+    tiered_memory_service: MemoryService,
+):
+    session_id = f"short-tiered-{uuid.uuid4().hex[:8]}"
+    created_at = datetime.now(timezone.utc)
+
+    await tiered_memory_service.store_interaction(
+        Interaction(
+            interaction_id=str(uuid.uuid4()),
+            session_id=session_id,
+            query="How is my runway now?",
+            response_summary="Runway is healthy.",
+            tools_used=["quant_deep_scan"],
+            interaction_kind="chat_turn",
+            created_at=created_at,
+        )
+    )
+    await tiered_memory_service.store_interaction(
+        Interaction(
+            interaction_id=str(uuid.uuid4()),
+            session_id=session_id,
+            query="Approved tool permission for propose_transaction.",
+            response_summary="Transaction recorded.",
+            tools_used=["propose_transaction"],
+            interaction_kind="tool_permission_decision",
+            interaction_metadata={"call_id": "call-ask-1"},
+            created_at=created_at,
+        )
+    )
+
+    assert await tiered_memory_service.count_short_interactions(session_id) == 1
+    short_interactions = await tiered_memory_service.retrieve_session_from_short(
+        session_id,
+        limit=10,
+    )
+    assert [interaction.interaction_kind for interaction in short_interactions] == ["chat_turn"]
+    assert [interaction.query for interaction in short_interactions] == [
+        "How is my runway now?"
+    ]
+
+    await tiered_memory_service.delete_session(session_id)
+
+
+@pytest.mark.asyncio
 async def test_analysis_session_history_normalizes_legacy_and_structured_shapes():
     """Session history API should expose canonical structured parts only."""
 
@@ -266,6 +408,13 @@ async def test_analysis_session_history_normalizes_legacy_and_structured_shapes(
                     "id": "new-1",
                     "query": "new",
                     "success": True,
+                    "interaction_kind": "tool_permission_decision",
+                    "interaction_metadata": {
+                        "call_id": "call-ask-1",
+                        "tool_name": "propose_transaction",
+                        "decision": "allow",
+                        "approved": True,
+                    },
                     "response_summary": "s2",
                     "tools_used": ["t"],
                     "output_schema": "general_advice",
@@ -288,6 +437,17 @@ async def test_analysis_session_history_normalizes_legacy_and_structured_shapes(
                             "match_type": "exact",
                             "confidence": 1.0,
                             "tooltip": "Source: Quant | 1",
+                        }
+                    ],
+                    "tool_permissions": [
+                        {
+                            "call_id": "call-ask-1",
+                            "tool_name": "propose_transaction",
+                            "arguments": {"amount": 88.2},
+                            "decision": "ask",
+                            "status": "pending",
+                            "reason": "Approval required.",
+                            "matched_rule": "requires-user-interaction",
                         }
                     ],
                     "formula_fact_ids": {"k": ["fact_0001"]},
@@ -328,6 +488,24 @@ async def test_analysis_session_history_normalizes_legacy_and_structured_shapes(
         }
     ]
     assert new["formula_fact_ids"] == {"k": ["fact_0001"]}
+    assert new["tool_permissions"] == [
+        {
+            "call_id": "call-ask-1",
+            "tool_name": "propose_transaction",
+            "arguments": {"amount": 88.2},
+            "decision": "ask",
+            "status": "pending",
+            "reason": "Approval required.",
+            "matched_rule": "requires-user-interaction",
+        }
+    ]
+    assert new["interaction_kind"] == "tool_permission_decision"
+    assert new["interaction_metadata"] == {
+        "call_id": "call-ask-1",
+        "tool_name": "propose_transaction",
+        "decision": "allow",
+        "approved": True,
+    }
     assert new["success"] is True
     assert "document" not in new
     assert "stream_version" not in new

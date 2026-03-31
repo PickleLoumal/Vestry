@@ -5,7 +5,12 @@ import type {
   UsageSummary,
 } from '@/shared/api/streaming'
 import { describe, expect, it } from 'vitest'
-import type { ApprovalRequest, ChatMessage, ThinkingTimelineEvent } from '../types'
+import type {
+  ApprovalRequest,
+  ChatMessage,
+  ThinkingTimelineEvent,
+  ToolPermissionState,
+} from '../types'
 
 type ReducerModule = {
   chatPageReducer: (state: ChatMessage[], action: unknown) => ChatMessage[]
@@ -21,6 +26,7 @@ type ReducerModule = {
     upsertFact: (messageId: number, fact: FactRow) => unknown
     upsertSource: (messageId: number, source: SourceRow) => unknown
     upsertApproval: (messageId: number, approval: ApprovalRequest) => unknown
+    upsertToolPermission: (messageId: number, permission: ToolPermissionState) => unknown
     appendTextPart: (messageId: number, text: string) => unknown
     appendRefPart: (messageId: number, factId: string) => unknown
     commitAssistantDone: (payload: {
@@ -107,6 +113,19 @@ const buildApproval = (overrides: Partial<ApprovalRequest> = {}): ApprovalReques
   ...overrides,
 })
 
+const buildToolPermission = (
+  overrides: Partial<ToolPermissionState> = {}
+): ToolPermissionState => ({
+  callId: 'call-1',
+  toolName: 'propose_transaction',
+  arguments: { amount: 88.2 },
+  decision: 'ask',
+  status: 'pending',
+  reason: 'Approval required.',
+  matchedRule: 'requires-user-interaction',
+  ...overrides,
+})
+
 const buildUsage = (overrides: Partial<UsageSummary> = {}): UsageSummary => ({
   input_tokens: 10,
   output_tokens: 20,
@@ -158,6 +177,7 @@ describe('chatPageReducer', () => {
     const fact = buildFact()
     const source = buildSource()
     const approval = buildApproval()
+    const permission = buildToolPermission()
     const chunks: ThinkingTimelineEvent[] = [
       { type: 'log', agent: 'quant', action: 'Scanned ledger' },
       { type: 'log', agent: 'scout', action: 'Fetched source' },
@@ -168,6 +188,10 @@ describe('chatPageReducer', () => {
     state = chatPageReducer(state, chatPageActions.upsertFact(loadingMessage.id, fact))
     state = chatPageReducer(state, chatPageActions.upsertSource(loadingMessage.id, source))
     state = chatPageReducer(state, chatPageActions.upsertApproval(loadingMessage.id, approval))
+    state = chatPageReducer(
+      state,
+      chatPageActions.upsertToolPermission(loadingMessage.id, permission)
+    )
     state = chatPageReducer(state, chatPageActions.appendTextPart(loadingMessage.id, 'Runway is '))
     state = chatPageReducer(state, chatPageActions.appendRefPart(loadingMessage.id, fact.id))
 
@@ -181,6 +205,7 @@ describe('chatPageReducer', () => {
       facts: [fact],
       sources: [source],
       approvals: [approval],
+      toolPermissions: [permission],
       parts: [
         { type: 'text', text: 'Runway is ' },
         { type: 'ref', fact_id: fact.id },

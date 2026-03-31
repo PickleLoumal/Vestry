@@ -12,6 +12,8 @@ import type {
   FormulaFactIds,
   ApprovalRow,
   SourceRow,
+  ToolPermissionRequestEvent,
+  ToolPermissionResolvedEvent,
   UsageSummary,
   VerifiedClaim,
 } from '@/shared/api/streaming';
@@ -34,6 +36,22 @@ export type ApprovalRequest = ApprovalRow & {
   status?: 'pending' | 'approved' | 'rejected'
   executionResult?: Record<string, unknown> | null
 }
+
+export type ToolPermissionStatus = 'pending' | 'allowed' | 'denied' | 'passthrough'
+
+export type ToolPermissionState = {
+  callId: string
+  toolName: string
+  arguments: Record<string, unknown>
+  decision: ToolPermissionResolvedEvent['decision'] | 'ask'
+  status: ToolPermissionStatus
+  reason?: string | null
+  matchedRule?: string | null
+}
+
+export type ToolPermissionRuntimeEvent =
+  | ToolPermissionRequestEvent
+  | ToolPermissionResolvedEvent
 
 export interface ChatMessage {
   id: number;
@@ -66,6 +84,8 @@ export interface ChatMessage {
   sources?: SourceRow[];
   /** Approval cards for pending ledger mutations */
   approvals?: ApprovalRequest[];
+  /** Permission cards for tool calls gated by runtime policy */
+  toolPermissions?: ToolPermissionState[];
   /** Final token accounting for the assistant turn */
   usage?: UsageSummary | null;
   /** End-to-end pipeline duration */

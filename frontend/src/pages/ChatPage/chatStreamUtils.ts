@@ -9,11 +9,18 @@ import type {
   RunCompletedEvent,
   RuntimeStreamEvent,
   ToolResultEvent,
+  ToolPermissionRequestEvent,
+  ToolPermissionResolvedEvent,
   SourceRow,
   UsageSummary,
   VerifiedClaim,
 } from '@/shared/api/streaming'
-import type { ApprovalRequest, ChatMessage, ThinkingTimelineEvent } from './types'
+import type {
+  ApprovalRequest,
+  ChatMessage,
+  ThinkingTimelineEvent,
+  ToolPermissionState,
+} from './types'
 
 /** Maximum thinking steps to retain (prevents memory issues in long conversations) */
 export const MAX_THINKING_STEPS = 200
@@ -29,6 +36,8 @@ export interface SessionHistoryItem {
   id: string
   query: string
   created_at: string
+  interaction_kind?: string | null
+  interaction_metadata?: Record<string, unknown> | null
   success?: boolean | null
   thinking_steps?: unknown
   thinking_start_ms?: number
@@ -38,6 +47,7 @@ export interface SessionHistoryItem {
   source_urls?: string[] | null
   sources?: SourceRow[] | null
   approvals?: unknown
+  tool_permissions?: unknown
   usage?: UsageSummary | null
   duration_ms?: number | null
   references?: ChatMessage['references'] | null
@@ -577,6 +587,66 @@ export const metadataForRuntimeToolResult = (
   )
 }
 
+export const toolPermissionFromRuntimeRequest = (
+  event: ToolPermissionRequestEvent
+): ToolPermissionState => ({
+  callId: event.call_id,
+  toolName: event.tool_name,
+  arguments: event.arguments ?? {},
+  decision: 'ask',
+  status: 'pending',
+  reason: event.reason ?? null,
+  matchedRule: event.matched_rule ?? null,
+})
+
+export const toolPermissionFromRuntimeResolved = (
+  event: ToolPermissionResolvedEvent
+): ToolPermissionState => ({
+  callId: event.call_id,
+  toolName: event.tool_name,
+  arguments: {},
+  decision: event.decision,
+  status:
+    event.decision === 'ask'
+      ? 'pending'
+      : event.decision === 'deny'
+      ? 'denied'
+      : event.decision === 'passthrough'
+        ? 'passthrough'
+        : 'allowed',
+  reason: event.reason ?? null,
+  matchedRule: event.matched_rule ?? null,
+})
+
+const metadataForToolPermissionRequest = (
+  event: ToolPermissionRequestEvent
+): Record<string, unknown> => ({
+  tool: event.tool_name,
+  call_id: event.call_id,
+  arguments: event.arguments,
+  permission_status: 'pending',
+  ...(isNonEmptyString(event.reason) ? { reason: event.reason.trim() } : {}),
+  ...(isNonEmptyString(event.matched_rule) ? { matched_rule: event.matched_rule.trim() } : {}),
+})
+
+const metadataForToolPermissionResolved = (
+  event: ToolPermissionResolvedEvent
+): Record<string, unknown> => ({
+  tool: event.tool_name,
+  call_id: event.call_id,
+  permission_decision: event.decision,
+  permission_status:
+    event.decision === 'ask'
+      ? 'pending'
+      : event.decision === 'deny'
+      ? 'denied'
+      : event.decision === 'passthrough'
+        ? 'passthrough'
+        : 'allowed',
+  ...(isNonEmptyString(event.reason) ? { reason: event.reason.trim() } : {}),
+  ...(isNonEmptyString(event.matched_rule) ? { matched_rule: event.matched_rule.trim() } : {}),
+})
+
 const metadataForRunCompleted = (
   event: RunCompletedEvent
 ): Record<string, unknown> => {
@@ -680,6 +750,32 @@ export const runtimeEventToThinkingTimeline = (
           call_id: event.call_id,
           arguments: event.arguments,
         }),
+      ]
+
+    case 'tool_permission_request':
+      return [
+        buildRuntimeLog(
+          `Permission required for ${event.tool_name}`,
+          'orchestrator',
+          context,
+          metadataForToolPermissionRequest(event)
+        ),
+      ]
+
+    case 'tool_permission_resolved':
+      return [
+        buildRuntimeLog(
+          event.decision === 'ask'
+            ? `Permission required for ${event.tool_name}`
+            : event.decision === 'deny'
+            ? `Permission denied for ${event.tool_name}`
+            : event.decision === 'passthrough'
+              ? `Permission bypassed for ${event.tool_name}`
+              : `Permission allowed for ${event.tool_name}`,
+          'orchestrator',
+          context,
+          metadataForToolPermissionResolved(event)
+        ),
       ]
 
     case 'tool_result':
@@ -871,6 +967,73 @@ export const normalizeStoredApprovals = (value: unknown): ApprovalRequest[] => {
   })
 }
 
+export const normalizeStoredToolPermissions = (value: unknown): ToolPermissionState[] => {
+  if (!Array.isArray(value)) {
+    return []
+  }
+
+  return value.flatMap((entry) => {
+    if (!entry || typeof entry !== 'object') {
+      return []
+    }
+
+    const candidate = entry as Record<string, unknown>
+    const callId =
+      typeof candidate.call_id === 'string'
+        ? candidate.call_id
+        : (typeof candidate.callId === 'string' ? candidate.callId : null)
+    const toolName =
+      typeof candidate.tool_name === 'string'
+        ? candidate.tool_name
+        : (typeof candidate.toolName === 'string' ? candidate.toolName : null)
+    const decision =
+      candidate.decision === 'ask' ||
+      candidate.decision === 'allow' ||
+      candidate.decision === 'deny' ||
+      candidate.decision === 'passthrough'
+        ? candidate.decision
+        : null
+
+    if (!callId || !toolName || !decision) {
+      return []
+    }
+
+    const rawArguments = candidate.arguments
+    const argumentsValue =
+      rawArguments && typeof rawArguments === 'object' && !Array.isArray(rawArguments)
+        ? (rawArguments as Record<string, unknown>)
+        : {}
+    const status =
+      candidate.status === 'pending' ||
+      candidate.status === 'allowed' ||
+      candidate.status === 'denied' ||
+      candidate.status === 'passthrough'
+        ? candidate.status
+        : decision === 'ask'
+          ? 'pending'
+          : decision === 'deny'
+            ? 'denied'
+            : decision === 'passthrough'
+              ? 'passthrough'
+              : 'allowed'
+
+    return [
+      {
+        callId,
+        toolName,
+        arguments: argumentsValue,
+        decision,
+        status,
+        reason: typeof candidate.reason === 'string' ? candidate.reason : null,
+        matchedRule:
+          typeof candidate.matched_rule === 'string'
+            ? candidate.matched_rule
+            : (typeof candidate.matchedRule === 'string' ? candidate.matchedRule : null),
+      },
+    ]
+  })
+}
+
 /**
  * Creates a throttled function that BATCHES all calls during the interval.
  * Unlike a normal throttle that only keeps the last call, this accumulates
@@ -978,6 +1141,36 @@ const failedHistoryContent = (item: SessionHistoryItem): string => {
 
   return 'Error: Analysis failed.'
 }
+
+const toolPermissionHistoryContent = (item: SessionHistoryItem): string | null => {
+  if (item.interaction_kind !== 'tool_permission_decision') {
+    return null
+  }
+
+  const metadata = item.interaction_metadata
+  if (!metadata || typeof metadata !== 'object' || Array.isArray(metadata)) {
+    return null
+  }
+
+  const toolName =
+    typeof metadata.tool_name === 'string' && metadata.tool_name.trim().length > 0
+      ? metadata.tool_name.trim()
+      : null
+  const decision =
+    metadata.decision === 'allow' || metadata.decision === 'deny'
+      ? metadata.decision
+      : (metadata.approved === true ? 'allow' : metadata.approved === false ? 'deny' : null)
+
+  if (!toolName || !decision) {
+    return null
+  }
+
+  const action = decision === 'allow' ? 'Approved' : 'Denied'
+  return `${action} tool permission for ${toolName}.`
+}
+
+const historyUserContent = (item: SessionHistoryItem): string =>
+  toolPermissionHistoryContent(item) ?? item.query
 
 export const normalizeStoredAnalysisParts = (value: unknown): AnalysisPart[] => {
   if (!Array.isArray(value)) {
@@ -1143,6 +1336,34 @@ export const upsertApprovalRequests = (
   return current.map((approval, index) => (index === nextIndex ? nextApproval : approval))
 }
 
+export const upsertToolPermissions = (
+  existing: ToolPermissionState[] | undefined,
+  nextPermission: ToolPermissionState,
+): ToolPermissionState[] => {
+  const current = existing ?? []
+  const nextIndex = current.findIndex((permission) => permission.callId === nextPermission.callId)
+
+  if (nextIndex < 0) {
+    return [...current, nextPermission]
+  }
+
+  const previousPermission = current[nextIndex]
+  const mergedPermission: ToolPermissionState = {
+    ...previousPermission,
+    ...nextPermission,
+    arguments:
+      Object.keys(nextPermission.arguments ?? {}).length > 0
+        ? nextPermission.arguments
+        : previousPermission.arguments,
+    reason: nextPermission.reason ?? previousPermission.reason ?? null,
+    matchedRule: nextPermission.matchedRule ?? previousPermission.matchedRule ?? null,
+  }
+
+  return current.map((permission, index) =>
+    index === nextIndex ? mergedPermission : permission
+  )
+}
+
 export const appendAnalysisPart = (
   parts: AnalysisPart[] | null | undefined,
   part: AnalysisPart
@@ -1227,13 +1448,16 @@ export const buildChatHistoryFromHistory = (
     messages.push({
       id: msgId++,
       role: 'user',
-      content: item.query,
+      content: historyUserContent(item),
       timestamp,
     })
 
     const sourceUrls = succeeded && Array.isArray(item.source_urls) ? item.source_urls : []
     const sources = succeeded && Array.isArray(item.sources) ? item.sources : []
     const approvals = succeeded ? normalizeStoredApprovals(item.approvals) : []
+    const toolPermissions = succeeded
+      ? normalizeStoredToolPermissions(item.tool_permissions)
+      : []
     const references = succeeded && Array.isArray(item.references) ? item.references : []
     const formulas = succeeded ? (item.formulas ?? {}) : {}
     const storedParts = succeeded ? normalizeStoredAnalysisParts(item.parts) : [...EMPTY_PARTS]
@@ -1253,13 +1477,14 @@ export const buildChatHistoryFromHistory = (
         'Analysis complete.'
       : failedHistoryContent(item)
 
-    messages.push({
+    const strategistMessage: ChatMessage = {
       id: msgId++,
       role: succeeded ? 'strategist' : 'system',
       content,
       sourceUrls,
       sources,
       approvals,
+      toolPermissions,
       usage: succeeded ? (item.usage ?? null) : null,
       durationMs: succeeded ? (item.duration_ms ?? null) : null,
       formulas,
@@ -1274,7 +1499,23 @@ export const buildChatHistoryFromHistory = (
       thinkingSteps: hasThinkingSteps ? thinkingSteps : undefined,
       thinkingStartTime: hasThinkingSteps ? thinkingStartTime : undefined,
       reasoningText: typeof item.reasoning_text === 'string' ? item.reasoning_text : undefined,
-    })
+    }
+    messages.push(strategistMessage)
+
+    const resolvedToolPermissions = toolPermissions.filter((permission) => permission.status !== 'pending')
+    for (const permission of resolvedToolPermissions) {
+      for (let index = messages.length - 2; index >= 0; index -= 1) {
+        const candidate = messages[index]
+        if (candidate.role !== 'strategist' || !candidate.toolPermissions?.length) {
+          continue
+        }
+        if (!candidate.toolPermissions.some((existing) => existing.callId === permission.callId)) {
+          continue
+        }
+        candidate.toolPermissions = upsertToolPermissions(candidate.toolPermissions, permission)
+        break
+      }
+    }
   }
 
   return messages

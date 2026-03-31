@@ -2,38 +2,41 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Mapping
+from contextlib import suppress
 from typing import Any
 
 from langgraph.config import get_stream_writer
 
 from vestry.application.services.facts import FactCollector
-from vestry.infrastructure.clients.responses_types import (
-    ResponseCompleted,
-    ResponseReasoningDelta,
-    ResponseReasoningUpdate,
-    ResponseTextDelta,
-)
 from vestry.orchestrator.citation_normalizer import CitationNormalizer
 from vestry.orchestrator.responses_loop import (
     ResponsesAgentLoop,
     RuntimeCompleted,
-    RuntimeEvent,
     RuntimeReasoning,
-    RuntimeReasoningDelta as LoopReasoningDelta,
     RuntimeSource,
     RuntimeTextDelta,
     RuntimeToolEnd,
+    RuntimeToolPermissionRequest,
+    RuntimeToolPermissionResolved,
     RuntimeToolStart,
 )
+from vestry.orchestrator.responses_loop import (
+    RuntimeReasoningDelta as LoopReasoningDelta,
+)
+from vestry.orchestrator.tool_policy import InMemoryToolPermissionStore
+from vestry.orchestrator.tool_result_store import FileToolResultStore
+from vestry.orchestrator.tool_runtime_handlers import build_runtime_tool_handlers
+from vestry.orchestrator.tool_runtime_state import ToolRuntimeState
 from vestry.orchestrator.tools import ResponseToolRegistry
 from vestry.runtime import (
     AnswerDeltaEvent,
     AnswerPayload,
-    ArtifactPayload,
     EvidenceRecord,
     ProvenanceRecord,
     TokenUsage,
     ToolCallEvent,
+    ToolPermissionRequestEvent,
+    ToolPermissionResolvedEvent,
     ToolResultEvent,
     VerificationIssue,
 )
@@ -48,7 +51,6 @@ from .types import (
     VerificationRecord,
     thaw_json_object,
 )
-
 
 
 def _truncate(value: str, *, limit: int) -> str:
@@ -294,11 +296,15 @@ class SynthesisNodeService:
         *,
         tool_registry: ResponseToolRegistry,
         system_prompt_builder: Any,
+        tool_permission_store: InMemoryToolPermissionStore | None = None,
+        tool_result_store: FileToolResultStore | None = None,
         temperature: float = 0.2,
         max_output_tokens: int = 4096,
     ) -> None:
         self._tool_registry = tool_registry
         self._system_prompt_builder = system_prompt_builder
+        self._tool_permission_store = tool_permission_store
+        self._tool_result_store = tool_result_store
         self._temperature = temperature
         self._max_output_tokens = max_output_tokens
 
@@ -307,19 +313,25 @@ class SynthesisNodeService:
         run_id = context.request.run_id
         phase_node = "synthesis"
 
-        retrieval_state = _retrieval_state_from_context(context)
         retrieved_context = _format_selected_context(context)
-        selected_item_count = (
-            retrieval_state.selected_item_count if retrieval_state is not None else 0
-        )
-
         system_prompt = self._build_system_prompt(context, retrieved_context)
 
         fact_collector = FactCollector(id_prefix="q", pad_width=3)
-        runtime_handlers = self._build_runtime_handlers(fact_collector)
+        runtime_handlers = build_runtime_tool_handlers(
+            custom_tool_handlers=self._tool_registry.custom_tool_handlers,
+            fact_collector=fact_collector,
+        )
+        raw_tool_runtime_state = thaw_json_object(context.context).get("tool_runtime_state")
+        tool_runtime_state = ToolRuntimeState.from_dict(
+            raw_tool_runtime_state if isinstance(raw_tool_runtime_state, dict) else None
+        )
         loop = ResponsesAgentLoop(
             client=context.provider.client,
+            tool_registry=self._tool_registry,
             custom_tool_handlers=runtime_handlers,
+            tool_permission_store=self._tool_permission_store,
+            tool_result_store=self._tool_result_store,
+            tool_runtime_state=tool_runtime_state,
         )
 
         loop_kwargs: dict[str, Any] = {
@@ -334,8 +346,14 @@ class SynthesisNodeService:
         }
         if context.provider.capabilities.supports_reasoning_encryption:
             loop_kwargs["include"] = ["reasoning.encrypted_content"]
-        if context.provider.capabilities.supports_request_metadata:
-            loop_kwargs["metadata"] = {"surface": "chat"}
+        metadata = {
+            key: value
+            for key, value in thaw_json_object(context.request.metadata).items()
+            if isinstance(value, str)
+        }
+        metadata.setdefault("surface", "chat")
+        metadata["provider"] = context.provider.name.value
+        loop_kwargs["metadata"] = metadata
 
         answer_chunks: list[str] = []
         tool_calls: list[ToolCallRecord] = []
@@ -387,6 +405,38 @@ class SynthesisNodeService:
                         tool_name=event.tool_name,
                     ))
                     writer(call_event)
+                    sequence += 1
+                    continue
+
+                if isinstance(event, RuntimeToolPermissionRequest):
+                    writer(
+                        ToolPermissionRequestEvent(
+                            run_id=run_id,
+                            sequence=sequence,
+                            node=phase_node,
+                            call_id=event.call_id,
+                            tool_name=event.tool_name,
+                            arguments=event.arguments,
+                            reason=event.reason,
+                            matched_rule=event.matched_rule,
+                        )
+                    )
+                    sequence += 1
+                    continue
+
+                if isinstance(event, RuntimeToolPermissionResolved):
+                    writer(
+                        ToolPermissionResolvedEvent(
+                            run_id=run_id,
+                            sequence=sequence,
+                            node=phase_node,
+                            call_id=event.call_id,
+                            tool_name=event.tool_name,
+                            decision=event.decision,
+                            reason=event.reason,
+                            matched_rule=event.matched_rule,
+                        )
+                    )
                     sequence += 1
                     continue
 
@@ -475,7 +525,7 @@ class SynthesisNodeService:
                         tool_name=event.tool_name,
                         status="success",
                         summary=event.summary,
-                        output=None,
+                        output=event.output,
                         provenance=tuple(provenance_records),
                         evidence=tuple(evidence_records),
                         artifacts=(),
@@ -486,6 +536,7 @@ class SynthesisNodeService:
                         tool_name=event.tool_name,
                         status="success",
                         summary=event.summary,
+                        output=event.output,
                         provenance=tuple(provenance_records),
                         evidence=tuple(evidence_records),
                         duration_ms=event.duration_ms,
@@ -512,10 +563,8 @@ class SynthesisNodeService:
         except Exception as exc:
             loop_error = exc
         finally:
-            try:
+            with suppress(RuntimeError):
                 await gen.aclose()
-            except RuntimeError:
-                pass
 
         if loop_error is not None:
             raise loop_error
@@ -536,8 +585,14 @@ class SynthesisNodeService:
         if answer_text == "":
             raise ValueError("Synthesis completed without emitting answer text")
 
+        state_updates = (
+            {"tool_runtime_state": tool_runtime_state.to_dict()}
+            if tool_runtime_state.has_persisted_state
+            else {}
+        )
         return GraphNodeResult(
             message="Synthesized final answer with agentic tool loop.",
+            state_updates=state_updates,
             answer_chunks=tuple(answer_chunks),
             collected_facts=tuple(fact_collector.get_facts()),
             final_answer=AnswerPayload(format="markdown", text=answer_text),
@@ -551,7 +606,7 @@ class SynthesisNodeService:
     def _build_system_prompt(
         self,
         context: GraphNodeContext,
-        retrieved_context: str,
+        _retrieved_context: str,
     ) -> str:
         retrieval_state = _retrieval_state_from_context(context)
         memory_text: str | None = None
@@ -581,49 +636,6 @@ class SynthesisNodeService:
             cfo_knowledge=cfo_text,
             success_case_section=success_text,
         )
-
-    def _build_runtime_handlers(
-        self,
-        fact_collector: FactCollector,
-    ) -> dict[str, Any]:
-        wrapped: dict[str, Any] = {}
-        for tool_name, handler in self._tool_registry.custom_tool_handlers.items():
-
-            async def _wrapped(
-                arguments: dict[str, Any],
-                *,
-                _name: str = tool_name,
-                _handler: Any = handler,
-            ) -> dict[str, Any]:
-                try:
-                    output = await _handler(arguments)
-                except Exception as exc:
-                    return {
-                        "error": True,
-                        "error_type": exc.__class__.__name__,
-                        "error_message": str(exc),
-                        "summary": f"Tool '{_name}' failed: {exc.__class__.__name__}: {exc}",
-                    }
-                if not isinstance(output, dict):
-                    return {"value": output}
-                raw_facts = output.get("facts")
-                if not isinstance(raw_facts, list) or not raw_facts:
-                    return output
-                materialized: list[dict[str, Any]] = []
-                for raw_fact in raw_facts:
-                    if not isinstance(raw_fact, dict):
-                        continue
-                    fact_payload = dict(raw_fact)
-                    fact_payload.setdefault("tool_name", _name)
-                    fact_row = fact_collector.add(**fact_payload)
-                    materialized.append(fact_row.model_dump(mode="json"))
-                enriched = dict(output)
-                enriched["facts"] = materialized
-                return enriched
-
-            wrapped[tool_name] = _wrapped
-        return wrapped
-
 
 class VerificationNodeService:
     def __init__(self, *, guardian_agent: Any) -> None:
@@ -711,6 +723,8 @@ def build_production_node_services(
     tool_registry: ResponseToolRegistry,
     system_prompt_builder: Any,
     guardian_agent: Any,
+    tool_permission_store: InMemoryToolPermissionStore | None = None,
+    tool_result_store: FileToolResultStore | None = None,
 ) -> GraphNodeServices:
     return GraphNodeServices(
         planning=PlanningNodeService(),
@@ -719,6 +733,8 @@ def build_production_node_services(
         synthesis=SynthesisNodeService(
             tool_registry=tool_registry,
             system_prompt_builder=system_prompt_builder,
+            tool_permission_store=tool_permission_store,
+            tool_result_store=tool_result_store,
         ),
         verification=VerificationNodeService(guardian_agent=guardian_agent),
     )

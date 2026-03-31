@@ -63,6 +63,20 @@ from vestry.agents.quant.tools import (
 )
 from vestry.agents.scout.facts import extract_scout_facts
 from vestry.agents.scout.tools import scout_market_snapshot_impl
+from vestry.orchestrator.tool_contract import (
+    NativeToolAdapter,
+    ToolDef,
+    ToolDisplaySpec,
+    ToolFactSpec,
+    ToolResultSpec,
+    ToolSemanticsSpec,
+)
+from vestry.orchestrator.tool_pool import (
+    RequestScopedToolPool,
+    ToolPoolRequest,
+    ToolRegistry,
+    assemble_tool_pool,
+)
 
 if TYPE_CHECKING:
     from vestry.agents.quant import QuantAgent
@@ -84,6 +98,14 @@ class ToolFactConfig:
 class ResponseToolRegistry:
     tools: list[dict[str, Any]]
     custom_tool_handlers: dict[str, ToolHandler]
+    tool_defs: tuple[ToolDef, ...] = ()
+    request_ctx: ToolPoolRequest | None = None
+
+    def get_tool_def(self, name: str) -> ToolDef | None:
+        for tool_def in self.tool_defs:
+            if tool_def.matches_name(name):
+                return tool_def
+        return None
 
 
 # ---------------------------------------------------------------------------
@@ -998,26 +1020,168 @@ _SCORING_TOOLS: list[dict[str, Any]] = [
 # ---------------------------------------------------------------------------
 
 
-def create_all_tools(
+def _tool_display_name(name: str) -> str:
+    return name.replace("_", " ").title()
+
+
+def _fact_spec_for_tool(tool_name: str) -> ToolFactSpec:
+    config = TOOL_FACT_CONFIGS.get(tool_name)
+    if config is None:
+        return ToolFactSpec()
+    return ToolFactSpec(
+        extractors=config.extractors,
+        fact_source_override=config.fact_source_override,
+        default_summary=config.summary,
+    )
+
+
+def _custom_tool_def(
+    tool_schema: dict[str, Any],
+    *,
+    handler: ToolHandler,
+    group: str,
+) -> ToolDef:
+    name = str(tool_schema["name"])
+    description = str(tool_schema.get("description") or "")
+    return ToolDef(
+        name=name,
+        input_schema=dict(tool_schema.get("parameters") or {}),
+        handler=handler,
+        description_builder=description,
+        display=ToolDisplaySpec(
+            user_facing_name=_tool_display_name(name),
+            group=group,
+            search_hint=description,
+        ),
+        facts=_fact_spec_for_tool(name),
+    )
+
+
+def _proposal_tool_def(
+    tool_schema: dict[str, Any],
+    *,
+    handler: ToolHandler,
+) -> ToolDef:
+    name = str(tool_schema["name"])
+    description = str(tool_schema.get("description") or "")
+    return ToolDef(
+        name=name,
+        input_schema=dict(tool_schema.get("parameters") or {}),
+        handler=handler,
+        description_builder=description,
+        semantics=ToolSemanticsSpec(
+            is_read_only=lambda _request: False,
+            requires_user_interaction=True,
+        ),
+        display=ToolDisplaySpec(
+            user_facing_name=_tool_display_name(name),
+            group="proposal",
+            search_hint=description,
+            result_kind="approval",
+        ),
+    )
+
+
+async def _tool_result_fetch_unavailable(
+    arguments: dict[str, Any],
+) -> dict[str, Any]:
+    return {
+        "error": True,
+        "summary": (
+            "Tool result fetch is only available inside a live runtime session."
+        ),
+        "arguments": arguments,
+    }
+
+
+def _tool_result_fetch_def() -> ToolDef:
+    return ToolDef(
+        name="tool_result_fetch",
+        input_schema={
+            "type": "object",
+            "properties": {
+                "reference_id": {
+                    "type": "string",
+                    "description": "Reference id from a prior tool_result_reference payload.",
+                },
+                "view": {
+                    "type": "string",
+                    "enum": ["preview", "full", "path"],
+                    "default": "preview",
+                    "description": "Return the preview, full value, or persisted file path.",
+                },
+                "select_path": {
+                    "type": "string",
+                    "description": (
+                        "Optional dotted path selector for narrowing a nested object "
+                        "inside the full payload."
+                    ),
+                },
+            },
+            "required": ["reference_id"],
+            "additionalProperties": False,
+        },
+        handler=_tool_result_fetch_unavailable,
+        description_builder="Fetch a persisted tool result reference.",
+        results=ToolResultSpec(
+            persist_above_chars=None,
+            never_persist=True,
+            fetch_tool_name=None,
+        ),
+        display=ToolDisplaySpec(
+            user_facing_name="Tool Result Fetch",
+            group="runtime",
+            result_kind="artifact_ref",
+        ),
+    )
+
+
+def _native_tool_defs() -> tuple[ToolDef, ...]:
+    return (
+        ToolDef(
+            name="web_search",
+            input_schema={},
+            handler=NativeToolAdapter(name="web_search"),
+            description_builder="Search the web for up-to-date information.",
+            semantics=ToolSemanticsSpec(is_open_world=lambda _request: True),
+            display=ToolDisplaySpec(
+                user_facing_name="Web Search",
+                group="native",
+                collapse_kind="search",
+            ),
+        ),
+        ToolDef(
+            name="x_search",
+            input_schema={},
+            handler=NativeToolAdapter(name="x_search"),
+            description_builder="Search X for live or recent content.",
+            semantics=ToolSemanticsSpec(is_open_world=lambda _request: True),
+            display=ToolDisplaySpec(
+                user_facing_name="X Search",
+                group="native",
+                collapse_kind="search",
+            ),
+        ),
+        ToolDef(
+            name="code_interpreter",
+            input_schema={},
+            handler=NativeToolAdapter(name="code_interpreter"),
+            description_builder="Run sandboxed code for analysis tasks.",
+            semantics=ToolSemanticsSpec(is_read_only=lambda _request: False),
+            display=ToolDisplaySpec(
+                user_facing_name="Code Interpreter",
+                group="native",
+            ),
+        ),
+    )
+
+
+def create_tool_registry(
     quant_agent: "QuantAgent",
     scout_agent: "ScoutAgent",
     proposal_service: Any | None = None,
-) -> ResponseToolRegistry:
+) -> ToolRegistry:
     resolved_proposal_service = proposal_service or create_default_proposal_service()
-    native_tools: list[dict[str, Any]] = [
-        {"type": "web_search"},
-        {"type": "x_search"},
-        {"type": "code_interpreter"},
-    ]
-
-    custom_tools = (
-        _QUANT_TOOLS
-        + _CASHFLOW_TOOLS
-        + _RISK_TOOLS
-        + _VALUATION_TOOLS
-        + _MARKET_TOOLS
-        + _SCORING_TOOLS
-    )
 
     # -- Quant handlers -------------------------------------------------------
 
@@ -1166,6 +1330,7 @@ def create_all_tools(
     )
 
     custom_tool_handlers: dict[str, ToolHandler] = {
+        "tool_result_fetch": _tool_result_fetch_unavailable,
         "quant_deep_scan": quant_deep_scan,
         "quant_get_balance": quant_get_balance,
         "quant_get_expenses": quant_get_expenses,
@@ -1193,7 +1358,68 @@ def create_all_tools(
         **proposal_handlers,
     }
 
+    custom_tool_groups = (
+        ("quant", _QUANT_TOOLS),
+        ("cashflow", _CASHFLOW_TOOLS),
+        ("risk", _RISK_TOOLS),
+        ("valuation", _VALUATION_TOOLS),
+        ("market", _MARKET_TOOLS),
+        ("scoring", _SCORING_TOOLS),
+    )
+
+    tool_defs: list[ToolDef] = [*_native_tool_defs(), _tool_result_fetch_def()]
+    for group, tool_group in custom_tool_groups:
+        for tool_schema in tool_group:
+            name = str(tool_schema["name"])
+            tool_defs.append(
+                _custom_tool_def(
+                    tool_schema,
+                    handler=custom_tool_handlers[name],
+                    group=group,
+                )
+            )
+
+    for tool_schema in proposal_tools:
+        name = str(tool_schema["name"])
+        tool_defs.append(
+            _proposal_tool_def(
+                tool_schema,
+                handler=proposal_handlers[name],
+            )
+        )
+
+    return ToolRegistry(tool_defs=tuple(tool_defs))
+
+
+def create_request_tool_pool(
+    quant_agent: "QuantAgent",
+    scout_agent: "ScoutAgent",
+    proposal_service: Any | None = None,
+    request_ctx: ToolPoolRequest | None = None,
+) -> RequestScopedToolPool:
+    registry = create_tool_registry(
+        quant_agent=quant_agent,
+        scout_agent=scout_agent,
+        proposal_service=proposal_service,
+    )
+    return assemble_tool_pool(registry, request_ctx)
+
+
+def create_all_tools(
+    quant_agent: "QuantAgent",
+    scout_agent: "ScoutAgent",
+    proposal_service: Any | None = None,
+    request_ctx: ToolPoolRequest | None = None,
+) -> ResponseToolRegistry:
+    tool_pool = create_request_tool_pool(
+        quant_agent=quant_agent,
+        scout_agent=scout_agent,
+        proposal_service=proposal_service,
+        request_ctx=request_ctx,
+    )
     return ResponseToolRegistry(
-        tools=native_tools + custom_tools + proposal_tools,
-        custom_tool_handlers=custom_tool_handlers,
+        tools=list(tool_pool.rendered_tools),
+        custom_tool_handlers=tool_pool.custom_tool_handlers,
+        tool_defs=tool_pool.tool_defs,
+        request_ctx=tool_pool.request,
     )

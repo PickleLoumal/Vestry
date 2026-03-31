@@ -33,6 +33,7 @@ export default function ChatPage() {
     handleSessionDeleted,
     handleFactSelect,
     handleApprovalDecision,
+    handleToolPermissionDecision,
     messagesEndRef,
     scrollContainerRef,
   } = useChatPageController()
@@ -127,6 +128,7 @@ export default function ChatPage() {
                               msg={msg}
                               onFactSelect={handleFactSelect}
                               onApprovalDecision={handleApprovalDecision}
+                              onToolPermissionDecision={handleToolPermissionDecision}
                             />
                           ) : (
                             <TranscriptRow msg={msg} />

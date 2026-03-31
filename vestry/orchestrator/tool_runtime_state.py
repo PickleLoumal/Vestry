@@ -1,0 +1,279 @@
+from __future__ import annotations
+
+import copy
+from dataclasses import dataclass, field
+from typing import Any, Literal
+
+ToolReferenceKind = Literal["json_ref", "text_ref"]
+
+
+@dataclass(frozen=True, slots=True)
+class ToolResultRef:
+    reference_id: str
+    session_id: str
+    tool_name: str
+    call_id: str
+    path: str
+    content_hash: str
+    size_bytes: int
+    created_at: str
+    summary: str
+    preview: dict[str, Any]
+    reference_kind: ToolReferenceKind = "json_ref"
+    fetch_tool_name: str | None = "tool_result_fetch"
+
+    def to_payload(self) -> dict[str, Any]:
+        payload: dict[str, Any] = {
+            "kind": "tool_result_reference",
+            "reference_id": self.reference_id,
+            "tool_name": self.tool_name,
+            "summary": self.summary,
+            "preview": copy.deepcopy(self.preview),
+            "reference_kind": self.reference_kind,
+            "size_bytes": self.size_bytes,
+            "content_hash": self.content_hash,
+        }
+        if self.fetch_tool_name is not None:
+            payload["fetch_tool"] = self.fetch_tool_name
+        return payload
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "reference_id": self.reference_id,
+            "session_id": self.session_id,
+            "tool_name": self.tool_name,
+            "call_id": self.call_id,
+            "path": self.path,
+            "content_hash": self.content_hash,
+            "size_bytes": self.size_bytes,
+            "created_at": self.created_at,
+            "summary": self.summary,
+            "preview": copy.deepcopy(self.preview),
+            "reference_kind": self.reference_kind,
+            "fetch_tool_name": self.fetch_tool_name,
+        }
+
+    @classmethod
+    def from_dict(cls, payload: dict[str, Any]) -> "ToolResultRef":
+        preview = payload.get("preview")
+        return cls(
+            reference_id=str(payload["reference_id"]),
+            session_id=str(payload["session_id"]),
+            tool_name=str(payload["tool_name"]),
+            call_id=str(payload["call_id"]),
+            path=str(payload["path"]),
+            content_hash=str(payload["content_hash"]),
+            size_bytes=int(payload["size_bytes"]),
+            created_at=str(payload["created_at"]),
+            summary=str(payload.get("summary") or ""),
+            preview=copy.deepcopy(preview) if isinstance(preview, dict) else {},
+            reference_kind=str(payload.get("reference_kind") or "json_ref"),  # type: ignore[arg-type]
+            fetch_tool_name=(
+                str(payload["fetch_tool_name"])
+                if payload.get("fetch_tool_name") is not None
+                else None
+            ),
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class ContentReplacementRecord:
+    call_id: str
+    tool_name: str
+    persisted: bool
+    original_char_count: int
+    model_char_count: int
+    reference_id: str | None = None
+    replacement_reason: str | None = None
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "call_id": self.call_id,
+            "tool_name": self.tool_name,
+            "persisted": self.persisted,
+            "original_char_count": self.original_char_count,
+            "model_char_count": self.model_char_count,
+            "reference_id": self.reference_id,
+            "replacement_reason": self.replacement_reason,
+        }
+
+    @classmethod
+    def from_dict(cls, payload: dict[str, Any]) -> "ContentReplacementRecord":
+        return cls(
+            call_id=str(payload["call_id"]),
+            tool_name=str(payload["tool_name"]),
+            persisted=bool(payload.get("persisted", False)),
+            original_char_count=int(payload.get("original_char_count", 0)),
+            model_char_count=int(payload.get("model_char_count", 0)),
+            reference_id=(
+                str(payload["reference_id"])
+                if payload.get("reference_id") is not None
+                else None
+            ),
+            replacement_reason=(
+                str(payload["replacement_reason"])
+                if payload.get("replacement_reason") is not None
+                else None
+            ),
+        )
+
+
+@dataclass(slots=True)
+class ToolRuntimeState:
+    discovered_tool_names: set[str] = field(default_factory=set)
+    permission_overrides: dict[str, str] = field(default_factory=dict)
+    _content_replacements: dict[str, ContentReplacementRecord] = field(
+        default_factory=dict,
+        init=False,
+        repr=False,
+    )
+    _tool_result_refs: dict[str, ToolResultRef] = field(
+        default_factory=dict,
+        init=False,
+        repr=False,
+    )
+
+    def __post_init__(self) -> None:
+        self.discovered_tool_names = {
+            name.strip()
+            for name in self.discovered_tool_names
+            if isinstance(name, str) and name.strip()
+        }
+        self.permission_overrides = {
+            str(call_id): str(decision)
+            for call_id, decision in self.permission_overrides.items()
+            if str(call_id).strip()
+        }
+
+    @property
+    def content_replacements(self) -> tuple[ContentReplacementRecord, ...]:
+        return tuple(self._content_replacements.values())
+
+    @property
+    def tool_result_refs(self) -> tuple[ToolResultRef, ...]:
+        return tuple(self._tool_result_refs.values())
+
+    @property
+    def is_empty(self) -> bool:
+        return not (
+            self.discovered_tool_names
+            or self.permission_overrides
+            or self._content_replacements
+            or self._tool_result_refs
+        )
+
+    @property
+    def has_persisted_state(self) -> bool:
+        return bool(
+            self.discovered_tool_names
+            or self.permission_overrides
+            or self._tool_result_refs
+            or any(record.persisted for record in self._content_replacements.values())
+        )
+
+    def replacement_for_call(self, call_id: str) -> ContentReplacementRecord | None:
+        return self._content_replacements.get(call_id)
+
+    def reference_for_call(self, call_id: str) -> ToolResultRef | None:
+        replacement = self._content_replacements.get(call_id)
+        if replacement is None or replacement.reference_id is None:
+            return None
+        return self._tool_result_refs.get(replacement.reference_id)
+
+    def reference_for_id(self, reference_id: str) -> ToolResultRef | None:
+        return self._tool_result_refs.get(reference_id)
+
+    def record_reference(
+        self,
+        *,
+        call_id: str,
+        tool_name: str,
+        original_char_count: int,
+        model_char_count: int,
+        reference: ToolResultRef,
+        replacement_reason: str,
+    ) -> ContentReplacementRecord:
+        existing = self._content_replacements.get(call_id)
+        if existing is not None:
+            return existing
+
+        record = ContentReplacementRecord(
+            call_id=call_id,
+            tool_name=tool_name,
+            persisted=True,
+            original_char_count=original_char_count,
+            model_char_count=model_char_count,
+            reference_id=reference.reference_id,
+            replacement_reason=replacement_reason,
+        )
+        self._content_replacements[call_id] = record
+        self._tool_result_refs[reference.reference_id] = reference
+        return record
+
+    def record_passthrough(
+        self,
+        *,
+        call_id: str,
+        tool_name: str,
+        original_char_count: int,
+        model_char_count: int,
+    ) -> ContentReplacementRecord:
+        existing = self._content_replacements.get(call_id)
+        if existing is not None:
+            return existing
+
+        record = ContentReplacementRecord(
+            call_id=call_id,
+            tool_name=tool_name,
+            persisted=False,
+            original_char_count=original_char_count,
+            model_char_count=model_char_count,
+        )
+        self._content_replacements[call_id] = record
+        return record
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "discovered_tool_names": sorted(self.discovered_tool_names),
+            "permission_overrides": dict(self.permission_overrides),
+            "content_replacements": [
+                record.to_dict() for record in self._content_replacements.values()
+            ],
+            "tool_result_refs": [
+                reference.to_dict() for reference in self._tool_result_refs.values()
+            ],
+        }
+
+    @classmethod
+    def from_dict(cls, payload: dict[str, Any] | None) -> "ToolRuntimeState":
+        state = cls(
+            discovered_tool_names=set(payload.get("discovered_tool_names") or [])
+            if isinstance(payload, dict)
+            else set(),
+            permission_overrides=dict(payload.get("permission_overrides") or {})
+            if isinstance(payload, dict)
+            else {},
+        )
+        if not isinstance(payload, dict):
+            return state
+
+        for raw_reference in payload.get("tool_result_refs") or []:
+            if not isinstance(raw_reference, dict):
+                continue
+            reference = ToolResultRef.from_dict(raw_reference)
+            state._tool_result_refs[reference.reference_id] = reference
+
+        for raw_record in payload.get("content_replacements") or []:
+            if not isinstance(raw_record, dict):
+                continue
+            record = ContentReplacementRecord.from_dict(raw_record)
+            state._content_replacements[record.call_id] = record
+
+        return state
+
+
+__all__ = [
+    "ContentReplacementRecord",
+    "ToolResultRef",
+    "ToolRuntimeState",
+]

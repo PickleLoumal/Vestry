@@ -1,0 +1,336 @@
+from __future__ import annotations
+
+import copy
+import hashlib
+import json
+import re
+import uuid
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Literal
+
+from vestry.orchestrator.tool_contract import ToolDef
+from vestry.orchestrator.tool_runtime_state import ToolResultRef, ToolRuntimeState
+
+ToolResultFetchView = Literal["preview", "full", "path"]
+
+_SAFE_PATH_SEGMENT_RE = re.compile(r"[^A-Za-z0-9._-]+")
+_REFERENCE_ID_RE = re.compile(r"^[A-Za-z0-9._-]+$")
+
+
+def _serialize_json(value: Any) -> str:
+    return json.dumps(
+        value,
+        ensure_ascii=False,
+        separators=(",", ":"),
+        default=str,
+    )
+
+
+def _safe_path_segment(value: str) -> str:
+    normalized = _SAFE_PATH_SEGMENT_RE.sub("_", value.strip())
+    return normalized or "sessionless"
+
+
+def _validate_reference_id(reference_id: str) -> str:
+    normalized = reference_id.strip()
+    if not normalized or _REFERENCE_ID_RE.fullmatch(normalized) is None:
+        raise ValueError("reference_id contains unsupported path characters")
+    return normalized
+
+
+def _collect_preview_metrics(
+    value: Any,
+    *,
+    prefix: str = "",
+    limit: int = 5,
+    sink: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    metrics = sink if sink is not None else {}
+    if len(metrics) >= limit:
+        return metrics
+    if isinstance(value, dict):
+        for key, item in value.items():
+            if key == "summary":
+                continue
+            path = f"{prefix}.{key}" if prefix else key
+            if isinstance(item, bool | int | float | str):
+                metrics[path] = item
+            elif isinstance(item, dict):
+                _collect_preview_metrics(
+                    item,
+                    prefix=path,
+                    limit=limit,
+                    sink=metrics,
+                )
+            if len(metrics) >= limit:
+                break
+    return metrics
+
+
+def build_tool_result_preview(output: Any, *, summary: str) -> dict[str, Any]:
+    preview: dict[str, Any] = {"summary": summary}
+    key_metrics = _collect_preview_metrics(output)
+    if key_metrics:
+        preview["key_metrics"] = key_metrics
+    return preview
+
+
+def _select_json_path(value: Any, path: str) -> Any:
+    selected = value
+    for segment in path.split("."):
+        if segment == "":
+            raise KeyError("select_path contains an empty segment")
+        if isinstance(selected, dict):
+            if segment not in selected:
+                raise KeyError(f"Missing object path segment {segment!r}")
+            selected = selected[segment]
+            continue
+        if isinstance(selected, list):
+            index = int(segment)
+            selected = selected[index]
+            continue
+        raise KeyError(f"Cannot descend into non-container value at segment {segment!r}")
+    return selected
+
+
+@dataclass(frozen=True, slots=True)
+class PreparedToolResult:
+    event_output: Any
+    model_output: Any
+    original_char_count: int
+    model_char_count: int
+    reference: ToolResultRef | None = None
+
+
+class FileToolResultStore:
+    def __init__(
+        self,
+        *,
+        base_dir: Path | str | None = None,
+        max_fetch_chars: int = 50_000,
+    ) -> None:
+        self._base_dir = Path(base_dir) if base_dir is not None else Path("data/tool_results")
+        self._max_fetch_chars = max_fetch_chars
+
+    def persist(
+        self,
+        *,
+        session_id: str,
+        call_id: str,
+        tool_name: str,
+        output: Any,
+        summary: str,
+        reference_kind: Literal["json_ref", "text_ref"],
+        fetch_tool_name: str | None,
+        reference_id: str | None = None,
+    ) -> ToolResultRef:
+        serialized_output = _serialize_json(output)
+        content_hash = hashlib.sha256(serialized_output.encode("utf-8")).hexdigest()
+        created_at = datetime.now(timezone.utc).isoformat()
+        resolved_reference_id = _validate_reference_id(
+            reference_id or f"tr_{uuid.uuid4().hex[:12]}"
+        )
+        session_dir = self._base_dir / _safe_path_segment(session_id)
+        session_dir.mkdir(parents=True, exist_ok=True)
+        path = session_dir / f"{resolved_reference_id}.json"
+        preview = build_tool_result_preview(output, summary=summary)
+        reference = ToolResultRef(
+            reference_id=resolved_reference_id,
+            session_id=session_id,
+            tool_name=tool_name,
+            call_id=call_id,
+            path=str(path),
+            content_hash=content_hash,
+            size_bytes=len(serialized_output.encode("utf-8")),
+            created_at=created_at,
+            summary=summary,
+            preview=preview,
+            reference_kind=reference_kind,
+            fetch_tool_name=fetch_tool_name,
+        )
+        payload = {
+            "reference": reference.to_dict(),
+            "output": output,
+        }
+        path.write_text(
+            json.dumps(payload, ensure_ascii=False, indent=2, default=str),
+            encoding="utf-8",
+        )
+        return reference
+
+    def fetch(
+        self,
+        *,
+        session_id: str,
+        reference_id: str,
+        view: ToolResultFetchView,
+        select_path: str | None = None,
+    ) -> dict[str, Any]:
+        reference, output = self._load_reference_payload(
+            session_id=session_id,
+            reference_id=_validate_reference_id(reference_id),
+        )
+
+        if view == "preview":
+            value = copy.deepcopy(reference.preview)
+        elif view == "path":
+            value = reference.path
+        else:
+            value = copy.deepcopy(output)
+            if select_path is not None:
+                value = _select_json_path(value, select_path)
+            serialized = _serialize_json(value)
+            if len(serialized) > self._max_fetch_chars:
+                return {
+                    "kind": "tool_result_fetch_limit_exceeded",
+                    "reference_id": reference.reference_id,
+                    "tool_name": reference.tool_name,
+                    "requested_view": view,
+                    "max_chars": self._max_fetch_chars,
+                    "preview": copy.deepcopy(reference.preview),
+                }
+
+        payload: dict[str, Any] = {
+            "kind": "tool_result_fetch_result",
+            "reference_id": reference.reference_id,
+            "tool_name": reference.tool_name,
+            "view": view,
+            "value": value,
+        }
+        if select_path is not None and view == "full":
+            payload["selected_path"] = select_path
+        return payload
+
+    def _load_reference_payload(
+        self,
+        *,
+        session_id: str,
+        reference_id: str,
+    ) -> tuple[ToolResultRef, Any]:
+        path = self._base_dir / _safe_path_segment(session_id) / f"{reference_id}.json"
+        if not path.exists():
+            for candidate in self._base_dir.glob(f"*/{reference_id}.json"):
+                if candidate.is_file():
+                    raise PermissionError("Tool result reference belongs to a different session")
+            raise KeyError(f"Unknown tool result reference {reference_id!r}")
+
+        payload = json.loads(path.read_text(encoding="utf-8"))
+        reference = ToolResultRef.from_dict(dict(payload["reference"]))
+        if reference.session_id != session_id:
+            raise PermissionError("Tool result reference belongs to a different session")
+        return reference, payload.get("output")
+
+
+def prepare_tool_result(
+    *,
+    call_id: str,
+    tool_name: str,
+    output: Any,
+    tool_def: ToolDef | None,
+    tool_result_store: FileToolResultStore | None,
+    tool_runtime_state: ToolRuntimeState | None,
+    session_id: str | None,
+    current_turn_chars: int = 0,
+    aggregate_budget_chars: int | None = 60_000,
+    summary: str,
+) -> PreparedToolResult:
+    existing = (
+        tool_runtime_state.replacement_for_call(call_id)
+        if tool_runtime_state is not None
+        else None
+    )
+    if existing is not None:
+        if existing.persisted and existing.reference_id is not None and tool_runtime_state is not None:
+            reference = tool_runtime_state.reference_for_id(existing.reference_id)
+            if reference is not None:
+                payload = reference.to_payload()
+                serialized_payload = _serialize_json(payload)
+                return PreparedToolResult(
+                    event_output=payload,
+                    model_output=payload,
+                    original_char_count=existing.original_char_count,
+                    model_char_count=len(serialized_payload),
+                    reference=reference,
+                )
+        serialized_output = _serialize_json(output)
+        return PreparedToolResult(
+            event_output=output,
+            model_output=output,
+            original_char_count=existing.original_char_count,
+            model_char_count=len(serialized_output),
+        )
+
+    serialized_output = _serialize_json(output)
+    original_char_count = len(serialized_output)
+    results = tool_def.results if tool_def is not None else None
+    never_persist = results.never_persist if results is not None else False
+    persist_above_chars = results.persist_above_chars if results is not None else None
+    fetch_tool_name = results.fetch_tool_name if results is not None else "tool_result_fetch"
+    reference_kind = results.reference_kind if results is not None else "json_ref"
+
+    should_persist = False
+    replacement_reason: str | None = None
+    if not never_persist and tool_result_store is not None:
+        if persist_above_chars is not None and original_char_count > persist_above_chars:
+            should_persist = True
+            replacement_reason = "persist_above_chars"
+        elif (
+            aggregate_budget_chars is not None
+            and current_turn_chars + original_char_count > aggregate_budget_chars
+        ):
+            should_persist = True
+            replacement_reason = "aggregate_budget"
+
+    if should_persist and tool_result_store is not None:
+        reference = tool_result_store.persist(
+            session_id=session_id or "sessionless",
+            call_id=call_id,
+            tool_name=tool_name,
+            output=output,
+            summary=summary,
+            reference_kind=reference_kind,
+            fetch_tool_name=fetch_tool_name,
+        )
+        payload = reference.to_payload()
+        model_char_count = len(_serialize_json(payload))
+        if tool_runtime_state is not None and replacement_reason is not None:
+            tool_runtime_state.record_reference(
+                call_id=call_id,
+                tool_name=tool_name,
+                original_char_count=original_char_count,
+                model_char_count=model_char_count,
+                reference=reference,
+                replacement_reason=replacement_reason,
+            )
+        return PreparedToolResult(
+            event_output=payload,
+            model_output=payload,
+            original_char_count=original_char_count,
+            model_char_count=model_char_count,
+            reference=reference,
+        )
+
+    if tool_runtime_state is not None:
+        tool_runtime_state.record_passthrough(
+            call_id=call_id,
+            tool_name=tool_name,
+            original_char_count=original_char_count,
+            model_char_count=original_char_count,
+        )
+    return PreparedToolResult(
+        event_output=output,
+        model_output=output,
+        original_char_count=original_char_count,
+        model_char_count=original_char_count,
+    )
+
+
+__all__ = [
+    "FileToolResultStore",
+    "PreparedToolResult",
+    "ToolResultFetchView",
+    "build_tool_result_preview",
+    "prepare_tool_result",
+]

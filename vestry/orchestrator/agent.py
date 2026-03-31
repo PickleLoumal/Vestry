@@ -18,6 +18,10 @@ from vestry.infrastructure.rag.models import KnowledgeEntry
 from vestry.logging import get_logger
 from vestry.orchestrator.prompts.system import build_unified_system_prompt
 from vestry.orchestrator.responses_loop import ResponsesAgentLoop, RuntimeEvent
+from vestry.orchestrator.tool_pool import (
+    ToolPoolRequest,
+    build_orchestrator_tool_pool_request,
+)
 from vestry.orchestrator.tools import ResponseToolRegistry, create_all_tools
 
 logger = get_logger(__name__)
@@ -41,12 +45,14 @@ class Orchestrator:
         gemini_client: GeminiResponsesClient | None = None,
         deepseek_client: DeepSeekResponsesClient | None = None,
         knowledge_store: KnowledgeStore | None = None,
+        tool_pool_request: ToolPoolRequest | None = None,
     ) -> None:
         self._rag_store = rag_store or RagStore()
         self._knowledge_store = knowledge_store or KnowledgeStore()
         self._xai_client = responses_client or XAIResponsesClient()
         self._gemini_client = gemini_client or GeminiResponsesClient()
         self._deepseek_client = deepseek_client or DeepSeekResponsesClient()
+        self._tool_pool_request = tool_pool_request or build_orchestrator_tool_pool_request()
         self._tool_registry = tool_registry or self._build_default_tools()
 
     def _build_default_tools(self) -> ResponseToolRegistry:
@@ -56,6 +62,7 @@ class Orchestrator:
         return create_all_tools(
             quant_agent=QuantAgent(),
             scout_agent=ScoutAgent(),
+            request_ctx=self._tool_pool_request,
         )
 
     def _build_runtime_handlers(
@@ -174,6 +181,7 @@ class Orchestrator:
         runtime_handlers = self._build_runtime_handlers(fact_collector)
         loop = ResponsesAgentLoop(
             client=client,
+            tool_registry=self._tool_registry,
             custom_tool_handlers=runtime_handlers,
         )
 

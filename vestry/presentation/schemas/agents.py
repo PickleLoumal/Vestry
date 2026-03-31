@@ -108,6 +108,19 @@ class ProposalDecisionRequest(BaseModel):
     approved: bool
 
 
+class ToolPermissionDecisionRequest(BaseModel):
+    """Request schema for POST /agents/tool-permissions/resolve/sse."""
+
+    model_config = ConfigDict(
+        strict=True,
+        extra="forbid",
+    )
+
+    session_id: str = Field(min_length=1)
+    call_id: str = Field(min_length=1)
+    approved: bool
+
+
 class ProposalResponse(BaseModel):
     """API-safe projection of a proposal record."""
 

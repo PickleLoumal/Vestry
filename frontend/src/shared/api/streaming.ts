@@ -225,6 +225,8 @@ export type {
   SseParserOptions,
   TokenUsage,
   ToolCallEvent,
+  ToolPermissionRequestEvent,
+  ToolPermissionResolvedEvent,
   ToolResultEvent,
   VerificationEvent,
   VerificationIssue,

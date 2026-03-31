@@ -8,7 +8,7 @@ vi.mock('../ThinkingBlock', () => ({
     isComplete,
     reasoningText,
   }: {
-    steps: Array<unknown>
+    steps: unknown[]
     isComplete: boolean
     reasoningText?: string
   }) => (
@@ -40,6 +40,30 @@ vi.mock('../ApprovalCard', () => ({
   ),
 }))
 
+vi.mock('../ToolPermissionCard', () => ({
+  ToolPermissionCard: ({
+    permission,
+    onDecision,
+  }: {
+    permission: { callId: string; toolName: string; status: string }
+    onDecision?: (callId: string, approved: boolean) => Promise<void> | void
+  }) => (
+    <div data-testid={`tool-permission-${permission.callId}`}>
+      {permission.toolName}:{permission.status}
+      {onDecision ? (
+        <button
+          type="button"
+          onClick={() => {
+            void onDecision(permission.callId, true)
+          }}
+        >
+          allow {permission.callId}
+        </button>
+      ) : null}
+    </div>
+  ),
+}))
+
 vi.mock('@/components/widgets', () => ({
   StructuredDocumentRenderer: ({
     parts,
@@ -47,8 +71,8 @@ vi.mock('@/components/widgets', () => ({
     selectedFactId,
     onFactSelect,
   }: {
-    parts: Array<Record<string, unknown>>
-    facts: Array<{ id: string; display_value: string }>
+    parts: Record<string, unknown>[]
+    facts: { id: string; display_value: string }[]
     selectedFactId?: string | null
     onFactSelect?: (factId: string) => void
   }) => (
@@ -76,7 +100,7 @@ vi.mock('@/components/widgets', () => ({
   }: {
     scopeId?: string
     selectedFactId?: string | null
-    facts?: Array<{ id: string }>
+    facts?: { id: string }[]
   }) => (
     <div data-testid="reference-list">
       scope:{scopeId ?? 'none'}|selected:{selectedFactId ?? 'none'}|facts:
@@ -164,6 +188,17 @@ const buildMessage = (overrides: Partial<ChatMessage> = {}): ChatMessage => ({
       executionResult: null,
     },
   ],
+  toolPermissions: [
+    {
+      callId: 'call-1',
+      toolName: 'propose_transaction',
+      arguments: { amount: 42 },
+      decision: 'ask',
+      status: 'pending',
+      reason: 'Approval required.',
+      matchedRule: 'requires-user-interaction',
+    },
+  ],
   formulas: {
     runway_math: '100-20',
   },
@@ -183,12 +218,14 @@ describe('StructuredStrategistRow', () => {
     const { StructuredStrategistRow } = await import('../StructuredStrategistRow')
     const onFactSelect = vi.fn()
     const onApprovalDecision = vi.fn()
+    const onToolPermissionDecision = vi.fn()
 
     render(
       <StructuredStrategistRow
         msg={buildMessage()}
         onFactSelect={onFactSelect}
         onApprovalDecision={onApprovalDecision}
+        onToolPermissionDecision={onToolPermissionDecision}
       />
     )
 
@@ -199,6 +236,9 @@ describe('StructuredStrategistRow', () => {
     expect(screen.getByTestId('formula-accordion')).toHaveTextContent('runway_math')
     expect(screen.getByTestId('reference-list')).toHaveTextContent(
       'scope:message-42|selected:none|facts:fact-1'
+    )
+    expect(screen.getByTestId('tool-permission-call-1')).toHaveTextContent(
+      'propose_transaction:pending'
     )
     expect(screen.getByText('1 source')).toBeInTheDocument()
     expect(screen.getByTitle('example.com')).toHaveAttribute(
@@ -211,6 +251,13 @@ describe('StructuredStrategistRow', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'approve proposal-1' }))
     expect(onApprovalDecision).toHaveBeenCalledWith(42, 'proposal-1', true)
+
+    fireEvent.click(screen.getByRole('button', { name: 'allow call-1' }))
+    expect(onToolPermissionDecision).toHaveBeenCalledWith(
+      42,
+      expect.objectContaining({ callId: 'call-1' }),
+      true
+    )
   })
 
   it('keeps evidence hidden until the SSE stream completes', async () => {
@@ -225,6 +272,7 @@ describe('StructuredStrategistRow', () => {
         })}
         onFactSelect={vi.fn()}
         onApprovalDecision={vi.fn()}
+        onToolPermissionDecision={vi.fn()}
       />
     )
 
@@ -251,6 +299,7 @@ describe('StructuredStrategistRow', () => {
         })}
         onFactSelect={vi.fn()}
         onApprovalDecision={vi.fn()}
+        onToolPermissionDecision={vi.fn()}
       />
     )
 
@@ -258,5 +307,36 @@ describe('StructuredStrategistRow', () => {
     expect(screen.getByTestId('markdown-fallback')).toHaveTextContent(
       'scope:message-42|Analysis complete.'
     )
+  })
+
+  it('does not expose tool permission actions for history-replayed pending cards', async () => {
+    const { StructuredStrategistRow } = await import('../StructuredStrategistRow')
+
+    render(
+      <StructuredStrategistRow
+        msg={buildMessage({
+          sseComplete: undefined,
+          toolPermissions: [
+            {
+              callId: '2',
+              toolName: 'propose_transaction',
+              arguments: { amount: 88.2 },
+              decision: 'ask',
+              status: 'pending',
+              reason: 'Approval required.',
+              matchedRule: 'requires-user-interaction',
+            },
+          ],
+        })}
+        onFactSelect={vi.fn()}
+        onApprovalDecision={vi.fn()}
+        onToolPermissionDecision={vi.fn()}
+      />
+    )
+
+    expect(screen.getByTestId('tool-permission-2')).toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: 'allow 2' })
+    ).not.toBeInTheDocument()
   })
 })

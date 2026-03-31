@@ -3,6 +3,7 @@ from __future__ import annotations
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from vestry.presentation.dependencies.providers import get_langgraph_chat_service
 from vestry.presentation.dependencies.providers import get_proposal_service
 from vestry.presentation.routers import agents
 
@@ -89,3 +90,77 @@ def test_agents_approve_route_rejects_proposal_via_service() -> None:
     body = response.json()
     assert body["proposal"]["proposal_id"] == "prop_123"
     assert body["proposal"]["status"] == "rejected"
+
+
+def test_agents_tool_permission_resolve_route_streams_runtime_events() -> None:
+    from vestry.runtime import AnswerDeltaEvent, RunCompletedEvent, RunOutput, ToolPermissionResolvedEvent
+
+    class _ChatService:
+        def __init__(self) -> None:
+            self.calls: list[dict[str, object]] = []
+
+        async def resolve_tool_permission_stream(
+            self,
+            *,
+            session_id: str,
+            call_id: str,
+            approved: bool,
+            actor: str,
+        ):
+            self.calls.append(
+                {
+                    "session_id": session_id,
+                    "call_id": call_id,
+                    "approved": approved,
+                    "actor": actor,
+                }
+            )
+            yield ToolPermissionResolvedEvent(
+                run_id="run_perm_1",
+                sequence=0,
+                call_id=call_id,
+                tool_name="propose_transaction",
+                decision="allow",
+            )
+            yield AnswerDeltaEvent(
+                run_id="run_perm_1",
+                sequence=1,
+                delta="Transaction recorded.",
+            )
+            yield RunCompletedEvent(
+                run_id="run_perm_1",
+                sequence=2,
+                output=RunOutput(
+                    answer={"format": "markdown", "text": "Transaction recorded."},
+                    duration_ms=120,
+                ),
+            )
+
+    chat_service = _ChatService()
+    app = _agents_app()
+    app.dependency_overrides[get_langgraph_chat_service] = lambda: chat_service
+    client = TestClient(app)
+
+    response = client.post(
+        "/agents/tool-permissions/resolve/sse",
+        json={
+            "session_id": "sess-1",
+            "call_id": "call_ask_1",
+            "approved": True,
+        },
+        headers={"Authorization": "Bearer dev-token"},
+    )
+
+    assert response.status_code == 200
+    assert chat_service.calls == [
+        {
+            "session_id": "sess-1",
+            "call_id": "call_ask_1",
+            "approved": True,
+            "actor": "dev-token",
+        }
+    ]
+    payload = response.text
+    assert "event: tool_permission_resolved" in payload
+    assert "event: answer_delta" in payload
+    assert "event: run_completed" in payload

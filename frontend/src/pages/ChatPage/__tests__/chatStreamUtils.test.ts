@@ -20,7 +20,10 @@ import {
   normalizeThinkingTimeline,
   setStorageItem,
   sourceRowsFromRuntimeProvenance,
+  toolPermissionFromRuntimeRequest,
+  toolPermissionFromRuntimeResolved,
   upsertFactRows,
+  upsertToolPermissions,
 } from '../chatStreamUtils'
 
 describe('isAbortError', () => {
@@ -444,6 +447,58 @@ describe('normalizeThinkingTimeline', () => {
       ])
     ).toEqual([])
   })
+
+  it('maps tool permission events into orchestrator timeline logs', () => {
+    const steps = normalizeThinkingTimeline([
+      {
+        event: 'tool_permission_request',
+        run_id: 'run-1',
+        sequence: 3,
+        node: 'tool_execution',
+        call_id: 'call-1',
+        tool_name: 'propose_transaction',
+        arguments: { amount: 88.2 },
+        reason: 'Approval required.',
+        matched_rule: 'requires-user-interaction',
+      },
+      {
+        event: 'tool_permission_resolved',
+        run_id: 'run-1',
+        sequence: 4,
+        node: 'tool_execution',
+        call_id: 'call-1',
+        tool_name: 'propose_transaction',
+        decision: 'deny',
+        reason: 'Policy denied the request.',
+        matched_rule: 'deny-ledger-write',
+      },
+    ])
+
+    expect(steps).toEqual([
+      expect.objectContaining({
+        type: 'log',
+        agent: 'orchestrator',
+        action: 'Permission required for propose_transaction',
+        metadata: expect.objectContaining({
+          tool: 'propose_transaction',
+          call_id: 'call-1',
+          permission_status: 'pending',
+          matched_rule: 'requires-user-interaction',
+        }),
+      }),
+      expect.objectContaining({
+        type: 'log',
+        agent: 'orchestrator',
+        action: 'Permission denied for propose_transaction',
+        metadata: expect.objectContaining({
+          tool: 'propose_transaction',
+          call_id: 'call-1',
+          permission_status: 'denied',
+          matched_rule: 'deny-ledger-write',
+        }),
+      }),
+    ])
+  })
 })
 
 describe('normalizeStoredApprovals', () => {
@@ -520,10 +575,10 @@ describe('remaining extracted stream helpers', () => {
   it('appends thinking steps while preserving the first entry and newest tail', async () => {
     const { appendThinkingSteps } = (await import('../chatStreamUtils')) as unknown as {
       appendThinkingSteps: (
-        existing: Array<{ type: 'log'; agent: 'quant'; action: string }>,
-        next: Array<{ type: 'log'; agent: 'quant'; action: string }>,
+        existing: { type: 'log'; agent: 'quant'; action: string }[],
+        next: { type: 'log'; agent: 'quant'; action: string }[],
         limit?: number,
-      ) => Array<{ type: 'log'; agent: 'quant'; action: string }>
+      ) => { type: 'log'; agent: 'quant'; action: string }[]
     }
 
     const step = (action: string) => ({ type: 'log' as const, agent: 'quant' as const, action })
@@ -563,14 +618,14 @@ describe('remaining extracted stream helpers', () => {
     const { upsertApprovalRequests } = (await import('../chatStreamUtils')) as unknown as {
       upsertApprovalRequests: (
         existing:
-          | Array<{
+          | {
               proposal_id: string
               action_type: string
               summary: string
               details: Record<string, unknown>
               status?: 'pending' | 'approved' | 'rejected'
               executionResult?: Record<string, unknown> | null
-            }>
+            }[]
           | undefined,
         next: {
           proposal_id: string
@@ -580,14 +635,14 @@ describe('remaining extracted stream helpers', () => {
           status?: 'pending' | 'approved' | 'rejected'
           executionResult?: Record<string, unknown> | null
         },
-      ) => Array<{
+      ) => {
         proposal_id: string
         action_type: string
         summary: string
         details: Record<string, unknown>
         status?: 'pending' | 'approved' | 'rejected'
         executionResult?: Record<string, unknown> | null
-      }>
+      }[]
     }
 
     expect(
@@ -623,23 +678,59 @@ describe('remaining extracted stream helpers', () => {
     ])
   })
 
+  it('upserts tool permissions by call id and preserves prior arguments on resolution', () => {
+    const pending = toolPermissionFromRuntimeRequest({
+      event: 'tool_permission_request',
+      run_id: 'run-1',
+      sequence: 1,
+      node: 'tool_execution',
+      call_id: 'call-1',
+      tool_name: 'propose_transaction',
+      arguments: { amount: 88.2 },
+      reason: 'Approval required.',
+      matched_rule: 'requires-user-interaction',
+    })
+    const resolved = toolPermissionFromRuntimeResolved({
+      event: 'tool_permission_resolved',
+      run_id: 'run-1',
+      sequence: 2,
+      node: 'tool_execution',
+      call_id: 'call-1',
+      tool_name: 'propose_transaction',
+      decision: 'deny',
+      reason: 'Policy denied the request.',
+      matched_rule: 'deny-ledger-write',
+    })
+
+    expect(upsertToolPermissions(undefined, pending)).toEqual([pending])
+    expect(upsertToolPermissions([pending], resolved)).toEqual([
+      {
+        ...pending,
+        status: 'denied',
+        decision: 'deny',
+        reason: 'Policy denied the request.',
+        matchedRule: 'deny-ledger-write',
+      },
+    ])
+  })
+
   it('builds chat history messages from stored session items', async () => {
     const { buildChatHistoryFromHistory } = (await import('../chatStreamUtils')) as unknown as {
       buildChatHistoryFromHistory: (
-        history: Array<Record<string, unknown>>,
+        history: Record<string, unknown>[],
         startingMessageId?: number,
-      ) => Array<{
+      ) => {
         id: number
         role: 'user' | 'strategist' | 'system'
         content: string
         ref?: string
         sourceUrls?: string[]
-        approvals?: Array<Record<string, unknown>>
+        approvals?: Record<string, unknown>[]
         formulas?: Record<string, string>
-        thinkingSteps?: Array<Record<string, unknown>>
+        thinkingSteps?: Record<string, unknown>[]
         thinkingStartTime?: number
         reasoningText?: string
-      }>
+      }[]
     }
 
     const facts: FactRow[] = [
@@ -707,12 +798,111 @@ describe('remaining extracted stream helpers', () => {
     ])
   })
 
+  it('replays stored tool permission continuations and patches the original permission card status', async () => {
+    const { buildChatHistoryFromHistory } = (await import('../chatStreamUtils')) as unknown as {
+      buildChatHistoryFromHistory: (
+        history: Record<string, unknown>[],
+        startingMessageId?: number,
+      ) => {
+        id: number
+        role: 'user' | 'strategist' | 'system'
+        content: string
+        toolPermissions?: Record<string, unknown>[]
+      }[]
+    }
+
+    const messages = buildChatHistoryFromHistory(
+      [
+        {
+          id: 'hist-ask-1',
+          query: 'Please record this transaction.',
+          created_at: '2026-03-31T12:00:00Z',
+          response_summary: 'Approval required before continuing.',
+          markdown: 'Approval required before continuing.',
+          parts: [{ type: 'text', text: 'Approval required before continuing.' }],
+          facts: [],
+          tool_permissions: [
+            {
+              call_id: 'call-ask-1',
+              tool_name: 'propose_transaction',
+              arguments: { amount: 88.2 },
+              decision: 'ask',
+              status: 'pending',
+              reason: 'Approval required.',
+              matched_rule: 'requires-user-interaction',
+            },
+          ],
+        },
+        {
+          id: 'hist-resume-1',
+          query: 'this synthetic query should not render',
+          created_at: '2026-03-31T12:00:10Z',
+          interaction_kind: 'tool_permission_decision',
+          interaction_metadata: {
+            call_id: 'call-ask-1',
+            tool_name: 'propose_transaction',
+            decision: 'allow',
+            approved: true,
+          },
+          response_summary: 'Transaction recorded.',
+          markdown: 'Transaction recorded.',
+          parts: [{ type: 'text', text: 'Transaction recorded.' }],
+          facts: [],
+          tool_permissions: [
+            {
+              call_id: 'call-ask-1',
+              tool_name: 'propose_transaction',
+              arguments: {},
+              decision: 'allow',
+              status: 'allowed',
+              reason: 'User approved the action.',
+              matched_rule: 'user-decision',
+            },
+          ],
+        },
+      ],
+      1,
+    )
+
+    expect(messages).toHaveLength(4)
+    expect(messages[1]).toMatchObject({
+      role: 'strategist',
+      content: 'Approval required before continuing.',
+      toolPermissions: [
+        {
+          callId: 'call-ask-1',
+          toolName: 'propose_transaction',
+          status: 'allowed',
+          decision: 'allow',
+          reason: 'User approved the action.',
+          matchedRule: 'user-decision',
+        },
+      ],
+    })
+    expect(messages[2]).toMatchObject({
+      role: 'user',
+      content: 'Approved tool permission for propose_transaction.',
+    })
+    expect(messages[3]).toMatchObject({
+      role: 'strategist',
+      content: 'Transaction recorded.',
+      toolPermissions: [
+        {
+          callId: 'call-ask-1',
+          toolName: 'propose_transaction',
+          status: 'allowed',
+          decision: 'allow',
+        },
+      ],
+    })
+  })
+
   it('falls back to stored summary or generic completion when history parts do not resolve content', async () => {
     const { buildChatHistoryFromHistory } = (await import('../chatStreamUtils')) as unknown as {
       buildChatHistoryFromHistory: (
-        history: Array<Record<string, unknown>>,
+        history: Record<string, unknown>[],
         startingMessageId?: number,
-      ) => Array<{ role: 'user' | 'strategist' | 'system'; content: string }>
+      ) => { role: 'user' | 'strategist' | 'system'; content: string }[]
     }
 
     const messages = buildChatHistoryFromHistory(
@@ -744,13 +934,13 @@ describe('remaining extracted stream helpers', () => {
   it('prefers stored markdown for langgraph history replay when canonical parts are absent', async () => {
     const { buildChatHistoryFromHistory } = (await import('../chatStreamUtils')) as unknown as {
       buildChatHistoryFromHistory: (
-        history: Array<Record<string, unknown>>,
+        history: Record<string, unknown>[],
         startingMessageId?: number,
-      ) => Array<{
+      ) => {
         role: 'user' | 'strategist' | 'system'
         content: string
-        thinkingSteps?: Array<Record<string, unknown>>
-      }>
+        thinkingSteps?: Record<string, unknown>[]
+      }[]
     }
 
     const facts: FactRow[] = [
@@ -817,15 +1007,15 @@ describe('remaining extracted stream helpers', () => {
   it('replays failed history turns as system errors instead of strategist answers', async () => {
     const { buildChatHistoryFromHistory } = (await import('../chatStreamUtils')) as unknown as {
       buildChatHistoryFromHistory: (
-        history: Array<Record<string, unknown>>,
+        history: Record<string, unknown>[],
         startingMessageId?: number,
-      ) => Array<{
+      ) => {
         role: 'user' | 'strategist' | 'system'
         content: string
-        parts?: Array<Record<string, unknown>>
+        parts?: Record<string, unknown>[]
         facts?: FactRow[]
         sources?: SourceRow[]
-      }>
+      }[]
     }
 
     const messages = buildChatHistoryFromHistory(

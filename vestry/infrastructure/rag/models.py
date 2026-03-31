@@ -100,9 +100,21 @@ class Interaction(BaseModel):
         default=None,
         description="Maps Quant formula keys to fact ids used in their derivation",
     )
+    interaction_kind: str | None = Field(
+        default=None,
+        description="Explicit interaction category for replay and analytics",
+    )
+    interaction_metadata: dict[str, Any] | None = Field(
+        default=None,
+        description="Structured interaction metadata for replay and analytics",
+    )
     approvals: list[dict[str, Any]] | None = Field(
         default=None,
         description="Serialized approval cards emitted during the interaction",
+    )
+    tool_permissions: list[dict[str, Any]] | None = Field(
+        default=None,
+        description="Serialized tool permission cards emitted during the interaction",
     )
     stream_version: str | None = Field(
         default=None,

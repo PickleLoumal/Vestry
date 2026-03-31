@@ -28,6 +28,45 @@ def _make_orchestrator(*, rag_rows: list[dict] | None = None) -> Orchestrator:
     return orchestrator
 
 
+def test_orchestrator_uses_shared_default_tool_pool_request_builder(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    request_ctx = SimpleNamespace(name="orchestrator-tool-pool-request")
+    tool_registry = SimpleNamespace(tools=[], custom_tool_handlers={})
+
+    monkeypatch.setattr("vestry.orchestrator.agent.RagStore", lambda: SimpleNamespace())
+    monkeypatch.setattr(
+        "vestry.orchestrator.agent.KnowledgeStore",
+        lambda: SimpleNamespace(),
+    )
+    monkeypatch.setattr(
+        "vestry.orchestrator.agent.XAIResponsesClient",
+        lambda: SimpleNamespace(),
+    )
+    monkeypatch.setattr(
+        "vestry.orchestrator.agent.GeminiResponsesClient",
+        lambda: SimpleNamespace(enabled=False),
+    )
+    monkeypatch.setattr(
+        "vestry.orchestrator.agent.DeepSeekResponsesClient",
+        lambda: SimpleNamespace(enabled=False),
+    )
+    monkeypatch.setattr(
+        "vestry.orchestrator.agent.build_orchestrator_tool_pool_request",
+        lambda: request_ctx,
+    )
+    monkeypatch.setattr(
+        Orchestrator,
+        "_build_default_tools",
+        lambda self: tool_registry,
+    )
+
+    orchestrator = Orchestrator()
+
+    assert orchestrator._tool_pool_request is request_ctx
+    assert orchestrator._tool_registry is tool_registry
+
+
 @pytest.mark.asyncio
 async def test_build_success_case_section_prefers_metadata_tools_and_preview():
     orchestrator = _make_orchestrator(
@@ -101,9 +140,10 @@ async def test_orchestrator_run_does_not_pass_dead_reasoning_request_params(monk
     captured: dict[str, object] = {}
 
     class _FakeResponsesAgentLoop:
-        def __init__(self, *, client, custom_tool_handlers):
+        def __init__(self, *, client, custom_tool_handlers, tool_registry=None):
             captured["client"] = client
             captured["custom_tool_handlers"] = custom_tool_handlers
+            captured["tool_registry"] = tool_registry
 
         async def run(self, **kwargs):
             captured["kwargs"] = kwargs
@@ -132,10 +172,14 @@ async def test_orchestrator_run_does_not_pass_dead_reasoning_request_params(monk
     assert events[0].response_id == "resp_123"
     assert captured["client"] is orchestrator._xai_client
     assert captured["custom_tool_handlers"] == {}
+    assert captured["tool_registry"] is orchestrator._tool_registry
     kwargs = captured["kwargs"]
     assert kwargs["model"] == "grok-test"
-    assert kwargs["input"] == [{"role": "user", "content": "How much runway remains?"}]
-    assert kwargs["instructions"] == "You are helpful."
+    assert kwargs["input"] == [
+        {"role": "system", "content": "You are helpful."},
+        {"role": "user", "content": "How much runway remains?"},
+    ]
     assert kwargs["metadata"] == {"surface": "chat"}
-    assert "include" not in kwargs
+    assert kwargs["include"] == ["reasoning.encrypted_content"]
+    assert "instructions" not in kwargs
     assert "reasoning" not in kwargs

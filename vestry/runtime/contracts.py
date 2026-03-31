@@ -71,6 +71,7 @@ RetrievalSourceKind = Literal[
     "ledger",
     "other",
 ]
+ToolPermissionDecision = Literal["allow", "ask", "deny", "passthrough"]
 PreservedText = Annotated[str, StringConstraints(strip_whitespace=False)]
 
 
@@ -446,6 +447,28 @@ class ToolCallEvent(RuntimeEventBase):
     arguments: FrozenJsonObject = Field(default_factory=_empty_frozen_object)
 
 
+class ToolPermissionRequestEvent(RuntimeEventBase):
+    """Permission prompt envelope for a tool that cannot execute yet."""
+
+    event: Literal["tool_permission_request"] = "tool_permission_request"
+    call_id: str = Field(min_length=1)
+    tool_name: str = Field(min_length=1)
+    arguments: FrozenJsonObject = Field(default_factory=_empty_frozen_object)
+    reason: str | None = Field(default=None)
+    matched_rule: str | None = Field(default=None)
+
+
+class ToolPermissionResolvedEvent(RuntimeEventBase):
+    """Permission resolution envelope for a gated tool invocation."""
+
+    event: Literal["tool_permission_resolved"] = "tool_permission_resolved"
+    call_id: str = Field(min_length=1)
+    tool_name: str = Field(min_length=1)
+    decision: ToolPermissionDecision
+    reason: str | None = Field(default=None)
+    matched_rule: str | None = Field(default=None)
+
+
 class ToolResultEvent(RuntimeEventBase):
     """Tool result envelope."""
 
@@ -579,6 +602,8 @@ RuntimeStreamEvent = Annotated[
     | PhaseEvent
     | RetrievalEvent
     | ToolCallEvent
+    | ToolPermissionRequestEvent
+    | ToolPermissionResolvedEvent
     | ToolResultEvent
     | VerificationEvent
     | AnswerDeltaEvent
@@ -610,6 +635,9 @@ __all__ = [
     "RuntimeStreamEvent",
     "TokenUsage",
     "ToolCallEvent",
+    "ToolPermissionDecision",
+    "ToolPermissionRequestEvent",
+    "ToolPermissionResolvedEvent",
     "ToolResultEvent",
     "VerificationEvent",
     "VerifiedClaim",

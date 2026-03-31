@@ -26,7 +26,7 @@ def _resolved_provider():
     )
 
 
-def _graph_context():
+def _graph_context(*, context: dict[str, object] | None = None):
     from vestry.orchestrator.langgraph.types import (
         GraphNodeContext,
         GraphPhase,
@@ -48,7 +48,7 @@ def _graph_context():
         current_phase=GraphPhase.SYNTHESIS,
         phase_history=(GraphPhase.BOOTSTRAP, GraphPhase.PLANNING, GraphPhase.SYNTHESIS),
         events=(),
-        context={},
+        context=context or {},
         provenance=(),
         evidence=(),
         artifacts=(),
@@ -94,8 +94,8 @@ async def test_synthesis_node_service_normalizes_streamed_citations(monkeypatch:
         written_events.append(event)
 
     class _FakeResponsesAgentLoop:
-        def __init__(self, *, client, custom_tool_handlers):
-            del client, custom_tool_handlers
+        def __init__(self, *, client, custom_tool_handlers, tool_registry=None, **kwargs):
+            del client, custom_tool_handlers, tool_registry, kwargs
 
         async def run(self, **kwargs):
             del kwargs
@@ -159,8 +159,8 @@ async def test_synthesis_node_service_preserves_fact_contract_in_tool_evidence(
     )
 
     class _FakeResponsesAgentLoop:
-        def __init__(self, *, client, custom_tool_handlers):
-            del client, custom_tool_handlers
+        def __init__(self, *, client, custom_tool_handlers, tool_registry=None, **kwargs):
+            del client, custom_tool_handlers, tool_registry, kwargs
 
         async def run(self, **kwargs):
             del kwargs
@@ -251,3 +251,88 @@ async def test_synthesis_node_service_preserves_fact_contract_in_tool_evidence(
     assert calc_provenance.source_kind == "derived"
     assert calc_provenance.locator is not None
     assert calc_provenance.locator.path == "simulation.runway_pre_months"
+
+
+@pytest.mark.asyncio
+async def test_synthesis_node_service_rehydrates_tool_runtime_state_from_context(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from vestry.orchestrator.langgraph.nodes import SynthesisNodeService
+    from vestry.orchestrator.responses_loop import RuntimeCompleted, RuntimeTextDelta
+
+    captured = {}
+    persisted_state = {
+        "discovered_tool_names": [],
+        "permission_overrides": {},
+        "content_replacements": [
+            {
+                "call_id": "call_cached_1",
+                "tool_name": "quant_deep_scan",
+                "persisted": True,
+                "original_char_count": 18000,
+                "model_char_count": 500,
+                "reference_id": "tr_cached_1",
+                "replacement_reason": "persist_above_chars",
+            }
+        ],
+        "tool_result_refs": [
+            {
+                "reference_id": "tr_cached_1",
+                "session_id": "session-1",
+                "tool_name": "quant_deep_scan",
+                "call_id": "call_cached_1",
+                "path": "/tmp/tool-results/session-1/tr_cached_1.json",
+                "content_hash": "abc123",
+                "size_bytes": 2048,
+                "created_at": "2026-03-31T00:00:00Z",
+                "summary": "Large deep scan result",
+                "preview": {"headline": "cached"},
+                "reference_kind": "json_ref",
+                "fetch_tool_name": "tool_result_fetch",
+            }
+        ],
+    }
+
+    class _FakeResponsesAgentLoop:
+        def __init__(
+            self,
+            *,
+            client,
+            custom_tool_handlers,
+            tool_registry=None,
+            tool_runtime_state=None,
+            **kwargs,
+        ):
+            del client, custom_tool_handlers, tool_registry, kwargs
+            captured["tool_runtime_state"] = tool_runtime_state
+
+        async def run(self, **kwargs):
+            del kwargs
+            yield RuntimeTextDelta(text="Hydrated state reused.")
+            yield RuntimeCompleted(
+                response_id="resp_runtime_state_1",
+                usage={"input_tokens": 1, "output_tokens": 1, "reasoning_tokens": 0},
+            )
+
+    monkeypatch.setattr(
+        "vestry.orchestrator.langgraph.nodes.get_stream_writer",
+        lambda: (lambda _event: None),
+    )
+    monkeypatch.setattr(
+        "vestry.orchestrator.langgraph.nodes.ResponsesAgentLoop",
+        _FakeResponsesAgentLoop,
+    )
+
+    service = SynthesisNodeService(
+        tool_registry=SimpleNamespace(tools=[], custom_tool_handlers={}),
+        system_prompt_builder=lambda **_: "You are helpful.",
+    )
+
+    result = await service(_graph_context(context={"tool_runtime_state": persisted_state}))
+
+    hydrated_state = captured["tool_runtime_state"]
+    assert hydrated_state is not None
+    assert hydrated_state.reference_for_id("tr_cached_1") is not None
+    assert result.state_updates["tool_runtime_state"]["tool_result_refs"][0]["reference_id"] == (
+        "tr_cached_1"
+    )

@@ -1,11 +1,15 @@
 from __future__ import annotations
 
-import uuid
-from collections.abc import AsyncGenerator, Iterable, Mapping
-from datetime import datetime, timezone
+import json
 import re
+import uuid
+from collections.abc import AsyncGenerator, Callable, Iterable, Mapping
+from dataclasses import replace
+from datetime import datetime, timezone
 from typing import Any
 
+from vestry.agents.ledger import proposal_runtime_context
+from vestry.application.services.facts import FactCollector
 from vestry.infrastructure.rag import Interaction, MemoryService
 from vestry.logging import get_logger
 from vestry.orchestrator.langgraph.types import (
@@ -13,17 +17,46 @@ from vestry.orchestrator.langgraph.types import (
     GraphRunResult,
     GraphRunStatus,
     ProviderName,
+    ResolvedProvider,
+    thaw_json_object,
 )
+from vestry.orchestrator.responses_loop import (
+    ResponsesAgentLoop,
+    RuntimeCompleted,
+    RuntimeTextDelta,
+    RuntimeToolEnd,
+    RuntimeToolPermissionRequest,
+    RuntimeToolPermissionResolved,
+    RuntimeToolStart,
+)
+from vestry.orchestrator.tool_policy import (
+    InMemoryToolPermissionStore,
+    PermissionDecision,
+)
+from vestry.orchestrator.tool_pool import (
+    ToolPoolRequest,
+    build_langgraph_tool_pool_request,
+)
+from vestry.orchestrator.tool_runtime_handlers import build_runtime_tool_handlers
+from vestry.orchestrator.tool_result_store import FileToolResultStore, prepare_tool_result
+from vestry.orchestrator.tool_runtime_state import ToolRuntimeState
+from vestry.orchestrator.tools import ResponseToolRegistry
 from vestry.runtime import (
+    AnswerDeltaEvent,
+    AnswerPayload,
     ArtifactEvent,
+    EvidencePayload,
     EvidenceRecord,
     ProvenanceRecord,
     RetrievalEvent,
     RunCompletedEvent,
     RunError,
     RunFailedEvent,
+    RunOutput,
     RuntimeStreamEvent,
     ToolCallEvent,
+    ToolPermissionRequestEvent,
+    ToolPermissionResolvedEvent,
     ToolResultEvent,
     VerificationEvent,
 )
@@ -50,11 +83,31 @@ def _next_sequence(events: Iterable[RuntimeStreamEvent]) -> int:
     return last_sequence + 1
 
 
+def _has_call_output(
+    prepared_outputs: Iterable[dict[str, object]],
+    *,
+    call_id: str,
+) -> bool:
+    return any(
+        output.get("type") == "function_call_output" and output.get("call_id") == call_id
+        for output in prepared_outputs
+        if isinstance(output, dict)
+    )
+
+
 def _summarize_markdown(markdown: str) -> str:
     summary = markdown.strip() or "Analysis complete."
     if len(summary) <= 300:
         return summary
     return f"{summary[:297].rstrip()}..."
+
+
+def _runtime_tool_summary(tool_name: str, output: object) -> str:
+    if isinstance(output, dict):
+        summary = output.get("summary")
+        if isinstance(summary, str) and summary.strip():
+            return summary.strip()
+    return f"Completed {tool_name}"
 
 
 def _analysis_parts_from_markdown(markdown: str) -> list[dict[str, str]]:
@@ -451,15 +504,99 @@ def _verified_claims_from_events(
     return claims or None
 
 
+def _tool_permission_status(decision: str) -> str:
+    if decision == "ask":
+        return "pending"
+    if decision == "deny":
+        return "denied"
+    if decision == "passthrough":
+        return "passthrough"
+    return "allowed"
+
+
+def _tool_permissions_from_events(
+    events: Iterable[RuntimeStreamEvent],
+) -> list[dict[str, object]] | None:
+    snapshots: dict[str, dict[str, object]] = {}
+    order: list[str] = []
+
+    for event in events:
+        if isinstance(event, ToolPermissionRequestEvent):
+            snapshot = {
+                "call_id": event.call_id,
+                "tool_name": event.tool_name,
+                "arguments": dict(event.arguments or {}),
+                "decision": "ask",
+                "status": "pending",
+                "reason": event.reason,
+                "matched_rule": event.matched_rule,
+            }
+        elif isinstance(event, ToolPermissionResolvedEvent):
+            previous = snapshots.get(event.call_id)
+            snapshot = {
+                "call_id": event.call_id,
+                "tool_name": event.tool_name,
+                "arguments": dict(previous.get("arguments", {})) if previous else {},
+                "decision": event.decision,
+                "status": _tool_permission_status(event.decision),
+                "reason": event.reason,
+                "matched_rule": event.matched_rule,
+            }
+        else:
+            continue
+
+        if event.call_id not in snapshots:
+            order.append(event.call_id)
+        snapshots[event.call_id] = snapshot
+
+    return [snapshots[call_id] for call_id in order] or None
+
+
+def _tool_permission_history_query(tool_name: str, *, approved: bool) -> str:
+    action = "Approved" if approved else "Denied"
+    return f"{action} tool permission for {tool_name}."
+
+
+def _tool_permission_interaction_metadata(
+    *,
+    call_id: str,
+    tool_name: str,
+    decision: str,
+    approved: bool,
+    reason: str | None,
+    matched_rule: str | None,
+) -> dict[str, object]:
+    return {
+        "call_id": call_id,
+        "tool_name": tool_name,
+        "decision": decision,
+        "approved": approved,
+        "reason": reason,
+        "matched_rule": matched_rule,
+    }
+
+
 class LangGraphChatService:
     def __init__(
         self,
         *,
         runtime_service: GraphRuntimeService,
         memory_service: MemoryService | None = None,
+        tool_permission_store: InMemoryToolPermissionStore | None = None,
+        tool_result_store: FileToolResultStore | None = None,
+        tool_registry_factory: Callable[[ToolPoolRequest], ResponseToolRegistry] | None = None,
+        provider_resolver: (
+            Callable[[str, str | None], ResolvedProvider]
+            | Callable[..., ResolvedProvider]
+            | None
+        ) = None,
     ) -> None:
         self._runtime_service = runtime_service
         self._memory_service = memory_service
+        self._tool_permission_store = tool_permission_store
+        self._tool_result_store = tool_result_store
+        self._tool_registry_factory = tool_registry_factory
+        self._provider_resolver = provider_resolver
 
     async def stream(
         self,
@@ -547,6 +684,245 @@ class LangGraphChatService:
             events=tuple(emitted_events) if emitted_events else final_result.events,
         )
 
+    async def resolve_tool_permission_stream(
+        self,
+        *,
+        session_id: str,
+        call_id: str,
+        approved: bool,
+        actor: str,
+    ) -> AsyncGenerator[RuntimeStreamEvent, None]:
+        if (
+            self._tool_permission_store is None
+            or self._tool_registry_factory is None
+            or self._provider_resolver is None
+        ):
+            raise RuntimeError("Tool permission resumption is not configured")
+
+        pending = self._tool_permission_store.get(
+            session_id=session_id,
+            call_id=call_id,
+            actor=actor,
+        )
+        request_ctx = build_langgraph_tool_pool_request(
+            provider=pending.provider,
+            model=pending.provider_model,
+        )
+        tool_registry = self._tool_registry_factory(request_ctx)
+        resolved_provider = self._resolve_provider(
+            provider=pending.provider,
+            provider_model=pending.provider_model,
+        )
+        runtime_handlers = build_runtime_tool_handlers(
+            custom_tool_handlers=tool_registry.custom_tool_handlers,
+            fact_collector=FactCollector(id_prefix="q", pad_width=3),
+        )
+        tool_runtime_state = ToolRuntimeState()
+        loop = ResponsesAgentLoop(
+            client=resolved_provider.client,
+            tool_registry=tool_registry,
+            custom_tool_handlers=runtime_handlers,
+            tool_permission_store=self._tool_permission_store,
+            tool_result_store=self._tool_result_store,
+            tool_runtime_state=tool_runtime_state,
+        )
+        loop_input = list(pending.prepared_outputs)
+        runtime_metadata = {
+            "session_id": session_id,
+            "actor": actor,
+            "surface": "agents.tool-permissions.resolve.sse",
+            "provider": pending.provider,
+        }
+        with proposal_runtime_context(session_id=session_id, actor=actor):
+            if approved:
+                if not _has_call_output(loop_input, call_id=pending.call_id):
+                    handler = runtime_handlers.get(pending.tool_name)
+                    if handler is None:
+                        raise KeyError(f"No handler registered for tool {pending.tool_name!r}")
+                    output = await handler(pending.arguments)
+                    prepared_output = prepare_tool_result(
+                        call_id=pending.call_id,
+                        tool_name=pending.tool_name,
+                        output=output,
+                        tool_def=tool_registry.get_tool_def(pending.tool_name),
+                        tool_result_store=self._tool_result_store,
+                        tool_runtime_state=tool_runtime_state,
+                        session_id=session_id,
+                        summary=_runtime_tool_summary(pending.tool_name, output),
+                    )
+                    loop_input.append(
+                        {
+                            "type": "function_call_output",
+                            "call_id": pending.call_id,
+                            "output": _serialize_runtime_output(
+                                prepared_output.model_output
+                            ),
+                        }
+                    )
+                    pending = replace(pending, prepared_outputs=tuple(loop_input))
+                    self._tool_permission_store.put(pending)
+                decision = "allow"
+                reason = "User approved the action."
+            else:
+                decision = "deny"
+                reason = "User denied the action."
+                loop_input.append(
+                    {
+                        "type": "function_call_output",
+                        "call_id": pending.call_id,
+                        "output": _serialize_runtime_output(
+                            {
+                                "kind": "tool_permission",
+                                "tool_name": pending.tool_name,
+                                "decision": PermissionDecision.deny(
+                                    reason=reason,
+                                    rule_id="user-decision",
+                                ).decision,
+                                "status": "resolved",
+                                "reason": reason,
+                                "matched_rule": "user-decision",
+                            }
+                        ),
+                    }
+                )
+
+            run_id = str(uuid.uuid4())
+            sequence = 0
+            emitted_events: list[RuntimeStreamEvent] = []
+            initial_resolved_event = ToolPermissionResolvedEvent(
+                run_id=run_id,
+                sequence=sequence,
+                call_id=pending.call_id,
+                tool_name=pending.tool_name,
+                decision=decision,
+                reason=reason,
+                matched_rule="user-decision",
+            )
+            emitted_events.append(initial_resolved_event)
+            yield initial_resolved_event
+            sequence += 1
+            streamed_text_chunks: list[str] = []
+            completed = False
+
+            async for event in loop.run(
+                model=resolved_provider.model,
+                input=loop_input,
+                tools=tool_registry.tools,
+                include=(
+                    ["reasoning.encrypted_content"]
+                    if resolved_provider.capabilities.supports_reasoning_encryption
+                    else None
+                ),
+                metadata=runtime_metadata,
+                previous_response_id=pending.previous_response_id,
+            ):
+                if isinstance(event, RuntimeToolPermissionResolved):
+                    resolved_event = ToolPermissionResolvedEvent(
+                        run_id=run_id,
+                        sequence=sequence,
+                        call_id=event.call_id,
+                        tool_name=event.tool_name,
+                        decision=event.decision,
+                        reason=event.reason,
+                        matched_rule=event.matched_rule,
+                    )
+                    emitted_events.append(resolved_event)
+                    yield resolved_event
+                    sequence += 1
+                    continue
+                if isinstance(event, RuntimeToolPermissionRequest):
+                    request_event = ToolPermissionRequestEvent(
+                        run_id=run_id,
+                        sequence=sequence,
+                        call_id=event.call_id,
+                        tool_name=event.tool_name,
+                        arguments=event.arguments,
+                        reason=event.reason,
+                        matched_rule=event.matched_rule,
+                    )
+                    emitted_events.append(request_event)
+                    yield request_event
+                    sequence += 1
+                    continue
+                if isinstance(event, RuntimeToolStart):
+                    call_event = ToolCallEvent(
+                        run_id=run_id,
+                        sequence=sequence,
+                        call_id=event.call_id,
+                        tool_name=event.tool_name,
+                        arguments={},
+                    )
+                    emitted_events.append(call_event)
+                    yield call_event
+                    sequence += 1
+                    continue
+                if isinstance(event, RuntimeToolEnd):
+                    result_event = ToolResultEvent(
+                        run_id=run_id,
+                        sequence=sequence,
+                        call_id=event.call_id,
+                        tool_name=event.tool_name,
+                        status="success",
+                        summary=event.summary,
+                        output=event.output,
+                        provenance=(),
+                        evidence=(),
+                        artifacts=(),
+                        duration_ms=event.duration_ms,
+                    )
+                    emitted_events.append(result_event)
+                    yield result_event
+                    sequence += 1
+                    continue
+                if isinstance(event, RuntimeTextDelta):
+                    streamed_text_chunks.append(event.text)
+                    delta_event = AnswerDeltaEvent(
+                        run_id=run_id,
+                        sequence=sequence,
+                        delta=event.text,
+                    )
+                    emitted_events.append(delta_event)
+                    yield delta_event
+                    sequence += 1
+                    continue
+                if isinstance(event, RuntimeCompleted):
+                    answer_text = "".join(streamed_text_chunks).strip() or "Permission resolution completed."
+                    completed_event = RunCompletedEvent(
+                        run_id=run_id,
+                        sequence=sequence,
+                        output=RunOutput(
+                            answer=AnswerPayload(format="markdown", text=answer_text),
+                            evidence=EvidencePayload(),
+                            usage=event.usage,
+                            duration_ms=0,
+                        ),
+                    )
+                    emitted_events.append(completed_event)
+                    yield completed_event
+                    completed = True
+                    sequence += 1
+                    continue
+
+            if completed:
+                self._tool_permission_store.pop(
+                    session_id=session_id,
+                    call_id=call_id,
+                    actor=actor,
+                )
+                await self._persist_tool_permission_interaction(
+                    interaction_id=run_id,
+                    session_id=session_id,
+                    call_id=pending.call_id,
+                    tool_name=pending.tool_name,
+                    approved=approved,
+                    reason=reason,
+                    matched_rule="user-decision",
+                    markdown="".join(streamed_text_chunks).strip()
+                    or "Permission resolution completed.",
+                    events=tuple(emitted_events),
+                    tool_runtime_state=tool_runtime_state,
+                )
+
     async def _persist_interaction(
         self,
         request: GraphRunRequest,
@@ -574,6 +950,13 @@ class LangGraphChatService:
             _display_markdown_from_parts(parts or [], facts) if success else markdown
         )
         source_urls = self._collect_source_urls(events) if success else []
+        context_payload = thaw_json_object(result.context)
+        raw_tool_runtime_state = context_payload.get("tool_runtime_state")
+        interaction_metadata = (
+            {"tool_runtime_state": raw_tool_runtime_state}
+            if isinstance(raw_tool_runtime_state, dict) and raw_tool_runtime_state
+            else None
+        )
         interaction = Interaction(
             interaction_id=request.run_id,
             session_id=request.thread_id or request.run_id,
@@ -595,9 +978,74 @@ class LangGraphChatService:
             facts=facts,
             verified_claims=verified_claims,
             formula_fact_ids=None,
+            interaction_kind="chat_turn",
+            interaction_metadata=interaction_metadata,
             approvals=None,
+            tool_permissions=_tool_permissions_from_events(events),
             stream_version="langgraph_runtime_v1",
             success=success,
+        )
+
+        try:
+            await self._memory_service.store_interaction(interaction)
+        except Exception as exc:
+            logger.warning("langgraph_chat_persist_failed", error=str(exc))
+
+    async def _persist_tool_permission_interaction(
+        self,
+        *,
+        interaction_id: str,
+        session_id: str,
+        call_id: str,
+        tool_name: str,
+        approved: bool,
+        reason: str | None,
+        matched_rule: str | None,
+        markdown: str,
+        events: tuple[RuntimeStreamEvent, ...],
+        tool_runtime_state: ToolRuntimeState | None = None,
+    ) -> None:
+        if self._memory_service is None:
+            return
+
+        normalized_markdown = markdown.strip() or "Permission resolution completed."
+        interaction_metadata = _tool_permission_interaction_metadata(
+            call_id=call_id,
+            tool_name=tool_name,
+            decision="allow" if approved else "deny",
+            approved=approved,
+            reason=reason,
+            matched_rule=matched_rule,
+        )
+        if tool_runtime_state is not None and tool_runtime_state.has_persisted_state:
+            interaction_metadata["tool_runtime_state"] = tool_runtime_state.to_dict()
+        interaction = Interaction(
+            interaction_id=interaction_id,
+            session_id=session_id,
+            query=_tool_permission_history_query(tool_name, approved=approved),
+            response_summary=_summarize_markdown(normalized_markdown),
+            tools_used=[tool_name] if approved else [],
+            output_schema="langgraph_runtime",
+            markdown=normalized_markdown,
+            source_urls=self._collect_source_urls(events),
+            thinking_steps=[
+                event.model_dump(mode="json", exclude_none=True)
+                for event in events
+            ],
+            thinking_start_ms=None,
+            reasoning_text=None,
+            references=None,
+            formulas=None,
+            parts=_analysis_parts_from_markdown(normalized_markdown),
+            facts=None,
+            verified_claims=None,
+            formula_fact_ids=None,
+            interaction_kind="tool_permission_decision",
+            interaction_metadata=interaction_metadata,
+            approvals=None,
+            tool_permissions=_tool_permissions_from_events(events),
+            stream_version="langgraph_runtime_v1",
+            success=True,
         )
 
         try:
@@ -661,5 +1109,27 @@ class LangGraphChatService:
 
         return urls
 
+    def _resolve_provider(
+        self,
+        *,
+        provider: str,
+        provider_model: str | None,
+    ) -> ResolvedProvider:
+        resolver = self._provider_resolver
+        if resolver is None:
+            raise RuntimeError("Provider resolver is not configured")
+        try:
+            return resolver(provider=provider, provider_model=provider_model)
+        except TypeError:
+            return resolver(provider, provider_model)
 
 __all__ = ["LangGraphChatService"]
+
+
+def _serialize_runtime_output(output: Any) -> str:
+    return json.dumps(
+        output,
+        ensure_ascii=False,
+        separators=(",", ":"),
+        default=str,
+    )
