@@ -329,6 +329,7 @@ class MemoryService:
                 emotional_tone TEXT,
                 interaction_count INTEGER DEFAULT 0,
                 query_themes TEXT[] DEFAULT '{{}}',
+                tool_runtime_state JSONB,
                 embedding vector({dim}),
                 importance_weight REAL DEFAULT 1.0,
                 created_at TIMESTAMPTZ DEFAULT NOW(),
@@ -347,6 +348,10 @@ class MemoryService:
         await conn.execute("""
             CREATE INDEX IF NOT EXISTS idx_long_themes
             ON rag_memory_long USING GIN (query_themes)
+        """)
+        await conn.execute("""
+            ALTER TABLE rag_memory_long
+            ADD COLUMN IF NOT EXISTS tool_runtime_state JSONB
         """)
 
         # ── rag_memory_entity: structured financial entities ──
@@ -994,8 +999,15 @@ class MemoryService:
 
     async def store_digest(self, digest: SessionDigest) -> None:
         """Write a session digest to rag_memory_long."""
+        import json as json_lib
+
         embed_text = f"{digest.summary} {' '.join(digest.key_insights)}"
         emb_str = await self._generate_embedding(embed_text)
+        tool_runtime_state_json = (
+            json_lib.dumps(digest.tool_runtime_state)
+            if digest.tool_runtime_state
+            else None
+        )
 
         async with self._connection() as conn:
             await conn.execute(
@@ -1003,14 +1015,15 @@ class MemoryService:
                 INSERT INTO rag_memory_long
                 (id, session_id, summary, key_insights, tools_used,
                  entities_extracted, emotional_tone, interaction_count,
-                 query_themes, embedding, importance_weight, created_at,
+                 query_themes, tool_runtime_state, embedding, importance_weight, created_at,
                  session_start, session_end)
-                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::vector,
-                        $11, $12, $13, $14)
+                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb,
+                        $11::vector, $12, $13, $14, $15)
                 ON CONFLICT (id) DO UPDATE SET
                     summary = EXCLUDED.summary,
                     key_insights = EXCLUDED.key_insights,
-                    importance_weight = EXCLUDED.importance_weight
+                    importance_weight = EXCLUDED.importance_weight,
+                    tool_runtime_state = EXCLUDED.tool_runtime_state
                 """,
                 digest.id,
                 digest.session_id,
@@ -1021,6 +1034,7 @@ class MemoryService:
                 digest.emotional_tone,
                 digest.interaction_count,
                 digest.query_themes,
+                tool_runtime_state_json,
                 emb_str,
                 digest.importance_weight,
                 digest.created_at,
@@ -1384,11 +1398,18 @@ class MemoryService:
         self,
         session_id: str,
         limit: int = 10,
+        *,
+        include_non_chat_turns: bool = False,
     ) -> list[Interaction]:
         """Retrieve current session interactions from rag_memory_short."""
+        interaction_kind_filter = (
+            ""
+            if include_non_chat_turns
+            else "AND COALESCE(interaction_kind, 'chat_turn') = 'chat_turn'"
+        )
         async with self._connection() as conn:
             rows = await conn.fetch(
-                """
+                f"""
                 SELECT id, session_id, query, response_summary, tools_used,
                        output_schema, markdown, source_urls, thinking_steps,
                        thinking_start_ms, reasoning_text, interaction_kind, interaction_metadata,
@@ -1399,7 +1420,7 @@ class MemoryService:
                 FROM rag_memory_short
                 WHERE session_id = $1
                   AND expires_at > NOW()
-                  AND COALESCE(interaction_kind, 'chat_turn') = 'chat_turn'
+                  {interaction_kind_filter}
                 ORDER BY created_at DESC
                 LIMIT $2
                 """,
@@ -1489,7 +1510,7 @@ class MemoryService:
                 f"""
                 SELECT id, session_id, summary, key_insights, tools_used,
                        entities_extracted, emotional_tone, interaction_count,
-                       query_themes, importance_weight, created_at,
+                       query_themes, tool_runtime_state, importance_weight, created_at,
                        session_start, session_end,
                        (1 - (embedding <=> $1::vector))
                          * EXP(-$3 * EXTRACT(EPOCH FROM (NOW() - created_at)) / 86400.0)
@@ -1515,6 +1536,7 @@ class MemoryService:
                     emotional_tone=row["emotional_tone"],
                     interaction_count=row["interaction_count"],
                     query_themes=row["query_themes"] or [],
+                    tool_runtime_state=self._parse_jsonb(row.get("tool_runtime_state")),
                     importance_weight=row["importance_weight"],
                     created_at=row["created_at"],
                     session_start=row["session_start"],
@@ -1529,6 +1551,48 @@ class MemoryService:
 
         logger.debug("digests_retrieved", count=len(digests), query_preview=query[:50])
         return digests
+
+    async def retrieve_latest_digest_for_session(
+        self,
+        session_id: str,
+    ) -> SessionDigest | None:
+        if not self._use_tiered:
+            return None
+
+        async with self._connection() as conn:
+            row = await conn.fetchrow(
+                """
+                SELECT id, session_id, summary, key_insights, tools_used,
+                       entities_extracted, emotional_tone, interaction_count,
+                       query_themes, tool_runtime_state, importance_weight, created_at,
+                       session_start, session_end
+                FROM rag_memory_long
+                WHERE session_id = $1
+                ORDER BY created_at DESC
+                LIMIT 1
+                """,
+                session_id,
+            )
+
+        if row is None:
+            return None
+
+        return SessionDigest(
+            id=row["id"],
+            session_id=row["session_id"],
+            summary=row["summary"],
+            key_insights=row["key_insights"] or [],
+            tools_used=row["tools_used"] or [],
+            entities_extracted=row["entities_extracted"] or [],
+            emotional_tone=row["emotional_tone"],
+            interaction_count=row["interaction_count"],
+            query_themes=row["query_themes"] or [],
+            tool_runtime_state=self._parse_jsonb(row.get("tool_runtime_state")),
+            importance_weight=row["importance_weight"],
+            created_at=row["created_at"],
+            session_start=row["session_start"],
+            session_end=row["session_end"],
+        )
 
     async def retrieve_entities(
         self,

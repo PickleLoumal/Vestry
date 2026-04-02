@@ -1122,6 +1122,22 @@ async def test_langgraph_chat_service_resolves_pending_tool_permission_via_previ
         "approved": True,
         "reason": "User approved the action.",
         "matched_rule": "user-decision",
+        "tool_runtime_state": {
+            "discovered_tool_names": [],
+            "permission_overrides": {},
+            "content_replacements": [
+                {
+                    "call_id": "call_ask_1",
+                    "tool_name": "propose_transaction",
+                    "persisted": False,
+                    "original_char_count": stored.interaction_metadata["tool_runtime_state"]["content_replacements"][0]["original_char_count"],
+                    "model_char_count": stored.interaction_metadata["tool_runtime_state"]["content_replacements"][0]["model_char_count"],
+                    "reference_id": None,
+                    "replacement_reason": None,
+                }
+            ],
+            "tool_result_refs": [],
+        },
     }
     assert stored.tool_permissions == [
         {

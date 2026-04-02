@@ -23,6 +23,12 @@ from vestry.orchestrator.responses_loop import (
 from vestry.orchestrator.responses_loop import (
     RuntimeReasoningDelta as LoopReasoningDelta,
 )
+from vestry.orchestrator.tool_display import (
+    build_tool_call_display,
+    build_tool_permission_request_display,
+    build_tool_permission_resolved_display,
+    build_tool_result_display,
+)
 from vestry.orchestrator.tool_policy import InMemoryToolPermissionStore
 from vestry.orchestrator.tool_result_store import FileToolResultStore
 from vestry.orchestrator.tool_runtime_handlers import build_runtime_tool_handlers
@@ -69,6 +75,22 @@ def _normalized_string(value: Any) -> str | None:
         return None
     normalized = value.strip()
     return normalized or None
+
+
+def _resolve_tool_def(tool_registry: Any, tool_name: str):
+    getter = getattr(tool_registry, "get_tool_def", None)
+    if not callable(getter):
+        return None
+    return getter(tool_name)
+
+
+def _tool_result_status(output: Any) -> str:
+    if isinstance(output, Mapping):
+        if output.get("error") is True:
+            return "error"
+        if output.get("kind") in {"tool_error", "tool_cancelled", "tool_timeout"}:
+            return "error"
+    return "success"
 
 
 def _string_list(value: Any) -> list[str] | None:
@@ -400,13 +422,19 @@ class SynthesisNodeService:
                     continue
 
                 if isinstance(event, RuntimeToolStart):
+                    tool_def = _resolve_tool_def(self._tool_registry, event.tool_name)
                     call_event = ToolCallEvent(
                         run_id=run_id,
                         sequence=sequence,
                         node=phase_node,
                         call_id=event.call_id,
                         tool_name=event.tool_name,
-                        arguments={},
+                        arguments=event.arguments,
+                        display=build_tool_call_display(
+                            tool_def,
+                            tool_name=event.tool_name,
+                            arguments=event.arguments,
+                        ),
                     )
                     tool_calls.append(ToolCallRecord(
                         call_id=event.call_id,
@@ -417,6 +445,7 @@ class SynthesisNodeService:
                     continue
 
                 if isinstance(event, RuntimeToolPermissionRequest):
+                    tool_def = _resolve_tool_def(self._tool_registry, event.tool_name)
                     writer(
                         ToolPermissionRequestEvent(
                             run_id=run_id,
@@ -427,12 +456,19 @@ class SynthesisNodeService:
                             arguments=event.arguments,
                             reason=event.reason,
                             matched_rule=event.matched_rule,
+                            display=build_tool_permission_request_display(
+                                tool_def,
+                                tool_name=event.tool_name,
+                                arguments=event.arguments,
+                                reason=event.reason,
+                            ),
                         )
                     )
                     sequence += 1
                     continue
 
                 if isinstance(event, RuntimeToolPermissionResolved):
+                    tool_def = _resolve_tool_def(self._tool_registry, event.tool_name)
                     writer(
                         ToolPermissionResolvedEvent(
                             run_id=run_id,
@@ -443,12 +479,20 @@ class SynthesisNodeService:
                             decision=event.decision,
                             reason=event.reason,
                             matched_rule=event.matched_rule,
+                            display=build_tool_permission_resolved_display(
+                                tool_def,
+                                tool_name=event.tool_name,
+                                decision=event.decision,
+                                reason=event.reason,
+                            ),
                         )
                     )
                     sequence += 1
                     continue
 
                 if isinstance(event, RuntimeToolEnd):
+                    tool_def = _resolve_tool_def(self._tool_registry, event.tool_name)
+                    result_status = _tool_result_status(event.output)
                     facts = event.facts or []
                     fresh_ids = {
                         str(fact.get("id"))
@@ -531,18 +575,25 @@ class SynthesisNodeService:
                         node=phase_node,
                         call_id=event.call_id,
                         tool_name=event.tool_name,
-                        status="success",
+                        status=result_status,
                         summary=event.summary,
                         output=event.output,
                         provenance=tuple(provenance_records),
                         evidence=tuple(evidence_records),
                         artifacts=(),
                         duration_ms=event.duration_ms,
+                        display=build_tool_result_display(
+                            tool_def,
+                            tool_name=event.tool_name,
+                            summary=event.summary,
+                            output=event.output,
+                            status=result_status,
+                        ),
                     )
                     tool_results.append(ToolResultRecord(
                         call_id=event.call_id,
                         tool_name=event.tool_name,
-                        status="success",
+                        status=result_status,
                         summary=event.summary,
                         output=event.output,
                         provenance=tuple(provenance_records),

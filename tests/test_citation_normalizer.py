@@ -428,3 +428,115 @@ async def test_synthesis_node_service_rehydrates_tool_runtime_state_from_request
     assert tuple(result.state_updates["tool_runtime_state"]["discovered_tool_names"]) == (
         "risk_optimize_allocation",
     )
+
+
+@pytest.mark.asyncio
+async def test_synthesis_node_service_emits_structured_display_metadata_for_tool_runtime_events(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from vestry.orchestrator.langgraph.nodes import SynthesisNodeService
+    from vestry.orchestrator.responses_loop import (
+        RuntimeCompleted,
+        RuntimeTextDelta,
+        RuntimeToolEnd,
+        RuntimeToolPermissionRequest,
+    )
+    from vestry.orchestrator.tool_contract import ToolDef, ToolDisplaySpec
+    from vestry.orchestrator.tools import ResponseToolRegistry
+
+    written_events = []
+
+    class _FakeResponsesAgentLoop:
+        def __init__(self, *, client, custom_tool_handlers, tool_registry=None, **kwargs):
+            del client, custom_tool_handlers, tool_registry, kwargs
+
+        async def run(self, **kwargs):
+            del kwargs
+            yield RuntimeToolPermissionRequest(
+                call_id="call_proposal_1",
+                tool_name="propose_transaction",
+                arguments={"amount": 88.2},
+                reason="Approval required.",
+                matched_rule="requires-user-interaction",
+            )
+            yield RuntimeToolEnd(
+                call_id="call_search_1",
+                tool_name="tool_search",
+                is_native=False,
+                summary="Discovered 1 deferred tool.",
+                output={
+                    "summary": "Discovered 1 deferred tool.",
+                    "matches": [],
+                    "discovered_tool_names": ["risk_optimize_allocation"],
+                },
+                duration_ms=7,
+                facts=[],
+            )
+            yield RuntimeTextDelta(text="Display contract ready.")
+            yield RuntimeCompleted(
+                response_id="resp_display_1",
+                usage={"input_tokens": 1, "output_tokens": 1, "reasoning_tokens": 0},
+            )
+
+    monkeypatch.setattr(
+        "vestry.orchestrator.langgraph.nodes.get_stream_writer",
+        lambda: (lambda event: written_events.append(event)),
+    )
+    monkeypatch.setattr(
+        "vestry.orchestrator.langgraph.nodes.ResponsesAgentLoop",
+        _FakeResponsesAgentLoop,
+    )
+
+    registry = ResponseToolRegistry(
+        tools=[],
+        custom_tool_handlers={},
+        tool_defs=(
+            ToolDef(
+                name="tool_search",
+                input_schema={"type": "object", "properties": {}, "additionalProperties": False},
+                handler=None,
+                description_builder="Search deferred tools.",
+                display=ToolDisplaySpec(
+                    user_facing_name="Tool Search",
+                    group="runtime",
+                    collapse_kind="search",
+                ),
+            ),
+            ToolDef(
+                name="propose_transaction",
+                input_schema={"type": "object", "properties": {}, "additionalProperties": False},
+                handler=None,
+                description_builder="Prepare a transaction proposal.",
+                display=ToolDisplaySpec(
+                    user_facing_name="Propose Transaction",
+                    group="proposal",
+                    result_kind="approval",
+                ),
+            ),
+        ),
+    )
+
+    service = SynthesisNodeService(
+        tool_registry=registry,
+        system_prompt_builder=lambda **_: "You are helpful.",
+    )
+
+    await service(_graph_context())
+
+    permission_event = next(
+        event for event in written_events if getattr(event, "event", None) == "tool_permission_request"
+    )
+    result_event = next(
+        event for event in written_events if getattr(event, "event", None) == "tool_result"
+    )
+
+    permission_display = permission_event.model_dump(mode="json")["display"]
+    assert permission_display["user_facing_name"] == "Propose Transaction"
+    assert permission_display["result_kind"] == "approval"
+    assert permission_display["label"] == "Approval required for Propose Transaction"
+
+    result_display = result_event.model_dump(mode="json")["display"]
+    assert result_display["user_facing_name"] == "Tool Search"
+    assert result_display["group"] == "runtime"
+    assert result_display["collapse_kind"] == "search"
+    assert result_display["label"] == "Discovered 1 deferred tool."

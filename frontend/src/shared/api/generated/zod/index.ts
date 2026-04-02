@@ -3444,6 +3444,21 @@ export const analyzeSseAgentsAnalyzeSsePostBody = zod
   .describe('Request schema for SDUI chat streaming.')
 
 /**
+ * @summary Resolve Tool Permission Sse
+ */
+export const resolveToolPermissionSseAgentsToolPermissionsResolveSsePostHeader = zod.object({
+  authorization: zod.string().describe('Bearer token for authentication'),
+})
+
+export const resolveToolPermissionSseAgentsToolPermissionsResolveSsePostBody = zod
+  .object({
+    session_id: zod.string().min(1),
+    call_id: zod.string().min(1),
+    approved: zod.boolean(),
+  })
+  .describe('Request schema for POST /agents/tool-permissions/resolve/sse.')
+
+/**
  * Approve or reject a pending ledger proposal.
  * @summary Approve Proposal
  */

@@ -252,11 +252,32 @@ export const RetrievalEventSchema = RuntimeEventBaseSchema.extend({
   duration_ms: z.number().int().min(0).nullable().optional().default(null),
 })
 
+export const ToolArtifactRefSchema = z.object({
+  reference_id: z.string().min(1),
+  summary: z.string().nullable().optional().default(null),
+  reference_kind: z.enum(['json_ref', 'text_ref']).nullable().optional().default(null),
+  fetch_tool_name: z.string().nullable().optional().default(null),
+})
+
+export const ToolDisplayPayloadSchema = z.object({
+  user_facing_name: z.string().min(1),
+  group: z.string().min(1),
+  collapse_kind: z.enum(['default', 'search', 'read', 'list']).default('default'),
+  result_kind: z.enum(['text', 'metric', 'table', 'document', 'artifact_ref', 'approval']).default('text'),
+  transparent_wrapper: z.boolean().default(false),
+  render_grouped: z.boolean().default(false),
+  state: z.enum(['running', 'success', 'error', 'pending', 'ask', 'allow', 'deny', 'passthrough']),
+  label: z.string().nullable().optional().default(null),
+  tag: z.string().nullable().optional().default(null),
+  artifact_ref: ToolArtifactRefSchema.nullable().optional().default(null),
+})
+
 export const ToolCallEventSchema = RuntimeEventBaseSchema.extend({
   event: z.literal('tool_call'),
   call_id: z.string().min(1),
   tool_name: z.string().min(1),
   arguments: JsonObjectSchema.optional().default({}),
+  display: ToolDisplayPayloadSchema.nullable().optional().default(null),
 })
 
 export const ToolPermissionRequestEventSchema = RuntimeEventBaseSchema.extend({
@@ -266,6 +287,7 @@ export const ToolPermissionRequestEventSchema = RuntimeEventBaseSchema.extend({
   arguments: JsonObjectSchema.optional().default({}),
   reason: z.string().nullable().optional().default(null),
   matched_rule: z.string().nullable().optional().default(null),
+  display: ToolDisplayPayloadSchema.nullable().optional().default(null),
 })
 
 export const ToolPermissionResolvedEventSchema = RuntimeEventBaseSchema.extend({
@@ -275,6 +297,7 @@ export const ToolPermissionResolvedEventSchema = RuntimeEventBaseSchema.extend({
   decision: z.enum(['allow', 'ask', 'deny', 'passthrough']),
   reason: z.string().nullable().optional().default(null),
   matched_rule: z.string().nullable().optional().default(null),
+  display: ToolDisplayPayloadSchema.nullable().optional().default(null),
 })
 
 export const ToolResultEventSchema = RuntimeEventBaseSchema.extend({
@@ -288,6 +311,7 @@ export const ToolResultEventSchema = RuntimeEventBaseSchema.extend({
   evidence: z.array(EvidenceRecordSchema).default([]),
   artifacts: z.array(ArtifactPayloadSchema).default([]),
   duration_ms: z.number().int().min(0).nullable().optional().default(null),
+  display: ToolDisplayPayloadSchema.nullable().optional().default(null),
 })
 
 export const VerificationEventSchema = RuntimeEventBaseSchema.extend({

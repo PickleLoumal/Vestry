@@ -142,6 +142,7 @@ async def test_responses_agent_loop_executes_tool_cycle_and_resumes_previous_res
         call_id="call_1",
         tool_name="quant_get_balance",
         is_native=False,
+        arguments={"include_breakdown": True},
     )
     assert non_reasoning_events[1] == RuntimeToolEnd(
         call_id="call_1",
@@ -673,6 +674,10 @@ async def test_responses_agent_loop_refreshes_visible_tools_after_tool_search_di
         call_id="call_search_1",
         tool_name="tool_search",
         is_native=False,
+        arguments={
+            "query": "allocation",
+            "select_names": ["risk_optimize_allocation"],
+        },
     )
     assert isinstance(non_reasoning_events[1], RuntimeToolEnd)
     assert non_reasoning_events[1].call_id == "call_search_1"
@@ -693,6 +698,7 @@ async def test_responses_agent_loop_refreshes_visible_tools_after_tool_search_di
         call_id="call_risk_1",
         tool_name="risk_optimize_allocation",
         is_native=False,
+        arguments={"target_return": 0.1},
     )
     assert isinstance(non_reasoning_events[3], RuntimeToolEnd)
     assert non_reasoning_events[3].call_id == "call_risk_1"
@@ -858,6 +864,11 @@ async def test_responses_agent_loop_handles_tool_result_fetch_calls(
         call_id="call_fetch_1",
         tool_name="tool_result_fetch",
         is_native=False,
+        arguments={
+            "reference_id": "tr_fetch_1",
+            "view": "full",
+            "select_path": "metrics.runway_months",
+        },
     )
     assert isinstance(non_reasoning_events[1], RuntimeToolEnd)
     assert non_reasoning_events[1].output == {

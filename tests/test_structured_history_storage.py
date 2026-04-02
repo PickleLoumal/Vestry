@@ -20,8 +20,9 @@ import pytest
 
 from vestry.application.services.analysis import AnalysisService
 from vestry.config import get_settings
+from vestry.infrastructure.rag.digest import SessionDigestService
 from vestry.infrastructure.rag.memory import MemoryService
-from vestry.infrastructure.rag.models import Interaction
+from vestry.infrastructure.rag.models import Interaction, SessionDigest
 from vestry.orchestrator.responses_loop import RuntimeCompleted, RuntimeToolEnd, RuntimeToolStart
 
 
@@ -73,6 +74,243 @@ async def tiered_memory_service():
     await svc.initialize()
     yield svc
     await svc.close()
+
+
+class _StubSessionDigestService(SessionDigestService):
+    async def _call_llm_for_digest(self, user_prompt: str) -> str:
+        return json.dumps(
+            {
+                "summary": f"Digest for {user_prompt.splitlines()[0]}",
+                "key_insights": ["carry tool runtime state"],
+                "query_themes": ["general"],
+                "entities_extracted": [],
+                "emotional_tone": "neutral",
+                "importance_weight": 1.0,
+            }
+        )
+
+
+@pytest.mark.asyncio
+async def test_session_digest_service_preserves_tool_runtime_state_through_compaction() -> None:
+    older_state = {
+        "discovered_tool_names": ["tool_search"],
+        "permission_overrides": {"call-gated-1": "deny"},
+        "content_replacements": [
+            {
+                "call_id": "call_search_1",
+                "tool_name": "tool_search",
+                "persisted": True,
+                "original_char_count": 16_384,
+                "model_char_count": 384,
+                "reference_id": "tr_123",
+                "replacement_reason": "persist_above_chars",
+            }
+        ],
+        "tool_result_refs": [
+            {
+                "reference_id": "tr_123",
+                "session_id": "sess-compact-1",
+                "tool_name": "tool_search",
+                "call_id": "call_search_1",
+                "path": "/tmp/tool-results/tr_123.json",
+                "content_hash": "abc123",
+                "size_bytes": 2048,
+                "created_at": "2026-03-31T00:00:00+00:00",
+                "summary": "Discovered search results",
+                "preview": {"summary": "Discovered search results"},
+                "reference_kind": "json_ref",
+                "fetch_tool_name": "tool_result_fetch",
+            }
+        ],
+    }
+    newer_state = {
+        "discovered_tool_names": [],
+        "permission_overrides": {"call-gated-1": "allow"},
+        "content_replacements": [
+            {
+                "call_id": "call_scan_1",
+                "tool_name": "context_preflight",
+                "persisted": False,
+                "original_char_count": 320,
+                "model_char_count": 320,
+                "reference_id": None,
+                "replacement_reason": None,
+            }
+        ],
+        "tool_result_refs": [],
+    }
+    interactions = [
+        Interaction(
+            interaction_id=str(uuid.uuid4()),
+            session_id="sess-compact-1",
+            query="Resume my analysis",
+            response_summary="Recent step",
+            tools_used=["context_preflight"],
+            interaction_metadata={"tool_runtime_state": newer_state},
+            created_at=datetime.now(timezone.utc),
+        ),
+        Interaction(
+            interaction_id=str(uuid.uuid4()),
+            session_id="sess-compact-1",
+            query="Find deferred tools",
+            response_summary="Older step",
+            tools_used=["tool_search"],
+            interaction_metadata={"tool_runtime_state": older_state},
+            created_at=datetime.now(timezone.utc),
+        ),
+    ]
+    service = _StubSessionDigestService(memory_service=MagicMock())
+
+    digest = await service._generate_digest("sess-compact-1", interactions)
+
+    tool_runtime_state = getattr(digest, "tool_runtime_state", None)
+    assert tool_runtime_state is not None
+    assert tuple(tool_runtime_state["discovered_tool_names"]) == ("tool_search",)
+    assert tool_runtime_state["permission_overrides"] == {"call-gated-1": "allow"}
+    assert {record["call_id"] for record in tool_runtime_state["content_replacements"]} == {
+        "call_scan_1",
+        "call_search_1",
+    }
+    assert {reference["reference_id"] for reference in tool_runtime_state["tool_result_refs"]} == {
+        "tr_123"
+    }
+
+
+@pytest.mark.asyncio
+async def test_session_digest_service_captures_runtime_state_from_permission_continuations() -> None:
+    chat_turn_state = {
+        "discovered_tool_names": [],
+        "permission_overrides": {},
+        "content_replacements": [],
+        "tool_result_refs": [],
+    }
+    permission_state = {
+        "discovered_tool_names": ["tool_search"],
+        "permission_overrides": {"call-gated-1": "allow"},
+        "content_replacements": [
+            {
+                "call_id": "call_search_1",
+                "tool_name": "tool_search",
+                "persisted": True,
+                "original_char_count": 16_384,
+                "model_char_count": 384,
+                "reference_id": "tr_123",
+                "replacement_reason": "persist_above_chars",
+            }
+        ],
+        "tool_result_refs": [
+            {
+                "reference_id": "tr_123",
+                "session_id": "sess-compact-2",
+                "tool_name": "tool_search",
+                "call_id": "call_search_1",
+                "path": "/tmp/tool-results/tr_123.json",
+                "content_hash": "abc123",
+                "size_bytes": 2048,
+                "created_at": "2026-03-31T00:00:00+00:00",
+                "summary": "Discovered search results",
+                "preview": {"summary": "Discovered search results"},
+                "reference_kind": "json_ref",
+                "fetch_tool_name": "tool_result_fetch",
+            }
+        ],
+    }
+    interactions = [
+        Interaction(
+            interaction_id=str(uuid.uuid4()),
+            session_id="sess-compact-2",
+            query="Resume my analysis",
+            response_summary="Recent step",
+            tools_used=["context_preflight"],
+            interaction_kind="chat_turn",
+            interaction_metadata={"tool_runtime_state": chat_turn_state},
+            created_at=datetime.now(timezone.utc),
+        ),
+        Interaction(
+            interaction_id=str(uuid.uuid4()),
+            session_id="sess-compact-2",
+            query="Approved tool permission for tool_search.",
+            response_summary="Permission approved.",
+            tools_used=["tool_search"],
+            interaction_kind="tool_permission_decision",
+            interaction_metadata={"tool_runtime_state": permission_state},
+            created_at=datetime.now(timezone.utc),
+        ),
+    ]
+    memory = SimpleNamespace(
+        count_short_interactions=AsyncMock(return_value=1),
+        retrieve_session_from_short=AsyncMock(return_value=interactions),
+        store_digest=AsyncMock(),
+        mark_short_as_digested=AsyncMock(),
+    )
+    service = _StubSessionDigestService(memory_service=memory, threshold=1)
+
+    digest = await service.maybe_digest_session("sess-compact-2", force=True)
+
+    assert digest is not None
+    assert digest.tool_runtime_state is not None
+    assert tuple(digest.tool_runtime_state["discovered_tool_names"]) == ("tool_search",)
+    assert digest.tool_runtime_state["permission_overrides"] == {"call-gated-1": "allow"}
+    assert [reference["reference_id"] for reference in digest.tool_runtime_state["tool_result_refs"]] == [
+        "tr_123"
+    ]
+
+
+@pytest.mark.asyncio
+async def test_store_and_retrieve_latest_digest_round_trips_tool_runtime_state(
+    tiered_memory_service: MemoryService,
+):
+    session_id = f"digest-runtime-{uuid.uuid4().hex[:8]}"
+    digest = SessionDigest(
+        id=str(uuid.uuid4()),
+        session_id=session_id,
+        summary="Digest summary",
+        key_insights=["keep runtime state"],
+        tools_used=["tool_search"],
+        entities_extracted=[],
+        emotional_tone="neutral",
+        interaction_count=2,
+        query_themes=["general"],
+        tool_runtime_state={
+            "discovered_tool_names": ["tool_search"],
+            "permission_overrides": {"call-gated-1": "allow"},
+            "content_replacements": [
+                {
+                    "call_id": "call_search_1",
+                    "tool_name": "tool_search",
+                    "persisted": True,
+                    "original_char_count": 16_384,
+                    "model_char_count": 384,
+                    "reference_id": "tr_123",
+                    "replacement_reason": "persist_above_chars",
+                }
+            ],
+            "tool_result_refs": [
+                {
+                    "reference_id": "tr_123",
+                    "session_id": session_id,
+                    "tool_name": "tool_search",
+                    "call_id": "call_search_1",
+                    "path": "/tmp/tool-results/tr_123.json",
+                    "content_hash": "abc123",
+                    "size_bytes": 2048,
+                    "created_at": "2026-03-31T00:00:00+00:00",
+                    "summary": "Discovered search results",
+                    "preview": {"summary": "Discovered search results"},
+                    "reference_kind": "json_ref",
+                    "fetch_tool_name": "tool_result_fetch",
+                }
+            ],
+        },
+        created_at=datetime.now(timezone.utc),
+    )
+
+    await tiered_memory_service.store_digest(digest)
+    restored = await tiered_memory_service.retrieve_latest_digest_for_session(session_id)
+
+    assert restored is not None
+    assert restored.tool_runtime_state == digest.tool_runtime_state
+    await tiered_memory_service.delete_session(session_id)
 
 
 @pytest.mark.asyncio

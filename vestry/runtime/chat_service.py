@@ -39,7 +39,10 @@ from vestry.orchestrator.tool_pool import (
 )
 from vestry.orchestrator.tool_runtime_handlers import build_runtime_tool_handlers
 from vestry.orchestrator.tool_result_store import FileToolResultStore, prepare_tool_result
-from vestry.orchestrator.tool_runtime_state import ToolRuntimeState
+from vestry.orchestrator.tool_runtime_state import (
+    ToolRuntimeState,
+    merge_tool_runtime_state_payloads,
+)
 from vestry.orchestrator.tools import ResponseToolRegistry
 from vestry.runtime import (
     AnswerDeltaEvent,
@@ -78,9 +81,7 @@ def _normalize_provider(provider: str | None) -> ProviderName:
 def _tool_runtime_state_from_history(
     interactions: Iterable[Interaction | object],
 ) -> dict[str, Any] | None:
-    merged_state = ToolRuntimeState()
-    found_state = False
-
+    raw_states: list[dict[str, Any] | None] = []
     interaction_list = list(interactions)
     interaction_list.reverse()
 
@@ -91,38 +92,11 @@ def _tool_runtime_state_from_history(
         if not isinstance(interaction_metadata, dict):
             continue
         raw_tool_runtime_state = interaction_metadata.get("tool_runtime_state")
-        if not isinstance(raw_tool_runtime_state, dict) or not raw_tool_runtime_state:
-            continue
-        next_state = ToolRuntimeState.from_dict(raw_tool_runtime_state)
-        if next_state.is_empty:
-            continue
-        found_state = True
-        merged_state.discovered_tool_names.update(next_state.discovered_tool_names)
-        merged_state.permission_overrides.update(next_state.permission_overrides)
+        raw_states.append(
+            raw_tool_runtime_state if isinstance(raw_tool_runtime_state, dict) else None
+        )
 
-        for replacement in next_state.content_replacements:
-            if replacement.persisted and replacement.reference_id is not None:
-                reference = next_state.reference_for_id(replacement.reference_id)
-                if reference is not None:
-                    merged_state.record_reference(
-                        call_id=replacement.call_id,
-                        tool_name=replacement.tool_name,
-                        original_char_count=replacement.original_char_count,
-                        model_char_count=replacement.model_char_count,
-                        reference=reference,
-                        replacement_reason=replacement.replacement_reason or "persisted",
-                    )
-                    continue
-            merged_state.record_passthrough(
-                call_id=replacement.call_id,
-                tool_name=replacement.tool_name,
-                original_char_count=replacement.original_char_count,
-                model_char_count=replacement.model_char_count,
-            )
-
-    if not found_state or merged_state.is_empty:
-        return None
-    return merged_state.to_dict()
+    return merge_tool_runtime_state_payloads(raw_states)
 
 
 def _merge_discovered_tool_names_from_prepared_outputs(
@@ -768,6 +742,24 @@ class LangGraphChatService:
     ) -> dict[str, Any] | None:
         if self._memory_service is None:
             return None
+        raw_states: list[dict[str, Any] | None] = []
+        retrieve_latest_digest = getattr(
+            self._memory_service,
+            "retrieve_latest_digest_for_session",
+            None,
+        )
+        if callable(retrieve_latest_digest):
+            try:
+                latest_digest = await retrieve_latest_digest(session_id=session_id)
+            except Exception as exc:
+                logger.warning(
+                    "langgraph_chat_restore_tool_runtime_state_from_digest_failed",
+                    error=str(exc),
+                    session_id=session_id,
+                )
+            else:
+                digest_state = getattr(latest_digest, "tool_runtime_state", None)
+                raw_states.append(digest_state if isinstance(digest_state, dict) else None)
         retrieve_session_history = getattr(
             self._memory_service,
             "retrieve_session_history",
@@ -783,8 +775,9 @@ class LangGraphChatService:
                 error=str(exc),
                 session_id=session_id,
             )
-            return None
-        return _tool_runtime_state_from_history(interactions)
+            interactions = []
+        raw_states.append(_tool_runtime_state_from_history(interactions))
+        return merge_tool_runtime_state_payloads(raw_states)
 
     async def resolve_tool_permission_stream(
         self,

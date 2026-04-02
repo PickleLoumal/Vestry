@@ -47,6 +47,7 @@ class SchedulerPermissionRequest:
 class SchedulerToolStart:
     call_id: str
     tool_name: str
+    arguments: dict[str, Any]
 
 
 @dataclass(frozen=True, slots=True)
@@ -222,7 +223,11 @@ class ToolSchedulerV2:
                     )
             for call in group:
                 ordered_events.append(
-                    SchedulerToolStart(call_id=call.call_id, tool_name=call.tool_name)
+                    SchedulerToolStart(
+                        call_id=call.call_id,
+                        tool_name=call.tool_name,
+                        arguments=dict(call.arguments),
+                    )
                 )
             raw_results = await self._execute_parallel_group(
                 group,
@@ -251,7 +256,11 @@ class ToolSchedulerV2:
                     )
                 )
             ordered_events.append(
-                SchedulerToolStart(call_id=call.call_id, tool_name=call.tool_name)
+                SchedulerToolStart(
+                    call_id=call.call_id,
+                    tool_name=call.tool_name,
+                    arguments=dict(call.arguments),
+                )
             )
             raw_result = await self._execute_call(
                 call,

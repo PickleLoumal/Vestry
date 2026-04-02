@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import AsyncGenerator, Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from vestry.infrastructure.clients.responses_types import (
@@ -51,6 +51,7 @@ class RuntimeToolStart:
     call_id: str
     tool_name: str
     is_native: bool
+    arguments: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(frozen=True, slots=True)
@@ -513,6 +514,7 @@ class ResponsesAgentLoop:
                             call_id=event.call_id,
                             tool_name=event.tool_name,
                             is_native=False,
+                            arguments=dict(event.arguments),
                         )
                         continue
                     if isinstance(event, SchedulerToolResult):

@@ -72,6 +72,25 @@ RetrievalSourceKind = Literal[
     "other",
 ]
 ToolPermissionDecision = Literal["allow", "ask", "deny", "passthrough"]
+ToolDisplayCollapseKind = Literal["default", "search", "read", "list"]
+ToolDisplayResultKind = Literal[
+    "text",
+    "metric",
+    "table",
+    "document",
+    "artifact_ref",
+    "approval",
+]
+ToolDisplayState = Literal[
+    "running",
+    "success",
+    "error",
+    "pending",
+    "ask",
+    "allow",
+    "deny",
+    "passthrough",
+]
 PreservedText = Annotated[str, StringConstraints(strip_whitespace=False)]
 
 
@@ -438,6 +457,30 @@ class RetrievalEvent(RuntimeEventBase):
     duration_ms: int | None = Field(default=None, ge=0)
 
 
+class ToolArtifactRef(RuntimeModel):
+    """Compact metadata for rendering persisted tool-result references."""
+
+    reference_id: str = Field(min_length=1)
+    summary: str | None = Field(default=None)
+    reference_kind: Literal["json_ref", "text_ref"] | None = Field(default=None)
+    fetch_tool_name: str | None = Field(default=None)
+
+
+class ToolDisplayPayload(RuntimeModel):
+    """Structured UI metadata for tool lifecycle events."""
+
+    user_facing_name: str = Field(min_length=1)
+    group: str = Field(min_length=1)
+    collapse_kind: ToolDisplayCollapseKind = Field(default="default")
+    result_kind: ToolDisplayResultKind = Field(default="text")
+    transparent_wrapper: bool = Field(default=False)
+    render_grouped: bool = Field(default=False)
+    state: ToolDisplayState
+    label: str | None = Field(default=None)
+    tag: str | None = Field(default=None)
+    artifact_ref: ToolArtifactRef | None = Field(default=None)
+
+
 class ToolCallEvent(RuntimeEventBase):
     """Tool invocation envelope."""
 
@@ -445,6 +488,7 @@ class ToolCallEvent(RuntimeEventBase):
     call_id: str = Field(min_length=1)
     tool_name: str = Field(min_length=1)
     arguments: FrozenJsonObject = Field(default_factory=_empty_frozen_object)
+    display: ToolDisplayPayload | None = Field(default=None)
 
 
 class ToolPermissionRequestEvent(RuntimeEventBase):
@@ -456,6 +500,7 @@ class ToolPermissionRequestEvent(RuntimeEventBase):
     arguments: FrozenJsonObject = Field(default_factory=_empty_frozen_object)
     reason: str | None = Field(default=None)
     matched_rule: str | None = Field(default=None)
+    display: ToolDisplayPayload | None = Field(default=None)
 
 
 class ToolPermissionResolvedEvent(RuntimeEventBase):
@@ -467,6 +512,7 @@ class ToolPermissionResolvedEvent(RuntimeEventBase):
     decision: ToolPermissionDecision
     reason: str | None = Field(default=None)
     matched_rule: str | None = Field(default=None)
+    display: ToolDisplayPayload | None = Field(default=None)
 
 
 class ToolResultEvent(RuntimeEventBase):
@@ -482,6 +528,7 @@ class ToolResultEvent(RuntimeEventBase):
     evidence: EvidenceTuple = Field(default_factory=tuple)
     artifacts: ArtifactTuple = Field(default_factory=tuple)
     duration_ms: int | None = Field(default=None, ge=0)
+    display: ToolDisplayPayload | None = Field(default=None)
 
     @model_validator(mode="after")
     def validate_provenance_references(self) -> "ToolResultEvent":

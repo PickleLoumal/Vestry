@@ -9,6 +9,8 @@ import type { RunStartedEvent } from './runStartedEvent'
 import type { PhaseEvent } from './phaseEvent'
 import type { RetrievalEvent } from './retrievalEvent'
 import type { ToolCallEvent } from './toolCallEvent'
+import type { ToolPermissionRequestEvent } from './toolPermissionRequestEvent'
+import type { ToolPermissionResolvedEvent } from './toolPermissionResolvedEvent'
 import type { ToolResultEvent } from './toolResultEvent'
 import type { VerificationEvent } from './verificationEvent'
 import type { AnswerDeltaEvent } from './answerDeltaEvent'
@@ -21,6 +23,8 @@ export type RuntimeStreamEvent =
   | PhaseEvent
   | RetrievalEvent
   | ToolCallEvent
+  | ToolPermissionRequestEvent
+  | ToolPermissionResolvedEvent
   | ToolResultEvent
   | VerificationEvent
   | AnswerDeltaEvent
