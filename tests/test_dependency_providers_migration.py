@@ -138,7 +138,7 @@ def test_get_tool_registry_reuses_base_registry_across_request_contexts():
         quant_agent = SimpleNamespace(name="quant-agent")
         scout_agent = SimpleNamespace(name="scout-agent")
         proposal_service = SimpleNamespace(name="proposal-service")
-        base_registry = SimpleNamespace(name="base-tool-registry")
+        base_registry = SimpleNamespace(name="base-tool-registry", tool_defs=())
 
         first_request = build_langgraph_tool_pool_request(
             provider="xai",

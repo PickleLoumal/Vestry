@@ -75,6 +75,80 @@ def _normalize_provider(provider: str | None) -> ProviderName:
     return ProviderName.XAI
 
 
+def _tool_runtime_state_from_history(
+    interactions: Iterable[Interaction | object],
+) -> dict[str, Any] | None:
+    merged_state = ToolRuntimeState()
+    found_state = False
+
+    interaction_list = list(interactions)
+    interaction_list.reverse()
+
+    for interaction in interaction_list:
+        interaction_metadata = getattr(interaction, "interaction_metadata", None)
+        if interaction_metadata is None and isinstance(interaction, Mapping):
+            interaction_metadata = interaction.get("interaction_metadata")
+        if not isinstance(interaction_metadata, dict):
+            continue
+        raw_tool_runtime_state = interaction_metadata.get("tool_runtime_state")
+        if not isinstance(raw_tool_runtime_state, dict) or not raw_tool_runtime_state:
+            continue
+        next_state = ToolRuntimeState.from_dict(raw_tool_runtime_state)
+        if next_state.is_empty:
+            continue
+        found_state = True
+        merged_state.discovered_tool_names.update(next_state.discovered_tool_names)
+        merged_state.permission_overrides.update(next_state.permission_overrides)
+
+        for replacement in next_state.content_replacements:
+            if replacement.persisted and replacement.reference_id is not None:
+                reference = next_state.reference_for_id(replacement.reference_id)
+                if reference is not None:
+                    merged_state.record_reference(
+                        call_id=replacement.call_id,
+                        tool_name=replacement.tool_name,
+                        original_char_count=replacement.original_char_count,
+                        model_char_count=replacement.model_char_count,
+                        reference=reference,
+                        replacement_reason=replacement.replacement_reason or "persisted",
+                    )
+                    continue
+            merged_state.record_passthrough(
+                call_id=replacement.call_id,
+                tool_name=replacement.tool_name,
+                original_char_count=replacement.original_char_count,
+                model_char_count=replacement.model_char_count,
+            )
+
+    if not found_state or merged_state.is_empty:
+        return None
+    return merged_state.to_dict()
+
+
+def _merge_discovered_tool_names_from_prepared_outputs(
+    tool_runtime_state: ToolRuntimeState,
+    prepared_outputs: Iterable[dict[str, Any]],
+) -> None:
+    for prepared_output in prepared_outputs:
+        if prepared_output.get("type") != "function_call_output":
+            continue
+        raw_output = prepared_output.get("output")
+        if not isinstance(raw_output, str):
+            continue
+        try:
+            parsed_output = json.loads(raw_output)
+        except json.JSONDecodeError:
+            continue
+        if not isinstance(parsed_output, dict):
+            continue
+        discovered_tool_names = parsed_output.get("discovered_tool_names")
+        if not isinstance(discovered_tool_names, list):
+            continue
+        for raw_name in discovered_tool_names:
+            if isinstance(raw_name, str) and raw_name.strip():
+                tool_runtime_state.discovered_tool_names.add(raw_name.strip())
+
+
 def _next_sequence(events: Iterable[RuntimeStreamEvent]) -> int:
     last_sequence = -1
     for event in events:
@@ -607,17 +681,21 @@ class LangGraphChatService:
         provider_model: str | None,
         actor: str,
     ) -> AsyncGenerator[RuntimeStreamEvent, None]:
+        request_metadata: dict[str, object] = {
+            "session_id": session_id,
+            "actor": actor,
+            "surface": "agents.analyze.sse",
+        }
+        restored_tool_runtime_state = await self._restore_tool_runtime_state(session_id)
+        if restored_tool_runtime_state is not None:
+            request_metadata["tool_runtime_state"] = restored_tool_runtime_state
         request = GraphRunRequest(
             run_id=str(uuid.uuid4()),
             query=query,
             provider=_normalize_provider(provider),
             provider_model=provider_model,
             thread_id=session_id,
-            metadata={
-                "session_id": session_id,
-                "actor": actor,
-                "surface": "agents.analyze.sse",
-            },
+            metadata=request_metadata,
         )
 
         emitted_events: list[RuntimeStreamEvent] = []
@@ -684,6 +762,30 @@ class LangGraphChatService:
             events=tuple(emitted_events) if emitted_events else final_result.events,
         )
 
+    async def _restore_tool_runtime_state(
+        self,
+        session_id: str,
+    ) -> dict[str, Any] | None:
+        if self._memory_service is None:
+            return None
+        retrieve_session_history = getattr(
+            self._memory_service,
+            "retrieve_session_history",
+            None,
+        )
+        if not callable(retrieve_session_history):
+            return None
+        try:
+            interactions = await retrieve_session_history(session_id=session_id, limit=10)
+        except Exception as exc:
+            logger.warning(
+                "langgraph_chat_restore_tool_runtime_state_failed",
+                error=str(exc),
+                session_id=session_id,
+            )
+            return None
+        return _tool_runtime_state_from_history(interactions)
+
     async def resolve_tool_permission_stream(
         self,
         *,
@@ -704,9 +806,16 @@ class LangGraphChatService:
             call_id=call_id,
             actor=actor,
         )
+        restored_tool_runtime_state = await self._restore_tool_runtime_state(session_id)
+        tool_runtime_state = ToolRuntimeState.from_dict(restored_tool_runtime_state)
+        _merge_discovered_tool_names_from_prepared_outputs(
+            tool_runtime_state,
+            pending.prepared_outputs,
+        )
         request_ctx = build_langgraph_tool_pool_request(
             provider=pending.provider,
             model=pending.provider_model,
+            discovered_tool_names=frozenset(tool_runtime_state.discovered_tool_names),
         )
         tool_registry = self._tool_registry_factory(request_ctx)
         resolved_provider = self._resolve_provider(
@@ -717,7 +826,6 @@ class LangGraphChatService:
             custom_tool_handlers=tool_registry.custom_tool_handlers,
             fact_collector=FactCollector(id_prefix="q", pad_width=3),
         )
-        tool_runtime_state = ToolRuntimeState()
         loop = ResponsesAgentLoop(
             client=resolved_provider.client,
             tool_registry=tool_registry,

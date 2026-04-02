@@ -77,6 +77,10 @@ from vestry.orchestrator.tool_pool import (
     ToolRegistry,
     assemble_tool_pool,
 )
+from vestry.orchestrator.tool_search import (
+    apply_deferred_tool_semantics,
+    build_tool_search_handler,
+)
 
 if TYPE_CHECKING:
     from vestry.agents.quant import QuantAgent
@@ -106,6 +110,15 @@ class ResponseToolRegistry:
             if tool_def.matches_name(name):
                 return tool_def
         return None
+
+
+def _all_custom_tool_handlers(registry: ToolRegistry) -> dict[str, ToolHandler]:
+    handlers: dict[str, ToolHandler] = {}
+    for tool_def in registry.tool_defs:
+        handler = tool_def.custom_handler
+        if handler is not None:
+            handlers[tool_def.name] = handler
+    return handlers
 
 
 # ---------------------------------------------------------------------------
@@ -1082,6 +1095,55 @@ def _proposal_tool_def(
     )
 
 
+def _tool_search_def(
+    *,
+    handler: ToolHandler,
+) -> ToolDef:
+    return ToolDef(
+        name="tool_search",
+        input_schema={
+            "type": "object",
+            "properties": {
+                "query": {
+                    "type": "string",
+                    "description": "Search deferred tools by capability, name, or description.",
+                },
+                "select_names": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": (
+                        "Optional tool names or aliases to mark as discovered and load "
+                        "for later tool turns."
+                    ),
+                },
+                "limit": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 10,
+                    "default": 5,
+                    "description": "Maximum number of deferred tool matches to return.",
+                },
+            },
+            "required": ["query"],
+            "additionalProperties": False,
+        },
+        handler=handler,
+        description_builder=(
+            "Search the deferred tool catalog and optionally discover selected tools."
+        ),
+        semantics=ToolSemanticsSpec(always_load=True),
+        results=ToolResultSpec(
+            persist_above_chars=None,
+            never_persist=True,
+        ),
+        display=ToolDisplaySpec(
+            user_facing_name="Tool Search",
+            group="runtime",
+            collapse_kind="search",
+        ),
+    )
+
+
 async def _tool_result_fetch_unavailable(
     arguments: dict[str, Any],
 ) -> dict[str, Any]:
@@ -1388,7 +1450,12 @@ def create_tool_registry(
             )
         )
 
-    return ToolRegistry(tool_defs=tuple(tool_defs))
+    deferred_tool_defs = apply_deferred_tool_semantics(tool_defs)
+    base_registry = ToolRegistry(tool_defs=deferred_tool_defs)
+    tool_search_handler = build_tool_search_handler(base_registry)
+    return ToolRegistry(
+        tool_defs=(*deferred_tool_defs, _tool_search_def(handler=tool_search_handler))
+    )
 
 
 def create_request_tool_pool(
@@ -1411,15 +1478,15 @@ def create_all_tools(
     proposal_service: Any | None = None,
     request_ctx: ToolPoolRequest | None = None,
 ) -> ResponseToolRegistry:
-    tool_pool = create_request_tool_pool(
+    registry = create_tool_registry(
         quant_agent=quant_agent,
         scout_agent=scout_agent,
         proposal_service=proposal_service,
-        request_ctx=request_ctx,
     )
+    tool_pool = assemble_tool_pool(registry, request_ctx)
     return ResponseToolRegistry(
         tools=list(tool_pool.rendered_tools),
-        custom_tool_handlers=tool_pool.custom_tool_handlers,
-        tool_defs=tool_pool.tool_defs,
+        custom_tool_handlers=_all_custom_tool_handlers(registry),
+        tool_defs=registry.tool_defs,
         request_ctx=tool_pool.request,
     )

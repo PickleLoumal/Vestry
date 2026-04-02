@@ -452,6 +452,159 @@ async def test_langgraph_chat_service_persists_tool_runtime_state_when_present()
 
 
 @pytest.mark.asyncio
+async def test_langgraph_chat_service_restores_tool_runtime_state_from_session_history() -> None:
+    runtime_state = {
+        "discovered_tool_names": ["risk_optimize_allocation"],
+        "permission_overrides": {},
+        "content_replacements": [],
+        "tool_result_refs": [],
+    }
+    memory = SimpleNamespace(
+        store_interaction=AsyncMock(),
+        retrieve_session_history=AsyncMock(
+            return_value=[
+                SimpleNamespace(
+                    interaction_metadata={"tool_runtime_state": runtime_state},
+                )
+            ]
+        ),
+    )
+    runtime = _FakeRuntimeService(
+        lambda request: [
+            GraphStreamUpdate(
+                events=(
+                    RunStartedEvent(
+                        run_id=request.run_id,
+                        sequence=0,
+                        graph="vestry_langgraph",
+                        input=request.query,
+                        thread_id=request.thread_id,
+                    ),
+                    RunCompletedEvent(
+                        run_id=request.run_id,
+                        sequence=1,
+                        output=RunOutput(
+                            answer=AnswerPayload(
+                                format="markdown",
+                                text="Deferred tool state restored.",
+                            ),
+                            duration_ms=25,
+                        ),
+                    ),
+                ),
+                result=_completed_result(
+                    request,
+                    answer_text="Deferred tool state restored.",
+                ),
+            ),
+        ]
+    )
+    service = LangGraphChatService(runtime_service=runtime, memory_service=memory)
+
+    _ = [
+        event
+        async for event in service.stream(
+            query="Can you optimize my allocation?",
+            session_id="sess-restore-1",
+            provider="xai",
+            provider_model="grok-test",
+            actor="dev-token",
+        )
+    ]
+
+    restored_state = runtime.requests[0].metadata["tool_runtime_state"]
+    assert tuple(restored_state["discovered_tool_names"]) == ("risk_optimize_allocation",)
+    assert dict(restored_state["permission_overrides"]) == {}
+    assert tuple(restored_state["content_replacements"]) == ()
+    assert tuple(restored_state["tool_result_refs"]) == ()
+
+
+@pytest.mark.asyncio
+async def test_langgraph_chat_service_merges_tool_runtime_state_across_recent_history() -> None:
+    older_runtime_state = {
+        "discovered_tool_names": ["risk_optimize_allocation"],
+        "permission_overrides": {},
+        "content_replacements": [],
+        "tool_result_refs": [],
+    }
+    newer_runtime_state = {
+        "discovered_tool_names": [],
+        "permission_overrides": {},
+        "content_replacements": [
+            {
+                "call_id": "call_search_1",
+                "tool_name": "tool_search",
+                "persisted": False,
+                "original_char_count": 120,
+                "model_char_count": 120,
+                "reference_id": None,
+                "replacement_reason": None,
+            }
+        ],
+        "tool_result_refs": [],
+    }
+    memory = SimpleNamespace(
+        store_interaction=AsyncMock(),
+        retrieve_session_history=AsyncMock(
+            return_value=[
+                SimpleNamespace(
+                    interaction_metadata={"tool_runtime_state": newer_runtime_state},
+                ),
+                SimpleNamespace(
+                    interaction_metadata={"tool_runtime_state": older_runtime_state},
+                ),
+            ]
+        ),
+    )
+    runtime = _FakeRuntimeService(
+        lambda request: [
+            GraphStreamUpdate(
+                events=(
+                    RunStartedEvent(
+                        run_id=request.run_id,
+                        sequence=0,
+                        graph="vestry_langgraph",
+                        input=request.query,
+                        thread_id=request.thread_id,
+                    ),
+                    RunCompletedEvent(
+                        run_id=request.run_id,
+                        sequence=1,
+                        output=RunOutput(
+                            answer=AnswerPayload(
+                                format="markdown",
+                                text="Merged tool runtime state restored.",
+                            ),
+                            duration_ms=25,
+                        ),
+                    ),
+                ),
+                result=_completed_result(
+                    request,
+                    answer_text="Merged tool runtime state restored.",
+                ),
+            ),
+        ]
+    )
+    service = LangGraphChatService(runtime_service=runtime, memory_service=memory)
+
+    _ = [
+        event
+        async for event in service.stream(
+            query="Can you optimize my allocation?",
+            session_id="sess-restore-merge-1",
+            provider="xai",
+            provider_model="grok-test",
+            actor="dev-token",
+        )
+    ]
+
+    restored_state = runtime.requests[0].metadata["tool_runtime_state"]
+    assert tuple(restored_state["discovered_tool_names"]) == ("risk_optimize_allocation",)
+    assert len(tuple(restored_state["content_replacements"])) == 1
+
+
+@pytest.mark.asyncio
 async def test_langgraph_chat_service_persists_failed_runs_as_readable_history() -> None:
     memory = SimpleNamespace(store_interaction=AsyncMock())
     evidence = _sample_evidence()
@@ -1368,6 +1521,362 @@ async def test_langgraph_chat_service_resolve_tool_permission_keeps_runtime_meta
         "surface": "agents.tool-permissions.resolve.sse",
         "provider": "xai",
     }
+
+
+@pytest.mark.asyncio
+async def test_langgraph_chat_service_resolve_tool_permission_restores_discovered_tools() -> None:
+    from vestry.infrastructure.clients.responses_types import (
+        ResponseCompleted,
+        ResponseTextDelta,
+        ResponseToolCall,
+    )
+    from vestry.orchestrator.tool_contract import ToolDef, ToolSemanticsSpec
+    from vestry.orchestrator.tool_policy import InMemoryToolPermissionStore, PendingToolPermission
+    from vestry.orchestrator.tool_pool import build_langgraph_tool_pool_request
+    from vestry.orchestrator.tools import ResponseToolRegistry
+
+    class _FakeResponsesClient:
+        enabled = True
+
+        def __init__(self) -> None:
+            self.create_calls: list[dict[str, object]] = []
+            self._streams = [
+                [
+                    ResponseToolCall(
+                        call_id="call_risk_resume_1",
+                        tool_name="risk_optimize_allocation",
+                        arguments='{"target_return":0.1}',
+                    ),
+                    ResponseCompleted(
+                        response_id="resp_risk_resume_1",
+                        usage={
+                            "input_tokens": 4,
+                            "output_tokens": 5,
+                            "reasoning_tokens": 0,
+                        },
+                        sources=[],
+                    ),
+                ],
+                [
+                    ResponseTextDelta(
+                        text="Deferred tool stayed available after approval."
+                    ),
+                    ResponseCompleted(
+                        response_id="resp_risk_resume_2",
+                        usage={
+                            "input_tokens": 3,
+                            "output_tokens": 4,
+                            "reasoning_tokens": 0,
+                        },
+                        sources=[],
+                    ),
+                ],
+            ]
+
+        async def close(self) -> None:
+            return None
+
+        async def create(self, **kwargs: object):
+            self.create_calls.append(kwargs)
+            events = self._streams.pop(0)
+
+            async def _gen():
+                for event in events:
+                    yield event
+
+            return _gen()
+
+    client = _FakeResponsesClient()
+    permission_store = InMemoryToolPermissionStore()
+    permission_store.put(
+        PendingToolPermission(
+            session_id="sess-discovered-resume-1",
+            actor="dev-token",
+            call_id="call_ask_resume_1",
+            tool_name="propose_transaction",
+            arguments={"amount": 88.2},
+            previous_response_id="resp_pending_discovered",
+            provider="xai",
+            provider_model="grok-test",
+            prepared_outputs=(),
+        )
+    )
+
+    async def _proposal_handler(_arguments: dict[str, object]) -> dict[str, object]:
+        return {"summary": "Recorded transaction"}
+
+    async def _risk_handler(arguments: dict[str, object]) -> dict[str, object]:
+        assert arguments == {"target_return": 0.1}
+        return {"summary": "Optimized allocation."}
+
+    registry = ResponseToolRegistry(
+        tools=[
+            {
+                "type": "function",
+                "name": "propose_transaction",
+                "description": "Prepare a transaction proposal.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {"amount": {"type": "number"}},
+                },
+                "strict": False,
+            }
+        ],
+        custom_tool_handlers={
+            "propose_transaction": _proposal_handler,
+            "risk_optimize_allocation": _risk_handler,
+        },
+        tool_defs=(
+            ToolDef(
+                name="propose_transaction",
+                input_schema={"type": "object", "properties": {"amount": {"type": "number"}}},
+                handler=_proposal_handler,
+                description_builder="Prepare a transaction proposal.",
+                semantics=ToolSemanticsSpec(requires_user_interaction=True),
+            ),
+            ToolDef(
+                name="risk_optimize_allocation",
+                input_schema={
+                    "type": "object",
+                    "properties": {"target_return": {"type": "number"}},
+                    "required": ["target_return"],
+                    "additionalProperties": False,
+                },
+                handler=_risk_handler,
+                description_builder="Optimize a portfolio allocation for a target return.",
+                semantics=ToolSemanticsSpec(should_defer=True),
+            ),
+        ),
+        request_ctx=build_langgraph_tool_pool_request(provider="xai", model="grok-test"),
+    )
+    memory = SimpleNamespace(
+        store_interaction=AsyncMock(),
+        retrieve_session_history=AsyncMock(
+            return_value=[
+                SimpleNamespace(
+                    interaction_metadata={
+                        "tool_runtime_state": {
+                            "discovered_tool_names": ["risk_optimize_allocation"],
+                            "permission_overrides": {},
+                            "content_replacements": [],
+                            "tool_result_refs": [],
+                        }
+                    }
+                )
+            ]
+        ),
+    )
+    runtime = _FakeRuntimeService(lambda _request: [])
+    service = LangGraphChatService(
+        runtime_service=runtime,
+        memory_service=memory,
+        tool_permission_store=permission_store,
+        tool_registry_factory=lambda _request_ctx: registry,
+        provider_resolver=lambda *, provider, provider_model: ResolvedProvider(
+            name=ProviderName.XAI,
+            model=provider_model or "grok-test",
+            client=client,
+            capabilities=ProviderCapabilities(
+                supports_request_metadata=True,
+                supports_reasoning_encryption=True,
+                supports_non_streaming=True,
+                supports_tool_resumption=True,
+            ),
+        ),
+    )
+
+    _ = [
+        event
+        async for event in service.resolve_tool_permission_stream(
+            session_id="sess-discovered-resume-1",
+            call_id="call_ask_resume_1",
+            approved=True,
+            actor="dev-token",
+        )
+    ]
+
+    assert any(
+        tool["name"] == "risk_optimize_allocation"
+        for tool in client.create_calls[0]["tools"]
+    )
+
+
+@pytest.mark.asyncio
+async def test_langgraph_chat_service_resolve_tool_permission_restores_discovered_tools_from_pending_outputs() -> None:
+    from vestry.infrastructure.clients.responses_types import (
+        ResponseCompleted,
+        ResponseTextDelta,
+        ResponseToolCall,
+    )
+    from vestry.orchestrator.tool_contract import ToolDef, ToolSemanticsSpec
+    from vestry.orchestrator.tool_policy import InMemoryToolPermissionStore, PendingToolPermission
+    from vestry.orchestrator.tool_pool import build_langgraph_tool_pool_request
+    from vestry.orchestrator.tools import ResponseToolRegistry
+
+    class _FakeResponsesClient:
+        enabled = True
+
+        def __init__(self) -> None:
+            self.create_calls: list[dict[str, object]] = []
+            self._streams = [
+                [
+                    ResponseToolCall(
+                        call_id="call_risk_resume_pending_1",
+                        tool_name="risk_optimize_allocation",
+                        arguments='{"target_return":0.1}',
+                    ),
+                    ResponseCompleted(
+                        response_id="resp_risk_resume_pending_1",
+                        usage={
+                            "input_tokens": 4,
+                            "output_tokens": 5,
+                            "reasoning_tokens": 0,
+                        },
+                        sources=[],
+                    ),
+                ],
+                [
+                    ResponseTextDelta(
+                        text="Deferred tool stayed available from pending outputs."
+                    ),
+                    ResponseCompleted(
+                        response_id="resp_risk_resume_pending_2",
+                        usage={
+                            "input_tokens": 3,
+                            "output_tokens": 4,
+                            "reasoning_tokens": 0,
+                        },
+                        sources=[],
+                    ),
+                ],
+            ]
+
+        async def close(self) -> None:
+            return None
+
+        async def create(self, **kwargs: object):
+            self.create_calls.append(kwargs)
+            events = self._streams.pop(0)
+
+            async def _gen():
+                for event in events:
+                    yield event
+
+            return _gen()
+
+    client = _FakeResponsesClient()
+    permission_store = InMemoryToolPermissionStore()
+    permission_store.put(
+        PendingToolPermission(
+            session_id="sess-discovered-pending-1",
+            actor="dev-token",
+            call_id="call_ask_pending_1",
+            tool_name="propose_transaction",
+            arguments={"amount": 88.2},
+            previous_response_id="resp_pending_outputs",
+            provider="xai",
+            provider_model="grok-test",
+            prepared_outputs=(
+                {
+                    "type": "function_call_output",
+                    "call_id": "call_search_pending_1",
+                    "output": json.dumps(
+                        {
+                            "summary": "Discovered 1 deferred tool.",
+                            "discovered_tool_names": ["risk_optimize_allocation"],
+                        },
+                        ensure_ascii=False,
+                        separators=(",", ":"),
+                    ),
+                },
+            ),
+        )
+    )
+
+    async def _proposal_handler(_arguments: dict[str, object]) -> dict[str, object]:
+        return {"summary": "Recorded transaction"}
+
+    async def _risk_handler(arguments: dict[str, object]) -> dict[str, object]:
+        assert arguments == {"target_return": 0.1}
+        return {"summary": "Optimized allocation."}
+
+    registry = ResponseToolRegistry(
+        tools=[
+            {
+                "type": "function",
+                "name": "propose_transaction",
+                "description": "Prepare a transaction proposal.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {"amount": {"type": "number"}},
+                },
+                "strict": False,
+            }
+        ],
+        custom_tool_handlers={
+            "propose_transaction": _proposal_handler,
+            "risk_optimize_allocation": _risk_handler,
+        },
+        tool_defs=(
+            ToolDef(
+                name="propose_transaction",
+                input_schema={"type": "object", "properties": {"amount": {"type": "number"}}},
+                handler=_proposal_handler,
+                description_builder="Prepare a transaction proposal.",
+                semantics=ToolSemanticsSpec(requires_user_interaction=True),
+            ),
+            ToolDef(
+                name="risk_optimize_allocation",
+                input_schema={
+                    "type": "object",
+                    "properties": {"target_return": {"type": "number"}},
+                    "required": ["target_return"],
+                    "additionalProperties": False,
+                },
+                handler=_risk_handler,
+                description_builder="Optimize a portfolio allocation for a target return.",
+                semantics=ToolSemanticsSpec(should_defer=True),
+            ),
+        ),
+        request_ctx=build_langgraph_tool_pool_request(provider="xai", model="grok-test"),
+    )
+    memory = SimpleNamespace(
+        store_interaction=AsyncMock(),
+        retrieve_session_history=AsyncMock(return_value=[]),
+    )
+    runtime = _FakeRuntimeService(lambda _request: [])
+    service = LangGraphChatService(
+        runtime_service=runtime,
+        memory_service=memory,
+        tool_permission_store=permission_store,
+        tool_registry_factory=lambda _request_ctx: registry,
+        provider_resolver=lambda *, provider, provider_model: ResolvedProvider(
+            name=ProviderName.XAI,
+            model=provider_model or "grok-test",
+            client=client,
+            capabilities=ProviderCapabilities(
+                supports_request_metadata=True,
+                supports_reasoning_encryption=True,
+                supports_non_streaming=True,
+                supports_tool_resumption=True,
+            ),
+        ),
+    )
+
+    _ = [
+        event
+        async for event in service.resolve_tool_permission_stream(
+            session_id="sess-discovered-pending-1",
+            call_id="call_ask_pending_1",
+            approved=True,
+            actor="dev-token",
+        )
+    ]
+
+    assert any(
+        tool["name"] == "risk_optimize_allocation"
+        for tool in client.create_calls[0]["tools"]
+    )
 
 
 @pytest.mark.asyncio

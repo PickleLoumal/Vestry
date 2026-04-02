@@ -336,3 +336,95 @@ async def test_synthesis_node_service_rehydrates_tool_runtime_state_from_context
     assert result.state_updates["tool_runtime_state"]["tool_result_refs"][0]["reference_id"] == (
         "tr_cached_1"
     )
+
+
+@pytest.mark.asyncio
+async def test_synthesis_node_service_rehydrates_tool_runtime_state_from_request_metadata(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from vestry.orchestrator.langgraph.nodes import SynthesisNodeService
+    from vestry.orchestrator.langgraph.types import (
+        GraphNodeContext,
+        GraphPhase,
+        GraphRunRequest,
+        GraphRunStatus,
+        ProviderName,
+    )
+    from vestry.orchestrator.responses_loop import RuntimeCompleted, RuntimeTextDelta
+
+    captured = {}
+    persisted_state = {
+        "discovered_tool_names": ["risk_optimize_allocation"],
+        "permission_overrides": {},
+        "content_replacements": [],
+        "tool_result_refs": [],
+    }
+
+    class _FakeResponsesAgentLoop:
+        def __init__(
+            self,
+            *,
+            client,
+            custom_tool_handlers,
+            tool_registry=None,
+            tool_runtime_state=None,
+            **kwargs,
+        ):
+            del client, custom_tool_handlers, tool_registry, kwargs
+            captured["tool_runtime_state"] = tool_runtime_state
+
+        async def run(self, **kwargs):
+            del kwargs
+            yield RuntimeTextDelta(text="Hydrated state reused from metadata.")
+            yield RuntimeCompleted(
+                response_id="resp_runtime_state_metadata_1",
+                usage={"input_tokens": 1, "output_tokens": 1, "reasoning_tokens": 0},
+            )
+
+    monkeypatch.setattr(
+        "vestry.orchestrator.langgraph.nodes.get_stream_writer",
+        lambda: (lambda _event: None),
+    )
+    monkeypatch.setattr(
+        "vestry.orchestrator.langgraph.nodes.ResponsesAgentLoop",
+        _FakeResponsesAgentLoop,
+    )
+
+    request = GraphRunRequest(
+        run_id="run_citation_metadata",
+        query="Which deferred tools are available?",
+        provider=ProviderName.XAI,
+        metadata={"tool_runtime_state": persisted_state},
+    )
+    context = GraphNodeContext(
+        request=request,
+        provider=_resolved_provider(),
+        phase=GraphPhase.SYNTHESIS,
+        status=GraphRunStatus.RUNNING,
+        current_phase=GraphPhase.SYNTHESIS,
+        phase_history=(GraphPhase.BOOTSTRAP, GraphPhase.PLANNING, GraphPhase.SYNTHESIS),
+        events=(),
+        context={},
+        provenance=(),
+        evidence=(),
+        artifacts=(),
+        answer_chunks=(),
+        final_answer=None,
+        usage=None,
+        output=None,
+        error=None,
+    )
+
+    service = SynthesisNodeService(
+        tool_registry=SimpleNamespace(tools=[], custom_tool_handlers={}),
+        system_prompt_builder=lambda **_: "You are helpful.",
+    )
+
+    result = await service(context)
+
+    hydrated_state = captured["tool_runtime_state"]
+    assert hydrated_state is not None
+    assert hydrated_state.discovered_tool_names == {"risk_optimize_allocation"}
+    assert tuple(result.state_updates["tool_runtime_state"]["discovered_tool_names"]) == (
+        "risk_optimize_allocation",
+    )

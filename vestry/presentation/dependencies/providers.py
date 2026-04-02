@@ -272,11 +272,17 @@ def _get_tool_registry(*, request_ctx: ToolPoolRequest) -> ResponseToolRegistry:
     from vestry.orchestrator.tool_pool import assemble_tool_pool
     from vestry.orchestrator.tools import ResponseToolRegistry
 
-    tool_pool = assemble_tool_pool(_get_tool_definition_registry(), request_ctx)
+    definition_registry = _get_tool_definition_registry()
+    tool_pool = assemble_tool_pool(definition_registry, request_ctx)
+    custom_tool_handlers = {
+        tool_def.name: handler
+        for tool_def in definition_registry.tool_defs
+        if (handler := tool_def.custom_handler) is not None
+    }
     return ResponseToolRegistry(
         tools=list(tool_pool.rendered_tools),
-        custom_tool_handlers=tool_pool.custom_tool_handlers,
-        tool_defs=tool_pool.tool_defs,
+        custom_tool_handlers=custom_tool_handlers,
+        tool_defs=definition_registry.tool_defs,
         request_ctx=tool_pool.request,
     )
 

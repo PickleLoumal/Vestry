@@ -322,6 +322,14 @@ class SynthesisNodeService:
             fact_collector=fact_collector,
         )
         raw_tool_runtime_state = thaw_json_object(context.context).get("tool_runtime_state")
+        if not isinstance(raw_tool_runtime_state, dict):
+            request_metadata = thaw_json_object(context.request.metadata)
+            metadata_tool_runtime_state = request_metadata.get("tool_runtime_state")
+            raw_tool_runtime_state = (
+                metadata_tool_runtime_state
+                if isinstance(metadata_tool_runtime_state, dict)
+                else None
+            )
         tool_runtime_state = ToolRuntimeState.from_dict(
             raw_tool_runtime_state if isinstance(raw_tool_runtime_state, dict) else None
         )

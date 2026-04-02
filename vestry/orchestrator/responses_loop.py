@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-import time
 from collections.abc import AsyncGenerator, Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any
@@ -21,8 +20,16 @@ from vestry.orchestrator.tool_policy import (
     ToolPolicyEngine,
     build_default_tool_policy_engine,
 )
-from vestry.orchestrator.tool_pool import ToolPoolRequest
-from vestry.orchestrator.tool_result_store import FileToolResultStore, prepare_tool_result
+from vestry.orchestrator.tool_pool import ToolPoolRequest, ToolRegistry, assemble_tool_pool
+from vestry.orchestrator.tool_result_store import FileToolResultStore
+from vestry.orchestrator.tool_scheduler import (
+    BufferedToolCall,
+    SchedulerPermissionRequest,
+    SchedulerPermissionResolved,
+    SchedulerToolResult,
+    SchedulerToolStart,
+    ToolSchedulerV2,
+)
 from vestry.orchestrator.tool_runtime_state import ToolRuntimeState
 from vestry.orchestrator.tools import ResponseToolRegistry
 
@@ -185,6 +192,7 @@ class ResponsesAgentLoop:
         tool_result_store: FileToolResultStore | None = None,
         tool_runtime_state: ToolRuntimeState | None = None,
         aggregate_result_budget_chars: int | None = 60_000,
+        scheduler_max_concurrency: int = 4,
     ) -> None:
         self._client = client
         self._tool_registry = tool_registry
@@ -204,6 +212,127 @@ class ResponsesAgentLoop:
         self._tool_result_store = tool_result_store
         self._tool_runtime_state = tool_runtime_state or ToolRuntimeState()
         self._aggregate_result_budget_chars = aggregate_result_budget_chars
+        self._tool_scheduler = ToolSchedulerV2(
+            tool_runtime_state=self._tool_runtime_state,
+            tool_result_store=self._tool_result_store,
+            aggregate_result_budget_chars=self._aggregate_result_budget_chars,
+            max_concurrency=scheduler_max_concurrency,
+            record_discovered_tool_names=self._record_discovered_tool_names,
+        )
+
+    def _resolved_request_ctx(self) -> ToolPoolRequest:
+        discovered_tool_names = frozenset(
+            {
+                *self._request_ctx.discovered_tool_names,
+                *self._tool_runtime_state.discovered_tool_names,
+            }
+        )
+        return ToolPoolRequest(
+            provider=self._request_ctx.provider,
+            model=self._request_ctx.model,
+            route=self._request_ctx.route,
+            mode=self._request_ctx.mode,
+            enabled_tool_names=self._request_ctx.enabled_tool_names,
+            disabled_tool_names=self._request_ctx.disabled_tool_names,
+            discovered_tool_names=discovered_tool_names,
+            allow_native_tools=self._request_ctx.allow_native_tools,
+        )
+
+    def _resolved_tools(self, fallback_tools: list[dict[str, Any]] | None) -> list[dict[str, Any]] | None:
+        if self._tool_registry is None or not self._tool_registry.tool_defs:
+            return fallback_tools
+        tool_pool = assemble_tool_pool(
+            ToolRegistry(tool_defs=self._tool_registry.tool_defs),
+            self._resolved_request_ctx(),
+        )
+        return list(tool_pool.rendered_tools)
+
+    def _record_discovered_tool_names(self, output: Any) -> None:
+        if not isinstance(output, dict):
+            return
+        raw_names = output.get("discovered_tool_names")
+        if not isinstance(raw_names, list):
+            return
+        for raw_name in raw_names:
+            if not isinstance(raw_name, str) or not raw_name.strip():
+                continue
+            tool_def = self._tool_defs_by_name.get(raw_name.strip())
+            if (
+                tool_def is None
+                or not tool_def.semantics.should_defer
+                or tool_def.semantics.always_load
+            ):
+                continue
+            self._tool_runtime_state.discovered_tool_names.add(tool_def.name)
+
+    def _resolve_handler(
+        self,
+        *,
+        tool_name: str,
+        metadata: dict[str, str] | None,
+    ) -> ToolHandler:
+        if tool_name == "tool_result_fetch":
+            async def _fetch_handler(arguments: dict[str, Any]) -> dict[str, Any]:
+                return await self._execute_tool_result_fetch(
+                    arguments,
+                    metadata=metadata,
+                )
+
+            return _fetch_handler
+
+        handler = self._custom_tool_handlers.get(tool_name)
+        if handler is None:
+            raise KeyError(f"No handler registered for tool {tool_name!r}")
+        return handler
+
+    def _buffer_tool_call(
+        self,
+        item: ResponseToolCall,
+        *,
+        metadata: dict[str, str] | None,
+        index: int,
+    ) -> BufferedToolCall:
+        handler = self._resolve_handler(tool_name=item.tool_name, metadata=metadata)
+        arguments = _parse_tool_arguments(item.arguments)
+        tool_def = self._tool_defs_by_name.get(item.tool_name)
+        resolved_request_ctx = self._resolved_request_ctx()
+
+        permission: PermissionDecision | None = None
+        is_concurrent_safe = True
+        interrupt_behavior = "block"
+        deadline_seconds: float | None = None
+
+        if tool_def is not None:
+            validator = tool_def.permissions.validate_input
+            if validator is not None:
+                arguments = validator(arguments)
+            permission = self._tool_policy_engine.evaluate(
+                ToolPermissionContext(
+                    call_id=item.call_id,
+                    tool_name=item.tool_name,
+                    arguments=arguments,
+                    tool_def=tool_def,
+                    request_ctx=resolved_request_ctx,
+                )
+            )
+            is_concurrent_safe = bool(
+                tool_def.semantics.is_concurrent_safe(resolved_request_ctx)
+            )
+            interrupt_behavior = tool_def.semantics.interrupt_behavior
+            deadline_seconds = tool_def.semantics.deadline_seconds
+
+        return BufferedToolCall(
+            index=index,
+            call_id=item.call_id,
+            tool_name=item.tool_name,
+            arguments=arguments,
+            tool_def=tool_def,
+            handler=handler,
+            permission=permission,
+            is_concurrent_safe=is_concurrent_safe,
+            interrupt_behavior=interrupt_behavior,
+            deadline_seconds=deadline_seconds,
+        )
 
     async def _execute_tool_result_fetch(
         self,
@@ -286,17 +415,23 @@ class ResponsesAgentLoop:
                 instructions if current_previous_response_id is None else None
             )
 
+            resolved_tools = self._resolved_tools(tools)
+            resolved_parallel_tool_calls = (
+                parallel_tool_calls
+                if parallel_tool_calls is not None
+                else (True if resolved_tools else None)
+            )
             stream = await self._client.create(
                 model=model,
                 input=current_input,
-                tools=tools,
+                tools=resolved_tools,
                 include=include,
                 reasoning=reasoning,
                 instructions=turn_instructions,
                 temperature=temperature,
                 max_output_tokens=max_output_tokens,
                 tool_choice=tool_choice,
-                parallel_tool_calls=parallel_tool_calls,
+                parallel_tool_calls=resolved_parallel_tool_calls,
                 max_tool_calls=max_tool_calls,
                 metadata=metadata,
                 previous_response_id=current_previous_response_id,
@@ -305,9 +440,8 @@ class ResponsesAgentLoop:
 
             pending_tool_outputs: list[dict[str, Any]] = []
             pending_permission_requests: list[dict[str, Any]] = []
+            buffered_tool_calls: list[BufferedToolCall] = []
             last_completed: ResponseCompleted | None = None
-            turn_result_chars = 0
-
             async for item in stream:
                 if isinstance(item, ResponseTextDelta):
                     yield RuntimeTextDelta(text=item.text)
@@ -322,126 +456,12 @@ class ResponsesAgentLoop:
                     continue
 
                 if isinstance(item, ResponseToolCall):
-                    if item.tool_name == "tool_result_fetch":
-                        async def _fetch_handler(arguments: dict[str, Any]) -> dict[str, Any]:
-                            return await self._execute_tool_result_fetch(
-                                arguments,
-                                metadata=metadata,
-                            )
-
-                        handler: ToolHandler | None = _fetch_handler
-                    else:
-                        handler = self._custom_tool_handlers.get(item.tool_name)
-                    if handler is None:
-                        raise KeyError(f"No handler registered for tool {item.tool_name!r}")
-
-                    arguments = _parse_tool_arguments(item.arguments)
-                    tool_def = self._tool_defs_by_name.get(item.tool_name)
-                    if tool_def is not None:
-                        permission = self._tool_policy_engine.evaluate(
-                            ToolPermissionContext(
-                                call_id=item.call_id,
-                                tool_name=item.tool_name,
-                                arguments=arguments,
-                                tool_def=tool_def,
-                                request_ctx=self._request_ctx,
-                            )
+                    buffered_tool_calls.append(
+                        self._buffer_tool_call(
+                            item,
+                            metadata=metadata,
+                            index=len(buffered_tool_calls),
                         )
-                        if permission.decision == "ask":
-                            yield RuntimeToolPermissionRequest(
-                                call_id=item.call_id,
-                                tool_name=item.tool_name,
-                                arguments=arguments,
-                                reason=permission.reason,
-                                matched_rule=permission.rule_id,
-                            )
-                            pending_permission_requests.append(
-                                {
-                                    "call_id": item.call_id,
-                                    "tool_name": item.tool_name,
-                                    "arguments": arguments,
-                                    "reason": permission.reason,
-                                    "matched_rule": permission.rule_id,
-                                }
-                            )
-                            continue
-                        if permission.decision == "deny":
-                            yield RuntimeToolPermissionResolved(
-                                call_id=item.call_id,
-                                tool_name=item.tool_name,
-                                decision="deny",
-                                reason=permission.reason,
-                                matched_rule=permission.rule_id,
-                            )
-                            pending_tool_outputs.append(
-                                {
-                                    "type": "function_call_output",
-                                    "call_id": item.call_id,
-                                    "output": _serialize_tool_output(
-                                        _permission_output(
-                                            tool_name=item.tool_name,
-                                            decision=permission,
-                                        )
-                                    ),
-                                }
-                            )
-                            continue
-                        if permission.decision == "passthrough":
-                            yield RuntimeToolPermissionResolved(
-                                call_id=item.call_id,
-                                tool_name=item.tool_name,
-                                decision="passthrough",
-                                reason=permission.reason,
-                                matched_rule=permission.rule_id,
-                            )
-
-                    yield RuntimeToolStart(
-                        call_id=item.call_id,
-                        tool_name=item.tool_name,
-                        is_native=False,
-                    )
-
-                    started_at = time.perf_counter()
-                    output = await handler(arguments)
-                    duration_ms = int((time.perf_counter() - started_at) * 1000)
-                    summary = _tool_summary(item.tool_name, output)
-                    facts = _tool_facts(output)
-                    prepared_output = prepare_tool_result(
-                        call_id=item.call_id,
-                        tool_name=item.tool_name,
-                        output=output,
-                        tool_def=tool_def,
-                        tool_result_store=self._tool_result_store,
-                        tool_runtime_state=self._tool_runtime_state,
-                        session_id=(
-                            metadata.get("session_id")
-                            if metadata is not None
-                            else None
-                        ),
-                        current_turn_chars=turn_result_chars,
-                        aggregate_budget_chars=self._aggregate_result_budget_chars,
-                        summary=summary,
-                    )
-                    turn_result_chars += prepared_output.model_char_count
-
-                    yield RuntimeToolEnd(
-                        call_id=item.call_id,
-                        tool_name=item.tool_name,
-                        is_native=False,
-                        summary=summary,
-                        output=prepared_output.event_output,
-                        duration_ms=duration_ms,
-                        facts=facts,
-                    )
-
-                    pending_tool_outputs.append(
-                        {
-                            "type": "function_call_output",
-                            "call_id": item.call_id,
-                            "output": _serialize_tool_output(
-                                prepared_output.model_output
-                            ),
-                        }
                     )
                     continue
 
@@ -459,6 +479,53 @@ class ResponsesAgentLoop:
 
             if last_completed is None:
                 raise RuntimeError("Responses stream completed without terminal ResponseCompleted event")
+
+            if buffered_tool_calls:
+                session_id = metadata.get("session_id") if metadata is not None else None
+                turn_result = await self._tool_scheduler.execute_turn(
+                    tuple(buffered_tool_calls),
+                    session_id=session_id,
+                )
+                pending_tool_outputs.extend(turn_result.pending_tool_outputs)
+                pending_permission_requests.extend(turn_result.pending_permission_requests)
+
+                for event in turn_result.events:
+                    if isinstance(event, SchedulerPermissionResolved):
+                        yield RuntimeToolPermissionResolved(
+                            call_id=event.call_id,
+                            tool_name=event.tool_name,
+                            decision=event.decision,
+                            reason=event.reason,
+                            matched_rule=event.matched_rule,
+                        )
+                        continue
+                    if isinstance(event, SchedulerPermissionRequest):
+                        yield RuntimeToolPermissionRequest(
+                            call_id=event.call_id,
+                            tool_name=event.tool_name,
+                            arguments=event.arguments,
+                            reason=event.reason,
+                            matched_rule=event.matched_rule,
+                        )
+                        continue
+                    if isinstance(event, SchedulerToolStart):
+                        yield RuntimeToolStart(
+                            call_id=event.call_id,
+                            tool_name=event.tool_name,
+                            is_native=False,
+                        )
+                        continue
+                    if isinstance(event, SchedulerToolResult):
+                        yield RuntimeToolEnd(
+                            call_id=event.call_id,
+                            tool_name=event.tool_name,
+                            is_native=False,
+                            summary=event.summary,
+                            output=event.output,
+                            duration_ms=event.duration_ms,
+                            facts=event.facts,
+                        )
+                        continue
 
             if pending_permission_requests:
                 session_id = metadata.get("session_id") if metadata is not None else None
