@@ -1,28 +1,90 @@
-import { useTransactionsList } from '@/components/transactions/api'
-import type { TransactionResponse } from '@/components/transactions/types'
+import { NetWorthTrendChart, type TrendPeriod } from '@/components/dashboard/NetWorthTrendChart'
+import { useQuantDeepscan } from '@/components/transactions/api'
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { cn, formatCurrency } from '@/lib/utils'
 import type { AccountResponse, LedgerResponse } from '@/shared/api'
-import {
-  BarElement,
-  CategoryScale,
-  Chart as ChartJS,
-  Legend,
-  LinearScale,
-  Tooltip,
-  type TooltipItem,
-} from 'chart.js'
-import { eachDayOfInterval, format, subDays } from 'date-fns'
-import { useMemo } from 'react'
-import { Bar } from 'react-chartjs-2'
+import { useId, useMemo, useState } from 'react'
 
-ChartJS.register(Tooltip, Legend, BarElement, CategoryScale, LinearScale)
+/** Months of cash-flow history requested for deepscan (API max 60). Same pipeline as Quant → monthly snapshots. */
+const ACCOUNTS_TRAJECTORY_CASHFLOW_MONTHS = 60
 
-const SPENDING_LOOKBACK_DAYS = 14
+const PERIOD_MONTHS: Record<TrendPeriod, number> = {
+  '3m': 3,
+  '6m': 6,
+  '1y': 12,
+  all: Number.POSITIVE_INFINITY,
+}
+
+/** 1px tick every 3 viewBox units (matches prior CSS mask rhythm). viewBox width is a multiple of 3 so tiles don’t truncate. */
+const STRIP_VB_W = 900
+const STRIP_VB_H = 16
+const STRIP_TICK_PERIOD = 3
+
+function GrossCompositionStrip({
+  assetPct,
+  ariaLabel,
+}: {
+  assetPct: number
+  ariaLabel: string
+}) {
+  const uid = useId().replace(/:/g, '')
+  const gradId = `${uid}-grad`
+  const patId = `${uid}-tick`
+  const maskId = `${uid}-mask`
+  const t = Math.min(100, Math.max(0, assetPct)) / 100
+
+  return (
+    <svg
+      className="h-4 w-full block"
+      preserveAspectRatio="none"
+      viewBox={`0 0 ${STRIP_VB_W} ${STRIP_VB_H}`}
+      role="img"
+      aria-label={ariaLabel}
+    >
+      <defs>
+        <linearGradient id={gradId} gradientUnits="objectBoundingBox" x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0" stopColor="#10b981" />
+          <stop offset={t} stopColor="#10b981" />
+          <stop offset={t} stopColor="#f43f5e" />
+          <stop offset="1" stopColor="#f43f5e" />
+        </linearGradient>
+        <pattern
+          id={patId}
+          width={STRIP_TICK_PERIOD}
+          height={STRIP_VB_H}
+          patternUnits="userSpaceOnUse"
+        >
+          <rect width="1" height={STRIP_VB_H} fill="white" shapeRendering="crispEdges" />
+        </pattern>
+        <mask
+          id={maskId}
+          maskUnits="userSpaceOnUse"
+          maskContentUnits="userSpaceOnUse"
+          x="0"
+          y="0"
+          width={STRIP_VB_W}
+          height={STRIP_VB_H}
+        >
+          <rect width={STRIP_VB_W} height={STRIP_VB_H} fill={`url(#${patId})`} />
+        </mask>
+      </defs>
+      <rect
+        width={STRIP_VB_W}
+        height={STRIP_VB_H}
+        fill={`url(#${gradId})`}
+        mask={`url(#${maskId})`}
+        shapeRendering="crispEdges"
+      />
+    </svg>
+  )
+}
 
 function useAccountsOverviewModel(accounts: AccountResponse[], ledger: LedgerResponse) {
   return useMemo(() => {
     const baseCurrency = ledger.base_currency
     const assetOrLiability = accounts.filter((a) => a.type === 'asset' || a.type === 'liability')
+    const assetAccountCount = accounts.filter((a) => a.type === 'asset').length
+    const liabilityAccountCount = accounts.filter((a) => a.type === 'liability').length
     const mixedCurrency = assetOrLiability.some((a) => a.currency_code !== baseCurrency)
 
     let assetsTotal = 0
@@ -42,6 +104,8 @@ function useAccountsOverviewModel(accounts: AccountResponse[], ledger: LedgerRes
     return {
       baseCurrency,
       accountCount: accounts.length,
+      assetAccountCount,
+      liabilityAccountCount,
       assetsTotal,
       liabilitiesTotal,
       netTotal,
@@ -51,57 +115,6 @@ function useAccountsOverviewModel(accounts: AccountResponse[], ledger: LedgerRes
   }, [accounts, ledger])
 }
 
-function buildDailySpendingSeries(
-  transactions: TransactionResponse[],
-  dayKeys: string[]
-): { label: string; iso: string; total: number }[] {
-  const byDay = new Map<string, number>()
-  for (const k of dayKeys) {
-    byDay.set(k, 0)
-  }
-
-  for (const t of transactions) {
-    if (t.type !== 'expense') continue
-    if (t.exclude_from_ei) continue
-    const iso = t.date.slice(0, 10)
-    if (!byDay.has(iso)) continue
-    byDay.set(iso, (byDay.get(iso) ?? 0) + t.amount_base)
-  }
-
-  return dayKeys.map((iso) => ({
-    iso,
-    label: format(new Date(`${iso}T12:00:00`), 'MMM d'),
-    total: byDay.get(iso) ?? 0,
-  }))
-}
-
-function HeroMetric({
-  label,
-  value,
-  valueClassName,
-  sub,
-}: {
-  label: string
-  value: string
-  valueClassName?: string
-  sub?: string
-}) {
-  return (
-    <div className="flex min-w-0 flex-col gap-0.5">
-      <div className="text-[10px] font-medium uppercase tracking-wider text-zinc-500">{label}</div>
-      <div
-        className={cn(
-          'truncate text-sm font-medium tabular-nums tracking-tight text-zinc-900 sm:text-base',
-          valueClassName
-        )}
-      >
-        {value}
-      </div>
-      {sub ? <div className="text-[10px] text-zinc-500">{sub}</div> : null}
-    </div>
-  )
-}
-
 export interface AccountsOverviewSectionProps {
   ledger: LedgerResponse
   accounts: AccountResponse[]
@@ -109,202 +122,201 @@ export interface AccountsOverviewSectionProps {
 
 export function AccountsOverviewSection({ ledger, accounts }: AccountsOverviewSectionProps) {
   const m = useAccountsOverviewModel(accounts, ledger)
+  const [period, setPeriod] = useState<TrendPeriod>('6m')
 
-  const endDate = format(new Date(), 'yyyy-MM-dd')
-  const startDate = format(subDays(new Date(), SPENDING_LOOKBACK_DAYS - 1), 'yyyy-MM-dd')
+  const {
+    data: quantReport,
+    isLoading: quantLoading,
+    isError: quantError,
+  } = useQuantDeepscan(ACCOUNTS_TRAJECTORY_CASHFLOW_MONTHS)
 
-  const { data: txRes, isLoading: txLoading } = useTransactionsList({
-    limit: 500,
-    startDate,
-    endDate,
-  })
-  const transactions = txRes?.transactions ?? []
+  const monthlySnapshots = quantReport?.metrics?.monthly_snapshots
 
-  const dayKeys = useMemo(() => {
-    const end = new Date()
-    const start = subDays(end, SPENDING_LOOKBACK_DAYS - 1)
-    return eachDayOfInterval({ start, end }).map((d) => format(d, 'yyyy-MM-dd'))
-  }, [])
+  const filteredSnapshots = useMemo(() => {
+    if (!monthlySnapshots || monthlySnapshots.length === 0) return []
+    const months = PERIOD_MONTHS[period]
+    if (months === Number.POSITIVE_INFINITY) return monthlySnapshots
+    return monthlySnapshots.slice(-months)
+  }, [monthlySnapshots, period])
 
-  const spendingSeries = useMemo(
-    () => buildDailySpendingSeries(transactions, dayKeys),
-    [transactions, dayKeys]
-  )
+  const stats = useMemo(() => {
+    if (filteredSnapshots.length < 2) return null
+    const first = filteredSnapshots[0].net_worth
+    const last = filteredSnapshots[filteredSnapshots.length - 1].net_worth
+    const change = last - first
+    const percentChange = first !== 0 ? ((last - first) / Math.abs(first)) * 100 : 0
+    return { change, percentChange, isPositive: change >= 0, last }
+  }, [filteredSnapshots])
 
-  const spendingTotal = useMemo(
-    () => spendingSeries.reduce((s, x) => s + x.total, 0),
-    [spendingSeries]
-  )
+  const trajectorySummaryNet = stats?.last ?? m.netTotal
 
   const netTone =
     m.netTotal > 0 ? 'text-emerald-600' : m.netTotal < 0 ? 'text-red-600' : 'text-zinc-900'
 
-  const spendingChartData = useMemo(
-    () => ({
-      labels: spendingSeries.map((s) => s.label),
-      datasets: [
-        {
-          data: spendingSeries.map((s) => s.total),
-          backgroundColor: 'rgba(63, 63, 70, 0.9)',
-          borderWidth: 0,
-          borderRadius: 4,
-        },
-      ],
-    }),
-    [spendingSeries]
-  )
-
-  const spendingChartOptions = useMemo(
-    () => ({
-      responsive: true,
-      maintainAspectRatio: false,
-      plugins: {
-        legend: { display: false },
-        tooltip: {
-          backgroundColor: 'rgba(24, 24, 27, 0.92)',
-          titleColor: '#f4f4f5',
-          bodyColor: '#e4e4e7',
-          padding: 10,
-          cornerRadius: 4,
-          callbacks: {
-            title: (items: TooltipItem<'bar'>[]) => {
-              const i = items[0]?.dataIndex
-              if (i === undefined) return ''
-              const iso = spendingSeries[i]?.iso
-              return iso ?? ''
-            },
-            label: (ctx: TooltipItem<'bar'>) => {
-              const v = ctx.raw as number
-              return formatCurrency(v, m.baseCurrency, {
-                minimumFractionDigits: 2,
-                maximumFractionDigits: 2,
-              })
-            },
-          },
-        },
-      },
-      scales: {
-        x: {
-          grid: { display: false },
-          ticks: {
-            color: '#71717a',
-            font: { size: 10 },
-            maxRotation: 0,
-            autoSkip: true,
-            maxTicksLimit: 8,
-          },
-        },
-        y: {
-          beginAtZero: true,
-          grid: { color: 'rgba(228, 228, 231, 0.9)' },
-          ticks: {
-            color: '#71717a',
-            font: { size: 10, family: 'ui-monospace, monospace' },
-            callback: (value: number | string) =>
-              formatCurrency(Number(value), m.baseCurrency, { maximumFractionDigits: 0 }),
-          },
-        },
-      },
-    }),
-    [m.baseCurrency, spendingSeries]
-  )
+  const gross = m.assetsTotal + Math.abs(m.liabilitiesTotal)
+  const assetPct = gross > 0 ? (m.assetsTotal / gross) * 100 : 0
+  const liabilityPct = gross > 0 ? (Math.abs(m.liabilitiesTotal) / gross) * 100 : 0
 
   return (
     <section className="rounded-xl border border-zinc-200 bg-white" aria-label="Accounts overview">
       <div className="border-b border-zinc-100 px-5 py-6 sm:px-7 sm:py-7 lg:px-8">
-        <div className="space-y-5">
-          <div>
-            <p className="text-[11px] font-medium uppercase tracking-wider text-zinc-500">
-              Portfolio snapshot
-            </p>
-            <h2 className="mt-1 text-lg font-semibold tracking-tight text-zinc-900 sm:text-xl">
-              Accounts overview
-            </h2>
-            <p className="mt-1.5 text-sm text-zinc-600">
-              {ledger.name}
-              <span className="text-zinc-400"> · </span>
-              Base {m.baseCurrency}
-              <span className="text-zinc-400"> · </span>
-              {m.includedMoneyAccounts} in net-worth totals
-              {m.mixedCurrency ? (
-                <>
-                  <span className="text-zinc-400"> · </span>
-                  <span className="font-medium text-zinc-800">Mixed currencies</span>
-                </>
-              ) : null}
-            </p>
+        <div className="space-y-8">
+          <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
+            <div>
+              <h2 className="text-lg font-semibold tracking-tight text-zinc-900 sm:text-xl">
+                Accounts overview
+              </h2>
+              <p className="mt-1 text-sm text-zinc-500">
+                {ledger.name}
+                <span className="text-zinc-400"> · </span>
+                Base {m.baseCurrency}
+                <span className="text-zinc-400"> · </span>
+                {m.includedMoneyAccounts} in net-worth totals
+                {m.mixedCurrency ? (
+                  <>
+                    <span className="text-zinc-400"> · </span>
+                    <span className="font-medium text-zinc-800">Mixed currencies</span>
+                  </>
+                ) : null}
+              </p>
+            </div>
+
+            <div className="sm:text-right">
+              <div className="mb-1 text-[11px] font-medium text-zinc-500">
+                Net position ({m.baseCurrency})
+              </div>
+              <div className={cn('text-3xl font-semibold tabular-nums tracking-tight', netTone)}>
+                {formatCurrency(m.netTotal, m.baseCurrency, {
+                  minimumFractionDigits: 2,
+                  maximumFractionDigits: 2,
+                })}
+              </div>
+            </div>
           </div>
 
-          <div>
-            <div className="text-[11px] font-medium uppercase tracking-wider text-zinc-500">
-              Net position ({m.baseCurrency})
-            </div>
-            <div className={cn('mt-1 text-3xl font-semibold tabular-nums sm:text-4xl', netTone)}>
-              {formatCurrency(m.netTotal, m.baseCurrency, {
-                minimumFractionDigits: 2,
-                maximumFractionDigits: 2,
-              })}
-            </div>
-          </div>
+          <div className="@container relative mt-8 w-full">
+            <div className="mb-5 flex flex-col gap-8 sm:flex-row sm:justify-between">
+              {/* Vertical rulers: width matches strip ticks (1 unit per viewBox width). */}
+              <div className="relative pl-4 sm:flex-1">
+                <div
+                  className="absolute bottom-0 left-0 top-1 bg-emerald-500 sm:bottom-[-20px]"
+                  style={{ width: `max(1px, calc(100cqw / ${STRIP_VB_W}))` }}
+                />
+                <div className="text-[11px] font-medium text-zinc-500">
+                  Assets ({m.baseCurrency})
+                </div>
+                <div className="mt-1 truncate tabular-nums text-3xl font-semibold tracking-tight text-zinc-900 sm:text-4xl">
+                  {formatCurrency(m.assetsTotal, m.baseCurrency, {
+                    minimumFractionDigits: 2,
+                    maximumFractionDigits: 2,
+                  })}
+                </div>
+                <div className="mt-2 text-sm text-zinc-400">
+                  {m.assetAccountCount} asset accounts
+                </div>
+              </div>
 
-          <div className="grid grid-cols-2 gap-x-6 gap-y-4 sm:grid-cols-4">
-            <HeroMetric label="Accounts" value={String(m.accountCount)} />
-            <HeroMetric
-              label={`Assets (${m.baseCurrency})`}
-              value={formatCurrency(m.assetsTotal, m.baseCurrency, {
-                minimumFractionDigits: 2,
-                maximumFractionDigits: 2,
-              })}
-            />
-            <HeroMetric
-              label={`Liabilities (${m.baseCurrency})`}
-              value={formatCurrency(m.liabilitiesTotal, m.baseCurrency, {
-                minimumFractionDigits: 2,
-                maximumFractionDigits: 2,
-              })}
-            />
-            <HeroMetric
-              label="Included in totals"
-              value={String(m.includedMoneyAccounts)}
-              sub="Same currency, net-worth on"
+              {/* Liabilities */}
+              <div className="relative pl-4 sm:min-w-[240px]">
+                <div
+                  className="absolute bottom-[-20px] left-0 top-1 bg-rose-500"
+                  style={{ width: `max(1px, calc(100cqw / ${STRIP_VB_W}))` }}
+                />
+                <div className="text-[11px] font-medium text-zinc-500">
+                  Liabilities ({m.baseCurrency})
+                </div>
+                <div className="mt-1 truncate tabular-nums text-3xl font-semibold tracking-tight text-zinc-900 sm:text-4xl">
+                  {formatCurrency(Math.abs(m.liabilitiesTotal), m.baseCurrency, {
+                    minimumFractionDigits: 2,
+                    maximumFractionDigits: 2,
+                  })}
+                </div>
+                <div className="mt-2 text-sm text-zinc-400">
+                  {m.liabilityAccountCount} liability accounts
+                </div>
+              </div>
+            </div>
+
+            <GrossCompositionStrip
+              assetPct={assetPct}
+              aria-label={`Gross composition: ${assetPct.toFixed(0)}% assets, ${liabilityPct.toFixed(0)}% liabilities`}
             />
           </div>
         </div>
       </div>
 
       <div className="px-5 py-6 sm:px-7 lg:px-8">
-        <div className="mb-4">
-          <h3 className="text-sm font-medium text-zinc-900">Recent spending</h3>
-          <p className="mt-0.5 text-xs text-zinc-500">
-            Expense entries by day, last {SPENDING_LOOKBACK_DAYS} days ({m.baseCurrency}, excludes
-            “exclude from income/expense” rows).
-          </p>
+        <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+          <div>
+            <h3 className="text-base font-medium text-zinc-900">Wealth Trajectory</h3>
+            <div className="mt-2 flex items-baseline gap-3">
+              <span className="text-2xl font-semibold tabular-nums tracking-tight text-zinc-900">
+                {formatCurrency(trajectorySummaryNet, m.baseCurrency, {
+                  minimumFractionDigits: 2,
+                  maximumFractionDigits: 2,
+                })}
+              </span>
+              {stats && (
+                <span
+                  className={cn(
+                    'text-sm font-medium tabular-nums',
+                    stats.isPositive ? 'text-emerald-600' : 'text-rose-600'
+                  )}
+                >
+                  {stats.isPositive ? '+' : ''}
+                  {formatCurrency(stats.change, m.baseCurrency, { maximumFractionDigits: 0 })} (
+                  {stats.isPositive ? '+' : ''}
+                  {stats.percentChange.toFixed(1)}%)
+                </span>
+              )}
+            </div>
+          </div>
+          <Tabs
+            value={period}
+            onValueChange={(v) => setPeriod(v as TrendPeriod)}
+            className="w-full sm:w-auto"
+          >
+            <TabsList className="flex h-9 w-full bg-zinc-100/80 p-1 sm:w-auto">
+              <TabsTrigger value="3m" className="flex-1 px-3 text-xs sm:flex-none">
+                3M
+              </TabsTrigger>
+              <TabsTrigger value="6m" className="flex-1 px-3 text-xs sm:flex-none">
+                6M
+              </TabsTrigger>
+              <TabsTrigger value="1y" className="flex-1 px-3 text-xs sm:flex-none">
+                1Y
+              </TabsTrigger>
+              <TabsTrigger value="all" className="flex-1 px-3 text-xs sm:flex-none">
+                All
+              </TabsTrigger>
+            </TabsList>
+          </Tabs>
         </div>
 
-        <p className="sr-only" id="accounts-spending-chart-summary">
-          Total expenses in this window:{' '}
-          {formatCurrency(spendingTotal, m.baseCurrency, {
+        <p className="sr-only" id="accounts-net-wealth-chart-summary">
+          Net worth at the end of the trajectory series:{' '}
+          {formatCurrency(trajectorySummaryNet, m.baseCurrency, {
             minimumFractionDigits: 2,
             maximumFractionDigits: 2,
           })}
           .
         </p>
 
-        {txLoading && transactions.length === 0 ? (
-          <div className="flex h-52 items-center justify-center text-sm text-zinc-500">
-            Loading spending…
+        {quantError ? (
+          <div className="flex h-[280px] items-center justify-center rounded-lg border border-dashed border-zinc-200 bg-zinc-50/50 text-center text-sm text-zinc-500">
+            Could not load wealth trajectory. Check that the API is reachable.
           </div>
-        ) : spendingTotal === 0 ? (
-          <div className="flex h-52 items-center justify-center rounded-lg border border-dashed border-zinc-200 bg-zinc-50/50 text-center text-sm text-zinc-500">
-            No expense activity in this period.
+        ) : quantLoading && !monthlySnapshots?.length ? (
+          <div className="flex h-[280px] items-center justify-center text-sm text-zinc-500">
+            Loading wealth trajectory…
           </div>
         ) : (
           <div
-            className="h-56 w-full min-h-[200px]"
+            className="h-[280px] w-full min-h-[240px]"
             role="img"
-            aria-labelledby="accounts-spending-chart-summary"
+            aria-labelledby="accounts-net-wealth-chart-summary"
           >
-            <Bar data={spendingChartData} options={spendingChartOptions} />
+            <NetWorthTrendChart data={monthlySnapshots} period={period} showPeriodSelector={false} />
           </div>
         )}
       </div>
