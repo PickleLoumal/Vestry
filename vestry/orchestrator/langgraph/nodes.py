@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 import uuid
 from collections.abc import Awaitable, Callable, Mapping
 from contextlib import suppress
@@ -46,6 +47,16 @@ from vestry.runtime import (
     ToolResultEvent,
     VerificationIssue,
 )
+_RAW_REF_MARKER_RE = re.compile(r"\s*\[ref:[A-Za-z0-9_:-]+\]")
+
+
+def _finalize_answer_text(answer_text: str, *, known_fact_ids: set[str]) -> str:
+    second_pass = CitationNormalizer(known_fact_ids)
+    normalized = second_pass.feed(answer_text) + second_pass.flush()
+    sanitized = _RAW_REF_MARKER_RE.sub("", normalized)
+    sanitized = re.sub(r"\s+([,.;:!?])", r"\1", sanitized)
+    sanitized = re.sub(r" {2,}", " ", sanitized).strip()
+    return sanitized
 
 from .graph import GraphNodeServices
 from .retrieval import LangGraphRetrievalService, RetrievalRequest, RetrievalState
@@ -657,6 +668,10 @@ class SynthesisNodeService:
         answer_text = "".join(answer_chunks).strip()
         if answer_text == "":
             raise ValueError("Synthesis completed without emitting answer text")
+        answer_text = _finalize_answer_text(
+            answer_text,
+            known_fact_ids=known_fact_ids,
+        )
 
         state_updates = (
             {"tool_runtime_state": tool_runtime_state.to_dict()}

@@ -78,7 +78,7 @@ def _resolve(given: float | None, auto: float, name: str) -> float:
 
 def _normalize_output(value: Any) -> Any:
     if isinstance(value, BaseModel):
-        return value.model_dump()
+        return _model_dump_json_safe(value)
     if dataclasses.is_dataclass(value):
         return dataclasses.asdict(value)
     try:
@@ -93,6 +93,15 @@ def _normalize_output(value: Any) -> Any:
     if hasattr(value, "__dict__"):
         return value.__dict__
     return value
+
+
+def _model_dump_json_safe(value: Any) -> Any:
+    if not hasattr(value, "model_dump"):
+        return value
+    try:
+        return value.model_dump(mode="json")
+    except TypeError:
+        return value.model_dump()
 
 
 def _build_light_report(
@@ -258,7 +267,7 @@ async def quant_deep_scan_impl(
             fx_rates=fx_rates,
         )
         report_dict = _annotate_deep_scan_report_dict(
-            report.model_dump(),
+            _model_dump_json_safe(report),
             cash_flow_months=cash_flow_months,
         )
         return {
@@ -279,7 +288,7 @@ async def quant_deep_scan_impl(
     )
     result = await agent.execute_with_health(directives)
     report_dict = _annotate_deep_scan_report_dict(
-        result.report.model_dump(),
+        _model_dump_json_safe(result.report),
         cash_flow_months=cash_flow_months,
     )
     return {
@@ -313,7 +322,7 @@ async def quant_get_balance_impl(
         meta={"query_type": "balance"},
     )
     return {
-        "report": report.model_dump(),
+        "report": _model_dump_json_safe(report),
         "health": _health_to_dict(DataHealthReport.healthy()),
         "balance": balance_summary,
     }
@@ -373,7 +382,7 @@ async def quant_get_expenses_impl(
         meta=meta,
     )
     return {
-        "report": report.model_dump(),
+        "report": _model_dump_json_safe(report),
         "health": _health_to_dict(DataHealthReport.healthy()),
         "expense_breakdown": result,
     }
@@ -422,7 +431,7 @@ async def quant_get_income_impl(
         },
     )
     return {
-        "report": report.model_dump(),
+        "report": _model_dump_json_safe(report),
         "health": _health_to_dict(DataHealthReport.healthy()),
         "income_breakdown": result,
     }
@@ -440,7 +449,7 @@ async def quant_get_cashflow_impl(
         meta={"query_type": "cashflow", "months": months},
     )
     return {
-        "report": report.model_dump(),
+        "report": _model_dump_json_safe(report),
         "health": _health_to_dict(DataHealthReport.healthy()),
         "cash_flow": cash_flow,
     }
@@ -462,7 +471,7 @@ async def quant_simulate_spending_impl(
         source=source,
     )
     return {
-        "report": report.model_dump(),
+        "report": _model_dump_json_safe(report),
         "health": _health_to_dict(DataHealthReport.healthy()),
     }
 

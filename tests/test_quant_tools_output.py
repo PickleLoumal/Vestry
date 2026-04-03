@@ -7,7 +7,9 @@ from types import SimpleNamespace
 import pytest
 import vestry
 
+from vestry.agents.quant.models import BurnRate, QuantMetrics, QuantReport, ShockCase, SurvivalRunway
 from vestry.domain.health import DataHealthReport
+from vestry.runtime.contracts import ToolResultEvent
 
 _root = Path(vestry.__file__).resolve().parent
 
@@ -58,6 +60,44 @@ class _StubAgent:
         )
 
 
+class _TupleReportAgent:
+    async def execute_with_health(self, directives):
+        del directives
+        report = QuantReport(
+            metrics=QuantMetrics(
+                burn_rate=BurnRate(
+                    mean=12000.0,
+                    median=11800.0,
+                    std=500.0,
+                    mad=0.0,
+                    volatility="Low",
+                ),
+                survival_runway=SurvivalRunway(
+                    months=6.7,
+                    status="Warning",
+                    recommendation="Reduce burn",
+                ),
+                cash_flow=[],
+                shock_case=ShockCase(
+                    baseline_income=27800.0,
+                    baseline_expense=24000.0,
+                    baseline_net=3800.0,
+                    shock_income=22240.0,
+                    shock_expense=27600.0,
+                    shock_net=-5360.0,
+                    shock_burn=5360.0,
+                    income_drop_pct=0.2,
+                    expense_increase_pct=0.15,
+                    recovery_months=0,
+                ),
+                top_expenses=[("餐饮", "8,500.00 HKD")],
+                income_summary=[("工资", "27,800.00 HKD")],
+            ),
+            meta={"transactions_analyzed": 12},
+        )
+        return SimpleNamespace(report=report, health=DataHealthReport.healthy())
+
+
 @pytest.mark.asyncio
 async def test_quant_deep_scan_impl_emits_meta_for_fact_context() -> None:
     agent = _StubAgent()
@@ -67,3 +107,24 @@ async def test_quant_deep_scan_impl_emits_meta_for_fact_context() -> None:
     assert result["report"]["meta"]["query_type"] == "deep_scan"
     assert result["report"]["meta"]["cash_flow_months"] == 6
     assert result["summary"]["runway_months"] == 6.7
+
+
+@pytest.mark.asyncio
+async def test_quant_deep_scan_impl_returns_json_safe_report_for_tool_events() -> None:
+    agent = _TupleReportAgent()
+
+    result = await quant_deep_scan_impl(agent=agent, cash_flow_months=3)
+
+    assert result["report"]["metrics"]["income_summary"] == [["工资", "27,800.00 HKD"]]
+    assert result["report"]["metrics"]["top_expenses"] == [["餐饮", "8,500.00 HKD"]]
+
+    event = ToolResultEvent(
+        run_id="run_quant_json",
+        sequence=1,
+        call_id="call_quant_json",
+        tool_name="quant_deep_scan",
+        status="success",
+        output=result,
+    )
+
+    assert event.model_dump(mode="json")["output"] == result

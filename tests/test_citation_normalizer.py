@@ -254,6 +254,129 @@ async def test_synthesis_node_service_preserves_fact_contract_in_tool_evidence(
 
 
 @pytest.mark.asyncio
+async def test_synthesis_node_service_finalizes_late_known_raw_refs(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from vestry.orchestrator.langgraph.nodes import SynthesisNodeService
+    from vestry.orchestrator.responses_loop import (
+        RuntimeCompleted,
+        RuntimeTextDelta,
+        RuntimeToolEnd,
+    )
+
+    class _FakeResponsesAgentLoop:
+        def __init__(self, *, client, custom_tool_handlers, tool_registry=None, **kwargs):
+            del client, custom_tool_handlers, tool_registry, kwargs
+
+        async def run(self, **kwargs):
+            del kwargs
+            yield RuntimeTextDelta(text="Runway remains [ref:q_001].")
+            yield RuntimeToolEnd(
+                call_id="call_late_fact_1",
+                tool_name="quant_get_balance",
+                is_native=False,
+                summary="Balance ready",
+                output={},
+                duration_ms=5,
+                facts=[
+                    {
+                        "id": "q_001",
+                        "source": "quant",
+                        "kind": "metric",
+                        "label": "Runway",
+                        "display_value": "4.0 months",
+                        "numeric_value": 4.0,
+                    }
+                ],
+            )
+            yield RuntimeCompleted(
+                response_id="resp_late_fact_1",
+                usage={"input_tokens": 1, "output_tokens": 1, "reasoning_tokens": 0},
+            )
+
+    monkeypatch.setattr(
+        "vestry.orchestrator.langgraph.nodes.get_stream_writer",
+        lambda: (lambda _event: None),
+    )
+    monkeypatch.setattr(
+        "vestry.orchestrator.langgraph.nodes.ResponsesAgentLoop",
+        _FakeResponsesAgentLoop,
+    )
+
+    service = SynthesisNodeService(
+        tool_registry=SimpleNamespace(tools=[], custom_tool_handlers={}),
+        system_prompt_builder=lambda **_: "You are helpful.",
+    )
+
+    result = await service(_graph_context())
+
+    assert result.final_answer is not None
+    assert result.final_answer.text == "Runway remains {{FACT:q_001}}."
+
+
+@pytest.mark.asyncio
+async def test_synthesis_node_service_strips_unknown_raw_refs_from_final_answer(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from vestry.orchestrator.langgraph.nodes import SynthesisNodeService
+    from vestry.orchestrator.responses_loop import (
+        RuntimeCompleted,
+        RuntimeTextDelta,
+        RuntimeToolEnd,
+    )
+
+    class _FakeResponsesAgentLoop:
+        def __init__(self, *, client, custom_tool_handlers, tool_registry=None, **kwargs):
+            del client, custom_tool_handlers, tool_registry, kwargs
+
+        async def run(self, **kwargs):
+            del kwargs
+            yield RuntimeToolEnd(
+                call_id="call_known_fact_1",
+                tool_name="quant_get_expenses",
+                is_native=False,
+                summary="Expenses ready",
+                output={},
+                duration_ms=5,
+                facts=[
+                    {
+                        "id": "q_001",
+                        "source": "quant",
+                        "kind": "metric",
+                        "label": "Travel",
+                        "display_value": "14,981.67 HKD",
+                        "numeric_value": 14981.67,
+                    }
+                ],
+            )
+            yield RuntimeTextDelta(text="Travel total is [ref:q_013].")
+            yield RuntimeCompleted(
+                response_id="resp_unknown_fact_1",
+                usage={"input_tokens": 1, "output_tokens": 1, "reasoning_tokens": 0},
+            )
+
+    monkeypatch.setattr(
+        "vestry.orchestrator.langgraph.nodes.get_stream_writer",
+        lambda: (lambda _event: None),
+    )
+    monkeypatch.setattr(
+        "vestry.orchestrator.langgraph.nodes.ResponsesAgentLoop",
+        _FakeResponsesAgentLoop,
+    )
+
+    service = SynthesisNodeService(
+        tool_registry=SimpleNamespace(tools=[], custom_tool_handlers={}),
+        system_prompt_builder=lambda **_: "You are helpful.",
+    )
+
+    result = await service(_graph_context())
+
+    assert result.final_answer is not None
+    assert "[ref:" not in result.final_answer.text
+    assert result.final_answer.text == "Travel total is."
+
+
+@pytest.mark.asyncio
 async def test_synthesis_node_service_rehydrates_tool_runtime_state_from_context(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
