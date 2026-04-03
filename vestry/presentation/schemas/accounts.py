@@ -6,7 +6,11 @@ Request/Response models for ledger account operations.
 
 from __future__ import annotations
 
+from typing import Literal
+
 from pydantic import BaseModel, ConfigDict, Field
+
+CardNetwork = Literal["generic", "visa", "mastercard"]
 
 
 class AccountUpdateRequest(BaseModel):
@@ -26,6 +30,10 @@ class AccountUpdateRequest(BaseModel):
         None, description="Whether to include this account in net worth calculation"
     )
     notes: str | None = Field(None, description="Account notes")
+    card_network: CardNetwork | None = Field(
+        None,
+        description="Payment card brand for UI (visa, mastercard, generic)",
+    )
 
 
 class AccountCreateRequest(BaseModel):
@@ -40,6 +48,10 @@ class AccountCreateRequest(BaseModel):
     include_net_worth: bool = Field(default=True)
     notes: str | None = Field(default=None)
     display_order: int = Field(default=0, ge=0)
+    card_network: CardNetwork = Field(
+        default="generic",
+        description="Payment card brand for UI (visa, mastercard, generic)",
+    )
 
 
 class AccountResponse(BaseModel):
@@ -57,6 +69,10 @@ class AccountResponse(BaseModel):
     account_role: str | None = Field(None, description="Account role")
     include_net_worth: bool = Field(..., description="Include in net worth")
     notes: str | None = Field(None, description="Account notes")
+    card_network: CardNetwork = Field(
+        ...,
+        description="Payment card brand for UI (visa, mastercard, generic)",
+    )
 
 
 class AccountUpdateResponse(BaseModel):

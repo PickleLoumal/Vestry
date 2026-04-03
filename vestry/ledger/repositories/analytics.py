@@ -24,6 +24,7 @@ from vestry.ledger.models import (
 )
 from vestry.ledger.repositories.base import LedgerRepositoryBase
 from vestry.ledger.repositories.fx import LedgerFxService
+from vestry.ledger.services.account_balance import compute_account_balances
 
 
 class LedgerAnalyticsRepository(LedgerRepositoryBase):
@@ -323,9 +324,12 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
 
             # Accounts are global in this schema, but analytics are computed against
             # the canonical ledger transaction stream.
-            stmt = select(AccountModel).where(AccountModel.ledger_id == ledger_id)
+            stmt = select(AccountModel).where(
+                AccountModel.ledger_id == ledger_id,
+                AccountModel.is_system.is_(False),
+            )
             accounts = (await session.execute(stmt)).scalars().all()
-            balances = await self._compute_balances(
+            balances = await compute_account_balances(
                 session=session,
                 ledger_id=ledger_id,
                 accounts=accounts,
@@ -917,90 +921,6 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                 continue
             total += float(row["amount_base"])
         return total
-
-    async def _compute_balances(
-        self,
-        *,
-        session,
-        ledger_id,
-        accounts: list[AccountModel],
-    ) -> dict[Any, Decimal]:
-        """Compute per-account balances using RAW amounts (no FX).
-
-        opening_balance was back-calculated from raw tx amounts,
-        so deltas here must also use raw amounts to stay consistent.
-        FX conversion belongs at the reporting/aggregation layer only.
-        """
-        balances: dict[Any, Decimal] = {account.id: account.opening_balance for account in accounts}
-        account_ids = set(balances.keys())
-
-        outgoing_rows = (
-            await session.execute(
-                select(
-                    TransactionModel.account_id,
-                    func.coalesce(
-                        func.sum(
-                            case(
-                                (TransactionModel.type == "income", TransactionModel.amount),
-                                (TransactionModel.type == "expense", -TransactionModel.amount),
-                                (TransactionModel.type == "transfer", -TransactionModel.amount),
-                                else_=0,
-                            )
-                        ),
-                        0,
-                    ).label("delta"),
-                )
-                .where(
-                    TransactionModel.ledger_id == ledger_id,
-                    TransactionModel.journal_entry_id.is_(None),
-                    TransactionModel.account_id.in_(account_ids) if account_ids else True,
-                )
-                .group_by(TransactionModel.account_id)
-            )
-        ).all()
-        for account_id, delta in outgoing_rows:
-            balances[account_id] = balances.get(account_id, Decimal("0")) + Decimal(str(delta or 0))
-
-        incoming_transfer_rows = (
-            await session.execute(
-                select(
-                    TransactionModel.counter_account_id,
-                    func.coalesce(func.sum(TransactionModel.amount), 0).label("delta"),
-                )
-                .where(
-                    TransactionModel.ledger_id == ledger_id,
-                    TransactionModel.journal_entry_id.is_(None),
-                    TransactionModel.type == "transfer",
-                    TransactionModel.counter_account_id.is_not(None),
-                    TransactionModel.counter_account_id.in_(account_ids) if account_ids else True,
-                )
-                .group_by(TransactionModel.counter_account_id)
-            )
-        ).all()
-        for account_id, delta in incoming_transfer_rows:
-            if account_id is None:
-                continue
-            balances[account_id] = balances.get(account_id, Decimal("0")) + Decimal(str(delta or 0))
-
-        journal_rows = (
-            await session.execute(
-                select(
-                    PostingModel.account_id,
-                    func.coalesce(func.sum(PostingModel.amount_signed), 0).label("delta"),
-                )
-                .select_from(PostingModel)
-                .join(JournalEntryModel, PostingModel.journal_entry_id == JournalEntryModel.id)
-                .where(
-                    JournalEntryModel.ledger_id == ledger_id,
-                    PostingModel.account_id.in_(account_ids) if account_ids else True,
-                )
-                .group_by(PostingModel.account_id)
-            )
-        ).all()
-        for account_id, delta in journal_rows:
-            balances[account_id] = balances.get(account_id, Decimal("0")) + Decimal(str(delta or 0))
-
-        return balances
 
     def _resolve_period_bounds(
         self,

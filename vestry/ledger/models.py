@@ -59,6 +59,25 @@ class AccountModel(Base):
     include_in_net_worth: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     display_order: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    card_network: Mapped[str] = mapped_column(
+        String(16),
+        nullable=False,
+        default="generic",
+        server_default="generic",
+    )
+    is_system: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=False,
+        server_default="false",
+    )
+    system_purpose: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    linked_account_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("accounts.id", ondelete="CASCADE"),
+        nullable=True,
+        index=True,
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,
@@ -329,6 +348,62 @@ class TransactionModel(Base):
     category: Mapped["CategoryModel | None"] = relationship(back_populates="transactions")
     journal_entry: Mapped["JournalEntryModel | None"] = relationship(
         back_populates="transaction_projection"
+    )
+
+
+class AccountReconciliationModel(Base):
+    __tablename__ = "account_reconciliations"
+    __table_args__ = (
+        Index(
+            "ux_account_reconciliations_ledger_idempotency",
+            "ledger_id",
+            "idempotency_key",
+            unique=True,
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    ledger_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("ledgers.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    account_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("accounts.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    currency: Mapped[str] = mapped_column(String(3), nullable=False)
+    balance_before: Mapped[Decimal] = mapped_column(Numeric(18, 2), nullable=False)
+    target_balance: Mapped[Decimal] = mapped_column(Numeric(18, 2), nullable=False)
+    difference_amount: Mapped[Decimal] = mapped_column(Numeric(18, 2), nullable=False)
+    balance_after: Mapped[Decimal] = mapped_column(Numeric(18, 2), nullable=False)
+    correction_transaction_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("transactions.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    idempotency_key: Mapped[str] = mapped_column(String(255), nullable=False)
+    status: Mapped[str] = mapped_column(
+        String(32),
+        nullable=False,
+        default="posted",
+        server_default="posted",
+    )
+    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    trigger_source: Mapped[str] = mapped_column(
+        String(64),
+        nullable=False,
+        default="account_detail_inline_edit",
+        server_default="account_detail_inline_edit",
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
     )
 
 

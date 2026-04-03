@@ -44,6 +44,8 @@ class Transaction:
     category_path: str | None = None
     source_account: str | None = None
     destination_account: str | None = None
+    source_account_id: str | None = None
+    destination_account_id: str | None = None
     source_type: str | None = None
     destination_type: str | None = None
     tags: list[str] = field(default_factory=list)
@@ -93,6 +95,8 @@ class Transaction:
             category_path=self.category_path,
             source_account=self.source_account,
             destination_account=self.destination_account,
+            source_account_id=self.source_account_id,
+            destination_account_id=self.destination_account_id,
             source_type=self.source_type,
             destination_type=self.destination_type,
             tags=self.tags.copy(),

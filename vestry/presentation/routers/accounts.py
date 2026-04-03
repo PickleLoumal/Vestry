@@ -10,6 +10,11 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Path
 
+from vestry.application.services.reconciliation import (
+    AccountReconciliationService,
+    ReconciliationError,
+    ReconciliationStaleBalanceError,
+)
 from vestry.ledger.repositories.account import LedgerAccountRepository
 from vestry.presentation.dependencies import verify_bearer_token
 from vestry.presentation.schemas.accounts import (
@@ -20,12 +25,90 @@ from vestry.presentation.schemas.accounts import (
     AccountUpdateRequest,
     AccountUpdateResponse,
 )
+from vestry.presentation.schemas.reconciliations import (
+    ReconciliationRecordResponse,
+    TargetBalanceReconcileRequest,
+    TargetBalanceReconcileResponse,
+)
 
 router = APIRouter()
 
 
 def _get_repo() -> LedgerAccountRepository:
     return LedgerAccountRepository()
+
+
+@router.post(
+    "/{account_id}/reconciliations/target-balance",
+    dependencies=[Depends(verify_bearer_token)],
+    response_model=TargetBalanceReconcileResponse,
+)
+async def reconcile_account_target_balance(
+    request: TargetBalanceReconcileRequest,
+    account_id: str = Path(..., description="Ledger account ID"),
+) -> TargetBalanceReconcileResponse:
+    svc = AccountReconciliationService()
+    try:
+        raw = await svc.apply_target_balance(
+            account_id=account_id,
+            target_balance=request.target_balance,
+            currency=request.currency,
+            expected_current_balance=request.expected_current_balance,
+            idempotency_key=request.idempotency_key,
+            notes=request.notes,
+        )
+    except ReconciliationStaleBalanceError as exc:
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "error": "stale_balance",
+                "current_balance": float(exc.current_balance),
+            },
+        ) from exc
+    except ReconciliationError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+    return TargetBalanceReconcileResponse(
+        reconciliation=ReconciliationRecordResponse.model_validate(raw["reconciliation"]),
+        idempotent_retry=bool(raw.get("idempotent_retry")),
+    )
+
+
+@router.get(
+    "/{account_id}/reconciliations",
+    dependencies=[Depends(verify_bearer_token)],
+    response_model=list[ReconciliationRecordResponse],
+)
+async def list_account_reconciliations(
+    account_id: str = Path(..., description="Ledger account ID"),
+) -> list[ReconciliationRecordResponse]:
+    repo = _get_repo()
+    if not await repo.get_account_by_id(account_id):
+        raise HTTPException(status_code=404, detail=f"Account {account_id} not found")
+    svc = AccountReconciliationService()
+    rows = await svc.list_reconciliations(account_id=account_id)
+    return [ReconciliationRecordResponse.model_validate(r) for r in rows]
+
+
+@router.get(
+    "/{account_id}/reconciliations/{reconciliation_id}",
+    dependencies=[Depends(verify_bearer_token)],
+    response_model=ReconciliationRecordResponse,
+)
+async def get_account_reconciliation(
+    account_id: str = Path(..., description="Ledger account ID"),
+    reconciliation_id: str = Path(..., description="Reconciliation row ID"),
+) -> ReconciliationRecordResponse:
+    svc = AccountReconciliationService()
+    row = await svc.get_reconciliation(
+        account_id=account_id,
+        reconciliation_id=reconciliation_id,
+    )
+    if row is None:
+        raise HTTPException(status_code=404, detail="Reconciliation not found")
+    return ReconciliationRecordResponse.model_validate(row)
 
 
 @router.get("/{account_id}", dependencies=[Depends(verify_bearer_token)])
@@ -59,6 +142,7 @@ async def get_account(
             account_role=account_data.get("account_role"),
             include_net_worth=account_data.get("include_net_worth", True),
             notes=account_data.get("notes"),
+            card_network=account_data.get("card_network") or "generic",
         )
     except HTTPException:
         raise
@@ -97,6 +181,7 @@ async def update_account(
             account_role=request.account_role,
             include_net_worth=request.include_net_worth,
             notes=request.notes,
+            card_network=request.card_network,
         )
 
         if not updated_account:
@@ -115,6 +200,7 @@ async def update_account(
             account_role=updated_account.get("account_role"),
             include_net_worth=updated_account.get("include_net_worth", True),
             notes=updated_account.get("notes"),
+            card_network=updated_account.get("card_network") or "generic",
         )
 
         return AccountUpdateResponse(
@@ -177,6 +263,7 @@ async def create_account(request: AccountCreateRequest) -> AccountCreateResponse
             include_net_worth=request.include_net_worth,
             notes=request.notes,
             display_order=request.display_order,
+            card_network=request.card_network,
         )
         return AccountCreateResponse(
             success=True,
@@ -189,6 +276,7 @@ async def create_account(request: AccountCreateRequest) -> AccountCreateResponse
                 account_role=created.get("account_role"),
                 include_net_worth=created.get("include_net_worth", True),
                 notes=created.get("notes"),
+                card_network=created.get("card_network") or "generic",
             ),
             message="Account created successfully",
         )

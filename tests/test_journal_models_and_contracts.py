@@ -160,6 +160,38 @@ def test_foreign_purchase_builds_settlement_postings_and_fx_context() -> None:
     assert spec.fx_execution.executed_rate == Decimal("0.0525")
 
 
+def test_reconciliation_entry_builds_transfer_postings() -> None:
+    spec = build_journal_spec(
+        JournalCommand(
+            entry_kind="reconciliation",
+            occurred_at=date(2026, 4, 3),
+            description="Statement reconcile",
+            primary_category_id=None,
+            source_account_id="contra-1",
+            destination_account_id="user-1",
+            original_money=Money(amount=Decimal("25.00"), currency="hkd"),
+            settled_money=None,
+            executed_fx_rate=None,
+            fx_rate_source=None,
+            fx_fee_money=None,
+            fx_fee_category_id=None,
+            source_type="reconciliation",
+            source_id="idemp-1",
+            external_ref=None,
+            status="posted",
+        ),
+        account_currency_map={"contra-1": "HKD", "user-1": "HKD"},
+    )
+
+    assert spec.entry_kind == "reconciliation"
+    assert len(spec.postings) == 2
+    src, dst = spec.postings
+    assert src.account_id == "contra-1"
+    assert src.amount_signed == Decimal("-25.00")
+    assert dst.account_id == "user-1"
+    assert dst.amount_signed == Decimal("25.00")
+
+
 def test_posting_currency_must_match_account_default_currency() -> None:
     with pytest.raises(ValueError, match="default currency"):
         build_journal_spec(

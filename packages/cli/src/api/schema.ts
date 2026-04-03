@@ -1249,6 +1249,12 @@ export interface components {
              * @default 0
              */
             display_order: number;
+            /**
+             * Card Network
+             * @description Payment card brand for UI
+             * @default generic
+             */
+            card_network?: "generic" | "visa" | "mastercard";
         };
         /**
          * AccountCreateResponse
@@ -1345,6 +1351,11 @@ export interface components {
              * @description Account notes
              */
             notes?: string | null;
+            /**
+             * Card Network
+             * @description Payment card brand for UI
+             */
+            card_network: "generic" | "visa" | "mastercard";
         };
         /**
          * AccountUpdateRequest
@@ -1376,6 +1387,11 @@ export interface components {
              * @description Account notes
              */
             notes?: string | null;
+            /**
+             * Card Network
+             * @description Payment card brand for UI
+             */
+            card_network?: "generic" | "visa" | "mastercard";
         };
         /**
          * AccountUpdateResponse

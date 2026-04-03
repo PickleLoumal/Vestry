@@ -19,6 +19,7 @@ JOURNAL_ENTRY_KINDS = {
     "subscription_charge",
     "installment_charge",
     "adjustment",
+    "reconciliation",
 }
 
 EXPENSE_ENTRY_KINDS = {
@@ -161,7 +162,7 @@ def build_journal_spec(
     *,
     account_currency_map: dict[str, str],
 ) -> JournalSpec:
-    if command.entry_kind in {"transfer", "fx_exchange"}:
+    if command.entry_kind in {"transfer", "fx_exchange", "reconciliation"}:
         return _build_transfer_like_spec(command, account_currency_map=account_currency_map)
     return _build_single_account_spec(command, account_currency_map=account_currency_map)
 
@@ -237,7 +238,7 @@ def _build_transfer_like_spec(
 
     source_currency = _account_currency(command.source_account_id, account_currency_map)
     source_money = command.original_money
-    if command.entry_kind == "transfer":
+    if command.entry_kind in {"transfer", "reconciliation"}:
         destination_money = command.settled_money or command.original_money
     else:
         if command.settled_money is None:

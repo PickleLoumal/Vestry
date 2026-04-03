@@ -461,6 +461,9 @@ class TransactionWriteService(LedgerRepositoryBase):
             )
         ).scalars().all()
         mapped = {row.id: row for row in rows}
+        for row in rows:
+            if row.is_system and getattr(row, "system_purpose", None) != "reconciliation_contra":
+                raise ValueError("System accounts cannot be used in user transactions")
         missing = [account_id for account_id in account_ids if account_id not in mapped]
         if missing:
             raise ValueError("Account not found")
