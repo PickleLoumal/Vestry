@@ -1,27 +1,21 @@
-import { useState, useEffect, useMemo } from 'react'
-import { ArrowLeftRight } from 'lucide-react'
-import { Button } from '../ui/Button'
-import { TransactionTypeSelector, type TransactionType } from './TransactionTypeSelector'
-import { AiParseInput } from './AiParseInput'
-import { useAccountsForType, useCreateTransaction, useUpdateTransaction } from './api'
 import { useListCategoriesCategoriesGet } from '@/shared/api'
-import {
-  buildCategoryTree,
-  getCategoryIcon,
-  resolveActiveParentCategoryId,
-} from './categoryUi'
+import { ArrowLeftRight } from 'lucide-react'
+import { useEffect, useMemo, useState } from 'react'
 import { cn } from '../../lib/utils'
-import type { TransactionResponse, TransactionParseResponse } from './types'
+import { Button } from '../ui/Button'
+import { Spinner } from '../ui/spinner'
+import { AiParseInput } from './AiParseInput'
+import { type TransactionType, TransactionTypeSelector } from './TransactionTypeSelector'
+import { useAccountsForType, useCreateTransaction } from './api'
+import { buildCategoryTree, getCategoryIcon, resolveActiveParentCategoryId } from './categoryUi'
+import type { TransactionParseResponse } from './types'
 
 interface QuickAddFormProps {
-  editingTransaction?: TransactionResponse | null
   prefillFromParse?: TransactionParseResponse | null
   selectedTag?: string
   onSuccess?: () => void
-  onCancelEdit?: () => void
   onClearPrefill?: () => void
   onParsed?: (parsed: TransactionParseResponse) => void
-  onSaveSuccess?: () => void
   className?: string
 }
 
@@ -33,20 +27,11 @@ function isLedgerTag(tag: string): tag is LedgerTag {
   return TAG_OPTIONS.includes(tag as LedgerTag)
 }
 
-function resolveFormTag(
-  transaction: TransactionResponse | null | undefined,
-  selectedTag: string
-): LedgerTag {
-  const existingTag = transaction?.tags?.find((tag): tag is LedgerTag => isLedgerTag(tag))
-  if (existingTag) return existingTag
+function resolveFormTag(selectedTag: string): LedgerTag {
   if (isLedgerTag(selectedTag)) return selectedTag
   return DEFAULT_TAG
 }
 
-function mergeFormTag(existingTags: string[] | undefined, formTag: string): string[] {
-  const preservedTags = (existingTags ?? []).filter((tag) => !isLedgerTag(tag))
-  return [...preservedTags, formTag]
-}
 
 function getTodayISO(): string {
   // Use local date, not UTC, to avoid timezone issues
@@ -58,17 +43,14 @@ function getTodayISO(): string {
 }
 
 export function QuickAddForm({
-  editingTransaction,
   prefillFromParse,
   selectedTag = 'all',
   onSuccess,
-  onCancelEdit,
   onClearPrefill,
   onParsed,
-  onSaveSuccess,
   className,
 }: QuickAddFormProps) {
-  const isEditing = !!editingTransaction
+  const isEditing = false
 
   // Form state
   const [type, setType] = useState<TransactionType>('expense')
@@ -79,56 +61,24 @@ export function QuickAddForm({
   const [destinationAccountId, setDestinationAccountId] = useState('')
   const [categoryId, setCategoryId] = useState('')
   const [activeParentCategoryId, setActiveParentCategoryId] = useState('')
-  const [formTag, setFormTag] = useState<string>(() =>
-    resolveFormTag(editingTransaction, selectedTag)
-  )
+  const [formTag, setFormTag] = useState<string>(() => resolveFormTag(selectedTag))
 
   // API queries
   const { data: accountsData, isLoading: accountsLoading } = useAccountsForType(type)
   const createTransaction = useCreateTransaction()
-  const updateTransaction = useUpdateTransaction()
 
   // Fetch ALL categories (not ledger-scoped) — categories are shared across ledgers
   const { data: categoriesRes } = useListCategoriesCategoriesGet()
 
-  // Populate form when editing
   useEffect(() => {
-    if (editingTransaction) {
-      setType(editingTransaction.type as TransactionType)
-      setAmount(String(editingTransaction.amount))
-      setDescription(editingTransaction.description)
-      setDate(editingTransaction.date)
-      setCategoryId(editingTransaction.category_id || '')
-      setActiveParentCategoryId('')
-      setFormTag(resolveFormTag(editingTransaction, selectedTag))
-    }
-  }, [editingTransaction, selectedTag])
-
-  useEffect(() => {
-    if (!editingTransaction && isLedgerTag(selectedTag)) {
+    if (isLedgerTag(selectedTag)) {
       setFormTag(selectedTag)
     }
-  }, [editingTransaction, selectedTag])
-
-  // Match source / destination when editing
-  useEffect(() => {
-    if (editingTransaction && accountsData) {
-      const sourceMatch = accountsData.source_accounts?.find(
-        (acc) => acc.name === editingTransaction.source_account
-      )
-      if (sourceMatch) setSourceAccountId(sourceMatch.id)
-      if (editingTransaction.type === 'transfer') {
-        const destMatch = accountsData.destination_accounts?.find(
-          (acc) => acc.name === editingTransaction.destination_account
-        )
-        if (destMatch) setDestinationAccountId(destMatch.id)
-      }
-    }
-  }, [editingTransaction, accountsData])
+  }, [selectedTag])
 
   // Populate form when AI parse result is provided (create mode with prefill)
   useEffect(() => {
-    if (prefillFromParse && !editingTransaction) {
+    if (prefillFromParse) {
       setType(prefillFromParse.type)
       setAmount(String(prefillFromParse.amount))
       setDescription(prefillFromParse.description)
@@ -142,16 +92,16 @@ export function QuickAddForm({
         setDestinationAccountId(prefillFromParse.destination_account_id)
       }
     }
-  }, [prefillFromParse, editingTransaction])
+  }, [prefillFromParse])
 
   // Resolve source account for prefill when accounts load (if not already set)
   useEffect(() => {
-    if (prefillFromParse && !editingTransaction && accountsData && !prefillFromParse.source_account_id) {
+    if (prefillFromParse && accountsData && !prefillFromParse.source_account_id) {
       if (accountsData.source_accounts?.length && !sourceAccountId) {
         setSourceAccountId(accountsData.source_accounts[0].id)
       }
     }
-  }, [prefillFromParse, editingTransaction, accountsData, sourceAccountId])
+  }, [prefillFromParse, accountsData, sourceAccountId])
 
   // Reset accounts when type changes (skip when applying AI prefill)
   useEffect(() => {
@@ -181,7 +131,12 @@ export function QuickAddForm({
   }, [type, accountsData, sourceAccountId])
 
   useEffect(() => {
-    if (type !== 'transfer' || !sourceAccountId || !destinationAccountId || sourceAccountId !== destinationAccountId) {
+    if (
+      type !== 'transfer' ||
+      !sourceAccountId ||
+      !destinationAccountId ||
+      sourceAccountId !== destinationAccountId
+    ) {
       return
     }
     const dests = accountsData?.destination_accounts ?? []
@@ -198,12 +153,7 @@ export function QuickAddForm({
     setSourceAccountId('')
     setDestinationAccountId('')
     setType('expense')
-    setFormTag(resolveFormTag(null, selectedTag))
-  }
-
-  const handleCancel = () => {
-    resetForm()
-    onCancelEdit?.()
+    setFormTag(resolveFormTag(selectedTag))
   }
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -213,55 +163,34 @@ export function QuickAddForm({
       !amount ||
       !description ||
       !sourceAccountId ||
-      (type === 'transfer' &&
-        (!destinationAccountId || destinationAccountId === sourceAccountId))
+      (type === 'transfer' && (!destinationAccountId || destinationAccountId === sourceAccountId))
     ) {
       return
     }
 
     try {
-      if (isEditing && editingTransaction) {
-        const result = await updateTransaction.mutateAsync({
-          id: editingTransaction.id,
-          type,
-          amount: parseFloat(amount),
-          description,
-          date,
-          source_account_id: sourceAccountId,
-          ...(type === 'transfer' ? { destination_account_id: destinationAccountId } : {}),
-          category_id: categoryId || null,
-          tags: updateTags,
-        })
+      const result = await createTransaction.mutateAsync({
+        type,
+        amount: Number.parseFloat(amount),
+        description,
+        date,
+        source_account_id: sourceAccountId,
+        ...(type === 'transfer' ? { destination_account_id: destinationAccountId } : {}),
+        category_id: categoryId || null,
+        tags: createTags,
+      })
 
-        if (result.success) {
-          resetForm()
-          onCancelEdit?.()
-          onSuccess?.()
-        }
-      } else {
-        const result = await createTransaction.mutateAsync({
-          type,
-          amount: parseFloat(amount),
-          description,
-          date,
-          source_account_id: sourceAccountId,
-          ...(type === 'transfer' ? { destination_account_id: destinationAccountId } : {}),
-          category_id: categoryId || null,
-          tags: createTags,
-        })
-
-        if (result.success) {
-          resetForm()
-          onClearPrefill?.()
-          onSuccess?.()
-        }
+      if (result.success) {
+        resetForm()
+        onClearPrefill?.()
+        onSuccess?.()
       }
     } catch (error) {
       console.error('Failed to save transaction:', error)
     }
   }
 
-  const isPending = createTransaction.isPending || updateTransaction.isPending
+  const isPending = createTransaction.isPending
 
   const sourceAccounts = accountsData?.source_accounts || []
   const categories =
@@ -272,9 +201,9 @@ export function QuickAddForm({
     () => buildCategoryTree(categories, type),
     [categories, type]
   )
-  const selectedCategory = categoryId ? categoryById.get(categoryId) ?? null : null
+  const selectedCategory = categoryId ? (categoryById.get(categoryId) ?? null) : null
   const subcategoryOptions = activeParentCategoryId
-    ? subcategoryMap.get(activeParentCategoryId) ?? []
+    ? (subcategoryMap.get(activeParentCategoryId) ?? [])
     : []
   const selectedCategoryPath = selectedCategory?.full_path ?? selectedCategory?.name ?? null
 
@@ -310,24 +239,23 @@ export function QuickAddForm({
   const sourceLabel = type === 'income' ? 'Source' : 'Account'
   const destinationAccounts = accountsData?.destination_accounts || []
   const transferAccountsValid =
-    type !== 'transfer' ||
-    (!!destinationAccountId && destinationAccountId !== sourceAccountId)
+    type !== 'transfer' || (!!destinationAccountId && destinationAccountId !== sourceAccountId)
   const createTags = [formTag]
-  const updateTags = mergeFormTag(editingTransaction?.tags, formTag)
 
   return (
-    <div className={cn(
-      // min-h-full: match parent aside (lg:h-[calc(100vh-54px)]); avoid min-h-screen
-      // forcing 100vh inside a shorter column and causing pointless vertical scroll.
-      'p-12 lg:p-20 min-h-full flex flex-col justify-center relative overflow-hidden transition-colors duration-500 font-sans',
-      isEditing ? 'bg-zinc-900' : 'bg-white',
-      className
-    )}>
+    <div
+      className={cn(
+        // min-h-full: match parent aside (lg:h-[calc(100vh-54px)]); avoid min-h-screen
+        // forcing 100vh inside a shorter column and causing pointless vertical scroll.
+        'p-12 lg:p-20 min-h-full flex flex-col justify-center relative overflow-hidden transition-colors duration-500 font-sans',
+        isEditing ? 'bg-zinc-900' : 'bg-white',
+        className
+      )}
+    >
       {/* Background Noise Texture */}
       <div className="absolute inset-0 bg-noise opacity-50 pointer-events-none" />
 
       <form onSubmit={handleSubmit} className="max-w-xl w-full mx-auto space-y-20 relative z-10">
-        
         {/* Header / Type Selector */}
         <div className="space-y-8 animate-slide-up" style={{ animationDelay: '0.1s' }}>
           <TransactionTypeSelector
@@ -346,7 +274,7 @@ export function QuickAddForm({
             value={amount}
             onChange={(e) => {
               // Allow digits and one decimal point (half-width . or full-width ．)
-              let val = e.target.value.replace(/[\uFF0E，]/g, '.')  // full-width period/comma → .
+              const val = e.target.value.replace(/[\uFF0E，]/g, '.') // full-width period/comma → .
               if (val === '' || /^\d*\.?\d*$/.test(val)) {
                 setAmount(val)
               }
@@ -358,22 +286,30 @@ export function QuickAddForm({
             className={cn(
               'w-full py-4 text-8xl lg:text-9xl font-light tracking-tighter bg-transparent',
               'border-none focus:outline-none focus:ring-0',
-              isEditing ? 'placeholder:text-zinc-800 text-white' : 'placeholder:text-zinc-100 text-zinc-900',
+              isEditing
+                ? 'placeholder:text-zinc-800 text-white'
+                : 'placeholder:text-zinc-100 text-zinc-900',
               'transition-colors duration-300',
               'disabled:opacity-50'
             )}
           />
-          <span className={cn(
-            "absolute top-4 -left-16 text-3xl font-light mt-6 select-none transition-colors",
-            isEditing ? "text-zinc-700 group-hover:text-zinc-600" : "text-zinc-200 group-hover:text-zinc-300"
-          )}>
+          <span
+            className={cn(
+              'absolute top-4 -left-16 text-3xl font-light mt-6 select-none transition-colors',
+              isEditing
+                ? 'text-zinc-700 group-hover:text-zinc-600'
+                : 'text-zinc-200 group-hover:text-zinc-300'
+            )}
+          >
             HK$
           </span>
         </div>
 
         {/* Main Details Grid */}
-        <div className="grid grid-cols-1 gap-16 animate-slide-up" style={{ animationDelay: '0.3s' }}>
-          
+        <div
+          className="grid grid-cols-1 gap-16 animate-slide-up"
+          style={{ animationDelay: '0.3s' }}
+        >
           {/* Description */}
           <div className="group relative">
             <input
@@ -383,31 +319,44 @@ export function QuickAddForm({
               required
               disabled={isPending}
               className={cn(
-                "w-full text-3xl font-light border-b pb-4 focus:outline-none transition-all bg-transparent",
-                isEditing 
-                  ? "border-zinc-800 focus:border-white text-white placeholder:text-zinc-700" 
-                  : "border-zinc-100 focus:border-zinc-900 text-zinc-900 placeholder:text-zinc-200"
+                'w-full text-3xl font-light border-b pb-4 focus:outline-none transition-all bg-transparent',
+                isEditing
+                  ? 'border-zinc-800 focus:border-white text-white placeholder:text-zinc-700'
+                  : 'border-zinc-100 focus:border-zinc-900 text-zinc-900 placeholder:text-zinc-200'
               )}
             />
-            <span className={cn(
-              "absolute bottom-0 left-0 w-full h-px scale-x-0 group-focus-within:scale-x-100 transition-transform duration-500 origin-left",
-              isEditing ? "bg-white" : "bg-zinc-900"
-            )} />
+            <span
+              className={cn(
+                'absolute bottom-0 left-0 w-full h-px scale-x-0 group-focus-within:scale-x-100 transition-transform duration-500 origin-left',
+                isEditing ? 'bg-white' : 'bg-zinc-900'
+              )}
+            />
           </div>
 
           {/* Date | Account & Category */}
           <div className="grid grid-cols-2 gap-x-16 gap-y-16">
             {/* Date */}
             <div className="group relative">
-              <label className={cn("block text-[11px] font-medium mb-4 transition-colors", isEditing ? "text-zinc-600 group-focus-within:text-white" : "text-zinc-500 group-focus-within:text-zinc-900")}>Date</label>
+              <label
+                className={cn(
+                  'block text-[11px] font-medium mb-4 transition-colors',
+                  isEditing
+                    ? 'text-zinc-600 group-focus-within:text-white'
+                    : 'text-zinc-500 group-focus-within:text-zinc-900'
+                )}
+              >
+                Date
+              </label>
               <input
                 type="date"
                 value={date}
                 onChange={(e) => setDate(e.target.value)}
                 disabled={isPending}
                 className={cn(
-                  "w-full text-lg font-light border-b pb-2 focus:outline-none transition-colors bg-transparent font-mono",
-                  isEditing ? "border-zinc-800 focus:border-white text-white" : "border-zinc-100 focus:border-zinc-900 text-zinc-900"
+                  'w-full text-lg font-light border-b pb-2 focus:outline-none transition-colors bg-transparent font-mono',
+                  isEditing
+                    ? 'border-zinc-800 focus:border-white text-white'
+                    : 'border-zinc-100 focus:border-zinc-900 text-zinc-900'
                 )}
               />
             </div>
@@ -417,17 +366,30 @@ export function QuickAddForm({
               <div className="col-span-2">
                 <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-end gap-x-3 sm:gap-x-5">
                   <div className="group relative min-w-0">
-                    <label className={cn("block text-[11px] font-medium mb-4 transition-colors", isEditing ? "text-zinc-600 group-focus-within:text-white" : "text-zinc-500 group-focus-within:text-zinc-900")}>From</label>
+                    <label
+                      className={cn(
+                        'block text-[11px] font-medium mb-4 transition-colors',
+                        isEditing
+                          ? 'text-zinc-600 group-focus-within:text-white'
+                          : 'text-zinc-500 group-focus-within:text-zinc-900'
+                      )}
+                    >
+                      From
+                    </label>
                     <select
                       value={sourceAccountId}
                       onChange={(e) => setSourceAccountId(e.target.value)}
                       disabled={isPending || accountsLoading}
                       className={cn(
-                        "w-full min-w-0 text-lg font-light border-b pb-2 focus:outline-none transition-colors bg-transparent appearance-none cursor-pointer",
-                        isEditing ? "border-zinc-800 focus:border-white text-white" : "border-zinc-100 focus:border-zinc-900 text-zinc-900"
+                        'w-full min-w-0 text-lg font-light border-b pb-2 focus:outline-none transition-colors bg-transparent appearance-none cursor-pointer',
+                        isEditing
+                          ? 'border-zinc-800 focus:border-white text-white'
+                          : 'border-zinc-100 focus:border-zinc-900 text-zinc-900'
                       )}
                     >
-                      <option value="" disabled className="text-zinc-900">{accountsLoading ? 'Loading...' : 'Select'}</option>
+                      <option value="" disabled className="text-zinc-900">
+                        {accountsLoading ? 'Loading...' : 'Select'}
+                      </option>
                       {sourceAccounts.map((acc) => (
                         <option key={acc.id} value={acc.id} className="text-zinc-900">
                           {acc.name}
@@ -439,23 +401,36 @@ export function QuickAddForm({
                     <ArrowLeftRight
                       className={cn(
                         'size-[18px] sm:size-5',
-                        isEditing ? 'text-zinc-500' : 'text-zinc-400',
+                        isEditing ? 'text-zinc-500' : 'text-zinc-400'
                       )}
                       strokeWidth={1.25}
                     />
                   </div>
                   <div className="group relative min-w-0">
-                    <label className={cn("block text-[11px] font-medium mb-4 transition-colors", isEditing ? "text-zinc-600 group-focus-within:text-white" : "text-zinc-500 group-focus-within:text-zinc-900")}>To</label>
+                    <label
+                      className={cn(
+                        'block text-[11px] font-medium mb-4 transition-colors',
+                        isEditing
+                          ? 'text-zinc-600 group-focus-within:text-white'
+                          : 'text-zinc-500 group-focus-within:text-zinc-900'
+                      )}
+                    >
+                      To
+                    </label>
                     <select
                       value={destinationAccountId}
                       onChange={(e) => setDestinationAccountId(e.target.value)}
                       disabled={isPending || accountsLoading}
                       className={cn(
-                        "w-full min-w-0 text-lg font-light border-b pb-2 focus:outline-none transition-colors bg-transparent appearance-none cursor-pointer",
-                        isEditing ? "border-zinc-800 focus:border-white text-white" : "border-zinc-100 focus:border-zinc-900 text-zinc-900"
+                        'w-full min-w-0 text-lg font-light border-b pb-2 focus:outline-none transition-colors bg-transparent appearance-none cursor-pointer',
+                        isEditing
+                          ? 'border-zinc-800 focus:border-white text-white'
+                          : 'border-zinc-100 focus:border-zinc-900 text-zinc-900'
                       )}
                     >
-                      <option value="" disabled className="text-zinc-900">{accountsLoading ? 'Loading...' : 'Select'}</option>
+                      <option value="" disabled className="text-zinc-900">
+                        {accountsLoading ? 'Loading...' : 'Select'}
+                      </option>
                       {destinationAccounts.map((acc) => (
                         <option key={acc.id} value={acc.id} className="text-zinc-900">
                           {acc.name}
@@ -466,18 +441,31 @@ export function QuickAddForm({
                 </div>
               </div>
             ) : (
-              <div className={cn("group relative", !showType && "col-span-2")}>
-                <label className={cn("block text-[11px] font-medium mb-4 transition-colors", isEditing ? "text-zinc-600 group-focus-within:text-white" : "text-zinc-500 group-focus-within:text-zinc-900")}>{sourceLabel}</label>
+              <div className={cn('group relative', !showType && 'col-span-2')}>
+                <label
+                  className={cn(
+                    'block text-[11px] font-medium mb-4 transition-colors',
+                    isEditing
+                      ? 'text-zinc-600 group-focus-within:text-white'
+                      : 'text-zinc-500 group-focus-within:text-zinc-900'
+                  )}
+                >
+                  {sourceLabel}
+                </label>
                 <select
                   value={sourceAccountId}
                   onChange={(e) => setSourceAccountId(e.target.value)}
                   disabled={isPending || accountsLoading}
                   className={cn(
-                    "w-full text-lg font-light border-b pb-2 focus:outline-none transition-colors bg-transparent appearance-none cursor-pointer",
-                    isEditing ? "border-zinc-800 focus:border-white text-white" : "border-zinc-100 focus:border-zinc-900 text-zinc-900"
+                    'w-full text-lg font-light border-b pb-2 focus:outline-none transition-colors bg-transparent appearance-none cursor-pointer',
+                    isEditing
+                      ? 'border-zinc-800 focus:border-white text-white'
+                      : 'border-zinc-100 focus:border-zinc-900 text-zinc-900'
                   )}
                 >
-                  <option value="" disabled className="text-zinc-900">{accountsLoading ? 'Loading...' : 'Select'}</option>
+                  <option value="" disabled className="text-zinc-900">
+                    {accountsLoading ? 'Loading...' : 'Select'}
+                  </option>
                   {sourceAccounts.map((acc) => (
                     <option key={acc.id} value={acc.id} className="text-zinc-900">
                       {acc.name}
@@ -515,7 +503,9 @@ export function QuickAddForm({
                           aria-label={cat.full_path ?? cat.name}
                           className={cn(
                             'cursor-pointer rounded-[20px] border p-4 text-left transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-400/60 focus-visible:ring-offset-2',
-                            isEditing ? 'focus-visible:ring-offset-zinc-900' : 'focus-visible:ring-offset-white',
+                            isEditing
+                              ? 'focus-visible:ring-offset-zinc-900'
+                              : 'focus-visible:ring-offset-white',
                             isActive
                               ? isEditing
                                 ? 'border-white bg-white text-zinc-900'
@@ -580,7 +570,9 @@ export function QuickAddForm({
                           disabled={isPending}
                           className={cn(
                             'cursor-pointer rounded-full border px-4 py-2 text-[12px] font-medium tracking-tight transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-400/60 focus-visible:ring-offset-2',
-                            isEditing ? 'focus-visible:ring-offset-zinc-900' : 'focus-visible:ring-offset-white',
+                            isEditing
+                              ? 'focus-visible:ring-offset-zinc-900'
+                              : 'focus-visible:ring-offset-white',
                             categoryId === cat.id
                               ? isEditing
                                 ? 'border-white bg-white text-zinc-900'
@@ -602,9 +594,7 @@ export function QuickAddForm({
                   <div
                     className={cn(
                       'inline-flex items-center rounded-full border px-3 py-1.5 text-[11px] font-medium tracking-tight',
-                      isEditing
-                        ? 'border-zinc-800 text-zinc-400'
-                        : 'border-zinc-200 text-zinc-500'
+                      isEditing ? 'border-zinc-800 text-zinc-400' : 'border-zinc-200 text-zinc-500'
                     )}
                   >
                     {selectedCategoryPath}
@@ -614,15 +604,26 @@ export function QuickAddForm({
               </div>
             )}
 
-            <div className={cn("group relative", showType && "col-span-2")}>
-              <label className={cn("block text-[11px] font-medium mb-4 transition-colors", isEditing ? "text-zinc-600 group-focus-within:text-white" : "text-zinc-500 group-focus-within:text-zinc-900")}>Tag</label>
+            <div className={cn('group relative', showType && 'col-span-2')}>
+              <label
+                className={cn(
+                  'block text-[11px] font-medium mb-4 transition-colors',
+                  isEditing
+                    ? 'text-zinc-600 group-focus-within:text-white'
+                    : 'text-zinc-500 group-focus-within:text-zinc-900'
+                )}
+              >
+                Tag
+              </label>
               <select
                 value={formTag}
                 onChange={(e) => setFormTag(e.target.value)}
                 disabled={isPending}
                 className={cn(
-                  "w-full text-lg font-light border-b pb-2 focus:outline-none transition-colors bg-transparent appearance-none cursor-pointer",
-                  isEditing ? "border-zinc-800 focus:border-white text-white" : "border-zinc-100 focus:border-zinc-900 text-zinc-900"
+                  'w-full text-lg font-light border-b pb-2 focus:outline-none transition-colors bg-transparent appearance-none cursor-pointer',
+                  isEditing
+                    ? 'border-zinc-800 focus:border-white text-white'
+                    : 'border-zinc-100 focus:border-zinc-900 text-zinc-900'
                 )}
               >
                 {TAG_OPTIONS.map((tag) => (
@@ -636,43 +637,44 @@ export function QuickAddForm({
         </div>
 
         {/* Action Bar */}
-        <div className="pt-12 flex items-center justify-end gap-4 animate-slide-up" style={{ animationDelay: '0.4s' }}>
-          {isEditing && (
-            <button
-              type="button"
-              onClick={handleCancel}
-              disabled={isPending}
-              className="px-8 py-6 text-[11px] font-medium text-zinc-500 hover:text-white transition-colors disabled:opacity-50"
-            >
-              Cancel
-            </button>
-          )}
+        <div
+          className="pt-12 flex items-center justify-end gap-4 animate-slide-up"
+          style={{ animationDelay: '0.4s' }}
+        >
           <Button
             type="submit"
-            loading={isPending}
             disabled={
-              !amount ||
-              !description ||
-              !sourceAccountId ||
-              !transferAccountsValid ||
-              isPending
+              !amount || !description || !sourceAccountId || !transferAccountsValid || isPending
             }
+            aria-busy={isPending}
             className={cn(
-              "px-10 py-6 rounded-full text-[11px] font-medium transition-all duration-500",
-              "hover:scale-105 active:scale-95 disabled:opacity-0 disabled:scale-90 disabled:translate-y-4",
-              isEditing 
-                ? "bg-white text-zinc-900 hover:bg-zinc-200" 
-                : "bg-zinc-900 text-white hover:bg-black"
+              'h-auto rounded-full px-10 py-6 text-[11px] font-medium transition-all duration-500',
+              'hover:scale-105 active:scale-95 disabled:translate-y-4 disabled:scale-90 disabled:opacity-0',
+              isEditing
+                ? 'bg-white text-zinc-900 hover:bg-zinc-200'
+                : 'bg-zinc-900 text-white hover:bg-black'
             )}
           >
-            {isEditing ? 'Update' : 'Save'}
+            {isPending ? (
+              <>
+                <Spinner
+                  data-icon="inline-start"
+                  className={isEditing ? 'text-zinc-900' : 'text-white'}
+                />
+                {isEditing ? 'Update' : 'Save'}
+              </>
+            ) : isEditing ? (
+              'Update'
+            ) : (
+              'Save'
+            )}
           </Button>
         </div>
 
         {/* Error Message */}
-        {(createTransaction.isError || updateTransaction.isError) && (
+        {createTransaction.isError && (
           <p className="text-red-500 text-xs font-mono text-center animate-fade-in">
-            {createTransaction.error?.message || updateTransaction.error?.message || 'Something went wrong'}
+            {createTransaction.error?.message || 'Something went wrong'}
           </p>
         )}
 
@@ -687,7 +689,6 @@ export function QuickAddForm({
           <AiParseInput
             selectedTag={formTag}
             onParsed={onParsed}
-            onSaveSuccess={onSaveSuccess}
             darkMode={isEditing}
           />
         </div>

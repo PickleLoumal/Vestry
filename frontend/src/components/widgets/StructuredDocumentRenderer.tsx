@@ -1,6 +1,6 @@
 import 'katex/dist/katex.min.css'
 
-import { cloneElement, isValidElement, useMemo, type ReactNode } from 'react'
+import { type ReactNode, cloneElement, isValidElement, useMemo } from 'react'
 import ReactMarkdown from 'react-markdown'
 import rehypeKatex from 'rehype-katex'
 import remarkGfm from 'remark-gfm'
@@ -105,7 +105,9 @@ const replaceFactTokens = (
   }
 
   if (Array.isArray(value)) {
-    return value.flatMap((child, index) => replaceFactTokens(child, context, `${keyPrefix}-${index}`))
+    return value.flatMap((child, index) =>
+      replaceFactTokens(child, context, `${keyPrefix}-${index}`)
+    )
   }
 
   if (isValidElement<{ children?: ReactNode }>(value)) {
@@ -223,7 +225,9 @@ export const StructuredDocumentRenderer = ({
             ),
             thead: ({ children }) => <thead className="border-b border-zinc-200">{children}</thead>,
             tbody: ({ children }) => <tbody>{children}</tbody>,
-            tr: ({ children }) => <tr className="border-b border-zinc-100 last:border-b-0">{children}</tr>,
+            tr: ({ children }) => (
+              <tr className="border-b border-zinc-100 last:border-b-0">{children}</tr>
+            ),
             th: ({ children }) => (
               <th className="px-4 py-2.5 text-left text-[12px] font-medium text-zinc-500 tracking-tight">
                 {withFactTokens(children, 'th')}

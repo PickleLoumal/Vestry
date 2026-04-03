@@ -30,28 +30,17 @@ export function Footer() {
       {/* Footer bottom */}
       <div className="py-16 text-center border-t border-zinc-200/60 px-6">
         <ScrollReveal>
-          <div className="text-[15px] tracking-tight text-zinc-300 mb-10">
-            Vestry
-          </div>
+          <div className="text-[15px] tracking-tight text-zinc-300 mb-10">Vestry</div>
         </ScrollReveal>
         <ScrollReveal delay={0.1}>
           <div className="flex justify-center gap-10 text-[11px] tracking-tight text-zinc-400 mb-16">
-            <a
-              href="#"
-              className="hover:text-zinc-900 transition-colors duration-300"
-            >
+            <a href="#" className="hover:text-zinc-900 transition-colors duration-300">
               twitter
             </a>
-            <a
-              href="#"
-              className="hover:text-zinc-900 transition-colors duration-300"
-            >
+            <a href="#" className="hover:text-zinc-900 transition-colors duration-300">
               linkedin
             </a>
-            <a
-              href="#"
-              className="hover:text-zinc-900 transition-colors duration-300"
-            >
+            <a href="#" className="hover:text-zinc-900 transition-colors duration-300">
               github
             </a>
           </div>

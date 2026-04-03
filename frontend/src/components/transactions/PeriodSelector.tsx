@@ -29,7 +29,7 @@ export function PeriodSelector({
 }: PeriodSelectorProps) {
   const monthLabel = new Date(monthCursor.year, monthCursor.monthIndex, 1).toLocaleDateString(
     'en-US',
-    { month: 'short' },
+    { month: 'short' }
   )
 
   const goMonth = (delta: number) => {
@@ -46,12 +46,12 @@ export function PeriodSelector({
   const controlText = 'text-sm font-medium tabular-nums'
 
   return (
-    <div className={cn('flex flex-wrap items-center gap-7 sm:gap-9', className)}>
+    <div className={cn('flex flex-wrap select-none items-center gap-7 sm:gap-9', className)}>
       <div
         className={cn(
           'flex items-center gap-1',
           controlText,
-          value === 'month' ? 'text-zinc-900' : 'text-zinc-400',
+          value === 'month' ? 'text-zinc-900' : 'text-zinc-400'
         )}
       >
         <button
@@ -67,7 +67,7 @@ export function PeriodSelector({
           onClick={() => onChange('month')}
           className={cn(
             'px-1 text-left transition-colors hover:text-zinc-900',
-            value === 'month' ? 'text-zinc-900' : 'text-zinc-500',
+            value === 'month' ? 'text-zinc-900' : 'text-zinc-500'
           )}
         >
           {monthLabel}
@@ -85,7 +85,7 @@ export function PeriodSelector({
           onClick={() => onChange('month')}
           className={cn(
             'transition-colors hover:text-zinc-900',
-            value === 'month' ? 'text-zinc-900' : 'text-zinc-500',
+            value === 'month' ? 'text-zinc-900' : 'text-zinc-500'
           )}
         >
           {monthCursor.year}
@@ -99,7 +99,7 @@ export function PeriodSelector({
           onClick={() => onChange(tab.value)}
           className={cn(
             'text-sm font-medium capitalize transition-colors duration-300',
-            value === tab.value ? 'text-zinc-900' : 'text-zinc-400 hover:text-zinc-600',
+            value === tab.value ? 'text-zinc-900' : 'text-zinc-400 hover:text-zinc-600'
           )}
         >
           {tab.label}

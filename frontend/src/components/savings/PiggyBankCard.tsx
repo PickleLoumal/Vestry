@@ -1,10 +1,11 @@
-import { useState } from 'react'
-import { motion, AnimatePresence } from 'framer-motion'
-import { Plus, Minus, Target } from 'lucide-react'
-import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/Button'
-import type { PiggyBank } from './types'
+import { Spinner } from '@/components/ui/spinner'
+import { cn } from '@/lib/utils'
+import { AnimatePresence, motion } from 'framer-motion'
+import { Minus, Plus, Target } from 'lucide-react'
+import { useState } from 'react'
 import { useAddMoney, useRemoveMoney } from './api'
+import type { PiggyBank } from './types'
 
 interface PiggyBankCardProps {
   piggyBank: PiggyBank
@@ -26,7 +27,7 @@ export function PiggyBankCard({ piggyBank, onClick }: PiggyBankCardProps) {
     e.preventDefault()
     if (!amount) return
 
-    const val = parseFloat(amount)
+    const val = Number.parseFloat(amount)
     if (isNaN(val) || val <= 0) return
 
     try {
@@ -54,8 +55,8 @@ export function PiggyBankCard({ piggyBank, onClick }: PiggyBankCardProps) {
       initial={{ opacity: 0, y: 20 }}
       animate={{ opacity: 1, y: 0 }}
       className={cn(
-        "group relative bg-white border border-zinc-100 hover:shadow-[0_20px_40px_-15px_rgba(0,0,0,0.05)] transition-all duration-500 overflow-hidden rounded-xl",
-        onClick && "cursor-pointer"
+        'group relative bg-white border border-zinc-100 hover:shadow-[0_20px_40px_-15px_rgba(0,0,0,0.05)] transition-all duration-500 overflow-hidden rounded-xl',
+        onClick && 'cursor-pointer'
       )}
       onClick={handleCardClick}
       onMouseEnter={() => setIsHovered(true)}
@@ -66,7 +67,7 @@ export function PiggyBankCard({ piggyBank, onClick }: PiggyBankCardProps) {
       }}
     >
       {/* Background Progress Fill (Subtle) */}
-      <div 
+      <div
         className="absolute bottom-0 left-0 h-1 bg-zinc-900 transition-all duration-1000 ease-out z-0"
         style={{ width: `${Math.min(percentage, 100)}%` }}
       />
@@ -85,7 +86,7 @@ export function PiggyBankCard({ piggyBank, onClick }: PiggyBankCardProps) {
               </span>
             )}
           </div>
-          
+
           <div className="text-[10px] text-zinc-400 font-mono tracking-wide">
             {piggyBank.account_name}
           </div>
@@ -120,11 +121,18 @@ export function PiggyBankCard({ piggyBank, onClick }: PiggyBankCardProps) {
                 <div className="flex gap-2">
                   <Button
                     type="submit"
-                    variant="primary"
                     className="w-full bg-zinc-900 text-white hover:bg-black"
-                    loading={addMoney.isPending || removeMoney.isPending}
+                    disabled={addMoney.isPending || removeMoney.isPending}
+                    aria-busy={addMoney.isPending || removeMoney.isPending}
                   >
-                    Confirm
+                    {addMoney.isPending || removeMoney.isPending ? (
+                      <>
+                        <Spinner data-icon="inline-start" className="text-white" />
+                        Confirm
+                      </>
+                    ) : (
+                      'Confirm'
+                    )}
                   </Button>
                   <Button
                     type="button"
@@ -169,36 +177,50 @@ export function PiggyBankCard({ piggyBank, onClick }: PiggyBankCardProps) {
       {/* Drawer Actions - Slides down on hover */}
       <motion.div
         initial={{ height: 0, opacity: 0 }}
-        animate={{ 
-          height: (isHovered || actionMode) ? 'auto' : 0,
-          opacity: (isHovered || actionMode) ? 1 : 0
+        animate={{
+          height: isHovered || actionMode ? 'auto' : 0,
+          opacity: isHovered || actionMode ? 1 : 0,
         }}
-        transition={{ duration: 0.3, ease: "easeInOut" }}
+        transition={{ duration: 0.3, ease: 'easeInOut' }}
         className="bg-zinc-50 border-t border-zinc-100 overflow-hidden relative z-0"
       >
         <div className="p-4 flex gap-2">
-          <button
+          <Button
+            type="button"
+            variant="outline"
             onClick={() => setActionMode('add')}
             disabled={!!actionMode}
             className={cn(
-              "flex-1 flex items-center justify-center gap-2 py-3 border border-zinc-200 bg-white hover:border-zinc-900 hover:bg-white transition-all group/btn rounded-md",
-              actionMode === 'add' && "border-zinc-900 bg-zinc-50"
+              'group flex h-auto flex-1 items-center justify-center gap-2 rounded-md border-zinc-200 bg-white py-3 hover:bg-white',
+              actionMode === 'add' && 'border-zinc-900 bg-zinc-50'
             )}
           >
-            <Plus className="w-4 h-4 text-zinc-400 group-hover/btn:text-zinc-900" />
-            <span className="text-[10px] uppercase tracking-[0.2em] font-medium text-zinc-400 group-hover/btn:text-zinc-900">Add</span>
-          </button>
-          <button
+            <Plus
+              data-icon="inline-start"
+              className="h-4 w-4 text-zinc-400 transition-colors group-hover:text-zinc-900"
+            />
+            <span className="text-[10px] font-medium uppercase tracking-[0.2em] text-zinc-400 transition-colors group-hover:text-zinc-900">
+              Add
+            </span>
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
             onClick={() => setActionMode('remove')}
             disabled={!!actionMode}
             className={cn(
-              "flex-1 flex items-center justify-center gap-2 py-3 border border-zinc-200 bg-white hover:border-red-200 hover:bg-red-50 transition-all group/btn rounded-md",
-              actionMode === 'remove' && "border-red-200 bg-red-50"
+              'group flex h-auto flex-1 items-center justify-center gap-2 rounded-md border-zinc-200 bg-white py-3 hover:border-red-200 hover:bg-red-50',
+              actionMode === 'remove' && 'border-red-200 bg-red-50'
             )}
           >
-            <Minus className="w-4 h-4 text-zinc-400 group-hover/btn:text-red-600" />
-            <span className="text-[10px] uppercase tracking-[0.2em] font-medium text-zinc-400 group-hover/btn:text-red-600">Withdraw</span>
-          </button>
+            <Minus
+              data-icon="inline-start"
+              className="h-4 w-4 text-zinc-400 transition-colors group-hover:text-red-600"
+            />
+            <span className="text-[10px] font-medium uppercase tracking-[0.2em] text-zinc-400 transition-colors group-hover:text-red-600">
+              Withdraw
+            </span>
+          </Button>
         </div>
       </motion.div>
     </motion.div>

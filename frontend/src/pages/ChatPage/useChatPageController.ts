@@ -1,31 +1,19 @@
-import { customFetch, type QuantReport } from '@/shared/api'
-import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useReducer,
-  useRef,
-  useState,
-} from 'react'
+import { type QuantReport, customFetch } from '@/shared/api'
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react'
 import { chatPageActions, chatPageReducer } from './chatPageReducer'
 import {
-  buildChatHistoryFromHistory,
-  getStorageItem,
   MODEL_STORAGE_KEY,
   SESSION_STORAGE_KEY,
-  setStorageItem,
   type SessionHistoryItem,
+  buildChatHistoryFromHistory,
+  getStorageItem,
+  setStorageItem,
 } from './chatStreamUtils'
 import { useAgentAnalyzeStream } from './useAgentAnalyzeStream'
 import { useChatScroll } from './useChatScroll'
 
 const DEFAULT_MODEL = 'reasoning'
-const ALLOWED_MODELS = [
-  'fast',
-  'reasoning',
-  'gemini',
-  'gemini-thinking',
-]
+const ALLOWED_MODELS = ['fast', 'reasoning', 'gemini', 'gemini-thinking']
 
 export function useChatPageController() {
   const [input, setInput] = useState('')
@@ -36,9 +24,7 @@ export function useChatPageController() {
   })
 
   const initialSessionId = useMemo(() => getStorageItem(SESSION_STORAGE_KEY), [])
-  const [sessionId, setSessionId] = useState<string>(
-    () => initialSessionId ?? crypto.randomUUID()
-  )
+  const [sessionId, setSessionId] = useState<string>(() => initialSessionId ?? crypto.randomUUID())
   const hasRestoredSession = useRef(false)
   const activeSessionIdRef = useRef(sessionId)
   const historyLoadVersionRef = useRef(0)
@@ -68,9 +54,7 @@ export function useChatPageController() {
     activeSessionIdRef.current = sessionId
   }, [sessionId])
 
-  const [quantMetrics, setQuantMetrics] = useState<QuantReport['metrics'] | null>(
-    null
-  )
+  const [quantMetrics, setQuantMetrics] = useState<QuantReport['metrics'] | null>(null)
   const [sessionRefreshTrigger, setSessionRefreshTrigger] = useState(0)
   const requestStartedHandlerRef = useRef<() => void>(() => {})
   const [chatHistory, dispatchChatHistory] = useReducer(chatPageReducer, [])
@@ -105,21 +89,17 @@ export function useChatPageController() {
     requestStartedHandlerRef.current()
   }, [invalidateHistoryLoads])
 
-  const {
-    abortActiveStream,
-    handleSend,
-    handleToolPermissionDecision,
-    isProcessing,
-  } = useAgentAnalyzeStream({
-    input,
-    setInput,
-    sessionId,
-    modelPreference,
-    getNextMessageId,
-    dispatchChatHistory,
-    onRequestStarted: handleRequestStarted,
-    onCurrentRequestSettled: handleCurrentRequestSettled,
-  })
+  const { abortActiveStream, handleSend, handleToolPermissionDecision, isProcessing } =
+    useAgentAnalyzeStream({
+      input,
+      setInput,
+      sessionId,
+      modelPreference,
+      getNextMessageId,
+      dispatchChatHistory,
+      onRequestStarted: handleRequestStarted,
+      onCurrentRequestSettled: handleCurrentRequestSettled,
+    })
 
   const {
     messagesEndRef,
@@ -146,13 +126,10 @@ export function useChatPageController() {
       historyLoadVersionRef.current = requestVersion
 
       const isStaleRequest = () =>
-        historyLoadVersionRef.current !== requestVersion ||
-        activeSessionIdRef.current !== id
+        historyLoadVersionRef.current !== requestVersion || activeSessionIdRef.current !== id
 
       try {
-        const history = await customFetch<SessionHistoryItem[]>(
-          `/agents/sessions/${id}/history`
-        )
+        const history = await customFetch<SessionHistoryItem[]>(`/agents/sessions/${id}/history`)
 
         if (isStaleRequest()) {
           return
@@ -167,9 +144,7 @@ export function useChatPageController() {
         const restoredHistory = buildChatHistoryFromHistory(history, startingMessageId)
         nextMessageIdRef.current = startingMessageId + restoredHistory.length
 
-        dispatchChatHistory(
-          chatPageActions.replaceHistory(restoredHistory)
-        )
+        dispatchChatHistory(chatPageActions.replaceHistory(restoredHistory))
         scrollTranscriptToTop()
       } catch (error) {
         if (isStaleRequest()) {

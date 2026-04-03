@@ -32,13 +32,9 @@ export function RoadmapSection() {
         {/* Section label */}
         <ScrollReveal>
           <div className="flex items-center gap-4 mb-20">
-            <span className="text-[11px] text-zinc-400 tracking-tight">
-              04
-            </span>
+            <span className="text-[11px] text-zinc-400 tracking-tight">04</span>
             <div className="w-12 h-px bg-zinc-300/60" />
-            <span className="text-[11px] text-zinc-400 tracking-tight">
-              roadmap
-            </span>
+            <span className="text-[11px] text-zinc-400 tracking-tight">roadmap</span>
           </div>
         </ScrollReveal>
 
@@ -54,8 +50,7 @@ export function RoadmapSection() {
             </ScrollReveal>
             <ScrollReveal delay={0.1}>
               <p className="text-zinc-500 text-lg max-w-md leading-relaxed font-light">
-                We are building this slowly, deliberately, and securely. No
-                shortcuts.
+                We are building this slowly, deliberately, and securely. No shortcuts.
               </p>
             </ScrollReveal>
           </div>
@@ -86,9 +81,7 @@ export function RoadmapSection() {
                       damping: 20,
                     }}
                     className={`absolute -left-[5px] top-2 w-[10px] h-[10px] rounded-full border-2 ${
-                      phase.active
-                        ? 'bg-zinc-900 border-zinc-900'
-                        : 'bg-[#f5f4f0] border-zinc-300'
+                      phase.active ? 'bg-zinc-900 border-zinc-900' : 'bg-[#f5f4f0] border-zinc-300'
                     }`}
                   />
 

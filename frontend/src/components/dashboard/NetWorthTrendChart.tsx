@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState, useMemo } from 'react'
-import { Chart, registerables } from 'chart.js'
-import { formatCurrency } from '../../lib/utils'
 import type { MonthlySnapshot } from '@/shared/api/generated/model'
+import { Chart, registerables } from 'chart.js'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { formatCurrency } from '../../lib/utils'
 
 Chart.register(...registerables)
 
@@ -18,26 +18,26 @@ const PERIOD_LABELS: Record<TrendPeriod, string> = {
   '3m': '3 Months',
   '6m': '6 Months',
   '1y': '1 Year',
-  'all': 'All Time'
+  all: 'All Time',
 }
 
 const PERIOD_MONTHS: Record<TrendPeriod, number> = {
   '3m': 3,
   '6m': 6,
   '1y': 12,
-  'all': Infinity
+  all: Number.POSITIVE_INFINITY,
 }
 
-export function NetWorthTrendChart({ 
-  data, 
-  period: externalPeriod, 
+export function NetWorthTrendChart({
+  data,
+  period: externalPeriod,
   onPeriodChange,
-  showPeriodSelector = true
+  showPeriodSelector = true,
 }: NetWorthTrendChartProps) {
   const chartRef = useRef<HTMLCanvasElement>(null)
   const chartInstance = useRef<Chart | null>(null)
   const [internalPeriod, setInternalPeriod] = useState<TrendPeriod>('6m')
-  
+
   // Use external period if provided, otherwise use internal state
   const period = externalPeriod ?? internalPeriod
   const setPeriod = onPeriodChange ?? setInternalPeriod
@@ -46,7 +46,7 @@ export function NetWorthTrendChart({
   const filteredData = useMemo(() => {
     if (!data || data.length === 0) return []
     const months = PERIOD_MONTHS[period]
-    if (months === Infinity) return data
+    if (months === Number.POSITIVE_INFINITY) return data
     return data.slice(-months)
   }, [data, period])
 
@@ -71,7 +71,7 @@ export function NetWorthTrendChart({
     }
 
     // Calculate min/max for better Y-axis scaling
-    const values = filteredData.map(d => d.net_worth)
+    const values = filteredData.map((d) => d.net_worth)
     const minVal = Math.min(...values)
     const maxVal = Math.max(...values)
     const padding = (maxVal - minVal) * 0.1 || maxVal * 0.1
@@ -79,7 +79,7 @@ export function NetWorthTrendChart({
     chartInstance.current = new Chart(ctx, {
       type: 'line',
       data: {
-        labels: filteredData.map(d => d.month),
+        labels: filteredData.map((d) => d.month),
         datasets: [
           {
             label: 'Net Worth',
@@ -95,9 +95,9 @@ export function NetWorthTrendChart({
             pointHoverRadius: 5,
             pointHoverBackgroundColor: '#18181b',
             pointHoverBorderColor: '#FFFFFF',
-            tension: 0.3
-          }
-        ]
+            tension: 0.3,
+          },
+        ],
       },
       options: {
         responsive: true,
@@ -127,9 +127,9 @@ export function NetWorthTrendChart({
                 const pct = prev !== 0 ? ((curr - prev) / Math.abs(prev)) * 100 : 0
                 const sign = change >= 0 ? '+' : ''
                 return `MoM: ${sign}${formatCurrency(change)} (${sign}${pct.toFixed(1)}%)`
-              }
-            }
-          }
+              },
+            },
+          },
         },
         scales: {
           y: {
@@ -145,9 +145,9 @@ export function NetWorthTrendChart({
                   return (num / 1000000).toFixed(1) + 'M'
                 }
                 return (num / 1000).toFixed(0) + 'k'
-              }
+              },
             },
-            border: { display: false }
+            border: { display: false },
           },
           x: {
             grid: { display: false },
@@ -156,17 +156,17 @@ export function NetWorthTrendChart({
               font: { family: '"Inter Variable", ui-sans-serif, system-ui, sans-serif', size: 10 },
               maxRotation: 0,
               autoSkip: true,
-              maxTicksLimit: filteredData.length > 12 ? 12 : filteredData.length
+              maxTicksLimit: filteredData.length > 12 ? 12 : filteredData.length,
             },
-            border: { display: false }
-          }
+            border: { display: false },
+          },
         },
         interaction: {
           mode: 'nearest',
           axis: 'x',
-          intersect: false
-        }
-      }
+          intersect: false,
+        },
+      },
     })
 
     return () => {
@@ -196,8 +196,8 @@ export function NetWorthTrendChart({
                 onClick={() => setPeriod(p)}
                 disabled={PERIOD_MONTHS[p] > data.length && p !== 'all'}
                 className={`text-[10px] font-mono uppercase tracking-widest transition-colors ${
-                  period === p 
-                    ? 'text-zinc-900 border-b border-zinc-900' 
+                  period === p
+                    ? 'text-zinc-900 border-b border-zinc-900'
                     : 'text-zinc-400 hover:text-zinc-600 disabled:opacity-30 disabled:cursor-not-allowed'
                 }`}
               >
@@ -205,22 +205,24 @@ export function NetWorthTrendChart({
               </button>
             ))}
           </div>
-          
+
           {/* Summary Stats */}
           {stats && (
             <div className="flex items-center gap-6 text-sm font-mono">
               <span className="text-zinc-400">Change:</span>
               <span className={stats.isPositive ? 'text-emerald-600' : 'text-rose-600'}>
-                {stats.isPositive ? '+' : ''}{formatCurrency(stats.change)}
+                {stats.isPositive ? '+' : ''}
+                {formatCurrency(stats.change)}
               </span>
               <span className={stats.isPositive ? 'text-emerald-600' : 'text-rose-600'}>
-                ({stats.isPositive ? '+' : ''}{stats.percentChange.toFixed(1)}%)
+                ({stats.isPositive ? '+' : ''}
+                {stats.percentChange.toFixed(1)}%)
               </span>
             </div>
           )}
         </div>
       )}
-      
+
       {/* Chart */}
       <div className="flex-1 relative min-h-0">
         <canvas ref={chartRef}></canvas>

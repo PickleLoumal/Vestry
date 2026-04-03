@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Mic, ArrowUp, ChevronDown, Plus, Wrench, X, ReceiptText } from 'lucide-react';
+import { ArrowUp, ChevronDown, Mic, Plus, ReceiptText, Wrench, X } from 'lucide-react'
+import { type ReactNode, useEffect, useRef, useState } from 'react'
 
-import geminiIconUrl from '@/assets/icons/gemini.svg';
+import geminiIconUrl from '@/assets/icons/gemini.svg'
 
 // ── Brand icons ──
 
@@ -14,31 +14,37 @@ const BrandIcon = ({ src, size = 16 }: { src: string; size?: number }) => (
     className="shrink-0 object-contain pointer-events-none"
     decoding="async"
   />
-);
+)
 
 const GrokIcon = ({ size = 16 }: { size?: number }) => (
-  <svg width={size} height={size} viewBox="0.36 0.5 33.33 32" fill="currentColor" xmlns="http://www.w3.org/2000/svg">
+  <svg
+    width={size}
+    height={size}
+    viewBox="0.36 0.5 33.33 32"
+    fill="currentColor"
+    xmlns="http://www.w3.org/2000/svg"
+  >
     <path d="M13.2371 21.0407L24.3186 12.8506C24.8619 12.4491 25.6384 12.6057 25.8973 13.2294C27.2597 16.5185 26.651 20.4712 23.9403 23.1851C21.2297 25.8989 17.4581 26.4941 14.0108 25.1386L10.2449 26.8843C15.6463 30.5806 22.2053 29.6665 26.304 25.5601C29.5551 22.3051 30.562 17.8683 29.6205 13.8673L29.629 13.8758C28.2637 7.99809 29.9647 5.64871 33.449 0.844576C33.5314 0.730667 33.6139 0.616757 33.6964 0.5L29.1113 5.09055V5.07631L13.2343 21.0436" />
     <path d="M10.9503 23.0313C7.07343 19.3235 7.74185 13.5853 11.0498 10.2763C13.4959 7.82722 17.5036 6.82767 21.0021 8.2971L24.7595 6.55998C24.0826 6.07017 23.215 5.54334 22.2195 5.17313C17.7198 3.31926 12.3326 4.24192 8.67479 7.90126C5.15635 11.4239 4.0499 16.8403 5.94992 21.4622C7.36924 24.9165 5.04257 27.3598 2.69884 29.826C1.86829 30.7002 1.0349 31.5745 0.36364 32.5L10.9474 23.0341" />
   </svg>
-);
+)
 
 export type ModelSelection = {
-  id: string;
-  provider: 'xai' | 'gemini';
-  providerModel: string;
-  label: string;
-};
+  id: string
+  provider: 'xai' | 'gemini'
+  providerModel: string
+  label: string
+}
 
 // Each provider: display name, icon, fast id, reasoning id
 const PROVIDERS: {
-  provider: ModelSelection['provider'];
-  label: string;
-  icon: (size?: number) => ReactNode;
-  fastId: string;
-  fastModel: string;
-  thinkingId: string;
-  thinkingModel: string;
+  provider: ModelSelection['provider']
+  label: string
+  icon: (size?: number) => ReactNode
+  fastId: string
+  fastModel: string
+  thinkingId: string
+  thinkingModel: string
 }[] = [
   {
     provider: 'xai',
@@ -58,134 +64,156 @@ const PROVIDERS: {
     thinkingId: 'gemini-thinking',
     thinkingModel: 'gemini-3-flash-preview',
   },
-];
+]
 
 function resolveModel(id: string): ModelSelection {
   for (const p of PROVIDERS) {
-    if (id === p.fastId) return { id: p.fastId, provider: p.provider, providerModel: p.fastModel, label: p.label };
-    if (id === p.thinkingId) return { id: p.thinkingId, provider: p.provider, providerModel: p.thinkingModel, label: p.label };
+    if (id === p.fastId)
+      return { id: p.fastId, provider: p.provider, providerModel: p.fastModel, label: p.label }
+    if (id === p.thinkingId)
+      return {
+        id: p.thinkingId,
+        provider: p.provider,
+        providerModel: p.thinkingModel,
+        label: p.label,
+      }
   }
-  const fallback = PROVIDERS[0];
+  const fallback = PROVIDERS[0]
   return {
     id: fallback.thinkingId,
     provider: fallback.provider,
     providerModel: fallback.thinkingModel,
     label: fallback.label,
-  };
+  }
 }
 
-export const getModelById = (id: string) => resolveModel(id);
+export const getModelById = (id: string) => resolveModel(id)
 
 function providerForId(id: string) {
-  return PROVIDERS.find((p) => p.fastId === id || p.thinkingId === id) ?? PROVIDERS[0];
+  return PROVIDERS.find((p) => p.fastId === id || p.thinkingId === id) ?? PROVIDERS[0]
 }
 
 function isThinking(id: string) {
-  const p = providerForId(id);
-  return id === p.thinkingId;
+  const p = providerForId(id)
+  return id === p.thinkingId
 }
 
 // ── Tool definitions ──
 const TOOLS = [
   { id: 'smart-log', label: 'Smart Log', icon: ReceiptText, prompt: '帮我记一笔账：' },
-] as const;
+] as const
 
-type ToolId = (typeof TOOLS)[number]['id'];
+type ToolId = (typeof TOOLS)[number]['id']
 
 interface ChatInputProps {
-  input: string;
-  setInput: (value: string) => void;
-  isProcessing: boolean;
-  handleSend: () => void;
-  model: string;
-  onModelChange: (model: string) => void;
-  dropUp?: boolean;
+  input: string
+  setInput: (value: string) => void
+  isProcessing: boolean
+  handleSend: () => void
+  model: string
+  onModelChange: (model: string) => void
+  dropUp?: boolean
 }
 
-export const ChatInput = ({ input, setInput, isProcessing, handleSend, model, onModelChange, dropUp = false }: ChatInputProps) => {
-  const textareaRef = useRef<HTMLTextAreaElement>(null);
-  const [showModelMenu, setShowModelMenu] = useState(false);
-  const [showToolMenu, setShowToolMenu] = useState(false);
-  const [activeTools, setActiveTools] = useState<Set<ToolId>>(new Set());
-  const modelMenuRef = useRef<HTMLDivElement>(null);
-  const toolMenuRef = useRef<HTMLDivElement>(null);
+export const ChatInput = ({
+  input,
+  setInput,
+  isProcessing,
+  handleSend,
+  model,
+  onModelChange,
+  dropUp = false,
+}: ChatInputProps) => {
+  const textareaRef = useRef<HTMLTextAreaElement>(null)
+  const [showModelMenu, setShowModelMenu] = useState(false)
+  const [showToolMenu, setShowToolMenu] = useState(false)
+  const [activeTools, setActiveTools] = useState<Set<ToolId>>(new Set())
+  const modelMenuRef = useRef<HTMLDivElement>(null)
+  const toolMenuRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     if (textareaRef.current) {
-      textareaRef.current.style.height = 'auto';
-      const scrollHeight = textareaRef.current.scrollHeight;
-      textareaRef.current.style.height = `${Math.min(scrollHeight, 200)}px`;
+      textareaRef.current.style.height = 'auto'
+      const scrollHeight = textareaRef.current.scrollHeight
+      textareaRef.current.style.height = `${Math.min(scrollHeight, 200)}px`
     }
-  }, [input]);
+  }, [input])
 
   // Close menus on outside click
   useEffect(() => {
-    if (!showModelMenu && !showToolMenu) return;
+    if (!showModelMenu && !showToolMenu) return
     const handler = (e: MouseEvent) => {
-      if (showModelMenu && modelMenuRef.current && !modelMenuRef.current.contains(e.target as Node)) {
-        setShowModelMenu(false);
+      if (
+        showModelMenu &&
+        modelMenuRef.current &&
+        !modelMenuRef.current.contains(e.target as Node)
+      ) {
+        setShowModelMenu(false)
       }
       if (showToolMenu && toolMenuRef.current && !toolMenuRef.current.contains(e.target as Node)) {
-        setShowToolMenu(false);
+        setShowToolMenu(false)
       }
-    };
-    document.addEventListener('mousedown', handler);
-    return () => document.removeEventListener('mousedown', handler);
-  }, [showModelMenu, showToolMenu]);
+    }
+    document.addEventListener('mousedown', handler)
+    return () => document.removeEventListener('mousedown', handler)
+  }, [showModelMenu, showToolMenu])
 
   const onKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === 'Enter' && !e.shiftKey) {
-      e.preventDefault();
-      if (input.trim() && !isProcessing) handleSend();
+      e.preventDefault()
+      if (input.trim() && !isProcessing) handleSend()
     }
-  };
+  }
 
   const handleSendClick = () => {
-    if (input.trim() && !isProcessing) handleSend();
-  };
+    if (input.trim() && !isProcessing) handleSend()
+  }
 
   const toggleTool = (toolId: ToolId) => {
-    setActiveTools(prev => {
-      const next = new Set(prev);
+    setActiveTools((prev) => {
+      const next = new Set(prev)
       if (next.has(toolId)) {
-        next.delete(toolId);
+        next.delete(toolId)
       } else {
-        next.add(toolId);
+        next.add(toolId)
         // Prefill prompt when activating
-        const tool = TOOLS.find(t => t.id === toolId);
+        const tool = TOOLS.find((t) => t.id === toolId)
         if (tool && !input.includes(tool.prompt)) {
-          setInput(input ? input + '\n' + tool.prompt : tool.prompt);
+          setInput(input ? input + '\n' + tool.prompt : tool.prompt)
         }
       }
-      return next;
-    });
-    setShowToolMenu(false);
-  };
+      return next
+    })
+    setShowToolMenu(false)
+  }
 
   const removeTool = (toolId: ToolId) => {
-    setActiveTools(prev => {
-      const next = new Set(prev);
-      next.delete(toolId);
-      return next;
-    });
-  };
+    setActiveTools((prev) => {
+      const next = new Set(prev)
+      next.delete(toolId)
+      return next
+    })
+  }
 
-  const currentProvider = providerForId(model);
-  const thinking = isThinking(model);
+  const currentProvider = providerForId(model)
+  const thinking = isThinking(model)
 
   return (
     <div className="w-full pointer-events-none flex flex-col items-center">
       <div className="w-full max-w-3xl pointer-events-auto relative">
-        <div className={`
+        <div
+          className={`
           relative flex flex-col p-2 pl-5
           bg-white
           rounded-[22px]
           shadow-[0_2px_8px_rgba(0,0,0,0.05),0_0_1px_rgba(0,0,0,0.1)]
-          ${isProcessing 
-            ? 'bg-zinc-50/50' 
-            : 'focus-within:shadow-[0_4px_12px_rgba(0,0,0,0.08),0_0_1px_rgba(0,0,0,0.1)]'
+          ${
+            isProcessing
+              ? 'bg-zinc-50/50'
+              : 'focus-within:shadow-[0_4px_12px_rgba(0,0,0,0.08),0_0_1px_rgba(0,0,0,0.1)]'
           }
-        `}>
+        `}
+        >
           <textarea
             ref={textareaRef}
             rows={1}
@@ -205,7 +233,7 @@ export const ChatInput = ({ input, setInput, isProcessing, handleSend, model, on
             autoFocus
             spellCheck={false}
           />
-          
+
           {/* Bottom row */}
           <div className="flex items-center justify-between pb-1.5 pr-1">
             {/* Left: + button, tools menu, active tool pills */}
@@ -223,7 +251,7 @@ export const ChatInput = ({ input, setInput, isProcessing, handleSend, model, on
               <div className="relative" ref={toolMenuRef}>
                 <button
                   type="button"
-                  onClick={() => setShowToolMenu(prev => !prev)}
+                  onClick={() => setShowToolMenu((prev) => !prev)}
                   className="p-2 rounded-full text-zinc-400 hover:text-zinc-600 hover:bg-zinc-100 transition-colors"
                   aria-label="Tools"
                 >
@@ -231,13 +259,13 @@ export const ChatInput = ({ input, setInput, isProcessing, handleSend, model, on
                 </button>
 
                 {showToolMenu && (
-                  <div className={`absolute left-0 w-48 bg-white rounded-xl shadow-[0_8px_30px_rgba(0,0,0,0.12),0_0_1px_rgba(0,0,0,0.1)] py-1.5 z-50 ${dropUp ? 'bottom-full mb-2' : 'top-full mt-2'}`}>
-                    <div className="px-3 py-2 text-[11px] font-medium text-zinc-400">
-                      tools
-                    </div>
+                  <div
+                    className={`absolute left-0 w-48 bg-white rounded-xl shadow-[0_8px_30px_rgba(0,0,0,0.12),0_0_1px_rgba(0,0,0,0.1)] py-1.5 z-50 ${dropUp ? 'bottom-full mb-2' : 'top-full mt-2'}`}
+                  >
+                    <div className="px-3 py-2 text-[11px] font-medium text-zinc-400">tools</div>
                     {TOOLS.map((t) => {
-                      const Icon = t.icon;
-                      const isActive = activeTools.has(t.id);
+                      const Icon = t.icon
+                      const isActive = activeTools.has(t.id)
                       return (
                         <button
                           key={t.id}
@@ -246,24 +274,27 @@ export const ChatInput = ({ input, setInput, isProcessing, handleSend, model, on
                           className={`
                             w-full flex items-center gap-2.5 px-3 py-2.5 text-left text-[13px]
                             transition-colors
-                            ${isActive
-                              ? 'text-zinc-900 bg-zinc-50'
-                              : 'text-zinc-600 hover:bg-zinc-50'
+                            ${
+                              isActive
+                                ? 'text-zinc-900 bg-zinc-50'
+                                : 'text-zinc-600 hover:bg-zinc-50'
                             }
                           `}
                         >
-                          <span className="text-zinc-400"><Icon size={16} strokeWidth={2} /></span>
+                          <span className="text-zinc-400">
+                            <Icon size={16} strokeWidth={2} />
+                          </span>
                           {t.label}
                         </button>
-                      );
+                      )
                     })}
                   </div>
                 )}
               </div>
 
               {/* Active tool pills */}
-              {TOOLS.filter(t => activeTools.has(t.id)).map((t) => {
-                const Icon = t.icon;
+              {TOOLS.filter((t) => activeTools.has(t.id)).map((t) => {
+                const Icon = t.icon
                 return (
                   <button
                     key={t.id}
@@ -271,11 +302,17 @@ export const ChatInput = ({ input, setInput, isProcessing, handleSend, model, on
                     onClick={() => removeTool(t.id)}
                     className="flex items-center gap-1 pl-2 pr-1.5 py-1 rounded-full bg-zinc-100 text-zinc-600 hover:bg-zinc-200 transition-colors group"
                   >
-                    <span className="text-zinc-400"><Icon size={14} strokeWidth={2} /></span>
+                    <span className="text-zinc-400">
+                      <Icon size={14} strokeWidth={2} />
+                    </span>
                     <span className="text-[12px]">{t.label}</span>
-                    <X size={12} strokeWidth={2} className="text-zinc-400 group-hover:text-zinc-600" />
+                    <X
+                      size={12}
+                      strokeWidth={2}
+                      className="text-zinc-400 group-hover:text-zinc-600"
+                    />
                   </button>
-                );
+                )
               })}
             </div>
 
@@ -285,7 +322,7 @@ export const ChatInput = ({ input, setInput, isProcessing, handleSend, model, on
               <div className="relative" ref={modelMenuRef}>
                 <button
                   type="button"
-                  onClick={() => setShowModelMenu(prev => !prev)}
+                  onClick={() => setShowModelMenu((prev) => !prev)}
                   className="
                     flex items-center gap-1.5 px-3 py-1.5
                     rounded-full hover:bg-zinc-100
@@ -294,7 +331,10 @@ export const ChatInput = ({ input, setInput, isProcessing, handleSend, model, on
                   "
                 >
                   <span className="shrink-0">{currentProvider.icon(14)}</span>
-                  <span className="text-[13px]">{currentProvider.label}{thinking ? ' · Thinking' : ''}</span>
+                  <span className="text-[13px]">
+                    {currentProvider.label}
+                    {thinking ? ' · Thinking' : ''}
+                  </span>
                   <ChevronDown
                     size={12}
                     strokeWidth={2}
@@ -303,20 +343,20 @@ export const ChatInput = ({ input, setInput, isProcessing, handleSend, model, on
                 </button>
 
                 {showModelMenu && (
-                  <div className={`absolute right-0 w-60 bg-white rounded-xl shadow-[0_8px_30px_rgba(0,0,0,0.12),0_0_1px_rgba(0,0,0,0.1)] py-1.5 z-50 ${dropUp ? 'bottom-full mb-2' : 'top-full mt-2'}`}>
-                    <div className="px-3 py-2 text-[11px] font-medium text-zinc-400">
-                      model
-                    </div>
+                  <div
+                    className={`absolute right-0 w-60 bg-white rounded-xl shadow-[0_8px_30px_rgba(0,0,0,0.12),0_0_1px_rgba(0,0,0,0.1)] py-1.5 z-50 ${dropUp ? 'bottom-full mb-2' : 'top-full mt-2'}`}
+                  >
+                    <div className="px-3 py-2 text-[11px] font-medium text-zinc-400">model</div>
                     {PROVIDERS.map((p) => {
-                      const isSelected = currentProvider.provider === p.provider;
-                      const providerThinking = isSelected && thinking;
+                      const isSelected = currentProvider.provider === p.provider
+                      const providerThinking = isSelected && thinking
                       return (
                         <div key={p.provider}>
                           <button
                             type="button"
                             onClick={() => {
-                              onModelChange(providerThinking ? p.thinkingId : p.fastId);
-                              setShowModelMenu(false);
+                              onModelChange(providerThinking ? p.thinkingId : p.fastId)
+                              setShowModelMenu(false)
                             }}
                             className={`
                               w-full flex items-center gap-2.5 px-3 py-2.5 text-left text-[13px]
@@ -327,8 +367,20 @@ export const ChatInput = ({ input, setInput, isProcessing, handleSend, model, on
                             <span className="shrink-0">{p.icon(16)}</span>
                             <span className="flex-1">{p.label}</span>
                             {isSelected && (
-                              <svg width={16} height={16} viewBox="0 0 16 16" className="text-zinc-900 shrink-0">
-                                <path d="M3.5 8.5l3 3 6-6.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+                              <svg
+                                width={16}
+                                height={16}
+                                viewBox="0 0 16 16"
+                                className="text-zinc-900 shrink-0"
+                              >
+                                <path
+                                  d="M3.5 8.5l3 3 6-6.5"
+                                  fill="none"
+                                  stroke="currentColor"
+                                  strokeWidth="1.5"
+                                  strokeLinecap="round"
+                                  strokeLinejoin="round"
+                                />
                               </svg>
                             )}
                           </button>
@@ -340,8 +392,8 @@ export const ChatInput = ({ input, setInput, isProcessing, handleSend, model, on
                                 role="switch"
                                 aria-checked={providerThinking}
                                 onClick={(e) => {
-                                  e.stopPropagation();
-                                  onModelChange(providerThinking ? p.fastId : p.thinkingId);
+                                  e.stopPropagation()
+                                  onModelChange(providerThinking ? p.fastId : p.thinkingId)
                                 }}
                                 className={`
                                   relative w-9 h-5 rounded-full transition-colors duration-150
@@ -359,14 +411,14 @@ export const ChatInput = ({ input, setInput, isProcessing, handleSend, model, on
                             </div>
                           )}
                         </div>
-                      );
+                      )
                     })}
                   </div>
                 )}
               </div>
 
               {/* Mic */}
-              <button 
+              <button
                 className="p-2 text-zinc-400 hover:text-zinc-600 transition-colors rounded-full hover:bg-zinc-100"
                 type="button"
                 aria-label="Voice input"
@@ -382,9 +434,10 @@ export const ChatInput = ({ input, setInput, isProcessing, handleSend, model, on
                   flex items-center justify-center
                   w-8 h-8 rounded-full
                   transition-colors duration-150
-                  ${input.trim() && !isProcessing
-                    ? 'bg-zinc-900 text-white hover:bg-zinc-700' 
-                    : 'bg-zinc-200 text-zinc-400 cursor-not-allowed'
+                  ${
+                    input.trim() && !isProcessing
+                      ? 'bg-zinc-900 text-white hover:bg-zinc-700'
+                      : 'bg-zinc-200 text-zinc-400 cursor-not-allowed'
                   }
                 `}
                 aria-label="Send message"
@@ -396,5 +449,5 @@ export const ChatInput = ({ input, setInput, isProcessing, handleSend, model, on
         </div>
       </div>
     </div>
-  );
-};
+  )
+}

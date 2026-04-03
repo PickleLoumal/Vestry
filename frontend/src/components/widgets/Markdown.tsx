@@ -1,12 +1,13 @@
-import React, { useState, useCallback } from 'react'
+import type React from 'react'
+import { useCallback, useState } from 'react'
 import ReactMarkdown from 'react-markdown'
-import remarkMath from 'remark-math'
-import remarkGfm from 'remark-gfm'
 import rehypeKatex from 'rehype-katex'
+import remarkGfm from 'remark-gfm'
+import remarkMath from 'remark-math'
 import 'katex/dist/katex.min.css'
+import type { DataReference } from '@/shared/api/streaming'
 import { cn } from '../../lib/utils'
 import { CitationText } from './CitationText'
-import type { DataReference } from '@/shared/api/streaming'
 
 interface MarkdownProps {
   content: string
@@ -25,7 +26,7 @@ const humanizeFormulaName = (name: string): string => {
   return name
     .replace(/_/g, ' ')
     .replace(/\b(\d+)(yr|mo|wk|day)\b/gi, '($1$2)')
-    .replace(/\b\w/g, c => c.toUpperCase())
+    .replace(/\b\w/g, (c) => c.toUpperCase())
 }
 
 export const Markdown: React.FC<MarkdownProps> = ({
@@ -36,13 +37,16 @@ export const Markdown: React.FC<MarkdownProps> = ({
   references = [],
 }) => {
   /** Scroll to reference when citation is clicked */
-  const scrollToRef = useCallback((refId: number) => {
-    const targetId = scopeId ? `ref-${scopeId}-${refId}` : `ref-${refId}`
-    document.getElementById(targetId)?.scrollIntoView({
-      behavior: 'smooth',
-      block: 'center',
-    })
-  }, [scopeId])
+  const scrollToRef = useCallback(
+    (refId: number) => {
+      const targetId = scopeId ? `ref-${scopeId}-${refId}` : `ref-${refId}`
+      document.getElementById(targetId)?.scrollIntoView({
+        behavior: 'smooth',
+        block: 'center',
+      })
+    },
+    [scopeId]
+  )
 
   // Pre-process content to fix common formatting issues from LLM output
   const processedContent = content
@@ -59,17 +63,19 @@ export const Markdown: React.FC<MarkdownProps> = ({
     // content including [[citations]]. remarkMath treats $...$ as inline math.
     // Strategy: Convert currency-$ to "USD" prefix. Only targets $ followed by digits.
     // Order matters: handle compound patterns first, then simple $NUMBER.
-    .replace(/US\$\s*(\d)/g, 'USD $1')                                                      // US$500 → USD 500
-    .replace(/\$(\d[\d,]*\.?\d*)\s*(trillion|billion|million|thousand|T|B|M|K|bn|mn)\b/gi,   // $1 trillion → USD 1 trillion
-      'USD $1 $2')
-    .replace(/\$(\d[\d,]*\.?\d*)/g, 'USD $1')                                               // $500 → USD 500
+    .replace(/US\$\s*(\d)/g, 'USD $1') // US$500 → USD 500
+    .replace(
+      /\$(\d[\d,]*\.?\d*)\s*(trillion|billion|million|thousand|T|B|M|K|bn|mn)\b/gi, // $1 trillion → USD 1 trillion
+      'USD $1 $2'
+    )
+    .replace(/\$(\d[\d,]*\.?\d*)/g, 'USD $1') // $500 → USD 500
     // Ensure **I. Section** headers have proper line breaks after them
     .replace(/(\*\*[IVX]+\.\s[^*]+\*\*)\s*(?=\S)/g, '$1\n\n')
     // Ensure **Tactical Options:** has proper line breaks
     .replace(/(\*\*Tactical Options:?\*\*)\s*(?=\S)/g, '$1\n\n')
     // Normalize multiple newlines
-    .replace(/\n{3,}/g, '\n\n');
-    
+    .replace(/\n{3,}/g, '\n\n')
+
   return (
     <div className="w-full">
       <div className="max-w-none leading-relaxed">
@@ -79,58 +85,76 @@ export const Markdown: React.FC<MarkdownProps> = ({
           components={{
             p: ({ children }) => (
               <p className="mb-4 last:mb-0 text-[16px] font-normal text-brown-900 leading-7">
-                <CitationText references={references} onCitationClick={scrollToRef}>{children}</CitationText>
+                <CitationText references={references} onCitationClick={scrollToRef}>
+                  {children}
+                </CitationText>
               </p>
             ),
             strong: ({ children }) => {
               // Extract text content safely from children
               const extractText = (node: React.ReactNode): string => {
-                if (typeof node === 'string') return node;
-                if (typeof node === 'number') return String(node);
-                if (Array.isArray(node)) return node.map(extractText).join('');
+                if (typeof node === 'string') return node
+                if (typeof node === 'number') return String(node)
+                if (Array.isArray(node)) return node.map(extractText).join('')
                 if (node && typeof node === 'object' && 'props' in node) {
-                  const element = node as React.ReactElement<{ children?: React.ReactNode }>;
-                  return extractText(element.props.children);
+                  const element = node as React.ReactElement<{ children?: React.ReactNode }>
+                  return extractText(element.props.children)
                 }
-                return '';
-              };
-              
-              const text = extractText(children);
-              
+                return ''
+              }
+
+              const text = extractText(children)
+
               // Section headers: Roman numeral prefix, numbered prefix (1. 2. 3.), or standalone title-like bold lines
-              const isSectionHeader = /^([IVX]+\.\s|\d+\.\s)/.test(text);
-              
+              const isSectionHeader = /^([IVX]+\.\s|\d+\.\s)/.test(text)
+
               // Subsection / label-like bold: ends with colon, or known section titles
-              const isSubsectionLabel = /:\s*$/.test(text) || /^(VERDICT|RECOMMENDATION|WARNING|NOTE|RULE|Bull Case|Bear Case|CFO Verdict|Summary|Conclusion)/i.test(text);
-              
+              const isSubsectionLabel =
+                /:\s*$/.test(text) ||
+                /^(VERDICT|RECOMMENDATION|WARNING|NOTE|RULE|Bull Case|Bear Case|CFO Verdict|Summary|Conclusion)/i.test(
+                  text
+                )
+
               if (isSectionHeader) {
                 return (
                   <span className="block font-semibold text-brown-900 text-[15px] mt-7 first:mt-0 mb-2 tracking-tight">
-                    <CitationText references={references} onCitationClick={scrollToRef}>{children}</CitationText>
+                    <CitationText references={references} onCitationClick={scrollToRef}>
+                      {children}
+                    </CitationText>
                   </span>
-                );
+                )
               }
-              
+
               if (isSubsectionLabel) {
                 return (
                   <span className="font-semibold text-brown-900">
-                    <CitationText references={references} onCitationClick={scrollToRef}>{children}</CitationText>
+                    <CitationText references={references} onCitationClick={scrollToRef}>
+                      {children}
+                    </CitationText>
                   </span>
-                );
+                )
               }
-              
+
               // All other bold: render with actual font-weight emphasis
               return (
                 <span className="font-semibold text-brown-900">
-                  <CitationText references={references} onCitationClick={scrollToRef}>{children}</CitationText>
+                  <CitationText references={references} onCitationClick={scrollToRef}>
+                    {children}
+                  </CitationText>
                 </span>
-              );
+              )
             },
-            ul: ({ children }) => <ul className="list-outside list-disc pl-6 mb-4 space-y-2">{children}</ul>,
-            ol: ({ children }) => <ol className="list-outside list-decimal pl-6 mb-4 space-y-3">{children}</ol>,
+            ul: ({ children }) => (
+              <ul className="list-outside list-disc pl-6 mb-4 space-y-2">{children}</ul>
+            ),
+            ol: ({ children }) => (
+              <ol className="list-outside list-decimal pl-6 mb-4 space-y-3">{children}</ol>
+            ),
             li: ({ children }) => (
               <li className="text-[16px] font-normal text-brown-900 leading-7">
-                <CitationText references={references} onCitationClick={scrollToRef}>{children}</CitationText>
+                <CitationText references={references} onCitationClick={scrollToRef}>
+                  {children}
+                </CitationText>
               </li>
             ),
             h1: ({ children }) => (
@@ -138,15 +162,27 @@ export const Markdown: React.FC<MarkdownProps> = ({
                 <span className="block pb-3 border-b border-brown-900/[0.06]">{children}</span>
               </h3>
             ),
-            h2: ({ children }) => <h4 className="text-lg font-medium text-brown-900 mt-8 mb-4 tracking-tight">{children}</h4>,
+            h2: ({ children }) => (
+              <h4 className="text-lg font-medium text-brown-900 mt-8 mb-4 tracking-tight">
+                {children}
+              </h4>
+            ),
             h3: ({ children }) => {
               // Hide "CFO Decision Memo" title
-              const text = typeof children === 'string' ? children : 
-                Array.isArray(children) ? children.join('') : '';
+              const text =
+                typeof children === 'string'
+                  ? children
+                  : Array.isArray(children)
+                    ? children.join('')
+                    : ''
               if (text.toLowerCase().includes('cfo decision memo')) {
-                return null;
+                return null
               }
-              return <h3 className="text-[15px] font-semibold text-brown-900 mt-6 mb-3 first:mt-0">{children}</h3>;
+              return (
+                <h3 className="text-[15px] font-semibold text-brown-900 mt-6 mb-3 first:mt-0">
+                  {children}
+                </h3>
+              )
             },
             // Soft divider: 1px line at 6% opacity, matching line-technical
             hr: () => (
@@ -167,27 +203,32 @@ export const Markdown: React.FC<MarkdownProps> = ({
             // Handle x.ai inline citations: [[N]](url) becomes <a>[N]</a> after markdown parsing
             a: ({ href, children }) => {
               // Check if this is a citation link (text is [N] format)
-              const text = typeof children === 'string' ? children : 
-                (Array.isArray(children) && children.length === 1 && typeof children[0] === 'string') 
-                  ? children[0] : '';
-              const isCitation = /^\[\d+\]$/.test(text);
-              
+              const text =
+                typeof children === 'string'
+                  ? children
+                  : Array.isArray(children) &&
+                      children.length === 1 &&
+                      typeof children[0] === 'string'
+                    ? children[0]
+                    : ''
+              const isCitation = /^\[\d+\]$/.test(text)
+
               if (isCitation && href) {
                 // Determine source type from URL for styling
-                const isXTwitter = href.includes('twitter.com') || href.includes('x.com');
-                const textColor = isXTwitter ? 'text-[#7c3aed]' : 'text-brown-600';
-                
+                const isXTwitter = href.includes('twitter.com') || href.includes('x.com')
+                const textColor = isXTwitter ? 'text-[#7c3aed]' : 'text-brown-600'
+
                 // Extract citation number
-                const citationNum = text.replace(/[\[\]]/g, '');
-                
+                const citationNum = text.replace(/[\[\]]/g, '')
+
                 // Extract domain for tooltip
-                let domain = '';
+                let domain = ''
                 try {
-                  domain = new URL(href).hostname.replace('www.', '');
+                  domain = new URL(href).hostname.replace('www.', '')
                 } catch {
-                  domain = href.slice(0, 30);
+                  domain = href.slice(0, 30)
                 }
-                
+
                 return (
                   <a
                     href={href}
@@ -201,52 +242,46 @@ export const Markdown: React.FC<MarkdownProps> = ({
                   >
                     [{citationNum}]
                   </a>
-                );
+                )
               }
-              
+
               // Regular link
               return (
-                <a 
-                  href={href} 
-                  target="_blank" 
+                <a
+                  href={href}
+                  target="_blank"
                   rel="noopener noreferrer"
                   className="text-brown-600 underline underline-offset-2 decoration-brown-400/40 hover:decoration-brown-600/60"
                 >
                   {children}
                 </a>
-              );
+              )
             },
             // Table: borderless Swiss style — whitespace over borders
             table: ({ children }) => (
               <div className="my-6 overflow-x-auto">
-                <table className="min-w-full">
-                  {children}
-                </table>
+                <table className="min-w-full">{children}</table>
               </div>
             ),
             thead: ({ children }) => (
-              <thead className="border-b border-brown-900/[0.08]">
-                {children}
-              </thead>
+              <thead className="border-b border-brown-900/[0.08]">{children}</thead>
             ),
-            tbody: ({ children }) => (
-              <tbody>
-                {children}
-              </tbody>
-            ),
+            tbody: ({ children }) => <tbody>{children}</tbody>,
             tr: ({ children }) => (
-              <tr className="border-b border-brown-900/[0.04] last:border-b-0">
-                {children}
-              </tr>
+              <tr className="border-b border-brown-900/[0.04] last:border-b-0">{children}</tr>
             ),
             th: ({ children }) => (
               <th className="px-4 py-2.5 text-left text-[12px] font-medium text-brown-900 tracking-tight">
-                <CitationText references={references} onCitationClick={scrollToRef}>{children}</CitationText>
+                <CitationText references={references} onCitationClick={scrollToRef}>
+                  {children}
+                </CitationText>
               </th>
             ),
             td: ({ children }) => (
               <td className="px-4 py-2.5 text-[14px] font-normal text-brown-900">
-                <CitationText references={references} onCitationClick={scrollToRef}>{children}</CitationText>
+                <CitationText references={references} onCitationClick={scrollToRef}>
+                  {children}
+                </CitationText>
               </td>
             ),
           }}
@@ -266,7 +301,7 @@ export const Markdown: React.FC<MarkdownProps> = ({
 /** Collapsible accordion for displaying calculation formulas */
 export const FormulaAccordion: React.FC<{ formulas: Record<string, string> }> = ({ formulas }) => {
   const [isOpen, setIsOpen] = useState(false)
-  
+
   return (
     <div className="mt-6 border-t border-zinc-100 pt-4">
       <button
@@ -274,10 +309,7 @@ export const FormulaAccordion: React.FC<{ formulas: Record<string, string> }> = 
         className="flex items-center gap-2 text-[11px] text-zinc-400 hover:text-zinc-600 transition-colors"
       >
         <svg
-          className={cn(
-            "w-3 h-3 transition-transform",
-            isOpen && "rotate-90"
-          )}
+          className={cn('w-3 h-3 transition-transform', isOpen && 'rotate-90')}
           fill="none"
           stroke="currentColor"
           viewBox="0 0 24 24"
@@ -287,7 +319,7 @@ export const FormulaAccordion: React.FC<{ formulas: Record<string, string> }> = 
         Calculation Transparency
         <span className="text-zinc-300">({Object.keys(formulas).length})</span>
       </button>
-      
+
       {isOpen && (
         <div className="mt-3 pl-5 space-y-2">
           {Object.entries(formulas).map(([name, latex]) => (
@@ -296,10 +328,7 @@ export const FormulaAccordion: React.FC<{ formulas: Record<string, string> }> = 
                 {humanizeFormulaName(name)}
               </span>
               <div className="text-[13px] text-zinc-700 katex-display-inline">
-                <ReactMarkdown
-                  remarkPlugins={[remarkMath]}
-                  rehypePlugins={[rehypeKatex]}
-                >
+                <ReactMarkdown remarkPlugins={[remarkMath]} rehypePlugins={[rehypeKatex]}>
                   {`$${latex}$`}
                 </ReactMarkdown>
               </div>

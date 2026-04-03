@@ -335,8 +335,6 @@ describe('StructuredStrategistRow', () => {
     )
 
     expect(screen.getByTestId('tool-permission-2')).toBeInTheDocument()
-    expect(
-      screen.queryByRole('button', { name: 'allow 2' })
-    ).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'allow 2' })).not.toBeInTheDocument()
   })
 })

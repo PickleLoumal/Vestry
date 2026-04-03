@@ -10,47 +10,50 @@
  * - After `just codegen-offline`, types are automatically synced with backend
  */
 
-import React from 'react';
-import { TacticalActionCard } from './TacticalActionCard';
-import { SimulationMatrixCard } from './SimulationMatrixCard';
-import { DeepContextCard } from './DeepContextCard';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/Card';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/Card'
 import type {
-  TacticalActionProtocol,
-  StrategicSimulationMatrix,
   DeepContextFramework,
   GeneralAdviceResponse,
-} from '@/shared/api/types';
+  StrategicSimulationMatrix,
+  TacticalActionProtocol,
+} from '@/shared/api/types'
+import type React from 'react'
+import { DeepContextCard } from './DeepContextCard'
+import { SimulationMatrixCard } from './SimulationMatrixCard'
+import { TacticalActionCard } from './TacticalActionCard'
 
-type ResponseType = 'tactical_action' | 'simulation_matrix' | 'deep_context' | 'general_advice';
+type ResponseType = 'tactical_action' | 'simulation_matrix' | 'deep_context' | 'general_advice'
 
 interface ContractRendererProps {
-  responseType: ResponseType | string;
-  data: TacticalActionProtocol | StrategicSimulationMatrix | DeepContextFramework | GeneralAdviceResponse | Record<string, unknown>;
+  responseType: ResponseType | string
+  data:
+    | TacticalActionProtocol
+    | StrategicSimulationMatrix
+    | DeepContextFramework
+    | GeneralAdviceResponse
+    | Record<string, unknown>
 }
 
 /**
  * GeneralAdviceCard - Fallback for general advice responses
  */
 const GeneralAdviceCard: React.FC<{ data: Record<string, unknown> }> = ({ data }) => {
-  const status = data.status as string | undefined;
-  const advice = data.advice as string | undefined;
-  const assessment = data.assessment as Record<string, unknown> | undefined;
-  const tacticalOptions = data.tactical_options as string[] | undefined;
+  const status = data.status as string | undefined
+  const advice = data.advice as string | undefined
+  const assessment = data.assessment as Record<string, unknown> | undefined
+  const tacticalOptions = data.tactical_options as string[] | undefined
 
   const statusColors = {
     ok: 'bg-emerald-500/20 text-emerald-300',
     warning: 'bg-amber-500/20 text-amber-300',
     critical: 'bg-red-500/20 text-red-300',
-  };
+  }
 
   return (
     <Card className="bg-zinc-900/80 border-zinc-700/50">
       <CardHeader className="pb-3 border-b border-zinc-700/50">
         <div className="flex items-center justify-between">
-          <CardTitle className="text-lg font-semibold text-zinc-100">
-            Financial Analysis
-          </CardTitle>
+          <CardTitle className="text-lg font-semibold text-zinc-100">Financial Analysis</CardTitle>
           {status && (
             <span
               className={`px-2 py-0.5 rounded text-xs font-medium ${
@@ -64,9 +67,7 @@ const GeneralAdviceCard: React.FC<{ data: Record<string, unknown> }> = ({ data }
       </CardHeader>
       <CardContent className="pt-4 space-y-4">
         {advice && (
-          <div className="text-zinc-200 leading-relaxed whitespace-pre-wrap">
-            {advice}
-          </div>
+          <div className="text-zinc-200 leading-relaxed whitespace-pre-wrap">{advice}</div>
         )}
 
         {assessment && Object.keys(assessment).length > 0 && (
@@ -103,8 +104,8 @@ const GeneralAdviceCard: React.FC<{ data: Record<string, unknown> }> = ({ data }
         )}
       </CardContent>
     </Card>
-  );
-};
+  )
+}
 
 /**
  * UnknownTypeCard - Fallback for unrecognized response types
@@ -126,7 +127,7 @@ const UnknownTypeCard: React.FC<{ responseType: string; data: Record<string, unk
       </pre>
     </CardContent>
   </Card>
-);
+)
 
 // Type guards for runtime validation
 function isTacticalAction(data: unknown): data is TacticalActionProtocol {
@@ -136,7 +137,7 @@ function isTacticalAction(data: unknown): data is TacticalActionProtocol {
     'decision_id' in data &&
     'intent' in data &&
     'summary_card' in data
-  );
+  )
 }
 
 function isSimulationMatrix(data: unknown): data is StrategicSimulationMatrix {
@@ -146,7 +147,7 @@ function isSimulationMatrix(data: unknown): data is StrategicSimulationMatrix {
     'simulation_id' in data &&
     'simulation_title' in data &&
     'scenarios' in data
-  );
+  )
 }
 
 function isDeepContext(data: unknown): data is DeepContextFramework {
@@ -156,7 +157,7 @@ function isDeepContext(data: unknown): data is DeepContextFramework {
     'concept_id' in data &&
     'concept_name' in data &&
     'eli5_explanation' in data
-  );
+  )
 }
 
 /**
@@ -169,29 +170,28 @@ export const ContractRenderer: React.FC<ContractRendererProps> = ({ responseType
   switch (responseType) {
     case 'tactical_action':
       if (isTacticalAction(data)) {
-        return <TacticalActionCard {...data} />;
+        return <TacticalActionCard {...data} />
       }
-      return <UnknownTypeCard responseType={responseType} data={data as Record<string, unknown>} />;
+      return <UnknownTypeCard responseType={responseType} data={data as Record<string, unknown>} />
 
     case 'simulation_matrix':
       if (isSimulationMatrix(data)) {
-        return <SimulationMatrixCard {...data} />;
+        return <SimulationMatrixCard {...data} />
       }
-      return <UnknownTypeCard responseType={responseType} data={data as Record<string, unknown>} />;
+      return <UnknownTypeCard responseType={responseType} data={data as Record<string, unknown>} />
 
     case 'deep_context':
       if (isDeepContext(data)) {
-        return <DeepContextCard {...data} />;
+        return <DeepContextCard {...data} />
       }
-      return <UnknownTypeCard responseType={responseType} data={data as Record<string, unknown>} />;
+      return <UnknownTypeCard responseType={responseType} data={data as Record<string, unknown>} />
 
     case 'general_advice':
-      return <GeneralAdviceCard data={data as Record<string, unknown>} />;
+      return <GeneralAdviceCard data={data as Record<string, unknown>} />
 
     default:
-      return <UnknownTypeCard responseType={responseType} data={data as Record<string, unknown>} />;
+      return <UnknownTypeCard responseType={responseType} data={data as Record<string, unknown>} />
   }
-};
+}
 
-export default ContractRenderer;
-
+export default ContractRenderer

@@ -1,6 +1,6 @@
-import { motion } from 'framer-motion'
-import { ScrollReveal, Counter } from './motion'
 import heroGlass from '@/assets/Gemini_Generated_Image_c2qcq1c2qcq1c2qc.png'
+import { motion } from 'framer-motion'
+import { Counter, ScrollReveal } from './motion'
 
 const metrics = [
   { value: 5, decimals: 0, unit: 'agents', label: 'coordinated pipeline' },
@@ -11,7 +11,6 @@ const metrics = [
 export function HeroSection() {
   return (
     <section className="relative min-h-screen flex flex-col justify-between bg-[#f5f4f0] overflow-hidden">
-
       {/* ── Reference image as hero backdrop ── */}
       <motion.img
         src={heroGlass}
@@ -28,13 +27,13 @@ export function HeroSection() {
       <div
         className="absolute inset-0 pointer-events-none"
         style={{
-          background: 'linear-gradient(180deg, rgba(245,244,240,0.15) 0%, rgba(245,244,240,0.6) 50%, rgba(245,244,240,1) 85%)',
+          background:
+            'linear-gradient(180deg, rgba(245,244,240,0.15) 0%, rgba(245,244,240,0.6) 50%, rgba(245,244,240,1) 85%)',
         }}
       />
 
       {/* ── Foreground content ── */}
       <div className="relative z-10 flex-1 flex flex-col justify-between px-6 md:px-12 pt-32 pb-12">
-
         {/* Top-left: metadata */}
         <div className="max-w-[1400px] mx-auto w-full">
           <ScrollReveal delay={0.5}>
@@ -49,10 +48,9 @@ export function HeroSection() {
         <div className="max-w-[1400px] mx-auto w-full flex flex-col items-start justify-center flex-1 py-16">
           <ScrollReveal delay={0.7}>
             <p className="text-xl md:text-2xl lg:text-[28px] text-zinc-700 font-light leading-[1.35] max-w-xl tracking-[-0.01em]">
-              Ask your money anything.<br />
-              <span className="text-zinc-400">
-                Real answers. Real numbers.
-              </span>
+              Ask your money anything.
+              <br />
+              <span className="text-zinc-400">Real answers. Real numbers.</span>
             </p>
           </ScrollReveal>
 
@@ -69,7 +67,6 @@ export function HeroSection() {
 
         {/* Bottom: metrics + scroll indicator */}
         <div className="max-w-[1400px] mx-auto w-full flex flex-col lg:flex-row items-end justify-between gap-8">
-
           {/* Metrics */}
           <ScrollReveal delay={1.2}>
             <div className="flex gap-12 md:gap-16">
@@ -79,13 +76,9 @@ export function HeroSection() {
                     <span className="text-xl md:text-2xl text-zinc-700 tabular-nums tracking-tight font-light">
                       <Counter value={m.value} decimals={m.decimals} />
                     </span>
-                    {m.unit && (
-                      <span className="text-xs text-zinc-400">{m.unit}</span>
-                    )}
+                    {m.unit && <span className="text-xs text-zinc-400">{m.unit}</span>}
                   </div>
-                  <div className="text-[10px] text-zinc-400 tracking-tight">
-                    {m.label}
-                  </div>
+                  <div className="text-[10px] text-zinc-400 tracking-tight">{m.label}</div>
                 </div>
               ))}
             </div>

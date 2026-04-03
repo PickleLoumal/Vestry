@@ -176,13 +176,15 @@ export interface UseAgentStreamOptions extends StreamParserOptions {
   token?: string
 }
 
-export async function streamAgentChat(options: {
-  endpoint: string
-  body: Record<string, unknown>
-  token?: string
-  baseUrl?: string
-  signal?: AbortSignal
-} & StreamParserOptions): Promise<void> {
+export async function streamAgentChat(
+  options: {
+    endpoint: string
+    body: Record<string, unknown>
+    token?: string
+    baseUrl?: string
+    signal?: AbortSignal
+  } & StreamParserOptions
+): Promise<void> {
   const { endpoint, body, token, baseUrl, signal, ...parserOptions } = options
   const resolvedToken = token ?? getAuthToken()
   const resolvedBaseUrl = baseUrl ?? getApiBaseUrl()
@@ -231,4 +233,3 @@ export type {
   VerificationEvent,
   VerificationIssue,
 } from './sse'
-

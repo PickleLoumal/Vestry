@@ -13,6 +13,7 @@ import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Separator } from '@/components/ui/separator'
 import { Skeleton } from '@/components/ui/skeleton'
+import { Spinner } from '@/components/ui/spinner'
 import { useListAccountsAccountsGet } from '@/shared/api/generated/endpoints/accounts/accounts'
 import { useListCategoriesCategoriesGet } from '@/shared/api/generated/endpoints/categories/categories'
 import type {
@@ -117,7 +118,10 @@ export function InstallmentsPage() {
   const accounts = useMemo(() => extractArray<AccountResponse>(accountsRes), [accountsRes])
   const categories = useMemo(() => extractArray<CategoryResponse>(categoriesRes), [categoriesRes])
 
-  const accountsById = useMemo(() => new Map(accounts.map((account) => [account.id, account])), [accounts])
+  const accountsById = useMemo(
+    () => new Map(accounts.map((account) => [account.id, account])),
+    [accounts]
+  )
   const categoriesById = useMemo(
     () => new Map(categories.map((category) => [category.id, category])),
     [categories]
@@ -138,7 +142,8 @@ export function InstallmentsPage() {
   )
 
   const monthlyEquivalent = useMemo(
-    () => activeInstallments.reduce((sum, installment) => sum + normalizeMonthlyAmount(installment), 0),
+    () =>
+      activeInstallments.reduce((sum, installment) => sum + normalizeMonthlyAmount(installment), 0),
     [activeInstallments]
   )
 
@@ -239,11 +244,18 @@ export function InstallmentsPage() {
                   type="button"
                   variant="ghost"
                   onClick={handleAutoPost}
-                  loading={runAutoPost.isPending}
-                  loadingText="Running..."
+                  disabled={runAutoPost.isPending}
+                  aria-busy={runAutoPost.isPending}
                   className="h-9 px-3 shadow-none"
                 >
-                  Run Auto Post
+                  {runAutoPost.isPending ? (
+                    <>
+                      <Spinner data-icon="inline-start" />
+                      Running...
+                    </>
+                  ) : (
+                    'Run Auto Post'
+                  )}
                 </Button>
                 <Button type="button" onClick={openCreate} className="h-9 px-3 shadow-none">
                   Settle Installment

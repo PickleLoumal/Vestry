@@ -1,9 +1,9 @@
+import { cn } from '@/lib/utils'
+import { WeatherIcon } from '@/pages/ChatPage/ContextBar'
+import { useEnvironmentContext } from '@/pages/ChatPage/useEnvironmentContext'
+import type { MarketDataResponse } from '@/shared/api/generated/model'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
-import { cn } from '@/lib/utils'
-import type { MarketDataResponse } from '@/shared/api/generated/model'
-import { useEnvironmentContext } from '@/pages/ChatPage/useEnvironmentContext'
-import { WeatherIcon } from '@/pages/ChatPage/ContextBar'
 import './GlobalNav.css'
 
 type MenuItem = {
@@ -36,7 +36,7 @@ const SUBMENU_DATA: Record<string, SubmenuData> = {
           { text: 'Portfolio Analysis', href: '/quant/portfolio', comingSoon: true },
           { text: 'Risk Metrics', href: '/quant/risk', comingSoon: true },
           { text: 'Backtesting', href: '/quant/backtest', comingSoon: true },
-        ]
+        ],
       },
       {
         title: 'Intelligence',
@@ -45,9 +45,9 @@ const SUBMENU_DATA: Record<string, SubmenuData> = {
           { text: 'Deep Scan', href: '/chat/scan', comingSoon: true },
           { text: 'Agent Reports', href: '/chat/reports', comingSoon: true },
           { text: 'Changelog', href: '/changelog' },
-        ]
-      }
-    ]
+        ],
+      },
+    ],
   },
   ledger: {
     groups: [
@@ -60,9 +60,9 @@ const SUBMENU_DATA: Record<string, SubmenuData> = {
           { text: 'Recurring', href: '/transactions/recurring', comingSoon: true },
           { text: 'Installments', href: '/installments' },
           { text: 'Subscriptions', href: '/subscriptions' },
-        ]
-      }
-    ]
+        ],
+      },
+    ],
   },
   'financial health': {
     groups: [
@@ -72,40 +72,33 @@ const SUBMENU_DATA: Record<string, SubmenuData> = {
           { text: 'Net Worth', href: '/analytics/networth', comingSoon: true },
           { text: 'Budgeting', href: '/analytics/budget', comingSoon: true },
           { text: 'Savings', href: '/savings' },
-        ]
-      }
-    ]
-  }
+        ],
+      },
+    ],
+  },
 }
 
 function SidebarMenu({ isOpen, onClose }: { isOpen: boolean; onClose: () => void }) {
   return (
     <>
-      <div
-        className={cn("globalnav-mobile-overlay", isOpen && "show")}
-        onClick={onClose}
-      />
-      <div className={cn("globalnav-sidebar", isOpen && "show")}>
+      <div className={cn('globalnav-mobile-overlay', isOpen && 'show')} onClick={onClose} />
+      <div className={cn('globalnav-sidebar', isOpen && 'show')}>
         {Object.entries(SUBMENU_DATA).map(([key, data]) => (
           <div key={key} className="globalnav-sidebar-section">
-            <h3 className="globalnav-sidebar-section-title">
-              {key}
-            </h3>
+            <h3 className="globalnav-sidebar-section-title">{key}</h3>
             {data.groups.map((group, gIdx) => (
               <div key={gIdx} className="mb-6 last:mb-0">
                 {group.title && (
-                  <h4 className="text-[10px] font-medium text-zinc-400 mb-3">
-                    {group.title}
-                  </h4>
+                  <h4 className="text-[10px] font-medium text-zinc-400 mb-3">{group.title}</h4>
                 )}
                 <ul className="space-y-1">
                   {group.items.map((item, iIdx) => (
                     <li key={iIdx}>
-                      <Link 
-                        to={item.href} 
+                      <Link
+                        to={item.href}
                         className={cn(
-                          "globalnav-submenu-link",
-                          item.comingSoon && "opacity-40 cursor-not-allowed"
+                          'globalnav-submenu-link',
+                          item.comingSoon && 'opacity-40 cursor-not-allowed'
                         )}
                         onClick={(e) => {
                           if (item.comingSoon) e.preventDefault()
@@ -114,7 +107,9 @@ function SidebarMenu({ isOpen, onClose }: { isOpen: boolean; onClose: () => void
                       >
                         {item.text}
                         {item.comingSoon && (
-                          <span className="ml-2 text-[9px] font-mono text-zinc-400 border border-zinc-200 rounded px-1 py-0.5 align-middle">SOON</span>
+                          <span className="ml-2 text-[9px] font-mono text-zinc-400 border border-zinc-200 rounded px-1 py-0.5 align-middle">
+                            SOON
+                          </span>
                         )}
                       </Link>
                     </li>
@@ -135,7 +130,7 @@ function getFormattedDate() {
     weekday: 'long',
     year: 'numeric',
     month: 'long',
-    day: 'numeric'
+    day: 'numeric',
   })
 }
 
@@ -160,9 +155,21 @@ export function GlobalNav({ marketData, marketLoading = false }: GlobalNavProps)
   const allTickerItems = useMemo(() => {
     if (!marketData) return []
     return [
-      ...marketData.indices.map(m => ({ label: m.label, change: m.change_percent, trend: m.trend })),
-      ...marketData.crypto.map(m => ({ label: m.label, change: m.change_percent, trend: m.trend })),
-      ...marketData.fx_rates.map(m => ({ label: m.label, change: m.change_percent, trend: m.trend })),
+      ...marketData.indices.map((m) => ({
+        label: m.label,
+        change: m.change_percent,
+        trend: m.trend,
+      })),
+      ...marketData.crypto.map((m) => ({
+        label: m.label,
+        change: m.change_percent,
+        trend: m.trend,
+      })),
+      ...marketData.fx_rates.map((m) => ({
+        label: m.label,
+        change: m.change_percent,
+        trend: m.trend,
+      })),
     ]
   }, [marketData])
 
@@ -171,19 +178,17 @@ export function GlobalNav({ marketData, marketLoading = false }: GlobalNavProps)
   tickerCountRef.current = allTickerItems.length
 
   // Reset index if out of bounds
-  const safeIndex = allTickerItems.length > 0 
-    ? tickerIndex % allTickerItems.length 
-    : 0
+  const safeIndex = allTickerItems.length > 0 ? tickerIndex % allTickerItems.length : 0
 
   useEffect(() => {
     const interval = setInterval(() => {
-      setTickerIndex(prev => {
+      setTickerIndex((prev) => {
         const count = tickerCountRef.current
         if (count <= 1) return 0
         return (prev + 1) % count
       })
     }, TICKER_ROTATE_INTERVAL)
-    
+
     return () => clearInterval(interval)
   }, [])
 
@@ -202,7 +207,7 @@ export function GlobalNav({ marketData, marketLoading = false }: GlobalNavProps)
   useEffect(() => {
     const handleResize = () => {
       // We no longer close on resize > 833 since this is the primary nav now
-      // But we might want to keep it if we had a desktop mode. 
+      // But we might want to keep it if we had a desktop mode.
       // Since we switched to sidebar only, we don't need to close it on resize unless we want to.
       // Keeping it open is fine, or closing it is fine. Let's leave it.
     }
@@ -216,7 +221,9 @@ export function GlobalNav({ marketData, marketLoading = false }: GlobalNavProps)
     } else {
       document.body.style.overflow = ''
     }
-    return () => { document.body.style.overflow = '' }
+    return () => {
+      document.body.style.overflow = ''
+    }
   }, [mobileMenuOpen])
 
   // Close mobile menu on route change
@@ -225,9 +232,8 @@ export function GlobalNav({ marketData, marketLoading = false }: GlobalNavProps)
   }, [location])
 
   return (
-    <nav className={cn("globalnav", mobileMenuOpen && "is-mobile-open")}>
+    <nav className={cn('globalnav', mobileMenuOpen && 'is-mobile-open')}>
       <div className="globalnav-content">
-        
         {/* ROW 1: Header (Date, Logo, Market) */}
         <div className="globalnav-header-row">
           {/* Menu Trigger (Always visible) */}
@@ -242,8 +248,8 @@ export function GlobalNav({ marketData, marketLoading = false }: GlobalNavProps)
                   {/* Top line */}
                   <polyline
                     className={cn(
-                      "transition-all duration-300 origin-center",
-                      mobileMenuOpen ? "rotate-45 translate-y-[0px]" : "translate-y-[-4px]"
+                      'transition-all duration-300 origin-center',
+                      mobileMenuOpen ? 'rotate-45 translate-y-[0px]' : 'translate-y-[-4px]'
                     )}
                     fill="none"
                     stroke="currentColor"
@@ -255,8 +261,8 @@ export function GlobalNav({ marketData, marketLoading = false }: GlobalNavProps)
                   {/* Middle line - fades out when open */}
                   <polyline
                     className={cn(
-                      "transition-all duration-300",
-                      mobileMenuOpen ? "opacity-0" : "opacity-100"
+                      'transition-all duration-300',
+                      mobileMenuOpen ? 'opacity-0' : 'opacity-100'
                     )}
                     fill="none"
                     stroke="currentColor"
@@ -268,8 +274,8 @@ export function GlobalNav({ marketData, marketLoading = false }: GlobalNavProps)
                   {/* Bottom line */}
                   <polyline
                     className={cn(
-                      "transition-all duration-300 origin-center",
-                      mobileMenuOpen ? "-rotate-45 translate-y-[0px]" : "translate-y-[4px]"
+                      'transition-all duration-300 origin-center',
+                      mobileMenuOpen ? '-rotate-45 translate-y-[0px]' : 'translate-y-[4px]'
                     )}
                     fill="none"
                     stroke="currentColor"
@@ -313,12 +319,10 @@ export function GlobalNav({ marketData, marketLoading = false }: GlobalNavProps)
               <span className="globalnav-market-loading">Loading...</span>
             ) : allTickerItems.length > 0 ? (
               <div className="globalnav-market-item">
-                <span className="globalnav-market-label">
-                  {allTickerItems[safeIndex].label}
-                </span>
-                <span 
+                <span className="globalnav-market-label">{allTickerItems[safeIndex].label}</span>
+                <span
                   className={cn(
-                    "globalnav-market-change",
+                    'globalnav-market-change',
                     allTickerItems[safeIndex].trend === 'up' ? 'is-up' : 'is-down'
                   )}
                 >
@@ -329,7 +333,6 @@ export function GlobalNav({ marketData, marketLoading = false }: GlobalNavProps)
             ) : null}
           </div>
         </div>
-
       </div>
 
       <SidebarMenu isOpen={mobileMenuOpen} onClose={closeMobileMenu} />

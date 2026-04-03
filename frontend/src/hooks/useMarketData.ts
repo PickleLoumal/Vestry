@@ -1,5 +1,5 @@
-import type { MarketDataResponse } from '@/shared/api/generated/model'
 import { customFetch } from '@/shared/api'
+import type { MarketDataResponse } from '@/shared/api/generated/model'
 import { useEffect, useRef, useState } from 'react'
 
 const REFRESH_INTERVAL_MS = 60000 // 60 seconds
@@ -20,7 +20,12 @@ export function useMarketData() {
         const data = await customFetch<MarketDataResponse>('/market/dashboard')
 
         // Validate data structure
-        if (data && Array.isArray(data.fx_rates) && Array.isArray(data.indices) && Array.isArray(data.crypto)) {
+        if (
+          data &&
+          Array.isArray(data.fx_rates) &&
+          Array.isArray(data.indices) &&
+          Array.isArray(data.crypto)
+        ) {
           setMarketData(data)
         } else {
           console.error('Invalid market data structure:', data)

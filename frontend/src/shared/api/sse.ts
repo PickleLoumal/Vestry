@@ -1,12 +1,6 @@
 import { z } from 'zod'
 
-type JsonValue =
-  | string
-  | number
-  | boolean
-  | null
-  | JsonValue[]
-  | { [key: string]: JsonValue }
+type JsonValue = string | number | boolean | null | JsonValue[] | { [key: string]: JsonValue }
 
 const JsonValueSchema: z.ZodType<JsonValue> = z.lazy(() =>
   z.union([
@@ -71,16 +65,7 @@ export const EvidenceRecordSchema = z.object({
 
 export const ArtifactPayloadSchema = z.object({
   artifact_id: z.string().min(1),
-  kind: z.enum([
-    'table',
-    'chart',
-    'json',
-    'markdown',
-    'text',
-    'formula',
-    'timeseries',
-    'other',
-  ]),
+  kind: z.enum(['table', 'chart', 'json', 'markdown', 'text', 'formula', 'timeseries', 'other']),
   title: z.string().nullable().optional().default(null),
   mime_type: z.string().min(1),
   data: JsonValueSchema,
@@ -118,9 +103,7 @@ type EvidenceLinkageEnvelope = {
   issues?: Array<{ evidence_id: string | null }>
 }
 
-const collectEvidenceLinkageIssues = (
-  envelope: EvidenceLinkageEnvelope
-): z.ZodIssue[] => {
+const collectEvidenceLinkageIssues = (envelope: EvidenceLinkageEnvelope): z.ZodIssue[] => {
   const issues: z.ZodIssue[] = []
   const seenProvenanceIds = new Set<string>()
   for (const [index, record] of envelope.provenance.entries()) {
@@ -263,7 +246,9 @@ export const ToolDisplayPayloadSchema = z.object({
   user_facing_name: z.string().min(1),
   group: z.string().min(1),
   collapse_kind: z.enum(['default', 'search', 'read', 'list']).default('default'),
-  result_kind: z.enum(['text', 'metric', 'table', 'document', 'artifact_ref', 'approval']).default('text'),
+  result_kind: z
+    .enum(['text', 'metric', 'table', 'document', 'artifact_ref', 'approval'])
+    .default('text'),
   transparent_wrapper: z.boolean().default(false),
   render_grouped: z.boolean().default(false),
   state: z.enum(['running', 'success', 'error', 'pending', 'ask', 'allow', 'deny', 'passthrough']),

@@ -72,7 +72,7 @@ describe('stream parsers', () => {
         onEvent: (event) => {
           seenEvents.push((event as { event: string }).event)
           if ((event as { event: string }).event === 'tool_result') {
-            toolResultDisplay = ((event as { display?: Record<string, unknown> }).display ?? null)
+            toolResultDisplay = (event as { display?: Record<string, unknown> }).display ?? null
           }
         },
         onRunCompleted: (payload) => {

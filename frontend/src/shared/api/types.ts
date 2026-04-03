@@ -80,12 +80,21 @@ export type EligibilityItem = components['schemas']['EligibilityItem']
 
 // Enums (defined locally if not in codegen schema)
 export type UrgencyLevel = 'low' | 'medium' | 'high' | 'critical'
-export type ResponseType = 'tactical_action' | 'simulation_matrix' | 'deep_context' | 'general_advice'
-export type IntentType = 
-  | 'RSU_VESTING' | 'TAX_LOSS_HARVEST' | 'REBALANCE' 
-  | 'ISO_EXERCISE' | 'MEGA_BACKDOOR_ROTH' 
-  | 'LIQUIDITY_CHECK' | 'EXPENSE_SIMULATION'
-  | 'BUY_VS_RENT' | 'FIRE_PLANNING'
+export type ResponseType =
+  | 'tactical_action'
+  | 'simulation_matrix'
+  | 'deep_context'
+  | 'general_advice'
+export type IntentType =
+  | 'RSU_VESTING'
+  | 'TAX_LOSS_HARVEST'
+  | 'REBALANCE'
+  | 'ISO_EXERCISE'
+  | 'MEGA_BACKDOOR_ROTH'
+  | 'LIQUIDITY_CHECK'
+  | 'EXPENSE_SIMULATION'
+  | 'BUY_VS_RENT'
+  | 'FIRE_PLANNING'
 export type EligibilityStatus = 'MET' | 'NOT_MET' | 'UNKNOWN' | 'REQUIRES_VERIFICATION'
 
 // Health (codegen returns loose type, we define stricter version)
@@ -161,7 +170,7 @@ export interface NetWorthData {
 }
 
 /**
- * Survival runway from QuantMetrics  
+ * Survival runway from QuantMetrics
  */
 export interface SurvivalRunwayData {
   months: number
@@ -185,7 +194,7 @@ export interface QuantMetricsSummary {
   avg_monthly_income?: number
   avg_monthly_expense?: number
   avg_monthly_net_flow?: number
-  
+
   // New QuantMetrics fields
   net_worth?: NetWorthData
   survival_runway?: SurvivalRunwayData
@@ -260,7 +269,7 @@ export interface Assessment {
 
 /**
  * Chat response from /agents/chat/* endpoints
- * 
+ *
  * NOTE: This is a frontend-defined type for streaming responses.
  * The backend uses NDJSON streaming, so there's no OpenAPI schema for this.
  * Includes legacy fields for backward compatibility with older API versions.
@@ -277,7 +286,7 @@ export interface ChatResponse {
   scout_data?: ScoutData
   quant_data?: QuantData
   execution_logs?: ExecutionLogEntry[]
-  
+
   // Legacy fields (for backward compatibility)
   proposed_expense?: PositionItem
   current_position?: PositionItem

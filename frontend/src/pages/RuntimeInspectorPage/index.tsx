@@ -1,6 +1,6 @@
-import { useMemo, useRef, useState } from 'react'
 import { streamAgentChat } from '@/shared/api'
 import type { RuntimeStreamEvent } from '@/shared/api'
+import { useMemo, useRef, useState } from 'react'
 
 type EventEntry = {
   receivedAt: string
@@ -15,17 +15,20 @@ const modelOptions = {
 } as const
 
 const toolDisplaySummary = (
-  display: { label?: string | null; user_facing_name?: string | null; group?: string | null } | null | undefined,
+  display:
+    | { label?: string | null; user_facing_name?: string | null; group?: string | null }
+    | null
+    | undefined,
   fallback: string
 ): string => {
-  const label = typeof display?.label === 'string' && display.label.trim()
-    ? display.label.trim()
-    : typeof display?.user_facing_name === 'string' && display.user_facing_name.trim()
-    ? display.user_facing_name.trim()
-    : fallback
-  const group = typeof display?.group === 'string' && display.group.trim()
-    ? display.group.trim()
-    : null
+  const label =
+    typeof display?.label === 'string' && display.label.trim()
+      ? display.label.trim()
+      : typeof display?.user_facing_name === 'string' && display.user_facing_name.trim()
+        ? display.user_facing_name.trim()
+        : fallback
+  const group =
+    typeof display?.group === 'string' && display.group.trim() ? display.group.trim() : null
   return group ? `${label} · ${group}` : label
 }
 
@@ -145,17 +148,14 @@ export function RuntimeInspectorPage() {
               LangGraph Event Stream
             </h1>
             <p className="max-w-3xl text-sm leading-6 text-zinc-500">
-              This page shows the raw runtime SSE flow so you can verify whether the
-              backend actually emits retrieval, tool, artifact, verification, and
-              answer events for a run.
+              This page shows the raw runtime SSE flow so you can verify whether the backend
+              actually emits retrieval, tool, artifact, verification, and answer events for a run.
             </p>
           </header>
 
           <section className="grid gap-4 lg:grid-cols-[2fr,1fr,1fr,1fr]">
             <label className="space-y-2">
-              <span className="text-[11px] uppercase tracking-[0.2em] text-zinc-400">
-                Query
-              </span>
+              <span className="text-[11px] uppercase tracking-[0.2em] text-zinc-400">Query</span>
               <textarea
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
@@ -175,9 +175,7 @@ export function RuntimeInspectorPage() {
             </label>
 
             <label className="space-y-2">
-              <span className="text-[11px] uppercase tracking-[0.2em] text-zinc-400">
-                Provider
-              </span>
+              <span className="text-[11px] uppercase tracking-[0.2em] text-zinc-400">Provider</span>
               <select
                 value={provider}
                 onChange={(event) => {
@@ -193,9 +191,7 @@ export function RuntimeInspectorPage() {
             </label>
 
             <label className="space-y-2">
-              <span className="text-[11px] uppercase tracking-[0.2em] text-zinc-400">
-                Model
-              </span>
+              <span className="text-[11px] uppercase tracking-[0.2em] text-zinc-400">Model</span>
               <select
                 value={providerModel}
                 onChange={(event) => setProviderModel(event.target.value)}
@@ -242,12 +238,8 @@ export function RuntimeInspectorPage() {
               ['phases', counts.phases],
             ].map(([label, value]) => (
               <div key={label} className="rounded-2xl border border-zinc-200 bg-zinc-50 px-4 py-3">
-                <div className="text-[11px] uppercase tracking-[0.18em] text-zinc-400">
-                  {label}
-                </div>
-                <div className="mt-2 text-2xl font-light tabular-nums text-zinc-900">
-                  {value}
-                </div>
+                <div className="text-[11px] uppercase tracking-[0.18em] text-zinc-400">{label}</div>
+                <div className="mt-2 text-2xl font-light tabular-nums text-zinc-900">{value}</div>
               </div>
             ))}
           </section>
@@ -258,21 +250,20 @@ export function RuntimeInspectorPage() {
             </div>
             <div className="divide-y divide-zinc-100">
               {events.length === 0 ? (
-                <div className="px-5 py-10 text-sm text-zinc-400">
-                  No events yet.
-                </div>
+                <div className="px-5 py-10 text-sm text-zinc-400">No events yet.</div>
               ) : (
                 events.map((entry, index) => (
-                  <details key={`${entry.event.event}-${entry.event.sequence}-${index}`} className="group px-5 py-4">
+                  <details
+                    key={`${entry.event.event}-${entry.event.sequence}-${index}`}
+                    className="group px-5 py-4"
+                  >
                     <summary className="flex cursor-pointer list-none items-start justify-between gap-4">
                       <div className="min-w-0 space-y-1">
                         <div className="flex flex-wrap items-center gap-2">
                           <span className="rounded-full bg-zinc-100 px-2 py-0.5 text-[10px] uppercase tracking-[0.18em] text-zinc-500">
                             {entry.event.event}
                           </span>
-                          <span className="text-xs text-zinc-400">
-                            seq {entry.event.sequence}
-                          </span>
+                          <span className="text-xs text-zinc-400">seq {entry.event.sequence}</span>
                           <span className="text-xs text-zinc-400">
                             node {entry.event.node ?? 'terminal'}
                           </span>

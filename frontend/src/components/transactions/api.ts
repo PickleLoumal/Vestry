@@ -1,29 +1,24 @@
 /**
  * Transaction API hooks.
- * 
+ *
  * These are temporary hooks until Orval generates them.
  * After running `npm run codegen`, these can be replaced with generated hooks.
  */
 
-import {
-  keepPreviousData,
-  useMutation,
-  useQuery,
-  useQueryClient,
-} from '@tanstack/react-query'
 import { customFetch } from '@/shared/api/fetcher'
+import type { QuantReport } from '@/shared/api/types'
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type {
-  TransactionType,
-  TransactionSummaryResponse,
-  TransactionCategoryBreakdownResponse,
-  TransactionListResponse,
   AccountsForTypeResponse,
+  TransactionCategoryBreakdownResponse,
   TransactionCreateRequest,
   TransactionCreateResponse,
   TransactionDeleteResponse,
+  TransactionListResponse,
   TransactionParseResponse,
+  TransactionSummaryResponse,
+  TransactionType,
 } from './types'
-import type { QuantReport } from '@/shared/api/types'
 
 // Query keys for cache invalidation
 export const transactionKeys = {
@@ -49,13 +44,15 @@ export const quantKeys = {
 /**
  * Fetch transactions with pagination and optional date filtering.
  */
-export function useTransactionsList(params: {
-  page?: number
-  limit?: number
-  startDate?: string
-  endDate?: string
-  tag?: string
-} = {}) {
+export function useTransactionsList(
+  params: {
+    page?: number
+    limit?: number
+    startDate?: string
+    endDate?: string
+    tag?: string
+  } = {}
+) {
   // Backend max limit is 500 (higher for date-filtered monthly views)
   const { page = 1, limit = 50, startDate, endDate, tag } = params
 
@@ -70,22 +67,23 @@ export function useTransactionsList(params: {
       if (endDate) searchParams.set('end_date', endDate)
       if (tag && tag !== 'all') searchParams.set('tag', tag)
 
-      return customFetch<TransactionListResponse>(
-        `/transactions/list?${searchParams.toString()}`,
-        { method: 'GET' }
-      )
+      return customFetch<TransactionListResponse>(`/transactions/list?${searchParams.toString()}`, {
+        method: 'GET',
+      })
     },
     placeholderData: keepPreviousData,
     staleTime: 30_000, // 30 seconds
   })
 }
 
-export function useTransactionSummary(params: {
-  startDate?: string
-  endDate?: string
-  tag?: string
-  enabled?: boolean
-} = {}) {
+export function useTransactionSummary(
+  params: {
+    startDate?: string
+    endDate?: string
+    tag?: string
+    enabled?: boolean
+  } = {}
+) {
   const { startDate, endDate, tag, enabled = true } = params
 
   return useQuery({
@@ -108,11 +106,13 @@ export function useTransactionSummary(params: {
   })
 }
 
-export function useTransactionCategoryBreakdown(params: {
-  startDate?: string
-  endDate?: string
-  tag?: string
-} = {}) {
+export function useTransactionCategoryBreakdown(
+  params: {
+    startDate?: string
+    endDate?: string
+    tag?: string
+  } = {}
+) {
   const { startDate, endDate, tag } = params
 
   return useQuery({
@@ -125,9 +125,7 @@ export function useTransactionCategoryBreakdown(params: {
 
       const query = searchParams.toString()
       return customFetch<TransactionCategoryBreakdownResponse>(
-        query
-          ? `/transactions/category-breakdown?${query}`
-          : '/transactions/category-breakdown',
+        query ? `/transactions/category-breakdown?${query}` : '/transactions/category-breakdown',
         { method: 'GET' }
       )
     },
@@ -140,23 +138,20 @@ export function useTransactionCategoryBreakdown(params: {
  * Uses the already computed cash_flow data from the backend.
  * Uses the canonical single-ledger backend semantics.
  */
-export function useQuantDeepscan(cashFlowMonths: number = 3) {
+export function useQuantDeepscan(cashFlowMonths = 3) {
   return useQuery({
     queryKey: quantKeys.deepscan(cashFlowMonths),
     queryFn: async () => {
-      return customFetch<QuantReport>(
-        '/quant/deepscan',
-        {
-          method: 'POST',
-          body: {
-            limit: 500,
-            max_pages: 10,
-            cash_flow_months: cashFlowMonths,
-            shock_income_drop_pct: 0.2,
-            shock_expense_increase_pct: 0.15,
-          },
-        }
-      )
+      return customFetch<QuantReport>('/quant/deepscan', {
+        method: 'POST',
+        body: {
+          limit: 500,
+          max_pages: 10,
+          cash_flow_months: cashFlowMonths,
+          shock_income_drop_pct: 0.2,
+          shock_expense_increase_pct: 0.15,
+        },
+      })
     },
     staleTime: 5 * 60_000, // 5 minutes - this data doesn't change often
   })
@@ -206,10 +201,7 @@ export function useUpdateTransaction() {
   const queryClient = useQueryClient()
 
   return useMutation({
-    mutationFn: async ({
-      id,
-      ...request
-    }: Partial<TransactionCreateRequest> & { id: string }) =>
+    mutationFn: async ({ id, ...request }: Partial<TransactionCreateRequest> & { id: string }) =>
       customFetch<TransactionCreateResponse>(`/transactions/${id}`, {
         method: 'PUT',
         body: request,
@@ -242,10 +234,7 @@ export function useDeleteTransaction() {
 
   return useMutation({
     mutationFn: async (id: string) => {
-      return customFetch<TransactionDeleteResponse>(
-        `/transactions/${id}`,
-        { method: 'DELETE' }
-      )
+      return customFetch<TransactionDeleteResponse>(`/transactions/${id}`, { method: 'DELETE' })
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: transactionKeys.all })

@@ -1,14 +1,19 @@
-import { useState } from 'react'
-import { motion, AnimatePresence } from 'framer-motion'
-import { Plus, PiggyBank as PiggyIcon } from 'lucide-react'
-import { PiggyBankCard, CreatePiggyBankForm, PiggyBankDetailModal, usePiggyBanks } from '@/components/savings'
+import {
+  CreatePiggyBankForm,
+  PiggyBankCard,
+  PiggyBankDetailModal,
+  usePiggyBanks,
+} from '@/components/savings'
 import type { PiggyBank } from '@/components/savings'
+import { AnimatePresence, motion } from 'framer-motion'
+import { PiggyBank as PiggyIcon, Plus } from 'lucide-react'
+import { useState } from 'react'
 
 export function SavingsPage() {
   const [isCreateOpen, setIsCreateOpen] = useState(false)
   const [selectedPiggyBank, setSelectedPiggyBank] = useState<PiggyBank | null>(null)
   const { data, isLoading } = usePiggyBanks()
-  
+
   const piggyBanks = data?.piggy_banks || []
   const totalSaved = piggyBanks.reduce((sum, pb) => sum + pb.current_amount, 0)
   const totalTarget = piggyBanks.reduce((sum, pb) => sum + (pb.target_amount || 0), 0)
@@ -20,7 +25,6 @@ export function SavingsPage() {
         <div className="fixed inset-0 bg-noise opacity-50 pointer-events-none z-0" />
 
         <div className="max-w-7xl mx-auto relative z-10">
-          
           {/* Header Section */}
           <header className="mb-12 animate-slide-up">
             <div className="flex items-center justify-between mb-6">
@@ -69,10 +73,7 @@ export function SavingsPage() {
                   animate={{ opacity: 1, y: 0 }}
                   transition={{ delay: index * 0.1 }}
                 >
-                  <PiggyBankCard 
-                    piggyBank={pb} 
-                    onClick={() => setSelectedPiggyBank(pb)}
-                  />
+                  <PiggyBankCard piggyBank={pb} onClick={() => setSelectedPiggyBank(pb)} />
                 </motion.div>
               ))}
             </div>
@@ -109,8 +110,8 @@ export function SavingsPage() {
               transition={{ type: 'spring', damping: 25, stiffness: 300 }}
               className="fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-full max-w-2xl bg-white shadow-2xl z-50 p-12 rounded-2xl border border-zinc-100 max-h-[90vh] overflow-y-auto"
             >
-              <CreatePiggyBankForm 
-                onClose={() => setIsCreateOpen(false)} 
+              <CreatePiggyBankForm
+                onClose={() => setIsCreateOpen(false)}
                 onSuccess={() => {
                   // Optional: Show toast
                 }}

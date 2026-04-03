@@ -918,6 +918,143 @@ export const getAllAccountsTransactionsAccountsAllGetResponse = zod
   .describe('Response with all accounts.')
 
 /**
+ * @summary Reconcile Account Target Balance
+ */
+export const reconcileAccountTargetBalanceAccountsAccountIdReconciliationsTargetBalancePostParams =
+  zod.object({
+    account_id: zod.string().describe('Ledger account ID'),
+  })
+
+export const reconcileAccountTargetBalanceAccountsAccountIdReconciliationsTargetBalancePostHeader =
+  zod.object({
+    authorization: zod.string().describe('Bearer token for authentication'),
+  })
+
+export const reconcileAccountTargetBalanceAccountsAccountIdReconciliationsTargetBalancePostBodyCurrencyMin = 3
+export const reconcileAccountTargetBalanceAccountsAccountIdReconciliationsTargetBalancePostBodyCurrencyMax = 3
+
+export const reconcileAccountTargetBalanceAccountsAccountIdReconciliationsTargetBalancePostBodyIdempotencyKeyMin = 8
+export const reconcileAccountTargetBalanceAccountsAccountIdReconciliationsTargetBalancePostBodyIdempotencyKeyMax = 255
+
+export const reconcileAccountTargetBalanceAccountsAccountIdReconciliationsTargetBalancePostBodyNotesMaxOne = 2048
+
+export const reconcileAccountTargetBalanceAccountsAccountIdReconciliationsTargetBalancePostBody =
+  zod.object({
+    target_balance: zod.number().describe('Desired account balance after reconcile'),
+    currency: zod
+      .string()
+      .min(
+        reconcileAccountTargetBalanceAccountsAccountIdReconciliationsTargetBalancePostBodyCurrencyMin
+      )
+      .max(
+        reconcileAccountTargetBalanceAccountsAccountIdReconciliationsTargetBalancePostBodyCurrencyMax
+      ),
+    expected_current_balance: zod
+      .number()
+      .describe('Client’s last known balance; mismatch yields 409 stale_balance'),
+    idempotency_key: zod
+      .string()
+      .min(
+        reconcileAccountTargetBalanceAccountsAccountIdReconciliationsTargetBalancePostBodyIdempotencyKeyMin
+      )
+      .max(
+        reconcileAccountTargetBalanceAccountsAccountIdReconciliationsTargetBalancePostBodyIdempotencyKeyMax
+      ),
+    notes: zod
+      .union([
+        zod
+          .string()
+          .max(
+            reconcileAccountTargetBalanceAccountsAccountIdReconciliationsTargetBalancePostBodyNotesMaxOne
+          ),
+        zod.null(),
+      ])
+      .optional(),
+  })
+
+export const reconcileAccountTargetBalanceAccountsAccountIdReconciliationsTargetBalancePostResponseIdempotentRetryDefault = false
+
+export const reconcileAccountTargetBalanceAccountsAccountIdReconciliationsTargetBalancePostResponse =
+  zod.object({
+    reconciliation: zod.object({
+      id: zod.string(),
+      account_id: zod.string(),
+      currency: zod.string(),
+      balance_before: zod.number(),
+      target_balance: zod.number(),
+      difference_amount: zod.number(),
+      balance_after: zod.number(),
+      correction_transaction_id: zod.union([zod.string(), zod.null()]).optional(),
+      status: zod.string(),
+      notes: zod.union([zod.string(), zod.null()]).optional(),
+      trigger_source: zod.string(),
+      created_at: zod.string(),
+    }),
+    idempotent_retry: zod.boolean().optional(),
+  })
+
+/**
+ * @summary List Account Reconciliations
+ */
+export const listAccountReconciliationsAccountsAccountIdReconciliationsGetParams = zod.object({
+  account_id: zod.string().describe('Ledger account ID'),
+})
+
+export const listAccountReconciliationsAccountsAccountIdReconciliationsGetHeader = zod.object({
+  authorization: zod.string().describe('Bearer token for authentication'),
+})
+
+export const listAccountReconciliationsAccountsAccountIdReconciliationsGetResponseItem = zod.object(
+  {
+    id: zod.string(),
+    account_id: zod.string(),
+    currency: zod.string(),
+    balance_before: zod.number(),
+    target_balance: zod.number(),
+    difference_amount: zod.number(),
+    balance_after: zod.number(),
+    correction_transaction_id: zod.union([zod.string(), zod.null()]).optional(),
+    status: zod.string(),
+    notes: zod.union([zod.string(), zod.null()]).optional(),
+    trigger_source: zod.string(),
+    created_at: zod.string(),
+  }
+)
+export const listAccountReconciliationsAccountsAccountIdReconciliationsGetResponse = zod.array(
+  listAccountReconciliationsAccountsAccountIdReconciliationsGetResponseItem
+)
+
+/**
+ * @summary Get Account Reconciliation
+ */
+export const getAccountReconciliationAccountsAccountIdReconciliationsReconciliationIdGetParams =
+  zod.object({
+    account_id: zod.string().describe('Ledger account ID'),
+    reconciliation_id: zod.string().describe('Reconciliation row ID'),
+  })
+
+export const getAccountReconciliationAccountsAccountIdReconciliationsReconciliationIdGetHeader =
+  zod.object({
+    authorization: zod.string().describe('Bearer token for authentication'),
+  })
+
+export const getAccountReconciliationAccountsAccountIdReconciliationsReconciliationIdGetResponse =
+  zod.object({
+    id: zod.string(),
+    account_id: zod.string(),
+    currency: zod.string(),
+    balance_before: zod.number(),
+    target_balance: zod.number(),
+    difference_amount: zod.number(),
+    balance_after: zod.number(),
+    correction_transaction_id: zod.union([zod.string(), zod.null()]).optional(),
+    status: zod.string(),
+    notes: zod.union([zod.string(), zod.null()]).optional(),
+    trigger_source: zod.string(),
+    created_at: zod.string(),
+  })
+
+/**
  * Fetch a single account by ID.
 
 Args:
@@ -945,6 +1082,9 @@ export const getAccountAccountsAccountIdGetResponse = zod
     account_role: zod.union([zod.string(), zod.null()]).optional().describe('Account role'),
     include_net_worth: zod.boolean().describe('Include in net worth'),
     notes: zod.union([zod.string(), zod.null()]).optional().describe('Account notes'),
+    card_network: zod
+      .enum(['generic', 'visa', 'mastercard'])
+      .describe('Payment card brand for UI (visa, mastercard, generic)'),
   })
   .describe('Response schema for account data.')
 
@@ -983,6 +1123,10 @@ export const updateAccountAccountsAccountIdPutBody = zod
       .optional()
       .describe('Whether to include this account in net worth calculation'),
     notes: zod.union([zod.string(), zod.null()]).optional().describe('Account notes'),
+    card_network: zod
+      .union([zod.enum(['generic', 'visa', 'mastercard']), zod.null()])
+      .optional()
+      .describe('Payment card brand for UI (visa, mastercard, generic)'),
   })
   .describe('Request schema for updating an account.')
 
@@ -1001,6 +1145,9 @@ export const updateAccountAccountsAccountIdPutResponse = zod
             account_role: zod.union([zod.string(), zod.null()]).optional().describe('Account role'),
             include_net_worth: zod.boolean().describe('Include in net worth'),
             notes: zod.union([zod.string(), zod.null()]).optional().describe('Account notes'),
+            card_network: zod
+              .enum(['generic', 'visa', 'mastercard'])
+              .describe('Payment card brand for UI (visa, mastercard, generic)'),
           })
           .describe('Response schema for account data.'),
         zod.null(),
@@ -1070,6 +1217,8 @@ export const createAccountAccountsPostBodyIncludeNetWorthDefault = true
 export const createAccountAccountsPostBodyDisplayOrderDefault = 0
 export const createAccountAccountsPostBodyDisplayOrderMin = 0
 
+export const createAccountAccountsPostBodyCardNetworkDefault = 'generic'
+
 export const createAccountAccountsPostBody = zod
   .object({
     name: zod.string().min(1).max(createAccountAccountsPostBodyNameMax),
@@ -1086,6 +1235,10 @@ export const createAccountAccountsPostBody = zod
     include_net_worth: zod.boolean().default(createAccountAccountsPostBodyIncludeNetWorthDefault),
     notes: zod.union([zod.string(), zod.null()]).optional(),
     display_order: zod.number().min(createAccountAccountsPostBodyDisplayOrderMin).optional(),
+    card_network: zod
+      .enum(['generic', 'visa', 'mastercard'])
+      .default(createAccountAccountsPostBodyCardNetworkDefault)
+      .describe('Payment card brand for UI (visa, mastercard, generic)'),
   })
   .describe('Request schema for creating an account.')
 
@@ -1104,6 +1257,9 @@ export const createAccountAccountsPostResponse = zod
             account_role: zod.union([zod.string(), zod.null()]).optional().describe('Account role'),
             include_net_worth: zod.boolean().describe('Include in net worth'),
             notes: zod.union([zod.string(), zod.null()]).optional().describe('Account notes'),
+            card_network: zod
+              .enum(['generic', 'visa', 'mastercard'])
+              .describe('Payment card brand for UI (visa, mastercard, generic)'),
           })
           .describe('Response schema for account data.'),
         zod.null(),

@@ -10,47 +10,45 @@
  * Run `just codegen-offline` to regenerate types after backend changes.
  */
 
-import React from 'react';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/Card';
-import { Badge } from '@/components/common/Badge';
-import type {
-  TacticalActionProtocol,
-  MonetaryAmount,
-} from '@/shared/api/types';
+import { Badge } from '@/components/common/Badge'
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/Card'
+import type { MonetaryAmount, TacticalActionProtocol } from '@/shared/api/types'
+import type React from 'react'
 
 // Re-export the type for external use
-export type TacticalActionProps = TacticalActionProtocol;
+export type TacticalActionProps = TacticalActionProtocol
 
 const urgencyColors = {
   low: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30',
   medium: 'bg-amber-500/20 text-amber-300 border-amber-500/30',
   high: 'bg-orange-500/20 text-orange-300 border-orange-500/30',
   critical: 'bg-red-500/20 text-red-300 border-red-500/30',
-};
+}
 
 const formatAmount = (amount: MonetaryAmount | null | undefined): string => {
-  if (!amount || amount.amount === null || amount.amount === undefined) return '—';
-  const numericAmount = typeof amount.amount === 'string' ? parseFloat(amount.amount) : amount.amount;
-  if (isNaN(numericAmount)) return '—';
+  if (!amount || amount.amount === null || amount.amount === undefined) return '—'
+  const numericAmount =
+    typeof amount.amount === 'string' ? Number.parseFloat(amount.amount) : amount.amount
+  if (isNaN(numericAmount)) return '—'
   const formatted = new Intl.NumberFormat('en-US', {
     style: 'currency',
     currency: amount.currency || 'USD',
     minimumFractionDigits: 0,
     maximumFractionDigits: 0,
-  }).format(numericAmount);
-  return amount.confidence_interval ? `${formatted} ${amount.confidence_interval}` : formatted;
-};
+  }).format(numericAmount)
+  return amount.confidence_interval ? `${formatted} ${amount.confidence_interval}` : formatted
+}
 
 export const TacticalActionCard: React.FC<TacticalActionProps> = ({
   decision_id,
-  intent: _intent, // Reserved for future use (action type display)
+  intent: Intent, // Reserved for future use (action type display)
   summary_card,
   quantitative_impact,
   execution_plan,
   compliance_audit,
-  data_sources: _dataSources, // Reserved for future use (source citation)
+  data_sources: DataSources, // Reserved for future use (source citation)
 }) => {
-  const isBlocked = compliance_audit?.blocked;
+  const isBlocked = compliance_audit?.blocked
 
   return (
     <Card className="bg-zinc-900/80 border-zinc-700/50 overflow-hidden">
@@ -64,9 +62,7 @@ export const TacticalActionCard: React.FC<TacticalActionProps> = ({
             {summary_card.urgency_level.toUpperCase()}
           </Badge>
         </div>
-        <p className="text-sm text-zinc-400 mt-2">
-          {summary_card.primary_rationale}
-        </p>
+        <p className="text-sm text-zinc-400 mt-2">{summary_card.primary_rationale}</p>
       </CardHeader>
 
       <CardContent className="pt-4 space-y-6">
@@ -119,9 +115,7 @@ export const TacticalActionCard: React.FC<TacticalActionProps> = ({
                 </div>
                 <div className="flex-1">
                   <div className="text-sm text-zinc-200">{step.action}</div>
-                  {step.details && (
-                    <div className="text-xs text-zinc-500 mt-1">{step.details}</div>
-                  )}
+                  {step.details && <div className="text-xs text-zinc-500 mt-1">{step.details}</div>}
                 </div>
                 {step.estimated_value && (
                   <div className="text-sm font-mono text-zinc-400">
@@ -136,9 +130,7 @@ export const TacticalActionCard: React.FC<TacticalActionProps> = ({
         {/* Compliance Warnings */}
         {compliance_audit?.warnings && compliance_audit.warnings.length > 0 && (
           <div className="bg-amber-500/10 rounded-lg p-3 border border-amber-500/20">
-            <h4 className="text-[11px] font-medium text-amber-400 mb-2">
-              ⚠️ Compliance Warnings
-            </h4>
+            <h4 className="text-[11px] font-medium text-amber-400 mb-2">⚠️ Compliance Warnings</h4>
             <ul className="space-y-1">
               {compliance_audit.warnings.map((warning, idx) => (
                 <li key={idx} className="text-sm text-amber-300">
@@ -164,14 +156,11 @@ export const TacticalActionCard: React.FC<TacticalActionProps> = ({
               </>
             )}
           </div>
-          <div className="font-mono text-zinc-600">
-            {decision_id.slice(0, 8)}
-          </div>
+          <div className="font-mono text-zinc-600">{decision_id.slice(0, 8)}</div>
         </div>
       </CardContent>
     </Card>
-  );
-};
+  )
+}
 
-export default TacticalActionCard;
-
+export default TacticalActionCard

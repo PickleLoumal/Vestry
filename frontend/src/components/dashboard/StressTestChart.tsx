@@ -1,7 +1,7 @@
-import { useEffect, useRef } from 'react'
-import { Chart, registerables } from 'chart.js'
-import { formatCurrency } from '../../lib/utils'
 import type { ShockCase } from '@/shared/api/types'
+import { Chart, registerables } from 'chart.js'
+import { useEffect, useRef } from 'react'
+import { formatCurrency } from '../../lib/utils'
 
 Chart.register(...registerables)
 
@@ -34,16 +34,16 @@ export function StressTestChart({ shockCase, baseBurn }: StressTestChartProps) {
             data: [shockCase.baseline_income, shockCase.baseline_expense, shockCase.baseline_net],
             backgroundColor: '#18181b', // zinc-900
             borderRadius: 1,
-            barPercentage: 0.5
+            barPercentage: 0.5,
           },
           {
             label: 'Shock',
             data: [shockCase.shock_income, shockCase.shock_expense, shockCase.shock_net],
             backgroundColor: '#a1a1aa', // zinc-400
             borderRadius: 1,
-            barPercentage: 0.5
-          }
-        ]
+            barPercentage: 0.5,
+          },
+        ],
       },
       options: {
         responsive: true,
@@ -52,23 +52,23 @@ export function StressTestChart({ shockCase, baseBurn }: StressTestChartProps) {
         scales: {
           y: {
             grid: { color: 'rgba(24, 24, 27, 0.03)' },
-            ticks: { 
-              color: '#a1a1aa', 
+            ticks: {
+              color: '#a1a1aa',
               font: { family: 'ui-monospace, "SF Mono", SFMono-Regular, monospace', size: 10 },
-              callback: (value) => Number(value) / 1000 + 'k'
+              callback: (value) => Number(value) / 1000 + 'k',
             },
-            border: { display: false }
+            border: { display: false },
           },
           x: {
             grid: { display: false },
-            ticks: { 
-              color: '#a1a1aa', 
-              font: { family: '"Inter Variable", ui-sans-serif, system-ui, sans-serif', size: 10 } 
+            ticks: {
+              color: '#a1a1aa',
+              font: { family: '"Inter Variable", ui-sans-serif, system-ui, sans-serif', size: 10 },
             },
-            border: { display: false }
-          }
-        }
-      }
+            border: { display: false },
+          },
+        },
+      },
     })
 
     return () => {
@@ -87,7 +87,9 @@ export function StressTestChart({ shockCase, baseBurn }: StressTestChartProps) {
       </div>
       <div className="grid grid-cols-2 gap-8 mt-8 border-t border-zinc-100 pt-6">
         <div>
-          <div className="text-[10px] uppercase tracking-widest text-zinc-400 mb-1">Baseline Burn</div>
+          <div className="text-[10px] uppercase tracking-widest text-zinc-400 mb-1">
+            Baseline Burn
+          </div>
           <div className="text-xl font-light text-zinc-900">{formatCurrency(baseBurn)}</div>
         </div>
         <div>

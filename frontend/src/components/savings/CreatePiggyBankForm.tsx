@@ -1,8 +1,9 @@
-import { useState } from 'react'
-import { X } from 'lucide-react'
-import { Button } from '@/components/ui/Button'
-import { useCreatePiggyBank } from './api'
 import { useAccountsForType } from '@/components/transactions/api'
+import { Button } from '@/components/ui/Button'
+import { Spinner } from '@/components/ui/spinner'
+import { X } from 'lucide-react'
+import { useState } from 'react'
+import { useCreatePiggyBank } from './api'
 
 interface CreatePiggyBankFormProps {
   onClose: () => void
@@ -24,10 +25,10 @@ export function CreatePiggyBankForm({ onClose, onSuccess }: CreatePiggyBankFormP
   const [startDate, setStartDate] = useState(getTodayISO())
   const [targetDate, setTargetDate] = useState('')
   const [notes, setNotes] = useState('')
-  
+
   const createPiggyBank = useCreatePiggyBank()
   // Piggy banks are usually linked to asset accounts
-  const { data: accountsData } = useAccountsForType('transfer') 
+  const { data: accountsData } = useAccountsForType('transfer')
   const accounts = accountsData?.source_accounts || []
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -38,7 +39,7 @@ export function CreatePiggyBankForm({ onClose, onSuccess }: CreatePiggyBankFormP
       await createPiggyBank.mutateAsync({
         name,
         account_id: accountId,
-        target_amount: targetAmount ? parseFloat(targetAmount) : undefined,
+        target_amount: targetAmount ? Number.parseFloat(targetAmount) : undefined,
         start_date: startDate || undefined,
         target_date: targetDate || undefined,
         notes: notes || undefined,
@@ -54,9 +55,16 @@ export function CreatePiggyBankForm({ onClose, onSuccess }: CreatePiggyBankFormP
     <div className="relative h-full flex flex-col">
       <div className="flex justify-between items-center mb-12">
         <h2 className="text-2xl font-light tracking-tight text-zinc-900">New Savings Goal</h2>
-        <button onClick={onClose} className="text-zinc-400 hover:text-zinc-900 transition-colors p-2 -mr-2">
-          <X className="w-6 h-6" />
-        </button>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          onClick={onClose}
+          className="-mr-2 text-zinc-400 hover:text-zinc-900"
+          aria-label="Close"
+        >
+          <X className="h-6 w-6" />
+        </Button>
       </div>
 
       <form onSubmit={handleSubmit} className="space-y-12 flex-1">
@@ -75,7 +83,9 @@ export function CreatePiggyBankForm({ onClose, onSuccess }: CreatePiggyBankFormP
 
           <div className="group relative">
             <div className="relative">
-              <span className="absolute left-0 top-1/2 -translate-y-1/2 text-2xl font-light tracking-tight text-zinc-300">HK$</span>
+              <span className="absolute left-0 top-1/2 -translate-y-1/2 text-2xl font-light tracking-tight text-zinc-300">
+                HK$
+              </span>
               <input
                 type="text"
                 inputMode="decimal"
@@ -91,14 +101,18 @@ export function CreatePiggyBankForm({ onClose, onSuccess }: CreatePiggyBankFormP
         {/* Configuration Grid */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-x-12 gap-y-8">
           <div className="group relative col-span-full">
-            <label className="block text-[10px] font-mono uppercase tracking-[0.2em] text-zinc-400 mb-3">Linked Account</label>
+            <label className="block text-[10px] font-mono uppercase tracking-[0.2em] text-zinc-400 mb-3">
+              Linked Account
+            </label>
             <select
               value={accountId}
               onChange={(e) => setAccountId(e.target.value)}
               required
               className="w-full text-lg font-light tracking-tight border-b border-zinc-100 pb-2 focus:border-zinc-900 focus:outline-none transition-all bg-transparent appearance-none cursor-pointer"
             >
-              <option value="" disabled>Select Account</option>
+              <option value="" disabled>
+                Select Account
+              </option>
               {accounts.map((acc) => (
                 <option key={acc.id} value={acc.id}>
                   {acc.name} ({acc.currency_code === 'HKD' ? 'HK$' : acc.currency_code})
@@ -108,7 +122,9 @@ export function CreatePiggyBankForm({ onClose, onSuccess }: CreatePiggyBankFormP
           </div>
 
           <div className="group relative">
-            <label className="block text-[10px] font-mono uppercase tracking-[0.2em] text-zinc-400 mb-3">Start Date</label>
+            <label className="block text-[10px] font-mono uppercase tracking-[0.2em] text-zinc-400 mb-3">
+              Start Date
+            </label>
             <input
               type="date"
               value={startDate}
@@ -118,7 +134,9 @@ export function CreatePiggyBankForm({ onClose, onSuccess }: CreatePiggyBankFormP
           </div>
 
           <div className="group relative">
-            <label className="block text-[10px] font-mono uppercase tracking-[0.2em] text-zinc-400 mb-3">Target Date</label>
+            <label className="block text-[10px] font-mono uppercase tracking-[0.2em] text-zinc-400 mb-3">
+              Target Date
+            </label>
             <input
               type="date"
               value={targetDate}
@@ -142,11 +160,18 @@ export function CreatePiggyBankForm({ onClose, onSuccess }: CreatePiggyBankFormP
         <div className="pt-4">
           <Button
             type="submit"
-            loading={createPiggyBank.isPending}
-            disabled={!name || !accountId}
-            className="w-full bg-zinc-900 hover:bg-black text-white py-5 rounded-full text-[10px] uppercase tracking-[0.2em] font-medium shadow-xl shadow-zinc-900/5 hover:shadow-zinc-900/10 hover:-translate-y-0.5 transition-all duration-300"
+            disabled={!name || !accountId || createPiggyBank.isPending}
+            aria-busy={createPiggyBank.isPending}
+            className="h-auto w-full rounded-full bg-zinc-900 py-5 text-[10px] font-medium uppercase tracking-[0.2em] text-white shadow-xl shadow-zinc-900/5 transition-all duration-300 hover:-translate-y-0.5 hover:bg-black hover:shadow-zinc-900/10"
           >
-            Create Goal
+            {createPiggyBank.isPending ? (
+              <>
+                <Spinner data-icon="inline-start" className="text-white" />
+                Create Goal
+              </>
+            ) : (
+              'Create Goal'
+            )}
           </Button>
         </div>
       </form>

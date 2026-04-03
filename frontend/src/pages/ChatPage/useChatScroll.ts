@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, type RefObject } from 'react'
+import { type RefObject, useCallback, useEffect, useRef } from 'react'
 
 interface UseChatScrollOptions {
   chatHistory: readonly unknown[]
@@ -46,8 +46,7 @@ export function useChatScroll({
   }, [])
 
   useEffect(() => {
-    const shouldScroll =
-      scrollToUserMessage.current || (isProcessing && isNearBottom.current)
+    const shouldScroll = scrollToUserMessage.current || (isProcessing && isNearBottom.current)
 
     if (!shouldScroll) {
       return

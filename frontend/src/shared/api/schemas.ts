@@ -77,4 +77,3 @@ export function safeParseApiResponse<T>(schema: z.ZodSchema<T>, data: unknown): 
   const result = schema.safeParse(data)
   return result.success ? result.data : null
 }
-

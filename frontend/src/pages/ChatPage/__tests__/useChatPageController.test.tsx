@@ -1,10 +1,7 @@
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { chatPageActions } from '../chatPageReducer'
-import {
-  MODEL_STORAGE_KEY,
-  SESSION_STORAGE_KEY,
-} from '../chatStreamUtils'
+import { MODEL_STORAGE_KEY, SESSION_STORAGE_KEY } from '../chatStreamUtils'
 
 const controllerMocks = vi.hoisted(() => ({
   customFetch: vi.fn(),
@@ -136,27 +133,24 @@ describe('useChatPageController', () => {
     scrollHookCalls.length = 0
     storage = {}
 
-    vi.stubGlobal(
-      'localStorage',
-      {
-        getItem: (key: string) => (Object.hasOwn(storage, key) ? storage[key] : null),
-        setItem: (key: string, value: string) => {
-          storage[key] = value
-        },
-        removeItem: (key: string) => {
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => (Object.hasOwn(storage, key) ? storage[key] : null),
+      setItem: (key: string, value: string) => {
+        storage[key] = value
+      },
+      removeItem: (key: string) => {
+        delete storage[key]
+      },
+      clear: () => {
+        for (const key of Object.keys(storage)) {
           delete storage[key]
-        },
-        clear: () => {
-          for (const key of Object.keys(storage)) {
-            delete storage[key]
-          }
-        },
-        key: () => null,
-        get length() {
-          return Object.keys(storage).length
-        },
-      } as Storage
-    )
+        }
+      },
+      key: () => null,
+      get length() {
+        return Object.keys(storage).length
+      },
+    } as Storage)
 
     controllerMocks.customFetch.mockReset()
     controllerMocks.handleSend.mockReset()
@@ -246,9 +240,7 @@ describe('useChatPageController', () => {
     })
 
     act(() => {
-      const latestCall = streamHookCalls.at(-1) as
-        | { onRequestStarted?: () => void }
-        | undefined
+      const latestCall = streamHookCalls.at(-1) as { onRequestStarted?: () => void } | undefined
       latestCall?.onRequestStarted?.()
     })
 
@@ -440,7 +432,9 @@ describe('useChatPageController', () => {
     act(() => {
       const latestCall = streamHookCalls.at(-1) as
         | {
-            dispatchChatHistory?: (action: ReturnType<typeof chatPageActions.appendUserMessage>) => void
+            dispatchChatHistory?: (
+              action: ReturnType<typeof chatPageActions.appendUserMessage>
+            ) => void
             onRequestStarted?: () => void
           }
         | undefined

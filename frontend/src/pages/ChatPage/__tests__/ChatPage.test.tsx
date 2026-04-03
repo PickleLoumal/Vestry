@@ -116,7 +116,9 @@ vi.mock('@/components/widgets', () => ({
   }) => (
     <div data-testid="structured-document-renderer">
       <div data-testid="structured-document-parts">{JSON.stringify(parts)}</div>
-      <div data-testid="structured-document-facts">{facts.map((fact) => fact.display_value).join(',')}</div>
+      <div data-testid="structured-document-facts">
+        {facts.map((fact) => fact.display_value).join(',')}
+      </div>
       <button
         type="button"
         aria-label="select-first-fact"
@@ -301,27 +303,24 @@ describe('ChatPage stream cancellation', () => {
   beforeEach(() => {
     streamCalls.length = 0
     storage = {}
-    vi.stubGlobal(
-      'localStorage',
-      {
-        getItem: (key: string) => (Object.hasOwn(storage, key) ? storage[key] : null),
-        setItem: (key: string, value: string) => {
-          storage[key] = value
-        },
-        removeItem: (key: string) => {
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => (Object.hasOwn(storage, key) ? storage[key] : null),
+      setItem: (key: string, value: string) => {
+        storage[key] = value
+      },
+      removeItem: (key: string) => {
+        delete storage[key]
+      },
+      clear: () => {
+        for (const key of Object.keys(storage)) {
           delete storage[key]
-        },
-        clear: () => {
-          for (const key of Object.keys(storage)) {
-            delete storage[key]
-          }
-        },
-        key: () => null,
-        get length() {
-          return Object.keys(storage).length
-        },
-      } as Storage,
-    )
+        }
+      },
+      key: () => null,
+      get length() {
+        return Object.keys(storage).length
+      },
+    } as Storage)
 
     vi.spyOn(console, 'log').mockImplementation(() => {})
     vi.spyOn(console, 'warn').mockImplementation(() => {})
@@ -470,9 +469,7 @@ describe('ChatPage stream cancellation', () => {
                 {
                   id: 'block_0001',
                   type: 'heading',
-                  parts: [
-                    { kind: 'text', text: 'Legacy heading' },
-                  ],
+                  parts: [{ kind: 'text', text: 'Legacy heading' }],
                 },
                 {
                   id: 'block_0002',
@@ -503,7 +500,9 @@ describe('ChatPage stream cancellation', () => {
       expect(screen.getByTestId('structured-document-renderer')).toBeInTheDocument()
     })
 
-    expect(screen.getByTestId('structured-document-parts')).toHaveTextContent('## Canonical heading')
+    expect(screen.getByTestId('structured-document-parts')).toHaveTextContent(
+      '## Canonical heading'
+    )
     expect(screen.getByTestId('structured-document-parts')).toHaveTextContent('- Canonical answer')
     expect(screen.getByTestId('structured-document-parts')).toHaveTextContent('fact_0001')
   })
@@ -666,8 +665,12 @@ describe('ChatPage stream cancellation', () => {
     })
 
     await waitFor(() => {
-      expect(screen.getByTestId('thinking-block')).toHaveTextContent('4:true|Used 30 reasoning tokens.')
-      expect(screen.getByTestId('structured-document-parts')).toHaveTextContent('committed narrative')
+      expect(screen.getByTestId('thinking-block')).toHaveTextContent(
+        '4:true|Used 30 reasoning tokens.'
+      )
+      expect(screen.getByTestId('structured-document-parts')).toHaveTextContent(
+        'committed narrative'
+      )
     })
 
     await act(async () => {
@@ -686,8 +689,8 @@ describe('ChatPage stream cancellation', () => {
     expect(screen.queryByTestId('formula-accordion')).not.toBeInTheDocument()
     expect(screen.queryByText('Record runway adjustment')).not.toBeInTheDocument()
 
-    expect(
-      apiMocks.customFetch.mock.calls.some((call) => call[0] === '/agents/approve')
-    ).toBe(false)
+    expect(apiMocks.customFetch.mock.calls.some((call) => call[0] === '/agents/approve')).toBe(
+      false
+    )
   })
 })

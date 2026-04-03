@@ -12,19 +12,24 @@ export function Header({ isConnected, transactionCount }: HeaderProps) {
           System Operational
         </div>
         <h1 className="text-5xl font-sans font-medium tracking-tight text-brown-900 mb-2">
-          Vestry. <span className="text-brown-400 font-light text-3xl align-middle">Quant Engine</span>
+          Vestry.{' '}
+          <span className="text-brown-400 font-light text-3xl align-middle">Quant Engine</span>
         </h1>
         <p className="text-brown-800/60 text-sm font-sans tracking-wide">
           Digital Sovereign Wealth Infrastructure
         </p>
       </div>
       <div className="text-right font-mono">
-        <div className={`text-[10px] uppercase tracking-widest mb-1 flex items-center justify-end gap-2 ${
-          isConnected ? 'text-green-700' : 'text-red-700/70'
-        }`}>
-          <span className={`w-2 h-2 rounded-full ${
-            isConnected ? 'bg-green-600' : 'bg-red-500 animate-pulse'
-          }`}></span>
+        <div
+          className={`text-[10px] uppercase tracking-widest mb-1 flex items-center justify-end gap-2 ${
+            isConnected ? 'text-green-700' : 'text-red-700/70'
+          }`}
+        >
+          <span
+            className={`w-2 h-2 rounded-full ${
+              isConnected ? 'bg-green-600' : 'bg-red-500 animate-pulse'
+            }`}
+          ></span>
           {isConnected ? 'Connected' : 'Disconnected'}
         </div>
         <div className="text-[10px] text-brown-900/40">
@@ -34,4 +39,3 @@ export function Header({ isConnected, transactionCount }: HeaderProps) {
     </header>
   )
 }
-

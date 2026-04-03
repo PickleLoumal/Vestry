@@ -86,7 +86,7 @@ interface FetcherOptions<TBody = unknown> extends Omit<RequestInit, 'body'> {
 export async function customFetch<TResponse>(
   url: string,
   options: FetcherOptions = {},
-  signal?: AbortSignal,
+  signal?: AbortSignal
 ): Promise<TResponse> {
   const { body, headers: customHeaders, zodSchema, ...restOptions } = options
 
@@ -142,9 +142,7 @@ export async function customFetch<TResponse>(
     }
 
     const message =
-      typeof errorBody === 'object' &&
-      errorBody !== null &&
-      'detail' in errorBody
+      typeof errorBody === 'object' && errorBody !== null && 'detail' in errorBody
         ? String((errorBody as { detail: unknown }).detail)
         : `API Error ${response.status}`
 
@@ -189,4 +187,3 @@ export async function customFetch<TResponse>(
  * This is required by Orval's mutator interface.
  */
 export type CustomFetchType = typeof customFetch
-

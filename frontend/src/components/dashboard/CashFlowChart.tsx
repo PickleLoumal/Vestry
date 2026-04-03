@@ -1,7 +1,7 @@
-import { useEffect, useRef } from 'react'
-import { Chart, registerables } from 'chart.js'
-import { formatCurrency } from '../../lib/utils'
 import type { CashFlowItem } from '@/shared/api/types'
+import { Chart, registerables } from 'chart.js'
+import { useEffect, useRef } from 'react'
+import { formatCurrency } from '../../lib/utils'
 
 Chart.register(...registerables)
 
@@ -28,21 +28,21 @@ export function CashFlowChart({ cashFlow, startingBalance = 0 }: CashFlowChartPr
     // Sort by period ascending (oldest first) for correct chronological display
     const sortedCashFlow = [...cashFlow].sort((a, b) => a.period.localeCompare(b.period))
 
-    const labels = [...sortedCashFlow.map(d => d.period), 'Total']
-    
+    const labels = [...sortedCashFlow.map((d) => d.period), 'Total']
+
     // Start from the initial balance so Total equals current net worth
     let runningTotal = startingBalance
     const waterfallData: [number, number][] = []
     const backgroundColors: string[] = []
     const borderColors: string[] = []
 
-    sortedCashFlow.forEach(d => {
+    sortedCashFlow.forEach((d) => {
       const start = runningTotal
       const change = d.net
       const end = runningTotal + change
-      
+
       waterfallData.push([start, end])
-      
+
       if (change >= 0) {
         backgroundColors.push('#059669') // emerald-600
         borderColors.push('#059669')
@@ -50,7 +50,7 @@ export function CashFlowChart({ cashFlow, startingBalance = 0 }: CashFlowChartPr
         backgroundColors.push('#e11d48') // rose-600
         borderColors.push('#e11d48')
       }
-      
+
       runningTotal = end
     })
 
@@ -71,14 +71,14 @@ export function CashFlowChart({ cashFlow, startingBalance = 0 }: CashFlowChartPr
             borderWidth: 0,
             barPercentage: 0.6,
             borderRadius: 1,
-            borderSkipped: false
-          }
-        ]
+            borderSkipped: false,
+          },
+        ],
       },
       options: {
         responsive: true,
         maintainAspectRatio: false,
-        plugins: { 
+        plugins: {
           legend: { display: false },
           tooltip: {
             backgroundColor: 'rgba(24, 24, 27, 0.95)',
@@ -99,30 +99,30 @@ export function CashFlowChart({ cashFlow, startingBalance = 0 }: CashFlowChartPr
               afterLabel: (context) => {
                 const raw = context.raw as [number, number]
                 return `Cumulative: ${formatCurrency(raw[1])}`
-              }
-            }
-          }
+              },
+            },
+          },
         },
         scales: {
           y: {
             grid: { color: 'rgba(24, 24, 27, 0.03)' },
-            ticks: { 
-              color: '#a1a1aa', 
+            ticks: {
+              color: '#a1a1aa',
               font: { family: 'ui-monospace, "SF Mono", SFMono-Regular, monospace', size: 10 },
-              callback: (value) => Number(value) / 1000 + 'k'
+              callback: (value) => Number(value) / 1000 + 'k',
             },
-            border: { display: false }
+            border: { display: false },
           },
           x: {
             grid: { display: false },
-            ticks: { 
-              color: '#a1a1aa', 
-              font: { family: '"Inter Variable", ui-sans-serif, system-ui, sans-serif', size: 10 } 
+            ticks: {
+              color: '#a1a1aa',
+              font: { family: '"Inter Variable", ui-sans-serif, system-ui, sans-serif', size: 10 },
             },
-            border: { display: false }
-          }
-        }
-      }
+            border: { display: false },
+          },
+        },
+      },
     })
 
     return () => {

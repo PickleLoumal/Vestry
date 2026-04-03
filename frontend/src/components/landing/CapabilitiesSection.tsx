@@ -1,5 +1,5 @@
-import { ScrollReveal, FadeInScale } from './motion'
 import { AgentChatDemo } from './AgentChatDemo'
+import { FadeInScale, ScrollReveal } from './motion'
 
 export function CapabilitiesSection() {
   return (
@@ -8,13 +8,9 @@ export function CapabilitiesSection() {
         {/* Section label */}
         <ScrollReveal>
           <div className="flex items-center gap-4 mb-8">
-            <span className="text-[11px] text-zinc-400 tracking-tight">
-              03
-            </span>
+            <span className="text-[11px] text-zinc-400 tracking-tight">03</span>
             <div className="w-12 h-px bg-zinc-200/60" />
-            <span className="text-[11px] text-zinc-400 tracking-tight">
-              live demo
-            </span>
+            <span className="text-[11px] text-zinc-400 tracking-tight">live demo</span>
           </div>
         </ScrollReveal>
 
@@ -23,8 +19,7 @@ export function CapabilitiesSection() {
             See it think.
           </h2>
           <p className="text-zinc-400 text-lg font-light leading-relaxed">
-            Select a scenario. Watch four agents reason over your
-            financial data in real time.
+            Select a scenario. Watch four agents reason over your financial data in real time.
           </p>
         </ScrollReveal>
 

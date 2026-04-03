@@ -1,12 +1,12 @@
 import './landing.css'
-import { useEffect } from 'react'
 import { motion, useScroll, useSpring } from 'framer-motion'
-import { HeroSection } from '../../components/landing/HeroSection'
-import { ManifestoSection } from '../../components/landing/ManifestoSection'
+import { useEffect } from 'react'
 import { ArchitectureSection } from '../../components/landing/ArchitectureSection'
 import { CapabilitiesSection } from '../../components/landing/CapabilitiesSection'
-import { RoadmapSection } from '../../components/landing/RoadmapSection'
 import { Footer } from '../../components/landing/Footer'
+import { HeroSection } from '../../components/landing/HeroSection'
+import { ManifestoSection } from '../../components/landing/ManifestoSection'
+import { RoadmapSection } from '../../components/landing/RoadmapSection'
 
 export function LandingPage() {
   // Force scroll to top on mount — prevents browser scroll restoration

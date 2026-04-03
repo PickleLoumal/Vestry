@@ -1,5 +1,5 @@
-import { useState, useCallback } from 'react';
-import { CHANGELOG_DATA, type ChangeType, type ChangeGroup } from './data';
+import { useCallback, useState } from 'react'
+import { CHANGELOG_DATA, type ChangeGroup, type ChangeType } from './data'
 
 // ============================================
 // Type Labels (ALFIE-style)
@@ -10,66 +10,66 @@ const TYPE_LABELS: Record<ChangeType, string> = {
   Changed: 'Changed',
   Fixed: 'Fixed',
   Security: 'Security',
-};
+}
 
 const TAG_COLORS: Record<string, string> = {
-  'Quant': '#8b5cf6',       // Purple
-  'MCP': '#ec4899',         // Pink
-  'Frontend': '#3b82f6',    // Blue
-  'Architecture': '#f59e0b', // Amber
-  'Strategist': '#10b981',  // Emerald
-  'Core': '#64748b',        // Slate
-  'Orchestrator': '#6366f1', // Indigo
-  'RAG': '#14b8a6',         // Teal
-  'Chat UI': '#f97316',     // Orange
-  'Memory': '#a855f7',      // Purple
-  'Streaming': '#06b6d4',   // Cyan
-  'Scout': '#84cc16',       // Lime
-  'Observability': '#78716c', // Stone
-  'SDUI': '#d946ef',        // Fuchsia
-  'Widgets': '#e879f9',     // Pink
-  'Intent': '#2dd4bf',      // Teal
-  'LangGraph': '#4ade80',   // Green
-  'LLM': '#fbbf24',         // Yellow
-  'Prompts': '#a78bfa',     // Violet
-  'SQL': '#38bdf8',         // Sky
-  'Foundation': '#9ca3af',  // Gray
-  'Savings': '#22c55e',     // Green
-  'Firefly': '#fb923c',     // Orange
-  'Transactions': '#60a5fa', // Blue
-  'API': '#c084fc',         // Purple
+  Quant: '#8b5cf6', // Purple
+  MCP: '#ec4899', // Pink
+  Frontend: '#3b82f6', // Blue
+  Architecture: '#f59e0b', // Amber
+  Strategist: '#10b981', // Emerald
+  Core: '#64748b', // Slate
+  Orchestrator: '#6366f1', // Indigo
+  RAG: '#14b8a6', // Teal
+  'Chat UI': '#f97316', // Orange
+  Memory: '#a855f7', // Purple
+  Streaming: '#06b6d4', // Cyan
+  Scout: '#84cc16', // Lime
+  Observability: '#78716c', // Stone
+  SDUI: '#d946ef', // Fuchsia
+  Widgets: '#e879f9', // Pink
+  Intent: '#2dd4bf', // Teal
+  LangGraph: '#4ade80', // Green
+  LLM: '#fbbf24', // Yellow
+  Prompts: '#a78bfa', // Violet
+  SQL: '#38bdf8', // Sky
+  Foundation: '#9ca3af', // Gray
+  Savings: '#22c55e', // Green
+  Firefly: '#fb923c', // Orange
+  Transactions: '#60a5fa', // Blue
+  API: '#c084fc', // Purple
   'Wealth Sidebar': '#facc15', // Yellow
-};
+}
 
 // ============================================
 // Tag Component with colored dot
 // ============================================
 function FeatureTag({ tag }: { tag: string }) {
-  const color = TAG_COLORS[tag] || '#94a3b8';
+  const color = TAG_COLORS[tag] || '#94a3b8'
   return (
     <span className="feature-tag">
       <span className="feature-tag-dot" style={{ backgroundColor: color }} />
       {tag}
     </span>
-  );
+  )
 }
 
 // ============================================
 // Accordion Component
 // ============================================
 interface AccordionProps {
-  group: ChangeGroup;
-  defaultExpanded?: boolean;
+  group: ChangeGroup
+  defaultExpanded?: boolean
 }
 
 function Accordion({ group, defaultExpanded = false }: AccordionProps) {
-  const [isExpanded, setIsExpanded] = useState(defaultExpanded);
+  const [isExpanded, setIsExpanded] = useState(defaultExpanded)
 
   const toggle = useCallback(() => {
-    setIsExpanded((prev) => !prev);
-  }, []);
+    setIsExpanded((prev) => !prev)
+  }, [])
 
-  if (group.items.length === 0) return null;
+  if (group.items.length === 0) return null
 
   return (
     <div className="accordion">
@@ -110,21 +110,21 @@ function Accordion({ group, defaultExpanded = false }: AccordionProps) {
         </ul>
       </div>
     </div>
-  );
+  )
 }
 
 // ============================================
 // Release Component
 // ============================================
 interface ReleaseProps {
-  entry: (typeof CHANGELOG_DATA)[0];
+  entry: (typeof CHANGELOG_DATA)[0]
 }
 
 function Release({ entry }: ReleaseProps) {
-  const sortOrder: ChangeType[] = ['Highlights', 'Added', 'Changed', 'Fixed', 'Security'];
+  const sortOrder: ChangeType[] = ['Highlights', 'Added', 'Changed', 'Fixed', 'Security']
   const sortedGroups = [...entry.groups].sort(
     (a, b) => sortOrder.indexOf(a.type) - sortOrder.indexOf(b.type)
-  );
+  )
 
   return (
     <article className="release">
@@ -171,7 +171,7 @@ function Release({ entry }: ReleaseProps) {
         </div>
       </div>
     </article>
-  );
+  )
 }
 
 // ============================================
@@ -180,25 +180,25 @@ function Release({ entry }: ReleaseProps) {
 export const ChangelogPage = () => {
   return (
     <div className="changelog-wrapper">
-    <main className="changelog">
-      <header className="changelog-header">
-        <h1 className="changelog-title">Changelog.</h1>
-      </header>
+      <main className="changelog">
+        <header className="changelog-header">
+          <h1 className="changelog-title">Changelog.</h1>
+        </header>
 
-      <div className="releases">
-        {[...CHANGELOG_DATA].reverse().map((entry) => (
-          <Release key={entry.version} entry={entry} />
-        ))}
-      </div>
-
-      <footer className="changelog-footer">
-        <div className="changelog-footer-spacer" />
-        <div className="changelog-footer-content">
-          <p>© 2026 Vestry</p>
+        <div className="releases">
+          {[...CHANGELOG_DATA].reverse().map((entry) => (
+            <Release key={entry.version} entry={entry} />
+          ))}
         </div>
-      </footer>
 
-      <style>{`
+        <footer className="changelog-footer">
+          <div className="changelog-footer-spacer" />
+          <div className="changelog-footer-content">
+            <p>© 2026 Vestry</p>
+          </div>
+        </footer>
+
+        <style>{`
         /* ============================================
            Full Page White Background
            ============================================ */
@@ -548,7 +548,7 @@ export const ChangelogPage = () => {
           }
         }
       `}</style>
-    </main>
+      </main>
     </div>
-  );
-};
+  )
+}

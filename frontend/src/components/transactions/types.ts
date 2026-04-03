@@ -37,7 +37,7 @@ export interface TransactionResponse {
   settled_currency?: string | null
   executed_fx_rate?: number | null
   description: string
-  date: string  // ISO date string
+  date: string // ISO date string
   source_account: string
   source_account_id?: string | null
   destination_account: string
@@ -47,13 +47,23 @@ export interface TransactionResponse {
   category_name?: string | null
   category_path?: string | null
   tags?: string[]
+  exclude_from_budget?: boolean
+  exclude_from_ei?: boolean
+  /** Journal entry kind; `"reconciliation"` = balance reconcile correction (read-only in UI). */
+  entry_kind?: string | null
+}
+
+export function isBalanceReconciliationTransaction(
+  tx: Pick<TransactionResponse, 'entry_kind'>
+): boolean {
+  return tx.entry_kind === 'reconciliation'
 }
 
 export interface TransactionCreateRequest {
   type: TransactionType
   amount: number
   description: string
-  date: string  // ISO date string YYYY-MM-DD
+  date: string // ISO date string YYYY-MM-DD
   source_account_id: string
   destination_account_id?: string | null
   category_id?: string | null

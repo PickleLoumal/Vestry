@@ -10,13 +10,13 @@ export interface ConfigPanelProps {
   onProviderChange: (provider: 'xai' | 'gemini') => void
 }
 
-export function ConfigPanel({ 
-  apiUrl, 
-  apiToken, 
+export function ConfigPanel({
+  apiUrl,
+  apiToken,
   provider,
-  onUrlChange, 
+  onUrlChange,
   onTokenChange,
-  onProviderChange 
+  onProviderChange,
 }: ConfigPanelProps) {
   return (
     <section className="mb-8 max-w-[90%] 2xl:max-w-[1800px] mx-auto">
@@ -55,4 +55,3 @@ export function ConfigPanel({
     </section>
   )
 }
-

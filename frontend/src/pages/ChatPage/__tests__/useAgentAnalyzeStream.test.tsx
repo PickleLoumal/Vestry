@@ -1,7 +1,7 @@
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { useCallback, useRef, useState } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { chatPageReducer, type ChatPageAction } from '../chatPageReducer'
+import { type ChatPageAction, chatPageReducer } from '../chatPageReducer'
 import type { ChatMessage } from '../types'
 import { useAgentAnalyzeStream } from '../useAgentAnalyzeStream'
 
@@ -182,7 +182,11 @@ type StreamCall = {
     status: 'passed' | 'flagged' | 'failed'
     summary: string
     provenance?: ProvenanceRecordLike[]
-    issues?: Array<{ severity: 'info' | 'warning' | 'error'; message: string; evidence_id: string | null }>
+    issues?: Array<{
+      severity: 'info' | 'warning' | 'error'
+      message: string
+      evidence_id: string | null
+    }>
     evidence?: EvidenceRecordLike[]
   }) => void
   onArtifact?: (payload: {
@@ -248,9 +252,7 @@ const buildProvenance = (
   ...overrides,
 })
 
-const buildEvidence = (
-  overrides: Partial<EvidenceRecordLike> = {}
-): EvidenceRecordLike => ({
+const buildEvidence = (overrides: Partial<EvidenceRecordLike> = {}): EvidenceRecordLike => ({
   record_id: 'evidence-1',
   kind: 'metric',
   label: 'Runway',
@@ -329,12 +331,15 @@ const useHarness = () => {
   }
 }
 
-const startRequest = async (result: {
-  current: {
-    setInput: (value: string) => void
-    handleSend: () => Promise<void>
-  }
-}, value: string) => {
+const startRequest = async (
+  result: {
+    current: {
+      setInput: (value: string) => void
+      handleSend: () => Promise<void>
+    }
+  },
+  value: string
+) => {
   act(() => {
     result.current.setInput(value)
   })
@@ -586,9 +591,7 @@ describe('useAgentAnalyzeStream', () => {
       ],
       sources: [buildSource()],
       formulas: {},
-      parts: [
-        { type: 'text', text: '## Runway\n\nHealthy.' },
-      ],
+      parts: [{ type: 'text', text: '## Runway\n\nHealthy.' }],
       facts: [
         expect.objectContaining({
           id: 'evidence-1',
@@ -606,16 +609,28 @@ describe('useAgentAnalyzeStream', () => {
       expect.arrayContaining([
         expect.objectContaining({ type: 'log', action: 'Starting analysis pipeline' }),
         expect.objectContaining({ type: 'log', action: 'Calling context_preflight' }),
-        expect.objectContaining({ type: 'log', action: 'Permission required for propose_transaction' }),
-        expect.objectContaining({ type: 'log', action: 'Permission denied for propose_transaction' }),
+        expect.objectContaining({
+          type: 'log',
+          action: 'Permission required for propose_transaction',
+        }),
+        expect.objectContaining({
+          type: 'log',
+          action: 'Permission denied for propose_transaction',
+        }),
         expect.objectContaining({ type: 'log', action: 'Completed context_preflight' }),
         expect.objectContaining({ type: 'log', action: 'Response ready' }),
       ])
     )
 
-    const thinkingIndex = result.current.actions.findIndex((action) => action.type === 'append_thinking_chunks')
-    const commitIndex = result.current.actions.findIndex((action) => action.type === 'commit_assistant_done')
-    const markCompleteIndex = result.current.actions.findIndex((action) => action.type === 'mark_sse_complete')
+    const thinkingIndex = result.current.actions.findIndex(
+      (action) => action.type === 'append_thinking_chunks'
+    )
+    const commitIndex = result.current.actions.findIndex(
+      (action) => action.type === 'commit_assistant_done'
+    )
+    const markCompleteIndex = result.current.actions.findIndex(
+      (action) => action.type === 'mark_sse_complete'
+    )
 
     expect(thinkingIndex).toBeGreaterThanOrEqual(0)
     expect(commitIndex).toBeGreaterThan(thinkingIndex)
@@ -784,7 +799,9 @@ describe('useAgentAnalyzeStream', () => {
     })
 
     expect(result.current.refreshCount).toBe(0)
-    expect(result.current.actions.some((action) => action.type === 'remove_loading_message')).toBe(false)
+    expect(result.current.actions.some((action) => action.type === 'remove_loading_message')).toBe(
+      false
+    )
     expect(result.current.chatHistory).toHaveLength(2)
     expect(result.current.chatHistory[1]).toMatchObject({
       id: loadingMessageId,
@@ -820,12 +837,14 @@ describe('useAgentAnalyzeStream', () => {
     await waitFor(() => {
       expect(
         result.current.actions.some(
-          (action) => action.type === 'remove_loading_message' && action.messageId === firstLoadingMessageId
+          (action) =>
+            action.type === 'remove_loading_message' && action.messageId === firstLoadingMessageId
         )
       ).toBe(true)
       expect(
         result.current.actions.some(
-          (action) => action.type === 'mark_sse_complete' && action.messageId === firstLoadingMessageId
+          (action) =>
+            action.type === 'mark_sse_complete' && action.messageId === firstLoadingMessageId
         )
       ).toBe(true)
     })

@@ -21,11 +21,14 @@ export function BreakdownPanel({ income, expense }: BreakdownPanelProps) {
     )
   }
 
-  const parsedData = data.slice(0, 10).map(([acct, amtStr]) => {
-    const cleanName = acct.split(':').slice(1).join(':').replace(/-/g, ' ')
-    const parsed = parseLedgerAmount(amtStr)
-    return { name: cleanName, amount: Math.abs(parsed.amount), currency: parsed.currency }
-  }).sort((a, b) => b.amount - a.amount)
+  const parsedData = data
+    .slice(0, 10)
+    .map(([acct, amtStr]) => {
+      const cleanName = acct.split(':').slice(1).join(':').replace(/-/g, ' ')
+      const parsed = parseLedgerAmount(amtStr)
+      return { name: cleanName, amount: Math.abs(parsed.amount), currency: parsed.currency }
+    })
+    .sort((a, b) => b.amount - a.amount)
 
   const maxVal = parsedData.length > 0 ? parsedData[0].amount : 1
 
@@ -37,8 +40,8 @@ export function BreakdownPanel({ income, expense }: BreakdownPanelProps) {
           <button
             onClick={() => setActiveTab('expense')}
             className={`text-[10px] uppercase tracking-widest transition-colors ${
-              activeTab === 'expense' 
-                ? 'text-zinc-900 font-medium border-b border-zinc-900' 
+              activeTab === 'expense'
+                ? 'text-zinc-900 font-medium border-b border-zinc-900'
                 : 'text-zinc-400 hover:text-zinc-600'
             }`}
           >
@@ -47,8 +50,8 @@ export function BreakdownPanel({ income, expense }: BreakdownPanelProps) {
           <button
             onClick={() => setActiveTab('income')}
             className={`text-[10px] uppercase tracking-widest transition-colors ${
-              activeTab === 'income' 
-                ? 'text-zinc-900 font-medium border-b border-zinc-900' 
+              activeTab === 'income'
+                ? 'text-zinc-900 font-medium border-b border-zinc-900'
                 : 'text-zinc-400 hover:text-zinc-600'
             }`}
           >
@@ -66,19 +69,17 @@ export function BreakdownPanel({ income, expense }: BreakdownPanelProps) {
             return (
               <li key={i} className="group">
                 <div className="flex justify-between items-end mb-2">
-                  <span 
-                    className="text-xs text-zinc-600 tracking-wide truncate pr-4 group-hover:text-zinc-900 transition-colors" 
+                  <span
+                    className="text-xs text-zinc-600 tracking-wide truncate pr-4 group-hover:text-zinc-900 transition-colors"
                     title={item.name}
                   >
                     {item.name}
                   </span>
-                  <span className="font-mono text-xs text-zinc-900">
-                    {formattedAmount}
-                  </span>
+                  <span className="font-mono text-xs text-zinc-900">{formattedAmount}</span>
                 </div>
                 <div className="h-px w-full bg-zinc-100 overflow-hidden">
-                  <div 
-                    className={`h-full ${barColor} transition-all duration-500`} 
+                  <div
+                    className={`h-full ${barColor} transition-all duration-500`}
                     style={{ width: `${width}%` }}
                   />
                 </div>

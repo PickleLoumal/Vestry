@@ -38,7 +38,10 @@ function formatLocalDate(date: Date): string {
   return `${year}-${month}-${day}`
 }
 
-function getPeriodDates(period: Period, monthCursor: MonthCursor): { start: string; end: string } | null {
+function getPeriodDates(
+  period: Period,
+  monthCursor: MonthCursor
+): { start: string; end: string } | null {
   const now = new Date()
 
   switch (period) {
@@ -104,7 +107,7 @@ function getComparisonSummaryParams(
   period: Period,
   startDate: string | undefined,
   endDate: string | undefined,
-  monthCursor: MonthCursor,
+  monthCursor: MonthCursor
 ): { startDate: string; endDate: string } | null {
   if (period === 'all') return null
   const now = new Date()
@@ -147,7 +150,7 @@ function relChangeRatio(current: number, prior: number): number | null {
 function metricDeltaUi(
   kind: MetricKind,
   current: number,
-  prior: number,
+  prior: number
 ):
   | { mode: 'dash' }
   | { mode: 'flow'; sign: '+' | '-' | null; absRatio: number; tone: keyof typeof DELTA_TONE } {
@@ -224,7 +227,9 @@ function SummaryRowWithDelta({
                 ) : (
                   <>
                     {delta.sign != null && (
-                      <span className={cn('tabular-nums', DELTA_TONE[delta.tone])}>{delta.sign}</span>
+                      <span className={cn('tabular-nums', DELTA_TONE[delta.tone])}>
+                        {delta.sign}
+                      </span>
                     )}
                     <NumberFlow
                       value={delta.absRatio}
@@ -276,7 +281,7 @@ export function TransactionList({
   // Calculate dates based on period
   const periodDates = useMemo(
     () => getPeriodDates(period, monthCursor),
-    [period, monthCursor.year, monthCursor.monthIndex],
+    [period, monthCursor.year, monthCursor.monthIndex]
   )
 
   const startDate = period === 'custom' ? customStartDate : periodDates?.start
@@ -308,7 +313,7 @@ export function TransactionList({
 
   const comparisonSummaryParams = useMemo(
     () => getComparisonSummaryParams(period, startDate, endDate, monthCursor),
-    [period, startDate, endDate, monthCursor.year, monthCursor.monthIndex],
+    [period, startDate, endDate, monthCursor.year, monthCursor.monthIndex]
   )
   const showComparison = comparisonSummaryParams !== null
 
@@ -390,8 +395,8 @@ export function TransactionList({
 
       {/* Header & Period Selector */}
       <div className="mb-16 relative z-10 space-y-12">
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-          <div className="flex gap-6">
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex select-none gap-6">
             {TAG_VIEW_OPTIONS.map((option) => (
               <button
                 key={option.value}
@@ -480,11 +485,7 @@ export function TransactionList({
             prior={priorBalance}
             valueFormat={BALANCE_SUMMARY_FORMAT}
             mainClassName={
-              summarySkeleton
-                ? ''
-                : summary.balance >= 0
-                  ? 'text-zinc-900'
-                  : 'text-red-600'
+              summarySkeleton ? '' : summary.balance >= 0 ? 'text-zinc-900' : 'text-red-600'
             }
             summarySkeleton={summarySkeleton}
             showComparison={showComparison}
@@ -548,7 +549,10 @@ export function TransactionList({
         {!showListSkeleton && !isError && groupedTransactions.length > 0 && (
           <div className="space-y-24">
             {groupedTransactions.map((group) => (
-              <div key={group.date} className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-16 group/date">
+              <div
+                key={group.date}
+                className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-16 group/date"
+              >
                 {/* Date Column - Sticky (top-[72px] = nav height 54px + padding 18px) */}
                 <div className="lg:col-span-3 relative">
                   <div className="sticky top-[72px] flex flex-col items-start pt-2">

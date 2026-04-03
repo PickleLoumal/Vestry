@@ -14,7 +14,6 @@ export function SolutionSection() {
   return (
     <section id="solution" className="py-32 px-6 border-t border-zinc-900/5 bg-zinc-50/30">
       <div className="max-w-[1600px] mx-auto grid lg:grid-cols-12 gap-24">
-
         {/* Left: Navigation */}
         <div className="lg:col-span-4 sticky top-32 h-fit pl-6">
           <span className="inline-flex items-center gap-2 text-[11px] text-zinc-900/40 tracking-tight">
@@ -39,20 +38,24 @@ export function SolutionSection() {
                     : 'border-transparent hover:bg-white/40'
                 }`}
               >
-                <div className={`p-3 rounded-sm transition-colors ${
-                  activeTab === item.id
-                    ? 'bg-zinc-900 text-zinc-50'
-                    : 'bg-zinc-900/5 text-zinc-900/40 group-hover:text-zinc-900/60'
-                }`}>
+                <div
+                  className={`p-3 rounded-sm transition-colors ${
+                    activeTab === item.id
+                      ? 'bg-zinc-900 text-zinc-50'
+                      : 'bg-zinc-900/5 text-zinc-900/40 group-hover:text-zinc-900/60'
+                  }`}
+                >
                   <Icon size={20}>{item.icon}</Icon>
                 </div>
                 <div>
-                  <div className={`text-xl font-sans mb-1 ${
-                    activeTab === item.id ? 'text-zinc-900' : 'text-zinc-900/50'
-                  }`}>{item.label}</div>
-                  <div className="text-[11px] tracking-tight text-zinc-900/40">
-                    {item.role}
+                  <div
+                    className={`text-xl font-sans mb-1 ${
+                      activeTab === item.id ? 'text-zinc-900' : 'text-zinc-900/50'
+                    }`}
+                  >
+                    {item.label}
                   </div>
+                  <div className="text-[11px] tracking-tight text-zinc-900/40">{item.role}</div>
                 </div>
               </button>
             ))}
@@ -77,8 +80,12 @@ export function SolutionSection() {
                   <div className="border-b border-zinc-900/5 pb-2 mb-4 text-zinc-900/40 tracking-tight text-[11px]">
                     terminal output
                   </div>
-                  <div><span className="text-zinc-400">$</span> scout --source=SEC_EDGAR --ticker=NVDA</div>
-                  <div className="text-zinc-600">&gt; Initiating connection to EDGAR database...</div>
+                  <div>
+                    <span className="text-zinc-400">$</span> scout --source=SEC_EDGAR --ticker=NVDA
+                  </div>
+                  <div className="text-zinc-600">
+                    &gt; Initiating connection to EDGAR database...
+                  </div>
                   <div>&gt; Retrieving 10-Q filed 2024-11-20... [SUCCESS]</div>
                   <div>&gt; Extracting textual data...</div>
                   <div>&gt; Filtering for "supply chain constraints"...</div>
@@ -95,7 +102,9 @@ export function SolutionSection() {
                   <div className="w-12 h-12 bg-zinc-900/5 rounded-full flex items-center justify-center mx-auto mb-6 text-zinc-900">
                     <Icon size={20}>{Icons.Lock}</Icon>
                   </div>
-                  <h3 className="text-xl font-sans mb-2 text-zinc-900">Fact verification protocol</h3>
+                  <h3 className="text-xl font-sans mb-2 text-zinc-900">
+                    Fact verification protocol
+                  </h3>
                   <p className="text-sm text-zinc-700/60 mb-8 font-sans">
                     Cross-referencing claims against trusted data sources.
                   </p>
@@ -107,7 +116,9 @@ export function SolutionSection() {
                     </div>
                     <div className="h-8 w-px bg-zinc-900/10" />
                     <div className="text-right">
-                      <div className="text-[11px] tracking-tight text-zinc-900/40 mb-1">verdict</div>
+                      <div className="text-[11px] tracking-tight text-zinc-900/40 mb-1">
+                        verdict
+                      </div>
                       <div className="text-sm text-red-700 font-mono">false (3.2%)</div>
                     </div>
                   </div>
@@ -140,9 +151,10 @@ export function SolutionSection() {
               <div className="w-full max-w-lg animate-fade-in-up text-center px-8">
                 <div className="font-sans text-2xl leading-relaxed text-zinc-900/30">
                   Given your plan to purchase property <span className="text-zinc-900">in Q3</span>,
-                  we should <span className="text-zinc-900">reduce exposure to high-beta equities</span>{' '}
-                  <span className="text-zinc-900">despite the current bull run</span>. The risk-adjusted
-                  return does not align with your liquidity needs.
+                  we should{' '}
+                  <span className="text-zinc-900">reduce exposure to high-beta equities</span>{' '}
+                  <span className="text-zinc-900">despite the current bull run</span>. The
+                  risk-adjusted return does not align with your liquidity needs.
                 </div>
                 <div className="inline-flex items-center gap-3 px-4 py-2 bg-white rounded-full border border-zinc-900/10 shadow-sm mt-8">
                   <div className="w-8 h-8 bg-zinc-900 rounded-full flex items-center justify-center text-white text-xs">

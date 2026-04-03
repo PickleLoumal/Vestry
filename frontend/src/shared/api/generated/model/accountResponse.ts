@@ -7,6 +7,7 @@
  */
 import type { AccountResponseAccountRole } from './accountResponseAccountRole'
 import type { AccountResponseNotes } from './accountResponseNotes'
+import type { AccountResponseCardNetwork } from './accountResponseCardNetwork'
 
 /**
  * Response schema for account data.
@@ -28,4 +29,6 @@ export interface AccountResponse {
   include_net_worth: boolean
   /** Account notes */
   notes?: AccountResponseNotes
+  /** Payment card brand for UI (visa, mastercard, generic) */
+  card_network: AccountResponseCardNetwork
 }

@@ -8,10 +8,10 @@ import type {
   RetrievalEvent,
   RunCompletedEvent,
   RuntimeStreamEvent,
-  ToolResultEvent,
+  SourceRow,
   ToolPermissionRequestEvent,
   ToolPermissionResolvedEvent,
-  SourceRow,
+  ToolResultEvent,
   UsageSummary,
   VerifiedClaim,
 } from '@/shared/api/streaming'
@@ -99,13 +99,15 @@ const FACT_SCOPE_VALUES = new Set<FactRow['fact_scope']>([
 ])
 
 export function indicatorValuesFromToolEvidence(
-  evidence: unknown,
+  evidence: unknown
 ): Array<{ indicator: string; value: string; group: string | null }> {
   if (!Array.isArray(evidence)) {
     return []
   }
   return evidence
-    .filter((e): e is Record<string, unknown> => Boolean(e) && typeof e === 'object' && !Array.isArray(e))
+    .filter(
+      (e): e is Record<string, unknown> => Boolean(e) && typeof e === 'object' && !Array.isArray(e)
+    )
     .filter((e) => typeof e.label === 'string' && typeof e.display_value === 'string')
     .sort((a, b) => {
       const da = typeof a.display_order === 'number' ? a.display_order : 10_000
@@ -143,10 +145,7 @@ export function metadataForToolEnd(raw: Record<string, unknown>): Record<string,
 }
 
 const humanizeRuntimeLabel = (value: string): string =>
-  value
-    .replace(/[_-]+/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim()
+  value.replace(/[_-]+/g, ' ').replace(/\s+/g, ' ').trim()
 
 const isNonEmptyString = (value: unknown): value is string =>
   typeof value === 'string' && value.trim().length > 0
@@ -194,26 +193,20 @@ const toolDisplayFromUnknown = (value: unknown): ToolDisplayMetadata | null => {
   const resultKind = stringFromUnknownRecord(value, 'result_kind')
   const state = stringFromUnknownRecord(value, 'state')
 
-  if (
-    !userFacingName ||
-    !group ||
-    !collapseKind ||
-    !resultKind ||
-    !state
-  ) {
+  if (!userFacingName || !group || !collapseKind || !resultKind || !state) {
     return null
   }
 
   const artifactRefRecord = isPlainRecord(value.artifact_ref) ? value.artifact_ref : null
-  const artifactRef = artifactRefRecord
-    && isNonEmptyString(artifactRefRecord.reference_id)
-    ? {
-        reference_id: artifactRefRecord.reference_id.trim(),
-        summary: stringFromUnknownRecord(artifactRefRecord, 'summary'),
-        reference_kind: stringFromUnknownRecord(artifactRefRecord, 'reference_kind'),
-        fetch_tool_name: stringFromUnknownRecord(artifactRefRecord, 'fetch_tool_name'),
-      }
-    : null
+  const artifactRef =
+    artifactRefRecord && isNonEmptyString(artifactRefRecord.reference_id)
+      ? {
+          reference_id: artifactRefRecord.reference_id.trim(),
+          summary: stringFromUnknownRecord(artifactRefRecord, 'summary'),
+          reference_kind: stringFromUnknownRecord(artifactRefRecord, 'reference_kind'),
+          fetch_tool_name: stringFromUnknownRecord(artifactRefRecord, 'fetch_tool_name'),
+        }
+      : null
 
   return {
     user_facing_name: userFacingName,
@@ -229,10 +222,8 @@ const toolDisplayFromUnknown = (value: unknown): ToolDisplayMetadata | null => {
   }
 }
 
-const runtimeDisplayLabel = (
-  display: unknown,
-  fallback: string
-): string => toolDisplayFromUnknown(display)?.label ?? fallback
+const runtimeDisplayLabel = (display: unknown, fallback: string): string =>
+  toolDisplayFromUnknown(display)?.label ?? fallback
 
 const stringFromUnknownRecord = (
   record: Record<string, unknown> | null | undefined,
@@ -278,9 +269,7 @@ const factKindFromMetadata = (
   key = 'fact_kind'
 ): FactRow['kind'] | null => {
   const value = stringFromUnknownRecord(record, key)
-  return value && FACT_KIND_VALUES.has(value as FactRow['kind'])
-    ? (value as FactRow['kind'])
-    : null
+  return value && FACT_KIND_VALUES.has(value as FactRow['kind']) ? (value as FactRow['kind']) : null
 }
 
 const factScopeFromMetadata = (
@@ -296,11 +285,7 @@ const factScopeFromMetadata = (
 const firstPrimitiveEntry = (
   value: unknown
 ): { key: string | null; value: string | number | boolean } | null => {
-  if (
-    typeof value === 'string' ||
-    typeof value === 'number' ||
-    typeof value === 'boolean'
-  ) {
+  if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') {
     return { key: null, value }
   }
 
@@ -411,9 +396,7 @@ const runtimeUrlFromEvidence = (
   return runtimeSourceUrlFromProvenance(provenance)
 }
 
-const runtimeNumericValueFromEvidence = (
-  value: EvidenceRecord['value']
-): number | null => {
+const runtimeNumericValueFromEvidence = (value: EvidenceRecord['value']): number | null => {
   if (typeof value === 'number') {
     return value
   }
@@ -441,9 +424,7 @@ const runtimeDisplayValueFromEvidence = (
   if (metadataUnit) {
     return {
       displayValue:
-        typeof primitive.value === 'number'
-          ? `${primitiveValue} ${metadataUnit}`
-          : primitiveValue,
+        typeof primitive.value === 'number' ? `${primitiveValue} ${metadataUnit}` : primitiveValue,
       unit: metadataUnit,
     }
   }
@@ -505,8 +486,7 @@ export const factRowsFromRuntimeRecords = (
       display_value: displayValue,
       unit,
       currency: stringFromUnknownRecord(metadata, 'currency'),
-      query_timestamp:
-        stringFromUnknownRecord(metadata, 'query_timestamp') ?? fallbackTimestamp,
+      query_timestamp: stringFromUnknownRecord(metadata, 'query_timestamp') ?? fallbackTimestamp,
       tool_name:
         stringFromUnknownRecord(metadata, 'tool_name') ??
         (isNonEmptyString(options.toolName) ? options.toolName : null),
@@ -524,8 +504,7 @@ export const factRowsFromRuntimeRecords = (
       confidence: typeof record.confidence === 'number' ? record.confidence : null,
       fact_scope: runtimeFactScopeFromEvidence(record, linkedProvenance),
       group: stringFromUnknownRecord(metadata, 'group'),
-      display_order:
-        numberFromUnknownRecord(metadata, 'display_order') ?? index + 1,
+      display_order: numberFromUnknownRecord(metadata, 'display_order') ?? index + 1,
     })
   }
 
@@ -539,8 +518,7 @@ export const factRowsFromRuntimeEvidence = (
     toolName?: string | null
     apiEndpoint?: string | null
   } = {}
-): FactRow[] =>
-  factRowsFromRuntimeRecords(evidence?.records, evidence?.provenance, options)
+): FactRow[] => factRowsFromRuntimeRecords(evidence?.records, evidence?.provenance, options)
 
 export const sourceRowsFromRuntimeProvenance = (
   provenance: ProvenanceRecord[] | null | undefined
@@ -601,37 +579,33 @@ const runtimeEvidencePreview = (
     return []
   }
 
-  return evidence
-    .slice(0, TOOL_RESULT_PREVIEW_LIMIT)
-    .map((record) => {
-      const value = record.value
-      let preview = record.summary
+  return evidence.slice(0, TOOL_RESULT_PREVIEW_LIMIT).map((record) => {
+    const value = record.value
+    let preview = record.summary
 
-      if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') {
-        preview = String(value)
-      } else if (value && typeof value === 'object' && !Array.isArray(value)) {
-        const firstPrimitive = Object.values(value).find(
-          (candidate) =>
-            typeof candidate === 'string' ||
-            typeof candidate === 'number' ||
-            typeof candidate === 'boolean'
-        )
-        if (firstPrimitive !== undefined) {
-          preview = String(firstPrimitive)
-        }
+    if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') {
+      preview = String(value)
+    } else if (value && typeof value === 'object' && !Array.isArray(value)) {
+      const firstPrimitive = Object.values(value).find(
+        (candidate) =>
+          typeof candidate === 'string' ||
+          typeof candidate === 'number' ||
+          typeof candidate === 'boolean'
+      )
+      if (firstPrimitive !== undefined) {
+        preview = String(firstPrimitive)
       }
+    }
 
-      return {
-        indicator: record.label,
-        value: preview,
-        group: null,
-      }
-    })
+    return {
+      indicator: record.label,
+      value: preview,
+      group: null,
+    }
+  })
 }
 
-export const metadataForRuntimeToolResult = (
-  event: ToolResultEvent
-): Record<string, unknown> => {
+export const metadataForRuntimeToolResult = (event: ToolResultEvent): Record<string, unknown> => {
   const evidence = Array.isArray(event.evidence) ? event.evidence : []
   const provenance = Array.isArray(event.provenance) ? event.provenance : []
   const display = toolDisplayFromUnknown(event.display)
@@ -655,10 +629,7 @@ export const metadataForRuntimeToolResult = (
     meta.display = display
   }
 
-  return withRuntimeSourceMetadata(
-    meta,
-    sourceRowsFromRuntimeProvenance(provenance)
-  )
+  return withRuntimeSourceMetadata(meta, sourceRowsFromRuntimeProvenance(provenance))
 }
 
 export const toolPermissionFromRuntimeRequest = (
@@ -684,10 +655,10 @@ export const toolPermissionFromRuntimeResolved = (
     event.decision === 'ask'
       ? 'pending'
       : event.decision === 'deny'
-      ? 'denied'
-      : event.decision === 'passthrough'
-        ? 'passthrough'
-        : 'allowed',
+        ? 'denied'
+        : event.decision === 'passthrough'
+          ? 'passthrough'
+          : 'allowed',
   reason: event.reason ?? null,
   matchedRule: event.matched_rule ?? null,
 })
@@ -719,19 +690,17 @@ const metadataForToolPermissionResolved = (
       event.decision === 'ask'
         ? 'pending'
         : event.decision === 'deny'
-        ? 'denied'
-        : event.decision === 'passthrough'
-          ? 'passthrough'
-          : 'allowed',
+          ? 'denied'
+          : event.decision === 'passthrough'
+            ? 'passthrough'
+            : 'allowed',
     ...(isNonEmptyString(event.reason) ? { reason: event.reason.trim() } : {}),
     ...(isNonEmptyString(event.matched_rule) ? { matched_rule: event.matched_rule.trim() } : {}),
     ...(display ? { display } : {}),
   }
 }
 
-const metadataForRunCompleted = (
-  event: RunCompletedEvent
-): Record<string, unknown> => {
+const metadataForRunCompleted = (event: RunCompletedEvent): Record<string, unknown> => {
   const evidence = event.output.evidence
   const meta: Record<string, unknown> = {}
 
@@ -745,10 +714,7 @@ const metadataForRunCompleted = (
     meta.evidence_count = evidence.records.length
   }
 
-  return withRuntimeSourceMetadata(
-    meta,
-    sourceRowsFromRuntimeProvenance(evidence?.provenance)
-  )
+  return withRuntimeSourceMetadata(meta, sourceRowsFromRuntimeProvenance(evidence?.provenance))
 }
 
 type RuntimeThinkingContext = {
@@ -825,23 +791,17 @@ export const runtimeEventToThinkingTimeline = (
         ),
       ]
 
-    case 'tool_call':
-      {
-        const display = toolDisplayFromUnknown(event.display)
+    case 'tool_call': {
+      const display = toolDisplayFromUnknown(event.display)
       return [
-        buildRuntimeLog(
-          display?.label ?? `Calling ${event.tool_name}`,
-          'orchestrator',
-          context,
-          {
-            tool: event.tool_name,
-            call_id: event.call_id,
-            arguments: event.arguments,
-            ...(display ? { display } : {}),
-          }
-        ),
+        buildRuntimeLog(display?.label ?? `Calling ${event.tool_name}`, 'orchestrator', context, {
+          tool: event.tool_name,
+          call_id: event.call_id,
+          arguments: event.arguments,
+          ...(display ? { display } : {}),
+        }),
       ]
-      }
+    }
 
     case 'tool_permission_request':
       return [
@@ -861,10 +821,10 @@ export const runtimeEventToThinkingTimeline = (
             event.decision === 'ask'
               ? `Permission required for ${event.tool_name}`
               : event.decision === 'deny'
-              ? `Permission denied for ${event.tool_name}`
-              : event.decision === 'passthrough'
-                ? `Permission bypassed for ${event.tool_name}`
-                : `Permission allowed for ${event.tool_name}`
+                ? `Permission denied for ${event.tool_name}`
+                : event.decision === 'passthrough'
+                  ? `Permission bypassed for ${event.tool_name}`
+                  : `Permission allowed for ${event.tool_name}`
           ),
           'orchestrator',
           context,
@@ -877,9 +837,7 @@ export const runtimeEventToThinkingTimeline = (
         buildRuntimeLog(
           runtimeDisplayLabel(
             event.display,
-            event.status === 'error'
-              ? `Failed ${event.tool_name}`
-              : `Completed ${event.tool_name}`
+            event.status === 'error' ? `Failed ${event.tool_name}` : `Completed ${event.tool_name}`
           ),
           'orchestrator',
           context,
@@ -925,12 +883,7 @@ export const runtimeEventToThinkingTimeline = (
 
     case 'run_completed':
       return [
-        buildRuntimeLog(
-          'Response ready',
-          'strategist',
-          context,
-          metadataForRunCompleted(event)
-        ),
+        buildRuntimeLog('Response ready', 'strategist', context, metadataForRunCompleted(event)),
       ]
 
     case 'run_failed':
@@ -990,33 +943,39 @@ export const normalizeThinkingTimeline = (value: unknown): ThinkingTimelineEvent
     }
 
     if (raw.type === 'tool_start' && typeof raw.tool_name === 'string') {
-      return [{
-        type: 'log' as const,
-        agent: 'orchestrator' as const,
-        action: `Calling ${raw.tool_name}`,
-        timestamp: ts,
-        metadata: { tool: raw.tool_name, call_id: raw.call_id },
-      }]
+      return [
+        {
+          type: 'log' as const,
+          agent: 'orchestrator' as const,
+          action: `Calling ${raw.tool_name}`,
+          timestamp: ts,
+          metadata: { tool: raw.tool_name, call_id: raw.call_id },
+        },
+      ]
     }
 
     if (raw.type === 'tool_end' && typeof raw.tool_name === 'string') {
-      return [{
-        type: 'log' as const,
-        agent: 'orchestrator' as const,
-        action: `Completed ${raw.tool_name}`,
-        timestamp: ts,
-        metadata: metadataForToolEnd(raw),
-      }]
+      return [
+        {
+          type: 'log' as const,
+          agent: 'orchestrator' as const,
+          action: `Completed ${raw.tool_name}`,
+          timestamp: ts,
+          metadata: metadataForToolEnd(raw),
+        },
+      ]
     }
 
     if (raw.type === 'source' && typeof raw.url === 'string') {
-      return [{
-        type: 'log' as const,
-        agent: 'scout' as const,
-        action: `Found source: ${typeof raw.title === 'string' ? raw.title : raw.url}`,
-        timestamp: ts,
-        metadata: { source_urls: [raw.url], sources: [raw.url] },
-      }]
+      return [
+        {
+          type: 'log' as const,
+          agent: 'scout' as const,
+          action: `Found source: ${typeof raw.title === 'string' ? raw.title : raw.url}`,
+          timestamp: ts,
+          metadata: { source_urls: [raw.url], sources: [raw.url] },
+        },
+      ]
     }
 
     return []
@@ -1052,7 +1011,9 @@ export const normalizeStoredApprovals = (value: unknown): ApprovalRequest[] => {
             ? (candidate.impact as Record<string, unknown>)
             : undefined,
         status:
-          candidate.status === 'approved' || candidate.status === 'rejected' || candidate.status === 'pending'
+          candidate.status === 'approved' ||
+          candidate.status === 'rejected' ||
+          candidate.status === 'pending'
             ? candidate.status
             : 'pending',
         executionResult:
@@ -1067,7 +1028,7 @@ export const normalizeStoredApprovals = (value: unknown): ApprovalRequest[] => {
 /** Map `propose_*` tool_result.output (full or inline) to an approval card row. */
 export function approvalRequestFromProposalToolOutput(
   toolName: string,
-  output: unknown,
+  output: unknown
 ): ApprovalRequest | null {
   if (!toolName.startsWith('propose_')) {
     return null
@@ -1084,9 +1045,9 @@ export function approvalRequestFromProposalToolOutput(
     return null
   }
   const p = proposal as Record<string, unknown>
-  const proposal_id = p.proposal_id
-  const action_type = p.action_type
-  if (typeof proposal_id !== 'string' || typeof action_type !== 'string') {
+  const proposalId = p.proposal_id
+  const actionType = p.action_type
+  if (typeof proposalId !== 'string' || typeof actionType !== 'string') {
     return null
   }
   const summaryOuter = root.summary
@@ -1106,8 +1067,8 @@ export function approvalRequestFromProposalToolOutput(
       ? (p.impact_snapshot as Record<string, unknown>)
       : undefined
   return {
-    proposal_id,
-    action_type,
+    proposal_id: proposalId,
+    action_type: actionType,
     summary,
     details,
     impact,
@@ -1130,11 +1091,15 @@ export const normalizeStoredToolPermissions = (value: unknown): ToolPermissionSt
     const callId =
       typeof candidate.call_id === 'string'
         ? candidate.call_id
-        : (typeof candidate.callId === 'string' ? candidate.callId : null)
+        : typeof candidate.callId === 'string'
+          ? candidate.callId
+          : null
     const toolName =
       typeof candidate.tool_name === 'string'
         ? candidate.tool_name
-        : (typeof candidate.toolName === 'string' ? candidate.toolName : null)
+        : typeof candidate.toolName === 'string'
+          ? candidate.toolName
+          : null
     const decision =
       candidate.decision === 'ask' ||
       candidate.decision === 'allow' ||
@@ -1177,7 +1142,9 @@ export const normalizeStoredToolPermissions = (value: unknown): ToolPermissionSt
         matchedRule:
           typeof candidate.matched_rule === 'string'
             ? candidate.matched_rule
-            : (typeof candidate.matchedRule === 'string' ? candidate.matchedRule : null),
+            : typeof candidate.matchedRule === 'string'
+              ? candidate.matchedRule
+              : null,
       },
     ]
   })
@@ -1227,9 +1194,7 @@ export function createBatchedThrottle<T>(
 export const EMPTY_PARTS: AnalysisPart[] = []
 const FACT_TOKEN_RE = /\{\{FACT:([^}]+)\}\}/g
 
-export const analysisPartsFromMarkdown = (
-  markdown: string | null | undefined
-): AnalysisPart[] => {
+export const analysisPartsFromMarkdown = (markdown: string | null | undefined): AnalysisPart[] => {
   if (!isNonEmptyString(markdown)) {
     return [...EMPTY_PARTS]
   }
@@ -1262,9 +1227,7 @@ export const analysisPartsFromMarkdown = (
 }
 
 const cloneAnalysisPart = (part: AnalysisPart): AnalysisPart =>
-  part.type === 'text'
-    ? { type: 'text', text: part.text }
-    : { type: 'ref', fact_id: part.fact_id }
+  part.type === 'text' ? { type: 'text', text: part.text } : { type: 'ref', fact_id: part.fact_id }
 
 const formatSessionTimestamp = (createdAt: string): string =>
   new Date(createdAt).toLocaleTimeString('en-US', {
@@ -1281,9 +1244,7 @@ const failedHistoryContent = (item: SessionHistoryItem): string => {
     return detail ? `Error: ${detail}` : 'Error: Analysis failed.'
   }
 
-  const summary = isNonEmptyString(item.response_summary)
-    ? item.response_summary.trim()
-    : null
+  const summary = isNonEmptyString(item.response_summary) ? item.response_summary.trim() : null
   if (summary) {
     return summary.startsWith('Error:') ? summary : `Error: ${summary}`
   }
@@ -1308,7 +1269,11 @@ const toolPermissionHistoryContent = (item: SessionHistoryItem): string | null =
   const decision =
     metadata.decision === 'allow' || metadata.decision === 'deny'
       ? metadata.decision
-      : (metadata.approved === true ? 'allow' : metadata.approved === false ? 'deny' : null)
+      : metadata.approved === true
+        ? 'allow'
+        : metadata.approved === false
+          ? 'deny'
+          : null
 
   if (!toolName || !decision) {
     return null
@@ -1333,7 +1298,10 @@ export const normalizeStoredAnalysisParts = (value: unknown): AnalysisPart[] => 
       continue
     }
 
-    if ((part as { type?: unknown }).type === 'text' && typeof (part as { text?: unknown }).text === 'string') {
+    if (
+      (part as { type?: unknown }).type === 'text' &&
+      typeof (part as { text?: unknown }).text === 'string'
+    ) {
       normalized.push({
         type: 'text',
         text: (part as { text: string }).text,
@@ -1405,7 +1373,7 @@ export const ensureAnalysisParts = (parts: AnalysisPart[] | null | undefined): A
 export const appendThinkingSteps = (
   existing: ThinkingTimelineEvent[] | null | undefined,
   next: ThinkingTimelineEvent[] | null | undefined,
-  limit = MAX_THINKING_STEPS,
+  limit = MAX_THINKING_STEPS
 ): ThinkingTimelineEvent[] => {
   if (limit <= 0) {
     return []
@@ -1447,8 +1415,7 @@ export const upsertFactRows = (existing: FactRow[] | undefined, nextFact: FactRo
     field_path: nextFact.field_path ?? previousFact.field_path,
     raw_fields: nextFact.raw_fields ?? previousFact.raw_fields,
     url: nextFact.url ?? previousFact.url,
-    calculation_method:
-      nextFact.calculation_method ?? previousFact.calculation_method,
+    calculation_method: nextFact.calculation_method ?? previousFact.calculation_method,
     confidence: nextFact.confidence ?? previousFact.confidence,
     group: nextFact.group ?? previousFact.group,
     display_order: nextFact.display_order ?? previousFact.display_order,
@@ -1459,7 +1426,7 @@ export const upsertFactRows = (existing: FactRow[] | undefined, nextFact: FactRo
 
 export const upsertSourceRows = (
   existing: SourceRow[] | undefined,
-  nextSource: SourceRow,
+  nextSource: SourceRow
 ): SourceRow[] => {
   const current = existing ?? []
   const nextIndex = current.findIndex((source) => source.url === nextSource.url)
@@ -1473,10 +1440,12 @@ export const upsertSourceRows = (
 
 export const upsertApprovalRequests = (
   existing: ApprovalRequest[] | undefined,
-  nextApproval: ApprovalRequest,
+  nextApproval: ApprovalRequest
 ): ApprovalRequest[] => {
   const current = existing ?? []
-  const nextIndex = current.findIndex((approval) => approval.proposal_id === nextApproval.proposal_id)
+  const nextIndex = current.findIndex(
+    (approval) => approval.proposal_id === nextApproval.proposal_id
+  )
 
   if (nextIndex < 0) {
     return [...current, nextApproval]
@@ -1487,7 +1456,7 @@ export const upsertApprovalRequests = (
 
 export const upsertToolPermissions = (
   existing: ToolPermissionState[] | undefined,
-  nextPermission: ToolPermissionState,
+  nextPermission: ToolPermissionState
 ): ToolPermissionState[] => {
   const current = existing ?? []
   const nextIndex = current.findIndex((permission) => permission.callId === nextPermission.callId)
@@ -1508,9 +1477,7 @@ export const upsertToolPermissions = (
     matchedRule: nextPermission.matchedRule ?? previousPermission.matchedRule ?? null,
   }
 
-  return current.map((permission, index) =>
-    index === nextIndex ? mergedPermission : permission
-  )
+  return current.map((permission, index) => (index === nextIndex ? mergedPermission : permission))
 }
 
 export const appendAnalysisPart = (
@@ -1537,7 +1504,9 @@ export const deriveMarkdownFromParts = (
     .join('')
 }
 
-export const formatReasoningTokenSummary = (usage: UsageSummary | null | undefined): string | undefined => {
+export const formatReasoningTokenSummary = (
+  usage: UsageSummary | null | undefined
+): string | undefined => {
   const reasoningTokens = usage?.reasoning_tokens ?? 0
   if (reasoningTokens <= 0) {
     return undefined
@@ -1579,7 +1548,7 @@ export const deriveSourceUrlsFromFacts = (
 
 export const buildChatHistoryFromHistory = (
   history: SessionHistoryItem[],
-  startingMessageId = Date.now(),
+  startingMessageId = Date.now()
 ): ChatMessage[] => {
   const messages: ChatMessage[] = []
   let msgId = startingMessageId
@@ -1604,9 +1573,7 @@ export const buildChatHistoryFromHistory = (
     const sourceUrls = succeeded && Array.isArray(item.source_urls) ? item.source_urls : []
     const sources = succeeded && Array.isArray(item.sources) ? item.sources : []
     const approvals = succeeded ? normalizeStoredApprovals(item.approvals) : []
-    const toolPermissions = succeeded
-      ? normalizeStoredToolPermissions(item.tool_permissions)
-      : []
+    const toolPermissions = succeeded ? normalizeStoredToolPermissions(item.tool_permissions) : []
     const references = succeeded && Array.isArray(item.references) ? item.references : []
     const formulas = succeeded ? (item.formulas ?? {}) : {}
     const storedParts = succeeded ? normalizeStoredAnalysisParts(item.parts) : [...EMPTY_PARTS]
@@ -1651,7 +1618,9 @@ export const buildChatHistoryFromHistory = (
     }
     messages.push(strategistMessage)
 
-    const resolvedToolPermissions = toolPermissions.filter((permission) => permission.status !== 'pending')
+    const resolvedToolPermissions = toolPermissions.filter(
+      (permission) => permission.status !== 'pending'
+    )
     for (const permission of resolvedToolPermissions) {
       for (let index = messages.length - 2; index >= 0; index -= 1) {
         const candidate = messages[index]

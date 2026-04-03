@@ -1,6 +1,6 @@
-import { useState, useCallback } from 'react'
-import type { HealthResponse, QuantReport } from '@/shared/api/types'
 import { getApiBaseUrl, getAuthToken } from '@/shared/api/runtime'
+import type { HealthResponse, QuantReport } from '@/shared/api/types'
+import { useCallback, useState } from 'react'
 
 export interface ApiConfig {
   url: string
@@ -27,11 +27,11 @@ function setStorageItem(key: string, value: string): void {
 export function useApi() {
   const [config, setConfig] = useState<ApiConfig>(() => ({
     url: getStorageItem('vestry_api_url', getApiBaseUrl()),
-    token: getStorageItem('vestry_api_token', getAuthToken())
+    token: getStorageItem('vestry_api_token', getAuthToken()),
   }))
 
   const updateConfig = useCallback((newConfig: Partial<ApiConfig>) => {
-    setConfig(prev => {
+    setConfig((prev) => {
       const updated = { ...prev, ...newConfig }
       if (newConfig.url) setStorageItem('vestry_api_url', newConfig.url)
       if (newConfig.token) setStorageItem('vestry_api_token', newConfig.token)
@@ -41,7 +41,7 @@ export function useApi() {
 
   const healthCheck = useCallback(async (): Promise<HealthResponse> => {
     const res = await fetch(`${config.url.replace(/\/$/, '')}/health`, {
-      headers: { Authorization: `Bearer ${config.token}` }
+      headers: { Authorization: `Bearer ${config.token}` },
     })
     if (!res.ok) throw new Error(`HTTP ${res.status}`)
     return res.json()
@@ -52,15 +52,15 @@ export function useApi() {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${config.token}`,
-        'Content-Type': 'application/json'
+        'Content-Type': 'application/json',
       },
       body: JSON.stringify({
         limit: 500,
         max_pages: 10,
         cash_flow_months: 3,
         shock_income_drop_pct: 0.2,
-        shock_expense_increase_pct: 0.15
-      })
+        shock_expense_increase_pct: 0.15,
+      }),
     })
     if (!res.ok) throw new Error(`API Error ${res.status}`)
     return res.json()
@@ -70,7 +70,6 @@ export function useApi() {
     config,
     updateConfig,
     healthCheck,
-    deepScan
+    deepScan,
   }
 }
-

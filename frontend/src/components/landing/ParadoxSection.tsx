@@ -1,5 +1,5 @@
 import { motion } from 'framer-motion'
-import { ScrollReveal, StaggerReveal, Counter } from './motion'
+import { Counter, ScrollReveal, StaggerReveal } from './motion'
 
 export function ParadoxSection() {
   return (
@@ -8,13 +8,9 @@ export function ParadoxSection() {
         {/* Section number */}
         <ScrollReveal>
           <div className="flex items-center gap-4 mb-20">
-            <span className="text-[11px] text-brown-900/20 tracking-tight">
-              01
-            </span>
+            <span className="text-[11px] text-brown-900/20 tracking-tight">01</span>
             <div className="w-12 h-px bg-brown-900/10" />
-            <span className="text-[11px] text-brown-900/20 tracking-tight">
-              the problem
-            </span>
+            <span className="text-[11px] text-brown-900/20 tracking-tight">the problem</span>
           </div>
         </ScrollReveal>
 
@@ -26,16 +22,12 @@ export function ParadoxSection() {
         </ScrollReveal>
         <ScrollReveal delay={0.1}>
           <p className="text-xl md:text-2xl text-brown-900/30 max-w-2xl leading-relaxed mb-24 font-light">
-            High Earner, Not Rich Yet. Income velocity doesn't translate to
-            wealth retention.
+            High Earner, Not Rich Yet. Income velocity doesn't translate to wealth retention.
           </p>
         </ScrollReveal>
 
         {/* Cards */}
-        <StaggerReveal
-          staggerDelay={0.15}
-          className="grid grid-cols-1 md:grid-cols-12 gap-6"
-        >
+        <StaggerReveal staggerDelay={0.15} className="grid grid-cols-1 md:grid-cols-12 gap-6">
           {/* Service Void */}
           <div className="md:col-span-8 bg-paper-light/60 border border-brown-900/5 p-10 md:p-14 rounded-sm">
             <h3 className="text-2xl font-sans text-brown-900 mb-3 tracking-tight">
@@ -57,17 +49,13 @@ export function ParadoxSection() {
                 }}
                 className="w-1/4 bg-brown-900/5 rounded-t-sm relative flex items-center justify-center"
               >
-                <span className="text-[9px] text-brown-900/25 tracking-tight">
-                  retail apps
-                </span>
+                <span className="text-[9px] text-brown-900/25 tracking-tight">retail apps</span>
               </motion.div>
               <div className="w-1/2 h-full border-x border-t border-dashed border-brown-900/15 bg-transparent rounded-t-sm relative flex flex-col items-center justify-center gap-2">
                 <span className="text-[11px] text-brown-900 bg-paper-light px-3 py-1 rounded-full border border-brown-900/8 shadow-sm tracking-tight">
                   you are here
                 </span>
-                <span className="text-[9px] text-brown-900/25 tracking-tight">
-                  underserved
-                </span>
+                <span className="text-[9px] text-brown-900/25 tracking-tight">underserved</span>
               </div>
               <motion.div
                 initial={{ height: 0 }}
@@ -92,17 +80,13 @@ export function ParadoxSection() {
             <h3 className="text-2xl font-sans text-paper-light mb-3 tracking-tight">
               Lifestyle creep
             </h3>
-            <p className="text-white/25 mb-12 font-light">
-              The silent wealth killer.
-            </p>
+            <p className="text-white/25 mb-12 font-light">The silent wealth killer.</p>
 
             <div className="flex flex-col items-center justify-center">
               <div className="text-7xl md:text-8xl font-sans text-paper-light tracking-tighter font-light tabular-nums mb-2">
                 <Counter value={45} suffix="%" />
               </div>
-              <div className="text-[11px] tracking-tight text-white/20 mb-10">
-                income leakage
-              </div>
+              <div className="text-[11px] tracking-tight text-white/20 mb-10">income leakage</div>
               <div className="w-full h-1 bg-white/8 rounded-full overflow-hidden">
                 <motion.div
                   initial={{ width: 0 }}

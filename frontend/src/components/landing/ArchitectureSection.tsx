@@ -1,11 +1,11 @@
-import { useRef, useEffect, useState } from 'react'
 import {
+  type MotionValue,
   motion,
+  useMotionValueEvent,
   useScroll,
   useTransform,
-  useMotionValueEvent,
-  type MotionValue,
 } from 'framer-motion'
+import { useEffect, useRef } from 'react'
 
 // ---------------------------------------------------------------------------
 // AGENT DATA — each gets a full-screen scroll segment
@@ -92,7 +92,7 @@ const SECTION_HEIGHT = `${(agents.length + 2) * 100}vh`
 //   strategist → neural net — constellation nodes with converging paths
 
 const DPR = typeof window !== 'undefined' ? Math.min(window.devicePixelRatio || 1, 2) : 1
-const GRID_SPACING = 22  // sparser grid for subtlety
+const GRID_SPACING = 22 // sparser grid for subtlety
 const BASE_DOT_SIZE = 0.8
 const MAX_DOT_SIZE = 3.0
 
@@ -101,17 +101,87 @@ const MAX_DOT_SIZE = 3.0
 // Dots near these paths light up to create a map silhouette.
 const CONTINENTS: [number, number][][] = [
   // North America
-  [[0.10,0.18],[0.14,0.15],[0.18,0.14],[0.22,0.16],[0.24,0.20],[0.22,0.24],[0.20,0.30],[0.18,0.36],[0.15,0.40],[0.12,0.38],[0.08,0.34],[0.06,0.28],[0.08,0.22]],
+  [
+    [0.1, 0.18],
+    [0.14, 0.15],
+    [0.18, 0.14],
+    [0.22, 0.16],
+    [0.24, 0.2],
+    [0.22, 0.24],
+    [0.2, 0.3],
+    [0.18, 0.36],
+    [0.15, 0.4],
+    [0.12, 0.38],
+    [0.08, 0.34],
+    [0.06, 0.28],
+    [0.08, 0.22],
+  ],
   // South America
-  [[0.20,0.52],[0.22,0.48],[0.24,0.50],[0.26,0.56],[0.25,0.64],[0.24,0.72],[0.22,0.78],[0.20,0.76],[0.18,0.68],[0.18,0.60],[0.19,0.54]],
+  [
+    [0.2, 0.52],
+    [0.22, 0.48],
+    [0.24, 0.5],
+    [0.26, 0.56],
+    [0.25, 0.64],
+    [0.24, 0.72],
+    [0.22, 0.78],
+    [0.2, 0.76],
+    [0.18, 0.68],
+    [0.18, 0.6],
+    [0.19, 0.54],
+  ],
   // Europe
-  [[0.44,0.14],[0.46,0.16],[0.48,0.18],[0.50,0.20],[0.52,0.18],[0.50,0.15],[0.48,0.14],[0.46,0.12]],
+  [
+    [0.44, 0.14],
+    [0.46, 0.16],
+    [0.48, 0.18],
+    [0.5, 0.2],
+    [0.52, 0.18],
+    [0.5, 0.15],
+    [0.48, 0.14],
+    [0.46, 0.12],
+  ],
   // Africa
-  [[0.44,0.30],[0.48,0.28],[0.52,0.32],[0.54,0.40],[0.52,0.52],[0.50,0.60],[0.48,0.64],[0.44,0.60],[0.42,0.50],[0.42,0.40],[0.43,0.34]],
+  [
+    [0.44, 0.3],
+    [0.48, 0.28],
+    [0.52, 0.32],
+    [0.54, 0.4],
+    [0.52, 0.52],
+    [0.5, 0.6],
+    [0.48, 0.64],
+    [0.44, 0.6],
+    [0.42, 0.5],
+    [0.42, 0.4],
+    [0.43, 0.34],
+  ],
   // Asia
-  [[0.56,0.12],[0.60,0.14],[0.66,0.16],[0.72,0.18],[0.76,0.22],[0.78,0.28],[0.76,0.34],[0.72,0.38],[0.68,0.36],[0.64,0.32],[0.60,0.28],[0.56,0.22],[0.54,0.16]],
+  [
+    [0.56, 0.12],
+    [0.6, 0.14],
+    [0.66, 0.16],
+    [0.72, 0.18],
+    [0.76, 0.22],
+    [0.78, 0.28],
+    [0.76, 0.34],
+    [0.72, 0.38],
+    [0.68, 0.36],
+    [0.64, 0.32],
+    [0.6, 0.28],
+    [0.56, 0.22],
+    [0.54, 0.16],
+  ],
   // Australia
-  [[0.76,0.56],[0.80,0.54],[0.84,0.56],[0.86,0.60],[0.84,0.66],[0.80,0.68],[0.76,0.64],[0.76,0.58]],
+  [
+    [0.76, 0.56],
+    [0.8, 0.54],
+    [0.84, 0.56],
+    [0.86, 0.6],
+    [0.84, 0.66],
+    [0.8, 0.68],
+    [0.76, 0.64],
+    [0.76, 0.58],
+  ],
 ]
 
 // Pre-compute flattened segment list for fast distance queries
@@ -122,18 +192,25 @@ function buildMapSegments() {
       segs.push({ x1: pts[i][0], y1: pts[i][1], x2: pts[i + 1][0], y2: pts[i + 1][1] })
     }
     // close loop
-    segs.push({ x1: pts[pts.length - 1][0], y1: pts[pts.length - 1][1], x2: pts[0][0], y2: pts[0][1] })
+    segs.push({
+      x1: pts[pts.length - 1][0],
+      y1: pts[pts.length - 1][1],
+      x2: pts[0][0],
+      y2: pts[0][1],
+    })
   }
   return segs
 }
 const MAP_SEGMENTS = buildMapSegments()
 
 function pointToSegDist(px: number, py: number, x1: number, y1: number, x2: number, y2: number) {
-  const dx = x2 - x1, dy = y2 - y1
+  const dx = x2 - x1,
+    dy = y2 - y1
   const lenSq = dx * dx + dy * dy
   if (lenSq === 0) return Math.sqrt((px - x1) ** 2 + (py - y1) ** 2)
   const t = Math.max(0, Math.min(1, ((px - x1) * dx + (py - y1) * dy) / lenSq))
-  const projX = x1 + t * dx, projY = y1 + t * dy
+  const projX = x1 + t * dx,
+    projY = y1 + t * dy
   return Math.sqrt((px - projX) ** 2 + (py - projY) ** 2)
 }
 
@@ -151,7 +228,9 @@ function DotMatrix({ progress }: { progress: MotionValue<number> }) {
   const progressRef = useRef(0)
   const rafRef = useRef(0)
 
-  useMotionValueEvent(progress, 'change', (v) => { progressRef.current = v })
+  useMotionValueEvent(progress, 'change', (v) => {
+    progressRef.current = v
+  })
 
   useEffect(() => {
     const canvas = canvasRef.current
@@ -159,7 +238,10 @@ function DotMatrix({ progress }: { progress: MotionValue<number> }) {
     const ctx = canvas.getContext('2d')
     if (!ctx) return
 
-    let w = 0, h = 0, cols = 0, rows = 0
+    let w = 0,
+      h = 0,
+      cols = 0,
+      rows = 0
 
     const resize = () => {
       const rect = canvas.getBoundingClientRect()
@@ -184,10 +266,10 @@ function DotMatrix({ progress }: { progress: MotionValue<number> }) {
       const rawIdx = p * total - 1
       const agentIdx = Math.max(0, Math.min(3, Math.floor(rawIdx)))
       const localT = rawIdx - agentIdx
-      const blend = rawIdx < 0 ? 0 : Math.min(1,
-        localT < 0.15 ? localT / 0.15 :
-        localT > 0.85 ? (1 - localT) / 0.15 : 1
-      )
+      const blend =
+        rawIdx < 0
+          ? 0
+          : Math.min(1, localT < 0.15 ? localT / 0.15 : localT > 0.85 ? (1 - localT) / 0.15 : 1)
 
       const cx = w / 2
       const cy = h / 2
@@ -214,7 +296,10 @@ function DotMatrix({ progress }: { progress: MotionValue<number> }) {
           const baseX = col * GRID_SPACING
           const baseY = row * GRID_SPACING
 
-          let dx = 0, dy = 0, sizeBoost = 0, alphaBoost = 0
+          let dx = 0,
+            dy = 0,
+            sizeBoost = 0,
+            alphaBoost = 0
 
           if (blend > 0.01) {
             const distX = baseX - cx
@@ -231,7 +316,7 @@ function DotMatrix({ progress }: { progress: MotionValue<number> }) {
                 const mapDist = distToMap(nx, ny)
                 // Wide proximity band so landmasses are thick, not hairlines
                 const proximity = Math.max(0, 1 - mapDist * 10)
-                const landFill = proximity * proximity  // quadratic falloff = solid interiors
+                const landFill = proximity * proximity // quadratic falloff = solid interiors
                 // Sweeping scan line
                 const scanX = ((t * 0.12) % 1.6) - 0.3
                 const scanProx = Math.max(0, 1 - Math.abs(nx - scanX) * 5)
@@ -253,8 +338,8 @@ function DotMatrix({ progress }: { progress: MotionValue<number> }) {
                 // Two layered streams per column for density
                 const speed1 = 2.0 + seed1 * 3.0
                 const speed2 = 1.5 + seed2 * 2.5
-                const phase1 = ((row * 0.08 - t * speed1 + col * 0.5) % 6 + 6) % 6
-                const phase2 = ((row * 0.1 - t * speed2 + col * 0.9 + 3) % 7 + 7) % 7
+                const phase1 = (((row * 0.08 - t * speed1 + col * 0.5) % 6) + 6) % 6
+                const phase2 = (((row * 0.1 - t * speed2 + col * 0.9 + 3) % 7) + 7) % 7
                 // Longer active tails
                 const cell1 = phase1 < 4 ? Math.max(0, 1 - phase1 / 4) : 0
                 const cell2 = phase2 < 3.5 ? Math.max(0, 1 - phase2 / 3.5) : 0
@@ -293,12 +378,15 @@ function DotMatrix({ progress }: { progress: MotionValue<number> }) {
                 const hexAngle = Math.atan2(hdy, hdx)
                 const scanAngle1 = t * 0.6
                 const scanAngle2 = scanAngle1 + Math.PI
-                let ad1 = Math.abs(((hexAngle - scanAngle1) % (Math.PI * 2) + Math.PI * 3) % (Math.PI * 2) - Math.PI)
-                let ad2 = Math.abs(((hexAngle - scanAngle2) % (Math.PI * 2) + Math.PI * 3) % (Math.PI * 2) - Math.PI)
-                const scan = Math.max(
-                  Math.max(0, 1 - ad1 * 1.5),
-                  Math.max(0, 1 - ad2 * 1.5)
+                const ad1 = Math.abs(
+                  ((((hexAngle - scanAngle1) % (Math.PI * 2)) + Math.PI * 3) % (Math.PI * 2)) -
+                    Math.PI
                 )
+                const ad2 = Math.abs(
+                  ((((hexAngle - scanAngle2) % (Math.PI * 2)) + Math.PI * 3) % (Math.PI * 2)) -
+                    Math.PI
+                )
+                const scan = Math.max(Math.max(0, 1 - ad1 * 1.5), Math.max(0, 1 - ad2 * 1.5))
 
                 // Grid texture — every dot gets a base hex offset
                 const hexBase = 0.15 + ((row + col) % 3 === 0 ? 0.25 : 0)
@@ -325,7 +413,14 @@ function DotMatrix({ progress }: { progress: MotionValue<number> }) {
                 // Thicker, more visible paths
                 for (let i = 0; i < hubs.length - 1; i++) {
                   for (let j = i + 1; j < hubs.length; j++) {
-                    const pd = pointToSegDist(baseX, baseY, hubs[i].x, hubs[i].y, hubs[j].x, hubs[j].y)
+                    const pd = pointToSegDist(
+                      baseX,
+                      baseY,
+                      hubs[i].x,
+                      hubs[i].y,
+                      hubs[j].x,
+                      hubs[j].y
+                    )
                     const pg = Math.max(0, 1 - pd / 50)
                     pathGlow = Math.max(pathGlow, pg)
                   }
@@ -339,15 +434,28 @@ function DotMatrix({ progress }: { progress: MotionValue<number> }) {
                 const pull = Math.max(0, 1 - normDist * 1.2)
 
                 // Background web: faint grid connections everywhere
-                const webLine = Math.max(
-                  Math.max(0, 1 - (baseX % 120) / 12),
-                  Math.max(0, 1 - (baseY % 120) / 12)
-                ) * 0.2
+                const webLine =
+                  Math.max(
+                    Math.max(0, 1 - (baseX % 120) / 12),
+                    Math.max(0, 1 - (baseY % 120) / 12)
+                  ) * 0.2
 
                 dx = -distX * pull * 0.06 * blend
                 dy = -distY * pull * 0.06 * blend
-                sizeBoost = (hubProximity * 2.4 + pathGlow * 1.4 * pulse + pull * 0.5 + webLine * 0.5 + pathGlow * pulse2 * 0.8) * blend
-                alphaBoost = (hubProximity * 0.5 + pathGlow * 0.35 * pulse + pull * 0.12 + webLine * 0.05 + pathGlow * pulse2 * 0.15) * blend
+                sizeBoost =
+                  (hubProximity * 2.4 +
+                    pathGlow * 1.4 * pulse +
+                    pull * 0.5 +
+                    webLine * 0.5 +
+                    pathGlow * pulse2 * 0.8) *
+                  blend
+                alphaBoost =
+                  (hubProximity * 0.5 +
+                    pathGlow * 0.35 * pulse +
+                    pull * 0.12 +
+                    webLine * 0.05 +
+                    pathGlow * pulse2 * 0.15) *
+                  blend
                 break
               }
             }
@@ -414,21 +522,15 @@ function AgentPanel({
   )
 
   // Staggered capability reveals
-  const capProgress = useTransform(
-    progress,
-    [segStart + 0.04, segEnd - 0.06],
-    [0, 1]
-  )
+  const capProgress = useTransform(progress, [segStart + 0.04, segEnd - 0.06], [0, 1])
 
   return (
     <motion.div
       style={{ opacity: panelOpacity, y: panelY }}
       className="absolute inset-0 flex items-center px-6 md:px-12 will-change-transform"
     >
-
       <div className="max-w-[1400px] mx-auto w-full relative z-10">
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-16 lg:gap-24 items-center">
-
           {/* Left: Identity */}
           <div>
             {/* Step number */}
@@ -449,9 +551,7 @@ function AgentPanel({
             {/* Highlight stat */}
             <div className="inline-flex items-center gap-3 px-4 py-2 border border-zinc-300/60 rounded-sm">
               <div className="w-1.5 h-1.5 rounded-full bg-zinc-900" />
-              <span className="text-[12px] text-zinc-600 tracking-tight">
-                {agent.highlight}
-              </span>
+              <span className="text-[12px] text-zinc-600 tracking-tight">{agent.highlight}</span>
             </div>
           </div>
 
@@ -469,7 +569,6 @@ function AgentPanel({
               ))}
             </div>
           </div>
-
         </div>
       </div>
     </motion.div>
@@ -511,7 +610,6 @@ function CapabilityRow({
   )
 }
 
-
 // ---------------------------------------------------------------------------
 // MAIN SECTION
 // ---------------------------------------------------------------------------
@@ -531,24 +629,12 @@ export function ArchitectureSection() {
     [0, 0.5 / total, 0.8 / total, 1 / total],
     [0, 1, 1, 0]
   )
-  const introY = useTransform(
-    scrollYProgress,
-    [0, 0.5 / total, 1 / total],
-    [60, 0, -40]
-  )
+  const introY = useTransform(scrollYProgress, [0, 0.5 / total, 1 / total], [60, 0, -40])
 
   // Outro panel (last 1/total of scroll)
   const outroStart = (total - 1) / total
-  const outroOpacity = useTransform(
-    scrollYProgress,
-    [outroStart, outroStart + 0.03, 1],
-    [0, 1, 1]
-  )
-  const outroY = useTransform(
-    scrollYProgress,
-    [outroStart, outroStart + 0.05],
-    [60, 0]
-  )
+  const outroOpacity = useTransform(scrollYProgress, [outroStart, outroStart + 0.03, 1], [0, 1, 1])
+  const outroY = useTransform(scrollYProgress, [outroStart, outroStart + 0.05], [60, 0])
 
   return (
     <section
@@ -561,7 +647,6 @@ export function ArchitectureSection() {
 
       {/* Sticky viewport */}
       <div className="sticky top-0 h-screen overflow-hidden">
-
         {/* ── FULL-VIEWPORT DOT MATRIX ── */}
         <DotMatrix progress={scrollYProgress} />
 
@@ -572,35 +657,28 @@ export function ArchitectureSection() {
         >
           <div className="max-w-[1400px] mx-auto w-full text-center">
             <div className="flex items-center justify-center gap-4 mb-10">
-              <span className="text-[11px] text-zinc-400 tracking-tight">
-                02
-              </span>
+              <span className="text-[11px] text-zinc-400 tracking-tight">02</span>
               <div className="w-12 h-px bg-zinc-300/60" />
-              <span className="text-[11px] text-zinc-400 tracking-tight">
-                architecture
-              </span>
+              <span className="text-[11px] text-zinc-400 tracking-tight">architecture</span>
             </div>
             <h2 className="text-5xl md:text-7xl lg:text-[6rem] font-sans tracking-tighter text-zinc-900 mb-6">
-              One question.<br />Four agents.
+              One question.
+              <br />
+              Four agents.
             </h2>
             <p className="text-zinc-400 font-light text-2xl md:text-4xl tracking-tighter mb-8">
               Zero hallucination.
             </p>
             <p className="text-zinc-500 text-lg max-w-xl mx-auto leading-relaxed font-light">
-              Every query activates a coordinated intelligence pipeline.
-              Each agent has a role. Each output is verified.
+              Every query activates a coordinated intelligence pipeline. Each agent has a role. Each
+              output is verified.
             </p>
           </div>
         </motion.div>
 
         {/* ── AGENT PANELS ── */}
         {agents.map((agent, i) => (
-          <AgentPanel
-            key={agent.step}
-            agent={agent}
-            index={i}
-            progress={scrollYProgress}
-          />
+          <AgentPanel key={agent.step} agent={agent} index={i} progress={scrollYProgress} />
         ))}
 
         {/* ── OUTRO PANEL — flow summary ── */}
@@ -628,13 +706,13 @@ export function ArchitectureSection() {
               <div className="w-px h-12 bg-zinc-300/40" />
 
               <p className="text-2xl md:text-3xl text-zinc-400 font-light tracking-tighter">
-                Four minds. One verdict.<br />
+                Four minds. One verdict.
+                <br />
                 <span className="text-zinc-900">Every claim verified.</span>
               </p>
             </div>
           </div>
         </motion.div>
-
       </div>
     </section>
   )

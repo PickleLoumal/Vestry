@@ -1,101 +1,102 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { endOfMonth, format, startOfMonth } from 'date-fns';
-import { Pencil, Trash2 } from 'lucide-react';
-import { cn } from '@/lib/utils';
-import { customFetch } from '@/shared/api';
-import { motion } from 'framer-motion';
-import { useTransactionsList } from '@/components/transactions/api';
-import { Calendar } from '@/components/ui/calendar';
+import { useTransactionsList } from '@/components/transactions/api'
+import { Calendar } from '@/components/ui/calendar'
+import { cn } from '@/lib/utils'
+import { customFetch } from '@/shared/api'
+import { endOfMonth, format, startOfMonth } from 'date-fns'
+import { motion } from 'framer-motion'
+import { Pencil, Trash2 } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 
 const formatRelativeTime = (dateString: string | undefined): string => {
-  if (!dateString) return '';
-  
+  if (!dateString) return ''
+
   // Ensure timestamp is treated as UTC if no timezone specified
-  const hasTimezone = dateString.endsWith('Z') || dateString.includes('+') || /T\d{2}:\d{2}:\d{2}[+-]/.test(dateString);
-  const normalizedDate = hasTimezone ? dateString : `${dateString}Z`;
-  
-  const date = new Date(normalizedDate);
-  const now = new Date();
-  const diffMs = now.getTime() - date.getTime();
-  const diffMins = Math.floor(diffMs / 60000);
-  const diffHours = Math.floor(diffMs / 3600000);
-  const diffDays = Math.floor(diffMs / 86400000);
-  
-  if (diffMins < 1) return 'Just now';
-  if (diffMins < 60) return `${diffMins}m ago`;
-  if (diffHours < 24) return `${diffHours}h ago`;
-  if (diffDays < 7) return `${diffDays}d ago`;
-  
-  // Format as date for older items
-  return date.toLocaleDateString('en-US', { 
-    month: 'short', 
-    day: 'numeric',
-    year: date.getFullYear() !== now.getFullYear() ? 'numeric' : undefined
-  });
-};
-
-const RECENT_WINDOW_MS = 7 * 86400000;
-
-function parseSessionDate(dateString: string | undefined): Date | null {
-  if (!dateString) return null;
   const hasTimezone =
     dateString.endsWith('Z') ||
     dateString.includes('+') ||
-    /T\d{2}:\d{2}:\d{2}[+-]/.test(dateString);
-  const normalized = hasTimezone ? dateString : `${dateString}Z`;
-  const d = new Date(normalized);
-  return Number.isNaN(d.getTime()) ? null : d;
+    /T\d{2}:\d{2}:\d{2}[+-]/.test(dateString)
+  const normalizedDate = hasTimezone ? dateString : `${dateString}Z`
+
+  const date = new Date(normalizedDate)
+  const now = new Date()
+  const diffMs = now.getTime() - date.getTime()
+  const diffMins = Math.floor(diffMs / 60000)
+  const diffHours = Math.floor(diffMs / 3600000)
+  const diffDays = Math.floor(diffMs / 86400000)
+
+  if (diffMins < 1) return 'Just now'
+  if (diffMins < 60) return `${diffMins}m ago`
+  if (diffHours < 24) return `${diffHours}h ago`
+  if (diffDays < 7) return `${diffDays}d ago`
+
+  // Format as date for older items
+  return date.toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: date.getFullYear() !== now.getFullYear() ? 'numeric' : undefined,
+  })
+}
+
+const RECENT_WINDOW_MS = 7 * 86400000
+
+function parseSessionDate(dateString: string | undefined): Date | null {
+  if (!dateString) return null
+  const hasTimezone =
+    dateString.endsWith('Z') ||
+    dateString.includes('+') ||
+    /T\d{2}:\d{2}:\d{2}[+-]/.test(dateString)
+  const normalized = hasTimezone ? dateString : `${dateString}Z`
+  const d = new Date(normalized)
+  return Number.isNaN(d.getTime()) ? null : d
 }
 
 function isWithinRecentWindow(createdAt: string | undefined): boolean {
-  const d = parseSessionDate(createdAt);
-  if (!d) return false;
-  return Date.now() - d.getTime() < RECENT_WINDOW_MS;
+  const d = parseSessionDate(createdAt)
+  if (!d) return false
+  return Date.now() - d.getTime() < RECENT_WINDOW_MS
 }
 
 function displayLabel(session: SessionInfo): string {
-  const custom = session.customTitle?.trim();
-  if (custom) return custom;
-  return session.preview ?? '';
+  const custom = session.customTitle?.trim()
+  if (custom) return custom
+  return session.preview ?? ''
 }
 
 interface SessionInfo {
-  id: string;
-  preview?: string;
-  customTitle?: string;
-  messageCount?: number;
-  createdAt?: string;
+  id: string
+  preview?: string
+  customTitle?: string
+  messageCount?: number
+  createdAt?: string
 }
 
 interface SessionHistoryPreviewItem {
-  query?: string;
-  created_at?: string;
+  query?: string
+  created_at?: string
 }
 
 interface ChatSessionSidebarProps {
-  currentSessionId: string;
-  onSessionSelect: (sessionId: string) => void;
-  onNewSession: () => void;
-  onSessionDeleted?: (sessionId: string) => void;
-  refreshTrigger?: number; // Increment to force refresh
+  currentSessionId: string
+  onSessionSelect: (sessionId: string) => void
+  onNewSession: () => void
+  onSessionDeleted?: (sessionId: string) => void
+  refreshTrigger?: number // Increment to force refresh
 }
 
-export function ChatSessionSidebar({ 
-  currentSessionId, 
-  onSessionSelect, 
+export function ChatSessionSidebar({
+  currentSessionId,
+  onSessionSelect,
   onNewSession,
   onSessionDeleted,
-  refreshTrigger = 0
+  refreshTrigger = 0,
 }: ChatSessionSidebarProps) {
-  const [sessions, setSessions] = useState<SessionInfo[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
-  const [searchQuery, setSearchQuery] = useState('');
-  const [editingSessionId, setEditingSessionId] = useState<string | null>(null);
-  const [renameDraft, setRenameDraft] = useState('');
-  const [sidebarCalendarDate, setSidebarCalendarDate] = useState<Date | undefined>(
-    () => new Date()
-  );
-  const [calendarMonth, setCalendarMonth] = useState(() => startOfMonth(new Date()));
+  const [sessions, setSessions] = useState<SessionInfo[]>([])
+  const [isLoading, setIsLoading] = useState(true)
+  const [searchQuery, setSearchQuery] = useState('')
+  const [editingSessionId, setEditingSessionId] = useState<string | null>(null)
+  const [renameDraft, setRenameDraft] = useState('')
+  const [sidebarCalendarDate, setSidebarCalendarDate] = useState<Date | undefined>(() => new Date())
+  const [calendarMonth, setCalendarMonth] = useState(() => startOfMonth(new Date()))
 
   const monthRange = useMemo(
     () => ({
@@ -103,36 +104,34 @@ export function ChatSessionSidebar({
       end: format(endOfMonth(calendarMonth), 'yyyy-MM-dd'),
     }),
     [calendarMonth]
-  );
+  )
 
   const { data: monthTransactions } = useTransactionsList({
     page: 1,
     limit: 500,
     startDate: monthRange.start,
     endDate: monthRange.end,
-  });
+  })
 
   const dayBalances = useMemo(() => {
-    const map: Record<string, { income: number; expense: number }> = {};
+    const map: Record<string, { income: number; expense: number }> = {}
     for (const tx of monthTransactions?.transactions ?? []) {
-      if (tx.type !== 'income' && tx.type !== 'expense') continue;
-      const key = tx.date.slice(0, 10);
-      if (!map[key]) map[key] = { income: 0, expense: 0 };
-      const amt = tx.amount_base ?? tx.amount;
-      if (tx.type === 'income') map[key].income += amt;
-      else map[key].expense += amt;
+      if (tx.type !== 'income' && tx.type !== 'expense') continue
+      const key = tx.date.slice(0, 10)
+      if (!map[key]) map[key] = { income: 0, expense: 0 }
+      const amt = tx.amount_base ?? tx.amount
+      if (tx.type === 'income') map[key].income += amt
+      else map[key].expense += amt
     }
-    return map;
-  }, [monthTransactions?.transactions]);
+    return map
+  }, [monthTransactions?.transactions])
 
   useEffect(() => {
     const fetchSessions = async () => {
       try {
-        const sessionIds = await customFetch<string[]>(
-          '/agents/sessions?limit=2000'
-        );
+        const sessionIds = await customFetch<string[]>('/agents/sessions?limit=2000')
 
-        let titleMap: Record<string, string> = {};
+        let titleMap: Record<string, string> = {}
         if (sessionIds.length > 0) {
           try {
             const titleRes = await customFetch<{ titles: Record<string, string> }>(
@@ -141,8 +140,8 @@ export function ChatSessionSidebar({
                 method: 'POST',
                 body: { session_ids: sessionIds },
               }
-            );
-            titleMap = titleRes.titles ?? {};
+            )
+            titleMap = titleRes.titles ?? {}
           } catch {
             // non-fatal
           }
@@ -153,14 +152,14 @@ export function ChatSessionSidebar({
             try {
               const history = await customFetch<SessionHistoryPreviewItem[]>(
                 `/agents/sessions/${id}/history?limit=1`
-              );
+              )
               return {
                 id,
                 preview: history[0]?.query?.slice(0, 200) || 'Empty session',
                 customTitle: titleMap[id],
                 messageCount: history.length,
                 createdAt: history[0]?.created_at,
-              };
+              }
             } catch {
               // Ignore preview fetch errors
             }
@@ -168,103 +167,97 @@ export function ChatSessionSidebar({
               id,
               preview: 'Session ' + id.slice(0, 8),
               customTitle: titleMap[id],
-            };
+            }
           })
-        );
-        
-        const sortedSessions = sessionsWithPreviews.sort((a, b) => {
-          if (!a.createdAt && !b.createdAt) return 0;
-          if (!a.createdAt) return 1;
-          if (!b.createdAt) return -1;
-          return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
-        });
-        
-        setSessions(sortedSessions);
-      } catch (error) {
-        console.error('Failed to fetch sessions:', error);
-      } finally {
-        setIsLoading(false);
-      }
-    };
+        )
 
-    fetchSessions();
-  }, [currentSessionId, refreshTrigger]);
+        const sortedSessions = sessionsWithPreviews.sort((a, b) => {
+          if (!a.createdAt && !b.createdAt) return 0
+          if (!a.createdAt) return 1
+          if (!b.createdAt) return -1
+          return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+        })
+
+        setSessions(sortedSessions)
+      } catch (error) {
+        console.error('Failed to fetch sessions:', error)
+      } finally {
+        setIsLoading(false)
+      }
+    }
+
+    fetchSessions()
+  }, [currentSessionId, refreshTrigger])
 
   const beginRename = useCallback((session: SessionInfo) => {
-    setEditingSessionId(session.id);
-    setRenameDraft(displayLabel(session));
-  }, []);
+    setEditingSessionId(session.id)
+    setRenameDraft(displayLabel(session))
+  }, [])
 
   const cancelRename = useCallback(() => {
-    setEditingSessionId(null);
-    setRenameDraft('');
-  }, []);
+    setEditingSessionId(null)
+    setRenameDraft('')
+  }, [])
 
   const commitRename = useCallback(async () => {
-    if (!editingSessionId) return;
-    const next = renameDraft.trim();
+    if (!editingSessionId) return
+    const next = renameDraft.trim()
     if (!next) {
-      cancelRename();
-      return;
+      cancelRename()
+      return
     }
     try {
       await customFetch(`/agents/sessions/${editingSessionId}`, {
         method: 'PATCH',
         body: { title: next.slice(0, 200) },
-      });
+      })
       setSessions((prev) =>
-        prev.map((s) =>
-          s.id === editingSessionId ? { ...s, customTitle: next.slice(0, 200) } : s
-        )
-      );
+        prev.map((s) => (s.id === editingSessionId ? { ...s, customTitle: next.slice(0, 200) } : s))
+      )
     } catch (e) {
-      console.error('Failed to rename session:', e);
+      console.error('Failed to rename session:', e)
     } finally {
-      cancelRename();
+      cancelRename()
     }
-  }, [editingSessionId, renameDraft, cancelRename]);
+  }, [editingSessionId, renameDraft, cancelRename])
 
   const removeSession = useCallback(
     async (sessionId: string) => {
-      if (
-        !window.confirm(
-          'Delete this chat and its history? This cannot be undone.'
-        )
-      ) {
-        return;
+      if (!window.confirm('Delete this chat and its history? This cannot be undone.')) {
+        return
       }
       try {
-        await customFetch(`/agents/sessions/${sessionId}`, { method: 'DELETE' });
-        setSessions((prev) => prev.filter((s) => s.id !== sessionId));
-        onSessionDeleted?.(sessionId);
+        await customFetch(`/agents/sessions/${sessionId}`, { method: 'DELETE' })
+        setSessions((prev) => prev.filter((s) => s.id !== sessionId))
+        onSessionDeleted?.(sessionId)
       } catch (e) {
-        console.error('Failed to delete session:', e);
+        console.error('Failed to delete session:', e)
       }
     },
     [onSessionDeleted]
-  );
+  )
 
   const filteredSessions = sessions.filter((s) => {
-    const q = searchQuery.toLowerCase();
+    const q = searchQuery.toLowerCase()
     return (
       displayLabel(s).toLowerCase().includes(q) ||
       s.preview?.toLowerCase().includes(q) ||
       s.id.toLowerCase().includes(q)
-    );
-  });
+    )
+  })
 
   const { recentSessions, previousSessions } = useMemo(() => {
-    const recent: SessionInfo[] = [];
-    const previous: SessionInfo[] = [];
+    const recent: SessionInfo[] = []
+    const previous: SessionInfo[] = []
     for (const s of filteredSessions) {
-      if (isWithinRecentWindow(s.createdAt)) recent.push(s);
-      else previous.push(s);
+      if (isWithinRecentWindow(s.createdAt)) recent.push(s)
+      else previous.push(s)
     }
-    return { recentSessions: recent, previousSessions: previous };
-  }, [filteredSessions]);
+    return { recentSessions: recent, previousSessions: previous }
+  }, [filteredSessions])
 
   const renderSessionRow = (session: SessionInfo) => {
-    const isEditing = editingSessionId === session.id;
+    const isEditing = editingSessionId === session.id
 
     return (
       <div
@@ -285,12 +278,12 @@ export function ChatSessionSidebar({
               onChange={(e) => setRenameDraft(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key === 'Enter') {
-                  e.preventDefault();
-                  void commitRename();
+                  e.preventDefault()
+                  void commitRename()
                 }
                 if (e.key === 'Escape') {
-                  e.preventDefault();
-                  cancelRename();
+                  e.preventDefault()
+                  cancelRename()
                 }
               }}
             />
@@ -333,7 +326,7 @@ export function ChatSessionSidebar({
                 'transition-opacity duration-150',
                 session.id === currentSessionId
                   ? 'bg-gradient-to-l from-zinc-50 via-zinc-50/95 via-60% to-transparent'
-                  : 'bg-gradient-to-l from-white via-white/95 via-60% to-transparent',
+                  : 'bg-gradient-to-l from-white via-white/95 via-60% to-transparent'
               )}
             >
               <span
@@ -343,15 +336,15 @@ export function ChatSessionSidebar({
                 aria-label="Rename session"
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={(e) => {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  beginRename(session);
+                  e.preventDefault()
+                  e.stopPropagation()
+                  beginRename(session)
                 }}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' || e.key === ' ') {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    beginRename(session);
+                    e.preventDefault()
+                    e.stopPropagation()
+                    beginRename(session)
                   }
                 }}
               >
@@ -364,15 +357,15 @@ export function ChatSessionSidebar({
                 aria-label="Delete session"
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={(e) => {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  void removeSession(session.id);
+                  e.preventDefault()
+                  e.stopPropagation()
+                  void removeSession(session.id)
                 }}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' || e.key === ' ') {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    void removeSession(session.id);
+                    e.preventDefault()
+                    e.stopPropagation()
+                    void removeSession(session.id)
                   }
                 }}
               >
@@ -389,8 +382,8 @@ export function ChatSessionSidebar({
           />
         )}
       </div>
-    );
-  };
+    )
+  }
 
   return (
     <div className="h-full flex flex-col bg-white">
@@ -402,8 +395,8 @@ export function ChatSessionSidebar({
           onMonthChange={setCalendarMonth}
           selected={sidebarCalendarDate}
           onSelect={(d) => {
-            setSidebarCalendarDate(d);
-            if (d) setCalendarMonth(startOfMonth(d));
+            setSidebarCalendarDate(d)
+            if (d) setCalendarMonth(startOfMonth(d))
           }}
           dayBalances={dayBalances}
           captionLayout="dropdown"
@@ -422,7 +415,7 @@ export function ChatSessionSidebar({
 
         {/* Search Action / Input */}
         <div className="relative group">
-          <input 
+          <input
             type="text"
             placeholder="Search"
             value={searchQuery}
@@ -470,17 +463,6 @@ export function ChatSessionSidebar({
           )}
         </div>
       </div>
-      
-      {/* Footer */}
-      <div className="px-6 py-6 border-t border-zinc-50/50 mt-auto">
-        <div className="flex items-center justify-between text-[10px] text-zinc-300 font-mono tracking-tight">
-          <div className="flex items-center gap-2">
-            <div className="w-1.5 h-1.5 rounded-full bg-emerald-500/20 ring-1 ring-emerald-500/40" />
-            <span>System Online</span>
-          </div>
-          <span className="opacity-50">v4.2</span>
-        </div>
-      </div>
     </div>
-  );
+  )
 }

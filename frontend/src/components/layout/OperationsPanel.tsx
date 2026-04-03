@@ -1,5 +1,4 @@
-import { Card } from '../ui'
-import { Button } from '../ui'
+import { Button, Card, Spinner } from '../ui'
 
 export interface OperationsPanelProps {
   shockIncome: number
@@ -18,17 +17,17 @@ export function OperationsPanel({
   onShockExpenseChange,
   onHealthCheck,
   onDeepScan,
-  isScanning
+  isScanning,
 }: OperationsPanelProps) {
   return (
     <Card className="p-8">
       <h2 className="text-2xl font-sans text-brown-900 mb-6 italic">Operations</h2>
-      
+
       <div className="space-y-5">
         <Button variant="outline" onClick={onHealthCheck}>
           Run System Diagnostic
         </Button>
-        
+
         <div className="h-px bg-brown-900/10 w-full"></div>
 
         <div className="space-y-3">
@@ -51,7 +50,9 @@ export function OperationsPanel({
               </div>
             </div>
             <div className="flex-1 bg-white/40 border border-brown-900/10 p-3 rounded-sm">
-              <span className="block text-brown-900/40 mb-1 text-[9px] uppercase">Exp. Increase</span>
+              <span className="block text-brown-900/40 mb-1 text-[9px] uppercase">
+                Exp. Increase
+              </span>
               <div className="flex items-baseline">
                 <input
                   type="number"
@@ -67,11 +68,17 @@ export function OperationsPanel({
           </div>
         </div>
 
-        <Button onClick={onDeepScan} loading={isScanning}>
-          {isScanning ? 'Scanning...' : 'Initiate Deep Scan'}
+        <Button type="button" onClick={onDeepScan} disabled={isScanning} aria-busy={isScanning}>
+          {isScanning ? (
+            <>
+              <Spinner data-icon="inline-start" className="text-primary-foreground" />
+              Scanning...
+            </>
+          ) : (
+            'Initiate Deep Scan'
+          )}
         </Button>
       </div>
     </Card>
   )
 }
-

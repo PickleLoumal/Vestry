@@ -4,8 +4,8 @@ import { ChatInput } from './ChatInput'
 import { ChatSessionSidebar } from './ChatSessionSidebar'
 import { StructuredStrategistRow } from './StructuredStrategistRow'
 import { TranscriptRow } from './TranscriptRow'
-import { useChatPageController } from './useChatPageController'
 import { WealthSidebar } from './WealthSidebar'
+import { useChatPageController } from './useChatPageController'
 
 /**
  * VESTRY TERMINAL - SWISS INTELLIGENCE CHAT
@@ -43,7 +43,7 @@ export default function ChatPage() {
       {/* TRIPTYCH LAYOUT - Three independent scrolling columns */}
       <div className="flex flex-1 min-h-0">
         {/* LEFT COLUMN: Sessions - Independent scroll */}
-        <aside className="w-[380px] flex-shrink-0 border-r border-zinc-100 overflow-y-auto scrollbar-hide bg-zinc-50/50">
+        <aside className="w-[380px] shrink-0 select-none overflow-y-auto border-r border-zinc-100 bg-zinc-50/50 scrollbar-hide [&_input]:select-text [&_textarea]:select-text">
           <ChatSessionSidebar
             currentSessionId={sessionId}
             onSessionSelect={handleSessionSelect}

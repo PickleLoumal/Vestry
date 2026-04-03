@@ -31,9 +31,623 @@ import type {
   HTTPValidationError,
   ListAccountsAccountsGet200,
   ListAccountsAccountsGetParams,
+  ReconciliationRecordResponse,
+  TargetBalanceReconcileRequest,
+  TargetBalanceReconcileResponse,
 } from '../../model'
 
 import { customFetch } from '../../../fetcher'
+
+/**
+ * @summary Reconcile Account Target Balance
+ */
+export type reconcileAccountTargetBalanceAccountsAccountIdReconciliationsTargetBalancePostResponse200 =
+  {
+    data: TargetBalanceReconcileResponse
+    status: 200
+  }
+
+export type reconcileAccountTargetBalanceAccountsAccountIdReconciliationsTargetBalancePostResponse422 =
+  {
+    data: HTTPValidationError
+    status: 422
+  }
+
+export type reconcileAccountTargetBalanceAccountsAccountIdReconciliationsTargetBalancePostResponseSuccess =
+  reconcileAccountTargetBalanceAccountsAccountIdReconciliationsTargetBalancePostResponse200 & {
+    headers: Headers
+  }
+export type reconcileAccountTargetBalanceAccountsAccountIdReconciliationsTargetBalancePostResponseError =
+  reconcileAccountTargetBalanceAccountsAccountIdReconciliationsTargetBalancePostResponse422 & {
+    headers: Headers
+  }
+
+export type reconcileAccountTargetBalanceAccountsAccountIdReconciliationsTargetBalancePostResponse =
+  | reconcileAccountTargetBalanceAccountsAccountIdReconciliationsTargetBalancePostResponseSuccess
+  | reconcileAccountTargetBalanceAccountsAccountIdReconciliationsTargetBalancePostResponseError
+
+export const getReconcileAccountTargetBalanceAccountsAccountIdReconciliationsTargetBalancePostUrl =
+  (accountId: string) => {
+    return `/accounts/${accountId}/reconciliations/target-balance`
+  }
+
+export const reconcileAccountTargetBalanceAccountsAccountIdReconciliationsTargetBalancePost =
+  async (
+    accountId: string,
+    targetBalanceReconcileRequest: TargetBalanceReconcileRequest,
+    options?: RequestInit
+  ): Promise<reconcileAccountTargetBalanceAccountsAccountIdReconciliationsTargetBalancePostResponse> => {
+    return customFetch<reconcileAccountTargetBalanceAccountsAccountIdReconciliationsTargetBalancePostResponse>(
+      getReconcileAccountTargetBalanceAccountsAccountIdReconciliationsTargetBalancePostUrl(
+        accountId
+      ),
+      {
+        ...options,
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...options?.headers },
+        body: JSON.stringify(targetBalanceReconcileRequest),
+      }
+    )
+  }
+
+export const getReconcileAccountTargetBalanceAccountsAccountIdReconciliationsTargetBalancePostMutationOptions =
+  <TError = HTTPValidationError, TContext = unknown>(options?: {
+    mutation?: UseMutationOptions<
+      Awaited<
+        ReturnType<
+          typeof reconcileAccountTargetBalanceAccountsAccountIdReconciliationsTargetBalancePost
+        >
+      >,
+      TError,
+      { accountId: string; data: TargetBalanceReconcileRequest },
+      TContext
+    >
+  }): UseMutationOptions<
+    Awaited<
+      ReturnType<
+        typeof reconcileAccountTargetBalanceAccountsAccountIdReconciliationsTargetBalancePost
+      >
+    >,
+    TError,
+    { accountId: string; data: TargetBalanceReconcileRequest },
+    TContext
+  > => {
+    const mutationKey = [
+      'reconcileAccountTargetBalanceAccountsAccountIdReconciliationsTargetBalancePost',
+    ]
+    const { mutation: mutationOptions } = options
+      ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+        ? options
+        : { ...options, mutation: { ...options.mutation, mutationKey } }
+      : { mutation: { mutationKey } }
+
+    const mutationFn: MutationFunction<
+      Awaited<
+        ReturnType<
+          typeof reconcileAccountTargetBalanceAccountsAccountIdReconciliationsTargetBalancePost
+        >
+      >,
+      { accountId: string; data: TargetBalanceReconcileRequest }
+    > = (props) => {
+      const { accountId, data } = props ?? {}
+
+      return reconcileAccountTargetBalanceAccountsAccountIdReconciliationsTargetBalancePost(
+        accountId,
+        data
+      )
+    }
+
+    return { mutationFn, ...mutationOptions }
+  }
+
+export type ReconcileAccountTargetBalanceAccountsAccountIdReconciliationsTargetBalancePostMutationResult =
+  NonNullable<
+    Awaited<
+      ReturnType<
+        typeof reconcileAccountTargetBalanceAccountsAccountIdReconciliationsTargetBalancePost
+      >
+    >
+  >
+export type ReconcileAccountTargetBalanceAccountsAccountIdReconciliationsTargetBalancePostMutationBody =
+  TargetBalanceReconcileRequest
+export type ReconcileAccountTargetBalanceAccountsAccountIdReconciliationsTargetBalancePostMutationError =
+  HTTPValidationError
+
+/**
+ * @summary Reconcile Account Target Balance
+ */
+export const useReconcileAccountTargetBalanceAccountsAccountIdReconciliationsTargetBalancePost = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<
+        ReturnType<
+          typeof reconcileAccountTargetBalanceAccountsAccountIdReconciliationsTargetBalancePost
+        >
+      >,
+      TError,
+      { accountId: string; data: TargetBalanceReconcileRequest },
+      TContext
+    >
+  },
+  queryClient?: QueryClient
+): UseMutationResult<
+  Awaited<
+    ReturnType<
+      typeof reconcileAccountTargetBalanceAccountsAccountIdReconciliationsTargetBalancePost
+    >
+  >,
+  TError,
+  { accountId: string; data: TargetBalanceReconcileRequest },
+  TContext
+> => {
+  const mutationOptions =
+    getReconcileAccountTargetBalanceAccountsAccountIdReconciliationsTargetBalancePostMutationOptions(
+      options
+    )
+
+  return useMutation(mutationOptions, queryClient)
+}
+/**
+ * @summary List Account Reconciliations
+ */
+export type listAccountReconciliationsAccountsAccountIdReconciliationsGetResponse200 = {
+  data: ReconciliationRecordResponse[]
+  status: 200
+}
+
+export type listAccountReconciliationsAccountsAccountIdReconciliationsGetResponse422 = {
+  data: HTTPValidationError
+  status: 422
+}
+
+export type listAccountReconciliationsAccountsAccountIdReconciliationsGetResponseSuccess =
+  listAccountReconciliationsAccountsAccountIdReconciliationsGetResponse200 & {
+    headers: Headers
+  }
+export type listAccountReconciliationsAccountsAccountIdReconciliationsGetResponseError =
+  listAccountReconciliationsAccountsAccountIdReconciliationsGetResponse422 & {
+    headers: Headers
+  }
+
+export type listAccountReconciliationsAccountsAccountIdReconciliationsGetResponse =
+  | listAccountReconciliationsAccountsAccountIdReconciliationsGetResponseSuccess
+  | listAccountReconciliationsAccountsAccountIdReconciliationsGetResponseError
+
+export const getListAccountReconciliationsAccountsAccountIdReconciliationsGetUrl = (
+  accountId: string
+) => {
+  return `/accounts/${accountId}/reconciliations`
+}
+
+export const listAccountReconciliationsAccountsAccountIdReconciliationsGet = async (
+  accountId: string,
+  options?: RequestInit
+): Promise<listAccountReconciliationsAccountsAccountIdReconciliationsGetResponse> => {
+  return customFetch<listAccountReconciliationsAccountsAccountIdReconciliationsGetResponse>(
+    getListAccountReconciliationsAccountsAccountIdReconciliationsGetUrl(accountId),
+    {
+      ...options,
+      method: 'GET',
+    }
+  )
+}
+
+export const getListAccountReconciliationsAccountsAccountIdReconciliationsGetQueryKey = (
+  accountId?: string
+) => {
+  return [`/accounts/${accountId}/reconciliations`] as const
+}
+
+export const getListAccountReconciliationsAccountsAccountIdReconciliationsGetQueryOptions = <
+  TData = Awaited<ReturnType<typeof listAccountReconciliationsAccountsAccountIdReconciliationsGet>>,
+  TError = HTTPValidationError,
+>(
+  accountId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listAccountReconciliationsAccountsAccountIdReconciliationsGet>>,
+        TError,
+        TData
+      >
+    >
+  }
+) => {
+  const { query: queryOptions } = options ?? {}
+
+  const queryKey =
+    queryOptions?.queryKey ??
+    getListAccountReconciliationsAccountsAccountIdReconciliationsGetQueryKey(accountId)
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof listAccountReconciliationsAccountsAccountIdReconciliationsGet>>
+  > = ({ signal }) =>
+    listAccountReconciliationsAccountsAccountIdReconciliationsGet(accountId, signal)
+
+  return { queryKey, queryFn, enabled: !!accountId, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof listAccountReconciliationsAccountsAccountIdReconciliationsGet>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData> }
+}
+
+export type ListAccountReconciliationsAccountsAccountIdReconciliationsGetQueryResult = NonNullable<
+  Awaited<ReturnType<typeof listAccountReconciliationsAccountsAccountIdReconciliationsGet>>
+>
+export type ListAccountReconciliationsAccountsAccountIdReconciliationsGetQueryError =
+  HTTPValidationError
+
+export function useListAccountReconciliationsAccountsAccountIdReconciliationsGet<
+  TData = Awaited<ReturnType<typeof listAccountReconciliationsAccountsAccountIdReconciliationsGet>>,
+  TError = HTTPValidationError,
+>(
+  accountId: string,
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listAccountReconciliationsAccountsAccountIdReconciliationsGet>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listAccountReconciliationsAccountsAccountIdReconciliationsGet>>,
+          TError,
+          Awaited<ReturnType<typeof listAccountReconciliationsAccountsAccountIdReconciliationsGet>>
+        >,
+        'initialData'
+      >
+  },
+  queryClient?: QueryClient
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
+export function useListAccountReconciliationsAccountsAccountIdReconciliationsGet<
+  TData = Awaited<ReturnType<typeof listAccountReconciliationsAccountsAccountIdReconciliationsGet>>,
+  TError = HTTPValidationError,
+>(
+  accountId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listAccountReconciliationsAccountsAccountIdReconciliationsGet>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listAccountReconciliationsAccountsAccountIdReconciliationsGet>>,
+          TError,
+          Awaited<ReturnType<typeof listAccountReconciliationsAccountsAccountIdReconciliationsGet>>
+        >,
+        'initialData'
+      >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
+export function useListAccountReconciliationsAccountsAccountIdReconciliationsGet<
+  TData = Awaited<ReturnType<typeof listAccountReconciliationsAccountsAccountIdReconciliationsGet>>,
+  TError = HTTPValidationError,
+>(
+  accountId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listAccountReconciliationsAccountsAccountIdReconciliationsGet>>,
+        TError,
+        TData
+      >
+    >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
+/**
+ * @summary List Account Reconciliations
+ */
+
+export function useListAccountReconciliationsAccountsAccountIdReconciliationsGet<
+  TData = Awaited<ReturnType<typeof listAccountReconciliationsAccountsAccountIdReconciliationsGet>>,
+  TError = HTTPValidationError,
+>(
+  accountId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listAccountReconciliationsAccountsAccountIdReconciliationsGet>>,
+        TError,
+        TData
+      >
+    >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> } {
+  const queryOptions = getListAccountReconciliationsAccountsAccountIdReconciliationsGetQueryOptions(
+    accountId,
+    options
+  )
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData>
+  }
+
+  query.queryKey = queryOptions.queryKey
+
+  return query
+}
+
+/**
+ * @summary Get Account Reconciliation
+ */
+export type getAccountReconciliationAccountsAccountIdReconciliationsReconciliationIdGetResponse200 =
+  {
+    data: ReconciliationRecordResponse
+    status: 200
+  }
+
+export type getAccountReconciliationAccountsAccountIdReconciliationsReconciliationIdGetResponse422 =
+  {
+    data: HTTPValidationError
+    status: 422
+  }
+
+export type getAccountReconciliationAccountsAccountIdReconciliationsReconciliationIdGetResponseSuccess =
+  getAccountReconciliationAccountsAccountIdReconciliationsReconciliationIdGetResponse200 & {
+    headers: Headers
+  }
+export type getAccountReconciliationAccountsAccountIdReconciliationsReconciliationIdGetResponseError =
+  getAccountReconciliationAccountsAccountIdReconciliationsReconciliationIdGetResponse422 & {
+    headers: Headers
+  }
+
+export type getAccountReconciliationAccountsAccountIdReconciliationsReconciliationIdGetResponse =
+  | getAccountReconciliationAccountsAccountIdReconciliationsReconciliationIdGetResponseSuccess
+  | getAccountReconciliationAccountsAccountIdReconciliationsReconciliationIdGetResponseError
+
+export const getGetAccountReconciliationAccountsAccountIdReconciliationsReconciliationIdGetUrl = (
+  accountId: string,
+  reconciliationId: string
+) => {
+  return `/accounts/${accountId}/reconciliations/${reconciliationId}`
+}
+
+export const getAccountReconciliationAccountsAccountIdReconciliationsReconciliationIdGet = async (
+  accountId: string,
+  reconciliationId: string,
+  options?: RequestInit
+): Promise<getAccountReconciliationAccountsAccountIdReconciliationsReconciliationIdGetResponse> => {
+  return customFetch<getAccountReconciliationAccountsAccountIdReconciliationsReconciliationIdGetResponse>(
+    getGetAccountReconciliationAccountsAccountIdReconciliationsReconciliationIdGetUrl(
+      accountId,
+      reconciliationId
+    ),
+    {
+      ...options,
+      method: 'GET',
+    }
+  )
+}
+
+export const getGetAccountReconciliationAccountsAccountIdReconciliationsReconciliationIdGetQueryKey =
+  (accountId?: string, reconciliationId?: string) => {
+    return [`/accounts/${accountId}/reconciliations/${reconciliationId}`] as const
+  }
+
+export const getGetAccountReconciliationAccountsAccountIdReconciliationsReconciliationIdGetQueryOptions =
+  <
+    TData = Awaited<
+      ReturnType<typeof getAccountReconciliationAccountsAccountIdReconciliationsReconciliationIdGet>
+    >,
+    TError = HTTPValidationError,
+  >(
+    accountId: string,
+    reconciliationId: string,
+    options?: {
+      query?: Partial<
+        UseQueryOptions<
+          Awaited<
+            ReturnType<
+              typeof getAccountReconciliationAccountsAccountIdReconciliationsReconciliationIdGet
+            >
+          >,
+          TError,
+          TData
+        >
+      >
+    }
+  ) => {
+    const { query: queryOptions } = options ?? {}
+
+    const queryKey =
+      queryOptions?.queryKey ??
+      getGetAccountReconciliationAccountsAccountIdReconciliationsReconciliationIdGetQueryKey(
+        accountId,
+        reconciliationId
+      )
+
+    const queryFn: QueryFunction<
+      Awaited<
+        ReturnType<
+          typeof getAccountReconciliationAccountsAccountIdReconciliationsReconciliationIdGet
+        >
+      >
+    > = ({ signal }) =>
+      getAccountReconciliationAccountsAccountIdReconciliationsReconciliationIdGet(
+        accountId,
+        reconciliationId,
+        signal
+      )
+
+    return {
+      queryKey,
+      queryFn,
+      enabled: !!(accountId && reconciliationId),
+      ...queryOptions,
+    } as UseQueryOptions<
+      Awaited<
+        ReturnType<
+          typeof getAccountReconciliationAccountsAccountIdReconciliationsReconciliationIdGet
+        >
+      >,
+      TError,
+      TData
+    > & { queryKey: DataTag<QueryKey, TData> }
+  }
+
+export type GetAccountReconciliationAccountsAccountIdReconciliationsReconciliationIdGetQueryResult =
+  NonNullable<
+    Awaited<
+      ReturnType<typeof getAccountReconciliationAccountsAccountIdReconciliationsReconciliationIdGet>
+    >
+  >
+export type GetAccountReconciliationAccountsAccountIdReconciliationsReconciliationIdGetQueryError =
+  HTTPValidationError
+
+export function useGetAccountReconciliationAccountsAccountIdReconciliationsReconciliationIdGet<
+  TData = Awaited<
+    ReturnType<typeof getAccountReconciliationAccountsAccountIdReconciliationsReconciliationIdGet>
+  >,
+  TError = HTTPValidationError,
+>(
+  accountId: string,
+  reconciliationId: string,
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<
+            typeof getAccountReconciliationAccountsAccountIdReconciliationsReconciliationIdGet
+          >
+        >,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<
+            ReturnType<
+              typeof getAccountReconciliationAccountsAccountIdReconciliationsReconciliationIdGet
+            >
+          >,
+          TError,
+          Awaited<
+            ReturnType<
+              typeof getAccountReconciliationAccountsAccountIdReconciliationsReconciliationIdGet
+            >
+          >
+        >,
+        'initialData'
+      >
+  },
+  queryClient?: QueryClient
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
+export function useGetAccountReconciliationAccountsAccountIdReconciliationsReconciliationIdGet<
+  TData = Awaited<
+    ReturnType<typeof getAccountReconciliationAccountsAccountIdReconciliationsReconciliationIdGet>
+  >,
+  TError = HTTPValidationError,
+>(
+  accountId: string,
+  reconciliationId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<
+            typeof getAccountReconciliationAccountsAccountIdReconciliationsReconciliationIdGet
+          >
+        >,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<
+            ReturnType<
+              typeof getAccountReconciliationAccountsAccountIdReconciliationsReconciliationIdGet
+            >
+          >,
+          TError,
+          Awaited<
+            ReturnType<
+              typeof getAccountReconciliationAccountsAccountIdReconciliationsReconciliationIdGet
+            >
+          >
+        >,
+        'initialData'
+      >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
+export function useGetAccountReconciliationAccountsAccountIdReconciliationsReconciliationIdGet<
+  TData = Awaited<
+    ReturnType<typeof getAccountReconciliationAccountsAccountIdReconciliationsReconciliationIdGet>
+  >,
+  TError = HTTPValidationError,
+>(
+  accountId: string,
+  reconciliationId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<
+            typeof getAccountReconciliationAccountsAccountIdReconciliationsReconciliationIdGet
+          >
+        >,
+        TError,
+        TData
+      >
+    >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
+/**
+ * @summary Get Account Reconciliation
+ */
+
+export function useGetAccountReconciliationAccountsAccountIdReconciliationsReconciliationIdGet<
+  TData = Awaited<
+    ReturnType<typeof getAccountReconciliationAccountsAccountIdReconciliationsReconciliationIdGet>
+  >,
+  TError = HTTPValidationError,
+>(
+  accountId: string,
+  reconciliationId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<
+            typeof getAccountReconciliationAccountsAccountIdReconciliationsReconciliationIdGet
+          >
+        >,
+        TError,
+        TData
+      >
+    >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> } {
+  const queryOptions =
+    getGetAccountReconciliationAccountsAccountIdReconciliationsReconciliationIdGetQueryOptions(
+      accountId,
+      reconciliationId,
+      options
+    )
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData>
+  }
+
+  query.queryKey = queryOptions.queryKey
+
+  return query
+}
 
 /**
  * Fetch a single account by ID.

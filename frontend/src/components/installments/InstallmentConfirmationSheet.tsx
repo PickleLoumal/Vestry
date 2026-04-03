@@ -10,6 +10,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { Separator } from '@/components/ui/separator'
+import { Spinner } from '@/components/ui/spinner'
 import type {
   InstallmentSettlePreviewResponse,
   InstallmentSettleRequest,
@@ -186,9 +187,7 @@ export function InstallmentConfirmationSheet({
             <div className="grid gap-8 lg:grid-cols-[1.05fr_0.95fr]">
               <section className="space-y-4">
                 <div className="space-y-1">
-                  <h3 className="text-lg font-semibold tracking-tight text-zinc-900">
-                    Snapshot
-                  </h3>
+                  <h3 className="text-lg font-semibold tracking-tight text-zinc-900">Snapshot</h3>
                   <p className="text-sm text-zinc-500">
                     These values are frozen into the confirmation record when you confirm.
                   </p>
@@ -198,10 +197,7 @@ export function InstallmentConfirmationSheet({
                   <SummaryRow label="Name" value={summary.name} />
                   <SummaryRow label="Account" value={accountLabel ?? summary.account_id} />
                   <SummaryRow label="Category" value={categoryLabel ?? 'Uncategorized'} />
-                  <SummaryRow
-                    label="Frequency"
-                    value={formatFrequencyLabel(summary.frequency)}
-                  />
+                  <SummaryRow label="Frequency" value={formatFrequencyLabel(summary.frequency)} />
                   <SummaryRow label="Settle date" value={formatDateLabel(summary.settle_date)} />
                   <SummaryRow
                     label="First due date"
@@ -225,9 +221,7 @@ export function InstallmentConfirmationSheet({
 
               <section className="space-y-4">
                 <div className="space-y-1">
-                  <h3 className="text-lg font-semibold tracking-tight text-zinc-900">
-                    Timeline
-                  </h3>
+                  <h3 className="text-lg font-semibold tracking-tight text-zinc-900">Timeline</h3>
                   <p className="text-sm text-zinc-500">
                     Preview of the installment cadence the backend will create.
                   </p>
@@ -236,7 +230,10 @@ export function InstallmentConfirmationSheet({
                 <div className="rounded-2xl border border-zinc-100 p-4">
                   <div className="space-y-3">
                     {preview.timeline.map((entry, index) => (
-                      <div key={`${entry.sequence}-${entry.due_date}`} className="rounded-xl bg-zinc-50 p-4">
+                      <div
+                        key={`${entry.sequence}-${entry.due_date}`}
+                        className="rounded-xl bg-zinc-50 p-4"
+                      >
                         <div className="flex flex-wrap items-start justify-between gap-3">
                           <div className="space-y-1">
                             <div className="flex items-center gap-2">
@@ -280,11 +277,18 @@ export function InstallmentConfirmationSheet({
             <Button
               type="button"
               onClick={onConfirm}
-              loading={isSubmitting}
-              loadingText="Confirming..."
+              disabled={isSubmitting}
+              aria-busy={isSubmitting}
               className="shadow-none"
             >
-              Confirm settlement
+              {isSubmitting ? (
+                <>
+                  <Spinner data-icon="inline-start" className="text-primary-foreground" />
+                  Confirming...
+                </>
+              ) : (
+                'Confirm settlement'
+              )}
             </Button>
           </CardFooter>
         </Card>

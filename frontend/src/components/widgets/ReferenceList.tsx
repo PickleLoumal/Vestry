@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 
-import { cn } from '../../lib/utils'
 import type { DataReference, FactRow, VerifiedClaim } from '@/shared/api/streaming'
+import { cn } from '../../lib/utils'
 
 interface ReferenceListProps {
   facts?: FactRow[]
@@ -134,7 +134,10 @@ export const ReferenceList = ({
                 <div
                   key={fact.id}
                   id={getScopedPanelId('fact', fact.id, scopeId)}
-                  className={cn('flex gap-3 text-[12px] leading-relaxed scroll-mt-24', isSelected && 'text-zinc-900')}
+                  className={cn(
+                    'flex gap-3 text-[12px] leading-relaxed scroll-mt-24',
+                    isSelected && 'text-zinc-900'
+                  )}
                 >
                   <span className="w-20 shrink-0 font-mono text-[11px] text-zinc-400 tracking-tight">
                     {fact.id}

@@ -1,9 +1,4 @@
-import type {
-  AnalysisPart,
-  FactRow,
-  SourceRow,
-  UsageSummary,
-} from '@/shared/api/streaming'
+import type { AnalysisPart, FactRow, SourceRow, UsageSummary } from '@/shared/api/streaming'
 import { describe, expect, it } from 'vitest'
 import type {
   ApprovalRequest,
@@ -164,9 +159,9 @@ describe('chatPageReducer', () => {
       )
     ).toEqual([userMessage, { ...loadingMessage, isLoading: false }])
 
-    expect(chatPageReducer(state, chatPageActions.removeLoadingMessage(loadingMessage.id))).toEqual([
-      userMessage,
-    ])
+    expect(chatPageReducer(state, chatPageActions.removeLoadingMessage(loadingMessage.id))).toEqual(
+      [userMessage]
+    )
   })
 
   it('applies streaming deltas to the active strategist message', async () => {
@@ -183,8 +178,14 @@ describe('chatPageReducer', () => {
       { type: 'log', agent: 'scout', action: 'Fetched source' },
     ]
 
-    let state = chatPageReducer([loadingMessage], chatPageActions.appendThinkingChunks(loadingMessage.id, chunks))
-    state = chatPageReducer(state, chatPageActions.appendReasoningText(loadingMessage.id, 'thinking...'))
+    let state = chatPageReducer(
+      [loadingMessage],
+      chatPageActions.appendThinkingChunks(loadingMessage.id, chunks)
+    )
+    state = chatPageReducer(
+      state,
+      chatPageActions.appendReasoningText(loadingMessage.id, 'thinking...')
+    )
     state = chatPageReducer(state, chatPageActions.upsertFact(loadingMessage.id, fact))
     state = chatPageReducer(state, chatPageActions.upsertSource(loadingMessage.id, source))
     state = chatPageReducer(state, chatPageActions.upsertApproval(loadingMessage.id, approval))
@@ -222,9 +223,7 @@ describe('chatPageReducer', () => {
       chatPageActions.appendTextPart(loadingMessage.id, 'Runway {{FACT:q_')
     )
 
-    expect(state[0]?.parts).toEqual([
-      { type: 'text', text: 'Runway {{FACT:q_' },
-    ])
+    expect(state[0]?.parts).toEqual([{ type: 'text', text: 'Runway {{FACT:q_' }])
 
     state = chatPageReducer(
       state,
@@ -327,7 +326,10 @@ describe('chatPageReducer', () => {
       durationMs: 800,
     })
 
-    let state = chatPageReducer([loadingMessage], chatPageActions.commitAssistantError(loadingMessage.id, 'Boom'))
+    let state = chatPageReducer(
+      [loadingMessage],
+      chatPageActions.commitAssistantError(loadingMessage.id, 'Boom')
+    )
     state = chatPageReducer(state, chatPageActions.markSseComplete(loadingMessage.id))
 
     expect(state[0]).toMatchObject({

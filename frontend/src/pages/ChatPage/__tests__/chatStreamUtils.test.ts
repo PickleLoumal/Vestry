@@ -1,9 +1,10 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AnalysisPart, FactRow, SourceRow, UsageSummary } from '@/shared/api/streaming'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   SESSION_STORAGE_KEY,
   analysisPartsFromMarkdown,
   appendAnalysisPart,
+  approvalRequestFromProposalToolOutput,
   createBatchedThrottle,
   deriveMarkdownFromParts,
   deriveSourceUrlsFromFacts,
@@ -18,7 +19,6 @@ import {
   normalizeStoredAnalysisParts,
   normalizeStoredApprovals,
   normalizeThinkingTimeline,
-  approvalRequestFromProposalToolOutput,
   setStorageItem,
   sourceRowsFromRuntimeProvenance,
   toolPermissionFromRuntimeRequest,
@@ -51,27 +51,24 @@ describe('getStorageItem / setStorageItem', () => {
 
   beforeEach(() => {
     store = {}
-    vi.stubGlobal(
-      'localStorage',
-      {
-        getItem: (key: string) => (Object.hasOwn(store, key) ? store[key] : null),
-        setItem: (key: string, value: string) => {
-          store[key] = value
-        },
-        removeItem: (key: string) => {
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => (Object.hasOwn(store, key) ? store[key] : null),
+      setItem: (key: string, value: string) => {
+        store[key] = value
+      },
+      removeItem: (key: string) => {
+        delete store[key]
+      },
+      clear: () => {
+        for (const key of Object.keys(store)) {
           delete store[key]
-        },
-        clear: () => {
-          for (const key of Object.keys(store)) {
-            delete store[key]
-          }
-        },
-        key: () => null,
-        get length() {
-          return Object.keys(store).length
-        },
-      } as Storage
-    )
+        }
+      },
+      key: () => null,
+      get length() {
+        return Object.keys(store).length
+      },
+    } as Storage)
   })
 
   afterEach(() => {
@@ -270,15 +267,11 @@ describe('normalizeThinkingTimeline', () => {
       normalizeThinkingTimeline([
         { type: 'reasoning_delta', text: 'hi', timestamp: 5, elapsed_ms: 2 },
       ])
-    ).toEqual([
-      { type: 'reasoning_delta', text: 'hi', timestamp: 5, elapsed_ms: 2 },
-    ])
+    ).toEqual([{ type: 'reasoning_delta', text: 'hi', timestamp: 5, elapsed_ms: 2 }])
   })
 
   it('drops thinking with reasoning_tokens', () => {
-    expect(
-      normalizeThinkingTimeline([{ type: 'thinking', reasoning_tokens: 3 }])
-    ).toEqual([])
+    expect(normalizeThinkingTimeline([{ type: 'thinking', reasoning_tokens: 3 }])).toEqual([])
   })
 
   it('maps tool_start and tool_end', () => {
@@ -528,9 +521,7 @@ describe('normalizeStoredApprovals', () => {
   })
 
   it('defaults invalid status to pending', () => {
-    const rows = normalizeStoredApprovals([
-      { proposal_id: 'p1', summary: 's', status: 'unknown' },
-    ])
+    const rows = normalizeStoredApprovals([{ proposal_id: 'p1', summary: 's', status: 'unknown' }])
     expect(rows[0].status).toBe('pending')
   })
 })
@@ -561,7 +552,7 @@ describe('approvalRequestFromProposalToolOutput', () => {
       approvalRequestFromProposalToolOutput('propose_transaction', {
         kind: 'tool_result_reference',
         reference_id: 'ref1',
-      }),
+      })
     ).toBeNull()
   })
 })
@@ -609,7 +600,7 @@ describe('remaining extracted stream helpers', () => {
       appendThinkingSteps: (
         existing: { type: 'log'; agent: 'quant'; action: string }[],
         next: { type: 'log'; agent: 'quant'; action: string }[],
-        limit?: number,
+        limit?: number
       ) => { type: 'log'; agent: 'quant'; action: string }[]
     }
 
@@ -618,7 +609,7 @@ describe('remaining extracted stream helpers', () => {
     const next = appendThinkingSteps(
       [step('step-1'), step('step-2'), step('step-3')],
       [step('step-4'), step('step-5')],
-      4,
+      4
     )
 
     expect(next.map((item) => item.action)).toEqual(['step-1', 'step-3', 'step-4', 'step-5'])
@@ -666,7 +657,7 @@ describe('remaining extracted stream helpers', () => {
           details: Record<string, unknown>
           status?: 'pending' | 'approved' | 'rejected'
           executionResult?: Record<string, unknown> | null
-        },
+        }
       ) => {
         proposal_id: string
         action_type: string
@@ -750,7 +741,7 @@ describe('remaining extracted stream helpers', () => {
     const { buildChatHistoryFromHistory } = (await import('../chatStreamUtils')) as unknown as {
       buildChatHistoryFromHistory: (
         history: Record<string, unknown>[],
-        startingMessageId?: number,
+        startingMessageId?: number
       ) => {
         id: number
         role: 'user' | 'strategist' | 'system'
@@ -783,7 +774,9 @@ describe('remaining extracted stream helpers', () => {
           id: 'hist-1',
           query: 'What is my runway?',
           created_at: '2026-03-24T12:34:56Z',
-          thinking_steps: [{ type: 'tool_start', tool_name: 'quant_scan', call_id: 'call-1', timestamp: 123 }],
+          thinking_steps: [
+            { type: 'tool_start', tool_name: 'quant_scan', call_id: 'call-1', timestamp: 123 },
+          ],
           response_summary: 'Legacy fallback',
           source_urls: ['https://existing.test/source'],
           approvals: [{ proposal_id: 'proposal-1', summary: 'Approve transfer' }],
@@ -797,7 +790,7 @@ describe('remaining extracted stream helpers', () => {
           formula_fact_ids: { runway_math: ['fact-1'] },
         },
       ],
-      100,
+      100
     )
 
     expect(messages).toHaveLength(2)
@@ -816,9 +809,7 @@ describe('remaining extracted stream helpers', () => {
       reasoningText: 'Stored reasoning',
       thinkingStartTime: 123,
     })
-    expect(messages[1].thinkingSteps).toMatchObject([
-      { type: 'log', action: 'Calling quant_scan' },
-    ])
+    expect(messages[1].thinkingSteps).toMatchObject([{ type: 'log', action: 'Calling quant_scan' }])
     expect(messages[1].approvals).toMatchObject([
       {
         proposal_id: 'proposal-1',
@@ -834,7 +825,7 @@ describe('remaining extracted stream helpers', () => {
     const { buildChatHistoryFromHistory } = (await import('../chatStreamUtils')) as unknown as {
       buildChatHistoryFromHistory: (
         history: Record<string, unknown>[],
-        startingMessageId?: number,
+        startingMessageId?: number
       ) => {
         id: number
         role: 'user' | 'strategist' | 'system'
@@ -893,7 +884,7 @@ describe('remaining extracted stream helpers', () => {
           ],
         },
       ],
-      1,
+      1
     )
 
     expect(messages).toHaveLength(4)
@@ -933,7 +924,7 @@ describe('remaining extracted stream helpers', () => {
     const { buildChatHistoryFromHistory } = (await import('../chatStreamUtils')) as unknown as {
       buildChatHistoryFromHistory: (
         history: Record<string, unknown>[],
-        startingMessageId?: number,
+        startingMessageId?: number
       ) => { role: 'user' | 'strategist' | 'system'; content: string }[]
     }
 
@@ -956,7 +947,7 @@ describe('remaining extracted stream helpers', () => {
           response_summary: null,
         },
       ],
-      1,
+      1
     )
 
     expect(messages[1]).toMatchObject({ role: 'strategist', content: 'Summary fallback' })
@@ -967,7 +958,7 @@ describe('remaining extracted stream helpers', () => {
     const { buildChatHistoryFromHistory } = (await import('../chatStreamUtils')) as unknown as {
       buildChatHistoryFromHistory: (
         history: Record<string, unknown>[],
-        startingMessageId?: number,
+        startingMessageId?: number
       ) => {
         role: 'user' | 'strategist' | 'system'
         content: string
@@ -1022,7 +1013,7 @@ describe('remaining extracted stream helpers', () => {
           ],
         },
       ],
-      1,
+      1
     )
 
     expect(messages[1]).toMatchObject({
@@ -1040,7 +1031,7 @@ describe('remaining extracted stream helpers', () => {
     const { buildChatHistoryFromHistory } = (await import('../chatStreamUtils')) as unknown as {
       buildChatHistoryFromHistory: (
         history: Record<string, unknown>[],
-        startingMessageId?: number,
+        startingMessageId?: number
       ) => {
         role: 'user' | 'strategist' | 'system'
         content: string
@@ -1074,7 +1065,7 @@ describe('remaining extracted stream helpers', () => {
           source_urls: ['https://example.com/runway-report'],
         },
       ],
-      1,
+      1
     )
 
     expect(messages[1]).toMatchObject({
@@ -1224,7 +1215,11 @@ describe('analysis parts and facts', () => {
     ]
     expect(
       deriveMarkdownFromParts(
-        [{ type: 'text', text: 'x' }, { type: 'ref', fact_id: 'f' }, { type: 'ref', fact_id: 'missing' }],
+        [
+          { type: 'text', text: 'x' },
+          { type: 'ref', fact_id: 'f' },
+          { type: 'ref', fact_id: 'missing' },
+        ],
         facts
       )
     ).toBe('x99[missing]')

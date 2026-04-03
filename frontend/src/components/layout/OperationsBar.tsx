@@ -1,4 +1,4 @@
-import { Button } from '../ui'
+import { Button, Spinner } from '../ui'
 
 export interface OperationsBarProps {
   shockIncome: number
@@ -17,14 +17,16 @@ export function OperationsBar({
   onShockExpenseChange,
   onHealthCheck,
   onDeepScan,
-  isScanning
+  isScanning,
 }: OperationsBarProps) {
   return (
     <div className="vestry-card rounded-sm p-4 mb-8 flex flex-col md:flex-row items-center justify-between gap-6">
       <div className="flex items-center gap-6 w-full md:w-auto">
         <div className="flex gap-4 items-center text-xs">
           <div className="bg-white/40 border border-brown-900/10 px-3 py-1.5 rounded-sm flex items-center gap-2">
-            <span className="text-[9px] uppercase tracking-widest text-brown-900/40">Income Drop</span>
+            <span className="text-[9px] uppercase tracking-widest text-brown-900/40">
+              Income Drop
+            </span>
             <div className="flex items-baseline">
               <input
                 type="number"
@@ -38,7 +40,9 @@ export function OperationsBar({
             </div>
           </div>
           <div className="bg-white/40 border border-brown-900/10 px-3 py-1.5 rounded-sm flex items-center gap-2">
-            <span className="text-[9px] uppercase tracking-widest text-brown-900/40">Exp. Increase</span>
+            <span className="text-[9px] uppercase tracking-widest text-brown-900/40">
+              Exp. Increase
+            </span>
             <div className="flex items-baseline">
               <input
                 type="number"
@@ -55,17 +59,31 @@ export function OperationsBar({
       </div>
 
       <div className="flex items-center gap-4 w-full md:w-auto">
-        <button 
+        <Button
+          type="button"
+          variant="ghost"
           onClick={onHealthCheck}
-          className="text-[10px] font-mono uppercase tracking-widest text-brown-900/60 hover:text-brown-900 border-b border-transparent hover:border-brown-900 transition-all pb-0.5"
+          className="h-auto rounded-none px-0 py-0.5 text-[10px] font-mono uppercase tracking-widest text-brown-900/60 hover:bg-transparent hover:text-brown-900"
         >
           Run Diagnostic
-        </button>
-        <Button onClick={onDeepScan} loading={isScanning} className="px-8 py-3 text-xs">
-          {isScanning ? 'Scanning...' : 'Initiate Deep Scan'}
+        </Button>
+        <Button
+          type="button"
+          onClick={onDeepScan}
+          disabled={isScanning}
+          aria-busy={isScanning}
+          className="px-8 py-3 text-xs"
+        >
+          {isScanning ? (
+            <>
+              <Spinner data-icon="inline-start" className="text-primary-foreground" />
+              Scanning...
+            </>
+          ) : (
+            'Initiate Deep Scan'
+          )}
         </Button>
       </div>
     </div>
   )
 }
-

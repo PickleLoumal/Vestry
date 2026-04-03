@@ -8,9 +8,7 @@
   "paths": {
     "/health": {
       "get": {
-        "tags": [
-          "Health"
-        ],
+        "tags": ["Health"],
         "summary": "Health",
         "description": "Health check endpoint.\n\nReturns:\n    Health status with timestamp and service checks.",
         "operationId": "health_health_get",
@@ -55,9 +53,7 @@
     },
     "/admin/accounts/reconcile-opening": {
       "post": {
-        "tags": [
-          "Admin"
-        ],
+        "tags": ["Admin"],
         "summary": "Admin Reconcile Opening",
         "operationId": "admin_reconcile_opening_admin_accounts_reconcile_opening_post",
         "parameters": [
@@ -99,9 +95,7 @@
     },
     "/admin/import/cookie": {
       "post": {
-        "tags": [
-          "Admin"
-        ],
+        "tags": ["Admin"],
         "summary": "Admin Import Cookie",
         "operationId": "admin_import_cookie_admin_import_cookie_post",
         "parameters": [
@@ -153,9 +147,7 @@
     },
     "/admin/reset/run": {
       "post": {
-        "tags": [
-          "Admin"
-        ],
+        "tags": ["Admin"],
         "summary": "Admin Reset Run",
         "operationId": "admin_reset_run_admin_reset_run_post",
         "parameters": [
@@ -225,9 +217,7 @@
     },
     "/admin/diag/month": {
       "get": {
-        "tags": [
-          "Admin"
-        ],
+        "tags": ["Admin"],
         "summary": "Admin Diag Month",
         "operationId": "admin_diag_month_admin_diag_month_get",
         "parameters": [
@@ -293,9 +283,7 @@
     },
     "/transactions/raw": {
       "get": {
-        "tags": [
-          "Transactions"
-        ],
+        "tags": ["Transactions"],
         "summary": "Transactions Raw",
         "description": "Fetch raw transactions.\n\nArgs:\n    page: Page number (1-indexed).\n    limit: Maximum records per page.\n\nReturns:\n    Raw transaction payload.",
         "operationId": "transactions_raw_transactions_raw_get",
@@ -367,9 +355,7 @@
     },
     "/transactions/list": {
       "get": {
-        "tags": [
-          "Transactions"
-        ],
+        "tags": ["Transactions"],
         "summary": "List Transactions",
         "description": "List transactions with pagination and optional date filtering.\n\nArgs:\n    page: Page number (1-indexed).\n    limit: Maximum records per page.\n    start_date: Optional start date filter.\n    end_date: Optional end date filter.\n\nReturns:\n    Paginated list of transactions.",
         "operationId": "list_transactions_transactions_list_get",
@@ -495,9 +481,7 @@
     },
     "/transactions/summary": {
       "get": {
-        "tags": [
-          "Transactions"
-        ],
+        "tags": ["Transactions"],
         "summary": "Transaction Summary",
         "description": "Get tag/date-filtered transaction summary for the journal header.",
         "operationId": "transaction_summary_transactions_summary_get",
@@ -596,9 +580,7 @@
     },
     "/transactions/category-breakdown": {
       "get": {
-        "tags": [
-          "Transactions"
-        ],
+        "tags": ["Transactions"],
         "summary": "Transaction Category Breakdown",
         "description": "Get expense totals grouped by category for the selected tag/date range.",
         "operationId": "transaction_category_breakdown_transactions_category_breakdown_get",
@@ -697,9 +679,7 @@
     },
     "/transactions/parse": {
       "post": {
-        "tags": [
-          "Transactions"
-        ],
+        "tags": ["Transactions"],
         "summary": "Parse Transaction",
         "description": "Parse natural language into structured transaction data.\n\nUses LLM to extract type, amount, description, date, category.\nResolves account from the canonical account list.\nOutput is ready for create_transaction when source_account_id is set.",
         "operationId": "parse_transaction_transactions_parse_post",
@@ -752,9 +732,7 @@
     },
     "/transactions": {
       "post": {
-        "tags": [
-          "Transactions"
-        ],
+        "tags": ["Transactions"],
         "summary": "Create Transaction",
         "description": "Create a new transaction.\n\nUses self-hosted ledger transaction semantics:\n- expense: source account outflow\n- income: destination account inflow\n- transfer: source account -> destination account\n\nArgs:\n    request: Transaction creation request.\n\nReturns:\n    Created transaction with success status.",
         "operationId": "create_transaction_transactions_post",
@@ -807,9 +785,7 @@
     },
     "/transactions/{transaction_id}": {
       "put": {
-        "tags": [
-          "Transactions"
-        ],
+        "tags": ["Transactions"],
         "summary": "Update Transaction",
         "description": "Update an existing transaction.\n\nArgs:\n    transaction_id: Transaction ID to update.\n    request: Fields to update.\n\nReturns:\n    Updated transaction with success status.",
         "operationId": "update_transaction_transactions__transaction_id__put",
@@ -869,9 +845,7 @@
         }
       },
       "delete": {
-        "tags": [
-          "Transactions"
-        ],
+        "tags": ["Transactions"],
         "summary": "Delete Transaction",
         "description": "Delete a transaction.\n\nArgs:\n    transaction_id: Transaction ID to delete.\n\nReturns:\n    Deletion status.",
         "operationId": "delete_transaction_transactions__transaction_id__delete",
@@ -923,9 +897,7 @@
     },
     "/transactions/accounts/for-type": {
       "get": {
-        "tags": [
-          "Transactions"
-        ],
+        "tags": ["Transactions"],
         "summary": "Get Accounts For Type",
         "description": "Get accounts suitable for a transaction type.\n\n- expense: source = asset accounts, destination = expense accounts\n- income: source = revenue accounts, destination = asset accounts\n- transfer: source = asset accounts, destination = asset accounts\n\nArgs:\n    transaction_type: Type of transaction.\n\nReturns:\n    Source and destination account options.",
         "operationId": "get_accounts_for_type_transactions_accounts_for_type_get",
@@ -935,11 +907,7 @@
             "in": "query",
             "required": true,
             "schema": {
-              "enum": [
-                "expense",
-                "income",
-                "transfer"
-              ],
+              "enum": ["expense", "income", "transfer"],
               "type": "string",
               "description": "Transaction type to get accounts for",
               "title": "Transaction Type"
@@ -984,9 +952,7 @@
     },
     "/transactions/accounts/all": {
       "get": {
-        "tags": [
-          "Transactions"
-        ],
+        "tags": ["Transactions"],
         "summary": "Get All Accounts",
         "description": "Get all accounts of all types.\n\nReturns:\n    List of all accounts.",
         "operationId": "get_all_accounts_transactions_accounts_all_get",
@@ -1029,9 +995,7 @@
     },
     "/accounts/{account_id}": {
       "get": {
-        "tags": [
-          "Accounts"
-        ],
+        "tags": ["Accounts"],
         "summary": "Get Account",
         "description": "Fetch a single account by ID.\n\nArgs:\n    account_id: Ledger account ID.\n\nReturns:\n    Account data.",
         "operationId": "get_account_accounts__account_id__get",
@@ -1083,9 +1047,7 @@
         }
       },
       "put": {
-        "tags": [
-          "Accounts"
-        ],
+        "tags": ["Accounts"],
         "summary": "Update Account",
         "description": "Update an account in ledger.\n\nArgs:\n    request: Account update request with fields to update.\n    account_id: Ledger account ID.\n\nReturns:\n    Update result with updated account data.",
         "operationId": "update_account_accounts__account_id__put",
@@ -1147,9 +1109,7 @@
         }
       },
       "delete": {
-        "tags": [
-          "Accounts"
-        ],
+        "tags": ["Accounts"],
         "summary": "Delete Account",
         "description": "Delete an account.",
         "operationId": "delete_account_accounts__account_id__delete",
@@ -1203,9 +1163,7 @@
     },
     "/accounts/": {
       "get": {
-        "tags": [
-          "Accounts"
-        ],
+        "tags": ["Accounts"],
         "summary": "List Accounts",
         "description": "List all accounts, optionally filtered by type.\n\nArgs:\n    account_type: Optional account type filter (asset, liabilities, etc.).\n\nReturns:\n    List of accounts.",
         "operationId": "list_accounts_accounts__get",
@@ -1264,9 +1222,7 @@
         }
       },
       "post": {
-        "tags": [
-          "Accounts"
-        ],
+        "tags": ["Accounts"],
         "summary": "Create Account",
         "description": "Create a ledger account.",
         "operationId": "create_account_accounts__post",
@@ -1319,9 +1275,7 @@
     },
     "/categories": {
       "get": {
-        "tags": [
-          "Categories"
-        ],
+        "tags": ["Categories"],
         "summary": "List Categories",
         "description": "List all categories.\n\nReturns:\n    List of categories for dropdown selection.",
         "operationId": "list_categories_categories_get",
@@ -1362,9 +1316,7 @@
         }
       },
       "post": {
-        "tags": [
-          "Categories"
-        ],
+        "tags": ["Categories"],
         "summary": "Create Category",
         "description": "Create a category or subcategory.",
         "operationId": "create_category_categories_post",
@@ -1417,9 +1369,7 @@
     },
     "/categories/{category_id}": {
       "get": {
-        "tags": [
-          "Categories"
-        ],
+        "tags": ["Categories"],
         "summary": "Get Category",
         "description": "Get one category by ID.",
         "operationId": "get_category_categories__category_id__get",
@@ -1471,9 +1421,7 @@
         }
       },
       "patch": {
-        "tags": [
-          "Categories"
-        ],
+        "tags": ["Categories"],
         "summary": "Update Category",
         "description": "Update a category, including parent relationship.",
         "operationId": "update_category_categories__category_id__patch",
@@ -1535,9 +1483,7 @@
         }
       },
       "delete": {
-        "tags": [
-          "Categories"
-        ],
+        "tags": ["Categories"],
         "summary": "Delete Category",
         "description": "Delete a category.",
         "operationId": "delete_category_categories__category_id__delete",
@@ -1591,9 +1537,7 @@
     },
     "/piggy-banks/list": {
       "get": {
-        "tags": [
-          "Piggy Banks"
-        ],
+        "tags": ["Piggy Banks"],
         "summary": "List Piggy Banks",
         "description": "List all piggy banks.\n\nReturns all virtual savings goals with their current progress.",
         "operationId": "list_piggy_banks_piggy_banks_list_get",
@@ -1636,9 +1580,7 @@
     },
     "/piggy-banks/{piggy_bank_id}": {
       "get": {
-        "tags": [
-          "Piggy Banks"
-        ],
+        "tags": ["Piggy Banks"],
         "summary": "Get Piggy Bank",
         "description": "Get a single piggy bank by ID.",
         "operationId": "get_piggy_bank_piggy_banks__piggy_bank_id__get",
@@ -1688,9 +1630,7 @@
         }
       },
       "put": {
-        "tags": [
-          "Piggy Banks"
-        ],
+        "tags": ["Piggy Banks"],
         "summary": "Update Piggy Bank",
         "description": "Update an existing piggy bank.\n\nOnly provided fields will be updated.",
         "operationId": "update_piggy_bank_piggy_banks__piggy_bank_id__put",
@@ -1750,9 +1690,7 @@
         }
       },
       "delete": {
-        "tags": [
-          "Piggy Banks"
-        ],
+        "tags": ["Piggy Banks"],
         "summary": "Delete Piggy Bank",
         "description": "Delete a piggy bank.\n\nThis only removes the savings goal - it does not affect\nthe actual account balance.",
         "operationId": "delete_piggy_bank_piggy_banks__piggy_bank_id__delete",
@@ -1804,9 +1742,7 @@
     },
     "/piggy-banks/account/{account_id}": {
       "get": {
-        "tags": [
-          "Piggy Banks"
-        ],
+        "tags": ["Piggy Banks"],
         "summary": "Get Piggy Banks For Account",
         "description": "Get all piggy banks linked to a specific account.",
         "operationId": "get_piggy_banks_for_account_piggy_banks_account__account_id__get",
@@ -1858,9 +1794,7 @@
     },
     "/piggy-banks/{piggy_bank_id}/events": {
       "get": {
-        "tags": [
-          "Piggy Banks"
-        ],
+        "tags": ["Piggy Banks"],
         "summary": "Get Piggy Bank Events",
         "description": "Get the event history for a piggy bank.\n\nShows all deposits and withdrawals for this savings goal.",
         "operationId": "get_piggy_bank_events_piggy_banks__piggy_bank_id__events_get",
@@ -1912,9 +1846,7 @@
     },
     "/piggy-banks": {
       "post": {
-        "tags": [
-          "Piggy Banks"
-        ],
+        "tags": ["Piggy Banks"],
         "summary": "Create Piggy Bank",
         "description": "Create a new piggy bank (savings goal).\n\nThe piggy bank will be linked to the specified asset account.\nInitial amount defaults to 0 if not specified.",
         "operationId": "create_piggy_bank_piggy_banks_post",
@@ -1967,9 +1899,7 @@
     },
     "/piggy-banks/{piggy_bank_id}/add": {
       "post": {
-        "tags": [
-          "Piggy Banks"
-        ],
+        "tags": ["Piggy Banks"],
         "summary": "Add Money To Piggy Bank",
         "description": "Add money to a piggy bank.\n\nThis is a virtual operation - it doesn't create a real transaction,\njust increases the earmarked amount within the linked account.",
         "operationId": "add_money_to_piggy_bank_piggy_banks__piggy_bank_id__add_post",
@@ -2031,9 +1961,7 @@
     },
     "/piggy-banks/{piggy_bank_id}/remove": {
       "post": {
-        "tags": [
-          "Piggy Banks"
-        ],
+        "tags": ["Piggy Banks"],
         "summary": "Remove Money From Piggy Bank",
         "description": "Remove money from a piggy bank.\n\nThis is a virtual operation - it doesn't create a real transaction,\njust decreases the earmarked amount.",
         "operationId": "remove_money_from_piggy_bank_piggy_banks__piggy_bank_id__remove_post",
@@ -2095,9 +2023,7 @@
     },
     "/ledgers": {
       "get": {
-        "tags": [
-          "Ledgers"
-        ],
+        "tags": ["Ledgers"],
         "summary": "List Ledgers",
         "operationId": "list_ledgers_ledgers_get",
         "parameters": [
@@ -2137,9 +2063,7 @@
         }
       },
       "post": {
-        "tags": [
-          "Ledgers"
-        ],
+        "tags": ["Ledgers"],
         "summary": "Create Ledger",
         "operationId": "create_ledger_ledgers_post",
         "parameters": [
@@ -2191,9 +2115,7 @@
     },
     "/ledgers/{ledger_id}": {
       "get": {
-        "tags": [
-          "Ledgers"
-        ],
+        "tags": ["Ledgers"],
         "summary": "Get Ledger",
         "operationId": "get_ledger_ledgers__ledger_id__get",
         "parameters": [
@@ -2244,9 +2166,7 @@
         }
       },
       "patch": {
-        "tags": [
-          "Ledgers"
-        ],
+        "tags": ["Ledgers"],
         "summary": "Update Ledger",
         "operationId": "update_ledger_ledgers__ledger_id__patch",
         "parameters": [
@@ -2307,9 +2227,7 @@
         }
       },
       "delete": {
-        "tags": [
-          "Ledgers"
-        ],
+        "tags": ["Ledgers"],
         "summary": "Delete Ledger",
         "operationId": "delete_ledger_ledgers__ledger_id__delete",
         "parameters": [
@@ -2362,9 +2280,7 @@
     },
     "/ledgers/{ledger_id}/analytics/net-worth": {
       "get": {
-        "tags": [
-          "Ledgers"
-        ],
+        "tags": ["Ledgers"],
         "summary": "Get Ledger Net Worth",
         "operationId": "get_ledger_net_worth_ledgers__ledger_id__analytics_net_worth_get",
         "parameters": [
@@ -2430,9 +2346,7 @@
     },
     "/ledgers/{ledger_id}/analytics/cashflow": {
       "get": {
-        "tags": [
-          "Ledgers"
-        ],
+        "tags": ["Ledgers"],
         "summary": "Get Ledger Cashflow",
         "operationId": "get_ledger_cashflow_ledgers__ledger_id__analytics_cashflow_get",
         "parameters": [
@@ -2499,9 +2413,7 @@
     },
     "/ledgers/{ledger_id}/analytics/category-breakdown": {
       "get": {
-        "tags": [
-          "Ledgers"
-        ],
+        "tags": ["Ledgers"],
         "summary": "Get Ledger Category Breakdown",
         "operationId": "get_ledger_category_breakdown_ledgers__ledger_id__analytics_category_breakdown_get",
         "parameters": [
@@ -2566,9 +2478,7 @@
     },
     "/budgets": {
       "get": {
-        "tags": [
-          "Budgets"
-        ],
+        "tags": ["Budgets"],
         "summary": "List Budgets",
         "operationId": "list_budgets_budgets_get",
         "parameters": [
@@ -2624,9 +2534,7 @@
         }
       },
       "put": {
-        "tags": [
-          "Budgets"
-        ],
+        "tags": ["Budgets"],
         "summary": "Upsert Budget",
         "operationId": "upsert_budget_budgets_put",
         "parameters": [
@@ -2678,9 +2586,7 @@
     },
     "/budgets/comparison": {
       "get": {
-        "tags": [
-          "Budgets"
-        ],
+        "tags": ["Budgets"],
         "summary": "Budget Comparison",
         "operationId": "budget_comparison_budgets_comparison_get",
         "parameters": [
@@ -2744,9 +2650,7 @@
     },
     "/budgets/{budget_id}": {
       "delete": {
-        "tags": [
-          "Budgets"
-        ],
+        "tags": ["Budgets"],
         "summary": "Delete Budget",
         "operationId": "delete_budget_budgets__budget_id__delete",
         "parameters": [
@@ -2799,9 +2703,7 @@
     },
     "/subscriptions": {
       "get": {
-        "tags": [
-          "Subscriptions"
-        ],
+        "tags": ["Subscriptions"],
         "summary": "List Subscriptions",
         "operationId": "list_subscriptions_subscriptions_get",
         "parameters": [
@@ -2851,9 +2753,7 @@
         }
       },
       "post": {
-        "tags": [
-          "Subscriptions"
-        ],
+        "tags": ["Subscriptions"],
         "summary": "Create Subscription",
         "operationId": "create_subscription_subscriptions_post",
         "parameters": [
@@ -2905,9 +2805,7 @@
     },
     "/subscriptions/{subscription_id}": {
       "patch": {
-        "tags": [
-          "Subscriptions"
-        ],
+        "tags": ["Subscriptions"],
         "summary": "Update Subscription",
         "operationId": "update_subscription_subscriptions__subscription_id__patch",
         "parameters": [
@@ -2968,9 +2866,7 @@
         }
       },
       "delete": {
-        "tags": [
-          "Subscriptions"
-        ],
+        "tags": ["Subscriptions"],
         "summary": "Delete Subscription",
         "operationId": "delete_subscription_subscriptions__subscription_id__delete",
         "parameters": [
@@ -3023,9 +2919,7 @@
     },
     "/subscriptions/auto-post/run": {
       "post": {
-        "tags": [
-          "Subscriptions"
-        ],
+        "tags": ["Subscriptions"],
         "summary": "Run Subscription Auto Post",
         "operationId": "run_subscription_auto_post_subscriptions_auto_post_run_post",
         "parameters": [
@@ -3077,9 +2971,7 @@
     },
     "/installments": {
       "get": {
-        "tags": [
-          "Installments"
-        ],
+        "tags": ["Installments"],
         "summary": "List Installments",
         "operationId": "list_installments_installments_get",
         "parameters": [
@@ -3131,9 +3023,7 @@
         }
       },
       "post": {
-        "tags": [
-          "Installments"
-        ],
+        "tags": ["Installments"],
         "summary": "Create Installment",
         "operationId": "create_installment_installments_post",
         "parameters": [
@@ -3185,9 +3075,7 @@
     },
     "/installments/settle/preview": {
       "post": {
-        "tags": [
-          "Installments"
-        ],
+        "tags": ["Installments"],
         "summary": "Preview Installment Settle",
         "operationId": "preview_installment_settle_installments_settle_preview_post",
         "parameters": [
@@ -3239,9 +3127,7 @@
     },
     "/installments/settle": {
       "post": {
-        "tags": [
-          "Installments"
-        ],
+        "tags": ["Installments"],
         "summary": "Settle Installment",
         "operationId": "settle_installment_installments_settle_post",
         "parameters": [
@@ -3293,9 +3179,7 @@
     },
     "/installments/{installment_id}": {
       "patch": {
-        "tags": [
-          "Installments"
-        ],
+        "tags": ["Installments"],
         "summary": "Update Installment",
         "operationId": "update_installment_installments__installment_id__patch",
         "parameters": [
@@ -3356,9 +3240,7 @@
         }
       },
       "delete": {
-        "tags": [
-          "Installments"
-        ],
+        "tags": ["Installments"],
         "summary": "Delete Installment",
         "operationId": "delete_installment_installments__installment_id__delete",
         "parameters": [
@@ -3411,9 +3293,7 @@
     },
     "/installments/{installment_id}/pay": {
       "post": {
-        "tags": [
-          "Installments"
-        ],
+        "tags": ["Installments"],
         "summary": "Pay Installment",
         "operationId": "pay_installment_installments__installment_id__pay_post",
         "parameters": [
@@ -3476,9 +3356,7 @@
     },
     "/installments/auto-post": {
       "post": {
-        "tags": [
-          "Installments"
-        ],
+        "tags": ["Installments"],
         "summary": "Run Installment Auto Post",
         "operationId": "run_installment_auto_post_installments_auto_post_post",
         "parameters": [
@@ -3520,9 +3398,7 @@
     },
     "/quant/deepscan": {
       "post": {
-        "tags": [
-          "Quant"
-        ],
+        "tags": ["Quant"],
         "summary": "Quant Deepscan",
         "description": "Run Quant deep scan analysis directly.\n\nThis endpoint bypasses the full agent pipeline and returns\nraw Quant metrics for faster dashboard rendering.\n\nArgs:\n    agent: QuantAgent injected via DI (singleton).\n    body: Deep scan parameters (cash_flow_months, shock percentages, etc.).\n\nReturns:\n    QuantReport: Strongly-typed Quant analysis results.\n\nNote:\n    limit/max_pages in request are preserved for backward compatibility\n    but not used - SQL fast path doesn't require pagination.",
         "operationId": "quant_deepscan_quant_deepscan_post",
@@ -3574,9 +3450,7 @@
     },
     "/agents/analyze/sse": {
       "post": {
-        "tags": [
-          "Agents"
-        ],
+        "tags": ["Agents"],
         "summary": "Analyze Sse",
         "description": "LangGraph-native SSE analysis stream.",
         "operationId": "analyze_sse_agents_analyze_sse_post",
@@ -3629,9 +3503,7 @@
     },
     "/agents/tool-permissions/resolve/sse": {
       "post": {
-        "tags": [
-          "Agents"
-        ],
+        "tags": ["Agents"],
         "summary": "Resolve Tool Permission Sse",
         "operationId": "resolve_tool_permission_sse_agents_tool_permissions_resolve_sse_post",
         "parameters": [
@@ -3683,9 +3555,7 @@
     },
     "/agents/approve": {
       "post": {
-        "tags": [
-          "Agents"
-        ],
+        "tags": ["Agents"],
         "summary": "Approve Proposal",
         "description": "Approve or reject a pending ledger proposal.",
         "operationId": "approve_proposal_agents_approve_post",
@@ -3738,9 +3608,7 @@
     },
     "/agents/provider": {
       "post": {
-        "tags": [
-          "Agents"
-        ],
+        "tags": ["Agents"],
         "summary": "Switch Provider",
         "description": "Resolve provider + provider-native model for the LangGraph chat runtime.",
         "operationId": "switch_provider_agents_provider_post",
@@ -3793,9 +3661,7 @@
     },
     "/agents/sessions": {
       "get": {
-        "tags": [
-          "Agents"
-        ],
+        "tags": ["Agents"],
         "summary": "Get Sessions",
         "description": "Get list of active session IDs.\n\nReturns:\n    List of session IDs ordered by most recent activity.",
         "operationId": "get_sessions_agents_sessions_get",
@@ -3852,9 +3718,7 @@
     },
     "/agents/session-titles": {
       "post": {
-        "tags": [
-          "Agents"
-        ],
+        "tags": ["Agents"],
         "summary": "Lookup Session Titles",
         "description": "Return persisted custom titles for the requested session ids.",
         "operationId": "lookup_session_titles_agents_session_titles_post",
@@ -3907,9 +3771,7 @@
     },
     "/agents/sessions/{session_id}": {
       "patch": {
-        "tags": [
-          "Agents"
-        ],
+        "tags": ["Agents"],
         "summary": "Patch Session",
         "description": "Set the user-visible title for a chat session.",
         "operationId": "patch_session_agents_sessions__session_id__patch",
@@ -3973,9 +3835,7 @@
         }
       },
       "delete": {
-        "tags": [
-          "Agents"
-        ],
+        "tags": ["Agents"],
         "summary": "Delete Session",
         "description": "Delete all stored messages and metadata for a session.",
         "operationId": "delete_session_agents_sessions__session_id__delete",
@@ -4027,9 +3887,7 @@
     },
     "/agents/sessions/{session_id}/history": {
       "get": {
-        "tags": [
-          "Agents"
-        ],
+        "tags": ["Agents"],
         "summary": "Get Session History",
         "description": "Get conversation history for a specific session.\n\nReturns:\n    List of interactions (query + response_summary) ordered by time.",
         "operationId": "get_session_history_agents_sessions__session_id__history_get",
@@ -4096,10 +3954,7 @@
     },
     "/market/dashboard": {
       "get": {
-        "tags": [
-          "Market Data",
-          "Market Data"
-        ],
+        "tags": ["Market Data", "Market Data"],
         "summary": "Get Dashboard Market Data",
         "description": "Get market data for the dashboard header.\n\nReturns real-time quotes for:\n- FX rates (USD/HKD, CNY/HKD)\n- Major indices (S&P 500, VIX)\n- Crypto (BTC/USD, ETH/USD)\n\nUses yfinance for data fetching with parallel requests.",
         "operationId": "get_dashboard_market_data_market_dashboard_get",
@@ -4119,10 +3974,7 @@
     },
     "/market/quote/{symbol}": {
       "get": {
-        "tags": [
-          "Market Data",
-          "Market Data"
-        ],
+        "tags": ["Market Data", "Market Data"],
         "summary": "Get Single Quote",
         "description": "Get a single market quote.\n\nArgs:\n    symbol: Ticker symbol (e.g., \"AAPL\", \"BTC-USD\", \"HKD=X\")\n\nReturns:\n    MarketQuote with price and change data.",
         "operationId": "get_single_quote_market_quote__symbol__get",
@@ -4163,10 +4015,7 @@
     },
     "/market/quotes": {
       "post": {
-        "tags": [
-          "Market Data",
-          "Market Data"
-        ],
+        "tags": ["Market Data", "Market Data"],
         "summary": "Get Multiple Quotes",
         "description": "Get quotes for multiple symbols.\n\nArgs:\n    symbols: List of {\"symbol\": \"...\", \"label\": \"...\"} objects.\n\nReturns:\n    List of MarketQuote objects.",
         "operationId": "get_multiple_quotes_market_quotes_post",
@@ -4217,9 +4066,7 @@
     },
     "/context/environment": {
       "get": {
-        "tags": [
-          "Context"
-        ],
+        "tags": ["Context"],
         "summary": "Get Environment",
         "description": "Return environment context for Hong Kong: city, timezone, temperature, weather.\n\nWeather fetched from Open-Meteo (free, no API key). Cached for 5 min.",
         "operationId": "get_environment_context_environment_get",
@@ -4292,9 +4139,7 @@
           }
         },
         "type": "object",
-        "required": [
-          "name"
-        ],
+        "required": ["name"],
         "title": "AccountCreateRequest",
         "description": "Request schema for creating an account."
       },
@@ -4323,10 +4168,7 @@
           }
         },
         "type": "object",
-        "required": [
-          "success",
-          "message"
-        ],
+        "required": ["success", "message"],
         "title": "AccountCreateResponse",
         "description": "Response schema for account creation."
       },
@@ -4344,10 +4186,7 @@
           }
         },
         "type": "object",
-        "required": [
-          "success",
-          "message"
-        ],
+        "required": ["success", "message"],
         "title": "AccountDeleteResponse",
         "description": "Response schema for account deletion."
       },
@@ -4375,13 +4214,7 @@
           }
         },
         "type": "object",
-        "required": [
-          "id",
-          "name",
-          "type",
-          "currency_code",
-          "current_balance"
-        ],
+        "required": ["id", "name", "type", "currency_code", "current_balance"],
         "title": "AccountOption",
         "description": "Account option for dropdown selection."
       },
@@ -4443,14 +4276,7 @@
           }
         },
         "type": "object",
-        "required": [
-          "id",
-          "name",
-          "type",
-          "currency_code",
-          "current_balance",
-          "include_net_worth"
-        ],
+        "required": ["id", "name", "type", "currency_code", "current_balance", "include_net_worth"],
         "title": "AccountResponse",
         "description": "Response schema for account data."
       },
@@ -4546,10 +4372,7 @@
           }
         },
         "type": "object",
-        "required": [
-          "success",
-          "message"
-        ],
+        "required": ["success", "message"],
         "title": "AccountUpdateResponse",
         "description": "Response schema for account update operation."
       },
@@ -4571,10 +4394,7 @@
           }
         },
         "type": "object",
-        "required": [
-          "source_accounts",
-          "destination_accounts"
-        ],
+        "required": ["source_accounts", "destination_accounts"],
         "title": "AccountsForTypeResponse",
         "description": "Response with accounts suitable for a transaction type."
       },
@@ -4589,9 +4409,7 @@
           }
         },
         "type": "object",
-        "required": [
-          "accounts"
-        ],
+        "required": ["accounts"],
         "title": "AllAccountsResponse",
         "description": "Response with all accounts."
       },
@@ -4685,10 +4503,7 @@
           }
         },
         "type": "object",
-        "required": [
-          "monthly_expense_spikes",
-          "duplicate_transactions"
-        ],
+        "required": ["monthly_expense_spikes", "duplicate_transactions"],
         "title": "AnomalyReport"
       },
       "AssetBreakdownItem": {
@@ -4707,11 +4522,7 @@
           }
         },
         "type": "object",
-        "required": [
-          "name",
-          "value",
-          "allocation"
-        ],
+        "required": ["name", "value", "allocation"],
         "title": "AssetBreakdownItem"
       },
       "Body_admin_import_cookie_admin_import_cookie_post": {
@@ -4724,9 +4535,7 @@
           }
         },
         "type": "object",
-        "required": [
-          "file"
-        ],
+        "required": ["file"],
         "title": "Body_admin_import_cookie_admin_import_cookie_post"
       },
       "Body_admin_reset_run_admin_reset_run_post": {
@@ -4745,9 +4554,7 @@
           }
         },
         "type": "object",
-        "required": [
-          "file"
-        ],
+        "required": ["file"],
         "title": "Body_admin_reset_run_admin_reset_run_post"
       },
       "BudgetComparisonItem": {
@@ -4864,10 +4671,7 @@
           }
         },
         "type": "object",
-        "required": [
-          "success",
-          "message"
-        ],
+        "required": ["success", "message"],
         "title": "BudgetDeleteResponse",
         "description": "Deletion response for budgets."
       },
@@ -4886,10 +4690,7 @@
           }
         },
         "type": "object",
-        "required": [
-          "items",
-          "total"
-        ],
+        "required": ["items", "total"],
         "title": "BudgetListResponse",
         "description": "List response for budgets."
       },
@@ -4967,11 +4768,7 @@
         "properties": {
           "period_type": {
             "type": "string",
-            "enum": [
-              "week",
-              "month",
-              "year"
-            ],
+            "enum": ["week", "month", "year"],
             "title": "Period Type"
           },
           "period_value": {
@@ -5039,11 +4836,7 @@
           }
         },
         "type": "object",
-        "required": [
-          "period_type",
-          "period_value",
-          "amount"
-        ],
+        "required": ["period_type", "period_value", "amount"],
         "title": "BudgetUpsertRequest",
         "description": "Request payload for creating/updating a budget target."
       },
@@ -5078,11 +4871,7 @@
           }
         },
         "type": "object",
-        "required": [
-          "mean",
-          "median",
-          "std"
-        ],
+        "required": ["mean", "median", "std"],
         "title": "BurnRate",
         "description": "Monthly burn rate statistics."
       },
@@ -5110,12 +4899,7 @@
           }
         },
         "type": "object",
-        "required": [
-          "period",
-          "income",
-          "expense",
-          "net"
-        ],
+        "required": ["period", "income", "expense", "net"],
         "title": "CashFlowItem",
         "description": "Single month cash flow entry."
       },
@@ -5129,10 +4913,7 @@
           },
           "category_type": {
             "type": "string",
-            "enum": [
-              "income",
-              "expense"
-            ],
+            "enum": ["income", "expense"],
             "title": "Category Type",
             "default": "expense"
           },
@@ -5160,9 +4941,7 @@
           }
         },
         "type": "object",
-        "required": [
-          "name"
-        ],
+        "required": ["name"],
         "title": "CategoryCreateRequest",
         "description": "Request payload for creating a category."
       },
@@ -5178,10 +4957,7 @@
           }
         },
         "type": "object",
-        "required": [
-          "success",
-          "message"
-        ],
+        "required": ["success", "message"],
         "title": "CategoryDeleteResponse",
         "description": "Deletion response for categories."
       },
@@ -5200,10 +4976,7 @@
           }
         },
         "type": "object",
-        "required": [
-          "items",
-          "total"
-        ],
+        "required": ["items", "total"],
         "title": "CategoryListResponse",
         "description": "List response for categories."
       },
@@ -5257,14 +5030,7 @@
           }
         },
         "type": "object",
-        "required": [
-          "id",
-          "name",
-          "type",
-          "full_path",
-          "depth",
-          "is_leaf"
-        ],
+        "required": ["id", "name", "type", "full_path", "depth", "is_leaf"],
         "title": "CategoryResponse",
         "description": "Category response payload."
       },
@@ -5287,10 +5053,7 @@
             "anyOf": [
               {
                 "type": "string",
-                "enum": [
-                  "income",
-                  "expense"
-                ]
+                "enum": ["income", "expense"]
               },
               {
                 "type": "null"
@@ -5343,10 +5106,7 @@
             "anyOf": [
               {
                 "type": "string",
-                "enum": [
-                  "xai",
-                  "gemini"
-                ]
+                "enum": ["xai", "gemini"]
               },
               {
                 "type": "null"
@@ -5370,9 +5130,7 @@
         },
         "additionalProperties": false,
         "type": "object",
-        "required": [
-          "query"
-        ],
+        "required": ["query"],
         "title": "ChatStreamRequest",
         "description": "Request schema for SDUI chat streaming.",
         "example": {
@@ -5483,10 +5241,7 @@
           }
         },
         "type": "object",
-        "required": [
-          "profile_type",
-          "confidence"
-        ],
+        "required": ["profile_type", "confidence"],
         "title": "FinancialProfile",
         "description": "Dynamic financial profile determined from multi-dimensional analysis."
       },
@@ -5891,11 +5646,7 @@
           }
         },
         "type": "object",
-        "required": [
-          "as_of",
-          "posted_count",
-          "posted"
-        ],
+        "required": ["as_of", "posted_count", "posted"],
         "title": "InstallmentAutoPostResponse",
         "description": "Result of installment auto-post run."
       },
@@ -5927,11 +5678,7 @@
           }
         },
         "type": "object",
-        "required": [
-          "id",
-          "installment_id",
-          "snapshot"
-        ],
+        "required": ["id", "installment_id", "snapshot"],
         "title": "InstallmentConfirmationSnapshotResponse",
         "description": "Persisted immutable confirmation snapshot."
       },
@@ -5971,11 +5718,7 @@
           },
           "frequency": {
             "type": "string",
-            "enum": [
-              "weekly",
-              "monthly",
-              "yearly"
-            ],
+            "enum": ["weekly", "monthly", "yearly"],
             "title": "Frequency",
             "default": "monthly"
           },
@@ -6113,10 +5856,7 @@
           }
         },
         "type": "object",
-        "required": [
-          "success",
-          "message"
-        ],
+        "required": ["success", "message"],
         "title": "InstallmentDeleteResponse",
         "description": "Deletion response for installments."
       },
@@ -6135,10 +5875,7 @@
           }
         },
         "type": "object",
-        "required": [
-          "items",
-          "total"
-        ],
+        "required": ["items", "total"],
         "title": "InstallmentListResponse",
         "description": "List response for installments."
       },
@@ -6195,10 +5932,7 @@
           }
         },
         "type": "object",
-        "required": [
-          "success",
-          "message"
-        ],
+        "required": ["success", "message"],
         "title": "InstallmentPayResponse",
         "description": "Response for installment payment operation."
       },
@@ -6233,11 +5967,7 @@
           },
           "frequency": {
             "type": "string",
-            "enum": [
-              "weekly",
-              "monthly",
-              "yearly"
-            ],
+            "enum": ["weekly", "monthly", "yearly"],
             "title": "Frequency",
             "default": "monthly"
           },
@@ -6407,11 +6137,7 @@
           },
           "frequency": {
             "type": "string",
-            "enum": [
-              "weekly",
-              "monthly",
-              "yearly"
-            ],
+            "enum": ["weekly", "monthly", "yearly"],
             "title": "Frequency",
             "default": "monthly"
           },
@@ -6614,11 +6340,7 @@
           },
           "frequency": {
             "type": "string",
-            "enum": [
-              "weekly",
-              "monthly",
-              "yearly"
-            ],
+            "enum": ["weekly", "monthly", "yearly"],
             "title": "Frequency",
             "default": "monthly"
           },
@@ -6770,11 +6492,7 @@
           }
         },
         "type": "object",
-        "required": [
-          "installment",
-          "record_first_payment",
-          "confirmation"
-        ],
+        "required": ["installment", "record_first_payment", "confirmation"],
         "title": "InstallmentSettleResponse",
         "description": "Result of the confirmed installment settle flow."
       },
@@ -6817,11 +6535,7 @@
           },
           "frequency": {
             "type": "string",
-            "enum": [
-              "weekly",
-              "monthly",
-              "yearly"
-            ],
+            "enum": ["weekly", "monthly", "yearly"],
             "title": "Frequency"
           },
           "settle_date": {
@@ -6926,12 +6640,7 @@
           }
         },
         "type": "object",
-        "required": [
-          "sequence",
-          "due_date",
-          "amount",
-          "currency"
-        ],
+        "required": ["sequence", "due_date", "amount", "currency"],
         "title": "InstallmentTimelineItem",
         "description": "Single projected installment event for preview/confirmation."
       },
@@ -6991,11 +6700,7 @@
             "anyOf": [
               {
                 "type": "string",
-                "enum": [
-                  "weekly",
-                  "monthly",
-                  "yearly"
-                ]
+                "enum": ["weekly", "monthly", "yearly"]
               },
               {
                 "type": "null"
@@ -7101,11 +6806,7 @@
             "anyOf": [
               {
                 "type": "string",
-                "enum": [
-                  "active",
-                  "completed",
-                  "cancelled"
-                ]
+                "enum": ["active", "completed", "cancelled"]
               },
               {
                 "type": "null"
@@ -7179,9 +6880,7 @@
           }
         },
         "type": "object",
-        "required": [
-          "name"
-        ],
+        "required": ["name"],
         "title": "LedgerCreateRequest",
         "description": "Request payload for ledger creation."
       },
@@ -7197,10 +6896,7 @@
           }
         },
         "type": "object",
-        "required": [
-          "success",
-          "message"
-        ],
+        "required": ["success", "message"],
         "title": "LedgerDeleteResponse",
         "description": "Deletion response for ledgers."
       },
@@ -7219,10 +6915,7 @@
           }
         },
         "type": "object",
-        "required": [
-          "items",
-          "total"
-        ],
+        "required": ["items", "total"],
         "title": "LedgerListResponse",
         "description": "List response for ledgers."
       },
@@ -7254,11 +6947,7 @@
           }
         },
         "type": "object",
-        "required": [
-          "id",
-          "name",
-          "base_currency"
-        ],
+        "required": ["id", "name", "base_currency"],
         "title": "LedgerResponse",
         "description": "Ledger response model."
       },
@@ -7324,12 +7013,7 @@
           }
         },
         "type": "object",
-        "required": [
-          "indices",
-          "fx_rates",
-          "crypto",
-          "timestamp"
-        ],
+        "required": ["indices", "fx_rates", "crypto", "timestamp"],
         "title": "MarketDataResponse",
         "description": "Market data response containing multiple quotes."
       },
@@ -7383,10 +7067,7 @@
           }
         },
         "type": "object",
-        "required": [
-          "symbol",
-          "label"
-        ],
+        "required": ["symbol", "label"],
         "title": "MarketQuote",
         "description": "Single market quote."
       },
@@ -7438,10 +7119,7 @@
           }
         },
         "type": "object",
-        "required": [
-          "month",
-          "net_worth"
-        ],
+        "required": ["month", "net_worth"],
         "title": "MonthlySnapshot",
         "description": "Monthly net worth snapshot for trend visualization."
       },
@@ -7494,12 +7172,7 @@
           }
         },
         "type": "object",
-        "required": [
-          "total_assets",
-          "total_liabilities",
-          "net_worth",
-          "assets_breakdown"
-        ],
+        "required": ["total_assets", "total_liabilities", "net_worth", "assets_breakdown"],
         "title": "NetWorth"
       },
       "PiggyBankCreateRequest": {
@@ -7618,10 +7291,7 @@
           }
         },
         "type": "object",
-        "required": [
-          "name",
-          "account_id"
-        ],
+        "required": ["name", "account_id"],
         "title": "PiggyBankCreateRequest",
         "description": "Request schema for creating a piggy bank."
       },
@@ -7647,10 +7317,7 @@
           }
         },
         "type": "object",
-        "required": [
-          "success",
-          "message"
-        ],
+        "required": ["success", "message"],
         "title": "PiggyBankCreateResponse",
         "description": "Response schema for piggy bank creation."
       },
@@ -7666,10 +7333,7 @@
           }
         },
         "type": "object",
-        "required": [
-          "success",
-          "message"
-        ],
+        "required": ["success", "message"],
         "title": "PiggyBankDeleteResponse",
         "description": "Response schema for piggy bank deletion."
       },
@@ -7713,14 +7377,7 @@
           }
         },
         "type": "object",
-        "required": [
-          "id",
-          "amount",
-          "currency",
-          "date",
-          "piggy_bank_id",
-          "piggy_bank_name"
-        ],
+        "required": ["id", "amount", "currency", "date", "piggy_bank_id", "piggy_bank_name"],
         "title": "PiggyBankEventResponse",
         "description": "Response schema for a piggy bank event."
       },
@@ -7739,10 +7396,7 @@
           }
         },
         "type": "object",
-        "required": [
-          "events",
-          "total"
-        ],
+        "required": ["events", "total"],
         "title": "PiggyBankEventsResponse",
         "description": "Response schema for piggy bank events list."
       },
@@ -7761,10 +7415,7 @@
           }
         },
         "type": "object",
-        "required": [
-          "piggy_banks",
-          "total"
-        ],
+        "required": ["piggy_banks", "total"],
         "title": "PiggyBankListResponse",
         "description": "Response schema for piggy bank list."
       },
@@ -7786,9 +7437,7 @@
           }
         },
         "type": "object",
-        "required": [
-          "amount"
-        ],
+        "required": ["amount"],
         "title": "PiggyBankMoneyRequest",
         "description": "Request schema for adding/removing money from a piggy bank."
       },
@@ -7943,14 +7592,7 @@
           }
         },
         "type": "object",
-        "required": [
-          "id",
-          "name",
-          "account_id",
-          "account_name",
-          "currency_code",
-          "current_amount"
-        ],
+        "required": ["id", "name", "account_id", "account_name", "currency_code", "current_amount"],
         "title": "PiggyBankResponse",
         "description": "Response schema for a single piggy bank."
       },
@@ -8090,10 +7732,7 @@
         },
         "additionalProperties": false,
         "type": "object",
-        "required": [
-          "proposal_id",
-          "approved"
-        ],
+        "required": ["proposal_id", "approved"],
         "title": "ProposalDecisionRequest",
         "description": "Request schema for POST /agents/approve."
       },
@@ -8104,9 +7743,7 @@
           }
         },
         "type": "object",
-        "required": [
-          "proposal"
-        ],
+        "required": ["proposal"],
         "title": "ProposalDecisionResponse",
         "description": "Response schema for proposal approve/reject endpoint."
       },
@@ -8209,10 +7846,7 @@
             "anyOf": [
               {
                 "type": "string",
-                "enum": [
-                  "xai",
-                  "gemini"
-                ]
+                "enum": ["xai", "gemini"]
               },
               {
                 "type": "null"
@@ -8241,10 +7875,7 @@
         "properties": {
           "provider": {
             "type": "string",
-            "enum": [
-              "xai",
-              "gemini"
-            ],
+            "enum": ["xai", "gemini"],
             "title": "Provider"
           },
           "provider_model": {
@@ -8259,10 +7890,7 @@
           }
         },
         "type": "object",
-        "required": [
-          "provider",
-          "provider_model"
-        ],
+        "required": ["provider", "provider_model"],
         "title": "ProviderSelectionResponse",
         "description": "Resolved provider selection for the new LangGraph chat runtime."
       },
@@ -8539,9 +8167,7 @@
           }
         },
         "type": "object",
-        "required": [
-          "metrics"
-        ],
+        "required": ["metrics"],
         "title": "QuantReport",
         "description": "Complete Quant Analysis Report.\n\nThis is the canonical response model for /quant/deepscan endpoint.\nFastAPI uses this via response_model for automatic JSON serialization."
       },
@@ -8560,10 +8186,7 @@
           }
         },
         "type": "object",
-        "required": [
-          "targets",
-          "total_rebalance_amount"
-        ],
+        "required": ["targets", "total_rebalance_amount"],
         "title": "RebalancingResult"
       },
       "RebalancingTarget": {
@@ -8623,10 +8246,7 @@
           }
         },
         "type": "object",
-        "required": [
-          "updated",
-          "errors"
-        ],
+        "required": ["updated", "errors"],
         "title": "ReconcileOpeningResponse",
         "description": "Response for opening-balance reconciliation."
       },
@@ -8770,9 +8390,7 @@
           }
         },
         "type": "object",
-        "required": [
-          "deleted"
-        ],
+        "required": ["deleted"],
         "title": "SessionDeleteResponse",
         "description": "Response for DELETE /agents/sessions/{session_id}."
       },
@@ -8789,9 +8407,7 @@
         },
         "additionalProperties": false,
         "type": "object",
-        "required": [
-          "session_ids"
-        ],
+        "required": ["session_ids"],
         "title": "SessionTitleLookupRequest",
         "description": "Request body for POST /agents/session-titles."
       },
@@ -8820,9 +8436,7 @@
         },
         "additionalProperties": false,
         "type": "object",
-        "required": [
-          "title"
-        ],
+        "required": ["title"],
         "title": "SessionTitleUpdate",
         "description": "Request body for PATCH /agents/sessions/{session_id}."
       },
@@ -8948,11 +8562,7 @@
           }
         },
         "type": "object",
-        "required": [
-          "as_of",
-          "posted_count",
-          "posted"
-        ],
+        "required": ["as_of", "posted_count", "posted"],
         "title": "SubscriptionAutoPostResponse",
         "description": "Result of subscription auto-post run."
       },
@@ -8998,12 +8608,7 @@
           },
           "frequency": {
             "type": "string",
-            "enum": [
-              "weekly",
-              "monthly",
-              "quarterly",
-              "yearly"
-            ],
+            "enum": ["weekly", "monthly", "quarterly", "yearly"],
             "title": "Frequency",
             "default": "monthly"
           },
@@ -9039,12 +8644,7 @@
           }
         },
         "type": "object",
-        "required": [
-          "name",
-          "amount",
-          "next_billing_date",
-          "account_id"
-        ],
+        "required": ["name", "amount", "next_billing_date", "account_id"],
         "title": "SubscriptionCreateRequest",
         "description": "Request payload for creating a subscription."
       },
@@ -9060,10 +8660,7 @@
           }
         },
         "type": "object",
-        "required": [
-          "success",
-          "message"
-        ],
+        "required": ["success", "message"],
         "title": "SubscriptionDeleteResponse",
         "description": "Deletion response for subscriptions."
       },
@@ -9082,10 +8679,7 @@
           }
         },
         "type": "object",
-        "required": [
-          "items",
-          "total"
-        ],
+        "required": ["items", "total"],
         "title": "SubscriptionListResponse",
         "description": "List response for subscriptions."
       },
@@ -9198,12 +8792,7 @@
             "anyOf": [
               {
                 "type": "string",
-                "enum": [
-                  "weekly",
-                  "monthly",
-                  "quarterly",
-                  "yearly"
-                ]
+                "enum": ["weekly", "monthly", "quarterly", "yearly"]
               },
               {
                 "type": "null"
@@ -9292,10 +8881,7 @@
           }
         },
         "type": "object",
-        "required": [
-          "months",
-          "status"
-        ],
+        "required": ["months", "status"],
         "title": "SurvivalRunway",
         "description": "Financial runway calculation."
       },
@@ -9318,11 +8904,7 @@
         },
         "additionalProperties": false,
         "type": "object",
-        "required": [
-          "session_id",
-          "call_id",
-          "approved"
-        ],
+        "required": ["session_id", "call_id", "approved"],
         "title": "ToolPermissionDecisionRequest",
         "description": "Request schema for POST /agents/tool-permissions/resolve/sse."
       },
@@ -9375,11 +8957,7 @@
           }
         },
         "type": "object",
-        "required": [
-          "category",
-          "amount",
-          "entries"
-        ],
+        "required": ["category", "amount", "entries"],
         "title": "TransactionCategoryBreakdownItem",
         "description": "Single category row for expense breakdown."
       },
@@ -9403,10 +8981,7 @@
           }
         },
         "type": "object",
-        "required": [
-          "items",
-          "total"
-        ],
+        "required": ["items", "total"],
         "title": "TransactionCategoryBreakdownResponse",
         "description": "Expense breakdown grouped by category."
       },
@@ -9414,11 +8989,7 @@
         "properties": {
           "type": {
             "type": "string",
-            "enum": [
-              "expense",
-              "income",
-              "transfer"
-            ],
+            "enum": ["expense", "income", "transfer"],
             "title": "Type",
             "description": "Transaction type: expense, income, or transfer"
           },
@@ -9659,13 +9230,7 @@
         },
         "additionalProperties": false,
         "type": "object",
-        "required": [
-          "type",
-          "amount",
-          "description",
-          "date",
-          "source_account_id"
-        ],
+        "required": ["type", "amount", "description", "date", "source_account_id"],
         "title": "TransactionCreateRequest",
         "description": "Request schema for creating a transaction."
       },
@@ -9691,10 +9256,7 @@
           }
         },
         "type": "object",
-        "required": [
-          "success",
-          "message"
-        ],
+        "required": ["success", "message"],
         "title": "TransactionCreateResponse",
         "description": "Response schema for transaction creation."
       },
@@ -9710,10 +9272,7 @@
           }
         },
         "type": "object",
-        "required": [
-          "success",
-          "message"
-        ],
+        "required": ["success", "message"],
         "title": "TransactionDeleteResponse",
         "description": "Response schema for transaction deletion."
       },
@@ -9740,12 +9299,7 @@
           }
         },
         "type": "object",
-        "required": [
-          "transactions",
-          "total",
-          "page",
-          "limit"
-        ],
+        "required": ["transactions", "total", "page", "limit"],
         "title": "TransactionListResponse",
         "description": "Response schema for transaction list."
       },
@@ -9759,9 +9313,7 @@
           }
         },
         "type": "object",
-        "required": [
-          "text"
-        ],
+        "required": ["text"],
         "title": "TransactionParseRequest",
         "description": "Request for AI-powered transaction parsing from natural language."
       },
@@ -9769,11 +9321,7 @@
         "properties": {
           "type": {
             "type": "string",
-            "enum": [
-              "expense",
-              "income",
-              "transfer"
-            ],
+            "enum": ["expense", "income", "transfer"],
             "title": "Type"
           },
           "amount": {
@@ -9852,12 +9400,7 @@
           }
         },
         "type": "object",
-        "required": [
-          "type",
-          "amount",
-          "description",
-          "date"
-        ],
+        "required": ["type", "amount", "description", "date"],
         "title": "TransactionParseResponse",
         "description": "Parsed transaction - ready for create API. Same shape as TransactionCreateRequest."
       },
@@ -10135,12 +9678,7 @@
           }
         },
         "type": "object",
-        "required": [
-          "income",
-          "expense",
-          "balance",
-          "entries"
-        ],
+        "required": ["income", "expense", "balance", "entries"],
         "title": "TransactionSummaryResponse",
         "description": "Tag/date-filtered transaction summary for the journal header."
       },
@@ -10150,11 +9688,7 @@
             "anyOf": [
               {
                 "type": "string",
-                "enum": [
-                  "expense",
-                  "income",
-                  "transfer"
-                ]
+                "enum": ["expense", "income", "transfer"]
               },
               {
                 "type": "null"
@@ -10443,11 +9977,7 @@
           }
         },
         "type": "object",
-        "required": [
-          "loc",
-          "msg",
-          "type"
-        ],
+        "required": ["loc", "msg", "type"],
         "title": "ValidationError"
       },
       "DataReference": {
@@ -10461,32 +9991,19 @@
           },
           "source": {
             "description": "Data source type: quant (ledger), calc (computed), scout (market)",
-            "enum": [
-              "quant",
-              "calc",
-              "scout"
-            ],
+            "enum": ["quant", "calc", "scout"],
             "title": "Source",
             "type": "string"
           },
           "label": {
             "description": "Human-readable label (e.g., 'Net Worth', 'Runway')",
-            "examples": [
-              "Net Worth",
-              "Runway",
-              "Burn Rate",
-              "AAPL Price"
-            ],
+            "examples": ["Net Worth", "Runway", "Burn Rate", "AAPL Price"],
             "title": "Label",
             "type": "string"
           },
           "value": {
             "description": "Formatted value string (e.g., 'HKD 3.48M', '6.2 months')",
-            "examples": [
-              "HKD 3.48M",
-              "6.2 months",
-              "USD 182.52"
-            ],
+            "examples": ["HKD 3.48M", "6.2 months", "USD 182.52"],
             "title": "Value",
             "type": "string"
           },
@@ -10574,12 +10091,7 @@
             "title": "Confidence"
           }
         },
-        "required": [
-          "id",
-          "source",
-          "label",
-          "value"
-        ],
+        "required": ["id", "source", "label", "value"],
         "title": "DataReference",
         "type": "object"
       },
@@ -10594,24 +10106,13 @@
           },
           "source": {
             "description": "Data source: quant (ledger), calc (computed), scout (market/external)",
-            "enum": [
-              "quant",
-              "calc",
-              "scout"
-            ],
+            "enum": ["quant", "calc", "scout"],
             "title": "Source",
             "type": "string"
           },
           "kind": {
             "description": "Fact category for structured rendering and grouping",
-            "enum": [
-              "metric",
-              "price",
-              "ratio",
-              "cashflow",
-              "simulation",
-              "derived"
-            ],
+            "enum": ["metric", "price", "ratio", "cashflow", "simulation", "derived"],
             "title": "Kind",
             "type": "string"
           },
@@ -10765,11 +10266,7 @@
           },
           "fact_scope": {
             "description": "Scope of the fact for downstream display and trust semantics",
-            "enum": [
-              "user_financial",
-              "external_market",
-              "derived"
-            ],
+            "enum": ["user_financial", "external_market", "derived"],
             "title": "Fact Scope",
             "type": "string"
           },
@@ -10829,9 +10326,7 @@
             "type": "string"
           }
         },
-        "required": [
-          "text"
-        ],
+        "required": ["text"],
         "title": "AnalysisTextPart",
         "type": "object"
       },
@@ -10853,9 +10348,7 @@
             "type": "string"
           }
         },
-        "required": [
-          "fact_id"
-        ],
+        "required": ["fact_id"],
         "title": "AnalysisRefPart",
         "type": "object"
       },
@@ -10888,9 +10381,7 @@
             "type": "string"
           }
         },
-        "required": [
-          "url"
-        ],
+        "required": ["url"],
         "title": "SourceRow",
         "type": "object"
       },
@@ -10952,10 +10443,7 @@
           },
           "format": {
             "default": "markdown",
-            "enum": [
-              "markdown",
-              "text"
-            ],
+            "enum": ["markdown", "text"],
             "title": "Format",
             "type": "string"
           },
@@ -10964,11 +10452,7 @@
             "type": "string"
           }
         },
-        "required": [
-          "run_id",
-          "sequence",
-          "delta"
-        ],
+        "required": ["run_id", "sequence", "delta"],
         "title": "AnswerDeltaEvent",
         "type": "object"
       },
@@ -10978,10 +10462,7 @@
         "properties": {
           "format": {
             "default": "markdown",
-            "enum": [
-              "markdown",
-              "text"
-            ],
+            "enum": ["markdown", "text"],
             "title": "Format",
             "type": "string"
           },
@@ -10991,9 +10472,7 @@
             "type": "string"
           }
         },
-        "required": [
-          "text"
-        ],
+        "required": ["text"],
         "title": "AnswerPayload",
         "type": "object"
       },
@@ -11041,11 +10520,7 @@
             "$ref": "#/components/schemas/ArtifactPayload"
           }
         },
-        "required": [
-          "run_id",
-          "sequence",
-          "artifact"
-        ],
+        "required": ["run_id", "sequence", "artifact"],
         "title": "ArtifactEvent",
         "type": "object"
       },
@@ -11108,12 +10583,7 @@
             "type": "object"
           }
         },
-        "required": [
-          "artifact_id",
-          "kind",
-          "mime_type",
-          "data"
-        ],
+        "required": ["artifact_id", "kind", "mime_type", "data"],
         "title": "ArtifactPayload",
         "type": "object"
       },
@@ -11149,14 +10619,7 @@
             "type": "string"
           },
           "kind": {
-            "enum": [
-              "fact",
-              "metric",
-              "finding",
-              "verification",
-              "calculation",
-              "quote"
-            ],
+            "enum": ["fact", "metric", "finding", "verification", "calculation", "quote"],
             "title": "Kind",
             "type": "string"
           },
@@ -11211,12 +10674,7 @@
             "type": "object"
           }
         },
-        "required": [
-          "record_id",
-          "kind",
-          "label",
-          "summary"
-        ],
+        "required": ["record_id", "kind", "label", "summary"],
         "title": "EvidenceRecord",
         "type": "object"
       },
@@ -11260,11 +10718,7 @@
             "type": "string"
           },
           "status": {
-            "enum": [
-              "started",
-              "completed",
-              "failed"
-            ],
+            "enum": ["started", "completed", "failed"],
             "title": "Status",
             "type": "string"
           },
@@ -11288,12 +10742,7 @@
             "type": "object"
           }
         },
-        "required": [
-          "run_id",
-          "sequence",
-          "phase",
-          "status"
-        ],
+        "required": ["run_id", "sequence", "phase", "status"],
         "title": "PhaseEvent",
         "type": "object"
       },
@@ -11433,11 +10882,7 @@
             "type": "object"
           }
         },
-        "required": [
-          "provenance_id",
-          "source_kind",
-          "title"
-        ],
+        "required": ["provenance_id", "source_kind", "title"],
         "title": "ProvenanceRecord",
         "type": "object"
       },
@@ -11514,12 +10959,7 @@
             "title": "Duration Ms"
           }
         },
-        "required": [
-          "run_id",
-          "sequence",
-          "source",
-          "query"
-        ],
+        "required": ["run_id", "sequence", "source", "query"],
         "title": "RetrievalEvent",
         "type": "object"
       },
@@ -11545,9 +10985,7 @@
             "title": "Score"
           }
         },
-        "required": [
-          "provenance"
-        ],
+        "required": ["provenance"],
         "title": "RetrievalItem",
         "type": "object"
       },
@@ -11588,11 +11026,7 @@
             "$ref": "#/components/schemas/RunOutput"
           }
         },
-        "required": [
-          "run_id",
-          "sequence",
-          "output"
-        ],
+        "required": ["run_id", "sequence", "output"],
         "title": "RunCompletedEvent",
         "type": "object"
       },
@@ -11630,9 +11064,7 @@
             "type": "object"
           }
         },
-        "required": [
-          "message"
-        ],
+        "required": ["message"],
         "title": "RunError",
         "type": "object"
       },
@@ -11673,11 +11105,7 @@
             "$ref": "#/components/schemas/RunError"
           }
         },
-        "required": [
-          "run_id",
-          "sequence",
-          "error"
-        ],
+        "required": ["run_id", "sequence", "error"],
         "title": "RunFailedEvent",
         "type": "object"
       },
@@ -11723,9 +11151,7 @@
             "title": "Duration Ms"
           }
         },
-        "required": [
-          "answer"
-        ],
+        "required": ["answer"],
         "title": "RunOutput",
         "type": "object"
       },
@@ -11805,11 +11231,7 @@
             "type": "object"
           }
         },
-        "required": [
-          "run_id",
-          "sequence",
-          "input"
-        ],
+        "required": ["run_id", "sequence", "input"],
         "title": "RunStartedEvent",
         "type": "object"
       },
@@ -11863,10 +11285,7 @@
           "reference_kind": {
             "anyOf": [
               {
-                "enum": [
-                  "json_ref",
-                  "text_ref"
-                ],
+                "enum": ["json_ref", "text_ref"],
                 "type": "string"
               },
               {
@@ -11889,9 +11308,7 @@
             "title": "Fetch Tool Name"
           }
         },
-        "required": [
-          "reference_id"
-        ],
+        "required": ["reference_id"],
         "title": "ToolArtifactRef",
         "type": "object"
       },
@@ -11957,12 +11374,7 @@
             "default": null
           }
         },
-        "required": [
-          "run_id",
-          "sequence",
-          "call_id",
-          "tool_name"
-        ],
+        "required": ["run_id", "sequence", "call_id", "tool_name"],
         "title": "ToolCallEvent",
         "type": "object"
       },
@@ -11982,25 +11394,13 @@
           },
           "collapse_kind": {
             "default": "default",
-            "enum": [
-              "default",
-              "search",
-              "read",
-              "list"
-            ],
+            "enum": ["default", "search", "read", "list"],
             "title": "Collapse Kind",
             "type": "string"
           },
           "result_kind": {
             "default": "text",
-            "enum": [
-              "text",
-              "metric",
-              "table",
-              "document",
-              "artifact_ref",
-              "approval"
-            ],
+            "enum": ["text", "metric", "table", "document", "artifact_ref", "approval"],
             "title": "Result Kind",
             "type": "string"
           },
@@ -12064,11 +11464,7 @@
             "default": null
           }
         },
-        "required": [
-          "user_facing_name",
-          "group",
-          "state"
-        ],
+        "required": ["user_facing_name", "group", "state"],
         "title": "ToolDisplayPayload",
         "type": "object"
       },
@@ -12158,12 +11554,7 @@
             "default": null
           }
         },
-        "required": [
-          "run_id",
-          "sequence",
-          "call_id",
-          "tool_name"
-        ],
+        "required": ["run_id", "sequence", "call_id", "tool_name"],
         "title": "ToolPermissionRequestEvent",
         "type": "object"
       },
@@ -12211,12 +11602,7 @@
             "type": "string"
           },
           "decision": {
-            "enum": [
-              "allow",
-              "ask",
-              "deny",
-              "passthrough"
-            ],
+            "enum": ["allow", "ask", "deny", "passthrough"],
             "title": "Decision",
             "type": "string"
           },
@@ -12256,13 +11642,7 @@
             "default": null
           }
         },
-        "required": [
-          "run_id",
-          "sequence",
-          "call_id",
-          "tool_name",
-          "decision"
-        ],
+        "required": ["run_id", "sequence", "call_id", "tool_name", "decision"],
         "title": "ToolPermissionResolvedEvent",
         "type": "object"
       },
@@ -12310,10 +11690,7 @@
             "type": "string"
           },
           "status": {
-            "enum": [
-              "success",
-              "error"
-            ],
+            "enum": ["success", "error"],
             "title": "Status",
             "type": "string"
           },
@@ -12386,13 +11763,7 @@
             "default": null
           }
         },
-        "required": [
-          "run_id",
-          "sequence",
-          "call_id",
-          "tool_name",
-          "status"
-        ],
+        "required": ["run_id", "sequence", "call_id", "tool_name", "status"],
         "title": "ToolResultEvent",
         "type": "object"
       },
@@ -12436,11 +11807,7 @@
             "type": "string"
           },
           "status": {
-            "enum": [
-              "passed",
-              "flagged",
-              "failed"
-            ],
+            "enum": ["passed", "flagged", "failed"],
             "title": "Status",
             "type": "string"
           },
@@ -12478,12 +11845,7 @@
             "type": "array"
           }
         },
-        "required": [
-          "run_id",
-          "sequence",
-          "status",
-          "summary"
-        ],
+        "required": ["run_id", "sequence", "status", "summary"],
         "title": "VerificationEvent",
         "type": "object"
       },
@@ -12492,11 +11854,7 @@
         "description": "Structured verification issue surfaced by a verifier.",
         "properties": {
           "severity": {
-            "enum": [
-              "info",
-              "warning",
-              "error"
-            ],
+            "enum": ["info", "warning", "error"],
             "title": "Severity",
             "type": "string"
           },
@@ -12518,10 +11876,7 @@
             "title": "Evidence Id"
           }
         },
-        "required": [
-          "severity",
-          "message"
-        ],
+        "required": ["severity", "message"],
         "title": "VerificationIssue",
         "type": "object"
       },
@@ -12540,11 +11895,7 @@
             "type": "string"
           },
           "source": {
-            "enum": [
-              "quant",
-              "calc",
-              "scout"
-            ],
+            "enum": ["quant", "calc", "scout"],
             "title": "Source",
             "type": "string"
           },
@@ -12578,10 +11929,7 @@
             "title": "Unit"
           },
           "match_type": {
-            "enum": [
-              "exact",
-              "fuzzy"
-            ],
+            "enum": ["exact", "fuzzy"],
             "title": "Match Type",
             "type": "string"
           },

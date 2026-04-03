@@ -4,10 +4,10 @@
  * Parses natural language and either saves directly or pre-fills the form.
  */
 
-import { useState } from 'react'
 import { ArrowUp } from 'lucide-react'
-import { useParseTransaction, useCreateTransaction } from './api'
+import { useState } from 'react'
 import { cn } from '../../lib/utils'
+import { useCreateTransaction, useParseTransaction } from './api'
 import type { TransactionParseResponse } from './types'
 
 const TX_TYPE_LABEL: Record<TransactionParseResponse['type'], string> = {
@@ -116,15 +116,15 @@ export function AiParseInput({
             'absolute bottom-full left-0 right-0 mb-2',
             'flex flex-wrap items-center gap-3 px-4 py-3 rounded-xl',
             'shadow-[0_2px_8px_rgba(0,0,0,0.05),0_0_1px_rgba(0,0,0,0.1)]',
-            darkMode
-              ? 'bg-zinc-800/80 text-zinc-100'
-              : 'bg-white'
+            darkMode ? 'bg-zinc-800/80 text-zinc-100' : 'bg-white'
           )}
         >
-          <span className={cn(
-            'font-sans text-[13px] font-normal tracking-[-0.01em]',
-            darkMode ? 'text-zinc-300' : 'text-zinc-600'
-          )}>
+          <span
+            className={cn(
+              'font-sans text-[13px] font-normal tracking-[-0.01em]',
+              darkMode ? 'text-zinc-300' : 'text-zinc-600'
+            )}
+          >
             {lastParsed.description} · HK$ {lastParsed.amount.toFixed(2)}
             {' · '}
             {TX_TYPE_LABEL[lastParsed.type]}
@@ -222,9 +222,7 @@ export function AiParseInput({
         </div>
       </div>
 
-      {hasError && (
-        <p className="mt-2 text-red-500 text-[11px] font-mono">{errorMsg}</p>
-      )}
+      {hasError && <p className="mt-2 text-red-500 text-[11px] font-mono">{errorMsg}</p>}
     </div>
   )
 }

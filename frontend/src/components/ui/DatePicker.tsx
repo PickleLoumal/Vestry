@@ -1,20 +1,14 @@
-import { cn } from '../../lib/utils'
 import type { InputHTMLAttributes } from 'react'
+import { cn } from '../../lib/utils'
 
-export interface DatePickerProps extends Omit<InputHTMLAttributes<HTMLInputElement>, 'type' | 'onChange'> {
+export interface DatePickerProps
+  extends Omit<InputHTMLAttributes<HTMLInputElement>, 'type' | 'onChange'> {
   label?: string
-  value: string  // ISO date string YYYY-MM-DD
+  value: string // ISO date string YYYY-MM-DD
   onChange: (value: string) => void
 }
 
-export function DatePicker({ 
-  label, 
-  value, 
-  onChange, 
-  className, 
-  id,
-  ...props 
-}: DatePickerProps) {
+export function DatePicker({ label, value, onChange, className, id, ...props }: DatePickerProps) {
   return (
     <div>
       {label && (

@@ -1,6 +1,6 @@
 /**
  * Shared Configuration
- * 
+ *
  * Central source of truth for application constants and environment variables.
  */
 
@@ -14,4 +14,3 @@ export const config = {
     version: '0.3.1',
   },
 }
-

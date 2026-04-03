@@ -2,16 +2,6 @@ import { type FormEvent, useEffect, useMemo, useState } from 'react'
 
 import { Button } from '@/components/ui/Button'
 import { Combobox } from '@/components/ui/Combobox'
-import {
-  Field,
-  FieldDescription,
-  FieldError,
-  FieldGroup,
-  FieldLabel,
-  FieldLegend,
-  FieldSeparator,
-  FieldSet,
-} from '@/components/ui/field'
 import { Input } from '@/components/ui/Input'
 import {
   Select,
@@ -28,6 +18,16 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
+import {
+  Field,
+  FieldDescription,
+  FieldError,
+  FieldGroup,
+  FieldLabel,
+  FieldLegend,
+  FieldSeparator,
+  FieldSet,
+} from '@/components/ui/field'
 import { Switch } from '@/components/ui/switch'
 import type {
   AccountResponse,
@@ -115,7 +115,8 @@ function buildInitialState(
   return {
     name: initialValue?.name ?? '',
     totalAmount: initialValue?.total_amount != null ? String(initialValue.total_amount) : '',
-    originalAmount: initialValue?.original_amount != null ? String(initialValue.original_amount) : '',
+    originalAmount:
+      initialValue?.original_amount != null ? String(initialValue.original_amount) : '',
     currency: initialValue?.currency ?? 'HKD',
     frequency,
     installmentsTotal:
@@ -156,7 +157,9 @@ export function InstallmentSettleForm({
   onClose,
   onPreview,
 }: InstallmentSettleFormProps) {
-  const [form, setForm] = useState<InstallmentSettleFormState>(() => buildInitialState(initialValue))
+  const [form, setForm] = useState<InstallmentSettleFormState>(() =>
+    buildInitialState(initialValue)
+  )
   const [firstDueDateTouched, setFirstDueDateTouched] = useState(false)
   const [localError, setLocalError] = useState<string | null>(null)
 
@@ -205,9 +208,7 @@ export function InstallmentSettleForm({
 
   const effectiveAccountId = form.accountId || sortedAccounts[0]?.id || ''
   const wouldRecordFirstPayment =
-    Boolean(form.settleDate) &&
-    Boolean(form.firstDueDate) &&
-    form.settleDate >= form.firstDueDate
+    Boolean(form.settleDate) && Boolean(form.firstDueDate) && form.settleDate >= form.firstDueDate
 
   useEffect(() => {
     if (!open) return
@@ -522,9 +523,7 @@ export function InstallmentSettleForm({
                       }}
                       required
                     />
-                    <FieldDescription>
-                      Auto-suggested from settle date + cadence.
-                    </FieldDescription>
+                    <FieldDescription>Auto-suggested from settle date + cadence.</FieldDescription>
                   </Field>
                   <Field>
                     <FieldLabel htmlFor="settle-first-payment">First payment date</FieldLabel>

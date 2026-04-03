@@ -1,15 +1,17 @@
-@import url('https://fonts.googleapis.com/css2?family=UnifrakturMaguntia&display=swap');
+@import url("https://fonts.googleapis.com/css2?family=UnifrakturMaguntia&display=swap");
 
 .globalnav {
+  user-select: none;
   --globalnav-height: 54px;
   --globalnav-background: #ffffff;
   --globalnav-text: #18181b; /* zinc-900 */
   --globalnav-text-dim: #71717a; /* zinc-500 */
   --globalnav-font-size: 13px;
   /* Match the app-wide Inter-based CJK sans stack */
-  --globalnav-font-family: "Inter Variable", "Inter", "PingFang HK", "PingFang TC", "PingFang SC", "Hiragino Sans GB", "Noto Sans CJK TC", "Noto Sans CJK SC", "Noto Sans TC", "Noto Sans SC", "Microsoft JhengHei", "Microsoft YaHei", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";
+  --globalnav-font-family:
+    "Inter Variable", "Inter", "PingFang HK", "PingFang TC", "PingFang SC", "Hiragino Sans GB", "Noto Sans CJK TC", "Noto Sans CJK SC", "Noto Sans TC", "Noto Sans SC", "Microsoft JhengHei", "Microsoft YaHei", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";
   --globalnav-logo-font: "UnifrakturMaguntia", cursive;
-  
+
   position: fixed;
   top: 0;
   left: 0;
@@ -136,7 +138,7 @@
   align-items: center;
   justify-content: center;
   /* Removed borders as requested ("navigation不需要下划线") */
-  border-top: none; 
+  border-top: none;
   border-bottom: none;
   padding: 0 20px;
 }
@@ -182,8 +184,7 @@
   max-height: 0;
   opacity: 0;
   /* Closing animation - synchronized */
-  transition: max-height 0.35s cubic-bezier(0.4, 0, 0.6, 1),
-              opacity 0.2s ease;
+  transition: max-height 0.35s cubic-bezier(0.4, 0, 0.6, 1), opacity 0.2s ease;
   z-index: 1;
   pointer-events: none;
 }
@@ -198,29 +199,27 @@
   /* .globalnav {
     --globalnav-height: 60px;
   } */
-  
+
   .globalnav-header-row {
     justify-content: space-between;
   }
-  
-  .globalnav-date-section, 
+
+  .globalnav-date-section,
   .globalnav-market-section {
     display: none;
   }
-  
+
   .globalnav-brand {
     font-size: 24px;
   }
 }
-
 
 .globalnav-dropdown-host.show {
   max-height: 400px;
   opacity: 1;
   pointer-events: auto;
   /* Opening animation */
-  transition: max-height 0.4s cubic-bezier(0.4, 0, 0.2, 1),
-              opacity 0.15s ease;
+  transition: max-height 0.4s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.15s ease;
 }
 
 /* Submenu Content */
@@ -277,6 +276,8 @@
   letter-spacing: -0.01em;
   transition: color 0.2s ease;
   display: inline-block;
+  user-select: none;
+  cursor: pointer;
 }
 
 .globalnav-submenu-link:hover {
@@ -293,7 +294,7 @@
 }
 
 .globalnav-submenu-link--coming-soon::after {
-  content: 'Coming Soon';
+  content: "Coming Soon";
   font-size: 10px;
   font-weight: 400;
   margin-left: 8px;
@@ -340,7 +341,7 @@
   transition: transform 0.4s cubic-bezier(0.16, 1, 0.3, 1);
   visibility: hidden;
   border-right: 1px solid #e2e2e2;
-  box-shadow: 10px 0 30px rgba(0,0,0,0.02);
+  box-shadow: 10px 0 30px rgba(0, 0, 0, 0.02);
 }
 
 .globalnav-sidebar.show {

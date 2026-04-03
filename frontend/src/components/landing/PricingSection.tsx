@@ -1,6 +1,6 @@
 import { motion } from 'framer-motion'
-import { ScrollReveal, StaggerReveal, Counter } from './motion'
 import { Icon, Icons } from '../common'
+import { Counter, ScrollReveal, StaggerReveal } from './motion'
 
 const tiers = [
   {
@@ -41,13 +41,9 @@ export function PricingSection() {
         {/* Section number */}
         <ScrollReveal>
           <div className="flex items-center gap-4 mb-20">
-            <span className="text-[11px] text-zinc-900/20 tracking-tight">
-              04
-            </span>
+            <span className="text-[11px] text-zinc-900/20 tracking-tight">04</span>
             <div className="w-12 h-px bg-zinc-900/10" />
-            <span className="text-[11px] text-zinc-900/20 tracking-tight">
-              membership
-            </span>
+            <span className="text-[11px] text-zinc-900/20 tracking-tight">membership</span>
           </div>
         </ScrollReveal>
 
@@ -106,9 +102,7 @@ export function PricingSection() {
               </div>
 
               <p
-                className={`text-sm mb-10 ${
-                  tier.featured ? 'text-white/35' : 'text-zinc-900/35'
-                }`}
+                className={`text-sm mb-10 ${tier.featured ? 'text-white/35' : 'text-zinc-900/35'}`}
               >
                 {tier.desc}
               </p>
@@ -120,11 +114,7 @@ export function PricingSection() {
               >
                 {tier.features.map((f) => (
                   <li key={f} className="flex items-center gap-3">
-                    <span
-                      className={
-                        tier.featured ? 'text-zinc-400' : 'text-zinc-600/40'
-                      }
-                    >
+                    <span className={tier.featured ? 'text-zinc-400' : 'text-zinc-600/40'}>
                       <Icon size={14}>{Icons.Check}</Icon>
                     </span>
                     {f}

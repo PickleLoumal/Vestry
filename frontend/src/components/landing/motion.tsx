@@ -4,21 +4,15 @@
  */
 
 import {
-  type ReactNode,
-  type RefObject,
-  useRef,
-  useEffect,
-  Children,
-} from 'react'
-import {
+  type MotionValue,
+  animate,
   motion,
-  useScroll,
-  useTransform,
   useInView,
   useMotionValue,
-  animate,
-  type MotionValue,
+  useScroll,
+  useTransform,
 } from 'framer-motion'
+import { Children, type ReactNode, type RefObject, useEffect, useRef } from 'react'
 
 // Shared easing — Swiss: smooth, never bouncy
 const ease = [0.25, 0.1, 0.25, 1.0] as const
@@ -34,12 +28,7 @@ interface ScrollRevealProps {
   className?: string
 }
 
-export function ScrollReveal({
-  children,
-  delay = 0,
-  y = 40,
-  className,
-}: ScrollRevealProps) {
+export function ScrollReveal({ children, delay = 0, y = 40, className }: ScrollRevealProps) {
   return (
     <motion.div
       initial={{ opacity: 0, y }}
@@ -143,10 +132,7 @@ function ScrollWord({
 }) {
   const opacity = useTransform(progress, range, [0.08, 1])
   return (
-    <motion.span
-      style={{ opacity }}
-      className="inline-block mr-[0.3em] will-change-[opacity]"
-    >
+    <motion.span style={{ opacity }} className="inline-block mr-[0.3em] will-change-[opacity]">
       {word}
     </motion.span>
   )
@@ -200,11 +186,7 @@ interface StaggerRevealProps {
   className?: string
 }
 
-export function StaggerReveal({
-  children,
-  staggerDelay = 0.1,
-  className,
-}: StaggerRevealProps) {
+export function StaggerReveal({ children, staggerDelay = 0.1, className }: StaggerRevealProps) {
   return (
     <motion.div
       initial="hidden"
@@ -299,12 +281,7 @@ interface BlurTextProps {
   animateBy?: 'word' | 'char'
 }
 
-export function BlurText({
-  text,
-  className,
-  delay = 0,
-  animateBy = 'word',
-}: BlurTextProps) {
+export function BlurText({ text, className, delay = 0, animateBy = 'word' }: BlurTextProps) {
   const segments = animateBy === 'word' ? text.split(' ') : text.split('')
 
   return (

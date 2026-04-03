@@ -1,40 +1,40 @@
+import type { DataReference } from '@/shared/api/streaming'
 import React, { useMemo } from 'react'
 import { cn } from '../../lib/utils'
-import type { DataReference } from '@/shared/api/streaming'
 
 /**
  * Citation System - Supports STRICT formats only:
- * 
+ *
  * 1. Vestry 3-Part Citations (ONLY format for data citations):
  *    Format: [[label:value:source]]
  *    - label: What the value represents (e.g., "Assets", "Runway")
  *    - value: The numeric value with currency/unit (e.g., "HKD 3.48M")
  *    - source: MUST be one of: quant, calc, scout (case-insensitive)
- *    
+ *
  *    Sources:
  *    - quant: Raw ledger data (emerald green) - assets, liabilities, runway
  *    - calc: Calculated/derived values (amber) - opportunity cost, projections
  *    - scout: Market data from web search (blue) - prices, rates
- *    
+ *
  *    Note: As of v8.0, Strategist no longer generates these inline.
  *    Guardian injects them post-hoc after verification (Phase 2).
  *    This parser remains for backward compat with historical messages
  *    and for rendering Guardian-verified citations in the future.
- *    
+ *
  *    Examples:
  *    - [[Assets:HKD 3.48M:quant]] ✓
  *    - [[Opportunity Cost:HKD 61,965:calc]] ✓
  *    - [[HKD 3.48M:quant]] ✗ (missing label - will NOT be highlighted)
- * 
+ *
  * 2. x.ai Inline Citations: [[N]](url)
  *    Format: [[1]](https://example.com)
  *    - Web sources: blue badge with link icon
  *    - X/Twitter sources: purple badge with X icon
- * 
+ *
  * 3. Bare Citations: [N]
  *    Format: [1], [41] - standalone reference numbers
  *    Renders as superscript reference indicators
- * 
+ *
  * 4. Grok XML Citations:
  *    Format: <grok:render type="render_inline_citation"><argument name="citation_id">N</argument></grok:render>
  *    Renders as superscript reference indicators (same as bare citations)
@@ -45,17 +45,15 @@ import type { DataReference } from '@/shared/api/streaming'
 // =============================================================================
 
 /** Normalize value for fuzzy matching (remove commas, normalize whitespace) */
-const normalizeValue = (value: string): string => 
+const normalizeValue = (value: string): string =>
   value.toLowerCase().replace(/,/g, '').replace(/\s+/g, ' ').trim()
 
 /** Create lookup key from citation parts */
-const citationKey = (label: string, value: string, source: string): string => 
+const citationKey = (label: string, value: string, source: string): string =>
   `${label.toLowerCase()}|${normalizeValue(value)}|${source.toLowerCase()}`
 
 /** Build lookup map from references array */
-const buildReferenceLookup = (
-  references: DataReference[]
-): Map<string, DataReference> => {
+const buildReferenceLookup = (references: DataReference[]): Map<string, DataReference> => {
   const lookup = new Map<string, DataReference>()
   for (const ref of references) {
     const key = citationKey(ref.label, ref.value, ref.source)
@@ -69,7 +67,7 @@ const findReference = (
   lookup: Map<string, DataReference>,
   label: string,
   value: string,
-  source: string,
+  source: string
 ): DataReference | undefined => {
   return lookup.get(citationKey(label, value, source))
 }
@@ -90,11 +88,11 @@ interface ParseCitationsOptions {
  *   ONLY matches when source is quant/calc/scout (case-insensitive)
  * - x.ai with URL: [[N]](url) e.g. [[1]](https://example.com)
  * - Bare citation: [N] e.g. [1], [41] (standalone reference number)
- * 
+ *
  * Note: Grok XML citations are pre-processed to [N] format in Markdown.tsx
  */
 export const parseCitations = (
-  text: string, 
+  text: string,
   options: ParseCitationsOptions = {}
 ): React.ReactNode => {
   const { references = [], onCitationClick } = options
@@ -103,7 +101,8 @@ export const parseCitations = (
   // 1. Three-part with valid source: [[label:value:quant|calc|scout]]
   // 2. x.ai with URL: [[N]](url)
   // 3. Bare citation: [N] (not inside [[ ]] and not followed by ()
-  const combinedRegex = /\[\[([^:\]]+):([^:\]]+):(quant|calc|scout)\]\]|\[\[(\d+)\]\]\(([^)]+)\)|(?<!\[)\[(\d+)\](?!\()/gi
+  const combinedRegex =
+    /\[\[([^:\]]+):([^:\]]+):(quant|calc|scout)\]\]|\[\[(\d+)\]\]\(([^)]+)\)|(?<!\[)\[(\d+)\](?!\()/gi
   const parts: React.ReactNode[] = []
   let lastIndex = 0
   let match: RegExpExecArray | null
@@ -111,7 +110,7 @@ export const parseCitations = (
   const sourceStyles: Record<string, string> = {
     quant: 'bg-[#D1FAE5] text-[#064e3b]', // Emerald - raw ledger data
     scout: 'bg-[#DBEAFE] text-[#1e3a8a]', // Blue - market/web data
-    calc: 'bg-[#FEF3C7] text-[#92400e]',  // Amber - calculated values
+    calc: 'bg-[#FEF3C7] text-[#92400e]', // Amber - calculated values
   }
 
   while ((match = combinedRegex.exec(text)) !== null) {
@@ -125,7 +124,7 @@ export const parseCitations = (
       // Vestry 3-part format: [[label:value:source]]
       const [, label, value, source] = match
       const style = sourceStyles[source.toLowerCase()] || 'bg-gray-100 text-gray-900'
-      
+
       // Try to find matching reference for provenance tracking
       const ref = findReference(lookup, label, value, source)
 
@@ -165,13 +164,13 @@ export const parseCitations = (
       // x.ai format with URL: [[N]](url)
       const citationId = match[4]
       const url = match[5]
-      
+
       // Determine source type from URL
       const isXTwitter = url.includes('twitter.com') || url.includes('x.com')
-      const sourceStyle = isXTwitter 
-        ? 'bg-[#F3E8FF] text-[#7c3aed] hover:bg-[#EDE9FE]'  // Purple for X/Twitter
-        : 'bg-[#DBEAFE] text-[#1e3a8a] hover:bg-[#BFDBFE]'  // Blue for web
-      
+      const sourceStyle = isXTwitter
+        ? 'bg-[#F3E8FF] text-[#7c3aed] hover:bg-[#EDE9FE]' // Purple for X/Twitter
+        : 'bg-[#DBEAFE] text-[#1e3a8a] hover:bg-[#BFDBFE]' // Blue for web
+
       // Extract domain for display
       let domain = ''
       try {
@@ -194,10 +193,16 @@ export const parseCitations = (
         >
           {isXTwitter ? (
             <svg className="w-2.5 h-2.5" viewBox="0 0 24 24" fill="currentColor">
-              <path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"/>
+              <path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z" />
             </svg>
           ) : (
-            <svg className="w-2.5 h-2.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+            <svg
+              className="w-2.5 h-2.5"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+            >
               <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
               <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
             </svg>
@@ -208,7 +213,7 @@ export const parseCitations = (
     } else if (match[6] !== undefined) {
       // Bare citation: [N] - display as superscript reference
       const citationId = match[6]
-      
+
       parts.push(
         <sup
           key={`bare-${match.index}`}
@@ -241,12 +246,12 @@ interface CitationTextProps {
 
 /**
  * Custom text renderer that handles inline citations with reference matching.
- * 
+ *
  * When references are provided, citations matching by (label, value, source) tuple
  * will display a superscript reference number [N] that can be clicked to scroll
  * to the reference list.
  */
-export const CitationText: React.FC<CitationTextProps> = ({ 
+export const CitationText: React.FC<CitationTextProps> = ({
   children,
   references = [],
   onCitationClick,
@@ -257,12 +262,12 @@ export const CitationText: React.FC<CitationTextProps> = ({
   if (typeof children === 'string') {
     return <>{processText(children)}</>
   }
-  
+
   // Handle array of children (React.Children)
   if (Array.isArray(children)) {
     return (
       <>
-        {children.map((child, i) => 
+        {children.map((child, i) =>
           typeof child === 'string' ? (
             <React.Fragment key={i}>{processText(child)}</React.Fragment>
           ) : (
@@ -278,4 +283,3 @@ export const CitationText: React.FC<CitationTextProps> = ({
 
 // Re-export DataReference type for consumers
 export type { DataReference }
-

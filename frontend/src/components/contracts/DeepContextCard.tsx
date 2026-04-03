@@ -8,13 +8,13 @@
  * Run `just codegen-offline` to regenerate types after backend changes.
  */
 
-import React from 'react';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/Card';
-import { Badge } from '@/components/common/Badge';
-import type { DeepContextFramework } from '@/shared/api/types';
+import { Badge } from '@/components/common/Badge'
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/Card'
+import type { DeepContextFramework } from '@/shared/api/types'
+import React from 'react'
 
 // Re-export the type for external use
-export type DeepContextProps = DeepContextFramework;
+export type DeepContextProps = DeepContextFramework
 
 const statusConfig = {
   MET: {
@@ -41,7 +41,7 @@ const statusConfig = {
     bgColor: 'bg-amber-500/20',
     label: 'Verify',
   },
-};
+}
 
 export const DeepContextCard: React.FC<DeepContextProps> = ({
   concept_id,
@@ -53,15 +53,15 @@ export const DeepContextCard: React.FC<DeepContextProps> = ({
   related_concepts,
   external_references,
 }) => {
-  const [showDetails, setShowDetails] = React.useState(false);
+  const [showDetails, setShowDetails] = React.useState(false)
 
   // Calculate eligibility summary
   const eligibilityStats = React.useMemo(() => {
-    if (!eligibility_checklist?.length) return null;
-    const met = eligibility_checklist.filter((e) => e.status === 'MET').length;
-    const total = eligibility_checklist.length;
-    return { met, total, percentage: Math.round((met / total) * 100) };
-  }, [eligibility_checklist]);
+    if (!eligibility_checklist?.length) return null
+    const met = eligibility_checklist.filter((e) => e.status === 'MET').length
+    const total = eligibility_checklist.length
+    return { met, total, percentage: Math.round((met / total) * 100) }
+  }, [eligibility_checklist])
 
   return (
     <Card className="bg-zinc-900/80 border-zinc-700/50 overflow-hidden">
@@ -70,9 +70,7 @@ export const DeepContextCard: React.FC<DeepContextProps> = ({
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-3">
             <span className="text-2xl">📚</span>
-            <CardTitle className="text-lg font-semibold text-zinc-100">
-              {concept_name}
-            </CardTitle>
+            <CardTitle className="text-lg font-semibold text-zinc-100">{concept_name}</CardTitle>
           </div>
           <Badge className="bg-indigo-500/20 text-indigo-300 border-indigo-500/30 font-mono text-xs">
             {concept_id}
@@ -127,8 +125,8 @@ export const DeepContextCard: React.FC<DeepContextProps> = ({
                         eligibilityStats.percentage >= 80
                           ? 'bg-emerald-500'
                           : eligibilityStats.percentage >= 50
-                          ? 'bg-amber-500'
-                          : 'bg-red-500'
+                            ? 'bg-amber-500'
+                            : 'bg-red-500'
                       }`}
                       style={{ width: `${eligibilityStats.percentage}%` }}
                     />
@@ -142,7 +140,7 @@ export const DeepContextCard: React.FC<DeepContextProps> = ({
 
             <div className="space-y-2">
               {eligibility_checklist.map((item, idx) => {
-                const config = statusConfig[item.status];
+                const config = statusConfig[item.status]
                 return (
                   <div
                     key={idx}
@@ -156,16 +154,14 @@ export const DeepContextCard: React.FC<DeepContextProps> = ({
                     <div className="flex-1">
                       <div className="text-sm text-zinc-200">{item.requirement}</div>
                       {item.notes && (
-                        <div className="text-xs text-zinc-400 mt-1">
-                          → {item.notes}
-                        </div>
+                        <div className="text-xs text-zinc-400 mt-1">→ {item.notes}</div>
                       )}
                     </div>
                     <Badge className={`text-xs ${config.bgColor} ${config.color}`}>
                       {config.label}
                     </Badge>
                   </div>
-                );
+                )
               })}
             </div>
           </div>
@@ -202,9 +198,7 @@ export const DeepContextCard: React.FC<DeepContextProps> = ({
         {/* External References */}
         {external_references && external_references.length > 0 && (
           <div className="pt-3 border-t border-zinc-800">
-            <h4 className="text-xs text-zinc-500 uppercase tracking-wide mb-2">
-              📖 References
-            </h4>
+            <h4 className="text-xs text-zinc-500 uppercase tracking-wide mb-2">📖 References</h4>
             <ul className="text-xs text-zinc-400 space-y-1">
               {external_references.map((ref, idx) => (
                 <li key={idx} className="truncate">
@@ -216,8 +210,7 @@ export const DeepContextCard: React.FC<DeepContextProps> = ({
         )}
       </CardContent>
     </Card>
-  );
-};
+  )
+}
 
-export default DeepContextCard;
-
+export default DeepContextCard

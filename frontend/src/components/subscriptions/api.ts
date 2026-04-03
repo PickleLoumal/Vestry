@@ -1,6 +1,13 @@
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { customFetch } from '@/shared/api/fetcher'
-import type { SubscriptionResponse, SubscriptionListResponse, SubscriptionCreateRequest, SubscriptionUpdateRequest, SubscriptionAutoPostResponse, SubscriptionAutoPostRunRequest } from '@/shared/api/generated/model'
+import type {
+  SubscriptionAutoPostResponse,
+  SubscriptionAutoPostRunRequest,
+  SubscriptionCreateRequest,
+  SubscriptionListResponse,
+  SubscriptionResponse,
+  SubscriptionUpdateRequest,
+} from '@/shared/api/generated/model'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 export const subscriptionKeys = {
   all: ['subscriptions'] as const,

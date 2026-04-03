@@ -1,19 +1,22 @@
+import { Toaster } from '@/components/ui/sonner'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { BrowserRouter, Routes, Route, useLocation } from 'react-router-dom'
+import { BrowserRouter, Route, Routes } from 'react-router-dom'
+import { AppLayout } from './components/layout/AppLayout'
+import { useMarketData } from './hooks'
 import {
+  AccountDetailPage,
+  AccountsPage,
+  CategoriesPage,
+  ChangelogPage,
+  ChatPage,
+  InstallmentsPage,
   LandingPage,
   QuantPage,
-  ChatPage,
   RuntimeInspectorPage,
-  TransactionsPage,
   SavingsPage,
-  ChangelogPage,
-  LedgerSettingsPage,
-  InstallmentsPage,
   SubscriptionsPage,
+  TransactionsPage,
 } from './pages'
-import { GlobalNav } from './components/ui/GlobalNav'
-import { useMarketData } from './hooks'
 
 // Create a client
 const queryClient = new QueryClient({
@@ -28,26 +31,24 @@ const queryClient = new QueryClient({
 
 function AppContent() {
   const { marketData, marketLoading } = useMarketData()
-  const { pathname } = useLocation()
-  const isLanding = pathname === '/'
 
   return (
-    <>
-      {!isLanding && <GlobalNav marketData={marketData} marketLoading={marketLoading} />}
-      {/* Each page handles its own top padding to avoid background color mismatch */}
-      <Routes>
-        <Route path="/" element={<LandingPage />} />
+    <Routes>
+      <Route path="/" element={<LandingPage />} />
+      <Route element={<AppLayout marketData={marketData} marketLoading={marketLoading} />}>
         <Route path="/quant" element={<QuantPage />} />
         <Route path="/transactions" element={<TransactionsPage />} />
         <Route path="/savings" element={<SavingsPage />} />
         <Route path="/chat" element={<ChatPage />} />
         <Route path="/chat/runtime-inspector" element={<RuntimeInspectorPage />} />
         <Route path="/changelog" element={<ChangelogPage />} />
-        <Route path="/settings/ledger" element={<LedgerSettingsPage />} />
+        <Route path="/accounts" element={<AccountsPage />} />
+        <Route path="/accounts/:id" element={<AccountDetailPage />} />
+        <Route path="/categories" element={<CategoriesPage />} />
         <Route path="/installments" element={<InstallmentsPage />} />
         <Route path="/subscriptions" element={<SubscriptionsPage />} />
-      </Routes>
-    </>
+      </Route>
+    </Routes>
   )
 }
 
@@ -56,6 +57,7 @@ function App() {
     <QueryClientProvider client={queryClient}>
       <BrowserRouter>
         <AppContent />
+        <Toaster />
       </BrowserRouter>
     </QueryClientProvider>
   )

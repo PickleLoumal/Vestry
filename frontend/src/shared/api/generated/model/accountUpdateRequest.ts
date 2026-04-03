@@ -10,6 +10,7 @@ import type { AccountUpdateRequestCurrencyCode } from './accountUpdateRequestCur
 import type { AccountUpdateRequestAccountRole } from './accountUpdateRequestAccountRole'
 import type { AccountUpdateRequestIncludeNetWorth } from './accountUpdateRequestIncludeNetWorth'
 import type { AccountUpdateRequestNotes } from './accountUpdateRequestNotes'
+import type { AccountUpdateRequestCardNetwork } from './accountUpdateRequestCardNetwork'
 
 /**
  * Request schema for updating an account.
@@ -25,4 +26,6 @@ export interface AccountUpdateRequest {
   include_net_worth?: AccountUpdateRequestIncludeNetWorth
   /** Account notes */
   notes?: AccountUpdateRequestNotes
+  /** Payment card brand for UI (visa, mastercard, generic) */
+  card_network?: AccountUpdateRequestCardNetwork
 }

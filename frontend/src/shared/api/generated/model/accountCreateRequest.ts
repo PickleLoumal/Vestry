@@ -6,6 +6,7 @@
  * OpenAPI spec version: 0.2.0
  */
 import type { AccountCreateRequestNotes } from './accountCreateRequestNotes'
+import type { AccountCreateRequestCardNetwork } from './accountCreateRequestCardNetwork'
 
 /**
  * Request schema for creating an account.
@@ -28,4 +29,6 @@ export interface AccountCreateRequest {
   notes?: AccountCreateRequestNotes
   /** @minimum 0 */
   display_order?: number
+  /** Payment card brand for UI (visa, mastercard, generic) */
+  card_network?: AccountCreateRequestCardNetwork
 }

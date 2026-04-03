@@ -1,5 +1,5 @@
-import { useEffect, useState, useRef, useId } from 'react';
-import '@/components/ui/GlassSurface.css';
+import { useEffect, useId, useRef, useState } from 'react'
+import '@/components/ui/GlassSurface.css'
 
 const GlassSurface = ({
   children,
@@ -21,27 +21,27 @@ const GlassSurface = ({
   yChannel = 'G',
   mixBlendMode = 'difference',
   className = '',
-  style = {}
+  style = {},
 }) => {
-  const uniqueId = useId().replace(/:/g, '-');
-  const filterId = `glass-filter-${uniqueId}`;
-  const redGradId = `red-grad-${uniqueId}`;
-  const blueGradId = `blue-grad-${uniqueId}`;
+  const uniqueId = useId().replace(/:/g, '-')
+  const filterId = `glass-filter-${uniqueId}`
+  const redGradId = `red-grad-${uniqueId}`
+  const blueGradId = `blue-grad-${uniqueId}`
 
-  const [svgSupported, setSvgSupported] = useState(false);
+  const [svgSupported, setSvgSupported] = useState(false)
 
-  const containerRef = useRef(null);
-  const feImageRef = useRef(null);
-  const redChannelRef = useRef(null);
-  const greenChannelRef = useRef(null);
-  const blueChannelRef = useRef(null);
-  const gaussianBlurRef = useRef(null);
+  const containerRef = useRef(null)
+  const feImageRef = useRef(null)
+  const redChannelRef = useRef(null)
+  const greenChannelRef = useRef(null)
+  const blueChannelRef = useRef(null)
+  const gaussianBlurRef = useRef(null)
 
   const generateDisplacementMap = () => {
-    const rect = containerRef.current?.getBoundingClientRect();
-    const actualWidth = rect?.width || 400;
-    const actualHeight = rect?.height || 200;
-    const edgeSize = Math.min(actualWidth, actualHeight) * (borderWidth * 0.5);
+    const rect = containerRef.current?.getBoundingClientRect()
+    const actualWidth = rect?.width || 400
+    const actualHeight = rect?.height || 200
+    const edgeSize = Math.min(actualWidth, actualHeight) * (borderWidth * 0.5)
 
     const svgContent = `
       <svg viewBox="0 0 ${actualWidth} ${actualHeight}" xmlns="http://www.w3.org/2000/svg">
@@ -60,30 +60,30 @@ const GlassSurface = ({
         <rect x="0" y="0" width="${actualWidth}" height="${actualHeight}" rx="${borderRadius}" fill="url(#${blueGradId})" style="mix-blend-mode: ${mixBlendMode}" />
         <rect x="${edgeSize}" y="${edgeSize}" width="${actualWidth - edgeSize * 2}" height="${actualHeight - edgeSize * 2}" rx="${borderRadius}" fill="hsl(0 0% ${brightness}% / ${opacity})" style="filter:blur(${blur}px)" />
       </svg>
-    `;
+    `
 
-    return `data:image/svg+xml,${encodeURIComponent(svgContent)}`;
-  };
+    return `data:image/svg+xml,${encodeURIComponent(svgContent)}`
+  }
 
   const updateDisplacementMap = () => {
-    feImageRef.current?.setAttribute('href', generateDisplacementMap());
-  };
+    feImageRef.current?.setAttribute('href', generateDisplacementMap())
+  }
 
   useEffect(() => {
-    updateDisplacementMap();
-    [
+    updateDisplacementMap()
+    ;[
       { ref: redChannelRef, offset: redOffset },
       { ref: greenChannelRef, offset: greenOffset },
-      { ref: blueChannelRef, offset: blueOffset }
+      { ref: blueChannelRef, offset: blueOffset },
     ].forEach(({ ref, offset }) => {
       if (ref.current) {
-        ref.current.setAttribute('scale', (distortionScale + offset).toString());
-        ref.current.setAttribute('xChannelSelector', xChannel);
-        ref.current.setAttribute('yChannelSelector', yChannel);
+        ref.current.setAttribute('scale', (distortionScale + offset).toString())
+        ref.current.setAttribute('xChannelSelector', xChannel)
+        ref.current.setAttribute('yChannelSelector', yChannel)
       }
-    });
+    })
 
-    gaussianBlurRef.current?.setAttribute('stdDeviation', displace.toString());
+    gaussianBlurRef.current?.setAttribute('stdDeviation', displace.toString())
   }, [
     width,
     height,
@@ -99,62 +99,62 @@ const GlassSurface = ({
     blueOffset,
     xChannel,
     yChannel,
-    mixBlendMode
-  ]);
+    mixBlendMode,
+  ])
 
   useEffect(() => {
-    if (!containerRef.current) return;
+    if (!containerRef.current) return
 
     const resizeObserver = new ResizeObserver(() => {
-      setTimeout(updateDisplacementMap, 0);
-    });
+      setTimeout(updateDisplacementMap, 0)
+    })
 
-    resizeObserver.observe(containerRef.current);
+    resizeObserver.observe(containerRef.current)
 
     return () => {
-      resizeObserver.disconnect();
-    };
-  }, []);
+      resizeObserver.disconnect()
+    }
+  }, [])
 
   useEffect(() => {
-    if (!containerRef.current) return;
+    if (!containerRef.current) return
 
     const resizeObserver = new ResizeObserver(() => {
-      setTimeout(updateDisplacementMap, 0);
-    });
+      setTimeout(updateDisplacementMap, 0)
+    })
 
-    resizeObserver.observe(containerRef.current);
+    resizeObserver.observe(containerRef.current)
 
     return () => {
-      resizeObserver.disconnect();
-    };
-  }, []);
+      resizeObserver.disconnect()
+    }
+  }, [])
 
   useEffect(() => {
-    setTimeout(updateDisplacementMap, 0);
-  }, [width, height]);
+    setTimeout(updateDisplacementMap, 0)
+  }, [width, height])
 
   useEffect(() => {
-    setSvgSupported(supportsSVGFilters());
-  }, []);
+    setSvgSupported(supportsSVGFilters())
+  }, [])
 
   const supportsSVGFilters = () => {
     if (typeof window === 'undefined' || typeof document === 'undefined') {
-      return false;
+      return false
     }
 
-    const isWebkit = /Safari/.test(navigator.userAgent) && !/Chrome/.test(navigator.userAgent);
-    const isFirefox = /Firefox/.test(navigator.userAgent);
+    const isWebkit = /Safari/.test(navigator.userAgent) && !/Chrome/.test(navigator.userAgent)
+    const isFirefox = /Firefox/.test(navigator.userAgent)
 
     if (isWebkit || isFirefox) {
-      return false;
+      return false
     }
 
-    const div = document.createElement('div');
-    div.style.backdropFilter = `url(#${filterId})`;
+    const div = document.createElement('div')
+    div.style.backdropFilter = `url(#${filterId})`
 
-    return div.style.backdropFilter !== '';
-  };
+    return div.style.backdropFilter !== ''
+  }
 
   const containerStyle = {
     ...style,
@@ -163,8 +163,8 @@ const GlassSurface = ({
     borderRadius: `${borderRadius}px`,
     '--glass-frost': backgroundOpacity,
     '--glass-saturation': saturation,
-    '--filter-id': `url(#${filterId})`
-  };
+    '--filter-id': `url(#${filterId})`,
+  }
 
   return (
     <div
@@ -174,10 +174,31 @@ const GlassSurface = ({
     >
       <svg className="glass-surface__filter" xmlns="http://www.w3.org/2000/svg">
         <defs>
-          <filter id={filterId} colorInterpolationFilters="sRGB" x="0%" y="0%" width="100%" height="100%">
-            <feImage ref={feImageRef} x="0" y="0" width="100%" height="100%" preserveAspectRatio="none" result="map" />
+          <filter
+            id={filterId}
+            colorInterpolationFilters="sRGB"
+            x="0%"
+            y="0%"
+            width="100%"
+            height="100%"
+          >
+            <feImage
+              ref={feImageRef}
+              x="0"
+              y="0"
+              width="100%"
+              height="100%"
+              preserveAspectRatio="none"
+              result="map"
+            />
 
-            <feDisplacementMap ref={redChannelRef} in="SourceGraphic" in2="map" id="redchannel" result="dispRed" />
+            <feDisplacementMap
+              ref={redChannelRef}
+              in="SourceGraphic"
+              in2="map"
+              id="redchannel"
+              result="dispRed"
+            />
             <feColorMatrix
               in="dispRed"
               type="matrix"
@@ -205,7 +226,13 @@ const GlassSurface = ({
               result="green"
             />
 
-            <feDisplacementMap ref={blueChannelRef} in="SourceGraphic" in2="map" id="bluechannel" result="dispBlue" />
+            <feDisplacementMap
+              ref={blueChannelRef}
+              in="SourceGraphic"
+              in2="map"
+              id="bluechannel"
+              result="dispBlue"
+            />
             <feColorMatrix
               in="dispBlue"
               type="matrix"
@@ -225,7 +252,7 @@ const GlassSurface = ({
 
       <div className="glass-surface__content">{children}</div>
     </div>
-  );
-};
+  )
+}
 
-export default GlassSurface;
+export default GlassSurface

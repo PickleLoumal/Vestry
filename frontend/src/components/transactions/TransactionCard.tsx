@@ -1,9 +1,9 @@
-import { useState } from 'react'
 import { ArrowLeftRight, Pencil, Trash2 } from 'lucide-react'
+import { useState } from 'react'
 import { cn, formatCurrency } from '../../lib/utils'
 import { useDeleteTransaction } from './api'
 import { getCategoryIcon, splitCategoryPath } from './categoryUi'
-import type { TransactionResponse } from './types'
+import { type TransactionResponse, isBalanceReconciliationTransaction } from './types'
 
 const TX_LIST_DECIMALS = { minimumFractionDigits: 2, maximumFractionDigits: 2 } as const
 
@@ -16,6 +16,8 @@ interface TransactionCardProps {
 export function TransactionCard({ transaction, onEdit, className }: TransactionCardProps) {
   const [isHovered, setIsHovered] = useState(false)
   const deleteTransaction = useDeleteTransaction()
+  const readOnly = isBalanceReconciliationTransaction(transaction)
+  const canMutate = !readOnly && Boolean(onEdit)
   const categoryDisplay =
     transaction.category_path ?? transaction.category_name ?? transaction.category
   const categoryMeta = splitCategoryPath(categoryDisplay)
@@ -24,8 +26,9 @@ export function TransactionCard({ transaction, onEdit, className }: TransactionC
   const type = transaction.type as 'expense' | 'income' | 'transfer'
 
   const handleDelete = async () => {
+    if (readOnly) return
     if (!confirm('Delete this transaction?')) return
-    
+
     try {
       await deleteTransaction.mutateAsync(transaction.id)
     } catch (error) {
@@ -45,33 +48,40 @@ export function TransactionCard({ transaction, onEdit, className }: TransactionC
     transaction.original_currency != null &&
     transaction.original_currency.toUpperCase() !== transaction.currency.toUpperCase()
   const originalAmountDisplay = shouldShowOriginalAmount
-    ? formatCurrency(
-        transaction.original_amount!,
-        transaction.original_currency!,
-        TX_LIST_DECIMALS
-      )
+    ? formatCurrency(transaction.original_amount!, transaction.original_currency!, TX_LIST_DECIMALS)
     : null
 
-  // Color logic - purely typographic
-  const amountColor = type === 'income' ? 'text-emerald-600' : 'text-zinc-900'
+  const amountColor = readOnly
+    ? 'text-zinc-500'
+    : type === 'income'
+      ? 'text-emerald-600'
+      : 'text-zinc-900'
 
   return (
     <div
       className={cn(
-        'group relative py-5 px-4 -mx-4 rounded-xl transition-all duration-300 cursor-default overflow-hidden font-sans',
-        'hover:bg-white hover:shadow-[0_2px_20px_-4px_rgba(0,0,0,0.05)]',
+        'group relative py-5 px-4 -mx-4 rounded-xl transition-all duration-300 overflow-hidden font-sans',
+        readOnly
+          ? 'cursor-default text-zinc-500'
+          : cn('cursor-default', 'hover:bg-white hover:shadow-[0_2px_20px_-4px_rgba(0,0,0,0.05)]'),
         className
       )}
       onMouseEnter={() => setIsHovered(true)}
       onMouseLeave={() => setIsHovered(false)}
-      onClick={() => onEdit?.(transaction)}
+      onClick={() => {
+        if (canMutate) onEdit?.(transaction)
+      }}
     >
       <div className="flex items-baseline justify-between gap-12">
-        
         {/* Left: Description & Meta */}
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-3">
-            <span className="text-base font-light text-zinc-900 truncate tracking-tight group-hover:text-black transition-colors">
+            <span
+              className={cn(
+                'text-base font-light truncate tracking-tight transition-colors',
+                readOnly ? 'text-zinc-500' : 'text-zinc-900 group-hover:text-black'
+              )}
+            >
               {transaction.description}
             </span>
             {categoryMeta && (
@@ -88,7 +98,7 @@ export function TransactionCard({ transaction, onEdit, className }: TransactionC
               </span>
             )}
           </div>
-          
+
           <div className="mt-1.5 flex items-center gap-3 text-[11px] text-zinc-400 font-mono tracking-tight opacity-60 group-hover:opacity-100 transition-opacity min-w-0">
             {type === 'transfer' &&
             (transaction.source_account || transaction.destination_account) ? (
@@ -116,13 +126,12 @@ export function TransactionCard({ transaction, onEdit, className }: TransactionC
         {/* Right: Amount */}
         <div
           className={cn(
-            'flex flex-col items-end whitespace-nowrap tabular-nums transition-transform duration-300 group-hover:-translate-x-2',
+            'flex flex-col items-end whitespace-nowrap tabular-nums transition-transform duration-300',
+            canMutate && 'group-hover:-translate-x-2',
             amountColor
           )}
         >
-          <div className="text-lg font-light tracking-tight">
-            {displayAmount}
-          </div>
+          <div className="text-lg font-light tracking-tight">{displayAmount}</div>
           {originalAmountDisplay && (
             <div className="mt-1 text-[11px] font-mono tracking-tight text-zinc-400">
               Original {originalAmountDisplay}
@@ -132,33 +141,39 @@ export function TransactionCard({ transaction, onEdit, className }: TransactionC
       </div>
 
       {/* Floating Actions - Gradient fade from right */}
-      <div className={cn(
-        'absolute right-0 top-0 bottom-0 flex items-center gap-3 pr-6 pl-12 transition-all duration-500 z-10',
-        'bg-gradient-to-l from-white via-white/95 to-transparent backdrop-blur-sm',
-        isHovered ? 'opacity-100 translate-x-0' : 'opacity-0 translate-x-4 pointer-events-none'
-      )}>
-        <button
-          onClick={(e) => {
-            e.stopPropagation()
-            onEdit?.(transaction)
-          }}
-          className="p-2 text-zinc-400 hover:text-zinc-900 transition-colors rounded-full hover:bg-zinc-100/50"
-          title="Edit transaction"
+      {canMutate ? (
+        <div
+          className={cn(
+            'absolute right-0 top-0 bottom-0 flex items-center gap-3 pr-6 pl-12 transition-all duration-500 z-10',
+            'bg-gradient-to-l from-white via-white/95 to-transparent backdrop-blur-sm',
+            isHovered ? 'opacity-100 translate-x-0' : 'opacity-0 translate-x-4 pointer-events-none'
+          )}
         >
-          <Pencil className="w-4 h-4" />
-        </button>
-        <button
-          onClick={(e) => {
-            e.stopPropagation()
-            handleDelete()
-          }}
-          disabled={deleteTransaction.isPending}
-          className="p-2 text-zinc-400 hover:text-red-600 transition-colors rounded-full hover:bg-red-50/50"
-          title="Delete transaction"
-        >
-          <Trash2 className="w-4 h-4" />
-        </button>
-      </div>
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation()
+              onEdit?.(transaction)
+            }}
+            className="p-2 text-zinc-400 hover:text-zinc-900 transition-colors rounded-full hover:bg-zinc-100/50"
+            title="Edit transaction"
+          >
+            <Pencil className="size-4" />
+          </button>
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation()
+              void handleDelete()
+            }}
+            disabled={deleteTransaction.isPending}
+            className="p-2 text-zinc-400 hover:text-red-600 transition-colors rounded-full hover:bg-red-50/50"
+            title="Delete transaction"
+          >
+            <Trash2 className="size-4" />
+          </button>
+        </div>
+      ) : null}
     </div>
   )
 }

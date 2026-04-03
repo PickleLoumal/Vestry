@@ -66,7 +66,6 @@ export class ApiClient {
   async getTransactionsRaw(page = 1, limit = 50) {
     return this.request<TransactionsRawResponse>(`/transactions/raw?page=${page}&limit=${limit}`)
   }
-
 }
 
 // Types
@@ -91,4 +90,3 @@ export interface TransactionsRawResponse {
 
 // Singleton instance
 export const apiClient = new ApiClient()
-

@@ -4,12 +4,14 @@
 .loading-cursor::after {
   content: "█";
   animation: blink 1s step-end infinite;
-  color: #8C6B50;
+  color: #8c6b50;
   margin-left: 4px;
 }
 
-@keyframes blink { 
-  50% { opacity: 0; } 
+@keyframes blink {
+  50% {
+    opacity: 0;
+  }
 }
 
 /* Dashboard fade in */
@@ -45,7 +47,8 @@
 
 /* Console Output */
 .console-output {
-  font-family: ui-monospace, "SF Mono", SFMono-Regular, "JetBrains Mono", Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+  font-family: ui-monospace, "SF Mono", SFMono-Regular, "JetBrains Mono", Menlo, Monaco, Consolas,
+    "Liberation Mono", "Courier New", monospace;
   font-size: 0.75rem;
   line-height: 1.5;
 }
@@ -69,6 +72,6 @@
 }
 
 .console-line-process {
-  color: #8C6B50;
-  border-color: #C4B5A8;
+  color: #8c6b50;
+  border-color: #c4b5a8;
 }

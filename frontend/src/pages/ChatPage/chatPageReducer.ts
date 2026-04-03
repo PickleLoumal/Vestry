@@ -6,11 +6,11 @@ import type {
   VerifiedClaim,
 } from '@/shared/api/streaming'
 import {
+  EMPTY_PARTS,
   analysisPartsFromMarkdown,
   appendAnalysisPart,
   appendThinkingSteps,
   deriveMarkdownFromParts,
-  EMPTY_PARTS,
   ensureAnalysisParts,
   formatReasoningTokenSummary,
   upsertApprovalRequests,
@@ -69,7 +69,10 @@ export type ChatPageAction =
   | { type: 'mark_sse_complete'; messageId: number }
   | { type: 'apply_approval_decision'; payload: ApplyApprovalDecisionPayload }
 
-const appendMessage = (state: ChatHistoryState, message: ChatMessage): ChatHistoryState => [...state, message]
+const appendMessage = (state: ChatHistoryState, message: ChatMessage): ChatHistoryState => [
+  ...state,
+  message,
+]
 
 const tokenizedMarkdownFromParts = (parts: AnalysisPart[] | null | undefined): string =>
   ensureAnalysisParts(parts)
@@ -95,10 +98,8 @@ const updateMessageById = (
   return found ? nextState : state
 }
 
-const removeLoadingMessage = (
-  state: ChatHistoryState,
-  messageId: number
-): ChatHistoryState => state.filter((message) => message.id !== messageId || !message.isLoading)
+const removeLoadingMessage = (state: ChatHistoryState, messageId: number): ChatHistoryState =>
+  state.filter((message) => message.id !== messageId || !message.isLoading)
 
 const commitAssistantDone = (
   message: ChatMessage,
@@ -111,10 +112,9 @@ const commitAssistantDone = (
     message.selectedFactId && nextFacts.some((fact) => fact.id === message.selectedFactId)
       ? message.selectedFactId
       : null
-  const persistedReasoningText =
-    message.reasoningText?.trim().length
-      ? message.reasoningText
-      : formatReasoningTokenSummary(payload.usage)
+  const persistedReasoningText = message.reasoningText?.trim().length
+    ? message.reasoningText
+    : formatReasoningTokenSummary(payload.usage)
 
   return {
     ...message,
@@ -161,10 +161,7 @@ export const chatPageActions = {
     messageId,
     factId,
   }),
-  appendThinkingChunks: (
-    messageId: number,
-    chunks: ThinkingTimelineEvent[]
-  ): ChatPageAction => ({
+  appendThinkingChunks: (messageId: number, chunks: ThinkingTimelineEvent[]): ChatPageAction => ({
     type: 'append_thinking_chunks',
     messageId,
     chunks,
@@ -184,18 +181,12 @@ export const chatPageActions = {
     messageId,
     source,
   }),
-  upsertApproval: (
-    messageId: number,
-    approval: ApprovalRequest
-  ): ChatPageAction => ({
+  upsertApproval: (messageId: number, approval: ApprovalRequest): ChatPageAction => ({
     type: 'upsert_approval',
     messageId,
     approval,
   }),
-  upsertToolPermission: (
-    messageId: number,
-    permission: ToolPermissionState
-  ): ChatPageAction => ({
+  upsertToolPermission: (messageId: number, permission: ToolPermissionState): ChatPageAction => ({
     type: 'upsert_tool_permission',
     messageId,
     permission,
@@ -214,10 +205,7 @@ export const chatPageActions = {
     type: 'commit_assistant_done',
     payload,
   }),
-  commitAssistantError: (
-    messageId: number,
-    errorMessage: string
-  ): ChatPageAction => ({
+  commitAssistantError: (messageId: number, errorMessage: string): ChatPageAction => ({
     type: 'commit_assistant_error',
     messageId,
     errorMessage,
@@ -226,9 +214,7 @@ export const chatPageActions = {
     type: 'mark_sse_complete',
     messageId,
   }),
-  applyApprovalDecision: (
-    payload: ApplyApprovalDecisionPayload
-  ): ChatPageAction => ({
+  applyApprovalDecision: (payload: ApplyApprovalDecisionPayload): ChatPageAction => ({
     type: 'apply_approval_decision',
     payload,
   }),

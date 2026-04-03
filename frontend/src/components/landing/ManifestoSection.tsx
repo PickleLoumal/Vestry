@@ -1,8 +1,7 @@
+import { type MotionValue, motion, useScroll, useTransform } from 'framer-motion'
 import { useRef } from 'react'
-import { motion, useScroll, useTransform, type MotionValue } from 'framer-motion'
 
-const MANIFESTO =
-  'Risk comes from not knowing what you\'re doing.'
+const MANIFESTO = "Risk comes from not knowing what you're doing."
 const ATTRIBUTION = '— Warren Buffett'
 
 /**
@@ -20,11 +19,7 @@ export function ManifestoSection() {
   const words = MANIFESTO.split(' ')
 
   return (
-    <section
-      ref={sectionRef}
-      className="relative bg-[#f5f4f0]"
-      style={{ height: '200vh' }}
-    >
+    <section ref={sectionRef} className="relative bg-[#f5f4f0]" style={{ height: '200vh' }}>
       {/* Sticky container — stays centered while user scrolls through */}
       <div className="sticky top-0 h-screen flex items-center px-6 md:px-12">
         <div className="max-w-[1200px] mx-auto w-full">

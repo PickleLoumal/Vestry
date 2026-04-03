@@ -10,13 +10,13 @@ import {
   GraduationCap,
   HeartPulse,
   House,
+  Shirt,
   ShoppingBag,
   Smartphone,
   Sparkles,
   Stethoscope,
-  Shirt,
-  UtensilsCrossed,
   Users,
+  UtensilsCrossed,
   Wallet,
 } from 'lucide-react'
 import type { CategoryOption, TransactionType } from './types'
@@ -72,7 +72,10 @@ export function splitCategoryPath(
 ): { parent: string; child: string | null } | null {
   const normalized = (categoryPath ?? '').trim()
   if (!normalized) return null
-  const parts = normalized.split('/').map((part) => part.trim()).filter(Boolean)
+  const parts = normalized
+    .split('/')
+    .map((part) => part.trim())
+    .filter(Boolean)
   if (parts.length === 0) return null
   if (parts.length === 1) {
     return { parent: parts[0], child: null }

@@ -1,5 +1,6 @@
 export { Card, CardHeader, CardContent, CardTitle, CardDescription, CardFooter } from './Card'
 export { Button } from './Button'
+export { Spinner } from './spinner'
 export { Combobox } from './Combobox'
 export { Input } from './Input'
 export { Select, type SelectOption, type SelectProps } from './Select'

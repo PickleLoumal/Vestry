@@ -11,7 +11,7 @@ import { createPortal } from 'react-dom'
 import type { FactRow, VerifiedClaim } from '@/shared/api/streaming'
 import { cn } from '../../lib/utils'
 
-import { briefFactNoteEn, formatFactHoverTime, sourceLabelEn } from './factHoverCopy'
+import { formatFactHoverTime, sourceLabelEn } from './factHoverCopy'
 
 interface FactSpanProps {
   fact: FactRow
@@ -33,7 +33,13 @@ const verificationUnderline = (v: VerifiedClaim | null | undefined): string => {
 const confidenceLabel = (v: VerifiedClaim): string =>
   `${Math.round(v.confidence * 100)}% ${v.match_type}`
 
-export const FactSpan = ({ fact, verification, onSelect, selected = false, className }: FactSpanProps) => {
+export const FactSpan = ({
+  fact,
+  verification,
+  onSelect,
+  selected = false,
+  className,
+}: FactSpanProps) => {
   const triggerRef = useRef<HTMLButtonElement>(null)
   const [open, setOpen] = useState(false)
   const [cardStyle, setCardStyle] = useState<CSSProperties>({})
@@ -151,10 +157,16 @@ export const FactSpan = ({ fact, verification, onSelect, selected = false, class
             <div className="flex items-center gap-1.5">
               <div className="text-[11px] font-medium text-zinc-500 select-none">{fact.label}</div>
               {verification && (
-                <span className={cn(
-                  'text-[10px] font-medium tabular-nums',
-                  verification.confidence >= 0.9 ? 'text-emerald-600' : verification.confidence >= 0.7 ? 'text-amber-600' : 'text-red-500'
-                )}>
+                <span
+                  className={cn(
+                    'text-[10px] font-medium tabular-nums',
+                    verification.confidence >= 0.9
+                      ? 'text-emerald-600'
+                      : verification.confidence >= 0.7
+                        ? 'text-amber-600'
+                        : 'text-red-500'
+                  )}
+                >
                   {confidenceLabel(verification)}
                 </span>
               )}

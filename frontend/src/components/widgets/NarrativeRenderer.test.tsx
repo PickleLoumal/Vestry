@@ -48,11 +48,7 @@ describe('Analysis widgets', () => {
     const handleSelect = vi.fn()
 
     render(
-      <AnalysisRenderer
-        parts={buildParts()}
-        facts={[buildFact()]}
-        onFactSelect={handleSelect}
-      />
+      <AnalysisRenderer parts={buildParts()} facts={[buildFact()]} onFactSelect={handleSelect} />
     )
 
     expect(screen.getByText(/Your runway is/)).toBeInTheDocument()

@@ -7,22 +7,23 @@
  * - No container wrapper, flows naturally with transcript
  */
 
-import React from 'react';
-import type { StrategicSimulationMatrix, MonetaryAmount } from '@/shared/api';
+import type { MonetaryAmount, StrategicSimulationMatrix } from '@/shared/api'
+import type React from 'react'
 
-export type SimulationMatrixProps = StrategicSimulationMatrix;
+export type SimulationMatrixProps = StrategicSimulationMatrix
 
 const formatAmount = (amount: MonetaryAmount | null | undefined): string => {
-  if (!amount || amount.amount === null || amount.amount === undefined) return '—';
-  const numericAmount = typeof amount.amount === 'string' ? parseFloat(amount.amount) : amount.amount;
-  if (isNaN(numericAmount)) return '—';
+  if (!amount || amount.amount === null || amount.amount === undefined) return '—'
+  const numericAmount =
+    typeof amount.amount === 'string' ? Number.parseFloat(amount.amount) : amount.amount
+  if (isNaN(numericAmount)) return '—'
   return new Intl.NumberFormat('en-US', {
     style: 'currency',
     currency: amount.currency || 'HKD',
     minimumFractionDigits: 0,
     maximumFractionDigits: 0,
-  }).format(numericAmount);
-};
+  }).format(numericAmount)
+}
 
 export const SimulationMatrixCard: React.FC<SimulationMatrixProps> = ({
   simulation_title,
@@ -45,15 +46,16 @@ export const SimulationMatrixCard: React.FC<SimulationMatrixProps> = ({
 
       {/* Scenarios as Sections */}
       {scenarios.map((scenario) => {
-        const isRecommended = scenario.scenario_id === decision_metrics.recommended_scenario;
-        
+        const isRecommended = scenario.scenario_id === decision_metrics.recommended_scenario
+
         return (
-          <div key={scenario.scenario_id} className="w-full mb-8 last:mb-0 animate-in fade-in slide-in-from-bottom-2 duration-300">
+          <div
+            key={scenario.scenario_id}
+            className="w-full mb-8 last:mb-0 animate-in fade-in slide-in-from-bottom-2 duration-300"
+          >
             {/* Section Label */}
             <div className="flex items-center gap-2 mb-4">
-              {isRecommended && (
-                <div className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-              )}
+              {isRecommended && <div className="w-1.5 h-1.5 rounded-full bg-emerald-500" />}
               <span className="text-[11px] font-medium text-zinc-500">
                 {scenario.scenario_name}
               </span>
@@ -79,8 +81,8 @@ export const SimulationMatrixCard: React.FC<SimulationMatrixProps> = ({
                   <div className="text-[11px] font-medium text-zinc-500 mb-1">Liquidity</div>
                   <div className="flex items-center gap-2 mt-1">
                     <div className="w-16 h-1 bg-zinc-100 rounded-full overflow-hidden">
-                      <div 
-                        className="h-full bg-zinc-400 rounded-full" 
+                      <div
+                        className="h-full bg-zinc-400 rounded-full"
                         style={{ width: `${scenario.outcome.liquidity_score}%` }}
                       />
                     </div>
@@ -92,13 +94,20 @@ export const SimulationMatrixCard: React.FC<SimulationMatrixProps> = ({
 
                 <div>
                   <div className="text-[11px] font-medium text-zinc-500 mb-1">Risk</div>
-                  <span className={`text-[14px] font-medium ${
-                    scenario.outcome.risk_level === 'low' ? 'text-emerald-600' :
-                    scenario.outcome.risk_level === 'medium' ? 'text-amber-600' :
-                    'text-red-600'
-                  }`}>
-                    {scenario.outcome.risk_level === 'low' ? 'Low' :
-                     scenario.outcome.risk_level === 'medium' ? 'Medium' : 'High'}
+                  <span
+                    className={`text-[14px] font-medium ${
+                      scenario.outcome.risk_level === 'low'
+                        ? 'text-emerald-600'
+                        : scenario.outcome.risk_level === 'medium'
+                          ? 'text-amber-600'
+                          : 'text-red-600'
+                    }`}
+                  >
+                    {scenario.outcome.risk_level === 'low'
+                      ? 'Low'
+                      : scenario.outcome.risk_level === 'medium'
+                        ? 'Medium'
+                        : 'High'}
                   </span>
                 </div>
               </div>
@@ -107,12 +116,15 @@ export const SimulationMatrixCard: React.FC<SimulationMatrixProps> = ({
               <div className="text-[16px] font-normal text-zinc-900 leading-relaxed">
                 {scenario.description}
               </div>
-              
+
               {/* Assumptions */}
               {scenario.outcome?.key_assumptions && scenario.outcome.key_assumptions.length > 0 && (
                 <div className="space-y-1.5">
                   {scenario.outcome.key_assumptions.map((assumption, idx) => (
-                    <div key={idx} className="text-[14px] font-normal text-zinc-600 leading-relaxed">
+                    <div
+                      key={idx}
+                      className="text-[14px] font-normal text-zinc-600 leading-relaxed"
+                    >
                       {assumption}
                     </div>
                   ))}
@@ -120,17 +132,15 @@ export const SimulationMatrixCard: React.FC<SimulationMatrixProps> = ({
               )}
             </div>
           </div>
-        );
+        )
       })}
 
       {/* Analysis Section */}
       <div className="w-full mb-8 last:mb-0 animate-in fade-in slide-in-from-bottom-2 duration-300">
         <div className="flex items-center gap-2 mb-4">
-          <span className="text-[11px] font-medium text-zinc-500">
-            Analysis
-          </span>
+          <span className="text-[11px] font-medium text-zinc-500">Analysis</span>
         </div>
-        
+
         <div className="flex flex-col md:flex-row gap-x-12 gap-y-6">
           {decision_metrics.crossover_point && (
             <div className="shrink-0">
@@ -140,7 +150,7 @@ export const SimulationMatrixCard: React.FC<SimulationMatrixProps> = ({
               </div>
             </div>
           )}
-          
+
           {decision_metrics.break_even_horizon && (
             <div className="shrink-0">
               <div className="text-[11px] text-zinc-500 mb-1">Break-even</div>
@@ -149,7 +159,7 @@ export const SimulationMatrixCard: React.FC<SimulationMatrixProps> = ({
               </div>
             </div>
           )}
-          
+
           <div className="shrink-0">
             <div className="text-[11px] text-zinc-500 mb-1">Confidence</div>
             <div className="text-[14px] font-normal text-zinc-900 tabular-nums">
@@ -163,11 +173,9 @@ export const SimulationMatrixCard: React.FC<SimulationMatrixProps> = ({
       {sensitivity_analysis && sensitivity_analysis.length > 0 && (
         <div className="w-full mb-8 last:mb-0 animate-in fade-in slide-in-from-bottom-2 duration-300">
           <div className="flex items-center gap-2 mb-4">
-            <span className="text-[11px] font-medium text-zinc-500">
-              Sensitivity
-            </span>
+            <span className="text-[11px] font-medium text-zinc-500">Sensitivity</span>
           </div>
-          
+
           <div className="flex flex-col gap-3">
             {sensitivity_analysis.map((analysis, idx) => (
               <div key={idx} className="text-[14px] font-normal text-zinc-900 leading-relaxed">
@@ -179,7 +187,7 @@ export const SimulationMatrixCard: React.FC<SimulationMatrixProps> = ({
         </div>
       )}
     </div>
-  );
-};
+  )
+}
 
-export default SimulationMatrixCard;
+export default SimulationMatrixCard

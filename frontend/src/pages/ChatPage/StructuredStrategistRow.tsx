@@ -7,11 +7,7 @@ import {
 import { ApprovalCard } from './ApprovalCard'
 import { ThinkingBlock } from './ThinkingBlock'
 import { ToolPermissionCard } from './ToolPermissionCard'
-import {
-  deriveSourceUrlsFromFacts,
-  EMPTY_PARTS,
-  hasAnalysisParts,
-} from './chatStreamUtils'
+import { EMPTY_PARTS, deriveSourceUrlsFromFacts, hasAnalysisParts } from './chatStreamUtils'
 import type { ChatMessage } from './types'
 
 export interface StructuredStrategistRowProps {
@@ -51,8 +47,7 @@ export const StructuredStrategistRow = ({
   const messageScopeId = `message-${msg.id}`
   const sourceUrls = deriveSourceUrlsFromFacts(facts, msg.sourceUrls, msg.sources)
   const hasStructuredNarrative = hasAnalysisParts(parts)
-  const hasFallbackContent =
-    !hasStructuredNarrative && msg.content.trim().length > 0
+  const hasFallbackContent = !hasStructuredNarrative && msg.content.trim().length > 0
   const hasSourceUrls = sourceUrls.length > 0
   const hasFormulas = !!msg.formulas && Object.keys(msg.formulas).length > 0
   const canResolveToolPermissions = msg.sseComplete !== undefined
@@ -66,7 +61,7 @@ export const StructuredStrategistRow = ({
           isComplete={false}
           reasoningText={msg.reasoningText}
         />
-      ) : (thinkingSteps.length > 0 || msg.reasoningText) ? (
+      ) : thinkingSteps.length > 0 || msg.reasoningText ? (
         <div className="mb-6">
           <ThinkingBlock
             steps={thinkingSteps}
@@ -123,7 +118,8 @@ export const StructuredStrategistRow = ({
                 canResolveToolPermissions
                   ? (callId, approved) => {
                       const nextPermission =
-                        toolPermissions.find((candidate) => candidate.callId === callId) ?? permission
+                        toolPermissions.find((candidate) => candidate.callId === callId) ??
+                        permission
                       return onToolPermissionDecision(msg.id, nextPermission, approved)
                     }
                   : undefined

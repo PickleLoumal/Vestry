@@ -11,13 +11,12 @@
  */
 
 // Components
-export { TacticalActionCard } from './TacticalActionCard';
-export { SimulationMatrixCard } from './SimulationMatrixCard';
-export { DeepContextCard } from './DeepContextCard';
-export { ContractRenderer } from './ContractRenderer';
+export { TacticalActionCard } from './TacticalActionCard'
+export { SimulationMatrixCard } from './SimulationMatrixCard'
+export { DeepContextCard } from './DeepContextCard'
+export { ContractRenderer } from './ContractRenderer'
 
 // Types (re-exported from codegen for convenience)
-export type { TacticalActionProps } from './TacticalActionCard';
-export type { SimulationMatrixProps } from './SimulationMatrixCard';
-export type { DeepContextProps } from './DeepContextCard';
-
+export type { TacticalActionProps } from './TacticalActionCard'
+export type { SimulationMatrixProps } from './SimulationMatrixCard'
+export type { DeepContextProps } from './DeepContextCard'
