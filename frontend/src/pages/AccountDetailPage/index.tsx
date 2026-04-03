@@ -276,7 +276,7 @@ function TransactionTableRow({
             )}
           >
             <span className="inline-flex max-w-[10rem] items-center gap-1.5 rounded-full border border-zinc-200 px-2.5 py-1 text-[10px] font-medium tracking-tight text-zinc-600">
-              <CategoryIcon className="size-3 shrink-0" strokeWidth={1.8} aria-hidden />
+              <CategoryIcon className="size-3.5 shrink-0" aria-hidden />
               <span className="truncate">{categoryMeta.parent}</span>
             </span>
             {categoryMeta.child && (
@@ -792,7 +792,7 @@ export function AccountDetailPage() {
               if (!open) setTransactionToEdit(null)
             }}
           >
-            <DialogContent className="flex max-h-[min(90vh,720px)] flex-col gap-0 overflow-hidden p-0 sm:max-w-3xl">
+            <DialogContent className="flex max-h-[min(90vh,720px)] flex-col gap-0 overflow-hidden p-0 sm:max-w-4xl">
               {transactionToEdit ? (
                 <>
                   <DialogHeader className="border-b border-border px-6 py-4 text-left">
@@ -805,6 +805,7 @@ export function AccountDetailPage() {
                     <AccountTransactionEditForm
                       key={transactionToEdit.id}
                       transaction={transactionToEdit}
+                      defaultAccountId={account.id}
                       onCancel={() => setTransactionToEdit(null)}
                       onSaved={() => setTransactionToEdit(null)}
                     />

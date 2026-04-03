@@ -69,7 +69,7 @@ export function TransactionsPage() {
           if (!open) setEditingTransaction(null)
         }}
       >
-        <DialogContent className="flex max-h-[min(90vh,720px)] flex-col gap-0 overflow-hidden p-0 sm:max-w-3xl">
+        <DialogContent className="flex max-h-[min(90vh,720px)] flex-col gap-0 overflow-hidden p-0 sm:max-w-4xl">
           {editingTransaction ? (
             <>
               <DialogHeader className="border-b border-border px-6 py-4 text-left">

@@ -87,7 +87,7 @@ export function TransactionCard({ transaction, onEdit, className }: TransactionC
             {categoryMeta && (
               <span className="inline-flex min-w-0 items-center gap-2 opacity-60 transition-opacity group-hover:opacity-100">
                 <span className="inline-flex max-w-[10rem] items-center gap-1.5 rounded-full border border-zinc-200 px-2.5 py-1 text-[10px] font-medium tracking-tight text-zinc-600">
-                  <CategoryIcon className="size-3 shrink-0" strokeWidth={1.8} aria-hidden />
+                  <CategoryIcon className="size-3.5 shrink-0" aria-hidden />
                   <span className="truncate">{categoryMeta.parent}</span>
                 </span>
                 {categoryMeta.child && (

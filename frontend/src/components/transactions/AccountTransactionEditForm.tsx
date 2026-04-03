@@ -24,8 +24,8 @@ import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { cn } from '@/lib/utils'
 import type { TransactionType } from './TransactionTypeSelector'
 import { useAccountsForType, useDeleteTransaction, useUpdateTransaction } from './api'
-import { buildCategoryTree } from './categoryUi'
-import type { CategoryOption, TransactionResponse } from './types'
+import { buildCategoryTree, getCategoryIcon, resolveActiveParentCategoryId } from './categoryUi'
+import type { TransactionResponse } from './types'
 
 const TAG_OPTIONS = ['日常开支', '固定支出', '意外支出'] as const
 type LedgerTag = (typeof TAG_OPTIONS)[number]
@@ -46,16 +46,16 @@ function mergeFormTag(existingTags: string[] | undefined, formTag: string): stri
   return [...preservedTags, formTag]
 }
 
-const CATEGORY_NONE = '__none__'
-
 export interface AccountTransactionEditFormProps {
   transaction: TransactionResponse
+  defaultAccountId?: string
   onCancel: () => void
   onSaved: () => void
 }
 
 export function AccountTransactionEditForm({
   transaction,
+  defaultAccountId,
   onCancel,
   onSaved,
 }: AccountTransactionEditFormProps) {
@@ -78,40 +78,62 @@ export function AccountTransactionEditForm({
       ? categoriesRes.items
       : []
 
-  const { categoryById } = useMemo(() => buildCategoryTree(categories, type), [categories, type])
+  /** `narrowSymbol` maps HKD to bare "$" in V8 — use `symbol` so HKD stays "HK$". */
+  const currencyLabel = useMemo(() => {
+    const code = (transaction.currency || 'USD').toUpperCase()
+    try {
+      const parts = new Intl.NumberFormat('en-US', {
+        style: 'currency',
+        currency: code,
+        currencyDisplay: 'symbol',
+      }).formatToParts(0)
+      return parts.find((p) => p.type === 'currency')?.value ?? code
+    } catch {
+      return code
+    }
+  }, [transaction.currency])
 
-  const categoryOptions = useMemo(() => {
-    const list: CategoryOption[] = Array.from(categoryById.values())
-    return list.sort((a, b) =>
-      (a.full_path ?? a.name).localeCompare(b.full_path ?? b.name, 'zh-Hans')
-    )
-  }, [categoryById])
+  const { parentCategories, subcategoryMap, categoryById } = useMemo(() => buildCategoryTree(categories, type), [categories, type])
+
+  const activeParentId = useMemo(
+    () => resolveActiveParentCategoryId(categoryId, categoryById),
+    [categoryId, categoryById]
+  )
 
   useEffect(() => {
     if (type === 'transfer') return
-    if (categoryId && !categoryOptions.some((c) => c.id === categoryId)) {
+    if (categoryId && !categoryById.has(categoryId)) {
       setCategoryId('')
     }
-  }, [type, categoryId, categoryOptions])
-
-  useEffect(() => {
-    setSourceAccountId('')
-    setDestinationAccountId('')
-  }, [type])
+  }, [type, categoryId, categoryById])
 
   useEffect(() => {
     if (!accountsData) return
-    const sourceMatch = accountsData.source_accounts?.find(
-      (acc) => acc.name === transaction.source_account
-    )
-    if (sourceMatch) setSourceAccountId(sourceMatch.id)
-    if (transaction.type === 'transfer') {
-      const destMatch = accountsData.destination_accounts?.find(
-        (acc) => acc.name === transaction.destination_account
+    if (type === transaction.type) {
+      const sourceMatch = accountsData.source_accounts?.find(
+        (acc) => acc.name === transaction.source_account
       )
-      if (destMatch) setDestinationAccountId(destMatch.id)
+      if (sourceMatch) setSourceAccountId(sourceMatch.id)
+      if (transaction.type === 'transfer') {
+        const destMatch = accountsData.destination_accounts?.find(
+          (acc) => acc.name === transaction.destination_account
+        )
+        if (destMatch) setDestinationAccountId(destMatch.id)
+      }
+    } else {
+      if (defaultAccountId) {
+        const isValidSource = accountsData.source_accounts?.some(a => a.id === defaultAccountId)
+        if (isValidSource) {
+          setSourceAccountId(defaultAccountId)
+        } else {
+          setSourceAccountId('')
+        }
+      } else {
+        setSourceAccountId('')
+      }
+      setDestinationAccountId('')
     }
-  }, [transaction, accountsData, type])
+  }, [transaction, accountsData, type, defaultAccountId])
 
   useEffect(() => {
     if (type !== 'transfer' || !accountsData?.destination_accounts?.length || !sourceAccountId) {
@@ -196,40 +218,31 @@ export function AccountTransactionEditForm({
 
   return (
     <form onSubmit={(ev) => void handleSubmit(ev)} className="flex flex-col h-full">
-      <div className="grid grid-cols-1 md:grid-cols-[1fr_300px] gap-8">
-        <div className="flex flex-col gap-10 pt-2">
+      <div className="grid grid-cols-1 md:grid-cols-[1fr_380px] gap-10">
+        <div className="flex flex-col gap-8 pt-2">
           <Tabs
             value={type}
             onValueChange={(v) => setType(v as TransactionType)}
             className="w-full"
           >
-            <TabsList className="flex w-full max-w-[400px] justify-start bg-transparent p-0 border-b border-zinc-100 rounded-none h-auto">
-              <TabsTrigger
-                value="expense"
-                disabled={updateTransaction.isPending}
-                className="rounded-none border-b-2 border-transparent data-[state=active]:border-zinc-900 data-[state=active]:shadow-none bg-transparent data-[state=active]:bg-transparent px-4 pb-3 pt-2 font-medium text-zinc-500 data-[state=active]:text-zinc-900"
-              >
+            <TabsList className="grid w-full max-w-[400px] grid-cols-3">
+              <TabsTrigger value="expense" disabled={updateTransaction.isPending}>
                 Expense
               </TabsTrigger>
-              <TabsTrigger
-                value="income"
-                disabled={updateTransaction.isPending}
-                className="rounded-none border-b-2 border-transparent data-[state=active]:border-zinc-900 data-[state=active]:shadow-none bg-transparent data-[state=active]:bg-transparent px-4 pb-3 pt-2 font-medium text-zinc-500 data-[state=active]:text-zinc-900"
-              >
+              <TabsTrigger value="income" disabled={updateTransaction.isPending}>
                 Income
               </TabsTrigger>
-              <TabsTrigger
-                value="transfer"
-                disabled={updateTransaction.isPending}
-                className="rounded-none border-b-2 border-transparent data-[state=active]:border-zinc-900 data-[state=active]:shadow-none bg-transparent data-[state=active]:bg-transparent px-4 pb-3 pt-2 font-medium text-zinc-500 data-[state=active]:text-zinc-900"
-              >
+              <TabsTrigger value="transfer" disabled={updateTransaction.isPending}>
                 Transfer
               </TabsTrigger>
             </TabsList>
           </Tabs>
 
           {/* Amount Input - The Hero */}
-          <div className="relative group">
+          <div className="relative flex items-baseline gap-2 border-b border-zinc-100 focus-within:border-zinc-900 transition-colors pb-2">
+            <span className="shrink-0 text-2xl font-medium tabular-nums text-muted-foreground mb-2">
+              {currencyLabel}
+            </span>
             <input
               type="text"
               inputMode="decimal"
@@ -242,22 +255,12 @@ export function AccountTransactionEditForm({
               required
               disabled={updateTransaction.isPending}
               className={cn(
-                'w-full py-2 pl-20 text-7xl lg:text-8xl font-light tracking-tighter bg-transparent',
-                'border-none focus:outline-none focus:ring-0',
-                'placeholder:text-zinc-100 text-zinc-900',
-                'transition-colors duration-300',
+                'w-full text-6xl lg:text-7xl font-light tracking-tighter bg-transparent',
+                'border-none focus:outline-none focus:ring-0 p-0',
+                'placeholder:text-zinc-200 text-zinc-900',
                 'disabled:opacity-50'
               )}
             />
-            <span
-              className={cn(
-                'absolute top-6 left-0 text-3xl font-light select-none transition-colors',
-                'text-zinc-200 group-hover:text-zinc-300'
-              )}
-            >
-              HK$
-            </span>
-            <div className="absolute left-20 right-0 top-6 bottom-6 border-l border-zinc-900 pointer-events-none" />
           </div>
 
           {/* Description */}
@@ -269,19 +272,19 @@ export function AccountTransactionEditForm({
               required
               disabled={updateTransaction.isPending}
               className={cn(
-                'w-full pl-20 text-3xl font-light border-b pb-4 focus:outline-none transition-all bg-transparent',
+                'w-full text-3xl font-light border-b pb-4 focus:outline-none transition-all bg-transparent',
                 'border-zinc-100 focus:border-zinc-900 text-zinc-900 placeholder:text-zinc-200'
               )}
             />
             <span
               className={cn(
-                'absolute bottom-0 left-20 right-0 h-px scale-x-0 group-focus-within:scale-x-100 transition-transform duration-500 origin-left',
+                'absolute bottom-0 left-0 right-0 h-px scale-x-0 group-focus-within:scale-x-100 transition-transform duration-500 origin-left',
                 'bg-zinc-900'
               )}
             />
           </div>
 
-          <FieldGroup className="gap-6 pl-20 mt-4">
+          <FieldGroup className="gap-6 mt-4">
             <Field>
               <FieldLabel htmlFor="acct-tx-date">Date</FieldLabel>
               <FieldContent>
@@ -392,25 +395,57 @@ export function AccountTransactionEditForm({
               <Field>
                 <FieldLabel>Category</FieldLabel>
                 <FieldContent>
-                  <Select
-                    value={categoryId ? categoryId : CATEGORY_NONE}
-                    onValueChange={(v) => setCategoryId(v === CATEGORY_NONE ? '' : v)}
-                    disabled={updateTransaction.isPending}
-                  >
-                    <SelectTrigger>
-                      <SelectValue placeholder="No category" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectGroup>
-                        <SelectItem value={CATEGORY_NONE}>No category</SelectItem>
-                        {categoryOptions.map((cat) => (
-                          <SelectItem key={cat.id} value={cat.id}>
-                            {cat.full_path ?? cat.name}
-                          </SelectItem>
-                        ))}
-                      </SelectGroup>
-                    </SelectContent>
-                  </Select>
+                  <div className="flex flex-col gap-4">
+                    <div className="grid grid-cols-4 gap-2">
+                      {parentCategories.map((cat) => {
+                        const Icon = getCategoryIcon(cat.name)
+                        const isActive = activeParentId === cat.id
+                        return (
+                          <button
+                            key={cat.id}
+                            type="button"
+                            onClick={() => setCategoryId(cat.id)}
+                            disabled={updateTransaction.isPending}
+                            className={cn(
+                              'flex flex-col items-center justify-center gap-1.5 rounded-xl p-3 text-xs transition-colors',
+                              isActive
+                                ? 'bg-zinc-900 text-white'
+                                : 'bg-zinc-50 text-zinc-600 hover:bg-zinc-100',
+                              updateTransaction.isPending && 'opacity-50 cursor-not-allowed'
+                            )}
+                          >
+                            <Icon className="size-5" />
+                            <span className="truncate w-full text-center">{cat.name}</span>
+                          </button>
+                        )
+                      })}
+                    </div>
+
+                    {activeParentId && subcategoryMap.has(activeParentId) && (
+                      <div className="flex flex-wrap gap-2 rounded-xl bg-zinc-50 p-3">
+                        {subcategoryMap.get(activeParentId)!.map((sub) => {
+                          const isSubActive = categoryId === sub.id
+                          return (
+                            <button
+                              key={sub.id}
+                              type="button"
+                              onClick={() => setCategoryId(sub.id)}
+                              disabled={updateTransaction.isPending}
+                              className={cn(
+                                'px-3 py-1.5 rounded-lg text-xs font-medium transition-colors',
+                                isSubActive
+                                  ? 'bg-zinc-200 text-zinc-900'
+                                  : 'bg-white text-zinc-600 hover:bg-zinc-100 border border-zinc-200',
+                                updateTransaction.isPending && 'opacity-50 cursor-not-allowed'
+                              )}
+                            >
+                              {sub.name}
+                            </button>
+                          )
+                        })}
+                      </div>
+                    )}
+                  </div>
                 </FieldContent>
               </Field>
             )}
