@@ -14,6 +14,21 @@ const modelOptions = {
   xai: ['grok-4.20-reasoning', 'grok-4.20-0309-non-reasoning'],
 } as const
 
+const toolDisplaySummary = (
+  display: { label?: string | null; user_facing_name?: string | null; group?: string | null } | null | undefined,
+  fallback: string
+): string => {
+  const label = typeof display?.label === 'string' && display.label.trim()
+    ? display.label.trim()
+    : typeof display?.user_facing_name === 'string' && display.user_facing_name.trim()
+    ? display.user_facing_name.trim()
+    : fallback
+  const group = typeof display?.group === 'string' && display.group.trim()
+    ? display.group.trim()
+    : null
+  return group ? `${label} · ${group}` : label
+}
+
 const summarizeEvent = (event: RuntimeStreamEvent): string => {
   switch (event.event) {
     case 'run_started':
@@ -23,9 +38,13 @@ const summarizeEvent = (event: RuntimeStreamEvent): string => {
     case 'retrieval':
       return `${event.source} · ${event.items.length} items`
     case 'tool_call':
-      return event.tool_name
+      return toolDisplaySummary(event.display, event.tool_name)
+    case 'tool_permission_request':
+      return toolDisplaySummary(event.display, event.tool_name)
+    case 'tool_permission_resolved':
+      return toolDisplaySummary(event.display, `${event.tool_name} · ${event.decision}`)
     case 'tool_result':
-      return `${event.tool_name} · evidence=${event.evidence.length} · provenance=${event.provenance.length} · artifacts=${event.artifacts.length}`
+      return `${toolDisplaySummary(event.display, event.tool_name)} · evidence=${event.evidence.length} · provenance=${event.provenance.length} · artifacts=${event.artifacts.length}`
     case 'artifact':
       return `${event.artifact.title ?? event.artifact.kind}`
     case 'answer_delta':

@@ -8,7 +8,9 @@
 import type { TransactionParseResponseType } from './transactionParseResponseType'
 import type { TransactionParseResponseSourceAccountId } from './transactionParseResponseSourceAccountId'
 import type { TransactionParseResponseDestinationAccountId } from './transactionParseResponseDestinationAccountId'
+import type { TransactionParseResponseCategoryId } from './transactionParseResponseCategoryId'
 import type { TransactionParseResponseCategoryName } from './transactionParseResponseCategoryName'
+import type { TransactionParseResponseCategoryPath } from './transactionParseResponseCategoryPath'
 
 /**
  * Parsed transaction - ready for create API. Same shape as TransactionCreateRequest.
@@ -20,7 +22,9 @@ export interface TransactionParseResponse {
   date: string
   source_account_id?: TransactionParseResponseSourceAccountId
   destination_account_id?: TransactionParseResponseDestinationAccountId
+  category_id?: TransactionParseResponseCategoryId
   category_name?: TransactionParseResponseCategoryName
+  category_path?: TransactionParseResponseCategoryPath
   /**
    * @minimum 0
    * @maximum 1

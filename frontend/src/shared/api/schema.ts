@@ -979,6 +979,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/agents/tool-permissions/resolve/sse": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Resolve Tool Permission Sse */
+        post: operations["resolve_tool_permission_sse_agents_tool_permissions_resolve_sse_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/agents/approve": {
         parameters: {
             query?: never;
@@ -1709,6 +1726,12 @@ export interface components {
             type: string;
             /** Parent Id */
             parent_id?: string | null;
+            /** Full Path */
+            full_path: string;
+            /** Depth */
+            depth: number;
+            /** Is Leaf */
+            is_leaf: boolean;
             /** Notes */
             notes?: string | null;
         };
@@ -3365,12 +3388,30 @@ export interface components {
             recommendation: string;
         };
         /**
+         * ToolPermissionDecisionRequest
+         * @description Request schema for POST /agents/tool-permissions/resolve/sse.
+         */
+        ToolPermissionDecisionRequest: {
+            /** Session Id */
+            session_id: string;
+            /** Call Id */
+            call_id: string;
+            /** Approved */
+            approved: boolean;
+        };
+        /**
          * TransactionCategoryBreakdownItem
          * @description Single category row for expense breakdown.
          */
         TransactionCategoryBreakdownItem: {
             /** Category */
             category: string;
+            /** Category Id */
+            category_id?: string | null;
+            /** Category Name */
+            category_name?: string | null;
+            /** Category Path */
+            category_path?: string | null;
             /** Amount */
             amount: number;
             /** Entries */
@@ -3467,10 +3508,10 @@ export interface components {
              */
             destination_account_id?: string | null;
             /**
-             * Category Name
-             * @description Category name (optional)
+             * Category Id
+             * @description Leaf category ID (optional)
              */
-            category_name?: string | null;
+            category_id?: string | null;
             /**
              * Tags
              * @description Optional tags
@@ -3557,8 +3598,12 @@ export interface components {
             source_account_id?: string | null;
             /** Destination Account Id */
             destination_account_id?: string | null;
+            /** Category Id */
+            category_id?: string | null;
             /** Category Name */
             category_name?: string | null;
+            /** Category Path */
+            category_path?: string | null;
             /**
              * Confidence
              * @default 1
@@ -3620,6 +3665,12 @@ export interface components {
             destination_account_id?: string | null;
             /** Category */
             category?: string | null;
+            /** Category Id */
+            category_id?: string | null;
+            /** Category Name */
+            category_name?: string | null;
+            /** Category Path */
+            category_path?: string | null;
             /** Tags */
             tags?: string[];
             /**
@@ -3689,8 +3740,8 @@ export interface components {
             source_account_id?: string | null;
             /** Destination Account Id */
             destination_account_id?: string | null;
-            /** Category Name */
-            category_name?: string | null;
+            /** Category Id */
+            category_id?: string | null;
             /** Tags */
             tags?: string[] | null;
             /** Exclude From Budget */
@@ -4412,6 +4463,29 @@ export interface components {
             reasoning_tokens: number;
         };
         /**
+         * ToolArtifactRef
+         * @description Compact metadata for rendering persisted tool-result references.
+         */
+        ToolArtifactRef: {
+            /** Reference Id */
+            reference_id: string;
+            /**
+             * Summary
+             * @default null
+             */
+            summary: string | null;
+            /**
+             * Reference Kind
+             * @default null
+             */
+            reference_kind: ("json_ref" | "text_ref") | null;
+            /**
+             * Fetch Tool Name
+             * @default null
+             */
+            fetch_tool_name: string | null;
+        };
+        /**
          * ToolCallEvent
          * @description Tool invocation envelope.
          */
@@ -4439,6 +4513,140 @@ export interface components {
             arguments?: {
                 [key: string]: components["schemas"]["JsonValue"];
             };
+            /** @default null */
+            display: components["schemas"]["ToolDisplayPayload"] | null;
+        };
+        /**
+         * ToolDisplayPayload
+         * @description Structured UI metadata for tool lifecycle events.
+         */
+        ToolDisplayPayload: {
+            /** User Facing Name */
+            user_facing_name: string;
+            /** Group */
+            group: string;
+            /**
+             * Collapse Kind
+             * @default default
+             * @enum {string}
+             */
+            collapse_kind: "default" | "search" | "read" | "list";
+            /**
+             * Result Kind
+             * @default text
+             * @enum {string}
+             */
+            result_kind: "text" | "metric" | "table" | "document" | "artifact_ref" | "approval";
+            /**
+             * Transparent Wrapper
+             * @default false
+             */
+            transparent_wrapper: boolean;
+            /**
+             * Render Grouped
+             * @default false
+             */
+            render_grouped: boolean;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "running" | "success" | "error" | "pending" | "ask" | "allow" | "deny" | "passthrough";
+            /**
+             * Label
+             * @default null
+             */
+            label: string | null;
+            /**
+             * Tag
+             * @default null
+             */
+            tag: string | null;
+            /** @default null */
+            artifact_ref: components["schemas"]["ToolArtifactRef"] | null;
+        };
+        /**
+         * ToolPermissionRequestEvent
+         * @description Permission prompt envelope for a tool that cannot execute yet.
+         */
+        ToolPermissionRequestEvent: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            event: "tool_permission_request";
+            /** Run Id */
+            run_id: string;
+            /** Sequence */
+            sequence: number;
+            /**
+             * Node
+             * @description LangGraph node name when the event maps cleanly to one node.
+             * @default null
+             */
+            node: string | null;
+            /** Call Id */
+            call_id: string;
+            /** Tool Name */
+            tool_name: string;
+            /** Arguments */
+            arguments?: {
+                [key: string]: components["schemas"]["JsonValue"];
+            };
+            /**
+             * Reason
+             * @default null
+             */
+            reason: string | null;
+            /**
+             * Matched Rule
+             * @default null
+             */
+            matched_rule: string | null;
+            /** @default null */
+            display: components["schemas"]["ToolDisplayPayload"] | null;
+        };
+        /**
+         * ToolPermissionResolvedEvent
+         * @description Permission resolution envelope for a gated tool invocation.
+         */
+        ToolPermissionResolvedEvent: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            event: "tool_permission_resolved";
+            /** Run Id */
+            run_id: string;
+            /** Sequence */
+            sequence: number;
+            /**
+             * Node
+             * @description LangGraph node name when the event maps cleanly to one node.
+             * @default null
+             */
+            node: string | null;
+            /** Call Id */
+            call_id: string;
+            /** Tool Name */
+            tool_name: string;
+            /**
+             * Decision
+             * @enum {string}
+             */
+            decision: "allow" | "ask" | "deny" | "passthrough";
+            /**
+             * Reason
+             * @default null
+             */
+            reason: string | null;
+            /**
+             * Matched Rule
+             * @default null
+             */
+            matched_rule: string | null;
+            /** @default null */
+            display: components["schemas"]["ToolDisplayPayload"] | null;
         };
         /**
          * ToolResultEvent
@@ -4487,6 +4695,8 @@ export interface components {
              * @default null
              */
             duration_ms: number | null;
+            /** @default null */
+            display: components["schemas"]["ToolDisplayPayload"] | null;
         };
         /**
          * VerificationEvent
@@ -4522,6 +4732,8 @@ export interface components {
             summary: string;
             /** Provenance */
             provenance?: components["schemas"]["ProvenanceRecord"][];
+            /** Claims */
+            claims?: components["schemas"]["VerifiedClaim"][];
             /** Issues */
             issues?: components["schemas"]["VerificationIssue"][];
             /** Evidence */
@@ -4545,7 +4757,43 @@ export interface components {
              */
             evidence_id: string | null;
         };
-        RuntimeStreamEvent: components["schemas"]["RunStartedEvent"] | components["schemas"]["PhaseEvent"] | components["schemas"]["RetrievalEvent"] | components["schemas"]["ToolCallEvent"] | components["schemas"]["ToolResultEvent"] | components["schemas"]["VerificationEvent"] | components["schemas"]["AnswerDeltaEvent"] | components["schemas"]["ArtifactEvent"] | components["schemas"]["RunCompletedEvent"] | components["schemas"]["RunFailedEvent"];
+        /**
+         * VerifiedClaim
+         * @description Deterministic verification metadata for one fact-backed claim.
+         */
+        VerifiedClaim: {
+            /** Fact Id */
+            fact_id: string;
+            /** Label */
+            label: string;
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "quant" | "calc" | "scout";
+            /** Display Value */
+            display_value: string;
+            /**
+             * Numeric Value
+             * @default null
+             */
+            numeric_value: number | null;
+            /**
+             * Unit
+             * @default null
+             */
+            unit: string | null;
+            /**
+             * Match Type
+             * @enum {string}
+             */
+            match_type: "exact" | "fuzzy";
+            /** Confidence */
+            confidence: number;
+            /** Tooltip */
+            tooltip: string;
+        };
+        RuntimeStreamEvent: components["schemas"]["RunStartedEvent"] | components["schemas"]["PhaseEvent"] | components["schemas"]["RetrievalEvent"] | components["schemas"]["ToolCallEvent"] | components["schemas"]["ToolPermissionRequestEvent"] | components["schemas"]["ToolPermissionResolvedEvent"] | components["schemas"]["ToolResultEvent"] | components["schemas"]["VerificationEvent"] | components["schemas"]["AnswerDeltaEvent"] | components["schemas"]["ArtifactEvent"] | components["schemas"]["RunCompletedEvent"] | components["schemas"]["RunFailedEvent"];
     };
     responses: never;
     parameters: never;
@@ -6734,6 +6982,42 @@ export interface operations {
         };
         responses: {
             /** @description Server-sent stream of LangGraph runtime events. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": components["schemas"]["RuntimeStreamEvent"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    resolve_tool_permission_sse_agents_tool_permissions_resolve_sse_post: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Bearer token for authentication */
+                authorization: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ToolPermissionDecisionRequest"];
+            };
+        };
+        responses: {
+            /** @description Server-sent stream for tool permission continuations. */
             200: {
                 headers: {
                     [name: string]: unknown;

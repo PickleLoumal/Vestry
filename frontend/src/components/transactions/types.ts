@@ -16,6 +16,11 @@ export interface AccountOption {
 export interface CategoryOption {
   id: string
   name: string
+  type?: string
+  parent_id?: string | null
+  full_path?: string
+  depth?: number
+  is_leaf?: boolean
   notes?: string | null
 }
 
@@ -38,6 +43,9 @@ export interface TransactionResponse {
   destination_account: string
   destination_account_id?: string | null
   category?: string | null
+  category_id?: string | null
+  category_name?: string | null
+  category_path?: string | null
   tags?: string[]
 }
 
@@ -48,7 +56,7 @@ export interface TransactionCreateRequest {
   date: string  // ISO date string YYYY-MM-DD
   source_account_id: string
   destination_account_id?: string | null
-  category_name?: string | null
+  category_id?: string | null
   tags?: string[] | null
   notes?: string | null
 }
@@ -106,6 +114,8 @@ export interface TransactionParseResponse {
   source_account_id: string | null
   /** Set for transfers when the parser resolves the receiving account */
   destination_account_id?: string | null
+  category_id?: string | null
   category_name: string | null
+  category_path?: string | null
   confidence: number
 }

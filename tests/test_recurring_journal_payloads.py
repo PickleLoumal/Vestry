@@ -17,7 +17,7 @@ def test_subscription_payload_uses_journal_source_and_external_ref() -> None:
         billing_currency="USD",
         settlement_account_id="account-hkd",
         settlement_currency="HKD",
-        category_name="AI Tools",
+        category_id="category-ai-tools",
         posted_date=date(2026, 3, 17),
         settled_amount=Decimal("156"),
         executed_fx_rate=Decimal("7.8"),
@@ -32,6 +32,8 @@ def test_subscription_payload_uses_journal_source_and_external_ref() -> None:
     assert payload["original_currency"] == "USD"
     assert payload["settled_currency"] == "HKD"
     assert payload["executed_fx_rate"] == Decimal("7.8")
+    assert payload["category_id"] == "category-ai-tools"
+    assert "category_name" not in payload
 
 
 def test_installment_payload_keeps_payment_number_and_fee() -> None:
@@ -45,7 +47,7 @@ def test_installment_payload_keeps_payment_number_and_fee() -> None:
         settlement_account_id="account-hkd",
         settlement_currency="HKD",
         posted_date=date(2026, 3, 17),
-        category_name="Hardware",
+        category_id="category-hardware",
         settled_amount=Decimal("3900"),
         executed_fx_rate=Decimal("7.8"),
         fx_fee_amount=Decimal("15"),
@@ -61,3 +63,5 @@ def test_installment_payload_keeps_payment_number_and_fee() -> None:
     assert payload["external_ref"] == "installment:inst-1:3"
     assert payload["fx_fee_amount"] == Decimal("15")
     assert payload["fx_fee_currency"] == "HKD"
+    assert payload["category_id"] == "category-hardware"
+    assert "category_name" not in payload

@@ -19,6 +19,7 @@ from vestry.orchestrator.langgraph.types import (
     ProviderName,
     ResolvedProvider,
     thaw_json_object,
+    thaw_json_value,
 )
 from vestry.orchestrator.responses_loop import (
     ResponsesAgentLoop,
@@ -39,7 +40,10 @@ from vestry.orchestrator.tool_pool import (
 )
 from vestry.orchestrator.tool_runtime_handlers import build_runtime_tool_handlers
 from vestry.orchestrator.tool_result_store import FileToolResultStore, prepare_tool_result
-from vestry.orchestrator.tool_runtime_state import ToolRuntimeState
+from vestry.orchestrator.tool_runtime_state import (
+    ToolRuntimeState,
+    merge_tool_runtime_state_payloads,
+)
 from vestry.orchestrator.tools import ResponseToolRegistry
 from vestry.runtime import (
     AnswerDeltaEvent,
@@ -73,6 +77,51 @@ def _normalize_provider(provider: str | None) -> ProviderName:
     if provider == ProviderName.GEMINI.value:
         return ProviderName.GEMINI
     return ProviderName.XAI
+
+
+def _tool_runtime_state_from_history(
+    interactions: Iterable[Interaction | object],
+) -> dict[str, Any] | None:
+    raw_states: list[dict[str, Any] | None] = []
+    interaction_list = list(interactions)
+    interaction_list.reverse()
+
+    for interaction in interaction_list:
+        interaction_metadata = getattr(interaction, "interaction_metadata", None)
+        if interaction_metadata is None and isinstance(interaction, Mapping):
+            interaction_metadata = interaction.get("interaction_metadata")
+        if not isinstance(interaction_metadata, dict):
+            continue
+        raw_tool_runtime_state = interaction_metadata.get("tool_runtime_state")
+        raw_states.append(
+            raw_tool_runtime_state if isinstance(raw_tool_runtime_state, dict) else None
+        )
+
+    return merge_tool_runtime_state_payloads(raw_states)
+
+
+def _merge_discovered_tool_names_from_prepared_outputs(
+    tool_runtime_state: ToolRuntimeState,
+    prepared_outputs: Iterable[dict[str, Any]],
+) -> None:
+    for prepared_output in prepared_outputs:
+        if prepared_output.get("type") != "function_call_output":
+            continue
+        raw_output = prepared_output.get("output")
+        if not isinstance(raw_output, str):
+            continue
+        try:
+            parsed_output = json.loads(raw_output)
+        except json.JSONDecodeError:
+            continue
+        if not isinstance(parsed_output, dict):
+            continue
+        discovered_tool_names = parsed_output.get("discovered_tool_names")
+        if not isinstance(discovered_tool_names, list):
+            continue
+        for raw_name in discovered_tool_names:
+            if isinstance(raw_name, str) and raw_name.strip():
+                tool_runtime_state.discovered_tool_names.add(raw_name.strip())
 
 
 def _next_sequence(events: Iterable[RuntimeStreamEvent]) -> int:
@@ -552,6 +601,64 @@ def _tool_permissions_from_events(
     return [snapshots[call_id] for call_id in order] or None
 
 
+def _proposal_approvals_from_events(
+    events: Iterable[RuntimeStreamEvent],
+) -> list[dict[str, Any]] | None:
+    """Build approval rows for session replay from propose_* tool_result events."""
+    by_id: dict[str, dict[str, Any]] = {}
+    for event in events:
+        if not isinstance(event, ToolResultEvent):
+            continue
+        if event.status != "success":
+            continue
+        if not str(event.tool_name).startswith("propose_"):
+            continue
+        out_raw = event.output
+        if out_raw is None or not isinstance(out_raw, Mapping):
+            continue
+        out_any = thaw_json_value(out_raw)
+        if not isinstance(out_any, dict):
+            continue
+        out: dict[str, Any] = out_any
+        if out.get("kind") == "tool_result_reference":
+            continue
+        proposal_any = out.get("proposal")
+        if not isinstance(proposal_any, dict):
+            continue
+        proposal: dict[str, Any] = proposal_any
+        pid = proposal.get("proposal_id")
+        action_type = proposal.get("action_type")
+        if not isinstance(pid, str) or not isinstance(action_type, str):
+            continue
+        summary_outer = out.get("summary")
+        summary_inner = proposal.get("summary")
+        if isinstance(summary_outer, str) and summary_outer.strip():
+            summary = summary_outer.strip()
+        elif isinstance(summary_inner, str) and summary_inner.strip():
+            summary = summary_inner.strip()
+        else:
+            summary = "Ledger proposal"
+        raw_details = proposal.get("details")
+        details = raw_details if isinstance(raw_details, dict) else {}
+        raw_impact = proposal.get("impact_snapshot")
+        impact = raw_impact if isinstance(raw_impact, dict) else None
+        raw_status = proposal.get("status")
+        status = (
+            raw_status
+            if raw_status in ("pending", "approved", "rejected")
+            else "pending"
+        )
+        by_id[pid] = {
+            "proposal_id": pid,
+            "action_type": action_type,
+            "summary": summary,
+            "details": details,
+            "impact": impact,
+            "status": status,
+        }
+    return list(by_id.values()) if by_id else None
+
+
 def _tool_permission_history_query(tool_name: str, *, approved: bool) -> str:
     action = "Approved" if approved else "Denied"
     return f"{action} tool permission for {tool_name}."
@@ -607,18 +714,30 @@ class LangGraphChatService:
         provider_model: str | None,
         actor: str,
     ) -> AsyncGenerator[RuntimeStreamEvent, None]:
+        request_metadata: dict[str, object] = {
+            "session_id": session_id,
+            "actor": actor,
+            "surface": "agents.analyze.sse",
+        }
+        restored_tool_runtime_state = await self._restore_tool_runtime_state(session_id)
+        if restored_tool_runtime_state is not None:
+            request_metadata["tool_runtime_state"] = restored_tool_runtime_state
         request = GraphRunRequest(
             run_id=str(uuid.uuid4()),
             query=query,
             provider=_normalize_provider(provider),
             provider_model=provider_model,
             thread_id=session_id,
-            metadata={
-                "session_id": session_id,
-                "actor": actor,
-                "surface": "agents.analyze.sse",
-            },
+            metadata=request_metadata,
         )
+
+        restored_discovered_tool_names: list[str] = []
+        if isinstance(restored_tool_runtime_state, dict):
+            raw_discovered = restored_tool_runtime_state.get("discovered_tool_names")
+            if isinstance(raw_discovered, list):
+                restored_discovered_tool_names = [
+                    str(name) for name in raw_discovered[:12] if isinstance(name, str)
+                ]
 
         emitted_events: list[RuntimeStreamEvent] = []
         final_result: GraphRunResult | None = None
@@ -684,6 +803,49 @@ class LangGraphChatService:
             events=tuple(emitted_events) if emitted_events else final_result.events,
         )
 
+    async def _restore_tool_runtime_state(
+        self,
+        session_id: str,
+    ) -> dict[str, Any] | None:
+        if self._memory_service is None:
+            return None
+        raw_states: list[dict[str, Any] | None] = []
+        retrieve_latest_digest = getattr(
+            self._memory_service,
+            "retrieve_latest_digest_for_session",
+            None,
+        )
+        if callable(retrieve_latest_digest):
+            try:
+                latest_digest = await retrieve_latest_digest(session_id=session_id)
+            except Exception as exc:
+                logger.warning(
+                    "langgraph_chat_restore_tool_runtime_state_from_digest_failed",
+                    error=str(exc),
+                    session_id=session_id,
+                )
+            else:
+                digest_state = getattr(latest_digest, "tool_runtime_state", None)
+                raw_states.append(digest_state if isinstance(digest_state, dict) else None)
+        retrieve_session_history = getattr(
+            self._memory_service,
+            "retrieve_session_history",
+            None,
+        )
+        if not callable(retrieve_session_history):
+            return None
+        try:
+            interactions = await retrieve_session_history(session_id=session_id, limit=10)
+        except Exception as exc:
+            logger.warning(
+                "langgraph_chat_restore_tool_runtime_state_failed",
+                error=str(exc),
+                session_id=session_id,
+            )
+            interactions = []
+        raw_states.append(_tool_runtime_state_from_history(interactions))
+        return merge_tool_runtime_state_payloads(raw_states)
+
     async def resolve_tool_permission_stream(
         self,
         *,
@@ -704,9 +866,16 @@ class LangGraphChatService:
             call_id=call_id,
             actor=actor,
         )
+        restored_tool_runtime_state = await self._restore_tool_runtime_state(session_id)
+        tool_runtime_state = ToolRuntimeState.from_dict(restored_tool_runtime_state)
+        _merge_discovered_tool_names_from_prepared_outputs(
+            tool_runtime_state,
+            pending.prepared_outputs,
+        )
         request_ctx = build_langgraph_tool_pool_request(
             provider=pending.provider,
             model=pending.provider_model,
+            discovered_tool_names=frozenset(tool_runtime_state.discovered_tool_names),
         )
         tool_registry = self._tool_registry_factory(request_ctx)
         resolved_provider = self._resolve_provider(
@@ -717,7 +886,6 @@ class LangGraphChatService:
             custom_tool_handlers=tool_registry.custom_tool_handlers,
             fact_collector=FactCollector(id_prefix="q", pad_width=3),
         )
-        tool_runtime_state = ToolRuntimeState()
         loop = ResponsesAgentLoop(
             client=resolved_provider.client,
             tool_registry=tool_registry,
@@ -733,22 +901,23 @@ class LangGraphChatService:
             "surface": "agents.tool-permissions.resolve.sse",
             "provider": pending.provider,
         }
+        tool_output: Any = None
         with proposal_runtime_context(session_id=session_id, actor=actor):
             if approved:
                 if not _has_call_output(loop_input, call_id=pending.call_id):
                     handler = runtime_handlers.get(pending.tool_name)
                     if handler is None:
                         raise KeyError(f"No handler registered for tool {pending.tool_name!r}")
-                    output = await handler(pending.arguments)
+                    tool_output = await handler(pending.arguments)
                     prepared_output = prepare_tool_result(
                         call_id=pending.call_id,
                         tool_name=pending.tool_name,
-                        output=output,
+                        output=tool_output,
                         tool_def=tool_registry.get_tool_def(pending.tool_name),
                         tool_result_store=self._tool_result_store,
                         tool_runtime_state=tool_runtime_state,
                         session_id=session_id,
-                        summary=_runtime_tool_summary(pending.tool_name, output),
+                        summary=_runtime_tool_summary(pending.tool_name, tool_output),
                     )
                     loop_input.append(
                         {
@@ -801,6 +970,28 @@ class LangGraphChatService:
             emitted_events.append(initial_resolved_event)
             yield initial_resolved_event
             sequence += 1
+
+            # When a proposal tool was just executed, emit an inline ToolResultEvent so
+            # the frontend onToolResult handler receives the proposal payload and can
+            # render the ApprovalCard without waiting for LLM text.
+            if tool_output is not None:
+                inline_result_event = ToolResultEvent(
+                    run_id=run_id,
+                    sequence=sequence,
+                    call_id=pending.call_id,
+                    tool_name=pending.tool_name,
+                    status="success",
+                    summary=_runtime_tool_summary(pending.tool_name, tool_output),
+                    output=tool_output,
+                    provenance=(),
+                    evidence=(),
+                    artifacts=(),
+                    duration_ms=None,
+                )
+                emitted_events.append(inline_result_event)
+                yield inline_result_event
+                sequence += 1
+
             streamed_text_chunks: list[str] = []
             completed = False
 
@@ -957,6 +1148,7 @@ class LangGraphChatService:
             if isinstance(raw_tool_runtime_state, dict) and raw_tool_runtime_state
             else None
         )
+        approval_rows = _proposal_approvals_from_events(events)
         interaction = Interaction(
             interaction_id=request.run_id,
             session_id=request.thread_id or request.run_id,
@@ -980,7 +1172,7 @@ class LangGraphChatService:
             formula_fact_ids=None,
             interaction_kind="chat_turn",
             interaction_metadata=interaction_metadata,
-            approvals=None,
+            approvals=approval_rows,
             tool_permissions=_tool_permissions_from_events(events),
             stream_version="langgraph_runtime_v1",
             success=success,
@@ -1019,6 +1211,9 @@ class LangGraphChatService:
         )
         if tool_runtime_state is not None and tool_runtime_state.has_persisted_state:
             interaction_metadata["tool_runtime_state"] = tool_runtime_state.to_dict()
+        approval_rows = (
+            _proposal_approvals_from_events(events) if approved else None
+        )
         interaction = Interaction(
             interaction_id=interaction_id,
             session_id=session_id,
@@ -1042,7 +1237,7 @@ class LangGraphChatService:
             formula_fact_ids=None,
             interaction_kind="tool_permission_decision",
             interaction_metadata=interaction_metadata,
-            approvals=None,
+            approvals=approval_rows,
             tool_permissions=_tool_permissions_from_events(events),
             stream_version="langgraph_runtime_v1",
             success=True,

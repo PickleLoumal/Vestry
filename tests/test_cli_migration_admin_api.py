@@ -113,6 +113,9 @@ def test_categories_get_endpoint_available(monkeypatch):
                     "name": "Coffee",
                     "type": "expense",
                     "parent_id": None,
+                    "full_path": "Coffee",
+                    "depth": 0,
+                    "is_leaf": True,
                     "notes": "test",
                 }
             return None
@@ -130,6 +133,56 @@ def test_categories_get_endpoint_available(monkeypatch):
     body = response.json()
     assert body["id"] == "cat-1"
     assert body["type"] == "expense"
+    assert body["full_path"] == "Coffee"
+    assert body["depth"] == 0
+    assert body["is_leaf"] is True
+
+
+def test_categories_list_endpoint_returns_hierarchy_fields(monkeypatch):
+    class _Repo:
+        async def list_categories(self):
+            return [
+                {
+                    "id": "cat-parent",
+                    "name": "身体",
+                    "type": "expense",
+                    "parent_id": None,
+                    "full_path": "身体",
+                    "depth": 0,
+                    "is_leaf": False,
+                    "notes": None,
+                },
+                {
+                    "id": "cat-child",
+                    "name": "运动与健身",
+                    "type": "expense",
+                    "parent_id": "cat-parent",
+                    "full_path": "身体 / 运动与健身",
+                    "depth": 1,
+                    "is_leaf": True,
+                    "notes": None,
+                },
+            ]
+
+    monkeypatch.delenv("VESTRY_API_TOKEN", raising=False)
+    monkeypatch.setattr(categories, "_get_repo", lambda _ledger_id=None: _Repo())
+    client = TestClient(_categories_app())
+
+    response = client.get(
+        "/categories",
+        headers={"Authorization": "Bearer dev-token"},
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["total"] == 2
+    assert body["items"][0]["full_path"] == "身体"
+    assert body["items"][0]["depth"] == 0
+    assert body["items"][0]["is_leaf"] is False
+    assert body["items"][1]["parent_id"] == "cat-parent"
+    assert body["items"][1]["full_path"] == "身体 / 运动与健身"
+    assert body["items"][1]["depth"] == 1
+    assert body["items"][1]["is_leaf"] is True
 
 
 def test_export_openapi_clean_outputs_json():

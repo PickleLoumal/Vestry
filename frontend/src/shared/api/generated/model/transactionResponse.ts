@@ -18,6 +18,9 @@ import type { TransactionResponseFxRateSource } from './transactionResponseFxRat
 import type { TransactionResponseSourceAccountId } from './transactionResponseSourceAccountId'
 import type { TransactionResponseDestinationAccountId } from './transactionResponseDestinationAccountId'
 import type { TransactionResponseCategory } from './transactionResponseCategory'
+import type { TransactionResponseCategoryId } from './transactionResponseCategoryId'
+import type { TransactionResponseCategoryName } from './transactionResponseCategoryName'
+import type { TransactionResponseCategoryPath } from './transactionResponseCategoryPath'
 
 /**
  * Response schema for a single transaction.
@@ -46,6 +49,9 @@ export interface TransactionResponse {
   destination_account: string
   destination_account_id?: TransactionResponseDestinationAccountId
   category?: TransactionResponseCategory
+  category_id?: TransactionResponseCategoryId
+  category_name?: TransactionResponseCategoryName
+  category_path?: TransactionResponseCategoryPath
   tags?: string[]
   exclude_from_budget?: boolean
   exclude_from_ei?: boolean

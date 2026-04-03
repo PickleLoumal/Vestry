@@ -75,7 +75,7 @@ export function AiParseInput({
         ...(lastParsed.type === 'transfer' && lastParsed.destination_account_id
           ? { destination_account_id: lastParsed.destination_account_id }
           : {}),
-        category_name: lastParsed.category_name ?? undefined,
+        category_id: lastParsed.category_id ?? undefined,
         tags: selectedTag !== 'all' ? [selectedTag] : [],
       })
       if (result.success) {
@@ -128,7 +128,8 @@ export function AiParseInput({
             {lastParsed.description} · HK$ {lastParsed.amount.toFixed(2)}
             {' · '}
             {TX_TYPE_LABEL[lastParsed.type]}
-            {lastParsed.category_name && ` · ${lastParsed.category_name}`}
+            {(lastParsed.category_path || lastParsed.category_name) &&
+              ` · ${lastParsed.category_path || lastParsed.category_name}`}
           </span>
           <div className="flex gap-2 ml-auto">
             <button

@@ -39,6 +39,9 @@ class Transaction:
     description: str
     ledger_id: str | None = None
     category: str | None = None
+    category_id: str | None = None
+    category_name: str | None = None
+    category_path: str | None = None
     source_account: str | None = None
     destination_account: str | None = None
     source_type: str | None = None
@@ -85,6 +88,9 @@ class Transaction:
             date=self.date,
             description=self.description,
             category=category,
+            category_id=self.category_id,
+            category_name=self.category_name,
+            category_path=self.category_path,
             source_account=self.source_account,
             destination_account=self.destination_account,
             source_type=self.source_type,

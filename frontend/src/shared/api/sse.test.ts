@@ -31,6 +31,7 @@ describe('stream parsers', () => {
   it('parses runtime SSE frames and preserves the completed output envelope', async () => {
     const seenEvents: string[] = []
     let completedPayload: Record<string, unknown> | null = null
+    let toolResultDisplay: Record<string, unknown> | null = null
 
     await parseSseResponse(
       new Response(
@@ -45,10 +46,10 @@ describe('stream parsers', () => {
           'data: {"event":"retrieval","run_id":"run_123","sequence":2,"node":"retrieval","source":"web","query":"runway context","items":[{"provenance":{"provenance_id":"prov_web_1","source_kind":"web","title":"Runway report","snippet":"Cash balance divided by burn.","locator":{"uri":"https://example.com/report","path":"body","record_key":"runway","start_char":0,"end_char":24},"metadata":{"publisher":"Example"}},"score":0.82}],"duration_ms":14}',
           '',
           'event: tool_call',
-          'data: {"event":"tool_call","run_id":"run_123","sequence":3,"node":"tool_execution","call_id":"call_1","tool_name":"context_preflight","arguments":{"selected_context_items":1}}',
+          'data: {"event":"tool_call","run_id":"run_123","sequence":3,"node":"tool_execution","call_id":"call_1","tool_name":"context_preflight","arguments":{"selected_context_items":1},"display":{"user_facing_name":"Context Preflight","group":"runtime","collapse_kind":"default","result_kind":"text","transparent_wrapper":false,"render_grouped":false,"state":"running","label":"Calling Context Preflight"}}',
           '',
           'event: tool_result',
-          'data: {"event":"tool_result","run_id":"run_123","sequence":4,"node":"tool_execution","call_id":"call_1","tool_name":"context_preflight","status":"success","summary":"Prepared retrieved context for synthesis.","output":{"selected_context_items":1},"provenance":[{"provenance_id":"prov_web_1","source_kind":"web","title":"Runway report","snippet":"Cash balance divided by burn.","locator":{"uri":"https://example.com/report","path":"body","record_key":"runway","start_char":0,"end_char":24},"metadata":{"publisher":"Example"}}],"evidence":[{"record_id":"evidence_runway","kind":"metric","label":"Runway","summary":"Runway remains healthy.","value":{"months":7.5},"confidence":1,"provenance_ids":["prov_web_1"],"metadata":{"unit":"months"}}],"artifacts":[],"duration_ms":42}',
+          'data: {"event":"tool_result","run_id":"run_123","sequence":4,"node":"tool_execution","call_id":"call_1","tool_name":"context_preflight","status":"success","summary":"Prepared retrieved context for synthesis.","display":{"user_facing_name":"Context Preflight","group":"runtime","collapse_kind":"default","result_kind":"text","transparent_wrapper":false,"render_grouped":false,"state":"success","label":"Prepared retrieved context for synthesis."},"output":{"selected_context_items":1},"provenance":[{"provenance_id":"prov_web_1","source_kind":"web","title":"Runway report","snippet":"Cash balance divided by burn.","locator":{"uri":"https://example.com/report","path":"body","record_key":"runway","start_char":0,"end_char":24},"metadata":{"publisher":"Example"}}],"evidence":[{"record_id":"evidence_runway","kind":"metric","label":"Runway","summary":"Runway remains healthy.","value":{"months":7.5},"confidence":1,"provenance_ids":["prov_web_1"],"metadata":{"unit":"months"}}],"artifacts":[],"duration_ms":42}',
           '',
           'event: answer_delta',
           'data: {"event":"answer_delta","run_id":"run_123","sequence":5,"node":"synthesis","format":"markdown","delta":"## Runway\\n\\nHealthy."}',
@@ -70,6 +71,9 @@ describe('stream parsers', () => {
       {
         onEvent: (event) => {
           seenEvents.push((event as { event: string }).event)
+          if ((event as { event: string }).event === 'tool_result') {
+            toolResultDisplay = ((event as { display?: Record<string, unknown> }).display ?? null)
+          }
         },
         onRunCompleted: (payload) => {
           completedPayload = payload as Record<string, unknown>
@@ -98,6 +102,10 @@ describe('stream parsers', () => {
     expect(completedPayload).not.toBeNull()
     expect(completedPayload && 'parts' in completedPayload).toBe(false)
     expect(completedPayload && 'facts' in completedPayload).toBe(false)
+    expect(toolResultDisplay).toMatchObject({
+      user_facing_name: 'Context Preflight',
+      label: 'Prepared retrieved context for synthesis.',
+    })
   })
 
   it('processes an unterminated final answer_delta SSE frame at EOF without losing utf-8 text', async () => {

@@ -22,6 +22,26 @@ type IndicatorValueItem = {
   group?: string | null;
 };
 
+type ToolDisplayArtifactRef = {
+  reference_id: string;
+  summary?: string | null;
+  reference_kind?: string | null;
+  fetch_tool_name?: string | null;
+};
+
+type ToolDisplayMetadata = {
+  user_facing_name: string;
+  group: string;
+  collapse_kind: 'default' | 'search' | 'read' | 'list';
+  result_kind: 'text' | 'metric' | 'table' | 'document' | 'artifact_ref' | 'approval';
+  transparent_wrapper: boolean;
+  render_grouped: boolean;
+  state: 'running' | 'success' | 'error' | 'pending' | 'ask' | 'allow' | 'deny' | 'passthrough';
+  label?: string | null;
+  tag?: string | null;
+  artifact_ref?: ToolDisplayArtifactRef | null;
+};
+
 const toStringValue = (value: unknown): string | null => (
   typeof value === 'string' && value.trim() ? value : null
 );
@@ -38,6 +58,45 @@ const toStringArray = (value: unknown): string[] => {
     .filter((item): item is string => typeof item === 'string')
     .map((item) => item.trim())
     .filter((item) => item.length > 0);
+};
+
+const toToolDisplayMetadata = (value: unknown): ToolDisplayMetadata | null => {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    return null;
+  }
+  const record = value as Record<string, unknown>;
+  const userFacingName = toStringValue(record.user_facing_name);
+  const group = toStringValue(record.group);
+  const collapseKind = toStringValue(record.collapse_kind);
+  const resultKind = toStringValue(record.result_kind);
+  const state = toStringValue(record.state);
+  if (!userFacingName || !group || !collapseKind || !resultKind || !state) {
+    return null;
+  }
+  const artifactRefRecord = (
+    record.artifact_ref && typeof record.artifact_ref === 'object' && !Array.isArray(record.artifact_ref)
+      ? (record.artifact_ref as Record<string, unknown>)
+      : null
+  );
+  return {
+    user_facing_name: userFacingName,
+    group,
+    collapse_kind: collapseKind as ToolDisplayMetadata['collapse_kind'],
+    result_kind: resultKind as ToolDisplayMetadata['result_kind'],
+    transparent_wrapper: record.transparent_wrapper === true,
+    render_grouped: record.render_grouped === true,
+    state: state as ToolDisplayMetadata['state'],
+    label: toStringValue(record.label),
+    tag: toStringValue(record.tag),
+    artifact_ref: artifactRefRecord && toStringValue(artifactRefRecord.reference_id)
+      ? {
+          reference_id: toStringValue(artifactRefRecord.reference_id) ?? '',
+          summary: toStringValue(artifactRefRecord.summary),
+          reference_kind: toStringValue(artifactRefRecord.reference_kind),
+          fetch_tool_name: toStringValue(artifactRefRecord.fetch_tool_name),
+        }
+      : null,
+  };
 };
 
 const uniqueStrings = (items: string[]): string[] => {
@@ -704,6 +763,60 @@ const renderAlignedToolHeaderAction = (action: string, chevron: ReactNode | null
   );
 };
 
+const renderStructuredToolHeaderAction = (
+  display: ToolDisplayMetadata,
+  chevron: ReactNode | null,
+) => {
+  const label = display.label?.trim() || null;
+  const name = display.user_facing_name;
+  const detail = label && label !== name ? label : null;
+
+  if (display.transparent_wrapper && label) {
+    return (
+      <span className="flex items-baseline gap-1.5 text-[13px] text-zinc-700 leading-relaxed">
+        <span>{label}</span>
+        {chevron}
+      </span>
+    );
+  }
+
+  const verb =
+    display.state === 'running'
+      ? 'Calling'
+      : display.state === 'success'
+      ? TOOL_FINISHED_VERB
+      : display.state === 'error'
+      ? 'Failed'
+      : display.state === 'pending' || display.state === 'ask'
+      ? 'Approval'
+      : display.state === 'allow'
+      ? 'Approved'
+      : display.state === 'deny'
+      ? 'Denied'
+      : display.state === 'passthrough'
+      ? 'Bypassed'
+      : null;
+
+  if (!verb) {
+    return null;
+  }
+
+  return (
+    <div className={`flex items-baseline ${META_ROW_GAP_CLASS} min-w-0`}>
+      <span className={`${META_LABEL_COL_CLASS} text-[13px] font-normal text-zinc-400 py-0.5`}>
+        {verb}
+      </span>
+      <span className="min-w-0 flex-1 flex items-baseline gap-1.5 text-[13px] text-zinc-700 leading-relaxed">
+        <span className="font-mono text-[12px] text-zinc-700 tracking-tight">{name}</span>
+        {detail ? (
+          <span className="text-zinc-400 text-[11px] truncate max-w-[240px]">{detail}</span>
+        ) : null}
+        {chevron}
+      </span>
+    </div>
+  );
+};
+
 const ToolStepRow = ({ step }: { step: LogChunk }) => {
   const [isExpanded, setIsExpanded] = useState(false);
   const panelId = useId();
@@ -711,6 +824,7 @@ const ToolStepRow = ({ step }: { step: LogChunk }) => {
 
   const metadata = (step.metadata ?? {}) as MetadataValue;
   const metadataKeys = Object.keys(metadata).sort();
+  const display = toToolDisplayMetadata(metadata.display);
   const toolDisplay = extractToolDisplayData(toStringValue(metadata.tool), metadata);
   const provider = toStringValue(metadata.provider);
   const sources = uniqueStrings(toStringArray(metadata.sources));
@@ -725,6 +839,7 @@ const ToolStepRow = ({ step }: { step: LogChunk }) => {
   const indicatorValues = directIndicators.length > 0 ? directIndicators : toolDisplay.indicatorValues;
   const durationMs = toNumberValue(metadata.duration_ms);
   const reasoning = toStringValue(metadata.reasoning) ?? toolDisplay.reasoning;
+  const artifactRef = display?.artifact_ref ?? null;
   const shockProfile = toStringValue(metadata.shock_profile);
   const shockIncomeDropPct = toNumberValue(metadata.shock_income_drop_pct);
   const shockExpenseIncreasePct = toNumberValue(metadata.shock_expense_increase_pct);
@@ -752,6 +867,7 @@ const ToolStepRow = ({ step }: { step: LogChunk }) => {
     || showIndicators
     || tickerValues.length
     || indicatorValues.length
+    || artifactRef
     || reasoning
     || hasShockParams
   );
@@ -766,6 +882,7 @@ const ToolStepRow = ({ step }: { step: LogChunk }) => {
     sourceItems.length,
     indicatorValues.length,
     tickerValues.length,
+    artifactRef,
     reasoning,
     headerMeta,
     sourceItems,
@@ -783,6 +900,8 @@ const ToolStepRow = ({ step }: { step: LogChunk }) => {
       <ChevronRightIcon className="h-3 w-3" strokeWidth={1.5} />
     </motion.span>
   );
+  const structuredHeader = display ? renderStructuredToolHeaderAction(display, chevronControl) : null;
+  const structuredStaticHeader = display ? renderStructuredToolHeaderAction(display, null) : null;
 
   const metadataPanel = (
     <div className="mt-2 space-y-2">
@@ -814,6 +933,16 @@ const ToolStepRow = ({ step }: { step: LogChunk }) => {
       {showTickers && renderMetaRow('Tickers', tickers.join(', '))}
       {indicatorValues.length > 0 && renderMetaRow('Data', renderIndicatorValuesContent(indicatorValues))}
       {showIndicators && renderMetaRow('Data', indicators.map(formatIndicatorLabel).join(', '))}
+      {artifactRef && renderMetaRow('Result', (
+        <div className="flex flex-wrap gap-2 items-center">
+          <span className="bg-zinc-100 text-zinc-700 px-2 py-0.5 rounded text-[11px]">
+            {artifactRef.summary ?? artifactRef.reference_id}
+          </span>
+          {artifactRef.fetch_tool_name ? (
+            <span className="text-zinc-400 text-[11px]">{artifactRef.fetch_tool_name}</span>
+          ) : null}
+        </div>
+      ))}
       {hasShockParams && renderMetaRow('Shock', (
         <div className="flex flex-wrap gap-x-4 gap-y-1">
           {shockProfile && <span><span className="text-zinc-500">Profile</span><span className="ml-2 font-mono text-[12px] text-zinc-700 tracking-tight">{shockProfile}</span></span>}
@@ -835,12 +964,16 @@ const ToolStepRow = ({ step }: { step: LogChunk }) => {
           aria-controls={panelId}
           className="group flex w-full items-baseline justify-between gap-4 text-left focus-visible:outline-none cursor-pointer"
         >
-          <div className="min-w-0 flex-1">{renderAlignedToolHeaderAction(step.action, chevronControl)}</div>
+          <div className="min-w-0 flex-1">
+            {structuredHeader ?? renderAlignedToolHeaderAction(step.action, chevronControl)}
+          </div>
           {headerMeta && <span className="shrink-0 text-[11px] text-zinc-400 select-none whitespace-nowrap">{headerMeta}</span>}
         </button>
       ) : (
         <div className="flex items-baseline justify-between gap-4 text-[13px] text-zinc-700 leading-relaxed">
-          <div className="min-w-0 flex-1">{renderAlignedToolHeaderAction(step.action, null)}</div>
+          <div className="min-w-0 flex-1">
+            {structuredStaticHeader ?? renderAlignedToolHeaderAction(step.action, null)}
+          </div>
           {headerMeta && <span className="text-[11px] text-zinc-400 select-none whitespace-nowrap">{headerMeta}</span>}
         </div>
       )}
@@ -1012,10 +1145,12 @@ const ThinkingBlockComponent = ({
       const seg = interleaved[i];
       if (seg.kind === 'tool') {
         const meta = (seg.step.metadata ?? {}) as Record<string, unknown>;
+        const display = toToolDisplayMetadata(meta.display);
+        const displayLabel = display?.label?.trim() || null;
         const summary = typeof meta.summary === 'string' && meta.summary.trim()
           ? meta.summary.trim()
           : null;
-        result = summary ?? seg.step.action;
+        result = displayLabel ?? summary ?? seg.step.action;
         break;
       }
       if (seg.kind === 'reasoning') {

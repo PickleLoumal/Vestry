@@ -290,11 +290,6 @@ class InstallmentSettlementService(LedgerRepositoryBase):
             if preview.record_first_payment and request.first_payment_date is not None:
                 account = await session.get(AccountModel, installment.account_id)
                 if account is not None:
-                    category_name = None
-                    if installment.category_id is not None:
-                        category = await session.get(CategoryModel, installment.category_id)
-                        category_name = category.name if category is not None else None
-
                     settled_amount = None
                     executed_fx_rate = None
                     if installment.currency.upper() != account.currency.upper():
@@ -324,7 +319,7 @@ class InstallmentSettlementService(LedgerRepositoryBase):
                         settlement_account_id=request.account_id,
                         settlement_currency=account.currency,
                         posted_date=request.first_payment_date,
-                        category_name=category_name,
+                        category_id=self._uuid_str(installment.category_id),
                         settled_amount=settled_amount,
                         executed_fx_rate=executed_fx_rate,
                         fx_fee_amount=installment.fee_per_period if installment.fee_per_period else None,

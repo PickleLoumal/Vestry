@@ -1,0 +1,229 @@
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from types import SimpleNamespace
+
+import pytest
+
+
+def _resolved_provider():
+    from vestry.orchestrator.langgraph.types import (
+        ProviderCapabilities,
+        ProviderName,
+        ResolvedProvider,
+    )
+
+    return ResolvedProvider(
+        name=ProviderName.XAI,
+        model="grok-test",
+        client=object(),
+        capabilities=ProviderCapabilities(
+            supports_request_metadata=False,
+            supports_reasoning_encryption=True,
+            supports_non_streaming=True,
+            supports_tool_resumption=True,
+        ),
+    )
+
+
+def _graph_context():
+    from vestry.orchestrator.langgraph.types import (
+        GraphNodeContext,
+        GraphPhase,
+        GraphRunRequest,
+        GraphRunStatus,
+        ProviderName,
+    )
+
+    request = GraphRunRequest(
+        run_id="run_bookkeeping_schema",
+        query="帮我记一笔账：四月二号 Golflab",
+        provider=ProviderName.XAI,
+    )
+    return GraphNodeContext(
+        request=request,
+        provider=_resolved_provider(),
+        phase=GraphPhase.SYNTHESIS,
+        status=GraphRunStatus.RUNNING,
+        current_phase=GraphPhase.SYNTHESIS,
+        phase_history=(GraphPhase.BOOTSTRAP, GraphPhase.PLANNING, GraphPhase.SYNTHESIS),
+        events=(),
+        context={},
+        provenance=(),
+        evidence=(),
+        artifacts=(),
+        answer_chunks=(),
+        final_answer=None,
+        usage=None,
+        output=None,
+        error=None,
+    )
+
+
+@pytest.mark.asyncio
+async def test_synthesis_node_service_injects_bookkeeping_schema_into_prompt(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from vestry.orchestrator.langgraph.nodes import SynthesisNodeService
+    from vestry.orchestrator.responses_loop import RuntimeCompleted, RuntimeTextDelta
+
+    captured_prompt_kwargs: dict[str, object] = {}
+
+    class _FakeResponsesAgentLoop:
+        def __init__(self, *, client, custom_tool_handlers, tool_registry=None, **kwargs):
+            del client, custom_tool_handlers, tool_registry, kwargs
+
+        async def run(self, **kwargs):
+            del kwargs
+            yield RuntimeTextDelta(text="Ready.")
+            yield RuntimeCompleted(
+                response_id="resp_bookkeeping_schema_1",
+                usage={"input_tokens": 1, "output_tokens": 1, "reasoning_tokens": 0},
+            )
+
+    async def _bookkeeping_schema_provider() -> list[str]:
+        return [
+            "Account: 汇丰One(3197)",
+            "Category: 身体 / 运动与健身",
+        ]
+
+    def _prompt_builder(**kwargs):
+        captured_prompt_kwargs.update(kwargs)
+        return "Prompt with bookkeeping schema."
+
+    monkeypatch.setattr(
+        "vestry.orchestrator.langgraph.nodes.get_stream_writer",
+        lambda: (lambda _event: None),
+    )
+    monkeypatch.setattr(
+        "vestry.orchestrator.langgraph.nodes.ResponsesAgentLoop",
+        _FakeResponsesAgentLoop,
+    )
+
+    class _ToolRegistry:
+        tools: list[dict[str, object]] = []
+        custom_tool_handlers: dict[str, object] = {}
+
+        def get_tool_def(self, _name: str):
+            return None
+
+    service = SynthesisNodeService(
+        tool_registry=_ToolRegistry(),
+        system_prompt_builder=_prompt_builder,
+        bookkeeping_schema_provider=_bookkeeping_schema_provider,
+    )
+
+    await service(_graph_context())
+
+    assert captured_prompt_kwargs["account_schema"] == [
+        "Account: 汇丰One(3197)",
+        "Category: 身体 / 运动与健身",
+    ]
+
+
+@pytest.mark.asyncio
+async def test_propose_transaction_resolves_labels_to_canonical_ids_before_storing_payload(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from vestry.agents.ledger import tools as ledger_tools
+    from vestry.application.services.proposals import ProposalRecord
+    from vestry.orchestrator.tools import create_all_tools
+
+    class _ProposalService:
+        def __init__(self) -> None:
+            self.calls: list[dict[str, object]] = []
+
+        async def create_proposal(
+            self,
+            *,
+            session_id: str,
+            actor: str,
+            action_type: str,
+            payload: dict[str, object],
+            impact_snapshot: dict[str, object] | None,
+            summary: str,
+            details: dict[str, object] | None,
+        ) -> ProposalRecord:
+            self.calls.append(
+                {
+                    "session_id": session_id,
+                    "actor": actor,
+                    "action_type": action_type,
+                    "payload": payload,
+                    "impact_snapshot": impact_snapshot,
+                    "summary": summary,
+                    "details": details,
+                }
+            )
+            return ProposalRecord(
+                proposal_id="prop_bookkeeping_1",
+                session_id=session_id,
+                actor=actor,
+                action_type=action_type,
+                summary=summary,
+                details=details or {},
+                impact_snapshot=impact_snapshot or {},
+                payload=payload,
+                status="pending",
+                created_at=datetime(2026, 4, 2, 12, 0, tzinfo=timezone.utc),
+            )
+
+    class _Repo:
+        async def get_all_accounts(self) -> list[dict[str, object]]:
+            return [
+                {"id": "8a6d7f20-8f58-4fbd-9af8-46f6cf5ff111", "name": "汇丰One(3197)"},
+            ]
+
+        async def get_categories(self) -> list[dict[str, object]]:
+            return [
+                {
+                    "id": "0bd4fc37-16ae-4d37-b7d9-d54cd86cb222",
+                    "name": "运动与健身",
+                    "full_path": "身体 / 运动与健身",
+                    "type": "expense",
+                },
+            ]
+
+    proposal_service = _ProposalService()
+
+    async def _noop(*_args, **_kwargs) -> None:
+        return None
+
+    monkeypatch.setattr(ledger_tools, "_assert_account_exists", _noop)
+    monkeypatch.setattr(ledger_tools, "_assert_category_exists", _noop)
+    monkeypatch.setattr(
+        ledger_tools,
+        "LedgerTransactionRepository",
+        lambda: _Repo(),
+        raising=False,
+    )
+
+    registry = create_all_tools(
+        quant_agent=SimpleNamespace(),
+        scout_agent=SimpleNamespace(),
+        proposal_service=proposal_service,
+    )
+
+    await registry.custom_tool_handlers["propose_transaction"](
+        {
+            "type": "expense",
+            "amount": 1900.0,
+            "currency": "HKD",
+            "description": "Golflab 高尔夫",
+            "date": "2026-04-01",
+            "source_account_id": "汇丰One(3197)",
+            "category_id": "身体 / 运动与健身",
+        },
+        session_id="sess-1",
+        actor="dev-token",
+    )
+
+    assert proposal_service.calls[0]["payload"] == {
+        "type": "expense",
+        "amount": 1900.0,
+        "currency": "HKD",
+        "description": "Golflab 高尔夫",
+        "date": "2026-04-01",
+        "source_account_id": "8a6d7f20-8f58-4fbd-9af8-46f6cf5ff111",
+        "category_id": "0bd4fc37-16ae-4d37-b7d9-d54cd86cb222",
+    }

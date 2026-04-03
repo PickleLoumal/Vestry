@@ -40,6 +40,9 @@ class CategoryResponse(BaseModel):
     name: str
     category_type: str = Field(alias="type")
     parent_id: str | None = None
+    full_path: str
+    depth: int
+    is_leaf: bool
     notes: str | None = None
 
 

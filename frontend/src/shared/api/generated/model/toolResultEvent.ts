@@ -14,6 +14,7 @@ import type { ProvenanceRecord } from './provenanceRecord'
 import type { EvidenceRecord } from './evidenceRecord'
 import type { ArtifactPayload } from './artifactPayload'
 import type { ToolResultEventDurationMs } from './toolResultEventDurationMs'
+import type { ToolResultEventDisplay } from './toolResultEventDisplay'
 
 /**
  * Tool result envelope.
@@ -37,4 +38,5 @@ export interface ToolResultEvent {
   evidence?: EvidenceRecord[]
   artifacts?: ArtifactPayload[]
   duration_ms?: ToolResultEventDurationMs
+  display?: ToolResultEventDisplay
 }

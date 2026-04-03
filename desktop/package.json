@@ -1,0 +1,24 @@
+{
+  "name": "@vestry/desktop",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Vestry — macOS desktop app",
+  "author": "Vestry",
+  "main": "dist/main.js",
+  "scripts": {
+    "dev": "tsup src/main.ts src/preload.ts --watch --onSuccess \"electron .\"",
+    "build": "tsup src/main.ts src/preload.ts",
+    "start": "electron .",
+    "pack": "npm run build && electron-builder --dir",
+    "dist": "npm run build && electron-builder"
+  },
+  "dependencies": {
+    "electron-updater": "^6.3.0"
+  },
+  "devDependencies": {
+    "electron": "^35.0.0",
+    "electron-builder": "^26.0.0",
+    "tsup": "^8.4.0",
+    "typescript": "^5.9.3"
+  }
+}

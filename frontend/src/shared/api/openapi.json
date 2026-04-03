@@ -3627,6 +3627,60 @@
         }
       }
     },
+    "/agents/tool-permissions/resolve/sse": {
+      "post": {
+        "tags": [
+          "Agents"
+        ],
+        "summary": "Resolve Tool Permission Sse",
+        "operationId": "resolve_tool_permission_sse_agents_tool_permissions_resolve_sse_post",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Bearer token for authentication",
+              "title": "Authorization"
+            },
+            "description": "Bearer token for authentication"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ToolPermissionDecisionRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Server-sent stream for tool permission continuations.",
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "$ref": "#/components/schemas/RuntimeStreamEvent"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/agents/approve": {
       "post": {
         "tags": [
@@ -5178,6 +5232,18 @@
             ],
             "title": "Parent Id"
           },
+          "full_path": {
+            "type": "string",
+            "title": "Full Path"
+          },
+          "depth": {
+            "type": "integer",
+            "title": "Depth"
+          },
+          "is_leaf": {
+            "type": "boolean",
+            "title": "Is Leaf"
+          },
           "notes": {
             "anyOf": [
               {
@@ -5194,7 +5260,10 @@
         "required": [
           "id",
           "name",
-          "type"
+          "type",
+          "full_path",
+          "depth",
+          "is_leaf"
         ],
         "title": "CategoryResponse",
         "description": "Category response payload."
@@ -9230,11 +9299,71 @@
         "title": "SurvivalRunway",
         "description": "Financial runway calculation."
       },
+      "ToolPermissionDecisionRequest": {
+        "properties": {
+          "session_id": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Session Id"
+          },
+          "call_id": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Call Id"
+          },
+          "approved": {
+            "type": "boolean",
+            "title": "Approved"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "session_id",
+          "call_id",
+          "approved"
+        ],
+        "title": "ToolPermissionDecisionRequest",
+        "description": "Request schema for POST /agents/tool-permissions/resolve/sse."
+      },
       "TransactionCategoryBreakdownItem": {
         "properties": {
           "category": {
             "type": "string",
             "title": "Category"
+          },
+          "category_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category Id"
+          },
+          "category_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category Name"
+          },
+          "category_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category Path"
           },
           "amount": {
             "type": "number",
@@ -9482,18 +9611,17 @@
             "title": "Destination Account Id",
             "description": "Destination account ID (optional, used for transfers)"
           },
-          "category_name": {
+          "category_id": {
             "anyOf": [
               {
-                "type": "string",
-                "maxLength": 100
+                "type": "string"
               },
               {
                 "type": "null"
               }
             ],
-            "title": "Category Name",
-            "description": "Category name (optional)"
+            "title": "Category Id",
+            "description": "Leaf category ID (optional)"
           },
           "tags": {
             "items": {
@@ -9529,6 +9657,7 @@
             "description": "Optional notes"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "required": [
           "type",
@@ -9681,6 +9810,17 @@
             ],
             "title": "Destination Account Id"
           },
+          "category_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category Id"
+          },
           "category_name": {
             "anyOf": [
               {
@@ -9691,6 +9831,17 @@
               }
             ],
             "title": "Category Name"
+          },
+          "category_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category Path"
           },
           "confidence": {
             "type": "number",
@@ -9892,6 +10043,39 @@
               }
             ],
             "title": "Category"
+          },
+          "category_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category Id"
+          },
+          "category_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category Name"
+          },
+          "category_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category Path"
           },
           "tags": {
             "items": {
@@ -10180,7 +10364,7 @@
             ],
             "title": "Destination Account Id"
           },
-          "category_name": {
+          "category_id": {
             "anyOf": [
               {
                 "type": "string"
@@ -10189,7 +10373,7 @@
                 "type": "null"
               }
             ],
-            "title": "Category Name"
+            "title": "Category Id"
           },
           "tags": {
             "anyOf": [
@@ -10228,6 +10412,7 @@
             "title": "Exclude From Ei"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "title": "TransactionUpdateRequest",
         "description": "Request schema for updating a transaction."
@@ -11654,6 +11839,62 @@
         "title": "TokenUsage",
         "type": "object"
       },
+      "ToolArtifactRef": {
+        "additionalProperties": false,
+        "description": "Compact metadata for rendering persisted tool-result references.",
+        "properties": {
+          "reference_id": {
+            "minLength": 1,
+            "title": "Reference Id",
+            "type": "string"
+          },
+          "summary": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Summary"
+          },
+          "reference_kind": {
+            "anyOf": [
+              {
+                "enum": [
+                  "json_ref",
+                  "text_ref"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Reference Kind"
+          },
+          "fetch_tool_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Fetch Tool Name"
+          }
+        },
+        "required": [
+          "reference_id"
+        ],
+        "title": "ToolArtifactRef",
+        "type": "object"
+      },
       "ToolCallEvent": {
         "additionalProperties": false,
         "description": "Tool invocation envelope.",
@@ -11703,6 +11944,17 @@
             },
             "title": "Arguments",
             "type": "object"
+          },
+          "display": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ToolDisplayPayload"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
           }
         },
         "required": [
@@ -11712,6 +11964,306 @@
           "tool_name"
         ],
         "title": "ToolCallEvent",
+        "type": "object"
+      },
+      "ToolDisplayPayload": {
+        "additionalProperties": false,
+        "description": "Structured UI metadata for tool lifecycle events.",
+        "properties": {
+          "user_facing_name": {
+            "minLength": 1,
+            "title": "User Facing Name",
+            "type": "string"
+          },
+          "group": {
+            "minLength": 1,
+            "title": "Group",
+            "type": "string"
+          },
+          "collapse_kind": {
+            "default": "default",
+            "enum": [
+              "default",
+              "search",
+              "read",
+              "list"
+            ],
+            "title": "Collapse Kind",
+            "type": "string"
+          },
+          "result_kind": {
+            "default": "text",
+            "enum": [
+              "text",
+              "metric",
+              "table",
+              "document",
+              "artifact_ref",
+              "approval"
+            ],
+            "title": "Result Kind",
+            "type": "string"
+          },
+          "transparent_wrapper": {
+            "default": false,
+            "title": "Transparent Wrapper",
+            "type": "boolean"
+          },
+          "render_grouped": {
+            "default": false,
+            "title": "Render Grouped",
+            "type": "boolean"
+          },
+          "state": {
+            "enum": [
+              "running",
+              "success",
+              "error",
+              "pending",
+              "ask",
+              "allow",
+              "deny",
+              "passthrough"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Label"
+          },
+          "tag": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Tag"
+          },
+          "artifact_ref": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ToolArtifactRef"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          }
+        },
+        "required": [
+          "user_facing_name",
+          "group",
+          "state"
+        ],
+        "title": "ToolDisplayPayload",
+        "type": "object"
+      },
+      "ToolPermissionRequestEvent": {
+        "additionalProperties": false,
+        "description": "Permission prompt envelope for a tool that cannot execute yet.",
+        "properties": {
+          "event": {
+            "const": "tool_permission_request",
+            "default": "tool_permission_request",
+            "title": "Event",
+            "type": "string"
+          },
+          "run_id": {
+            "minLength": 1,
+            "title": "Run Id",
+            "type": "string"
+          },
+          "sequence": {
+            "minimum": 0,
+            "title": "Sequence",
+            "type": "integer"
+          },
+          "node": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "LangGraph node name when the event maps cleanly to one node.",
+            "title": "Node"
+          },
+          "call_id": {
+            "minLength": 1,
+            "title": "Call Id",
+            "type": "string"
+          },
+          "tool_name": {
+            "minLength": 1,
+            "title": "Tool Name",
+            "type": "string"
+          },
+          "arguments": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "title": "Arguments",
+            "type": "object"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Reason"
+          },
+          "matched_rule": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Matched Rule"
+          },
+          "display": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ToolDisplayPayload"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          }
+        },
+        "required": [
+          "run_id",
+          "sequence",
+          "call_id",
+          "tool_name"
+        ],
+        "title": "ToolPermissionRequestEvent",
+        "type": "object"
+      },
+      "ToolPermissionResolvedEvent": {
+        "additionalProperties": false,
+        "description": "Permission resolution envelope for a gated tool invocation.",
+        "properties": {
+          "event": {
+            "const": "tool_permission_resolved",
+            "default": "tool_permission_resolved",
+            "title": "Event",
+            "type": "string"
+          },
+          "run_id": {
+            "minLength": 1,
+            "title": "Run Id",
+            "type": "string"
+          },
+          "sequence": {
+            "minimum": 0,
+            "title": "Sequence",
+            "type": "integer"
+          },
+          "node": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "LangGraph node name when the event maps cleanly to one node.",
+            "title": "Node"
+          },
+          "call_id": {
+            "minLength": 1,
+            "title": "Call Id",
+            "type": "string"
+          },
+          "tool_name": {
+            "minLength": 1,
+            "title": "Tool Name",
+            "type": "string"
+          },
+          "decision": {
+            "enum": [
+              "allow",
+              "ask",
+              "deny",
+              "passthrough"
+            ],
+            "title": "Decision",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Reason"
+          },
+          "matched_rule": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Matched Rule"
+          },
+          "display": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ToolDisplayPayload"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          }
+        },
+        "required": [
+          "run_id",
+          "sequence",
+          "call_id",
+          "tool_name",
+          "decision"
+        ],
+        "title": "ToolPermissionResolvedEvent",
         "type": "object"
       },
       "ToolResultEvent": {
@@ -11821,6 +12373,17 @@
             ],
             "default": null,
             "title": "Duration Ms"
+          },
+          "display": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ToolDisplayPayload"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
           }
         },
         "required": [
@@ -11893,6 +12456,13 @@
             "title": "Provenance",
             "type": "array"
           },
+          "claims": {
+            "items": {
+              "$ref": "#/components/schemas/VerifiedClaim"
+            },
+            "title": "Claims",
+            "type": "array"
+          },
           "issues": {
             "items": {
               "$ref": "#/components/schemas/VerificationIssue"
@@ -11955,6 +12525,90 @@
         "title": "VerificationIssue",
         "type": "object"
       },
+      "VerifiedClaim": {
+        "additionalProperties": false,
+        "description": "Deterministic verification metadata for one fact-backed claim.",
+        "properties": {
+          "fact_id": {
+            "minLength": 1,
+            "title": "Fact Id",
+            "type": "string"
+          },
+          "label": {
+            "minLength": 1,
+            "title": "Label",
+            "type": "string"
+          },
+          "source": {
+            "enum": [
+              "quant",
+              "calc",
+              "scout"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "display_value": {
+            "minLength": 1,
+            "title": "Display Value",
+            "type": "string"
+          },
+          "numeric_value": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Numeric Value"
+          },
+          "unit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Unit"
+          },
+          "match_type": {
+            "enum": [
+              "exact",
+              "fuzzy"
+            ],
+            "title": "Match Type",
+            "type": "string"
+          },
+          "confidence": {
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Confidence",
+            "type": "number"
+          },
+          "tooltip": {
+            "minLength": 1,
+            "title": "Tooltip",
+            "type": "string"
+          }
+        },
+        "required": [
+          "fact_id",
+          "label",
+          "source",
+          "display_value",
+          "match_type",
+          "confidence",
+          "tooltip"
+        ],
+        "title": "VerifiedClaim",
+        "type": "object"
+      },
       "RuntimeStreamEvent": {
         "discriminator": {
           "mapping": {
@@ -11966,6 +12620,8 @@
             "run_failed": "#/components/schemas/RunFailedEvent",
             "run_started": "#/components/schemas/RunStartedEvent",
             "tool_call": "#/components/schemas/ToolCallEvent",
+            "tool_permission_request": "#/components/schemas/ToolPermissionRequestEvent",
+            "tool_permission_resolved": "#/components/schemas/ToolPermissionResolvedEvent",
             "tool_result": "#/components/schemas/ToolResultEvent",
             "verification": "#/components/schemas/VerificationEvent"
           },
@@ -11983,6 +12639,12 @@
           },
           {
             "$ref": "#/components/schemas/ToolCallEvent"
+          },
+          {
+            "$ref": "#/components/schemas/ToolPermissionRequestEvent"
+          },
+          {
+            "$ref": "#/components/schemas/ToolPermissionResolvedEvent"
           },
           {
             "$ref": "#/components/schemas/ToolResultEvent"

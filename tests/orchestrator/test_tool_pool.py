@@ -142,6 +142,26 @@ def test_create_all_tools_preserves_legacy_registry_shape() -> None:
     assert "quant_get_balance" in registry.custom_tool_handlers
 
 
+def test_create_all_tools_includes_tool_search_and_hides_deferred_tool_candidates() -> None:
+    from vestry.orchestrator.tools import create_all_tools
+
+    registry = create_all_tools(
+        quant_agent=SimpleNamespace(),
+        scout_agent=SimpleNamespace(),
+        proposal_service=None,
+    )
+
+    function_tools = [tool for tool in registry.tools if tool.get("type") == "function"]
+    function_names = {tool["name"] for tool in function_tools}
+
+    assert "tool_search" in function_names
+    assert "risk_optimize_allocation" not in function_names
+
+    deferred_tool = registry.get_tool_def("risk_optimize_allocation")
+    assert deferred_tool is not None
+    assert deferred_tool.semantics.should_defer is True
+
+
 def test_default_tool_pool_request_builders_encode_route_and_mode() -> None:
     orchestrator_request = build_orchestrator_tool_pool_request(
         provider="xai",

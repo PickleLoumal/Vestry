@@ -6,4 +6,4 @@
  * OpenAPI spec version: 0.2.0
  */
 
-export type TransactionUpdateRequestCategoryName = string | null
+export type ToolPermissionRequestEventMatchedRule = string | null

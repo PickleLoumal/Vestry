@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import copy
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
@@ -168,7 +169,7 @@ class ToolRuntimeState:
             self.discovered_tool_names
             or self.permission_overrides
             or self._tool_result_refs
-            or any(record.persisted for record in self._content_replacements.values())
+            or self._content_replacements
         )
 
     def replacement_for_call(self, call_id: str) -> ContentReplacementRecord | None:
@@ -272,8 +273,68 @@ class ToolRuntimeState:
         return state
 
 
+def merge_tool_runtime_state_payloads(
+    payloads: Iterable[dict[str, Any] | None],
+) -> dict[str, Any] | None:
+    discovered_tool_names: set[str] = set()
+    permission_overrides: dict[str, str] = {}
+    replacement_records: dict[str, ContentReplacementRecord] = {}
+    references_by_id: dict[str, ToolResultRef] = {}
+    found_state = False
+
+    for raw_state in payloads:
+        if not isinstance(raw_state, dict) or not raw_state:
+            continue
+
+        next_state = ToolRuntimeState.from_dict(raw_state)
+        if next_state.is_empty:
+            continue
+
+        found_state = True
+        discovered_tool_names.update(next_state.discovered_tool_names)
+        permission_overrides.update(next_state.permission_overrides)
+
+        for replacement in next_state.content_replacements:
+            replacement_records.pop(replacement.call_id, None)
+            replacement_records[replacement.call_id] = replacement
+            if replacement.persisted and replacement.reference_id is not None:
+                reference = next_state.reference_for_id(replacement.reference_id)
+                if reference is not None:
+                    references_by_id[reference.reference_id] = reference
+
+    if not found_state:
+        return None
+
+    merged_state = ToolRuntimeState(
+        discovered_tool_names=discovered_tool_names,
+        permission_overrides=permission_overrides,
+    )
+    referenced_ids: set[str] = set()
+
+    for replacement in replacement_records.values():
+        merged_state._content_replacements[replacement.call_id] = replacement
+        if replacement.persisted and replacement.reference_id is not None:
+            reference = references_by_id.get(replacement.reference_id)
+            if reference is not None:
+                merged_state._tool_result_refs[reference.reference_id] = reference
+                referenced_ids.add(reference.reference_id)
+
+    if not merged_state.is_empty:
+        merged_state._tool_result_refs = {
+            reference_id: reference
+            for reference_id, reference in merged_state._tool_result_refs.items()
+            if reference_id in referenced_ids
+        }
+
+    if merged_state.is_empty:
+        return None
+
+    return merged_state.to_dict()
+
+
 __all__ = [
     "ContentReplacementRecord",
     "ToolResultRef",
     "ToolRuntimeState",
+    "merge_tool_runtime_state_payloads",
 ]

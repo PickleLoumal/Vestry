@@ -57,6 +57,7 @@ async def test_create_all_tools_registers_proposal_tools_and_creates_transaction
         return None
 
     monkeypatch.setattr(ledger_tools, "_assert_account_exists", _noop)
+    monkeypatch.setattr(ledger_tools, "_assert_category_exists", _noop)
     registry = create_all_tools(
         quant_agent=SimpleNamespace(),
         scout_agent=SimpleNamespace(),
@@ -80,7 +81,7 @@ async def test_create_all_tools_registers_proposal_tools_and_creates_transaction
             "description": "Tokyo hotel",
             "date": "2026-03-26",
             "source_account_id": "acct_hkd",
-            "category_name": "Travel",
+            "category_id": "category-travel",
         },
         session_id="sess-1",
         actor="dev-token",
@@ -98,7 +99,7 @@ async def test_create_all_tools_registers_proposal_tools_and_creates_transaction
                 "description": "Tokyo hotel",
                 "date": "2026-03-26",
                 "source_account_id": "acct_hkd",
-                "category_name": "Travel",
+                "category_id": "category-travel",
             },
             "impact_snapshot": {},
             "summary": "Create transaction proposal",

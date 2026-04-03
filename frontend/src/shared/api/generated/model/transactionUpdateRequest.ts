@@ -21,7 +21,7 @@ import type { TransactionUpdateRequestDescription } from './transactionUpdateReq
 import type { TransactionUpdateRequestDate } from './transactionUpdateRequestDate'
 import type { TransactionUpdateRequestSourceAccountId } from './transactionUpdateRequestSourceAccountId'
 import type { TransactionUpdateRequestDestinationAccountId } from './transactionUpdateRequestDestinationAccountId'
-import type { TransactionUpdateRequestCategoryName } from './transactionUpdateRequestCategoryName'
+import type { TransactionUpdateRequestCategoryId } from './transactionUpdateRequestCategoryId'
 import type { TransactionUpdateRequestTags } from './transactionUpdateRequestTags'
 import type { TransactionUpdateRequestExcludeFromBudget } from './transactionUpdateRequestExcludeFromBudget'
 import type { TransactionUpdateRequestExcludeFromEi } from './transactionUpdateRequestExcludeFromEi'
@@ -46,7 +46,7 @@ export interface TransactionUpdateRequest {
   date?: TransactionUpdateRequestDate
   source_account_id?: TransactionUpdateRequestSourceAccountId
   destination_account_id?: TransactionUpdateRequestDestinationAccountId
-  category_name?: TransactionUpdateRequestCategoryName
+  category_id?: TransactionUpdateRequestCategoryId
   tags?: TransactionUpdateRequestTags
   exclude_from_budget?: TransactionUpdateRequestExcludeFromBudget
   exclude_from_ei?: TransactionUpdateRequestExcludeFromEi

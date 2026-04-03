@@ -64,12 +64,14 @@ def build_orchestrator_tool_pool_request(
     *,
     provider: str | None = None,
     model: str | None = None,
+    discovered_tool_names: frozenset[str] | None = None,
 ) -> ToolPoolRequest:
     return build_tool_pool_request(
         provider=provider,
         model=model,
         route="orchestrator",
         mode="analysis",
+        discovered_tool_names=discovered_tool_names,
     )
 
 
@@ -77,12 +79,14 @@ def build_langgraph_tool_pool_request(
     *,
     provider: str | None = None,
     model: str | None = None,
+    discovered_tool_names: frozenset[str] | None = None,
 ) -> ToolPoolRequest:
     return build_tool_pool_request(
         provider=provider,
         model=model,
         route="langgraph",
         mode="chat",
+        discovered_tool_names=discovered_tool_names,
     )
 
 

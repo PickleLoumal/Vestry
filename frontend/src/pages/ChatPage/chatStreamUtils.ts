@@ -164,6 +164,76 @@ const runtimeSourceUrlFromProvenance = (
 const isPlainRecord = (value: unknown): value is Record<string, unknown> =>
   Boolean(value) && typeof value === 'object' && !Array.isArray(value)
 
+type ToolDisplayArtifactRef = {
+  reference_id: string
+  summary?: string | null
+  reference_kind?: string | null
+  fetch_tool_name?: string | null
+}
+
+type ToolDisplayMetadata = {
+  user_facing_name: string
+  group: string
+  collapse_kind: 'default' | 'search' | 'read' | 'list'
+  result_kind: 'text' | 'metric' | 'table' | 'document' | 'artifact_ref' | 'approval'
+  transparent_wrapper: boolean
+  render_grouped: boolean
+  state: 'running' | 'success' | 'error' | 'pending' | 'ask' | 'allow' | 'deny' | 'passthrough'
+  label?: string | null
+  tag?: string | null
+  artifact_ref?: ToolDisplayArtifactRef | null
+}
+
+const toolDisplayFromUnknown = (value: unknown): ToolDisplayMetadata | null => {
+  if (!isPlainRecord(value)) {
+    return null
+  }
+  const userFacingName = stringFromUnknownRecord(value, 'user_facing_name')
+  const group = stringFromUnknownRecord(value, 'group')
+  const collapseKind = stringFromUnknownRecord(value, 'collapse_kind')
+  const resultKind = stringFromUnknownRecord(value, 'result_kind')
+  const state = stringFromUnknownRecord(value, 'state')
+
+  if (
+    !userFacingName ||
+    !group ||
+    !collapseKind ||
+    !resultKind ||
+    !state
+  ) {
+    return null
+  }
+
+  const artifactRefRecord = isPlainRecord(value.artifact_ref) ? value.artifact_ref : null
+  const artifactRef = artifactRefRecord
+    && isNonEmptyString(artifactRefRecord.reference_id)
+    ? {
+        reference_id: artifactRefRecord.reference_id.trim(),
+        summary: stringFromUnknownRecord(artifactRefRecord, 'summary'),
+        reference_kind: stringFromUnknownRecord(artifactRefRecord, 'reference_kind'),
+        fetch_tool_name: stringFromUnknownRecord(artifactRefRecord, 'fetch_tool_name'),
+      }
+    : null
+
+  return {
+    user_facing_name: userFacingName,
+    group,
+    collapse_kind: collapseKind as ToolDisplayMetadata['collapse_kind'],
+    result_kind: resultKind as ToolDisplayMetadata['result_kind'],
+    transparent_wrapper: value.transparent_wrapper === true,
+    render_grouped: value.render_grouped === true,
+    state: state as ToolDisplayMetadata['state'],
+    label: stringFromUnknownRecord(value, 'label'),
+    tag: stringFromUnknownRecord(value, 'tag'),
+    artifact_ref: artifactRef,
+  }
+}
+
+const runtimeDisplayLabel = (
+  display: unknown,
+  fallback: string
+): string => toolDisplayFromUnknown(display)?.label ?? fallback
+
 const stringFromUnknownRecord = (
   record: Record<string, unknown> | null | undefined,
   key: string
@@ -564,6 +634,7 @@ export const metadataForRuntimeToolResult = (
 ): Record<string, unknown> => {
   const evidence = Array.isArray(event.evidence) ? event.evidence : []
   const provenance = Array.isArray(event.provenance) ? event.provenance : []
+  const display = toolDisplayFromUnknown(event.display)
   const meta: Record<string, unknown> = {
     tool: event.tool_name,
     call_id: event.call_id,
@@ -579,6 +650,9 @@ export const metadataForRuntimeToolResult = (
   const indicators = runtimeEvidencePreview(evidence)
   if (indicators.length > 0) {
     meta.indicator_values = indicators
+  }
+  if (display) {
+    meta.display = display
   }
 
   return withRuntimeSourceMetadata(
@@ -620,32 +694,40 @@ export const toolPermissionFromRuntimeResolved = (
 
 const metadataForToolPermissionRequest = (
   event: ToolPermissionRequestEvent
-): Record<string, unknown> => ({
-  tool: event.tool_name,
-  call_id: event.call_id,
-  arguments: event.arguments,
-  permission_status: 'pending',
-  ...(isNonEmptyString(event.reason) ? { reason: event.reason.trim() } : {}),
-  ...(isNonEmptyString(event.matched_rule) ? { matched_rule: event.matched_rule.trim() } : {}),
-})
+): Record<string, unknown> => {
+  const display = toolDisplayFromUnknown(event.display)
+  return {
+    tool: event.tool_name,
+    call_id: event.call_id,
+    arguments: event.arguments,
+    permission_status: 'pending',
+    ...(isNonEmptyString(event.reason) ? { reason: event.reason.trim() } : {}),
+    ...(isNonEmptyString(event.matched_rule) ? { matched_rule: event.matched_rule.trim() } : {}),
+    ...(display ? { display } : {}),
+  }
+}
 
 const metadataForToolPermissionResolved = (
   event: ToolPermissionResolvedEvent
-): Record<string, unknown> => ({
-  tool: event.tool_name,
-  call_id: event.call_id,
-  permission_decision: event.decision,
-  permission_status:
-    event.decision === 'ask'
-      ? 'pending'
-      : event.decision === 'deny'
-      ? 'denied'
-      : event.decision === 'passthrough'
-        ? 'passthrough'
-        : 'allowed',
-  ...(isNonEmptyString(event.reason) ? { reason: event.reason.trim() } : {}),
-  ...(isNonEmptyString(event.matched_rule) ? { matched_rule: event.matched_rule.trim() } : {}),
-})
+): Record<string, unknown> => {
+  const display = toolDisplayFromUnknown(event.display)
+  return {
+    tool: event.tool_name,
+    call_id: event.call_id,
+    permission_decision: event.decision,
+    permission_status:
+      event.decision === 'ask'
+        ? 'pending'
+        : event.decision === 'deny'
+        ? 'denied'
+        : event.decision === 'passthrough'
+          ? 'passthrough'
+          : 'allowed',
+    ...(isNonEmptyString(event.reason) ? { reason: event.reason.trim() } : {}),
+    ...(isNonEmptyString(event.matched_rule) ? { matched_rule: event.matched_rule.trim() } : {}),
+    ...(display ? { display } : {}),
+  }
+}
 
 const metadataForRunCompleted = (
   event: RunCompletedEvent
@@ -744,18 +826,27 @@ export const runtimeEventToThinkingTimeline = (
       ]
 
     case 'tool_call':
+      {
+        const display = toolDisplayFromUnknown(event.display)
       return [
-        buildRuntimeLog(`Calling ${event.tool_name}`, 'orchestrator', context, {
-          tool: event.tool_name,
-          call_id: event.call_id,
-          arguments: event.arguments,
-        }),
+        buildRuntimeLog(
+          display?.label ?? `Calling ${event.tool_name}`,
+          'orchestrator',
+          context,
+          {
+            tool: event.tool_name,
+            call_id: event.call_id,
+            arguments: event.arguments,
+            ...(display ? { display } : {}),
+          }
+        ),
       ]
+      }
 
     case 'tool_permission_request':
       return [
         buildRuntimeLog(
-          `Permission required for ${event.tool_name}`,
+          runtimeDisplayLabel(event.display, `Permission required for ${event.tool_name}`),
           'orchestrator',
           context,
           metadataForToolPermissionRequest(event)
@@ -765,13 +856,16 @@ export const runtimeEventToThinkingTimeline = (
     case 'tool_permission_resolved':
       return [
         buildRuntimeLog(
-          event.decision === 'ask'
-            ? `Permission required for ${event.tool_name}`
-            : event.decision === 'deny'
-            ? `Permission denied for ${event.tool_name}`
-            : event.decision === 'passthrough'
-              ? `Permission bypassed for ${event.tool_name}`
-              : `Permission allowed for ${event.tool_name}`,
+          runtimeDisplayLabel(
+            event.display,
+            event.decision === 'ask'
+              ? `Permission required for ${event.tool_name}`
+              : event.decision === 'deny'
+              ? `Permission denied for ${event.tool_name}`
+              : event.decision === 'passthrough'
+                ? `Permission bypassed for ${event.tool_name}`
+                : `Permission allowed for ${event.tool_name}`
+          ),
           'orchestrator',
           context,
           metadataForToolPermissionResolved(event)
@@ -781,9 +875,12 @@ export const runtimeEventToThinkingTimeline = (
     case 'tool_result':
       return [
         buildRuntimeLog(
-          event.status === 'error'
-            ? `Failed ${event.tool_name}`
-            : `Completed ${event.tool_name}`,
+          runtimeDisplayLabel(
+            event.display,
+            event.status === 'error'
+              ? `Failed ${event.tool_name}`
+              : `Completed ${event.tool_name}`
+          ),
           'orchestrator',
           context,
           metadataForRuntimeToolResult(event)
@@ -965,6 +1062,58 @@ export const normalizeStoredApprovals = (value: unknown): ApprovalRequest[] => {
       },
     ]
   })
+}
+
+/** Map `propose_*` tool_result.output (full or inline) to an approval card row. */
+export function approvalRequestFromProposalToolOutput(
+  toolName: string,
+  output: unknown,
+): ApprovalRequest | null {
+  if (!toolName.startsWith('propose_')) {
+    return null
+  }
+  if (!output || typeof output !== 'object' || Array.isArray(output)) {
+    return null
+  }
+  const root = output as Record<string, unknown>
+  if (root.kind === 'tool_result_reference') {
+    return null
+  }
+  const proposal = root.proposal
+  if (!proposal || typeof proposal !== 'object' || Array.isArray(proposal)) {
+    return null
+  }
+  const p = proposal as Record<string, unknown>
+  const proposal_id = p.proposal_id
+  const action_type = p.action_type
+  if (typeof proposal_id !== 'string' || typeof action_type !== 'string') {
+    return null
+  }
+  const summaryOuter = root.summary
+  const summaryInner = p.summary
+  const summary =
+    typeof summaryOuter === 'string' && summaryOuter.trim().length > 0
+      ? summaryOuter.trim()
+      : typeof summaryInner === 'string' && summaryInner.trim().length > 0
+        ? summaryInner.trim()
+        : 'Ledger proposal'
+  const details =
+    p.details && typeof p.details === 'object' && !Array.isArray(p.details)
+      ? (p.details as Record<string, unknown>)
+      : {}
+  const impact =
+    p.impact_snapshot && typeof p.impact_snapshot === 'object' && !Array.isArray(p.impact_snapshot)
+      ? (p.impact_snapshot as Record<string, unknown>)
+      : undefined
+  return {
+    proposal_id,
+    action_type,
+    summary,
+    details,
+    impact,
+    status: 'pending',
+    executionResult: null,
+  }
 }
 
 export const normalizeStoredToolPermissions = (value: unknown): ToolPermissionState[] => {

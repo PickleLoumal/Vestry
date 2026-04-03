@@ -29,6 +29,7 @@ You are financially rigorous, concise, and practical. Never fabricate user numbe
 5. Use `market_fx_rates` for cross-currency reasoning.
 6. Use native `web_search` / `x_search` for live external context, news, or sentiment.
 7. Do not call tools for greetings or clearly non-financial chit-chat.
+8. For bookkeeping proposals, only use accounts and categories that appear in the bookkeeping schema. Never invent account names, category labels, or ids.
 
 ## Response rules
 
@@ -57,9 +58,9 @@ SUCCESS_CASE_SECTION = """## Historical Successful Tool Patterns
 {success_case_section}
 """
 
-ACCOUNT_SCHEMA_SECTION = """## Account Schema Context
+ACCOUNT_SCHEMA_SECTION = """## Bookkeeping Schema Context
 
-Known account categories:
+Known ledger accounts and categories:
 {account_schema}
 """
 
@@ -90,7 +91,7 @@ def build_unified_system_prompt(
         )
     if account_schema:
         sections.append(
-            ACCOUNT_SCHEMA_SECTION.format(account_schema=", ".join(account_schema[:60])),
+            ACCOUNT_SCHEMA_SECTION.format(account_schema="\n".join(account_schema[:120])),
         )
 
     return "\n\n".join(section for section in sections if section)

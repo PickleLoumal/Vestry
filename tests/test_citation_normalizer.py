@@ -336,3 +336,207 @@ async def test_synthesis_node_service_rehydrates_tool_runtime_state_from_context
     assert result.state_updates["tool_runtime_state"]["tool_result_refs"][0]["reference_id"] == (
         "tr_cached_1"
     )
+
+
+@pytest.mark.asyncio
+async def test_synthesis_node_service_rehydrates_tool_runtime_state_from_request_metadata(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from vestry.orchestrator.langgraph.nodes import SynthesisNodeService
+    from vestry.orchestrator.langgraph.types import (
+        GraphNodeContext,
+        GraphPhase,
+        GraphRunRequest,
+        GraphRunStatus,
+        ProviderName,
+    )
+    from vestry.orchestrator.responses_loop import RuntimeCompleted, RuntimeTextDelta
+
+    captured = {}
+    persisted_state = {
+        "discovered_tool_names": ["risk_optimize_allocation"],
+        "permission_overrides": {},
+        "content_replacements": [],
+        "tool_result_refs": [],
+    }
+
+    class _FakeResponsesAgentLoop:
+        def __init__(
+            self,
+            *,
+            client,
+            custom_tool_handlers,
+            tool_registry=None,
+            tool_runtime_state=None,
+            **kwargs,
+        ):
+            del client, custom_tool_handlers, tool_registry, kwargs
+            captured["tool_runtime_state"] = tool_runtime_state
+
+        async def run(self, **kwargs):
+            del kwargs
+            yield RuntimeTextDelta(text="Hydrated state reused from metadata.")
+            yield RuntimeCompleted(
+                response_id="resp_runtime_state_metadata_1",
+                usage={"input_tokens": 1, "output_tokens": 1, "reasoning_tokens": 0},
+            )
+
+    monkeypatch.setattr(
+        "vestry.orchestrator.langgraph.nodes.get_stream_writer",
+        lambda: (lambda _event: None),
+    )
+    monkeypatch.setattr(
+        "vestry.orchestrator.langgraph.nodes.ResponsesAgentLoop",
+        _FakeResponsesAgentLoop,
+    )
+
+    request = GraphRunRequest(
+        run_id="run_citation_metadata",
+        query="Which deferred tools are available?",
+        provider=ProviderName.XAI,
+        metadata={"tool_runtime_state": persisted_state},
+    )
+    context = GraphNodeContext(
+        request=request,
+        provider=_resolved_provider(),
+        phase=GraphPhase.SYNTHESIS,
+        status=GraphRunStatus.RUNNING,
+        current_phase=GraphPhase.SYNTHESIS,
+        phase_history=(GraphPhase.BOOTSTRAP, GraphPhase.PLANNING, GraphPhase.SYNTHESIS),
+        events=(),
+        context={},
+        provenance=(),
+        evidence=(),
+        artifacts=(),
+        answer_chunks=(),
+        final_answer=None,
+        usage=None,
+        output=None,
+        error=None,
+    )
+
+    service = SynthesisNodeService(
+        tool_registry=SimpleNamespace(tools=[], custom_tool_handlers={}),
+        system_prompt_builder=lambda **_: "You are helpful.",
+    )
+
+    result = await service(context)
+
+    hydrated_state = captured["tool_runtime_state"]
+    assert hydrated_state is not None
+    assert hydrated_state.discovered_tool_names == {"risk_optimize_allocation"}
+    assert tuple(result.state_updates["tool_runtime_state"]["discovered_tool_names"]) == (
+        "risk_optimize_allocation",
+    )
+
+
+@pytest.mark.asyncio
+async def test_synthesis_node_service_emits_structured_display_metadata_for_tool_runtime_events(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from vestry.orchestrator.langgraph.nodes import SynthesisNodeService
+    from vestry.orchestrator.responses_loop import (
+        RuntimeCompleted,
+        RuntimeTextDelta,
+        RuntimeToolEnd,
+        RuntimeToolPermissionRequest,
+    )
+    from vestry.orchestrator.tool_contract import ToolDef, ToolDisplaySpec
+    from vestry.orchestrator.tools import ResponseToolRegistry
+
+    written_events = []
+
+    class _FakeResponsesAgentLoop:
+        def __init__(self, *, client, custom_tool_handlers, tool_registry=None, **kwargs):
+            del client, custom_tool_handlers, tool_registry, kwargs
+
+        async def run(self, **kwargs):
+            del kwargs
+            yield RuntimeToolPermissionRequest(
+                call_id="call_proposal_1",
+                tool_name="propose_transaction",
+                arguments={"amount": 88.2},
+                reason="Approval required.",
+                matched_rule="requires-user-interaction",
+            )
+            yield RuntimeToolEnd(
+                call_id="call_search_1",
+                tool_name="tool_search",
+                is_native=False,
+                summary="Discovered 1 deferred tool.",
+                output={
+                    "summary": "Discovered 1 deferred tool.",
+                    "matches": [],
+                    "discovered_tool_names": ["risk_optimize_allocation"],
+                },
+                duration_ms=7,
+                facts=[],
+            )
+            yield RuntimeTextDelta(text="Display contract ready.")
+            yield RuntimeCompleted(
+                response_id="resp_display_1",
+                usage={"input_tokens": 1, "output_tokens": 1, "reasoning_tokens": 0},
+            )
+
+    monkeypatch.setattr(
+        "vestry.orchestrator.langgraph.nodes.get_stream_writer",
+        lambda: (lambda event: written_events.append(event)),
+    )
+    monkeypatch.setattr(
+        "vestry.orchestrator.langgraph.nodes.ResponsesAgentLoop",
+        _FakeResponsesAgentLoop,
+    )
+
+    registry = ResponseToolRegistry(
+        tools=[],
+        custom_tool_handlers={},
+        tool_defs=(
+            ToolDef(
+                name="tool_search",
+                input_schema={"type": "object", "properties": {}, "additionalProperties": False},
+                handler=None,
+                description_builder="Search deferred tools.",
+                display=ToolDisplaySpec(
+                    user_facing_name="Tool Search",
+                    group="runtime",
+                    collapse_kind="search",
+                ),
+            ),
+            ToolDef(
+                name="propose_transaction",
+                input_schema={"type": "object", "properties": {}, "additionalProperties": False},
+                handler=None,
+                description_builder="Prepare a transaction proposal.",
+                display=ToolDisplaySpec(
+                    user_facing_name="Propose Transaction",
+                    group="proposal",
+                    result_kind="approval",
+                ),
+            ),
+        ),
+    )
+
+    service = SynthesisNodeService(
+        tool_registry=registry,
+        system_prompt_builder=lambda **_: "You are helpful.",
+    )
+
+    await service(_graph_context())
+
+    permission_event = next(
+        event for event in written_events if getattr(event, "event", None) == "tool_permission_request"
+    )
+    result_event = next(
+        event for event in written_events if getattr(event, "event", None) == "tool_result"
+    )
+
+    permission_display = permission_event.model_dump(mode="json")["display"]
+    assert permission_display["user_facing_name"] == "Propose Transaction"
+    assert permission_display["result_kind"] == "approval"
+    assert permission_display["label"] == "Approval required for Propose Transaction"
+
+    result_display = result_event.model_dump(mode="json")["display"]
+    assert result_display["user_facing_name"] == "Tool Search"
+    assert result_display["group"] == "runtime"
+    assert result_display["collapse_kind"] == "search"
+    assert result_display["label"] == "Discovered 1 deferred tool."

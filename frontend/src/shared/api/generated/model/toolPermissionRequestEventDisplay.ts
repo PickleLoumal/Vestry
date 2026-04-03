@@ -5,8 +5,6 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
+import type { ToolDisplayPayload } from './toolDisplayPayload'
 
-/**
- * Category name (optional)
- */
-export type TransactionCreateRequestCategoryName = string | null
+export type ToolPermissionRequestEventDisplay = ToolDisplayPayload | null

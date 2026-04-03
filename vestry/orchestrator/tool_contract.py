@@ -30,6 +30,7 @@ class ToolSemanticsSpec:
     is_destructive: ToolBoolFn | None = None
     is_concurrent_safe: ToolBoolFn = always_true
     interrupt_behavior: Literal["cancel", "block"] = "block"
+    deadline_seconds: float | None = None
     is_open_world: ToolBoolFn | None = None
     requires_user_interaction: bool = False
     should_defer: bool = False

@@ -19,6 +19,7 @@ import { getModelById } from './ChatInput'
 import { chatPageActions, type ChatPageAction } from './chatPageReducer'
 import {
   analysisPartsFromMarkdown,
+  approvalRequestFromProposalToolOutput,
   createBatchedThrottle,
   EMPTY_PARTS,
   factRowsFromRuntimeEvidence,
@@ -29,10 +30,16 @@ import {
   THROTTLE_INTERVAL_MS,
   toolPermissionFromRuntimeRequest,
   toolPermissionFromRuntimeResolved,
+  upsertApprovalRequests,
   upsertFactRows,
   upsertSourceRows,
 } from './chatStreamUtils'
-import type { ChatMessage, ThinkingTimelineEvent, ToolPermissionState } from './types'
+import type {
+  ApprovalRequest,
+  ChatMessage,
+  ThinkingTimelineEvent,
+  ToolPermissionState,
+} from './types'
 import { getTimeCode } from './utils'
 
 interface ActiveStreamRequest {
@@ -221,6 +228,7 @@ export function useAgentAnalyzeStream({
       let collectedFacts: FactRow[] = []
       let collectedVerifiedClaims: VerifiedClaim[] = []
       let collectedSources: SourceRow[] = []
+      let collectedApprovals: ApprovalRequest[] = []
 
       const upsertSources = (sources: SourceRow[]) => {
         if (!isCurrentRequest()) {
@@ -317,7 +325,7 @@ export function useAgentAnalyzeStream({
             parts: canonicalParts,
             facts: collectedFacts,
             sources: committedSources,
-            approvals: [],
+            approvals: [...collectedApprovals],
             usage: payload.output.usage ?? null,
             durationMs: payload.output.duration_ms ?? null,
             verifiedClaims: collectedVerifiedClaims,
@@ -370,6 +378,14 @@ export function useAgentAnalyzeStream({
             )
           },
           onToolResult: (payload) => {
+            const approval = approvalRequestFromProposalToolOutput(
+              payload.tool_name,
+              payload.output,
+            )
+            if (approval) {
+              collectedApprovals = upsertApprovalRequests(collectedApprovals, approval)
+              dispatchChatHistory(chatPageActions.upsertApproval(loadingMessageId, approval))
+            }
             const mappedSources = sourceRowsFromRuntimeProvenance(payload.provenance)
             const mappedFacts = factRowsFromRuntimeRecords(payload.evidence, payload.provenance, {
               toolName: payload.tool_name,

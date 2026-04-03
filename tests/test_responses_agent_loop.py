@@ -142,6 +142,7 @@ async def test_responses_agent_loop_executes_tool_cycle_and_resumes_previous_res
         call_id="call_1",
         tool_name="quant_get_balance",
         is_native=False,
+        arguments={"include_breakdown": True},
     )
     assert non_reasoning_events[1] == RuntimeToolEnd(
         call_id="call_1",
@@ -491,6 +492,244 @@ async def test_responses_agent_loop_replaces_large_tool_outputs_with_persisted_r
 
 
 @pytest.mark.asyncio
+async def test_responses_agent_loop_refreshes_visible_tools_after_tool_search_discovers_deferred_tools() -> None:
+    from vestry.orchestrator.responses_loop import (
+        ResponsesAgentLoop,
+        RuntimeCompleted,
+        RuntimeTextDelta,
+        RuntimeToolEnd,
+        RuntimeToolStart,
+    )
+    from vestry.orchestrator.tool_contract import ToolDef, ToolSemanticsSpec
+    from vestry.orchestrator.tool_pool import build_orchestrator_tool_pool_request
+    from vestry.orchestrator.tool_runtime_state import ToolRuntimeState
+    from vestry.orchestrator.tools import ResponseToolRegistry
+
+    client = _FakeResponsesClient(
+        streams=[
+            [
+                ResponseToolCall(
+                    call_id="call_search_1",
+                    tool_name="tool_search",
+                    arguments=(
+                        '{"query":"allocation","select_names":["risk_optimize_allocation"]}'
+                    ),
+                ),
+                ResponseCompleted(
+                    response_id="resp_search_1",
+                    usage={
+                        "input_tokens": 12,
+                        "output_tokens": 9,
+                        "reasoning_tokens": 0,
+                    },
+                    sources=[],
+                ),
+            ],
+            [
+                ResponseToolCall(
+                    call_id="call_risk_1",
+                    tool_name="risk_optimize_allocation",
+                    arguments='{"target_return":0.1}',
+                ),
+                ResponseCompleted(
+                    response_id="resp_risk_1",
+                    usage={
+                        "input_tokens": 8,
+                        "output_tokens": 6,
+                        "reasoning_tokens": 0,
+                    },
+                    sources=[],
+                ),
+            ],
+            [
+                ResponseTextDelta(text="Allocation tool loaded and executed."),
+                ResponseCompleted(
+                    response_id="resp_risk_2",
+                    usage={
+                        "input_tokens": 4,
+                        "output_tokens": 5,
+                        "reasoning_tokens": 0,
+                    },
+                    sources=[],
+                ),
+            ],
+        ]
+    )
+
+    async def tool_search(arguments: dict[str, object]) -> dict[str, object]:
+        assert arguments == {
+            "query": "allocation",
+            "select_names": ["risk_optimize_allocation"],
+        }
+        return {
+            "summary": "Discovered 1 deferred tool.",
+            "matches": [
+                {
+                    "name": "risk_optimize_allocation",
+                    "description": "Optimize a portfolio allocation for a target return.",
+                }
+            ],
+            "discovered_tool_names": ["risk_optimize_allocation"],
+        }
+
+    async def risk_optimize_allocation(
+        arguments: dict[str, object],
+    ) -> dict[str, object]:
+        assert arguments == {"target_return": 0.1}
+        return {
+            "summary": "Optimized allocation.",
+            "weights": {"stocks": 0.6, "bonds": 0.4},
+        }
+
+    registry = ResponseToolRegistry(
+        tools=[
+            {
+                "type": "function",
+                "name": "tool_search",
+                "description": "Search deferred tools and discover selected matches.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "query": {"type": "string"},
+                        "select_names": {
+                            "type": "array",
+                            "items": {"type": "string"},
+                        },
+                    },
+                    "required": ["query"],
+                    "additionalProperties": False,
+                },
+                "strict": False,
+            }
+        ],
+        custom_tool_handlers={
+            "tool_search": tool_search,
+            "risk_optimize_allocation": risk_optimize_allocation,
+        },
+        tool_defs=(
+            ToolDef(
+                name="tool_search",
+                input_schema={
+                    "type": "object",
+                    "properties": {
+                        "query": {"type": "string"},
+                        "select_names": {
+                            "type": "array",
+                            "items": {"type": "string"},
+                        },
+                    },
+                    "required": ["query"],
+                    "additionalProperties": False,
+                },
+                handler=tool_search,
+                description_builder="Search deferred tools and discover selected matches.",
+                semantics=ToolSemanticsSpec(always_load=True),
+            ),
+            ToolDef(
+                name="risk_optimize_allocation",
+                input_schema={
+                    "type": "object",
+                    "properties": {"target_return": {"type": "number"}},
+                    "required": ["target_return"],
+                    "additionalProperties": False,
+                },
+                handler=risk_optimize_allocation,
+                description_builder="Optimize a portfolio allocation for a target return.",
+                semantics=ToolSemanticsSpec(should_defer=True),
+            ),
+        ),
+        request_ctx=build_orchestrator_tool_pool_request(
+            provider="xai",
+            model="grok-test",
+        ),
+    )
+    runtime_state = ToolRuntimeState()
+    loop = ResponsesAgentLoop(
+        client=client,
+        tool_registry=registry,
+        tool_runtime_state=runtime_state,
+    )
+
+    events = [
+        event
+        async for event in loop.run(
+            model="grok-4.20-reasoning",
+            input=[{"role": "user", "content": "Find an allocation tool and use it."}],
+            tools=registry.tools,
+        )
+    ]
+    non_reasoning_events = [
+        event for event in events if type(event).__name__ != "RuntimeReasoning"
+    ]
+
+    assert [type(event).__name__ for event in non_reasoning_events] == [
+        "RuntimeToolStart",
+        "RuntimeToolEnd",
+        "RuntimeToolStart",
+        "RuntimeToolEnd",
+        "RuntimeTextDelta",
+        "RuntimeCompleted",
+    ]
+    assert non_reasoning_events[0] == RuntimeToolStart(
+        call_id="call_search_1",
+        tool_name="tool_search",
+        is_native=False,
+        arguments={
+            "query": "allocation",
+            "select_names": ["risk_optimize_allocation"],
+        },
+    )
+    assert isinstance(non_reasoning_events[1], RuntimeToolEnd)
+    assert non_reasoning_events[1].call_id == "call_search_1"
+    assert non_reasoning_events[1].tool_name == "tool_search"
+    assert non_reasoning_events[1].summary == "Discovered 1 deferred tool."
+    assert non_reasoning_events[1].output == {
+        "summary": "Discovered 1 deferred tool.",
+        "matches": [
+            {
+                "name": "risk_optimize_allocation",
+                "description": "Optimize a portfolio allocation for a target return.",
+            }
+        ],
+        "discovered_tool_names": ["risk_optimize_allocation"],
+    }
+    assert non_reasoning_events[1].duration_ms >= 0
+    assert non_reasoning_events[2] == RuntimeToolStart(
+        call_id="call_risk_1",
+        tool_name="risk_optimize_allocation",
+        is_native=False,
+        arguments={"target_return": 0.1},
+    )
+    assert isinstance(non_reasoning_events[3], RuntimeToolEnd)
+    assert non_reasoning_events[3].call_id == "call_risk_1"
+    assert non_reasoning_events[3].tool_name == "risk_optimize_allocation"
+    assert non_reasoning_events[3].summary == "Optimized allocation."
+    assert non_reasoning_events[3].output == {
+        "summary": "Optimized allocation.",
+        "weights": {"stocks": 0.6, "bonds": 0.4},
+    }
+    assert non_reasoning_events[3].duration_ms >= 0
+    assert non_reasoning_events[4] == RuntimeTextDelta(
+        text="Allocation tool loaded and executed."
+    )
+    assert non_reasoning_events[5] == RuntimeCompleted(
+        response_id="resp_risk_2",
+        usage={
+            "input_tokens": 4,
+            "output_tokens": 5,
+            "reasoning_tokens": 0,
+        },
+    )
+
+    assert runtime_state.discovered_tool_names == {"risk_optimize_allocation"}
+    assert [tool["name"] for tool in client.create_calls[0]["tools"]] == ["tool_search"]
+    assert [tool["name"] for tool in client.create_calls[1]["tools"]] == [
+        "tool_search",
+        "risk_optimize_allocation",
+    ]
+
+
+@pytest.mark.asyncio
 async def test_responses_agent_loop_handles_tool_result_fetch_calls(
     tmp_path: Path,
 ) -> None:
@@ -625,6 +864,11 @@ async def test_responses_agent_loop_handles_tool_result_fetch_calls(
         call_id="call_fetch_1",
         tool_name="tool_result_fetch",
         is_native=False,
+        arguments={
+            "reference_id": "tr_fetch_1",
+            "view": "full",
+            "select_path": "metrics.runway_months",
+        },
     )
     assert isinstance(non_reasoning_events[1], RuntimeToolEnd)
     assert non_reasoning_events[1].output == {

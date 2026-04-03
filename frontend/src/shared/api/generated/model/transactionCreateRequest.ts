@@ -18,7 +18,7 @@ import type { TransactionCreateRequestFxFeeAmount } from './transactionCreateReq
 import type { TransactionCreateRequestFxFeeCurrency } from './transactionCreateRequestFxFeeCurrency'
 import type { TransactionCreateRequestFxRateSource } from './transactionCreateRequestFxRateSource'
 import type { TransactionCreateRequestDestinationAccountId } from './transactionCreateRequestDestinationAccountId'
-import type { TransactionCreateRequestCategoryName } from './transactionCreateRequestCategoryName'
+import type { TransactionCreateRequestCategoryId } from './transactionCreateRequestCategoryId'
 import type { TransactionCreateRequestNotes } from './transactionCreateRequestNotes'
 
 /**
@@ -57,8 +57,8 @@ export interface TransactionCreateRequest {
   source_account_id: string
   /** Destination account ID (optional, used for transfers) */
   destination_account_id?: TransactionCreateRequestDestinationAccountId
-  /** Category name (optional) */
-  category_name?: TransactionCreateRequestCategoryName
+  /** Leaf category ID (optional) */
+  category_id?: TransactionCreateRequestCategoryId
   /** Optional tags */
   tags?: string[]
   /** Exclude this transaction from budget calculations */

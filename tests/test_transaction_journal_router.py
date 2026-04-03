@@ -33,7 +33,7 @@ def _foreign_purchase_payload() -> dict[str, object]:
         "description": "Tokyo hotel",
         "date": "2026-03-17",
         "source_account_id": "account-hkd",
-        "category_name": "Travel",
+        "category_id": "category-travel",
         "tags": ["travel"],
     }
 
@@ -46,6 +46,7 @@ def _service_result() -> dict[str, object]:
             "type": "expense",
             "amount": 88.2,
             "currency": "HKD",
+            "amount_base": 88.2,
             "entry_kind": "foreign_purchase",
             "original_amount": 1680.0,
             "original_currency": "JPY",
@@ -60,6 +61,9 @@ def _service_result() -> dict[str, object]:
             "source_account": "HSBC One",
             "destination_account": "",
             "category": "Travel",
+            "category_id": "category-travel",
+            "category_name": "Travel",
+            "category_path": "Travel",
             "tags": ["travel"],
         },
         "message": "Transaction created successfully",
@@ -91,11 +95,16 @@ def test_create_transaction_routes_multi_currency_fields_to_write_service(monkey
     assert service.payload["original_currency"] == "JPY"
     assert service.payload["settled_currency"] == "HKD"
     assert service.payload["fx_rate_source"] == "statement"
+    assert service.payload["category_id"] == "category-travel"
+    assert "category_name" not in service.payload
 
     body = response.json()
     assert body["transaction"]["entry_kind"] == "foreign_purchase"
     assert body["transaction"]["original_currency"] == "JPY"
     assert body["transaction"]["fx_fee_amount"] == 2.5
+    assert body["transaction"]["category_id"] == "category-travel"
+    assert body["transaction"]["category_name"] == "Travel"
+    assert body["transaction"]["category_path"] == "Travel"
 
 
 def test_update_transaction_routes_multi_currency_fields_to_write_service(monkeypatch) -> None:
@@ -128,6 +137,8 @@ def test_update_transaction_routes_multi_currency_fields_to_write_service(monkey
     assert service.payload is not None
     assert service.payload["entry_kind"] == "foreign_purchase"
     assert service.payload["executed_fx_rate"] == Decimal("0.0525")
+    assert service.payload["category_id"] == "category-travel"
+    assert "category_name" not in service.payload
 
 
 def test_update_transaction_preserves_explicit_nulls_for_fx_reset(monkeypatch) -> None:
@@ -172,6 +183,27 @@ def test_update_transaction_preserves_explicit_nulls_for_fx_reset(monkeypatch) -
     assert "executed_fx_rate" in service.payload
     assert service.payload["executed_fx_rate"] is None
     assert service.payload["entry_kind"] == "expense"
+
+
+def test_create_transaction_rejects_legacy_category_name_contract(monkeypatch) -> None:
+    class _WriteService:
+        async def create_transaction(self, payload: dict[str, object]) -> dict[str, object]:
+            raise AssertionError(f"write service should not run: {payload}")
+
+    service = _WriteService()
+    monkeypatch.setattr(transactions, "_get_write_service", lambda: service, raising=False)
+    client = TestClient(_transactions_app())
+    payload = _foreign_purchase_payload()
+    payload.pop("category_id")
+    payload["category_name"] = "Travel"
+
+    response = client.post(
+        "/transactions",
+        json=payload,
+        headers={"Authorization": "Bearer dev-token"},
+    )
+
+    assert response.status_code == 422
 
 
 def test_list_transactions_includes_journal_fx_fields(monkeypatch) -> None:

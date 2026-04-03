@@ -1,0 +1,230 @@
+from __future__ import annotations
+
+from collections.abc import Mapping
+from typing import Any
+
+from vestry.orchestrator.tool_contract import ToolDef
+
+
+def _normalized_string(value: Any) -> str | None:
+    if not isinstance(value, str):
+        return None
+    normalized = value.strip()
+    return normalized or None
+
+
+def _resolve_formatter(formatter: Any, context: dict[str, Any]) -> str | None:
+    if formatter is None or not callable(formatter):
+        return None
+    try:
+        return _normalized_string(formatter(context))
+    except Exception:
+        return None
+
+
+def _display_name(tool_def: ToolDef | None, tool_name: str) -> str:
+    if tool_def is None:
+        return tool_name
+    return _normalized_string(tool_def.display.user_facing_name) or tool_name
+
+
+def _display_tag(tool_def: ToolDef | None, context: dict[str, Any]) -> str | None:
+    if tool_def is None:
+        return None
+    return _resolve_formatter(tool_def.display.tag_builder, context)
+
+
+def _base_payload(
+    tool_def: ToolDef | None,
+    *,
+    tool_name: str,
+    state: str,
+    label: str | None,
+    tag: str | None,
+) -> dict[str, Any]:
+    display = tool_def.display if tool_def is not None else None
+    payload: dict[str, Any] = {
+        "user_facing_name": _display_name(tool_def, tool_name),
+        "group": display.group if display is not None else "custom",
+        "collapse_kind": display.collapse_kind if display is not None else "default",
+        "result_kind": display.result_kind if display is not None else "text",
+        "transparent_wrapper": display.transparent_wrapper if display is not None else False,
+        "render_grouped": display.render_grouped if display is not None else False,
+        "state": state,
+    }
+    if label is not None:
+        payload["label"] = label
+    if tag is not None:
+        payload["tag"] = tag
+    return payload
+
+
+def _artifact_ref_payload(output: Any) -> dict[str, Any] | None:
+    if not isinstance(output, Mapping) or output.get("kind") != "tool_result_reference":
+        return None
+
+    reference_id = _normalized_string(output.get("reference_id"))
+    if reference_id is None:
+        return None
+
+    payload: dict[str, Any] = {"reference_id": reference_id}
+    summary = _normalized_string(output.get("summary"))
+    if summary is not None:
+        payload["summary"] = summary
+    reference_kind = _normalized_string(output.get("reference_kind"))
+    if reference_kind in {"json_ref", "text_ref"}:
+        payload["reference_kind"] = reference_kind
+    fetch_tool_name = _normalized_string(output.get("fetch_tool"))
+    if fetch_tool_name is not None:
+        payload["fetch_tool_name"] = fetch_tool_name
+    return payload
+
+
+def _permission_prefix(tool_def: ToolDef | None, *, granted: bool | None = None) -> str:
+    result_kind = tool_def.display.result_kind if tool_def is not None else "text"
+    if result_kind != "approval":
+        return "Permission"
+    if granted is True:
+        return "Approval"
+    return "Approval"
+
+
+def build_tool_call_display(
+    tool_def: ToolDef | None,
+    *,
+    tool_name: str,
+    arguments: dict[str, Any],
+) -> dict[str, Any]:
+    display_name = _display_name(tool_def, tool_name)
+    context = {
+        "tool_name": tool_name,
+        "user_facing_name": display_name,
+        "arguments": arguments,
+        "state": "running",
+    }
+    label = (
+        _resolve_formatter(tool_def.display.tool_use_summary, context)
+        if tool_def is not None
+        else None
+    ) or (
+        _resolve_formatter(tool_def.display.activity_description, context)
+        if tool_def is not None
+        else None
+    ) or f"Calling {display_name}"
+    return _base_payload(
+        tool_def,
+        tool_name=tool_name,
+        state="running",
+        label=label,
+        tag=_display_tag(tool_def, context),
+    )
+
+
+def build_tool_result_display(
+    tool_def: ToolDef | None,
+    *,
+    tool_name: str,
+    summary: str | None,
+    output: Any,
+    status: str,
+) -> dict[str, Any]:
+    display_name = _display_name(tool_def, tool_name)
+    context = {
+        "tool_name": tool_name,
+        "user_facing_name": display_name,
+        "summary": summary,
+        "output": output,
+        "status": status,
+    }
+    formatter = None
+    if tool_def is not None:
+        formatter = (
+            tool_def.display.error_summary
+            if status == "error"
+            else tool_def.display.result_summary
+        )
+    label = _resolve_formatter(formatter, context) or _normalized_string(summary)
+    if label is None:
+        label = f"{'Failed' if status == 'error' else 'Completed'} {display_name}"
+    payload = _base_payload(
+        tool_def,
+        tool_name=tool_name,
+        state=status,
+        label=label,
+        tag=_display_tag(tool_def, context),
+    )
+    artifact_ref = _artifact_ref_payload(output)
+    if artifact_ref is not None:
+        payload["artifact_ref"] = artifact_ref
+    return payload
+
+
+def build_tool_permission_request_display(
+    tool_def: ToolDef | None,
+    *,
+    tool_name: str,
+    arguments: dict[str, Any],
+    reason: str | None,
+) -> dict[str, Any]:
+    display_name = _display_name(tool_def, tool_name)
+    prefix = _permission_prefix(tool_def)
+    context = {
+        "tool_name": tool_name,
+        "user_facing_name": display_name,
+        "arguments": arguments,
+        "reason": reason,
+        "state": "pending",
+    }
+    label = (
+        _resolve_formatter(tool_def.display.tool_use_summary, context)
+        if tool_def is not None
+        else None
+    ) or (
+        _resolve_formatter(tool_def.display.activity_description, context)
+        if tool_def is not None
+        else None
+    ) or f"{prefix} required for {display_name}"
+    return _base_payload(
+        tool_def,
+        tool_name=tool_name,
+        state="pending",
+        label=label,
+        tag=_display_tag(tool_def, context),
+    )
+
+
+def build_tool_permission_resolved_display(
+    tool_def: ToolDef | None,
+    *,
+    tool_name: str,
+    decision: str,
+    reason: str | None,
+) -> dict[str, Any]:
+    display_name = _display_name(tool_def, tool_name)
+    prefix = _permission_prefix(tool_def, granted=decision == "allow")
+    context = {
+        "tool_name": tool_name,
+        "user_facing_name": display_name,
+        "decision": decision,
+        "reason": reason,
+        "state": decision,
+    }
+    if decision == "deny":
+        label = (
+            _resolve_formatter(tool_def.display.rejection_summary, context)
+            if tool_def is not None
+            else None
+        ) or f"{prefix} denied for {display_name}"
+    elif decision == "allow":
+        label = f"{prefix} granted for {display_name}"
+    elif decision == "passthrough":
+        label = f"Permission bypassed for {display_name}"
+    else:
+        label = f"{prefix} required for {display_name}"
+    return _base_payload(
+        tool_def,
+        tool_name=tool_name,
+        state=decision,
+        label=label,
+        tag=_display_tag(tool_def, context),
+    )

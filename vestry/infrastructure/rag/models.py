@@ -176,6 +176,10 @@ class SessionDigest(BaseModel):
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
     session_start: datetime | None = None
     session_end: datetime | None = None
+    tool_runtime_state: dict[str, Any] | None = Field(
+        default=None,
+        description="Merged tool runtime state snapshot preserved across compaction",
+    )
     weighted_score: float | None = Field(
         default=None,
         description="similarity * decay * importance",

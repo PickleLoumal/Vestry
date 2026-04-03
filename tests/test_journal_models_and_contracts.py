@@ -48,6 +48,22 @@ def test_transaction_schemas_lock_multi_currency_write_contract() -> None:
         assert field_name in update_fields
         assert field_name in response_fields
 
+    assert "category_id" in create_fields
+    assert "category_id" in update_fields
+    assert "category_name" not in create_fields
+    assert "category_name" not in update_fields
+    assert "category_id" in response_fields
+    assert "category_name" in response_fields
+    assert "category_path" in response_fields
+
+
+def test_transaction_parse_response_exposes_category_identity_fields() -> None:
+    parse_fields = transaction_schemas.TransactionParseResponse.model_fields
+
+    assert "category_id" in parse_fields
+    assert "category_name" in parse_fields
+    assert "category_path" in parse_fields
+
 
 def test_transaction_response_includes_amount_base_for_aggregates() -> None:
     assert "amount_base" in transaction_schemas.TransactionResponse.model_fields

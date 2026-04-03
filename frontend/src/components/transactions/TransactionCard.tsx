@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { ArrowLeftRight, Pencil, Trash2 } from 'lucide-react'
 import { cn, formatCurrency } from '../../lib/utils'
 import { useDeleteTransaction } from './api'
+import { getCategoryIcon, splitCategoryPath } from './categoryUi'
 import type { TransactionResponse } from './types'
 
 const TX_LIST_DECIMALS = { minimumFractionDigits: 2, maximumFractionDigits: 2 } as const
@@ -15,6 +16,10 @@ interface TransactionCardProps {
 export function TransactionCard({ transaction, onEdit, className }: TransactionCardProps) {
   const [isHovered, setIsHovered] = useState(false)
   const deleteTransaction = useDeleteTransaction()
+  const categoryDisplay =
+    transaction.category_path ?? transaction.category_name ?? transaction.category
+  const categoryMeta = splitCategoryPath(categoryDisplay)
+  const CategoryIcon = getCategoryIcon(categoryMeta?.parent)
 
   const type = transaction.type as 'expense' | 'income' | 'transfer'
 
@@ -65,13 +70,21 @@ export function TransactionCard({ transaction, onEdit, className }: TransactionC
         
         {/* Left: Description & Meta */}
         <div className="flex-1 min-w-0">
-          <div className="flex items-baseline gap-4">
+          <div className="flex items-center gap-3">
             <span className="text-base font-light text-zinc-900 truncate tracking-tight group-hover:text-black transition-colors">
               {transaction.description}
             </span>
-            {transaction.category && (
-              <span className="text-[11px] font-medium text-zinc-500 opacity-60 group-hover:opacity-100 transition-opacity">
-                {transaction.category}
+            {categoryMeta && (
+              <span className="inline-flex min-w-0 items-center gap-2 opacity-60 transition-opacity group-hover:opacity-100">
+                <span className="inline-flex max-w-[10rem] items-center gap-1.5 rounded-full border border-zinc-200 px-2.5 py-1 text-[10px] font-medium tracking-tight text-zinc-600">
+                  <CategoryIcon className="size-3 shrink-0" strokeWidth={1.8} aria-hidden />
+                  <span className="truncate">{categoryMeta.parent}</span>
+                </span>
+                {categoryMeta.child && (
+                  <span className="truncate text-[11px] font-medium text-zinc-500">
+                    {categoryMeta.child}
+                  </span>
+                )}
               </span>
             )}
           </div>

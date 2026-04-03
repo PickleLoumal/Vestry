@@ -35,6 +35,22 @@ def _chat_turn_interactions(interactions: list) -> list:
         if getattr(interaction, "interaction_kind", None) in {None, "", "chat_turn"}
     ]
 
+
+def _tool_runtime_state_from_interactions(interactions: list) -> dict[str, object] | None:
+    from vestry.orchestrator.tool_runtime_state import merge_tool_runtime_state_payloads
+
+    raw_states: list[dict[str, object] | None] = []
+
+    for interaction in reversed(interactions):
+        interaction_metadata = getattr(interaction, "interaction_metadata", None)
+        if not isinstance(interaction_metadata, dict):
+            raw_states.append(None)
+            continue
+        raw_state = interaction_metadata.get("tool_runtime_state")
+        raw_states.append(raw_state if isinstance(raw_state, dict) else None)
+
+    return merge_tool_runtime_state_payloads(raw_states)
+
 _DIGEST_SYSTEM_PROMPT = """\
 You are a financial conversation analyst. Compress a session \
 of user-advisor interactions into a structured JSON digest. \
@@ -101,17 +117,21 @@ class SessionDigestService:
                 return None
 
             # Fetch all interactions for this session
-            interactions = await self._memory.retrieve_session_from_short(
-                session_id, limit=50
+            all_interactions = await self._memory.retrieve_session_from_short(
+                session_id, limit=50, include_non_chat_turns=True
             )
-            interactions = _chat_turn_interactions(interactions)
+            interactions = _chat_turn_interactions(all_interactions)
             if not force and len(interactions) < self._threshold:
                 return None
             if not interactions:
                 return None
 
             # Generate digest via LLM
-            digest = await self._generate_digest(session_id, interactions)
+            digest = await self._generate_digest(
+                session_id,
+                interactions,
+                state_interactions=all_interactions,
+            )
 
             # Store to long-term memory
             await self._memory.store_digest(digest)
@@ -140,6 +160,8 @@ class SessionDigestService:
         self,
         session_id: str,
         interactions: list,
+        *,
+        state_interactions: list | None = None,
     ) -> SessionDigest:
         """Generate a structured digest from session interactions via LLM."""
         # Build conversation transcript for LLM
@@ -197,6 +219,9 @@ class SessionDigestService:
                 }
 
         now = datetime.now(timezone.utc)
+        tool_runtime_state = _tool_runtime_state_from_interactions(
+            state_interactions if state_interactions is not None else interactions
+        )
         return SessionDigest(
             id=str(uuid.uuid4()),
             session_id=session_id,
@@ -211,6 +236,7 @@ class SessionDigestService:
             created_at=now,
             session_start=earliest,
             session_end=latest,
+            tool_runtime_state=tool_runtime_state,
         )
 
     async def _call_llm_for_digest(self, user_prompt: str) -> str:

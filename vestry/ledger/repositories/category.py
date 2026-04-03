@@ -23,10 +23,12 @@ class LedgerCategoryRepository(LedgerRepositoryBase):
                 await session.execute(
                     select(CategoryModel)
                     .where(CategoryModel.ledger_id == ledger_id)
-                    .order_by(CategoryModel.name.asc())
                 )
             ).scalars().all()
-            return [self._to_category_dict(row) for row in rows]
+            row_by_id, child_ids = self._category_context(rows)
+            items = [self._to_category_dict(row, row_by_id, child_ids) for row in rows]
+            items.sort(key=lambda item: (item["type"], item["full_path"]))
+            return items
 
     async def get_by_id(self, category_id: str) -> dict[str, Any] | None:
         async with session_scope() as session:
@@ -34,7 +36,13 @@ class LedgerCategoryRepository(LedgerRepositoryBase):
             row = await session.get(CategoryModel, self._coerce_uuid(category_id))
             if row is None or row.ledger_id != ledger_id:
                 return None
-            return self._to_category_dict(row)
+            rows = (
+                await session.execute(
+                    select(CategoryModel).where(CategoryModel.ledger_id == ledger_id)
+                )
+            ).scalars().all()
+            row_by_id, child_ids = self._category_context(rows)
+            return self._to_category_dict(row, row_by_id, child_ids)
 
     async def create(
         self,
@@ -51,6 +59,16 @@ class LedgerCategoryRepository(LedgerRepositoryBase):
                 if parent is None or parent.ledger_id != ledger_id:
                     msg = "Parent category not found in ledger"
                     raise ValueError(msg)
+                if parent.type != category_type:
+                    msg = "Parent category type must match child type"
+                    raise ValueError(msg)
+            await self._assert_unique_name_within_parent(
+                session=session,
+                ledger_id=ledger_id,
+                category_type=category_type,
+                name=name,
+                parent_id=parent_uuid,
+            )
             row = CategoryModel(
                 ledger_id=ledger_id,
                 parent_id=parent_uuid,
@@ -60,7 +78,13 @@ class LedgerCategoryRepository(LedgerRepositoryBase):
             )
             session.add(row)
             await session.flush()
-            return self._to_category_dict(row)
+            rows = (
+                await session.execute(
+                    select(CategoryModel).where(CategoryModel.ledger_id == ledger_id)
+                )
+            ).scalars().all()
+            row_by_id, child_ids = self._category_context(rows)
+            return self._to_category_dict(row, row_by_id, child_ids)
 
     async def update(
         self,
@@ -87,6 +111,12 @@ class LedgerCategoryRepository(LedgerRepositoryBase):
                     if parent is None or parent.ledger_id != ledger_id:
                         msg = "Parent category not found in ledger"
                         raise ValueError(msg)
+                    if category_type is not None and parent.type != category_type:
+                        msg = "Parent category type must match child type"
+                        raise ValueError(msg)
+                    if category_type is None and parent.type != row.type:
+                        msg = "Parent category type must match child type"
+                        raise ValueError(msg)
                     if await self._would_create_cycle(
                         session=session,
                         category_id=row.id,
@@ -99,8 +129,22 @@ class LedgerCategoryRepository(LedgerRepositoryBase):
                 row.notes = notes
             if category_type is not None:
                 row.type = category_type
+            await self._assert_unique_name_within_parent(
+                session=session,
+                ledger_id=ledger_id,
+                category_type=row.type,
+                name=row.name,
+                parent_id=row.parent_id,
+                exclude_category_id=row.id,
+            )
             await session.flush()
-            return self._to_category_dict(row)
+            rows = (
+                await session.execute(
+                    select(CategoryModel).where(CategoryModel.ledger_id == ledger_id)
+                )
+            ).scalars().all()
+            row_by_id, child_ids = self._category_context(rows)
+            return self._to_category_dict(row, row_by_id, child_ids)
 
     async def delete(self, category_id: str) -> bool:
         async with session_scope() as session:
@@ -136,14 +180,76 @@ class LedgerCategoryRepository(LedgerRepositoryBase):
             await session.flush()
             return row
 
-    def _to_category_dict(self, row: CategoryModel) -> dict[str, Any]:
+    async def _assert_unique_name_within_parent(
+        self,
+        *,
+        session,
+        ledger_id,
+        category_type: str,
+        name: str,
+        parent_id,
+        exclude_category_id=None,
+    ) -> None:
+        rows = (
+            await session.execute(
+                select(CategoryModel).where(
+                    CategoryModel.ledger_id == ledger_id,
+                    CategoryModel.type == category_type,
+                    CategoryModel.parent_id == parent_id,
+                    CategoryModel.name == name,
+                )
+            )
+        ).scalars().all()
+        for existing in rows:
+            if exclude_category_id is not None and existing.id == exclude_category_id:
+                continue
+            msg = "Category name must be unique within the same parent"
+            raise ValueError(msg)
+
+    def _to_category_dict(
+        self,
+        row: CategoryModel,
+        row_by_id: dict[Any, CategoryModel],
+        child_ids: set[Any],
+    ) -> dict[str, Any]:
+        full_path = self._category_path_from_map(row, row_by_id)
         return {
             "id": self._uuid_str(row.id),
             "name": row.name,
             "notes": row.notes,
             "type": row.type,
             "parent_id": self._uuid_str(row.parent_id),
+            "full_path": full_path,
+            "depth": max(0, full_path.count(" / ")),
+            "is_leaf": row.id not in child_ids,
         }
+
+    def _category_context(
+        self,
+        rows: list[CategoryModel],
+    ) -> tuple[dict[Any, CategoryModel], set[Any]]:
+        row_by_id = {row.id: row for row in rows}
+        child_ids = {row.parent_id for row in rows if row.parent_id is not None}
+        return row_by_id, child_ids
+
+    def _category_path_from_map(
+        self,
+        row: CategoryModel,
+        row_by_id: dict[Any, CategoryModel],
+    ) -> str:
+        names = [row.name]
+        cursor = row.parent_id
+        visited = {row.id}
+
+        while cursor is not None and cursor not in visited:
+            parent = row_by_id.get(cursor)
+            if parent is None:
+                break
+            names.append(parent.name)
+            visited.add(parent.id)
+            cursor = parent.parent_id
+
+        return " / ".join(reversed(names))
 
     async def _would_create_cycle(
         self,
