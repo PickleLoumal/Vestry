@@ -156,8 +156,13 @@ async def list_transactions(
                     description=tx.description,
                     transaction_date=tx.date,
                     source_account=tx.source_account or "",
+                    source_account_id=None,
                     destination_account=tx.destination_account or "",
+                    destination_account_id=None,
                     category=tx.category,
+                    category_id=tx.category_id,
+                    category_name=tx.category_name,
+                    category_path=tx.category_path,
                     tags=tx.tags,
                     exclude_from_budget=tx.exclude_from_budget,
                     exclude_from_ei=tx.exclude_from_ei,
@@ -268,6 +273,8 @@ async def create_transaction(
         payload = request.model_dump(by_alias=True, exclude_none=True)
         result = await service.create_transaction(payload)
         return TransactionCreateResponse.model_validate(result, strict=False)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 
@@ -294,6 +301,8 @@ async def update_transaction(
         if result.get("success"):
             result["message"] = "Transaction updated successfully"
         return TransactionCreateResponse.model_validate(result, strict=False)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 

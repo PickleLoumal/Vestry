@@ -18,6 +18,7 @@ import {
   normalizeStoredAnalysisParts,
   normalizeStoredApprovals,
   normalizeThinkingTimeline,
+  approvalRequestFromProposalToolOutput,
   setStorageItem,
   sourceRowsFromRuntimeProvenance,
   toolPermissionFromRuntimeRequest,
@@ -531,6 +532,37 @@ describe('normalizeStoredApprovals', () => {
       { proposal_id: 'p1', summary: 's', status: 'unknown' },
     ])
     expect(rows[0].status).toBe('pending')
+  })
+})
+
+describe('approvalRequestFromProposalToolOutput', () => {
+  it('maps propose_transaction tool output', () => {
+    const row = approvalRequestFromProposalToolOutput('propose_transaction', {
+      summary: 'Create transaction proposal',
+      proposal: {
+        proposal_id: 'prop_abc',
+        action_type: 'create_transaction',
+        summary: 'Create transaction proposal',
+        details: { description: 'Golflab' },
+        impact_snapshot: {},
+      },
+    })
+    expect(row).toMatchObject({
+      proposal_id: 'prop_abc',
+      action_type: 'create_transaction',
+      summary: 'Create transaction proposal',
+      status: 'pending',
+    })
+  })
+
+  it('returns null for non-propose tools and references', () => {
+    expect(approvalRequestFromProposalToolOutput('quant_get_balance', {})).toBeNull()
+    expect(
+      approvalRequestFromProposalToolOutput('propose_transaction', {
+        kind: 'tool_result_reference',
+        reference_id: 'ref1',
+      }),
+    ).toBeNull()
   })
 })
 

@@ -251,6 +251,9 @@ export const listTransactionsTransactionsListGetResponse = zod
           destination_account: zod.string(),
           destination_account_id: zod.union([zod.string(), zod.null()]).optional(),
           category: zod.union([zod.string(), zod.null()]).optional(),
+          category_id: zod.union([zod.string(), zod.null()]).optional(),
+          category_name: zod.union([zod.string(), zod.null()]).optional(),
+          category_path: zod.union([zod.string(), zod.null()]).optional(),
           tags: zod.array(zod.string()).optional(),
           exclude_from_budget: zod.boolean().optional(),
           exclude_from_ei: zod.boolean().optional(),
@@ -324,6 +327,9 @@ export const transactionCategoryBreakdownTransactionsCategoryBreakdownGetRespons
       zod
         .object({
           category: zod.string(),
+          category_id: zod.union([zod.string(), zod.null()]).optional(),
+          category_name: zod.union([zod.string(), zod.null()]).optional(),
+          category_path: zod.union([zod.string(), zod.null()]).optional(),
           amount: zod.number(),
           entries: zod.number(),
         })
@@ -368,7 +374,9 @@ export const parseTransactionTransactionsParsePostResponse = zod
     date: zod.string(),
     source_account_id: zod.union([zod.string(), zod.null()]).optional(),
     destination_account_id: zod.union([zod.string(), zod.null()]).optional(),
+    category_id: zod.union([zod.string(), zod.null()]).optional(),
     category_name: zod.union([zod.string(), zod.null()]).optional(),
+    category_path: zod.union([zod.string(), zod.null()]).optional(),
     confidence: zod
       .number()
       .min(parseTransactionTransactionsParsePostResponseConfidenceMin)
@@ -428,8 +436,6 @@ export const createTransactionTransactionsPostBodyFxFeeCurrencyMaxOne = 3
 export const createTransactionTransactionsPostBodyFxRateSourceMaxOne = 64
 
 export const createTransactionTransactionsPostBodyDescriptionMax = 500
-
-export const createTransactionTransactionsPostBodyCategoryNameMaxOne = 100
 
 export const createTransactionTransactionsPostBodyExcludeFromBudgetDefault = false
 export const createTransactionTransactionsPostBodyExcludeFromEiDefault = false
@@ -533,13 +539,10 @@ export const createTransactionTransactionsPostBody = zod
       .union([zod.string(), zod.null()])
       .optional()
       .describe('Destination account ID (optional, used for transfers)'),
-    category_name: zod
-      .union([
-        zod.string().max(createTransactionTransactionsPostBodyCategoryNameMaxOne),
-        zod.null(),
-      ])
+    category_id: zod
+      .union([zod.string(), zod.null()])
       .optional()
-      .describe('Category name (optional)'),
+      .describe('Leaf category ID (optional)'),
     tags: zod.array(zod.string()).optional().describe('Optional tags'),
     exclude_from_budget: zod
       .boolean()
@@ -592,6 +595,9 @@ export const createTransactionTransactionsPostResponse = zod
             destination_account: zod.string(),
             destination_account_id: zod.union([zod.string(), zod.null()]).optional(),
             category: zod.union([zod.string(), zod.null()]).optional(),
+            category_id: zod.union([zod.string(), zod.null()]).optional(),
+            category_name: zod.union([zod.string(), zod.null()]).optional(),
+            category_path: zod.union([zod.string(), zod.null()]).optional(),
             tags: zod.array(zod.string()).optional(),
             exclude_from_budget: zod.boolean().optional(),
             exclude_from_ei: zod.boolean().optional(),
@@ -750,7 +756,7 @@ export const updateTransactionTransactionsTransactionIdPutBody = zod
     date: zod.union([zod.string().date(), zod.null()]).optional(),
     source_account_id: zod.union([zod.string(), zod.null()]).optional(),
     destination_account_id: zod.union([zod.string(), zod.null()]).optional(),
-    category_name: zod.union([zod.string(), zod.null()]).optional(),
+    category_id: zod.union([zod.string(), zod.null()]).optional(),
     tags: zod.union([zod.array(zod.string()), zod.null()]).optional(),
     exclude_from_budget: zod.union([zod.boolean(), zod.null()]).optional(),
     exclude_from_ei: zod.union([zod.boolean(), zod.null()]).optional(),
@@ -793,6 +799,9 @@ export const updateTransactionTransactionsTransactionIdPutResponse = zod
             destination_account: zod.string(),
             destination_account_id: zod.union([zod.string(), zod.null()]).optional(),
             category: zod.union([zod.string(), zod.null()]).optional(),
+            category_id: zod.union([zod.string(), zod.null()]).optional(),
+            category_name: zod.union([zod.string(), zod.null()]).optional(),
+            category_path: zod.union([zod.string(), zod.null()]).optional(),
             tags: zod.array(zod.string()).optional(),
             exclude_from_budget: zod.boolean().optional(),
             exclude_from_ei: zod.boolean().optional(),
@@ -1125,6 +1134,9 @@ export const listCategoriesCategoriesGetResponse = zod
           name: zod.string(),
           type: zod.string(),
           parent_id: zod.union([zod.string(), zod.null()]).optional(),
+          full_path: zod.string(),
+          depth: zod.number(),
+          is_leaf: zod.boolean(),
           notes: zod.union([zod.string(), zod.null()]).optional(),
         })
         .describe('Category response payload.')
@@ -1162,6 +1174,9 @@ export const createCategoryCategoriesPostResponse = zod
     name: zod.string(),
     type: zod.string(),
     parent_id: zod.union([zod.string(), zod.null()]).optional(),
+    full_path: zod.string(),
+    depth: zod.number(),
+    is_leaf: zod.boolean(),
     notes: zod.union([zod.string(), zod.null()]).optional(),
   })
   .describe('Category response payload.')
@@ -1184,6 +1199,9 @@ export const getCategoryCategoriesCategoryIdGetResponse = zod
     name: zod.string(),
     type: zod.string(),
     parent_id: zod.union([zod.string(), zod.null()]).optional(),
+    full_path: zod.string(),
+    depth: zod.number(),
+    is_leaf: zod.boolean(),
     notes: zod.union([zod.string(), zod.null()]).optional(),
   })
   .describe('Category response payload.')
@@ -1222,6 +1240,9 @@ export const updateCategoryCategoriesCategoryIdPatchResponse = zod
     name: zod.string(),
     type: zod.string(),
     parent_id: zod.union([zod.string(), zod.null()]).optional(),
+    full_path: zod.string(),
+    depth: zod.number(),
+    is_leaf: zod.boolean(),
     notes: zod.union([zod.string(), zod.null()]).optional(),
   })
   .describe('Category response payload.')

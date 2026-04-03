@@ -1,7 +1,8 @@
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import replace
-from typing import Any, Iterable
+from typing import Any
 
 from vestry.orchestrator.tool_contract import ToolDef, ToolHandler
 from vestry.orchestrator.tool_pool import ToolRegistry

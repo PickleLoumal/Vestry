@@ -10,6 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 TRANSACTIONS_PAGE = ROOT / "frontend/src/pages/TransactionsPage/index.tsx"
 TRANSACTION_LIST = ROOT / "frontend/src/components/transactions/TransactionList.tsx"
+TRANSACTION_CARD = ROOT / "frontend/src/components/transactions/TransactionCard.tsx"
 QUICK_ADD_FORM = ROOT / "frontend/src/components/transactions/QuickAddForm.tsx"
 TRANSACTION_API = ROOT / "frontend/src/components/transactions/api.ts"
 TRANSACTION_TYPES = ROOT / "frontend/src/components/transactions/types.ts"
@@ -34,6 +35,18 @@ GENERATED_TX_LIST_PARAMS = (
 )
 GENERATED_TX_RESPONSE = (
     ROOT / "frontend/src/shared/api/generated/model/transactionResponse.ts"
+)
+GENERATED_TX_CREATE_REQUEST = (
+    ROOT / "frontend/src/shared/api/generated/model/transactionCreateRequest.ts"
+)
+GENERATED_TX_UPDATE_REQUEST = (
+    ROOT / "frontend/src/shared/api/generated/model/transactionUpdateRequest.ts"
+)
+GENERATED_TX_PARSE_RESPONSE = (
+    ROOT / "frontend/src/shared/api/generated/model/transactionParseResponse.ts"
+)
+GENERATED_CATEGORY_RESPONSE = (
+    ROOT / "frontend/src/shared/api/generated/model/categoryResponse.ts"
 )
 GENERATED_SUBSCRIPTION_PARAMS = (
     ROOT / "frontend/src/shared/api/generated/model/listSubscriptionsSubscriptionsGetParams.ts"
@@ -125,10 +138,26 @@ def test_transaction_frontend_no_longer_uses_ledger_ui_or_params() -> None:
     assert "onLedgerChange" not in transaction_list
     assert "ledgerNameMap" not in transaction_list
 
+    transaction_card = _read(TRANSACTION_CARD)
+    assert "category_path" in transaction_card
+    assert "splitCategoryPath" in transaction_card
+    assert "getCategoryIcon" in transaction_card
+
     quick_add_form = _read(QUICK_ADD_FORM)
     assert "useListLedgersLedgersGet" not in quick_add_form
     assert "activeLedgerId" not in quick_add_form
     assert ">Ledger<" not in quick_add_form
+    assert "category_id:" in quick_add_form
+    assert "category_name:" not in quick_add_form
+    assert "setCategoryId" in quick_add_form
+    assert "value={categoryId}" in quick_add_form
+    assert "cat.full_path" in quick_add_form
+    assert "cat.is_leaf" in quick_add_form
+    assert "parentCategories.map((cat) => {" in quick_add_form
+    assert "subcategoryOptions.map((cat) => (" in quick_add_form
+    assert "activeParentCategoryId" in quick_add_form
+    assert "getCategoryIcon" in quick_add_form
+    assert "Subcategory" in quick_add_form
     assert "selectedTag" in quick_add_form
     assert "TAG_OPTIONS" in quick_add_form
     assert "formTag" in quick_add_form
@@ -147,10 +176,18 @@ def test_transaction_frontend_no_longer_uses_ledger_ui_or_params() -> None:
 
     assert "ledgerId" not in _read(AI_PARSE_INPUT)
     assert "selectedTag" in _read(AI_PARSE_INPUT)
+    assert "category_id:" in _read(AI_PARSE_INPUT)
+    assert "category_name:" not in _read(AI_PARSE_INPUT)
+    assert "category_path" in _read(AI_PARSE_INPUT)
 
     transaction_types = _read(TRANSACTION_TYPES)
     assert "ledger_id" not in transaction_types
     assert "tags" in transaction_types
+    assert "full_path" in transaction_types
+    assert "is_leaf" in transaction_types
+    assert "category_id?: string | null" in transaction_types
+    assert "category_path?: string | null" in transaction_types
+    assert "category_name?: string | null" in transaction_types
 
 
 def test_subscription_frontend_no_longer_uses_ledger_selection_or_params() -> None:
@@ -184,6 +221,18 @@ def test_generated_frontend_contracts_drop_ledger_scope_for_active_flows() -> No
     assert "ledger_id" not in _read(GENERATED_QUANT_REQUEST)
     assert "ledger_id" not in _read(GENERATED_TX_LIST_PARAMS)
     assert "ledger_id" not in _read(GENERATED_TX_RESPONSE)
+    assert "category_id" in _read(GENERATED_TX_RESPONSE)
+    assert "category_name" in _read(GENERATED_TX_RESPONSE)
+    assert "category_path" in _read(GENERATED_TX_RESPONSE)
+    assert "category_name" not in _read(GENERATED_TX_CREATE_REQUEST)
+    assert "category_id" in _read(GENERATED_TX_CREATE_REQUEST)
+    assert "category_name" not in _read(GENERATED_TX_UPDATE_REQUEST)
+    assert "category_id" in _read(GENERATED_TX_UPDATE_REQUEST)
+    assert "category_id" in _read(GENERATED_TX_PARSE_RESPONSE)
+    assert "category_path" in _read(GENERATED_TX_PARSE_RESPONSE)
+    assert "full_path" in _read(GENERATED_CATEGORY_RESPONSE)
+    assert "depth" in _read(GENERATED_CATEGORY_RESPONSE)
+    assert "is_leaf" in _read(GENERATED_CATEGORY_RESPONSE)
     assert "ledger_id" not in _read(GENERATED_SUBSCRIPTION_PARAMS)
     assert "ledger_id" not in _read(GENERATED_SUBSCRIPTION_CREATE_REQUEST)
     assert "ledger_id" not in _read(GENERATED_SUBSCRIPTION_UPDATE_REQUEST)

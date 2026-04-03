@@ -16,5 +16,8 @@ export interface CategoryResponse {
   name: string
   type: string
   parent_id?: CategoryResponseParentId
+  full_path: string
+  depth: number
+  is_leaf: boolean
   notes?: CategoryResponseNotes
 }

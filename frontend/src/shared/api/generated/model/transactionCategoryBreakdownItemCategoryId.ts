@@ -6,7 +6,4 @@
  * OpenAPI spec version: 0.2.0
  */
 
-/**
- * Category name (optional)
- */
-export type TransactionCreateRequestCategoryName = string | null
+export type TransactionCategoryBreakdownItemCategoryId = string | null

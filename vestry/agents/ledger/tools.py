@@ -4,6 +4,7 @@ Proposal-based ledger write tools for the unified Responses agent.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Awaitable, Callable
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -11,8 +12,6 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 from typing import Any
-
-from sqlalchemy import select
 
 from vestry.application.services.proposals import ProposalService
 from vestry.application.services.proposals_store import InMemoryProposalStore
@@ -23,6 +22,7 @@ from vestry.ledger.repositories.budget import LedgerBudgetRepository
 from vestry.ledger.repositories.installment import LedgerInstallmentRepository
 from vestry.ledger.repositories.piggy_bank import LedgerPiggyBankRepository
 from vestry.ledger.repositories.subscription import LedgerSubscriptionRepository
+from vestry.ledger.repositories.transaction import LedgerTransactionRepository
 
 ProposalToolHandler = Callable[..., Awaitable[dict[str, Any]]]
 
@@ -95,6 +95,130 @@ async def _assert_piggy_bank_exists(piggy_bank_id: str) -> None:
         row = await session.get(PiggyBankModel, TransactionWriteService()._coerce_uuid(piggy_bank_id))
         if row is None:
             raise ValueError("Piggy bank not found")
+
+
+def _normalized_text(value: object) -> str:
+    if not isinstance(value, str):
+        return ""
+    return " ".join(value.strip().casefold().split())
+
+
+def _normalized_category_text(value: object) -> str:
+    normalized = _normalized_text(value)
+    return re.sub(r"\s*[/／>\-]+\s*", "/", normalized)
+
+
+def _is_uuid_reference(value: object) -> bool:
+    if not isinstance(value, str) or not value.strip():
+        return False
+    try:
+        return TransactionWriteService()._coerce_uuid(value) is not None
+    except ValueError:
+        return False
+
+
+def _match_account_reference(
+    reference: str,
+    accounts: list[dict[str, Any]],
+) -> dict[str, Any] | None:
+    normalized_reference = _normalized_text(reference)
+    if not normalized_reference:
+        return None
+
+    exact_matches = [
+        account
+        for account in accounts
+        if normalized_reference == _normalized_text(account.get("id"))
+        or normalized_reference == _normalized_text(account.get("name"))
+    ]
+    if exact_matches:
+        return exact_matches[0]
+
+    fuzzy_matches = [
+        account
+        for account in accounts
+        if normalized_reference in _normalized_text(account.get("name"))
+        or _normalized_text(account.get("name")) in normalized_reference
+    ]
+    return fuzzy_matches[0] if len(fuzzy_matches) == 1 else None
+
+
+def _match_category_reference(
+    reference: str,
+    categories: list[dict[str, Any]],
+    *,
+    transaction_type: str | None,
+) -> dict[str, Any] | None:
+    normalized_reference = _normalized_category_text(reference)
+    if not normalized_reference:
+        return None
+
+    candidates = [
+        category
+        for category in categories
+        if category.get("is_leaf", True)
+        and (
+            transaction_type not in {"expense", "income"}
+            or str(category.get("type") or "") == transaction_type
+        )
+    ]
+
+    exact_path_matches = [
+        category
+        for category in candidates
+        if normalized_reference == _normalized_category_text(category.get("full_path"))
+    ]
+    if exact_path_matches:
+        return exact_path_matches[0]
+
+    exact_name_matches = [
+        category
+        for category in candidates
+        if normalized_reference == _normalized_text(category.get("name"))
+    ]
+    if len(exact_name_matches) == 1:
+        return exact_name_matches[0]
+
+    return None
+
+
+async def _resolve_transaction_references(arguments: dict[str, Any]) -> dict[str, Any]:
+    resolved_arguments = dict(arguments)
+    repo = LedgerTransactionRepository()
+    accounts = await repo.get_all_accounts()
+    categories = await repo.get_categories()
+    transaction_type = str(arguments.get("type") or "").strip().lower() or None
+
+    source_account_reference = str(arguments.get("source_account_id") or "").strip()
+    if source_account_reference and not _is_uuid_reference(source_account_reference):
+        matched_account = _match_account_reference(source_account_reference, accounts)
+        if matched_account is not None and matched_account.get("id"):
+            resolved_arguments["source_account_id"] = str(matched_account["id"])
+
+    destination_account_reference = str(arguments.get("destination_account_id") or "").strip()
+    if destination_account_reference and not _is_uuid_reference(destination_account_reference):
+        matched_destination_account = _match_account_reference(
+            destination_account_reference,
+            accounts,
+        )
+        if matched_destination_account is not None and matched_destination_account.get("id"):
+            resolved_arguments["destination_account_id"] = str(matched_destination_account["id"])
+
+    category_reference = str(arguments.get("category_id") or "").strip()
+    if (
+        category_reference
+        and transaction_type != "transfer"
+        and not _is_uuid_reference(category_reference)
+    ):
+        matched_category = _match_category_reference(
+            category_reference,
+            categories,
+            transaction_type=transaction_type,
+        )
+        if matched_category is not None and matched_category.get("id"):
+            resolved_arguments["category_id"] = str(matched_category["id"])
+
+    return resolved_arguments
 
 
 def _proposal_output(record, *, summary: str) -> dict[str, Any]:
@@ -244,9 +368,27 @@ def create_ledger_proposal_tools(
                     "currency": {"type": "string", "default": "HKD"},
                     "description": {"type": "string"},
                     "date": {"type": "string"},
-                    "source_account_id": {"type": "string"},
-                    "destination_account_id": {"type": "string"},
-                    "category_name": {"type": "string"},
+                    "source_account_id": {
+                        "type": "string",
+                        "description": (
+                            "Canonical source account id, or the exact ledger account name "
+                            "shown in the bookkeeping schema."
+                        ),
+                    },
+                    "destination_account_id": {
+                        "type": "string",
+                        "description": (
+                            "Canonical destination account id, or the exact ledger account name "
+                            "shown in the bookkeeping schema."
+                        ),
+                    },
+                    "category_id": {
+                        "type": "string",
+                        "description": (
+                            "Canonical category id, or the exact ledger category path/name "
+                            "shown in the bookkeeping schema."
+                        ),
+                    },
                     "tags": {"type": "array", "items": {"type": "string"}},
                 },
                 "required": ["type", "amount", "description", "date", "source_account_id"],
@@ -360,25 +502,30 @@ def create_ledger_proposal_tools(
             session_id=session_id or _current_runtime_context().session_id,
             actor=actor or _current_runtime_context().actor,
         )
-        if float(arguments.get("amount", 0)) <= 0:
+        resolved_arguments = await _resolve_transaction_references(arguments)
+        if float(resolved_arguments.get("amount", 0)) <= 0:
             raise ValueError("amount must be positive")
-        account_id = str(arguments.get("source_account_id") or "")
+        account_id = str(resolved_arguments.get("source_account_id") or "")
         if not account_id:
             raise ValueError("source_account_id is required")
         await _assert_account_exists(account_id)
-        if arguments.get("destination_account_id"):
-            await _assert_account_exists(str(arguments["destination_account_id"]))
-        date.fromisoformat(str(arguments.get("date") or arguments.get("transaction_date")))
+        if resolved_arguments.get("destination_account_id"):
+            await _assert_account_exists(str(resolved_arguments["destination_account_id"]))
+        if resolved_arguments.get("category_id"):
+            await _assert_category_exists(str(resolved_arguments["category_id"]))
+        date.fromisoformat(
+            str(resolved_arguments.get("date") or resolved_arguments.get("transaction_date"))
+        )
         record = await proposal_service.create_proposal(
             session_id=context.session_id,
             actor=context.actor,
             action_type="create_transaction",
-            payload=dict(arguments),
+            payload=dict(resolved_arguments),
             impact_snapshot={},
             summary="Create transaction proposal",
             details={
-                "description": str(arguments.get("description") or ""),
-                "currency": str(arguments.get("currency") or "HKD"),
+                "description": str(resolved_arguments.get("description") or ""),
+                "currency": str(resolved_arguments.get("currency") or "HKD"),
             },
         )
         return _proposal_output(record, summary="Create transaction proposal")

@@ -309,6 +309,33 @@ def get_langgraph_provider_registry():
 
 
 @lru_cache(maxsize=1)
+def get_bookkeeping_schema_provider():
+    async def _provider() -> list[str]:
+        from vestry.ledger.repositories.transaction import LedgerTransactionRepository
+
+        repo = LedgerTransactionRepository()
+        accounts = await repo.get_all_accounts()
+        categories = await repo.get_categories()
+
+        account_lines = [
+            f"Account: {name}"
+            for account in accounts
+            if isinstance((name := account.get('name')), str) and name.strip()
+        ]
+        category_lines = [
+            f"Category [{category_type}]: {path}"
+            for category in categories
+            if category.get("is_leaf", True)
+            and isinstance((path := category.get("full_path") or category.get("name")), str)
+            and path.strip()
+            and isinstance((category_type := category.get("type") or "unknown"), str)
+        ]
+        return [*account_lines[:40], *category_lines[:120]]
+
+    return _provider
+
+
+@lru_cache(maxsize=1)
 def get_graph_runtime_service() -> GraphRuntimeService:
     """
     Get the LangGraph runtime service for the new chat path.
@@ -327,6 +354,7 @@ def get_graph_runtime_service() -> GraphRuntimeService:
             retrieval_service=retrieval_service,
             tool_registry=tool_registry,
             system_prompt_builder=build_unified_system_prompt,
+            bookkeeping_schema_provider=get_bookkeeping_schema_provider(),
             guardian_agent=guardian_agent,
             tool_permission_store=get_tool_permission_store(),
             tool_result_store=get_tool_result_store(),
@@ -366,6 +394,7 @@ def get_session_history_service() -> SessionHistoryBackend:
 
 def get_analysis_service(
     history_service: Annotated[SessionHistoryBackend, Depends(get_session_history_service)],
+    proposal_service: Annotated[object, Depends(get_proposal_service)],
 ):
     """
     Get the AnalysisService with session/history dependency injected.
@@ -379,7 +408,10 @@ def get_analysis_service(
     """
     from vestry.application.services.analysis import AnalysisService
 
-    return AnalysisService(history_service=history_service)
+    return AnalysisService(
+        history_service=history_service,
+        proposal_service=proposal_service,
+    )
 
 
 # =====================================================

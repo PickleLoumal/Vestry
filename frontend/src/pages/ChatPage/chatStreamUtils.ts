@@ -1064,6 +1064,58 @@ export const normalizeStoredApprovals = (value: unknown): ApprovalRequest[] => {
   })
 }
 
+/** Map `propose_*` tool_result.output (full or inline) to an approval card row. */
+export function approvalRequestFromProposalToolOutput(
+  toolName: string,
+  output: unknown,
+): ApprovalRequest | null {
+  if (!toolName.startsWith('propose_')) {
+    return null
+  }
+  if (!output || typeof output !== 'object' || Array.isArray(output)) {
+    return null
+  }
+  const root = output as Record<string, unknown>
+  if (root.kind === 'tool_result_reference') {
+    return null
+  }
+  const proposal = root.proposal
+  if (!proposal || typeof proposal !== 'object' || Array.isArray(proposal)) {
+    return null
+  }
+  const p = proposal as Record<string, unknown>
+  const proposal_id = p.proposal_id
+  const action_type = p.action_type
+  if (typeof proposal_id !== 'string' || typeof action_type !== 'string') {
+    return null
+  }
+  const summaryOuter = root.summary
+  const summaryInner = p.summary
+  const summary =
+    typeof summaryOuter === 'string' && summaryOuter.trim().length > 0
+      ? summaryOuter.trim()
+      : typeof summaryInner === 'string' && summaryInner.trim().length > 0
+        ? summaryInner.trim()
+        : 'Ledger proposal'
+  const details =
+    p.details && typeof p.details === 'object' && !Array.isArray(p.details)
+      ? (p.details as Record<string, unknown>)
+      : {}
+  const impact =
+    p.impact_snapshot && typeof p.impact_snapshot === 'object' && !Array.isArray(p.impact_snapshot)
+      ? (p.impact_snapshot as Record<string, unknown>)
+      : undefined
+  return {
+    proposal_id,
+    action_type,
+    summary,
+    details,
+    impact,
+    status: 'pending',
+    executionResult: null,
+  }
+}
+
 export const normalizeStoredToolPermissions = (value: unknown): ToolPermissionState[] => {
   if (!Array.isArray(value)) {
     return []

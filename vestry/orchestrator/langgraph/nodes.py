@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import uuid
-from collections.abc import Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from contextlib import suppress
 from typing import Any
 
@@ -318,6 +318,7 @@ class SynthesisNodeService:
         *,
         tool_registry: ResponseToolRegistry,
         system_prompt_builder: Any,
+        bookkeeping_schema_provider: Callable[[], Awaitable[list[str]]] | None = None,
         tool_permission_store: InMemoryToolPermissionStore | None = None,
         tool_result_store: FileToolResultStore | None = None,
         temperature: float = 0.2,
@@ -325,6 +326,7 @@ class SynthesisNodeService:
     ) -> None:
         self._tool_registry = tool_registry
         self._system_prompt_builder = system_prompt_builder
+        self._bookkeeping_schema_provider = bookkeeping_schema_provider
         self._tool_permission_store = tool_permission_store
         self._tool_result_store = tool_result_store
         self._temperature = temperature
@@ -336,7 +338,14 @@ class SynthesisNodeService:
         phase_node = "synthesis"
 
         retrieved_context = _format_selected_context(context)
-        system_prompt = self._build_system_prompt(context, retrieved_context)
+        bookkeeping_schema: list[str] | None = None
+        if self._bookkeeping_schema_provider is not None:
+            bookkeeping_schema = await self._bookkeeping_schema_provider()
+        system_prompt = self._build_system_prompt(
+            context,
+            retrieved_context,
+            account_schema=bookkeeping_schema,
+        )
 
         fact_collector = FactCollector(id_prefix="q", pad_width=3)
         runtime_handlers = build_runtime_tool_handlers(
@@ -355,6 +364,11 @@ class SynthesisNodeService:
         tool_runtime_state = ToolRuntimeState.from_dict(
             raw_tool_runtime_state if isinstance(raw_tool_runtime_state, dict) else None
         )
+        loaded_tool_names = [
+            str(tool.get("name"))
+            for tool in self._tool_registry.tools
+            if isinstance(tool, dict) and isinstance(tool.get("name"), str)
+        ]
         loop = ResponsesAgentLoop(
             client=context.provider.client,
             tool_registry=self._tool_registry,
@@ -666,6 +680,8 @@ class SynthesisNodeService:
         self,
         context: GraphNodeContext,
         _retrieved_context: str,
+        *,
+        account_schema: list[str] | None = None,
     ) -> str:
         retrieval_state = _retrieval_state_from_context(context)
         memory_text: str | None = None
@@ -694,6 +710,7 @@ class SynthesisNodeService:
             memory_context=memory_text,
             cfo_knowledge=cfo_text,
             success_case_section=success_text,
+            account_schema=account_schema,
         )
 
 class VerificationNodeService:
@@ -781,6 +798,7 @@ def build_production_node_services(
     retrieval_service: LangGraphRetrievalService,
     tool_registry: ResponseToolRegistry,
     system_prompt_builder: Any,
+    bookkeeping_schema_provider: Callable[[], Awaitable[list[str]]] | None = None,
     guardian_agent: Any,
     tool_permission_store: InMemoryToolPermissionStore | None = None,
     tool_result_store: FileToolResultStore | None = None,
@@ -792,6 +810,7 @@ def build_production_node_services(
         synthesis=SynthesisNodeService(
             tool_registry=tool_registry,
             system_prompt_builder=system_prompt_builder,
+            bookkeeping_schema_provider=bookkeeping_schema_provider,
             tool_permission_store=tool_permission_store,
             tool_result_store=tool_result_store,
         ),

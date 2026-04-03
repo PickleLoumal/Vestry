@@ -85,27 +85,40 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
     async def convert_projection_amounts_to_base(
         self,
         projections: list[tuple[Decimal, str, date]],
+        *,
+        session=None,
+        ledger_id=None,
     ) -> list[Decimal]:
         """Convert posted/projection (amount, currency, as_of) to ledger base — same FX path as summaries."""
         if not projections:
             return []
-        async with session_scope() as session:
-            ledger_id = await self._analytics_ledger_id(session)
-            base_currency = await self._base_currency(session, ledger_id)
-            rate_cache: dict[tuple[str, str, str], Decimal] = {}
-            out: list[Decimal] = []
-            for amount, currency, as_of in projections:
-                base_amt = await self._convert_to_base(
-                    amount=abs(amount),
-                    currency=currency,
-                    base_currency=base_currency,
-                    as_of=as_of,
-                    session=session,
-                    ledger_id=ledger_id,
-                    rate_cache=rate_cache,
+        if session is None:
+            async with session_scope() as owned_session:
+                resolved_ledger_id = ledger_id or await self._analytics_ledger_id(
+                    owned_session
                 )
-                out.append(base_amt)
-            return out
+                return await self.convert_projection_amounts_to_base(
+                    projections,
+                    session=owned_session,
+                    ledger_id=resolved_ledger_id,
+                )
+
+        resolved_ledger_id = ledger_id or await self._analytics_ledger_id(session)
+        base_currency = await self._base_currency(session, resolved_ledger_id)
+        rate_cache: dict[tuple[str, str, str], Decimal] = {}
+        out: list[Decimal] = []
+        for amount, currency, as_of in projections:
+            base_amt = await self._convert_to_base(
+                amount=abs(amount),
+                currency=currency,
+                base_currency=base_currency,
+                as_of=as_of,
+                session=session,
+                ledger_id=resolved_ledger_id,
+                rate_cache=rate_cache,
+            )
+            out.append(base_amt)
+        return out
 
     async def _flow_rows(
         self,
@@ -123,6 +136,7 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
         normalized_tag = (tag or "").strip().lower() or None
         rate_cache: dict[tuple[str, str, str], Decimal] = {}
         rows: list[dict[str, Any]] = []
+        category_cache: dict[tuple[str | None, str], dict[str, Any]] = {}
 
         legacy_stmt = (
             select(
@@ -175,13 +189,21 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                 ledger_id=ledger_id,
                 rate_cache=rate_cache,
             )
+            category_snapshot = await self._category_snapshot(
+                session=session,
+                category_id=row.category_id,
+                fallback_name=row.category_name or "Uncategorized",
+                cache=category_cache,
+            )
             rows.append(
                 {
                     "id": self._uuid_str(row.id),
                     "transaction_date": row.date,
                     "description": row.description,
-                    "category_id": self._uuid_str(row.category_id),
-                    "category": row.category_name or "Uncategorized",
+                    "category_id": category_snapshot["id"],
+                    "category_name": category_snapshot["name"],
+                    "category_path": category_snapshot["path"],
+                    "category": category_snapshot["path"],
                     "type": row.type,
                     "amount_base": float(amount_base),
                     "exclude_from_budget": exclude_from_budget,
@@ -251,13 +273,21 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                 ledger_id=ledger_id,
                 rate_cache=rate_cache,
             )
+            category_snapshot = await self._category_snapshot(
+                session=session,
+                category_id=row.category_id or row.primary_category_id,
+                fallback_name=row.posting_category_name or row.primary_category_name or "Uncategorized",
+                cache=category_cache,
+            )
             rows.append(
                 {
                     "id": self._uuid_str(row.journal_id),
                     "transaction_date": row.occurred_at,
                     "description": row.description,
-                    "category_id": self._uuid_str(row.category_id or row.primary_category_id),
-                    "category": row.posting_category_name or row.primary_category_name or "Uncategorized",
+                    "category_id": category_snapshot["id"],
+                    "category_name": category_snapshot["name"],
+                    "category_path": category_snapshot["path"],
+                    "category": category_snapshot["path"],
                     "type": flow_type,
                     "amount_base": float(amount_base),
                     "exclude_from_budget": exclude_from_budget,
@@ -471,7 +501,7 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
             ledger_id = await self._analytics_ledger_id(session)
             categories = (
                 await session.execute(
-                    select(CategoryModel.name)
+                    select(CategoryModel)
                     .where(
                         CategoryModel.ledger_id == ledger_id,
                         CategoryModel.type == "expense",
@@ -480,7 +510,13 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                 )
             ).scalars().all()
             if categories:
-                return list(categories)
+                row_by_id = {row.id: row for row in categories}
+                return sorted(
+                    {
+                        self._category_path_from_map(category, row_by_id)
+                        for category in categories
+                    }
+                )
 
             # Fallback when categories have not been explicitly created yet.
             tx_categories = (
@@ -655,21 +691,44 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                 tag=tag,
                 respect_ei_exclusion=True,
             )
-            grouped: dict[str, dict[str, float | int]] = defaultdict(
-                lambda: {"amount": 0.0, "entries": 0}
-            )
+            grouped: dict[str, dict[str, Any]] = {}
             for row in flow_rows:
-                bucket = grouped[str(row["category"])]
+                bucket_key = str(
+                    row.get("category_id")
+                    or row.get("category_path")
+                    or row.get("category")
+                    or "Uncategorized"
+                )
+                bucket = grouped.setdefault(
+                    bucket_key,
+                    {
+                        "category": row.get("category_path")
+                        or row.get("category")
+                        or "Uncategorized",
+                        "category_id": row.get("category_id"),
+                        "category_name": row.get("category_name")
+                        or row.get("category")
+                        or "Uncategorized",
+                        "category_path": row.get("category_path")
+                        or row.get("category")
+                        or "Uncategorized",
+                        "amount": 0.0,
+                        "entries": 0,
+                    },
+                )
                 bucket["amount"] = float(bucket["amount"]) + float(row["amount_base"])
                 bucket["entries"] = int(bucket["entries"]) + 1
 
             items = [
                 {
-                    "category": category,
+                    "category": str(values["category"]),
+                    "category_id": values["category_id"],
+                    "category_name": str(values["category_name"]),
+                    "category_path": str(values["category_path"]),
                     "amount": round(float(values["amount"]), 2),
                     "entries": int(values["entries"]),
                 }
-                for category, values in sorted(
+                for _, values in sorted(
                     grouped.items(),
                     key=lambda item: float(item[1]["amount"]),
                     reverse=True,
@@ -1013,6 +1072,78 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
         if mode == "month":
             return f"{tx_date.year}-{tx_date.month:02d}"
         return category_name
+
+    async def _category_snapshot(
+        self,
+        *,
+        session,
+        category_id,
+        fallback_name: str,
+        cache: dict[tuple[str | None, str], dict[str, Any]],
+    ) -> dict[str, Any]:
+        cache_key = (self._uuid_str(category_id), str(fallback_name))
+        cached = cache.get(cache_key)
+        if cached is not None:
+            return cached
+
+        label = str(fallback_name or "Uncategorized")
+        if category_id is None:
+            snapshot = {"id": None, "name": label, "path": label}
+            cache[cache_key] = snapshot
+            return snapshot
+
+        if not hasattr(session, "get"):
+            snapshot = {"id": self._uuid_str(category_id), "name": label, "path": label}
+            cache[cache_key] = snapshot
+            return snapshot
+
+        category = await session.get(CategoryModel, category_id)
+        if category is None:
+            snapshot = {"id": self._uuid_str(category_id), "name": label, "path": label}
+            cache[cache_key] = snapshot
+            return snapshot
+
+        snapshot = {
+            "id": self._uuid_str(category.id),
+            "name": category.name,
+            "path": await self._category_path(session, category),
+        }
+        cache[cache_key] = snapshot
+        return snapshot
+
+    async def _category_path(self, session, category: CategoryModel) -> str:
+        names = [category.name]
+        cursor = category.parent_id
+        visited = {category.id}
+
+        while cursor is not None and cursor not in visited:
+            parent = await session.get(CategoryModel, cursor)
+            if parent is None:
+                break
+            names.append(parent.name)
+            visited.add(parent.id)
+            cursor = parent.parent_id
+
+        return " / ".join(reversed(names))
+
+    def _category_path_from_map(
+        self,
+        category: CategoryModel,
+        row_by_id: dict[Any, CategoryModel],
+    ) -> str:
+        names = [category.name]
+        cursor = category.parent_id
+        visited = {category.id}
+
+        while cursor is not None and cursor not in visited:
+            parent = row_by_id.get(cursor)
+            if parent is None:
+                break
+            names.append(parent.name)
+            visited.add(parent.id)
+            cursor = parent.parent_id
+
+        return " / ".join(reversed(names))
 
     def _sort_grouped_items(self, *, grouped: dict[str, float], sort_by: str) -> list[tuple[str, float]]:
         mode = (sort_by or "amount").lower()

@@ -1,10 +1,15 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useMemo } from 'react'
 import { ArrowLeftRight } from 'lucide-react'
 import { Button } from '../ui/Button'
 import { TransactionTypeSelector, type TransactionType } from './TransactionTypeSelector'
 import { AiParseInput } from './AiParseInput'
 import { useAccountsForType, useCreateTransaction, useUpdateTransaction } from './api'
 import { useListCategoriesCategoriesGet } from '@/shared/api'
+import {
+  buildCategoryTree,
+  getCategoryIcon,
+  resolveActiveParentCategoryId,
+} from './categoryUi'
 import { cn } from '../../lib/utils'
 import type { TransactionResponse, TransactionParseResponse } from './types'
 
@@ -72,7 +77,8 @@ export function QuickAddForm({
   const [date, setDate] = useState(getTodayISO())
   const [sourceAccountId, setSourceAccountId] = useState('')
   const [destinationAccountId, setDestinationAccountId] = useState('')
-  const [categoryName, setCategoryName] = useState('')
+  const [categoryId, setCategoryId] = useState('')
+  const [activeParentCategoryId, setActiveParentCategoryId] = useState('')
   const [formTag, setFormTag] = useState<string>(() =>
     resolveFormTag(editingTransaction, selectedTag)
   )
@@ -92,7 +98,8 @@ export function QuickAddForm({
       setAmount(String(editingTransaction.amount))
       setDescription(editingTransaction.description)
       setDate(editingTransaction.date)
-      setCategoryName(editingTransaction.category || '')
+      setCategoryId(editingTransaction.category_id || '')
+      setActiveParentCategoryId('')
       setFormTag(resolveFormTag(editingTransaction, selectedTag))
     }
   }, [editingTransaction, selectedTag])
@@ -126,7 +133,8 @@ export function QuickAddForm({
       setAmount(String(prefillFromParse.amount))
       setDescription(prefillFromParse.description)
       setDate(prefillFromParse.date)
-      setCategoryName(prefillFromParse.category_name || '')
+      setCategoryId(prefillFromParse.category_id || '')
+      setActiveParentCategoryId('')
       if (prefillFromParse.source_account_id) {
         setSourceAccountId(prefillFromParse.source_account_id)
       }
@@ -185,7 +193,8 @@ export function QuickAddForm({
     setAmount('')
     setDescription('')
     setDate(getTodayISO())
-    setCategoryName('')
+    setCategoryId('')
+    setActiveParentCategoryId('')
     setSourceAccountId('')
     setDestinationAccountId('')
     setType('expense')
@@ -220,7 +229,7 @@ export function QuickAddForm({
           date,
           source_account_id: sourceAccountId,
           ...(type === 'transfer' ? { destination_account_id: destinationAccountId } : {}),
-          category_name: categoryName || null,
+          category_id: categoryId || null,
           tags: updateTags,
         })
 
@@ -237,7 +246,7 @@ export function QuickAddForm({
           date,
           source_account_id: sourceAccountId,
           ...(type === 'transfer' ? { destination_account_id: destinationAccountId } : {}),
-          category_name: categoryName || null,
+          category_id: categoryId || null,
           tags: createTags,
         })
 
@@ -259,6 +268,43 @@ export function QuickAddForm({
     categoriesRes && 'items' in categoriesRes && Array.isArray(categoriesRes.items)
       ? categoriesRes.items
       : []
+  const { parentCategories, subcategoryMap, categoryById } = useMemo(
+    () => buildCategoryTree(categories, type),
+    [categories, type]
+  )
+  const selectedCategory = categoryId ? categoryById.get(categoryId) ?? null : null
+  const subcategoryOptions = activeParentCategoryId
+    ? subcategoryMap.get(activeParentCategoryId) ?? []
+    : []
+  const selectedCategoryPath = selectedCategory?.full_path ?? selectedCategory?.name ?? null
+
+  useEffect(() => {
+    if (!categoryId) return
+    if (!categoryById.has(categoryId)) {
+      setCategoryId('')
+      return
+    }
+    const resolvedParentId = resolveActiveParentCategoryId(categoryId, categoryById)
+    if (resolvedParentId && resolvedParentId !== activeParentCategoryId) {
+      setActiveParentCategoryId(resolvedParentId)
+    }
+  }, [activeParentCategoryId, categoryById, categoryId])
+
+  const handleParentCategorySelect = (parentId: string) => {
+    setActiveParentCategoryId(parentId)
+    const nextSubcategories = subcategoryMap.get(parentId) ?? []
+    if (nextSubcategories.length === 0) {
+      setCategoryId(parentId)
+      return
+    }
+    if (!nextSubcategories.some((cat) => cat.id === categoryId)) {
+      setCategoryId('')
+    }
+  }
+
+  const handleSubcategorySelect = (nextCategoryId: string) => {
+    setCategoryId(nextCategoryId)
+  }
 
   const showType = type !== 'transfer'
   const sourceLabel = type === 'income' ? 'Source' : 'Account'
@@ -443,28 +489,132 @@ export function QuickAddForm({
 
             {/* Categories (hidden for transfer) */}
             {showType && (
-              <div className="group relative">
-                <label className={cn("block text-[11px] font-medium mb-4 transition-colors", isEditing ? "text-zinc-600 group-focus-within:text-white" : "text-zinc-500 group-focus-within:text-zinc-900")}>Categories</label>
-                <select
-                  value={categoryName}
-                  onChange={(e) => setCategoryName(e.target.value)}
-                  disabled={isPending}
-                  className={cn(
-                    "w-full text-lg font-light border-b pb-2 focus:outline-none transition-colors bg-transparent appearance-none cursor-pointer",
-                    isEditing ? "border-zinc-800 focus:border-white text-white" : "border-zinc-100 focus:border-zinc-900 text-zinc-900"
-                  )}
-                >
-                  <option value="" className="text-zinc-300">—</option>
-                  {categories.map((cat) => (
-                    <option key={cat.id} value={cat.name} className="text-zinc-900">
-                      {cat.name}
-                    </option>
-                  ))}
-                </select>
+              <div className="col-span-2 space-y-6">
+                <div className="space-y-4">
+                  <label
+                    className={cn(
+                      'block text-[11px] font-medium transition-colors',
+                      isEditing ? 'text-zinc-600' : 'text-zinc-500'
+                    )}
+                  >
+                    Category
+                  </label>
+                  <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+                    {parentCategories.map((cat) => {
+                      const Icon = getCategoryIcon(cat.name)
+                      const isActive = activeParentCategoryId === cat.id
+                      const childCount = subcategoryMap.get(cat.id)?.length ?? 0
+                      const isLeaf = cat.is_leaf ?? childCount === 0
+                      return (
+                        <button
+                          key={cat.id}
+                          type="button"
+                          onClick={() => handleParentCategorySelect(cat.id)}
+                          disabled={isPending}
+                          title={cat.full_path ?? cat.name}
+                          aria-label={cat.full_path ?? cat.name}
+                          className={cn(
+                            'cursor-pointer rounded-[20px] border p-4 text-left transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-400/60 focus-visible:ring-offset-2',
+                            isEditing ? 'focus-visible:ring-offset-zinc-900' : 'focus-visible:ring-offset-white',
+                            isActive
+                              ? isEditing
+                                ? 'border-white bg-white text-zinc-900'
+                                : 'border-zinc-900 bg-zinc-900 text-white'
+                              : isEditing
+                                ? 'border-zinc-800 text-zinc-300 hover:border-zinc-600 hover:text-white'
+                                : 'border-zinc-200 text-zinc-700 hover:border-zinc-400 hover:text-zinc-900',
+                            isPending && 'opacity-50'
+                          )}
+                        >
+                          <div className="flex items-start justify-between gap-3">
+                            <div
+                              className={cn(
+                                'flex size-10 shrink-0 items-center justify-center rounded-[14px] transition-colors',
+                                isActive
+                                  ? isEditing
+                                    ? 'bg-zinc-100 text-zinc-900'
+                                    : 'bg-white/10 text-white'
+                                  : isEditing
+                                    ? 'bg-zinc-800 text-zinc-400'
+                                    : 'bg-zinc-100 text-zinc-500'
+                              )}
+                            >
+                              <Icon className="size-4" strokeWidth={1.8} aria-hidden />
+                            </div>
+                            <span
+                              className={cn(
+                                'text-[10px] font-medium',
+                                isActive
+                                  ? isEditing
+                                    ? 'text-zinc-500'
+                                    : 'text-zinc-300'
+                                  : 'text-zinc-400'
+                              )}
+                            >
+                              {isLeaf ? 'single' : `${childCount} sub`}
+                            </span>
+                          </div>
+                          <div className="mt-4 text-sm font-medium tracking-tight">{cat.name}</div>
+                        </button>
+                      )
+                    })}
+                  </div>
+                </div>
+
+                {activeParentCategoryId && subcategoryOptions.length > 0 && (
+                  <div className="space-y-4">
+                    <label
+                      className={cn(
+                        'block text-[11px] font-medium transition-colors',
+                        isEditing ? 'text-zinc-600' : 'text-zinc-500'
+                      )}
+                    >
+                      Subcategory
+                    </label>
+                    <div className="flex flex-wrap gap-2.5">
+                      {subcategoryOptions.map((cat) => (
+                        <button
+                          key={cat.id}
+                          type="button"
+                          onClick={() => handleSubcategorySelect(cat.id)}
+                          disabled={isPending}
+                          className={cn(
+                            'cursor-pointer rounded-full border px-4 py-2 text-[12px] font-medium tracking-tight transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-400/60 focus-visible:ring-offset-2',
+                            isEditing ? 'focus-visible:ring-offset-zinc-900' : 'focus-visible:ring-offset-white',
+                            categoryId === cat.id
+                              ? isEditing
+                                ? 'border-white bg-white text-zinc-900'
+                                : 'border-zinc-900 bg-zinc-900 text-white'
+                              : isEditing
+                                ? 'border-zinc-800 text-zinc-300 hover:border-zinc-600 hover:text-white'
+                                : 'border-zinc-200 text-zinc-600 hover:border-zinc-400 hover:text-zinc-900',
+                            isPending && 'opacity-50'
+                          )}
+                        >
+                          {cat.name}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {selectedCategoryPath && (
+                  <div
+                    className={cn(
+                      'inline-flex items-center rounded-full border px-3 py-1.5 text-[11px] font-medium tracking-tight',
+                      isEditing
+                        ? 'border-zinc-800 text-zinc-400'
+                        : 'border-zinc-200 text-zinc-500'
+                    )}
+                  >
+                    {selectedCategoryPath}
+                  </div>
+                )}
+                <input type="hidden" name="category_id" value={categoryId} readOnly />
               </div>
             )}
 
-            <div className="group relative">
+            <div className={cn("group relative", showType && "col-span-2")}>
               <label className={cn("block text-[11px] font-medium mb-4 transition-colors", isEditing ? "text-zinc-600 group-focus-within:text-white" : "text-zinc-500 group-focus-within:text-zinc-900")}>Tag</label>
               <select
                 value={formTag}

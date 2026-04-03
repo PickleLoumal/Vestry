@@ -161,8 +161,6 @@ class LedgerSubscriptionRepository(LedgerRepositoryBase):
                 account = await session.get(AccountModel, row.account_id)
                 if account is None:
                     continue
-                category_name = await self._category_name(session, row.category_id)
-
                 settled_amount = None
                 executed_fx_rate = None
                 if row.currency.upper() != account.currency.upper():
@@ -189,7 +187,7 @@ class LedgerSubscriptionRepository(LedgerRepositoryBase):
                     billing_currency=row.currency,
                     settlement_account_id=self._uuid_str(account.id) or "",
                     settlement_currency=account.currency,
-                    category_name=category_name,
+                    category_id=self._uuid_str(row.category_id),
                     posted_date=posted_date,
                     settled_amount=settled_amount,
                     executed_fx_rate=executed_fx_rate,
@@ -249,12 +247,6 @@ class LedgerSubscriptionRepository(LedgerRepositoryBase):
             return self._add_months(current, 12)
         # monthly by default
         return self._add_months(current, 1)
-
-    async def _category_name(self, session, category_id) -> str | None:
-        if category_id is None:
-            return None
-        row = await session.get(CategoryModel, category_id)
-        return row.name if row is not None else None
 
     def _add_months(self, current: date, months: int) -> date:
         month_index = current.month - 1 + months

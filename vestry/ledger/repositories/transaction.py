@@ -199,7 +199,7 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
         tx_date: date,
         source_id: str | int | None,
         destination_id: str | int | None,
-        category_name: str | None = None,
+        category_id: str | None = None,
         tags: list[str] | None = None,
         notes: str | None = None,
     ) -> Transaction | None:
@@ -214,7 +214,7 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
                 "transaction_date": self._to_date(tx_date).isoformat(),
                 "source_account_id": self._uuid_str(self._coerce_uuid(source_id)),
                 "destination_account_id": self._uuid_str(self._coerce_uuid(destination_id)),
-                "category_name": category_name,
+                "category_id": category_id,
                 "tags": tags or [],
             }
         )
@@ -232,7 +232,7 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
         tx_date: date | None = None,
         source_id: str | int | None = None,
         destination_id: str | int | None = None,
-        category_name: str | None = None,
+        category_id: str | None = None,
         tags: list[str] | None = None,
     ) -> Transaction | None:
         service = TransactionWriteService(self._ledger_id)
@@ -250,8 +250,8 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
             payload["source_account_id"] = self._uuid_str(self._coerce_uuid(source_id))
         if destination_id is not None:
             payload["destination_account_id"] = self._uuid_str(self._coerce_uuid(destination_id))
-        if category_name is not None:
-            payload["category_name"] = category_name
+        if category_id is not None:
+            payload["category_id"] = category_id
         if tags is not None:
             payload["tags"] = tags
 
@@ -294,7 +294,20 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
                     .order_by(CategoryModel.name.asc())
                 )
             ).scalars().all()
-            return [{"id": self._uuid_str(c.id), "name": c.name, "notes": c.notes} for c in rows]
+            row_by_id = {row.id: row for row in rows}
+            child_ids = {row.parent_id for row in rows if row.parent_id is not None}
+            return [
+                {
+                    "id": self._uuid_str(c.id),
+                    "name": c.name,
+                    "notes": c.notes,
+                    "parent_id": self._uuid_str(c.parent_id),
+                    "type": c.type,
+                    "full_path": self._category_path_from_map(c, row_by_id),
+                    "is_leaf": c.id not in child_ids,
+                }
+                for c in rows
+            ]
 
     def _normalize_type(self, transaction_type: str) -> str:
         t = (transaction_type or "expense").lower()
@@ -329,28 +342,32 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
         session,
         ledger_id,
         normalized_type: str,
-        category_name: str | None,
+        category_id: str | None,
     ):
-        if not category_name:
+        if not category_id:
             return None
+        category_uuid = self._coerce_uuid(category_id)
+        if category_uuid is None:
+            raise ValueError("category_id must be a valid UUID")
+
+        row = await session.get(CategoryModel, category_uuid)
+        if row is None or row.ledger_id != ledger_id:
+            raise ValueError("Category not found in ledger")
+
         desired_type = "income" if normalized_type == "income" else "expense"
-        existing = await session.scalar(
-            select(CategoryModel).where(
-                CategoryModel.ledger_id == ledger_id,
-                CategoryModel.name == category_name,
-                CategoryModel.type == desired_type,
+        if row.type != desired_type:
+            raise ValueError("Category type does not match transaction type")
+
+        child_exists = await session.scalar(
+            select(CategoryModel.id).where(
+                CategoryModel.parent_id == row.id,
             )
+            .limit(1)
         )
-        if existing is not None:
-            return existing.id
-        new_category = CategoryModel(
-            ledger_id=ledger_id,
-            name=category_name,
-            type=desired_type,
-        )
-        session.add(new_category)
-        await session.flush()
-        return new_category.id
+        if child_exists is not None:
+            raise ValueError("Transactions must reference a leaf category")
+
+        return row.id
 
     async def _map_many(self, session, rows: list[TransactionModel]) -> list[Transaction]:
         out: list[Transaction] = []
@@ -363,6 +380,7 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
         source_account_name = None
         destination_account_name = None
         category_name = None
+        category_path = None
         destination = None
 
         source = await session.get(AccountModel, row.account_id)
@@ -376,6 +394,7 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
             category = await session.get(CategoryModel, row.category_id)
             if category is not None:
                 category_name = category.name
+                category_path = await self._category_path(session, category)
 
         tx_type = {
             "income": TransactionType.INCOME,
@@ -406,7 +425,10 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
             date=row.date,
             description=row.description,
             ledger_id=self._uuid_str(row.ledger_id),
-            category=category_name,
+            category=category_path or category_name,
+            category_id=self._uuid_str(row.category_id),
+            category_name=category_name,
+            category_path=category_path,
             source_account=source_account_name,
             destination_account=destination_account_name,
             source_type=source.type if source is not None else None,
@@ -444,6 +466,9 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
             description=str(payload.get("description") or ""),
             ledger_id=self._ledger_id,
             category=payload.get("category"),
+            category_id=payload.get("category_id"),
+            category_name=payload.get("category_name"),
+            category_path=payload.get("category_path"),
             source_account=payload.get("source_account"),
             destination_account=payload.get("destination_account"),
             tags=list(payload.get("tags") or []),
@@ -461,3 +486,37 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
             exclude_from_ei=bool(payload.get("exclude_from_ei", False)),
             external_id=None,
         )
+
+    async def _category_path(self, session, category: CategoryModel) -> str:
+        names = [category.name]
+        cursor = category.parent_id
+        visited = {category.id}
+
+        while cursor is not None and cursor not in visited:
+            parent = await session.get(CategoryModel, cursor)
+            if parent is None:
+                break
+            names.append(parent.name)
+            visited.add(parent.id)
+            cursor = parent.parent_id
+
+        return " / ".join(reversed(names))
+
+    def _category_path_from_map(
+        self,
+        category: CategoryModel,
+        row_by_id: dict[Any, CategoryModel],
+    ) -> str:
+        names = [category.name]
+        cursor = category.parent_id
+        visited = {category.id}
+
+        while cursor is not None and cursor not in visited:
+            parent = row_by_id.get(cursor)
+            if parent is None:
+                break
+            names.append(parent.name)
+            visited.add(parent.id)
+            cursor = parent.parent_id
+
+        return " / ".join(reversed(names))

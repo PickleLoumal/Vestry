@@ -147,6 +147,56 @@ def _normalize_history_thinking_steps(value: Any) -> Any:
     return steps
 
 
+async def _hydrate_approvals_from_proposal_store(
+    approvals: Any,
+    proposal_service: object | None,
+) -> list[dict[str, Any]]:
+    """
+    Merge live proposal status from ProposalService — stored `approvals` are stale snapshots.
+
+    Maps domain statuses to UI `ApprovalRequest.status` (pending | approved | rejected).
+    """
+    if proposal_service is None or not isinstance(approvals, list):
+        return [x for x in approvals if isinstance(x, dict)] if isinstance(approvals, list) else []
+
+    out: list[dict[str, Any]] = []
+    for raw in approvals:
+        if not isinstance(raw, dict):
+            continue
+        row = dict(raw)
+        pid = row.get("proposal_id")
+        if not isinstance(pid, str) or not pid.strip():
+            out.append(row)
+            continue
+        try:
+            record = await proposal_service.get_proposal(pid)  # type: ignore[attr-defined]
+        except Exception:
+            out.append(row)
+            continue
+        if record is None:
+            out.append(row)
+            continue
+        payload = (
+            record.model_dump(mode="json")
+            if hasattr(record, "model_dump")
+            else {}
+        )
+        raw_st = str(payload.get("status") or "")
+        if raw_st == "approved":
+            row["status"] = "approved"
+        elif raw_st in ("rejected", "failed", "expired"):
+            row["status"] = "rejected"
+        else:
+            row["status"] = "pending"
+        exec_res = payload.get("execution_result")
+        if isinstance(exec_res, dict):
+            row["executionResult"] = exec_res
+        else:
+            row.pop("executionResult", None)
+        out.append(row)
+    return out
+
+
 def _normalize_session_history_item(item: dict[str, Any]) -> dict[str, Any]:
     """
     Stable API shape for canonical structured session history.
@@ -189,14 +239,20 @@ class AnalysisService:
     - Concrete implementation is injected via constructor for easy testing
     """
 
-    def __init__(self, history_service: SessionHistoryBackend) -> None:
+    def __init__(
+        self,
+        history_service: SessionHistoryBackend,
+        proposal_service: object | None = None,
+    ) -> None:
         """
         Initialize with injected dependencies.
 
         Args:
             history_service: Backend for session/history reads and writes.
+            proposal_service: Optional ledger proposal store (hydrates approval cards on read).
         """
         self._history = history_service
+        self._proposal_service = proposal_service
 
     async def get_sessions(self, limit: int = 100) -> list[str]:
         """
@@ -229,7 +285,16 @@ class AnalysisService:
             session_id=session_id,
             limit=limit,
         )
-        return [_normalize_session_history_item(dict(row)) for row in raw]
+        rows = [_normalize_session_history_item(dict(row)) for row in raw]
+        if self._proposal_service is not None:
+            for item in rows:
+                appr = item.get("approvals")
+                if isinstance(appr, list) and appr:
+                    item["approvals"] = await _hydrate_approvals_from_proposal_store(
+                        appr,
+                        self._proposal_service,
+                    )
+        return rows
 
     async def delete_session(self, session_id: str) -> int:
         """Delete session data in RAG memory."""

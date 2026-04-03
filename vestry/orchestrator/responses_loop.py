@@ -20,8 +20,13 @@ from vestry.orchestrator.tool_policy import (
     ToolPolicyEngine,
     build_default_tool_policy_engine,
 )
-from vestry.orchestrator.tool_pool import ToolPoolRequest, ToolRegistry, assemble_tool_pool
+from vestry.orchestrator.tool_pool import (
+    ToolPoolRequest,
+    ToolRegistry,
+    assemble_tool_pool,
+)
 from vestry.orchestrator.tool_result_store import FileToolResultStore
+from vestry.orchestrator.tool_runtime_state import ToolRuntimeState
 from vestry.orchestrator.tool_scheduler import (
     BufferedToolCall,
     SchedulerPermissionRequest,
@@ -30,7 +35,6 @@ from vestry.orchestrator.tool_scheduler import (
     SchedulerToolStart,
     ToolSchedulerV2,
 )
-from vestry.orchestrator.tool_runtime_state import ToolRuntimeState
 from vestry.orchestrator.tools import ResponseToolRegistry
 
 ToolHandler = Callable[[dict[str, Any]], Awaitable[Any]]
@@ -405,6 +409,7 @@ class ResponsesAgentLoop:
         current_input = input
         current_previous_response_id = previous_response_id
         emitted_source_urls: set[str] = set()
+        turn_index = 0
 
         while True:
             yield RuntimeReasoning(reasoning_tokens=0)
@@ -570,6 +575,7 @@ class ResponsesAgentLoop:
             if pending_tool_outputs:
                 current_input = pending_tool_outputs
                 current_previous_response_id = last_completed.response_id
+                turn_index += 1
                 continue
 
             yield RuntimeCompleted(

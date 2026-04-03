@@ -269,7 +269,7 @@ class TransactionWriteService(LedgerRepositoryBase):
             session=session,
             ledger_id=ledger_id,
             transaction_type=transaction_type,
-            category_name=payload.get("category_name"),
+            category_id=payload.get("category_id"),
         )
         fx_fee_category_id = None
         if payload.get("fx_fee_amount") is not None:
@@ -472,17 +472,31 @@ class TransactionWriteService(LedgerRepositoryBase):
         session,
         ledger_id,
         transaction_type: str,
-        category_name: str | None,
+        category_id: str | None,
     ) -> str | None:
-        if not category_name:
+        if not category_id:
             return None
+        category_uuid = self._coerce_uuid(category_id)
+        if category_uuid is None:
+            raise ValueError("category_id must be a valid UUID")
+
+        row = await session.get(CategoryModel, category_uuid)
+        if row is None or row.ledger_id != ledger_id:
+            raise ValueError("Category not found in ledger")
+
         category_type = "income" if transaction_type == "income" else "expense"
-        return await self._ensure_named_category(
-            session=session,
-            ledger_id=ledger_id,
-            name=category_name,
-            category_type=category_type,
+        if row.type != category_type:
+            raise ValueError("Category type does not match transaction type")
+
+        child_exists = await session.scalar(
+            select(CategoryModel.id)
+            .where(CategoryModel.parent_id == row.id)
+            .limit(1)
         )
+        if child_exists is not None:
+            raise ValueError("Transactions must reference a leaf category")
+
+        return self._uuid_str(row.id)
 
     async def _ensure_named_category(
         self,
@@ -531,9 +545,7 @@ class TransactionWriteService(LedgerRepositoryBase):
             "exclude_from_ei": bool(tx_row.exclude_from_ei),
         }
         if tx_row.category_id is not None:
-            category = await session.get(CategoryModel, tx_row.category_id)
-            if category is not None:
-                payload["category_name"] = category.name
+            payload["category_id"] = self._uuid_str(tx_row.category_id)
 
         if tx_row.journal_entry_id is not None:
             fx_row = await session.scalar(
@@ -585,9 +597,17 @@ class TransactionWriteService(LedgerRepositoryBase):
 
         analytics = LedgerAnalyticsRepository(ledger_id=self._ledger_id)
         amounts_base = await analytics.convert_projection_amounts_to_base(
-            [(self._to_decimal(tx_row.amount), str(tx_row.currency or "HKD"), tx_row.date)]
+            [(self._to_decimal(tx_row.amount), str(tx_row.currency or "HKD"), tx_row.date)],
+            session=session,
+            ledger_id=tx_row.ledger_id,
         )
         amount_base = float(amounts_base[0]) if amounts_base else float(tx_row.amount)
+        category_name = category.name if category is not None else None
+        category_path = (
+            await self._category_path(session, category)
+            if category is not None
+            else None
+        )
 
         transaction_payload = {
             "id": self._uuid_str(tx_row.id),
@@ -608,8 +628,13 @@ class TransactionWriteService(LedgerRepositoryBase):
             "description": tx_row.description,
             "date": tx_row.date.isoformat(),
             "source_account": source_account.name if source_account is not None else "",
+            "source_account_id": self._uuid_str(tx_row.account_id),
             "destination_account": destination_account.name if destination_account is not None else "",
-            "category": category.name if category is not None else None,
+            "destination_account_id": self._uuid_str(tx_row.counter_account_id),
+            "category": category_path or category_name,
+            "category_id": self._uuid_str(tx_row.category_id),
+            "category_name": category_name,
+            "category_path": category_path,
             "tags": list(tx_row.tags or []),
             "exclude_from_budget": bool(tx_row.exclude_from_budget),
             "exclude_from_ei": bool(tx_row.exclude_from_ei),
@@ -619,3 +644,22 @@ class TransactionWriteService(LedgerRepositoryBase):
             "transaction": transaction_payload,
             "message": "Transaction created successfully",
         }
+
+    async def _category_path(
+        self,
+        session,
+        category: CategoryModel,
+    ) -> str:
+        names = [category.name]
+        cursor = category.parent_id
+        visited = {category.id}
+
+        while cursor is not None and cursor not in visited:
+            parent = await session.get(CategoryModel, cursor)
+            if parent is None:
+                break
+            names.append(parent.name)
+            visited.add(parent.id)
+            cursor = parent.parent_id
+
+        return " / ".join(reversed(names))

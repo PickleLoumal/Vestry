@@ -85,24 +85,33 @@ async def test_transaction_category_breakdown_uses_reporting_currency(monkeypatc
     flow_rows_mock = AsyncMock(
         return_value=[
             {
+                "category_id": "travel-leaf",
                 "type": "expense",
                 "amount_base": 88.2,
                 "transaction_date": None,
                 "category": "Travel",
+                "category_name": "Travel",
+                "category_path": "Travel",
                 "description": "Tokyo hotel",
             },
             {
+                "category_id": "travel-leaf",
                 "type": "expense",
                 "amount_base": 12.8,
                 "transaction_date": None,
                 "category": "Travel",
+                "category_name": "Travel",
+                "category_path": "Travel",
                 "description": "Airport train",
             },
             {
+                "category_id": "food-leaf",
                 "type": "expense",
                 "amount_base": 25.0,
                 "transaction_date": None,
                 "category": "Food",
+                "category_name": "Food",
+                "category_path": "Food",
                 "description": "Lunch",
             },
         ]
@@ -127,10 +136,63 @@ async def test_transaction_category_breakdown_uses_reporting_currency(monkeypatc
     assert breakdown["total"] == 2
     assert breakdown["items"][0] == {
         "category": "Travel",
+        "category_id": "travel-leaf",
+        "category_name": "Travel",
+        "category_path": "Travel",
         "amount": 101.0,
         "entries": 2,
     }
     assert flow_rows_mock.await_args.kwargs["respect_ei_exclusion"] is True
+
+
+@pytest.mark.asyncio
+async def test_transaction_category_breakdown_keeps_same_leaf_name_in_separate_buckets(monkeypatch):
+    repo = LedgerAnalyticsRepository()
+    flow_rows_mock = AsyncMock(
+        return_value=[
+            {
+                "category_id": "body-service",
+                "type": "expense",
+                "amount_base": 88.2,
+                "transaction_date": None,
+                "category": "服务",
+                "category_name": "服务",
+                "category_path": "身体 / 服务",
+                "description": "Massage",
+            },
+            {
+                "category_id": "home-service",
+                "type": "expense",
+                "amount_base": 25.0,
+                "transaction_date": None,
+                "category": "服务",
+                "category_name": "服务",
+                "category_path": "家庭 / 服务",
+                "description": "Cleaning",
+            },
+        ]
+    )
+
+    class _DummySession:
+        async def scalar(self, _stmt):
+            return 0
+
+    @asynccontextmanager
+    async def _fake_session_scope():
+        yield _DummySession()
+
+    monkeypatch.setattr("vestry.ledger.repositories.analytics.session_scope", _fake_session_scope)
+    monkeypatch.setattr(repo, "_analytics_ledger_id", AsyncMock(return_value="ledger-1"))
+    monkeypatch.setattr(repo, "_base_currency", AsyncMock(return_value="HKD"))
+    monkeypatch.setattr(repo, "_flow_rows", flow_rows_mock)
+
+    breakdown = await repo.get_transaction_category_breakdown()
+
+    assert breakdown["total"] == 2
+    assert breakdown["items"][0]["category_id"] == "body-service"
+    assert breakdown["items"][0]["category_path"] == "身体 / 服务"
+    assert breakdown["items"][1]["category_id"] == "home-service"
+    assert breakdown["items"][1]["category_path"] == "家庭 / 服务"
 
 
 @pytest.mark.asyncio

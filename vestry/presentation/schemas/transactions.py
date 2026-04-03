@@ -22,7 +22,7 @@ class TransactionCreateRequest(BaseModel):
 
     # Note: strict=False for request schemas to allow JSON type coercion
     # (float -> Decimal, string -> date)
-    model_config = ConfigDict(strict=False, populate_by_name=True)
+    model_config = ConfigDict(strict=False, populate_by_name=True, extra="forbid")
 
     transaction_type: Annotated[
         Literal["expense", "income", "transfer"],
@@ -78,9 +78,7 @@ class TransactionCreateRequest(BaseModel):
     destination_account_id: str | None = Field(
         default=None, description="Destination account ID (optional, used for transfers)"
     )
-    category_name: str | None = Field(
-        default=None, max_length=100, description="Category name (optional)"
-    )
+    category_id: str | None = Field(default=None, description="Leaf category ID (optional)")
     tags: list[str] = Field(default_factory=list, description="Optional tags")
     exclude_from_budget: bool = Field(
         default=False,
@@ -115,7 +113,9 @@ class TransactionParseResponse(BaseModel):
     source_account_id: str | None = None  # null if cannot resolve
     # Receiving account for transfer; else null
     destination_account_id: str | None = None
+    category_id: str | None = None
     category_name: str | None = None
+    category_path: str | None = None
     confidence: float = Field(default=1.0, ge=0, le=1)
 
 
@@ -123,7 +123,7 @@ class TransactionUpdateRequest(BaseModel):
     """Request schema for updating a transaction."""
 
     # Note: strict=False for request schemas to allow JSON type coercion
-    model_config = ConfigDict(strict=False, populate_by_name=True)
+    model_config = ConfigDict(strict=False, populate_by_name=True, extra="forbid")
 
     transaction_type: Annotated[
         Literal["expense", "income", "transfer"] | None,
@@ -147,7 +147,7 @@ class TransactionUpdateRequest(BaseModel):
     ]
     source_account_id: str | None = None
     destination_account_id: str | None = None
-    category_name: str | None = None
+    category_id: str | None = None
     tags: list[str] | None = None
     exclude_from_budget: bool | None = None
     exclude_from_ei: bool | None = None
@@ -188,6 +188,9 @@ class TransactionResponse(BaseModel):
     destination_account: str
     destination_account_id: str | None = None
     category: str | None = None
+    category_id: str | None = None
+    category_name: str | None = None
+    category_path: str | None = None
     tags: list[str] = Field(default_factory=list)
     exclude_from_budget: bool = False
     exclude_from_ei: bool = False
@@ -222,6 +225,9 @@ class TransactionCategoryBreakdownItem(BaseModel):
     model_config = ConfigDict(strict=True)
 
     category: str
+    category_id: str | None = None
+    category_name: str | None = None
+    category_path: str | None = None
     amount: float
     entries: int
 

@@ -103,13 +103,14 @@ def test_build_installment_charge_payload_carries_exclusion_flags() -> None:
         settlement_account_id="account-1",
         settlement_currency="HKD",
         posted_date=TransactionWriteService()._to_date("2026-03-16"),
-        category_name="旅行",
+        category_id="category-travel",
         exclude_from_budget=True,
         exclude_from_ei=True,
     )
 
     assert payload["exclude_from_budget"] is True
     assert payload["exclude_from_ei"] is True
+    assert payload["category_id"] == "category-travel"
 
 
 def test_exclusion_flag_migration_repairs_partial_schema() -> None:

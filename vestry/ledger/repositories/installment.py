@@ -174,8 +174,6 @@ class LedgerInstallmentRepository(LedgerRepositoryBase):
             account = await session.get(AccountModel, row.account_id)
             if account is None:
                 return None
-            category_name = await self._category_name(session, row.category_id)
-
             settled_amount = None
             executed_fx_rate = None
             if row.currency.upper() != account.currency.upper():
@@ -205,7 +203,7 @@ class LedgerInstallmentRepository(LedgerRepositoryBase):
                 settlement_account_id=self._uuid_str(account.id) or "",
                 settlement_currency=account.currency,
                 posted_date=posted_on,
-                category_name=category_name,
+                category_id=self._uuid_str(row.category_id),
                 settled_amount=settled_amount,
                 executed_fx_rate=executed_fx_rate,
                 fx_fee_amount=row.fee_per_period if row.fee_per_period else None,
@@ -274,8 +272,6 @@ class LedgerInstallmentRepository(LedgerRepositoryBase):
                 account = await session.get(AccountModel, row.account_id)
                 if account is None:
                     continue
-                category_name = await self._category_name(session, row.category_id)
-
                 settled_amount = None
                 executed_fx_rate = None
                 if row.currency.upper() != account.currency.upper():
@@ -305,7 +301,7 @@ class LedgerInstallmentRepository(LedgerRepositoryBase):
                     settlement_account_id=self._uuid_str(account.id) or "",
                     settlement_currency=account.currency,
                     posted_date=posted_on,
-                    category_name=category_name,
+                    category_id=self._uuid_str(row.category_id),
                     settled_amount=settled_amount,
                     executed_fx_rate=executed_fx_rate,
                     fx_fee_amount=row.fee_per_period if row.fee_per_period else None,
@@ -401,8 +397,3 @@ class LedgerInstallmentRepository(LedgerRepositoryBase):
         day = min(current.day, calendar.monthrange(year, month)[1])
         return date(year, month, day)
 
-    async def _category_name(self, session, category_id) -> str | None:
-        if category_id is None:
-            return None
-        row = await session.get(CategoryModel, category_id)
-        return row.name if row is not None else None

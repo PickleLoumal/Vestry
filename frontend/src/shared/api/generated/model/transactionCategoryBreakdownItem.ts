@@ -5,12 +5,18 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
+import type { TransactionCategoryBreakdownItemCategoryId } from './transactionCategoryBreakdownItemCategoryId'
+import type { TransactionCategoryBreakdownItemCategoryName } from './transactionCategoryBreakdownItemCategoryName'
+import type { TransactionCategoryBreakdownItemCategoryPath } from './transactionCategoryBreakdownItemCategoryPath'
 
 /**
  * Single category row for expense breakdown.
  */
 export interface TransactionCategoryBreakdownItem {
   category: string
+  category_id?: TransactionCategoryBreakdownItemCategoryId
+  category_name?: TransactionCategoryBreakdownItemCategoryName
+  category_path?: TransactionCategoryBreakdownItemCategoryPath
   amount: number
   entries: number
 }

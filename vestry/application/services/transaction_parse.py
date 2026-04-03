@@ -54,6 +54,54 @@ def _fuzzy_match_account(hint: str, accounts: list[dict[str, Any]]) -> str | Non
     return None
 
 
+def _resolve_category_identity(
+    raw: dict[str, Any],
+    categories: list[dict[str, Any]],
+) -> tuple[str | None, str | None, str | None]:
+    by_id = {str(category.get("id")): category for category in categories if category.get("id")}
+    by_path = {
+        str(category.get("full_path")).strip().lower(): category
+        for category in categories
+        if category.get("full_path")
+    }
+
+    name_index: dict[str, list[dict[str, Any]]] = {}
+    for category in categories:
+        name = str(category.get("name") or "").strip()
+        if not name:
+            continue
+        name_index.setdefault(name.lower(), []).append(category)
+
+    raw_id = str(raw.get("category_id") or "").strip()
+    if raw_id and raw_id in by_id:
+        category = by_id[raw_id]
+        return (
+            str(category.get("id")),
+            str(category.get("name") or ""),
+            str(category.get("full_path") or category.get("name") or ""),
+        )
+
+    raw_path = str(raw.get("category_path") or "").strip().lower()
+    if raw_path and raw_path in by_path:
+        category = by_path[raw_path]
+        return (
+            str(category.get("id")),
+            str(category.get("name") or ""),
+            str(category.get("full_path") or category.get("name") or ""),
+        )
+
+    raw_name = str(raw.get("category_name") or "").strip().lower()
+    if raw_name and raw_name in name_index and len(name_index[raw_name]) == 1:
+        category = name_index[raw_name][0]
+        return (
+            str(category.get("id")),
+            str(category.get("name") or ""),
+            str(category.get("full_path") or category.get("name") or ""),
+        )
+
+    return None, None, None
+
+
 class TransactionParseService:
     """
     Parses natural language into TransactionCreateRequest-ready structure.
@@ -82,7 +130,7 @@ class TransactionParseService:
 
         Returns:
             Dict with: type, amount, description, date, source_account_id,
-            category_name, confidence. Ready for create API when source_account_id
+            category_id, category_name, category_path, confidence. Ready for create API when source_account_id
             is set.
         """
         repo = LedgerTransactionRepository()
@@ -90,7 +138,15 @@ class TransactionParseService:
         categories_data = await repo.get_categories()
 
         account_names = [a.get("name", "") for a in accounts_data if a.get("name")]
-        category_names = [c.get("name", "") for c in categories_data if c.get("name")]
+        category_options = [
+            {
+                "id": c.get("id"),
+                "name": c.get("name"),
+                "path": c.get("full_path") or c.get("name"),
+            }
+            for c in categories_data
+            if c.get("id") and c.get("name")
+        ]
 
         today_iso = date.today().isoformat()
 
@@ -99,7 +155,7 @@ class TransactionParseService:
             "Extract transaction details from the user's message. "
             "Return ONLY valid JSON, no markdown or explanation. "
             f"Available account names: {account_names}. "
-            f"Available categories: {category_names}. "
+            f"Available categories (id, name, path): {category_options}. "
             f"Default date is today: {today_iso}. "
             "User may write in Chinese or English. "
             "Types: expense (支出), income (收入), transfer (转账). "
@@ -117,7 +173,7 @@ class TransactionParseService:
   "amount": <positive number>,
   "description": "<short description>",
   "date": "YYYY-MM-DD",
-  "category_name": "<from list or null>",
+  "category_id": "<category id from list or null>",
   "source_account_hint": "<account name from list or null>",
   "destination_account_hint": "<transfer: receive acct from list; else null>"
 }"""
@@ -144,7 +200,9 @@ class TransactionParseService:
                 "date": today_iso,
                 "source_account_id": None,
                 "destination_account_id": None,
+                "category_id": None,
                 "category_name": None,
+                "category_path": None,
                 "confidence": 0.0,
             }
 
@@ -154,11 +212,10 @@ class TransactionParseService:
         amount = float(raw.get("amount") or 0)
         description = str(raw.get("description") or text)[:500]
         date_str = raw.get("date") or today_iso
-        category_name = raw.get("category_name") or None
-        if category_name and category_name.strip():
-            category_name = category_name.strip()[:100]
-        else:
-            category_name = None
+        category_id, category_name, category_path = _resolve_category_identity(
+            raw,
+            categories_data,
+        )
 
         hint = raw.get("source_account_hint")
         source_account_id = _fuzzy_match_account(hint, accounts_data) if hint else None
@@ -192,6 +249,8 @@ class TransactionParseService:
             "date": date_str,
             "source_account_id": source_account_id,
             "destination_account_id": destination_account_id,
+            "category_id": category_id,
             "category_name": category_name,
+            "category_path": category_path,
             "confidence": conf,
         }
