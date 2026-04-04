@@ -12,7 +12,13 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { useLocation, useNavigate } from 'react-router-dom'
+
+import {
+  SIDEBAR_LEDGER_PREFILL_STATE_KEY,
+  type SidebarLedgerPrefillLocationState,
+} from '@/shared/sidebarLedgerPrefill'
 import {
   AccountTransactionEditForm,
   QuickAddForm,
@@ -23,9 +29,24 @@ import {
 } from '../../components/transactions'
 
 export function TransactionsPage() {
+  const location = useLocation()
+  const navigate = useNavigate()
   const [editingTransaction, setEditingTransaction] = useState<TransactionResponse | null>(null)
   const [prefillFromParse, setPrefillFromParse] = useState<TransactionParseResponse | null>(null)
   const [activeTag, setActiveTag] = useState<string>('all')
+
+  useEffect(() => {
+    const state = location.state as SidebarLedgerPrefillLocationState | null
+    const parsed = state?.[SIDEBAR_LEDGER_PREFILL_STATE_KEY]
+    if (!parsed) return
+    setPrefillFromParse(parsed)
+    setEditingTransaction(null)
+    navigate(
+      { pathname: location.pathname, search: location.search, hash: location.hash },
+      { replace: true, state: null }
+    )
+    window.scrollTo({ top: 0, behavior: 'smooth' })
+  }, [location.hash, location.pathname, location.search, location.state, navigate])
 
   const handleEdit = (transaction: TransactionResponse) => {
     if (isBalanceReconciliationTransaction(transaction)) return

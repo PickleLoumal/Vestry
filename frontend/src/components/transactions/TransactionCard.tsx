@@ -1,5 +1,6 @@
 import { ArrowLeftRight, Pencil, Trash2 } from 'lucide-react'
 import { useState } from 'react'
+import { toast } from 'sonner'
 import { cn, formatCurrency } from '../../lib/utils'
 import { useDeleteTransaction } from './api'
 import { getCategoryIcon, splitCategoryPath } from './categoryUi'
@@ -31,8 +32,12 @@ export function TransactionCard({ transaction, onEdit, className }: TransactionC
 
     try {
       await deleteTransaction.mutateAsync(transaction.id)
+      toast.success('删除成功', {
+        description: transaction.description,
+      })
     } catch (error) {
       console.error('Failed to delete transaction:', error)
+      toast.error(error instanceof Error ? error.message : '删除失败，请重试。')
     }
   }
 

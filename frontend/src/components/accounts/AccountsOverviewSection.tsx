@@ -128,7 +128,7 @@ export function AccountsOverviewSection({ ledger, accounts }: AccountsOverviewSe
     data: quantReport,
     isLoading: quantLoading,
     isError: quantError,
-  } = useQuantDeepscan(ACCOUNTS_TRAJECTORY_CASHFLOW_MONTHS)
+  } = useQuantDeepscan({ cashFlowMonths: ACCOUNTS_TRAJECTORY_CASHFLOW_MONTHS })
 
   const monthlySnapshots = quantReport?.metrics?.monthly_snapshots
 

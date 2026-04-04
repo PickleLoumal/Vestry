@@ -1,6 +1,7 @@
 import { useListCategoriesCategoriesGet } from '@/shared/api'
 import { ArrowLeftRight } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
+import { toast } from 'sonner'
 import { cn } from '../../lib/utils'
 import { Button } from '../ui/Button'
 import { Spinner } from '../ui/spinner'
@@ -31,7 +32,6 @@ function resolveFormTag(selectedTag: string): LedgerTag {
   if (isLedgerTag(selectedTag)) return selectedTag
   return DEFAULT_TAG
 }
-
 
 function getTodayISO(): string {
   // Use local date, not UTC, to avoid timezone issues
@@ -181,6 +181,9 @@ export function QuickAddForm({
       })
 
       if (result.success) {
+        toast.success('记账成功', {
+          description,
+        })
         resetForm()
         onClearPrefill?.()
         onSuccess?.()
@@ -686,11 +689,7 @@ export function QuickAddForm({
           )}
           style={{ animationDelay: '0.5s' }}
         >
-          <AiParseInput
-            selectedTag={formTag}
-            onParsed={onParsed}
-            darkMode={isEditing}
-          />
+          <AiParseInput selectedTag={formTag} onParsed={onParsed} darkMode={isEditing} />
         </div>
       </form>
     </div>

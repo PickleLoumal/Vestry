@@ -191,9 +191,35 @@ class AnomalyReport(BaseModel):
 
 class MonthlySnapshot(BaseModel):
     """Monthly net worth snapshot for trend visualization."""
-    
+
     month: str  # Format: "Jan", "Feb", etc.
     net_worth: float
+
+
+class AccountActivityDayPoint(BaseModel):
+    """One calendar day of gross flow through a single ledger account (base currency)."""
+
+    date: str = Field(..., description="ISO date YYYY-MM-DD")
+    gross_flow_base: float = Field(
+        ...,
+        description="Total gross activity through the account that day in ledger base currency",
+    )
+    transaction_count: int = Field(
+        ...,
+        ge=0,
+        description="Distinct journal entries or legacy transactions counted that day",
+    )
+
+
+class AccountActivitySeries(BaseModel):
+    """Daily activity series for account detail; computed in LedgerAnalyticsRepository / Quant SQL path."""
+
+    base_currency: str
+    account_id: str
+    days: list[AccountActivityDayPoint]
+    period_total_gross: float
+    today_vs_yesterday_delta: float
+    half_over_half_trend_pct: float | None = None
 
 
 class QuantMetrics(BaseModel):
@@ -224,6 +250,9 @@ class QuantMetrics(BaseModel):
     
     # Historical data for trend visualization
     monthly_snapshots: list[MonthlySnapshot] | None = None
+
+    # Per-account daily gross (optional; when /quant/deepscan includes account_id)
+    account_activity: AccountActivitySeries | None = None
 
 
 class QuantReport(BaseModel):

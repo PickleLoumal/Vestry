@@ -7,10 +7,19 @@ import { useNavigate, useParams } from 'react-router-dom'
 import emvChipUrl from '@/assets/cards/emv-chip.png'
 import mastercardSymbolUrl from '@/assets/cards/mastercard-symbol.svg'
 import visaLogoUrl from '@/assets/cards/visa-logo.svg'
+import {
+  ACCOUNT_ACTIVITY_API_DAYS,
+  type AccountActivityPeriod,
+  AccountActivityStatCard,
+} from '@/components/accounts/AccountActivityStatCard'
 import { AccountsWorkspaceHeader } from '@/components/accounts/AccountsWorkspaceHeader'
 import { resolveCardNetwork } from '@/components/accounts/CreditCardVisual'
 import { AccountTransactionEditForm } from '@/components/transactions/AccountTransactionEditForm'
-import { transactionKeys, useTransactionsList } from '@/components/transactions/api'
+import {
+  transactionKeys,
+  useQuantDeepscan,
+  useTransactionsList,
+} from '@/components/transactions/api'
 import { getCategoryIcon, splitCategoryPath } from '@/components/transactions/categoryUi'
 import {
   type TransactionResponse,
@@ -240,12 +249,7 @@ function TransactionTableRow({
     >
       <TableCell className="w-[120px] text-zinc-500">{transaction.date}</TableCell>
       <TableCell className="max-w-[300px]">
-        <div
-          className={cn(
-            'truncate font-medium',
-            readOnly ? 'text-zinc-500' : 'text-zinc-900'
-          )}
-        >
+        <div className={cn('truncate font-medium', readOnly ? 'text-zinc-500' : 'text-zinc-900')}>
           {transaction.description}
         </div>
       </TableCell>
@@ -325,6 +329,7 @@ export function AccountDetailPage() {
   const [reconcileFlash, setReconcileFlash] = useState<string | null>(null)
   const [reconcileError, setReconcileError] = useState<string | null>(null)
   const [transactionToEdit, setTransactionToEdit] = useState<TransactionResponse | null>(null)
+  const [accountActivityPeriod, setAccountActivityPeriod] = useState<AccountActivityPeriod>('1m')
 
   const { data: accountsRes } = useListAccountsAccountsGet()
   const accounts =
@@ -332,6 +337,17 @@ export function AccountDetailPage() {
 
   const account = useMemo(() => accounts.find((a) => a.id === id), [accounts, id])
   const accountId = account?.id ?? null
+
+  const {
+    data: quantAccountScan,
+    isLoading: accountActivityLoading,
+    error: accountActivityError,
+  } = useQuantDeepscan({
+    cashFlowMonths: 3,
+    accountId,
+    accountActivityDays: ACCOUNT_ACTIVITY_API_DAYS[accountActivityPeriod],
+    enabled: Boolean(accountId),
+  })
 
   const [page, setPage] = useState(1)
   const pageSize = 50
@@ -387,25 +403,6 @@ export function AccountDetailPage() {
     })
     return () => window.cancelAnimationFrame(frame)
   }, [balanceEditOpen, reconcileAmountFieldKey])
-
-  const stats = useMemo(() => {
-    const now = new Date().getTime()
-    const dayMs = 24 * 60 * 60 * 1000
-    let day = 0,
-      week = 0,
-      month = 0,
-      year = 0
-    for (const tx of accountTransactions) {
-      const txTime = new Date(tx.date).getTime()
-      const amt = Math.abs(tx.amount)
-      const diff = now - txTime
-      if (diff <= dayMs) day += amt
-      if (diff <= 7 * dayMs) week += amt
-      if (diff <= 30 * dayMs) month += amt
-      if (diff <= 365 * dayMs) year += amt
-    }
-    return { day, week, month, year }
-  }, [accountTransactions])
 
   const momChange = useMemo(() => {
     if (!account) return { pct: null as number | null, label: 'MoM' as const }
@@ -603,25 +600,16 @@ export function AccountDetailPage() {
             </div>
           </div>
 
-          {/* Right: Statistics */}
-          <div className="flex-1 flex flex-col justify-center">
-            <div className="text-zinc-800 font-medium text-[17px] mb-5">Statistics</div>
-            <div className="grid grid-cols-2 gap-3">
-              {[
-                { label: '24H', value: formatMoney(stats.day, account.currency_code) },
-                { label: '7D', value: formatMoney(stats.week, account.currency_code) },
-                { label: '1M', value: formatMoney(stats.month, account.currency_code) },
-                { label: '1Y', value: formatMoney(stats.year, account.currency_code) },
-              ].map((stat) => (
-                <div
-                  key={stat.label}
-                  className="bg-white/40 rounded-xl p-4 shadow-sm border border-white/20"
-                >
-                  <div className="font-semibold text-zinc-900 text-[15px] mb-1">{stat.value}</div>
-                  <div className="text-zinc-400 text-[11px] font-medium">/ {stat.label}</div>
-                </div>
-              ))}
-            </div>
+          {/* Right: activity chart */}
+          <div className="flex flex-1 flex-col justify-center min-w-0">
+            <AccountActivityStatCard
+              accountCurrencyCode={account.currency_code}
+              activity={quantAccountScan?.metrics?.account_activity}
+              isLoading={accountActivityLoading}
+              error={accountActivityError}
+              period={accountActivityPeriod}
+              onPeriodChange={setAccountActivityPeriod}
+            />
           </div>
         </div>
 
@@ -632,8 +620,7 @@ export function AccountDetailPage() {
                 Recent Transactions
               </h2>
               <p className="text-xs text-zinc-500">
-                Click a row or the pencil icon to edit this transaction (light form, separate from
-                Transactions page).
+                Click a row to edit this transaction (light form, separate from Transactions page).
               </p>
             </div>
 

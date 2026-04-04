@@ -3002,6 +3002,39 @@ export interface components {
             fx_rates?: {
                 [key: string]: number;
             } | null;
+            /**
+             * Account Id
+             * @description When set, response metrics include account_activity (daily gross in base currency).
+             */
+            account_id?: string | null;
+            /**
+             * Account Activity Days
+             * @description Calendar days of daily account_activity when account_id is set
+             * @default 30
+             */
+            account_activity_days?: number;
+        };
+        /**
+         * AccountActivityDayPoint
+         * @description One calendar day of gross flow through a single ledger account (base currency).
+         */
+        AccountActivityDayPoint: {
+            /** @description ISO date YYYY-MM-DD */
+            date: string;
+            gross_flow_base: number;
+            transaction_count: number;
+        };
+        /**
+         * AccountActivitySeries
+         * @description Daily activity series for account detail from Quant SQL path.
+         */
+        AccountActivitySeries: {
+            base_currency: string;
+            account_id: string;
+            days: components["schemas"]["AccountActivityDayPoint"][];
+            period_total_gross: number;
+            today_vs_yesterday_delta: number;
+            half_over_half_trend_pct?: number | null;
         };
         /**
          * QuantMetrics
@@ -3042,6 +3075,7 @@ export interface components {
             savings_rate?: number | null;
             /** Monthly Snapshots */
             monthly_snapshots?: components["schemas"]["MonthlySnapshot"][] | null;
+            account_activity?: components["schemas"]["AccountActivitySeries"] | null;
         };
         /**
          * QuantReport

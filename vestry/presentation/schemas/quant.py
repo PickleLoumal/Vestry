@@ -402,3 +402,13 @@ class QuantDeepScanRequest(BaseModel):
         default=None,
         description="Custom FX rates (currency -> HKD rate)",
     )
+    account_id: str | None = Field(
+        default=None,
+        description="When set, response metrics include account_activity (daily gross in base currency).",
+    )
+    account_activity_days: int = Field(
+        default=30,
+        ge=7,
+        le=365,
+        description="Calendar days of daily account_activity when account_id is set",
+    )

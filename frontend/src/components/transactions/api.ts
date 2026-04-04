@@ -6,7 +6,7 @@
  */
 
 import { customFetch } from '@/shared/api/fetcher'
-import type { QuantReport } from '@/shared/api/types'
+import type { QuantDeepScanRequest, QuantReport } from '@/shared/api/types'
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type {
   AccountsForTypeResponse,
@@ -38,7 +38,18 @@ export const transactionKeys = {
 }
 
 export const quantKeys = {
-  deepscan: (months: number) => ['quant', 'deepscan', months] as const,
+  deepscan: (params: {
+    cashFlowMonths: number
+    accountId?: string | null
+    accountActivityDays?: number
+  }) =>
+    [
+      'quant',
+      'deepscan',
+      params.cashFlowMonths,
+      params.accountId ?? null,
+      params.accountActivityDays ?? null,
+    ] as const,
 }
 
 /**
@@ -133,27 +144,63 @@ export function useTransactionCategoryBreakdown(
   })
 }
 
+export type UseQuantDeepscanOptions = {
+  cashFlowMonths?: number
+  accountId?: string | null
+  accountActivityDays?: number
+  enabled?: boolean
+}
+
+function normalizeQuantDeepscanArgs(
+  cashFlowMonthsOrOptions: number | UseQuantDeepscanOptions | undefined
+): Required<Pick<UseQuantDeepscanOptions, 'cashFlowMonths' | 'accountActivityDays' | 'enabled'>> &
+  Pick<UseQuantDeepscanOptions, 'accountId'> {
+  if (typeof cashFlowMonthsOrOptions === 'number') {
+    return {
+      cashFlowMonths: cashFlowMonthsOrOptions,
+      accountId: undefined,
+      accountActivityDays: 30,
+      enabled: true,
+    }
+  }
+  const o = cashFlowMonthsOrOptions ?? {}
+  return {
+    cashFlowMonths: o.cashFlowMonths ?? 3,
+    accountId: o.accountId,
+    accountActivityDays: o.accountActivityDays ?? 30,
+    enabled: o.enabled ?? true,
+  }
+}
+
 /**
  * Fetch Quant deepscan data (SSOT for summary stats).
- * Uses the already computed cash_flow data from the backend.
- * Uses the canonical single-ledger backend semantics.
+ * Pass `accountId` (+ optional `accountActivityDays`) to include `metrics.account_activity`.
  */
-export function useQuantDeepscan(cashFlowMonths = 3) {
+export function useQuantDeepscan(cashFlowMonthsOrOptions: number | UseQuantDeepscanOptions = 3) {
+  const { cashFlowMonths, accountId, accountActivityDays, enabled } =
+    normalizeQuantDeepscanArgs(cashFlowMonthsOrOptions)
+
   return useQuery({
-    queryKey: quantKeys.deepscan(cashFlowMonths),
+    queryKey: quantKeys.deepscan({ cashFlowMonths, accountId, accountActivityDays }),
     queryFn: async () => {
+      const body: QuantDeepScanRequest = {
+        limit: 500,
+        max_pages: 10,
+        cash_flow_months: cashFlowMonths,
+        shock_income_drop_pct: 0.2,
+        shock_expense_increase_pct: 0.15,
+      }
+      if (accountId) {
+        body.account_id = accountId
+        body.account_activity_days = accountActivityDays
+      }
       return customFetch<QuantReport>('/quant/deepscan', {
         method: 'POST',
-        body: {
-          limit: 500,
-          max_pages: 10,
-          cash_flow_months: cashFlowMonths,
-          shock_income_drop_pct: 0.2,
-          shock_expense_increase_pct: 0.15,
-        },
+        body,
       })
     },
-    staleTime: 5 * 60_000, // 5 minutes - this data doesn't change often
+    enabled,
+    staleTime: 5 * 60_000,
   })
 }
 

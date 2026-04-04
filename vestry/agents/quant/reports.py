@@ -8,6 +8,7 @@ from typing import Any
 
 from vestry.agents.quant.engines.models import HistoricalDrawdownAnalysis
 from vestry.agents.quant.models import (
+    AccountActivitySeries,
     Anomaly,
     AnomalyReport,
     AssetBreakdownItem,
@@ -39,6 +40,7 @@ def build_report(
     monte_carlo: dict[str, Any] | None = None,
     rebalancing: dict[str, Any] | None = None,
     historical_drawdown: HistoricalDrawdownAnalysis | None = None,
+    account_activity: AccountActivitySeries | None = None,
 ) -> QuantReport:
     """Assemble a structured report for Strategist consumption."""
 
@@ -199,6 +201,7 @@ def build_report(
         avg_monthly_net_flow=avg_net,
         savings_rate=savings_rate_val,
         monthly_snapshots=monthly_snapshots,
+        account_activity=account_activity,
     )
 
     return QuantReport(metrics=metrics, meta={"transactions_analyzed": tx_count})

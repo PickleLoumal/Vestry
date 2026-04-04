@@ -7,9 +7,10 @@ from __future__ import annotations
 from collections import defaultdict
 from datetime import date, timedelta
 from decimal import Decimal
+import uuid
 from typing import Any
 
-from sqlalchemy import and_, case, func, select
+from sqlalchemy import and_, case, func, or_, select
 from sqlalchemy.orm import aliased
 
 from vestry.config import settings
@@ -25,6 +26,26 @@ from vestry.ledger.models import (
 from vestry.ledger.repositories.base import LedgerRepositoryBase
 from vestry.ledger.repositories.fx import LedgerFxService
 from vestry.ledger.services.account_balance import compute_account_balances
+
+
+def _empty_account_activity_series(account_id: str, base_currency: str, days_safe: int) -> dict[str, Any]:
+    end_d = date.today()
+    start_d = end_d - timedelta(days=max(1, days_safe) - 1)
+    day_points: list[dict[str, Any]] = []
+    cur = start_d
+    while cur <= end_d:
+        day_points.append(
+            {"date": cur.isoformat(), "gross_flow_base": 0.0, "transaction_count": 0}
+        )
+        cur += timedelta(days=1)
+    return {
+        "base_currency": base_currency,
+        "account_id": account_id,
+        "days": day_points,
+        "period_total_gross": 0.0,
+        "today_vs_yesterday_delta": 0.0,
+        "half_over_half_trend_pct": None,
+    }
 
 
 class LedgerAnalyticsRepository(LedgerRepositoryBase):
@@ -476,6 +497,192 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                     }
                 )
             return result
+
+    @staticmethod
+    def _legacy_account_gross_native(row: TransactionModel, account_uuid: uuid.UUID) -> Decimal:
+        """Gross native amount through this account (before FX), matching list/journal semantics."""
+        src = row.account_id
+        dst = row.counter_account_id
+        typ = (row.type or "").lower()
+        amt = abs(Decimal(str(row.amount or 0)))
+        if amt == 0:
+            return Decimal(0)
+        if typ == "income":
+            return amt if src == account_uuid else Decimal(0)
+        if typ == "expense":
+            return amt if src == account_uuid else Decimal(0)
+        if typ == "transfer":
+            total = Decimal(0)
+            if src == account_uuid:
+                total += amt
+            if dst is not None and dst == account_uuid:
+                total += amt
+            return total
+        return Decimal(0)
+
+    async def get_account_activity_series(
+        self,
+        account_id: str,
+        days: int,
+        *,
+        respect_ei_exclusion: bool = True,
+    ) -> dict[str, Any]:
+        """
+        Daily gross activity (inflows + outflows through the account), converted to ledger base.
+
+        Uses journal postings when present; otherwise legacy TransactionModel rows without
+        journal_entry_id. Aligns with transaction list account attribution.
+        """
+        try:
+            account_uuid = uuid.UUID(str(account_id).strip())
+        except ValueError:
+            return _empty_account_activity_series(str(account_id), "HKD", max(7, min(365, int(days))))
+
+        days_safe = max(7, min(365, int(days)))
+        end_d = date.today()
+        start_d = end_d - timedelta(days=days_safe - 1)
+
+        async with session_scope() as session:
+            ledger_id = await self._analytics_ledger_id(session)
+            base_currency = await self._base_currency(session, ledger_id)
+            acc_row = (
+                await session.execute(
+                    select(AccountModel.id).where(
+                        AccountModel.id == account_uuid,
+                        AccountModel.ledger_id == ledger_id,
+                    )
+                )
+            ).first()
+            if acc_row is None:
+                return _empty_account_activity_series(str(account_id), base_currency, days_safe)
+
+            daily: dict[date, dict[str, Any]] = defaultdict(
+                lambda: {"gross": Decimal(0), "ids": set[str]()}
+            )
+            rate_cache: dict[tuple[str, str, str], Decimal] = {}
+
+            projection_tx = aliased(TransactionModel)
+            posting_stmt = (
+                select(
+                    JournalEntryModel.id,
+                    JournalEntryModel.occurred_at,
+                    PostingModel.amount_signed,
+                    PostingModel.currency,
+                    projection_tx.exclude_from_ei,
+                )
+                .select_from(PostingModel)
+                .join(JournalEntryModel, PostingModel.journal_entry_id == JournalEntryModel.id)
+                .outerjoin(
+                    projection_tx,
+                    projection_tx.journal_entry_id == JournalEntryModel.id,
+                )
+                .where(
+                    PostingModel.account_id == account_uuid,
+                    JournalEntryModel.ledger_id == ledger_id,
+                    self._date_filter_clause(
+                        JournalEntryModel.occurred_at,
+                        start_bound=start_d,
+                        end_bound=end_d,
+                    ),
+                )
+            )
+            posting_rows = (await session.execute(posting_stmt)).all()
+            for row in posting_rows:
+                if respect_ei_exclusion and bool(getattr(row, "exclude_from_ei", False)):
+                    continue
+                raw_dt = row.occurred_at
+                d = raw_dt.date() if hasattr(raw_dt, "date") else raw_dt
+                if not isinstance(d, date):
+                    continue
+                amount_base = await self._convert_to_base(
+                    amount=abs(Decimal(str(row.amount_signed or 0))),
+                    currency=row.currency,
+                    base_currency=base_currency,
+                    as_of=d,
+                    session=session,
+                    ledger_id=ledger_id,
+                    rate_cache=rate_cache,
+                )
+                key = f"j:{row.id}"
+                bucket = daily[d]
+                bucket["gross"] += amount_base
+                bucket["ids"].add(key)
+
+            legacy_stmt = select(TransactionModel).where(
+                TransactionModel.ledger_id == ledger_id,
+                TransactionModel.journal_entry_id.is_(None),
+                self._date_filter_clause(
+                    TransactionModel.date,
+                    start_bound=start_d,
+                    end_bound=end_d,
+                ),
+                or_(
+                    TransactionModel.account_id == account_uuid,
+                    TransactionModel.counter_account_id == account_uuid,
+                ),
+            )
+            legacy_rows = (await session.execute(legacy_stmt)).scalars().all()
+            for row in legacy_rows:
+                if respect_ei_exclusion and bool(row.exclude_from_ei):
+                    continue
+                native = self._legacy_account_gross_native(row, account_uuid)
+                if native <= 0:
+                    continue
+                amount_base = await self._convert_to_base(
+                    amount=native,
+                    currency=row.currency,
+                    base_currency=base_currency,
+                    as_of=row.date,
+                    session=session,
+                    ledger_id=ledger_id,
+                    rate_cache=rate_cache,
+                )
+                key = f"t:{row.id}"
+                bucket = daily[row.date]
+                bucket["gross"] += amount_base
+                bucket["ids"].add(key)
+
+            day_points: list[dict[str, Any]] = []
+            cur = start_d
+            gross_list: list[float] = []
+            while cur <= end_d:
+                g = float(daily[cur]["gross"]) if cur in daily else 0.0
+                c = len(daily[cur]["ids"]) if cur in daily else 0
+                day_points.append(
+                    {
+                        "date": cur.isoformat(),
+                        "gross_flow_base": round(g, 2),
+                        "transaction_count": c,
+                    }
+                )
+                gross_list.append(g)
+                cur += timedelta(days=1)
+
+            total = round(sum(gross_list), 2)
+            delta = 0.0
+            if len(gross_list) >= 2:
+                delta = round(gross_list[-1] - gross_list[-2], 2)
+
+            trend: float | None = None
+            if len(gross_list) >= 4:
+                mid = len(gross_list) // 2
+                first = sum(gross_list[:mid])
+                second = sum(gross_list[mid:])
+                if first <= 1e-9 and second <= 1e-9:
+                    trend = None
+                elif first <= 1e-9:
+                    trend = 100.0 if second > 0 else None
+                else:
+                    trend = round(((second - first) / first) * 100, 2)
+
+            return {
+                "base_currency": base_currency,
+                "account_id": str(account_uuid),
+                "days": day_points,
+                "period_total_gross": total,
+                "today_vs_yesterday_delta": delta,
+                "half_over_half_trend_pct": trend,
+            }
 
     async def get_category_breakdown(self, account_type: str = "Expense") -> list[tuple[str, str]]:
         tx_type = "income" if account_type.lower().startswith("rev") else "expense"

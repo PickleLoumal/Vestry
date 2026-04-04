@@ -164,6 +164,9 @@ class IQuantAgent(Protocol):
         shock_income_drop_pct: float = 0.2,
         shock_expense_increase_pct: float = 0.15,
         fx_rates: dict[str, float] | None = None,
+        use_sql: bool = True,
+        account_id: str | None = None,
+        account_activity_days: int = 30,
     ) -> QuantReport:
         """Execute a full financial health scan with currency normalization."""
         ...

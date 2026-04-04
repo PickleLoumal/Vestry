@@ -27,6 +27,8 @@ import type { components } from './schema'
 export type QuantReport = components['schemas']['QuantReport']
 export type QuantMetrics = components['schemas']['QuantMetrics']
 export type QuantDeepScanRequest = components['schemas']['QuantDeepScanRequest']
+export type AccountActivitySeries = components['schemas']['AccountActivitySeries']
+export type AccountActivityDayPoint = components['schemas']['AccountActivityDayPoint']
 
 // Financial Metrics
 export type NetWorth = components['schemas']['NetWorth']

@@ -48,6 +48,8 @@ from vestry.agents.quant.engines import (
     ValuationEngine,
 )
 from vestry.agents.quant.models import (
+    AccountActivityDayPoint,
+    AccountActivitySeries,
     QuantReport,
     QuantResultWithHealth,
     SimulationResult,
@@ -1057,6 +1059,8 @@ class QuantAgent:
         shock_expense_increase_pct: float = DEFAULT_SHOCK_EXPENSE_INCREASE_PCT,
         fx_rates: dict[str, float] | None = None,
         use_sql: bool = True,
+        account_id: str | None = None,
+        account_activity_days: int = 30,
     ) -> QuantReport:
         """
         Execute a full scan with currency normalization.
@@ -1283,6 +1287,31 @@ class QuantAgent:
                 except Exception as e:
                     logger.warning("quant_deep_scan_drawdown_failed", error=str(e))
 
+                account_activity_model: AccountActivitySeries | None = None
+                aid = (account_id or "").strip()
+                if aid:
+                    try:
+                        raw_act = await repo.get_account_activity_series(
+                            aid,
+                            max(7, min(365, int(account_activity_days))),
+                        )
+                        account_activity_model = AccountActivitySeries(
+                            base_currency=raw_act["base_currency"],
+                            account_id=raw_act["account_id"],
+                            days=[
+                                AccountActivityDayPoint(**pt) for pt in raw_act["days"]
+                            ],
+                            period_total_gross=raw_act["period_total_gross"],
+                            today_vs_yesterday_delta=raw_act["today_vs_yesterday_delta"],
+                            half_over_half_trend_pct=raw_act["half_over_half_trend_pct"],
+                        )
+                    except Exception as exc:
+                        logger.warning(
+                            "quant_account_activity_failed",
+                            account_id=aid,
+                            error=str(exc),
+                        )
+
                 return build_report(
                     expenses=expenses[:10],
                     incomes=incomes[:10],
@@ -1296,6 +1325,7 @@ class QuantAgent:
                     rebalancing=rebalancing,
                     monte_carlo=monte_carlo,
                     historical_drawdown=historical_drawdown,
+                    account_activity=account_activity_model,
                 )
 
             except Exception as e:

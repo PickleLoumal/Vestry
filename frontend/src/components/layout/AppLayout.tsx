@@ -1,3 +1,4 @@
+import { SidebarLedgerQuickEntry } from '@/components/layout/SidebarLedgerQuickEntry'
 import { cn } from '@/lib/utils'
 import { WeatherIcon } from '@/pages/ChatPage/ContextBar'
 import { useEnvironmentContext } from '@/pages/ChatPage/useEnvironmentContext'
@@ -131,17 +132,17 @@ function SidebarNavSections({
   onNavigate: () => void
 }) {
   return (
-    <div className="flex-1 space-y-8 overflow-y-auto px-4 py-4">
+    <div className="flex min-h-0 flex-1 flex-col gap-8 overflow-y-auto px-4 py-4">
       {Object.entries(SUBMENU_DATA).map(([sectionKey, data]) => (
         <div key={sectionKey}>
           <h3 className="globalnav-sidebar-section-title mb-3 px-2">{sectionKey}</h3>
-          <div className="space-y-4">
+          <div className="flex flex-col gap-4">
             {data.groups.map((group) => (
               <div key={`${sectionKey}-${group.title ?? 'main'}`}>
                 {group.title && (
                   <h4 className="mb-1 px-2 text-[10px] font-medium text-zinc-400">{group.title}</h4>
                 )}
-                <ul className="space-y-0.5">
+                <ul className="flex flex-col gap-0.5">
                   {group.items.map((item) => {
                     const isActive = pathname === item.href || pathname.startsWith(`${item.href}/`)
                     return (
@@ -386,6 +387,7 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
         </div>
 
         <SidebarNavSections pathname={location.pathname} onNavigate={closeMobileMenu} />
+        <SidebarLedgerQuickEntry />
       </aside>
 
       {/* ==========================================

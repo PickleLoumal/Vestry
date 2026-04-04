@@ -313,11 +313,13 @@ export function AccountTransactionEditForm({
     if (!confirm('Delete this transaction?')) return
     try {
       await deleteTransaction.mutateAsync(transaction.id)
-      toast.success('Transaction deleted')
+      toast.success('删除成功', {
+        description: transaction.description,
+      })
       onSaved()
     } catch (err) {
       console.error('Failed to delete transaction:', err)
-      toast.error(err instanceof Error ? err.message : 'Could not delete transaction. Try again.')
+      toast.error(err instanceof Error ? err.message : '删除失败，请重试。')
     }
   }
 
@@ -384,7 +386,7 @@ export function AccountTransactionEditForm({
         const serverMessage = (result.message ?? '').trim()
         const toastDescription = serverMessage.length > 0 ? `${detail}\n\n${serverMessage}` : detail
 
-        toast.success('Transaction updated', {
+        toast.success('编辑成功', {
           description: toastDescription,
           duration: 6000,
         })
@@ -392,7 +394,7 @@ export function AccountTransactionEditForm({
       }
     } catch (err) {
       console.error('Failed to update transaction:', err)
-      toast.error(err instanceof Error ? err.message : 'Could not save changes. Try again.')
+      toast.error(err instanceof Error ? err.message : '保存失败，请重试。')
     }
   }
 
