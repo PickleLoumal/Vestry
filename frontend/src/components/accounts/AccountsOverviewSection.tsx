@@ -194,14 +194,9 @@ export function AccountsOverviewSection({ ledger, accounts }: AccountsOverviewSe
             </div>
           </div>
 
-          <div className="@container relative mt-8 w-full">
+          <div className="relative mt-8 w-full">
             <div className="mb-5 flex flex-col gap-8 sm:flex-row sm:justify-between">
-              {/* Vertical rulers: width matches strip ticks (1 unit per viewBox width). */}
-              <div className="relative pl-4 sm:flex-1">
-                <div
-                  className="absolute bottom-0 left-0 top-1 bg-emerald-500 sm:bottom-[-20px]"
-                  style={{ width: `max(1px, calc(100cqw / ${STRIP_VB_W}))` }}
-                />
+              <div className="sm:flex-1">
                 <div className="text-[11px] font-medium text-zinc-500">
                   Assets ({m.baseCurrency})
                 </div>
@@ -216,12 +211,7 @@ export function AccountsOverviewSection({ ledger, accounts }: AccountsOverviewSe
                 </div>
               </div>
 
-              {/* Liabilities */}
-              <div className="relative pl-4 sm:min-w-[240px]">
-                <div
-                  className="absolute bottom-[-20px] left-0 top-1 bg-rose-500"
-                  style={{ width: `max(1px, calc(100cqw / ${STRIP_VB_W}))` }}
-                />
+              <div className="sm:min-w-[240px]">
                 <div className="text-[11px] font-medium text-zinc-500">
                   Liabilities ({m.baseCurrency})
                 </div>

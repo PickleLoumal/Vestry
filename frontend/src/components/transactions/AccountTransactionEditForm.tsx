@@ -21,11 +21,100 @@ import {
 import { Field, FieldContent, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Spinner } from '@/components/ui/spinner'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { cn } from '@/lib/utils'
+import { cn, formatCurrency } from '@/lib/utils'
 import type { TransactionType } from './TransactionTypeSelector'
 import { useAccountsForType, useDeleteTransaction, useUpdateTransaction } from './api'
 import { buildCategoryTree, getCategoryIcon, resolveActiveParentCategoryId } from './categoryUi'
-import type { TransactionResponse } from './types'
+import type { AccountOption, AccountsForTypeResponse, TransactionResponse } from './types'
+
+function sourceIfInList(sources: AccountOption[], defaultAccountId: string | undefined): string {
+  return defaultAccountId && sources.some((a) => a.id === defaultAccountId) ? defaultAccountId : ''
+}
+
+function matchAccountInOptions(
+  options: AccountOption[],
+  id: string | null | undefined,
+  displayName: string
+): string {
+  if (id) {
+    const byId = options.find((a) => a.id === id)
+    if (byId) return byId.id
+  }
+  return options.find((a) => a.name === displayName)?.id ?? ''
+}
+
+/** Derives default account IDs from the server row + loaded options (same render as data — no effect ordering). */
+function computeBaselineAccountIds(input: {
+  accountsData: AccountsForTypeResponse | undefined
+  formType: TransactionType
+  transaction: TransactionResponse
+  defaultAccountId: string | undefined
+}): { source: string; dest: string } {
+  const { accountsData, formType, transaction, defaultAccountId } = input
+  if (!accountsData) {
+    return { source: '', dest: '' }
+  }
+
+  const sources = accountsData.source_accounts ?? []
+  const dests = accountsData.destination_accounts ?? []
+  const txTypeNorm = (transaction.type || '').toLowerCase()
+
+  if (formType !== txTypeNorm) {
+    return { source: sourceIfInList(sources, defaultAccountId), dest: '' }
+  }
+
+  if (formType === 'transfer') {
+    const source = matchAccountInOptions(
+      sources,
+      transaction.source_account_id,
+      transaction.source_account
+    )
+    let dest = matchAccountInOptions(
+      dests,
+      transaction.destination_account_id,
+      transaction.destination_account
+    )
+    if (source && (!dest || dest === source) && dests.length) {
+      dest = dests.find((d) => d.id !== source)?.id ?? dests[0]?.id ?? ''
+    }
+    return { source, dest }
+  }
+
+  let source = matchAccountInOptions(
+    sources,
+    transaction.source_account_id,
+    transaction.source_account
+  )
+  if (!source) {
+    source = sourceIfInList(sources, defaultAccountId)
+  }
+  return { source, dest: '' }
+}
+
+function coalesceTransferDestination(input: {
+  dests: AccountOption[]
+  sourceAccountId: string
+  baselineDest: string
+  userDest: string | undefined
+}): string {
+  const { dests, sourceAccountId, baselineDest, userDest } = input
+  if (!dests.length) return ''
+
+  if (!sourceAccountId) {
+    return userDest !== undefined ? userDest : baselineDest
+  }
+
+  if (userDest !== undefined && userDest !== sourceAccountId) {
+    return userDest
+  }
+
+  const preferred = userDest !== undefined ? userDest : baselineDest
+  if (preferred && preferred !== sourceAccountId) {
+    return preferred
+  }
+
+  return dests.find((d) => d.id !== sourceAccountId)?.id ?? dests[0]?.id ?? ''
+}
 
 const TAG_OPTIONS = ['日常开支', '固定支出', '意外支出'] as const
 type LedgerTag = (typeof TAG_OPTIONS)[number]
@@ -46,6 +135,67 @@ function mergeFormTag(existingTags: string[] | undefined, formTag: string): stri
   return [...preservedTags, formTag]
 }
 
+const TX_TOAST_DECIMALS = { minimumFractionDigits: 2, maximumFractionDigits: 2 } as const
+
+function truncateForToast(value: string, maxLen: number): string {
+  const t = value.trim()
+  if (t.length <= maxLen) return t
+  return `${t.slice(0, Math.max(0, maxLen - 1))}…`
+}
+
+function buildTransactionUpdatedToastDescription(input: {
+  type: TransactionType
+  amount: number
+  currency: string
+  date: string
+  description: string
+  sourceAccountName: string
+  destinationAccountName?: string | null
+  categoryLabel?: string | null
+  ledgerTag?: string | null
+}): string {
+  const {
+    type,
+    amount,
+    currency,
+    date,
+    description: desc,
+    sourceAccountName,
+    destinationAccountName,
+    categoryLabel,
+    ledgerTag,
+  } = input
+
+  const signed =
+    type === 'expense'
+      ? `-${formatCurrency(amount, currency, TX_TOAST_DECIMALS)}`
+      : type === 'income'
+        ? `+${formatCurrency(amount, currency, TX_TOAST_DECIMALS)}`
+        : formatCurrency(amount, currency, TX_TOAST_DECIMALS)
+
+  const typeLabel = type === 'expense' ? 'Expense' : type === 'income' ? 'Income' : 'Transfer'
+  const headline = `${date} · ${truncateForToast(desc, 56)}`
+  const amountLine = `${typeLabel} · ${signed}`
+
+  const lines = [headline, amountLine]
+
+  if (type === 'transfer' && destinationAccountName) {
+    lines.push(`${sourceAccountName} → ${destinationAccountName}`)
+  } else {
+    lines.push(sourceAccountName)
+  }
+
+  if (categoryLabel && type !== 'transfer') {
+    lines.push(`Category · ${categoryLabel}`)
+  }
+
+  if (ledgerTag) {
+    lines.push(`Tag · ${ledgerTag}`)
+  }
+
+  return lines.join('\n')
+}
+
 export interface AccountTransactionEditFormProps {
   transaction: TransactionResponse
   defaultAccountId?: string
@@ -63,8 +213,10 @@ export function AccountTransactionEditForm({
   const [amount, setAmount] = useState(() => String(transaction.amount))
   const [description, setDescription] = useState(() => transaction.description)
   const [date, setDate] = useState(() => transaction.date)
-  const [sourceAccountId, setSourceAccountId] = useState('')
-  const [destinationAccountId, setDestinationAccountId] = useState('')
+  const [accountPickDraft, setAccountPickDraft] = useState<{
+    source?: string
+    dest?: string
+  } | null>(null)
   const [categoryId, setCategoryId] = useState(() => transaction.category_id || '')
   const [formTag, setFormTag] = useState<LedgerTag>(() => resolveFormTag(transaction))
 
@@ -93,7 +245,10 @@ export function AccountTransactionEditForm({
     }
   }, [transaction.currency])
 
-  const { parentCategories, subcategoryMap, categoryById } = useMemo(() => buildCategoryTree(categories, type), [categories, type])
+  const { parentCategories, subcategoryMap, categoryById } = useMemo(
+    () => buildCategoryTree(categories, type),
+    [categories, type]
+  )
 
   const activeParentId = useMemo(
     () => resolveActiveParentCategoryId(categoryId, categoryById),
@@ -107,59 +262,38 @@ export function AccountTransactionEditForm({
     }
   }, [type, categoryId, categoryById])
 
-  useEffect(() => {
-    if (!accountsData) return
-    if (type === transaction.type) {
-      const sourceMatch = accountsData.source_accounts?.find(
-        (acc) => acc.name === transaction.source_account
-      )
-      if (sourceMatch) setSourceAccountId(sourceMatch.id)
-      if (transaction.type === 'transfer') {
-        const destMatch = accountsData.destination_accounts?.find(
-          (acc) => acc.name === transaction.destination_account
-        )
-        if (destMatch) setDestinationAccountId(destMatch.id)
-      }
-    } else {
-      if (defaultAccountId) {
-        const isValidSource = accountsData.source_accounts?.some(a => a.id === defaultAccountId)
-        if (isValidSource) {
-          setSourceAccountId(defaultAccountId)
-        } else {
-          setSourceAccountId('')
-        }
-      } else {
-        setSourceAccountId('')
-      }
-      setDestinationAccountId('')
-    }
-  }, [transaction, accountsData, type, defaultAccountId])
+  const baselineAccountIds = useMemo(
+    () =>
+      computeBaselineAccountIds({
+        accountsData,
+        formType: type,
+        transaction,
+        defaultAccountId,
+      }),
+    [accountsData, type, transaction, defaultAccountId]
+  )
 
-  useEffect(() => {
-    if (type !== 'transfer' || !accountsData?.destination_accounts?.length || !sourceAccountId) {
-      return
-    }
-    const dests = accountsData.destination_accounts
-    const pick = dests.find((d) => d.id !== sourceAccountId) ?? dests[0]
-    setDestinationAccountId((prev) => {
-      if (prev && prev !== sourceAccountId) return prev
-      return pick.id
-    })
-  }, [type, accountsData, sourceAccountId])
+  const sourceAccountId =
+    accountPickDraft?.source !== undefined ? accountPickDraft.source : baselineAccountIds.source
 
-  useEffect(() => {
-    if (
-      type !== 'transfer' ||
-      !sourceAccountId ||
-      !destinationAccountId ||
-      sourceAccountId !== destinationAccountId
-    ) {
-      return
-    }
+  const destinationAccountId = useMemo(() => {
+    if (type !== 'transfer') return ''
     const dests = accountsData?.destination_accounts ?? []
-    const pick = dests.find((d) => d.id !== sourceAccountId)
-    if (pick) setDestinationAccountId(pick.id)
-  }, [type, sourceAccountId, destinationAccountId, accountsData])
+    return coalesceTransferDestination({
+      dests,
+      sourceAccountId,
+      baselineDest: baselineAccountIds.dest,
+      userDest: accountPickDraft?.dest,
+    })
+  }, [type, accountsData, sourceAccountId, baselineAccountIds.dest, accountPickDraft?.dest])
+
+  const pickSourceAccount = (id: string) => {
+    setAccountPickDraft((d) => ({ ...(d ?? {}), source: id }))
+  }
+
+  const pickDestinationAccount = (id: string) => {
+    setAccountPickDraft((d) => ({ ...(d ?? {}), dest: id }))
+  }
 
   const showType = type !== 'transfer'
   const sourceLabel = type === 'income' ? 'Source' : 'Account'
@@ -205,7 +339,55 @@ export function AccountTransactionEditForm({
         tags: updateTags,
       })
       if (result.success) {
-        toast.success('Transaction updated')
+        const updated = result.transaction
+        const resolvedType = (updated?.type ?? type) as TransactionType
+        const resolvedAmount = updated?.amount ?? amt
+        const resolvedCurrency = updated?.currency ?? transaction.currency
+        const resolvedDate = updated?.date ?? date
+        const resolvedDescription = updated?.description ?? description
+
+        const sourceName =
+          updated?.source_account ??
+          sourceAccounts.find((a) => a.id === sourceAccountId)?.name ??
+          'Account'
+
+        const destinationName =
+          resolvedType === 'transfer'
+            ? (updated?.destination_account ??
+              destinationAccounts.find((a) => a.id === destinationAccountId)?.name ??
+              null)
+            : null
+
+        const resolvedCategoryId = updated?.category_id ?? categoryId
+        const categoryRow = resolvedCategoryId ? categoryById.get(resolvedCategoryId) : undefined
+        const categoryLabel =
+          resolvedType === 'transfer'
+            ? null
+            : (updated?.category_path ??
+              updated?.category_name ??
+              categoryRow?.full_path ??
+              categoryRow?.name ??
+              null)
+
+        const detail = buildTransactionUpdatedToastDescription({
+          type: resolvedType,
+          amount: resolvedAmount,
+          currency: resolvedCurrency,
+          date: resolvedDate,
+          description: resolvedDescription,
+          sourceAccountName: sourceName,
+          destinationAccountName: destinationName,
+          categoryLabel,
+          ledgerTag: formTag,
+        })
+
+        const serverMessage = (result.message ?? '').trim()
+        const toastDescription = serverMessage.length > 0 ? `${detail}\n\n${serverMessage}` : detail
+
+        toast.success('Transaction updated', {
+          description: toastDescription,
+          duration: 6000,
+        })
         onSaved()
       }
     } catch (err) {
@@ -222,7 +404,10 @@ export function AccountTransactionEditForm({
         <div className="flex flex-col gap-8 pt-2">
           <Tabs
             value={type}
-            onValueChange={(v) => setType(v as TransactionType)}
+            onValueChange={(v) => {
+              setAccountPickDraft(null)
+              setType(v as TransactionType)
+            }}
             className="w-full"
           >
             <TabsList className="grid w-full max-w-[400px] grid-cols-3">
@@ -308,7 +493,7 @@ export function AccountTransactionEditForm({
                       <span className="text-muted-foreground text-xs font-medium">From</span>
                       <Select
                         value={sourceAccountId || undefined}
-                        onValueChange={setSourceAccountId}
+                        onValueChange={pickSourceAccount}
                         disabled={updateTransaction.isPending || accountsLoading}
                       >
                         <SelectTrigger>
@@ -337,7 +522,7 @@ export function AccountTransactionEditForm({
                       <span className="text-muted-foreground text-xs font-medium">To</span>
                       <Select
                         value={destinationAccountId || undefined}
-                        onValueChange={setDestinationAccountId}
+                        onValueChange={pickDestinationAccount}
                         disabled={updateTransaction.isPending || accountsLoading}
                       >
                         <SelectTrigger>
@@ -363,7 +548,7 @@ export function AccountTransactionEditForm({
                 <FieldContent>
                   <Select
                     value={sourceAccountId || undefined}
-                    onValueChange={setSourceAccountId}
+                    onValueChange={pickSourceAccount}
                     disabled={updateTransaction.isPending || accountsLoading}
                   >
                     <SelectTrigger>

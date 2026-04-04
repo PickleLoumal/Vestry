@@ -1,6 +1,8 @@
+import mastercardSymbolUrl from '@/assets/cards/mastercard-symbol.svg'
+import visaLogoUrl from '@/assets/cards/visa-logo.svg'
 import { AccountsOverviewSection } from '@/components/accounts/AccountsOverviewSection'
 import { AccountsWorkspaceHeader } from '@/components/accounts/AccountsWorkspaceHeader'
-import { CreditCardVisual, resolveCardNetwork } from '@/components/accounts/CreditCardVisual'
+import { resolveCardNetwork } from '@/components/accounts/CreditCardVisual'
 import { Button } from '@/components/ui/Button'
 import { Card, CardContent } from '@/components/ui/Card'
 import { Input } from '@/components/ui/Input'
@@ -24,6 +26,7 @@ import {
 import { Label } from '@/components/ui/label'
 import { Separator } from '@/components/ui/separator'
 import { Textarea } from '@/components/ui/textarea'
+import { cn } from '@/lib/utils'
 import {
   useCreateAccountAccountsPost,
   useCreateLedgerLedgersPost,
@@ -32,9 +35,17 @@ import {
   useUpdateAccountAccountsAccountIdPut,
 } from '@/shared/api'
 import type { AccountResponse, LedgerResponse } from '@/shared/api'
+import {
+  ArrowDownIcon,
+  ArrowUpIcon,
+  CardStackIcon,
+  ChevronRightIcon,
+  LayersIcon,
+  PlusIcon,
+  TokensIcon,
+} from '@radix-ui/react-icons'
 import { useQueryClient } from '@tanstack/react-query'
-import { ArrowDownToLine, ArrowUpFromLine, CreditCard, Landmark, Plus, Wallet } from 'lucide-react'
-import { useId, useState } from 'react'
+import { useId, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 
 const CURRENCIES = ['HKD', 'USD', 'CNY', 'JPY', 'EUR', 'GBP'] as const
@@ -42,28 +53,28 @@ const ACCOUNT_TYPES = [
   {
     value: 'asset',
     label: 'Assets',
-    icon: Landmark,
+    icon: LayersIcon,
     color: 'text-emerald-600',
     bg: 'bg-emerald-50',
   },
   {
     value: 'liability',
     label: 'Liabilities',
-    icon: CreditCard,
+    icon: CardStackIcon,
     color: 'text-rose-600',
     bg: 'bg-rose-50',
   },
   {
     value: 'income',
     label: 'Income',
-    icon: ArrowDownToLine,
+    icon: ArrowDownIcon,
     color: 'text-blue-600',
     bg: 'bg-blue-50',
   },
   {
     value: 'expense',
     label: 'Expenses',
-    icon: ArrowUpFromLine,
+    icon: ArrowUpIcon,
     color: 'text-orange-600',
     bg: 'bg-orange-50',
   },
@@ -128,12 +139,23 @@ export function AccountsPage() {
   }
 
   const dialogOpen = accountModal !== null && canonicalLedger !== null
-  const overviewAccounts = [...accounts].sort((a, b) => {
-    const aPriority = a.type === 'asset' || a.type === 'liability' ? 0 : 1
-    const bPriority = b.type === 'asset' || b.type === 'liability' ? 0 : 1
-    if (aPriority !== bPriority) return aPriority - bPriority
-    return a.name.localeCompare(b.name)
-  })
+  const groupedAccounts = useMemo(() => {
+    const groups = {
+      asset: [] as AccountResponse[],
+      liability: [] as AccountResponse[],
+      income: [] as AccountResponse[],
+      expense: [] as AccountResponse[],
+    }
+    for (const acc of accounts) {
+      if (groups[acc.type as keyof typeof groups]) {
+        groups[acc.type as keyof typeof groups].push(acc)
+      }
+    }
+    for (const key of Object.keys(groups)) {
+      groups[key as keyof typeof groups].sort((a, b) => a.name.localeCompare(b.name))
+    }
+    return groups
+  }, [accounts])
 
   return (
     <div className="bg-white font-sans text-foreground">
@@ -142,10 +164,14 @@ export function AccountsPage() {
         actions={
           !canonicalLedger ? (
             <Button type="button" size="sm" onClick={handleInitializeSystem}>
-              <Wallet data-icon="inline-start" />
+              <TokensIcon className="mr-1.5 size-4" aria-hidden />
               Initialize System
             </Button>
-          ) : null
+          ) : (
+            <Button type="button" size="sm" onClick={() => setAccountModal('create')}>
+              <PlusIcon className="mr-1.5 size-4" aria-hidden /> New Account
+            </Button>
+          )
         }
       />
 
@@ -153,21 +179,21 @@ export function AccountsPage() {
         {!canonicalLedger ? (
           <Card className="border-dashed">
             <CardContent className="flex flex-col items-center p-12 text-center">
-              <Wallet className="mb-4 h-8 w-8 text-muted-foreground" />
+              <TokensIcon className="mb-4 size-8 text-muted-foreground" aria-hidden />
               <h3 className="mb-1 text-sm font-medium">System Not Initialized</h3>
               <p className="text-sm text-muted-foreground">
                 Please initialize the system to start creating accounts.
               </p>
             </CardContent>
           </Card>
-        ) : overviewAccounts.length === 0 ? (
+        ) : accounts.length === 0 ? (
           <Card className="border-dashed">
             <CardContent className="flex flex-col items-center gap-3 p-12 text-center">
-              <CreditCard className="h-8 w-8 text-muted-foreground" />
+              <CardStackIcon className="size-8 text-muted-foreground" aria-hidden />
               <div className="space-y-1">
                 <h3 className="text-sm font-medium">No Accounts Yet</h3>
                 <p className="text-sm text-muted-foreground">
-                  Create your first account card to start building the overview.
+                  Create your first account to start building the overview.
                 </p>
               </div>
             </CardContent>
@@ -176,68 +202,80 @@ export function AccountsPage() {
           <div className="flex flex-col gap-6">
             <AccountsOverviewSection ledger={canonicalLedger} accounts={accounts} />
 
-            <p className="text-sm text-muted-foreground">
-              Tap a card for recent activity and details.
-            </p>
-
-            <div className="grid grid-cols-1 justify-items-center gap-x-8 gap-y-10 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
-              {overviewAccounts.map((account) => {
-                const network = resolveCardNetwork(account.card_network, account.name)
+            <div className="flex flex-col gap-8 mt-4">
+              {(['asset', 'liability', 'income', 'expense'] as const).map((type) => {
+                const group = groupedAccounts[type]
+                if (group.length === 0) return null
+                const config = ACCOUNT_TYPES.find((t) => t.value === type) ?? ACCOUNT_TYPES[0]
+                const Icon = config.icon
 
                 return (
-                  <div
-                    key={account.id}
-                    className="flex w-full max-w-[360px] flex-col gap-3"
-                  >
-                    <Link
-                      to={`/accounts/${account.id}`}
-                      className="block w-full"
-                    >
-                      <CreditCardVisual
-                        balance={account.current_balance}
-                        currencyCode={account.currency_code}
-                        network={network}
-                      />
-                    </Link>
+                  <div key={type} className="flex flex-col gap-3">
+                    <div className="flex items-center gap-2 px-1">
+                      <Icon className="size-4 shrink-0 text-zinc-500" aria-hidden />
+                      <h3 className="text-sm font-medium text-zinc-900">{config.label}</h3>
+                      <span className="text-xs text-zinc-400 tabular-nums">{group.length}</span>
+                    </div>
+                    <div className="flex flex-col rounded-xl border border-zinc-200 bg-white overflow-hidden shadow-sm">
+                      {group.map((account, i) => {
+                        const network = resolveCardNetwork(account.card_network, account.name)
+                        const isVisa = network === 'visa'
+                        const isMC = network === 'mastercard'
 
-                    <div className="flex items-start justify-between gap-4 px-0.5">
-                      <div className="min-w-0 space-y-1">
-                        <div className="truncate text-sm font-medium text-zinc-900">
-                          {account.name}
-                        </div>
-                        <div className="flex items-center gap-2 text-xs text-zinc-500">
-                          <span className="capitalize">{account.type}</span>
-                          <span className="text-zinc-300">•</span>
-                          <span>{account.currency_code}</span>
-                          {!account.include_net_worth ? (
-                            <>
-                              <span className="text-zinc-300">•</span>
-                              <span>Excluded</span>
-                            </>
-                          ) : null}
-                        </div>
-                      </div>
-
-                      <div className="text-right">
-                        <div className="font-mono text-sm font-medium tabular-nums text-zinc-900">
-                          {formatMoney(account.current_balance, account.currency_code)}
-                        </div>
-                      </div>
+                        return (
+                          <Link
+                            key={account.id}
+                            to={`/accounts/${account.id}`}
+                            className={cn(
+                              'flex items-center justify-between p-4 hover:bg-zinc-50 transition-colors',
+                              i !== group.length - 1 && 'border-b border-zinc-100'
+                            )}
+                          >
+                            <div className="flex items-center gap-4">
+                              <div className="flex size-10 shrink-0 items-center justify-center rounded-full bg-zinc-100 border border-zinc-200/50">
+                                {isVisa ? (
+                                  <img src={visaLogoUrl} alt="Visa" className="w-6 opacity-90" />
+                                ) : isMC ? (
+                                  <img
+                                    src={mastercardSymbolUrl}
+                                    alt="Mastercard"
+                                    className="w-6 opacity-90"
+                                  />
+                                ) : (
+                                  <Icon className="size-4 text-zinc-600" />
+                                )}
+                              </div>
+                              <div className="flex flex-col">
+                                <span className="text-sm font-medium text-zinc-900">
+                                  {account.name}
+                                </span>
+                                <div className="flex items-center gap-2 text-xs text-zinc-500">
+                                  <span>{account.currency_code}</span>
+                                  {!account.include_net_worth && (
+                                    <>
+                                      <span className="text-zinc-300">•</span>
+                                      <span>Excluded</span>
+                                    </>
+                                  )}
+                                </div>
+                              </div>
+                            </div>
+                            <div className="flex items-center gap-4">
+                              <span className="text-sm font-medium tabular-nums text-zinc-900">
+                                {formatMoney(account.current_balance, account.currency_code)}
+                              </span>
+                              <ChevronRightIcon
+                                className="size-4 shrink-0 text-zinc-400"
+                                aria-hidden
+                              />
+                            </div>
+                          </Link>
+                        )
+                      })}
                     </div>
                   </div>
                 )
               })}
-
-              <div className="flex w-full max-w-[360px] flex-col">
-                <button
-                  type="button"
-                  onClick={() => setAccountModal('create')}
-                  className="flex aspect-[85.6/53.98] w-full flex-col items-center justify-center rounded-[10px] border-2 border-dashed border-zinc-200 bg-transparent text-zinc-500 transition-colors hover:border-zinc-300 hover:text-zinc-900"
-                >
-                  <Plus className="mb-2 h-8 w-8" />
-                  <span className="text-sm font-medium">New Account</span>
-                </button>
-              </div>
             </div>
           </div>
         )}
@@ -329,9 +367,9 @@ function AccountForm({
 }) {
   const [name, setName] = useState(account?.name ?? '')
   const [accountType, setAccountType] = useState(account?.type ?? 'asset')
-  const [cardNetwork, setCardNetwork] = useState<
-    'generic' | 'visa' | 'mastercard'
-  >(account?.card_network ?? 'generic')
+  const [cardNetwork, setCardNetwork] = useState<'generic' | 'visa' | 'mastercard'>(
+    account?.card_network ?? 'generic'
+  )
   const [currencyCode, setCurrencyCode] = useState(account?.currency_code ?? 'HKD')
   const [openingBalance, setOpeningBalance] = useState(
     account ? String(account.current_balance) : '0'
@@ -413,9 +451,7 @@ function AccountForm({
         <Label htmlFor="card-network-select">Card brand</Label>
         <Select
           value={cardNetwork}
-          onValueChange={(v) =>
-            setCardNetwork(v as 'generic' | 'visa' | 'mastercard')
-          }
+          onValueChange={(v) => setCardNetwork(v as 'generic' | 'visa' | 'mastercard')}
         >
           <SelectTrigger id="card-network-select" className="w-full">
             <SelectValue placeholder="Card network" />

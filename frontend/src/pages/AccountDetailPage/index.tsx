@@ -1,6 +1,6 @@
 import { ArrowDownIcon } from '@radix-ui/react-icons'
 import { useQueryClient } from '@tanstack/react-query'
-import { ArrowLeftRight, Pencil, Trash2 } from 'lucide-react'
+import { ArrowLeftRight } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 
@@ -10,11 +10,7 @@ import visaLogoUrl from '@/assets/cards/visa-logo.svg'
 import { AccountsWorkspaceHeader } from '@/components/accounts/AccountsWorkspaceHeader'
 import { resolveCardNetwork } from '@/components/accounts/CreditCardVisual'
 import { AccountTransactionEditForm } from '@/components/transactions/AccountTransactionEditForm'
-import {
-  transactionKeys,
-  useDeleteTransaction,
-  useTransactionsList,
-} from '@/components/transactions/api'
+import { transactionKeys, useTransactionsList } from '@/components/transactions/api'
 import { getCategoryIcon, splitCategoryPath } from '@/components/transactions/categoryUi'
 import {
   type TransactionResponse,
@@ -200,8 +196,6 @@ function TransactionTableRow({
   transaction: TransactionResponse
   onEdit?: (transaction: TransactionResponse) => void
 }) {
-  const [isHovered, setIsHovered] = useState(false)
-  const deleteTransaction = useDeleteTransaction()
   const readOnly = isBalanceReconciliationTransaction(transaction)
   const canMutate = Boolean(onEdit) && !readOnly
   const categoryDisplay =
@@ -210,16 +204,6 @@ function TransactionTableRow({
   const CategoryIcon = getCategoryIcon(categoryMeta?.parent)
 
   const type = transaction.type as 'expense' | 'income' | 'transfer'
-
-  const handleDelete = async () => {
-    if (readOnly) return
-    if (!confirm('Delete this transaction?')) return
-    try {
-      await deleteTransaction.mutateAsync(transaction.id)
-    } catch (error) {
-      console.error('Failed to delete transaction:', error)
-    }
-  }
 
   const displayAmount =
     type === 'expense'
@@ -246,12 +230,10 @@ function TransactionTableRow({
   return (
     <TableRow
       className={cn(
-        'group transition-colors',
+        'transition-colors',
         readOnly ? 'text-zinc-500 hover:bg-zinc-50/30' : 'hover:bg-zinc-50/50',
         canMutate ? 'cursor-pointer' : 'cursor-default'
       )}
-      onMouseEnter={() => setIsHovered(true)}
-      onMouseLeave={() => setIsHovered(false)}
       onClick={() => {
         if (canMutate) onEdit?.(transaction)
       }}
@@ -260,8 +242,8 @@ function TransactionTableRow({
       <TableCell className="max-w-[300px]">
         <div
           className={cn(
-            'truncate font-medium transition-colors',
-            readOnly ? 'text-zinc-500' : 'text-zinc-900 group-hover:text-black'
+            'truncate font-medium',
+            readOnly ? 'text-zinc-500' : 'text-zinc-900'
           )}
         >
           {transaction.description}
@@ -271,8 +253,8 @@ function TransactionTableRow({
         {categoryMeta && (
           <span
             className={cn(
-              'inline-flex min-w-0 items-center gap-2 transition-opacity',
-              readOnly ? 'opacity-50' : 'opacity-60 group-hover:opacity-100'
+              'inline-flex min-w-0 items-center gap-2',
+              readOnly ? 'opacity-50' : 'opacity-100'
             )}
           >
             <span className="inline-flex max-w-[10rem] items-center gap-1.5 rounded-full border border-zinc-200 px-2.5 py-1 text-[10px] font-medium tracking-tight text-zinc-600">
@@ -290,8 +272,8 @@ function TransactionTableRow({
       <TableCell className="text-zinc-500">
         <div
           className={cn(
-            'flex items-center gap-3 text-[11px] font-mono tracking-tight min-w-0 transition-opacity',
-            readOnly ? 'opacity-70' : 'opacity-60 group-hover:opacity-100'
+            'flex items-center gap-3 text-[11px] font-mono tracking-tight min-w-0',
+            readOnly ? 'opacity-70' : 'opacity-100'
           )}
         >
           {type === 'transfer' &&
@@ -317,56 +299,13 @@ function TransactionTableRow({
         </div>
       </TableCell>
       <TableCell className="text-right">
-        <div className="relative flex items-center justify-end">
-          <div
-            className={cn(
-              'flex flex-col items-end whitespace-nowrap tabular-nums transition-transform duration-300',
-              canMutate && isHovered ? '-translate-x-12' : '',
-              amountColor
-            )}
-          >
-            <div className="font-medium tracking-tight">{displayAmount}</div>
-            {originalAmountDisplay && (
-              <div className="mt-1 text-[11px] font-mono tracking-tight text-zinc-400">
-                Original {originalAmountDisplay}
-              </div>
-            )}
-          </div>
-
-          {canMutate ? (
-            <div
-              className={cn(
-                'absolute right-0 flex items-center gap-2 transition-all duration-300',
-                isHovered
-                  ? 'opacity-100 translate-x-0'
-                  : 'opacity-0 translate-x-4 pointer-events-none'
-              )}
-            >
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation()
-                  onEdit?.(transaction)
-                }}
-                className="p-1.5 text-zinc-400 hover:text-zinc-900 transition-colors rounded-full hover:bg-zinc-100"
-                title="Edit transaction"
-              >
-                <Pencil className="size-3.5" />
-              </button>
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation()
-                  void handleDelete()
-                }}
-                disabled={deleteTransaction.isPending}
-                className="p-1.5 text-zinc-400 hover:text-red-600 transition-colors rounded-full hover:bg-red-50"
-                title="Delete transaction"
-              >
-                <Trash2 className="size-3.5" />
-              </button>
+        <div className="flex flex-col items-end whitespace-nowrap tabular-nums">
+          <div className={cn('font-medium tracking-tight', amountColor)}>{displayAmount}</div>
+          {originalAmountDisplay && (
+            <div className="mt-1 text-[11px] font-mono tracking-tight text-zinc-400">
+              Original {originalAmountDisplay}
             </div>
-          ) : null}
+          )}
         </div>
       </TableCell>
     </TableRow>
