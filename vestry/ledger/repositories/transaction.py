@@ -8,7 +8,7 @@ from datetime import date
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import and_, func, literal, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import aliased
 
 from vestry.application.services.transaction_write import TransactionWriteService
@@ -26,6 +26,7 @@ from vestry.ledger.models import (
 from vestry.ledger.repositories.account import LedgerAccountRepository
 from vestry.ledger.repositories.analytics import LedgerAnalyticsRepository
 from vestry.ledger.repositories.base import LedgerRepositoryBase
+from vestry.ledger.tag_query import CANONICAL_LEDGER_TAGS, TAG_QUERY_UNTAGGED
 
 
 class LedgerTransactionRepository(LedgerRepositoryBase):
@@ -53,7 +54,16 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
             conditions.append(TransactionModel.date <= end_date)
         normalized_tag = self._normalize_tag(tag)
         if normalized_tag is not None:
-            conditions.append(TransactionModel.tags.contains([normalized_tag]))
+            if normalized_tag.casefold() == TAG_QUERY_UNTAGGED.casefold():
+                has_canonical = or_(
+                    *[
+                        TransactionModel.tags.contains([label])
+                        for label in CANONICAL_LEDGER_TAGS
+                    ]
+                )
+                conditions.append(~has_canonical)
+            else:
+                conditions.append(TransactionModel.tags.contains([normalized_tag]))
         return conditions
 
     async def get_all(self, limit: int = 500, max_pages: int = 20) -> list[Transaction]:

@@ -10,6 +10,15 @@ export type FormatCurrencyOptions = {
   maximumFractionDigits?: number
 }
 
+function normalizeCurrencyDisplayValue(value: number, maximumFractionDigits: number): number {
+  if (Object.is(value, -0) || value === 0) {
+    return 0
+  }
+
+  const zeroDisplayThreshold = 0.5 / 10 ** maximumFractionDigits
+  return Math.abs(value) < zeroDisplayThreshold ? 0 : value
+}
+
 export function formatCurrency(
   num: number,
   currency = 'HKD',
@@ -17,12 +26,13 @@ export function formatCurrency(
 ): string {
   const minFD = options?.minimumFractionDigits ?? 0
   const maxFD = options?.maximumFractionDigits ?? minFD
+  const normalizedValue = normalizeCurrencyDisplayValue(num, maxFD)
   return new Intl.NumberFormat('en-HK', {
     style: 'currency',
     currency,
     minimumFractionDigits: minFD,
     maximumFractionDigits: maxFD,
-  }).format(num)
+  }).format(normalizedValue)
 }
 
 export function parseLedgerAmount(str: string): { amount: number; currency: string } {

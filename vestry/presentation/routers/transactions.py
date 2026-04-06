@@ -14,6 +14,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from vestry.application.services.transaction_write import TransactionWriteService
 from vestry.ledger.repositories.analytics import LedgerAnalyticsRepository
 from vestry.ledger.repositories.transaction import LedgerTransactionRepository
+from vestry.ledger.tag_query import CANONICAL_LEDGER_TAGS, TAG_QUERY_UNTAGGED
 from vestry.presentation.dependencies import verify_bearer_token
 from vestry.presentation.schemas.transactions import (
     AccountsForTypeResponse,
@@ -94,7 +95,14 @@ async def list_transactions(
     limit: int = Query(50, ge=1, le=500, description="Records per page"),
     start_date: date | None = Query(None, description="Filter by start date"),
     end_date: date | None = Query(None, description="Filter by end date"),
-    tag: str | None = Query(None, description="Filter transactions by historical ledger tag"),
+    tag: str | None = Query(
+        None,
+        description=(
+            "Filter transactions by historical ledger tag. "
+            f"Use `{TAG_QUERY_UNTAGGED}` for rows without any of: "
+            f"{', '.join(CANONICAL_LEDGER_TAGS)}."
+        ),
+    ),
 ) -> TransactionListResponse:
     """
     List transactions with pagination and optional date filtering.
@@ -181,7 +189,14 @@ async def list_transactions(
 async def transaction_summary(
     start_date: date | None = Query(None, description="Filter by start date"),
     end_date: date | None = Query(None, description="Filter by end date"),
-    tag: str | None = Query(None, description="Filter summary by historical ledger tag"),
+    tag: str | None = Query(
+        None,
+        description=(
+            "Filter summary by historical ledger tag. "
+            f"Use `{TAG_QUERY_UNTAGGED}` for rows without any of: "
+            f"{', '.join(CANONICAL_LEDGER_TAGS)}."
+        ),
+    ),
 ) -> TransactionSummaryResponse:
     """Get tag/date-filtered transaction summary for the journal header."""
     try:
@@ -200,7 +215,14 @@ async def transaction_summary(
 async def transaction_category_breakdown(
     start_date: date | None = Query(None, description="Filter by start date"),
     end_date: date | None = Query(None, description="Filter by end date"),
-    tag: str | None = Query(None, description="Filter breakdown by historical ledger tag"),
+    tag: str | None = Query(
+        None,
+        description=(
+            "Filter breakdown by historical ledger tag. "
+            f"Use `{TAG_QUERY_UNTAGGED}` for rows without any of: "
+            f"{', '.join(CANONICAL_LEDGER_TAGS)}."
+        ),
+    ),
 ) -> TransactionCategoryBreakdownResponse:
     """Get expense totals grouped by category for the selected tag/date range."""
     try:

@@ -4,13 +4,13 @@ Ledger analytics repository on PostgreSQL ledger.
 
 from __future__ import annotations
 
+import uuid
 from collections import defaultdict
 from datetime import date, timedelta
 from decimal import Decimal
-import uuid
 from typing import Any
 
-from sqlalchemy import and_, case, func, or_, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import aliased
 
 from vestry.config import settings
@@ -26,9 +26,22 @@ from vestry.ledger.models import (
 from vestry.ledger.repositories.base import LedgerRepositoryBase
 from vestry.ledger.repositories.fx import LedgerFxService
 from vestry.ledger.services.account_balance import compute_account_balances
+from vestry.ledger.services.installment_exposure import (
+    load_active_installment_exposures,
+)
+from vestry.ledger.tag_query import CANONICAL_LEDGER_TAGS, TAG_QUERY_UNTAGGED
 
 
-def _empty_account_activity_series(account_id: str, base_currency: str, days_safe: int) -> dict[str, Any]:
+def _tags_match_untagged_filter(tags: list[str] | None) -> bool:
+    """True when no canonical ledger tag (日常/固定/意外) is present."""
+    canon_cf = {t.casefold() for t in CANONICAL_LEDGER_TAGS}
+    present = {str(t).casefold() for t in (tags or []) if str(t).strip()}
+    return not (present & canon_cf)
+
+
+def _empty_account_activity_series(
+    account_id: str, base_currency: str, days_safe: int
+) -> dict[str, Any]:
     end_d = date.today()
     start_d = end_d - timedelta(days=max(1, days_safe) - 1)
     day_points: list[dict[str, Any]] = []
@@ -46,6 +59,33 @@ def _empty_account_activity_series(account_id: str, base_currency: str, days_saf
         "today_vs_yesterday_delta": 0.0,
         "half_over_half_trend_pct": None,
     }
+
+
+def _split_net_worth_balance(
+    *,
+    account_type: str,
+    balance: Decimal,
+) -> tuple[Decimal, Decimal]:
+    """
+    Split a signed ledger balance into balance-sheet asset/liability magnitudes.
+
+    Ledger accounts keep their natural signed balances:
+    - asset accounts: positive = asset, negative = overdraft/debt
+    - liability accounts: negative = debt, positive = debit balance / recoverable credit
+
+    User-facing balance-sheet totals should therefore classify positive liability balances as
+    assets, not as liabilities.
+    """
+    zero = Decimal("0")
+    normalized_type = (account_type or "").lower()
+
+    if normalized_type in {"asset", "cash"}:
+        return (balance, zero) if balance >= 0 else (zero, abs(balance))
+
+    if normalized_type == "liability":
+        return (balance, zero) if balance > 0 else (zero, abs(balance))
+
+    return zero, zero
 
 
 class LedgerAnalyticsRepository(LedgerRepositoryBase):
@@ -189,13 +229,19 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
         if tx_type is not None:
             legacy_stmt = legacy_stmt.where(TransactionModel.type == tx_type)
         else:
-            legacy_stmt = legacy_stmt.where(TransactionModel.type.in_(("income", "expense")))
+            legacy_stmt = legacy_stmt.where(
+                TransactionModel.type.in_(("income", "expense"))
+            )
 
         legacy_rows = (await session.execute(legacy_stmt)).all()
         for row in legacy_rows:
             tags = list(row.tags or [])
-            if normalized_tag is not None and normalized_tag not in {t.lower() for t in tags}:
-                continue
+            if normalized_tag is not None:
+                if normalized_tag == TAG_QUERY_UNTAGGED:
+                    if not _tags_match_untagged_filter(tags):
+                        continue
+                elif normalized_tag not in {t.lower() for t in tags}:
+                    continue
             exclude_from_budget = bool(getattr(row, "exclude_from_budget", False))
             exclude_from_ei = bool(getattr(row, "exclude_from_ei", False))
             if respect_budget_exclusion and exclude_from_budget:
@@ -253,10 +299,19 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                 projection_tx.exclude_from_ei.label("exclude_from_ei"),
             )
             .select_from(PostingModel)
-            .join(JournalEntryModel, PostingModel.journal_entry_id == JournalEntryModel.id)
-            .outerjoin(posting_category, PostingModel.category_id == posting_category.id)
-            .outerjoin(primary_category, JournalEntryModel.primary_category_id == primary_category.id)
-            .outerjoin(projection_tx, projection_tx.journal_entry_id == JournalEntryModel.id)
+            .join(
+                JournalEntryModel, PostingModel.journal_entry_id == JournalEntryModel.id
+            )
+            .outerjoin(
+                posting_category, PostingModel.category_id == posting_category.id
+            )
+            .outerjoin(
+                primary_category,
+                JournalEntryModel.primary_category_id == primary_category.id,
+            )
+            .outerjoin(
+                projection_tx, projection_tx.journal_entry_id == JournalEntryModel.id
+            )
             .where(
                 JournalEntryModel.ledger_id == ledger_id,
                 self._date_filter_clause(
@@ -277,8 +332,12 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
             if tx_type is not None and flow_type != tx_type:
                 continue
             tags = list(row.projection_tags or [])
-            if normalized_tag is not None and normalized_tag not in {t.lower() for t in tags}:
-                continue
+            if normalized_tag is not None:
+                if normalized_tag == TAG_QUERY_UNTAGGED:
+                    if not _tags_match_untagged_filter(tags):
+                        continue
+                elif normalized_tag not in {t.lower() for t in tags}:
+                    continue
             exclude_from_budget = bool(getattr(row, "exclude_from_budget", False))
             exclude_from_ei = bool(getattr(row, "exclude_from_ei", False))
             if respect_budget_exclusion and exclude_from_budget:
@@ -298,7 +357,9 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
             category_snapshot = await self._category_snapshot(
                 session=session,
                 category_id=row.category_id or row.primary_category_id,
-                fallback_name=row.posting_category_name or row.primary_category_name or "Uncategorized",
+                fallback_name=row.posting_category_name
+                or row.primary_category_name
+                or "Uncategorized",
                 cache=category_cache,
             )
             rows.append(
@@ -361,11 +422,20 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
             total_liabilities = Decimal("0")
             mortgage_debt = Decimal("0")
             other_debt = Decimal("0")
+            installment_commitments = Decimal("0")
             liquid_assets = Decimal("0")
             breakdown: list[dict[str, Any]] = []
 
             mortgage_keywords = ("mortgage", "loan", "按揭", "房贷")
-            illiquid_keywords = ("mpf", "pension", "real estate", "property", "home", "time deposit", "locked")
+            illiquid_keywords = (
+                "mpf",
+                "pension",
+                "real estate",
+                "property",
+                "home",
+                "time deposit",
+                "locked",
+            )
 
             for account in accounts:
                 if not account.include_in_net_worth:
@@ -382,35 +452,62 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                 )
                 account_type = (account.type or "").lower()
                 name_lower = account.name.lower()
+                asset_amount, liability_amount = _split_net_worth_balance(
+                    account_type=account_type,
+                    balance=balance,
+                )
 
-                if account_type in {"asset", "cash"}:
-                    if balance >= 0:
-                        total_assets += balance
-                        breakdown.append(
-                            {
-                                "name": account.name,
-                                "value": float(balance),
-                                "allocation": 0.0,
-                            }
-                        )
-                        is_illiquid = any(word in name_lower for word in illiquid_keywords)
-                        if not is_illiquid:
-                            liquid_assets += balance
+                if asset_amount > 0:
+                    total_assets += asset_amount
+                    breakdown_name = account.name
+                    if account_type == "liability":
+                        breakdown_name = f"{account.name} (credit balance)"
+                    breakdown.append(
+                        {
+                            "name": breakdown_name,
+                            "value": float(asset_amount),
+                            "allocation": 0.0,
+                        }
+                    )
+                    is_illiquid = any(word in name_lower for word in illiquid_keywords)
+                    if account_type in {"asset", "cash"} and not is_illiquid:
+                        liquid_assets += asset_amount
+
+                if liability_amount > 0:
+                    total_liabilities += liability_amount
+                    if account_type == "liability" and any(
+                        word in name_lower for word in mortgage_keywords
+                    ):
+                        mortgage_debt += liability_amount
                     else:
-                        debt_amount = abs(balance)
-                        total_liabilities += debt_amount
-                        other_debt += debt_amount
-                elif account_type == "liability":
-                    debt_amount = abs(balance)
-                    total_liabilities += debt_amount
-                    if any(word in name_lower for word in mortgage_keywords):
-                        mortgage_debt += debt_amount
-                    else:
-                        other_debt += debt_amount
+                        other_debt += liability_amount
+
+            installment_exposures = await load_active_installment_exposures(
+                session=session,
+                ledger_id=ledger_id,
+                account_ids={
+                    account.id for account in accounts if account.include_in_net_worth
+                },
+            )
+            for exposure in installment_exposures:
+                amount_base = await self._convert_to_base(
+                    amount=exposure.contractual_remaining_amount,
+                    currency=exposure.currency,
+                    base_currency=base_currency,
+                    as_of=date.today(),
+                    session=session,
+                    ledger_id=ledger_id,
+                    rate_cache=rate_cache,
+                )
+                total_liabilities += amount_base
+                other_debt += amount_base
+                installment_commitments += amount_base
 
             if total_assets > 0:
                 for item in breakdown:
-                    item["allocation"] = float(Decimal(str(item["value"])) / total_assets)
+                    item["allocation"] = float(
+                        Decimal(str(item["value"])) / total_assets
+                    )
             breakdown.sort(key=lambda x: x["value"], reverse=True)
 
             net_worth = total_assets - total_liabilities
@@ -446,6 +543,7 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                 "debt_quality_score": debt_quality_score,
                 "mortgage_debt": float(mortgage_debt),
                 "other_debt": float(other_debt),
+                "installment_commitments": float(installment_commitments),
                 "liquid_assets": float(liquid_assets),
                 "diagnosis_tags": diagnosis_tags,
                 "financial_profile": financial_profile,
@@ -462,7 +560,9 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
 
     async def get_monthly_cashflow(self, months: int = 12) -> list[dict[str, Any]]:
         months_safe = max(1, months)
-        start_date = self._start_of_month(self._shift_months(date.today(), months_safe - 1))
+        start_date = self._start_of_month(
+            self._shift_months(date.today(), months_safe - 1)
+        )
 
         async with session_scope() as session:
             ledger_id = await self._analytics_ledger_id(session)
@@ -499,7 +599,9 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
             return result
 
     @staticmethod
-    def _legacy_account_gross_native(row: TransactionModel, account_uuid: uuid.UUID) -> Decimal:
+    def _legacy_account_gross_native(
+        row: TransactionModel, account_uuid: uuid.UUID
+    ) -> Decimal:
         """Gross native amount through this account (before FX), matching list/journal semantics."""
         src = row.account_id
         dst = row.counter_account_id
@@ -536,7 +638,9 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
         try:
             account_uuid = uuid.UUID(str(account_id).strip())
         except ValueError:
-            return _empty_account_activity_series(str(account_id), "HKD", max(7, min(365, int(days))))
+            return _empty_account_activity_series(
+                str(account_id), "HKD", max(7, min(365, int(days)))
+            )
 
         days_safe = max(7, min(365, int(days)))
         end_d = date.today()
@@ -554,7 +658,9 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                 )
             ).first()
             if acc_row is None:
-                return _empty_account_activity_series(str(account_id), base_currency, days_safe)
+                return _empty_account_activity_series(
+                    str(account_id), base_currency, days_safe
+                )
 
             daily: dict[date, dict[str, Any]] = defaultdict(
                 lambda: {"gross": Decimal(0), "ids": set[str]()}
@@ -571,7 +677,10 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                     projection_tx.exclude_from_ei,
                 )
                 .select_from(PostingModel)
-                .join(JournalEntryModel, PostingModel.journal_entry_id == JournalEntryModel.id)
+                .join(
+                    JournalEntryModel,
+                    PostingModel.journal_entry_id == JournalEntryModel.id,
+                )
                 .outerjoin(
                     projection_tx,
                     projection_tx.journal_entry_id == JournalEntryModel.id,
@@ -588,7 +697,9 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
             )
             posting_rows = (await session.execute(posting_stmt)).all()
             for row in posting_rows:
-                if respect_ei_exclusion and bool(getattr(row, "exclude_from_ei", False)):
+                if respect_ei_exclusion and bool(
+                    getattr(row, "exclude_from_ei", False)
+                ):
                     continue
                 raw_dt = row.occurred_at
                 d = raw_dt.date() if hasattr(raw_dt, "date") else raw_dt
@@ -684,7 +795,9 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                 "half_over_half_trend_pct": trend,
             }
 
-    async def get_category_breakdown(self, account_type: str = "Expense") -> list[tuple[str, str]]:
+    async def get_category_breakdown(
+        self, account_type: str = "Expense"
+    ) -> list[tuple[str, str]]:
         tx_type = "income" if account_type.lower().startswith("rev") else "expense"
         async with session_scope() as session:
             ledger_id = await self._analytics_ledger_id(session)
@@ -702,7 +815,9 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                 grouped[str(row["category"])] += float(row["amount_base"])
 
             out: list[tuple[str, str]] = []
-            for name, total in sorted(grouped.items(), key=lambda item: item[1], reverse=True):
+            for name, total in sorted(
+                grouped.items(), key=lambda item: item[1], reverse=True
+            ):
                 cat_name = name or "Uncategorized"
                 out.append((cat_name, f"{float(total or 0):,.2f} {currency}"))
             return out
@@ -711,15 +826,19 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
         async with session_scope() as session:
             ledger_id = await self._analytics_ledger_id(session)
             categories = (
-                await session.execute(
-                    select(CategoryModel)
-                    .where(
-                        CategoryModel.ledger_id == ledger_id,
-                        CategoryModel.type == "expense",
+                (
+                    await session.execute(
+                        select(CategoryModel)
+                        .where(
+                            CategoryModel.ledger_id == ledger_id,
+                            CategoryModel.type == "expense",
+                        )
+                        .order_by(CategoryModel.name.asc())
                     )
-                    .order_by(CategoryModel.name.asc())
                 )
-            ).scalars().all()
+                .scalars()
+                .all()
+            )
             if categories:
                 row_by_id = {row.id: row for row in categories}
                 return sorted(
@@ -731,17 +850,25 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
 
             # Fallback when categories have not been explicitly created yet.
             tx_categories = (
-                await session.execute(
-                    select(func.distinct(CategoryModel.name))
-                    .select_from(TransactionModel)
-                    .join(CategoryModel, TransactionModel.category_id == CategoryModel.id, isouter=True)
-                    .where(
-                        TransactionModel.ledger_id == ledger_id,
-                        TransactionModel.type == "expense",
-                        CategoryModel.name.is_not(None),
+                (
+                    await session.execute(
+                        select(func.distinct(CategoryModel.name))
+                        .select_from(TransactionModel)
+                        .join(
+                            CategoryModel,
+                            TransactionModel.category_id == CategoryModel.id,
+                            isouter=True,
+                        )
+                        .where(
+                            TransactionModel.ledger_id == ledger_id,
+                            TransactionModel.type == "expense",
+                            CategoryModel.name.is_not(None),
+                        )
                     )
                 )
-            ).scalars().all()
+                .scalars()
+                .all()
+            )
             return sorted([name for name in tx_categories if name])
 
     async def get_expenses_by_period(
@@ -816,13 +943,17 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
             "currency": result["currency"],
         }
 
-    async def get_balance_summary(self, include_breakdown: bool = False) -> dict[str, Any]:
+    async def get_balance_summary(
+        self, include_breakdown: bool = False
+    ) -> dict[str, Any]:
         net_worth = await self.get_net_worth(avg_monthly_expense=0.0)
         result = {
             "total_assets": net_worth.get("total_assets", 0.0),
             "total_liabilities": net_worth.get("total_liabilities", 0.0),
             "net_worth": net_worth.get("net_worth", 0.0),
-            "liquid_assets": (net_worth.get("financial_structure") or {}).get("liquid_assets", 0.0),
+            "liquid_assets": (net_worth.get("financial_structure") or {}).get(
+                "liquid_assets", 0.0
+            ),
             "currency": net_worth.get("base_currency", settings.default_base_currency),
         }
         if include_breakdown:
@@ -860,7 +991,15 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                 ),
             )
             normalized_tag = (tag or "").strip().lower()
-            if normalized_tag:
+            if normalized_tag == TAG_QUERY_UNTAGGED:
+                has_canonical = or_(
+                    *[
+                        TransactionModel.tags.contains([label])
+                        for label in CANONICAL_LEDGER_TAGS
+                    ]
+                )
+                entries_stmt = entries_stmt.where(~has_canonical)
+            elif normalized_tag:
                 entries_stmt = entries_stmt.where(
                     TransactionModel.tags.contains([normalized_tag])
                 )
@@ -871,7 +1010,9 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                 2,
             )
             expense = round(
-                sum(row["amount_base"] for row in flow_rows if row["type"] == "expense"),
+                sum(
+                    row["amount_base"] for row in flow_rows if row["type"] == "expense"
+                ),
                 2,
             )
             return {
@@ -990,7 +1131,9 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
 
             filtered: list[tuple[dict[str, Any], float, str]] = []
             include_set = {c.lower() for c in categories} if categories else None
-            exclude_set = {c.lower() for c in exclude_categories} if exclude_categories else None
+            exclude_set = (
+                {c.lower() for c in exclude_categories} if exclude_categories else None
+            )
             for row in flow_rows:
                 amount_value = float(row["amount_base"])
                 category_name = str(row["category"] or "Uncategorized")
@@ -1023,7 +1166,9 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                     {
                         "period": key,
                         "amount": round(value, 2),
-                        "percentage": round((value / total_value * 100) if total_value > 0 else 0.0, 2),
+                        "percentage": round(
+                            (value / total_value * 100) if total_value > 0 else 0.0, 2
+                        ),
                     }
                     for key, value in sorted_items
                 ]
@@ -1036,7 +1181,9 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                     {
                         "name": key,
                         "amount": round(value, 2),
-                        "percentage": round((value / total_value * 100) if total_value > 0 else 0.0, 2),
+                        "percentage": round(
+                            (value / total_value * 100) if total_value > 0 else 0.0, 2
+                        ),
                     }
                     for key, value in sorted_items[:cap]
                 ]
@@ -1076,7 +1223,11 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                         categories=include_set,
                         exclude_categories=exclude_set,
                     )
-                change_pct = ((total_value - prev_total) / prev_total * 100) if prev_total > 0 else 0.0
+                change_pct = (
+                    ((total_value - prev_total) / prev_total * 100)
+                    if prev_total > 0
+                    else 0.0
+                )
                 result["comparison"] = {
                     "compare_to": compare_to,
                     "prev_total": round(prev_total, 2),
@@ -1137,7 +1288,11 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
         end_date: str | None,
     ) -> tuple[date | None, date | None, str]:
         if start_date and end_date:
-            return date.fromisoformat(start_date), date.fromisoformat(end_date), f"{start_date}_to_{end_date}"
+            return (
+                date.fromisoformat(start_date),
+                date.fromisoformat(end_date),
+                f"{start_date}_to_{end_date}",
+            )
         if start_date:
             return date.fromisoformat(start_date), None, f"from_{start_date}"
         if end_date:
@@ -1272,13 +1427,17 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
 
         return " / ".join(reversed(names))
 
-    def _sort_grouped_items(self, *, grouped: dict[str, float], sort_by: str) -> list[tuple[str, float]]:
+    def _sort_grouped_items(
+        self, *, grouped: dict[str, float], sort_by: str
+    ) -> list[tuple[str, float]]:
         mode = (sort_by or "amount").lower()
         if mode == "name":
             return sorted(grouped.items(), key=lambda item: item[0])
         return sorted(grouped.items(), key=lambda item: item[1], reverse=True)
 
-    def _date_filter_clause(self, date_column, *, start_bound: date | None, end_bound: date | None):
+    def _date_filter_clause(
+        self, date_column, *, start_bound: date | None, end_bound: date | None
+    ):
         conditions = []
         if start_bound is not None:
             conditions.append(date_column >= start_bound)
@@ -1332,7 +1491,9 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
         if total_liabilities <= 0:
             tags.append("Debt_Free")
         else:
-            mortgage_ratio = (mortgage_debt / total_liabilities) if total_liabilities > 0 else 0.0
+            mortgage_ratio = (
+                (mortgage_debt / total_liabilities) if total_liabilities > 0 else 0.0
+            )
             if mortgage_ratio >= 0.8:
                 tags.append("Mortgage_Dominant")
             elif mortgage_ratio >= 0.5:
@@ -1361,7 +1522,11 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
         liquidity_coverage_months: float,
         debt_quality_score: float,
     ) -> dict[str, Any]:
-        if net_worth < 0 and operational_net_worth > 0 and liquidity_coverage_months >= 6:
+        if (
+            net_worth < 0
+            and operational_net_worth > 0
+            and liquidity_coverage_months >= 6
+        ):
             return {
                 "profile_type": "high_income_asset_builder",
                 "confidence": 0.82,

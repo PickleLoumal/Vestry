@@ -53,6 +53,7 @@ def build_report(
     runway_model = SurvivalRunway(**runway)
 
     cash_flow_models = [CashFlowItem(**item) for item in cash_flow]
+    sorted_cash_flow_models = sorted(cash_flow_models, key=lambda x: x.period)
     shock_case_model = ShockCase(**shock_case)
 
     net_worth_model = None
@@ -64,14 +65,13 @@ def build_report(
         if "financial_structure" in net_worth:
             financial_structure = FinancialStructure(**net_worth["financial_structure"])
         
-        # Calculate MoM change from cash_flow data
+        # Quant is the SSOT for net-worth deltas. Use the latest cash-flow month
+        # to infer the immediately preceding month-end net worth.
         mom_change = None
-        if len(cash_flow) >= 2:
-            # Use last two months' net flow to estimate MoM change
+        if sorted_cash_flow_models:
             current_nw = net_worth["net_worth"]
-            last_month_net = cash_flow[-1]["net"] if cash_flow else 0
-            # Estimate previous month's net worth
-            prev_nw = current_nw - last_month_net
+            latest_month_net = sorted_cash_flow_models[-1].net
+            prev_nw = current_nw - latest_month_net
             if prev_nw != 0:
                 mom_change = ((current_nw - prev_nw) / abs(prev_nw)) * 100
         
@@ -129,22 +129,19 @@ def build_report(
     # Build monthly snapshots for trend visualization
     # Reconstruct historical net worth from cash flow data (working backwards from current)
     monthly_snapshots = None
-    if net_worth and cash_flow_models:
+    if net_worth and sorted_cash_flow_models:
         current_nw = net_worth["net_worth"]
         
         # Month abbreviations for display
         month_abbr = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", 
                       "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
         
-        # Sort cash flow by period ascending (oldest first) for correct chronological order
-        sorted_cf = sorted(cash_flow_models, key=lambda x: x.period)
-        
         # Work backwards from current net worth using net cash flow
         # Iterate from NEWEST to OLDEST to reconstruct historical values
         running_nw = current_nw
         snapshots = []
         
-        for cf in reversed(sorted_cf):  # newest to oldest
+        for cf in reversed(sorted_cash_flow_models):  # newest to oldest
             # Extract year and month from period (YYYY-MM format)
             try:
                 parts = cf.period.split("-")
@@ -161,8 +158,8 @@ def build_report(
         
         # Add starting point (net worth BEFORE the first month of data)
         # This ensures the Total Change in the chart matches the Cash Flow Total
-        if sorted_cf:
-            first_cf = sorted_cf[0]
+        if sorted_cash_flow_models:
+            first_cf = sorted_cash_flow_models[0]
             try:
                 parts = first_cf.period.split("-")
                 year = int(parts[0])

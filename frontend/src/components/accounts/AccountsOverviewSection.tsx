@@ -4,16 +4,10 @@ import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { cn, formatCurrency } from '@/lib/utils'
 import type { AccountResponse, LedgerResponse } from '@/shared/api'
 import { useId, useMemo, useState } from 'react'
+import type { NetWorth } from '@/shared/api/types'
 
 /** Months of cash-flow history requested for deepscan (API max 60). Same pipeline as Quant → monthly snapshots. */
 const ACCOUNTS_TRAJECTORY_CASHFLOW_MONTHS = 60
-
-const PERIOD_MONTHS: Record<TrendPeriod, number> = {
-  '3m': 3,
-  '6m': 6,
-  '1y': 12,
-  all: Number.POSITIVE_INFINITY,
-}
 
 /** 1px tick every 3 viewBox units (matches prior CSS mask rhythm). viewBox width is a multiple of 3 so tiles don’t truncate. */
 const STRIP_VB_W = 900
@@ -79,40 +73,38 @@ function GrossCompositionStrip({
   )
 }
 
-function useAccountsOverviewModel(accounts: AccountResponse[], ledger: LedgerResponse) {
+function useAccountsOverviewModel(
+  accounts: AccountResponse[],
+  ledger: LedgerResponse,
+  netWorth: NetWorth | null | undefined
+) {
   return useMemo(() => {
-    const baseCurrency = ledger.base_currency
+    const baseCurrency = netWorth?.base_currency ?? ledger.base_currency
     const assetOrLiability = accounts.filter((a) => a.type === 'asset' || a.type === 'liability')
     const assetAccountCount = accounts.filter((a) => a.type === 'asset').length
     const liabilityAccountCount = accounts.filter((a) => a.type === 'liability').length
     const mixedCurrency = assetOrLiability.some((a) => a.currency_code !== baseCurrency)
-
-    let assetsTotal = 0
-    let liabilitiesTotal = 0
     let includedMoneyAccounts = 0
 
     for (const a of assetOrLiability) {
       if (!a.include_net_worth) continue
       if (a.currency_code !== baseCurrency) continue
       includedMoneyAccounts += 1
-      if (a.type === 'asset') assetsTotal += a.current_balance
-      else liabilitiesTotal += a.current_balance
     }
-
-    const netTotal = assetsTotal + liabilitiesTotal
 
     return {
       baseCurrency,
       accountCount: accounts.length,
       assetAccountCount,
       liabilityAccountCount,
-      assetsTotal,
-      liabilitiesTotal,
-      netTotal,
+      assetsTotal: netWorth?.total_assets ?? null,
+      liabilitiesTotal: netWorth?.total_liabilities ?? null,
+      netTotal: netWorth?.net_worth ?? null,
       mixedCurrency,
       includedMoneyAccounts,
+      hasQuantSummary: Boolean(netWorth),
     }
-  }, [accounts, ledger])
+  }, [accounts, ledger, netWorth])
 }
 
 export interface AccountsOverviewSectionProps {
@@ -121,7 +113,6 @@ export interface AccountsOverviewSectionProps {
 }
 
 export function AccountsOverviewSection({ ledger, accounts }: AccountsOverviewSectionProps) {
-  const m = useAccountsOverviewModel(accounts, ledger)
   const [period, setPeriod] = useState<TrendPeriod>('6m')
 
   const {
@@ -130,32 +121,27 @@ export function AccountsOverviewSection({ ledger, accounts }: AccountsOverviewSe
     isError: quantError,
   } = useQuantDeepscan({ cashFlowMonths: ACCOUNTS_TRAJECTORY_CASHFLOW_MONTHS })
 
+  const netWorth = quantReport?.metrics?.net_worth
+  const m = useAccountsOverviewModel(accounts, ledger, netWorth)
   const monthlySnapshots = quantReport?.metrics?.monthly_snapshots
-
-  const filteredSnapshots = useMemo(() => {
-    if (!monthlySnapshots || monthlySnapshots.length === 0) return []
-    const months = PERIOD_MONTHS[period]
-    if (months === Number.POSITIVE_INFINITY) return monthlySnapshots
-    return monthlySnapshots.slice(-months)
-  }, [monthlySnapshots, period])
-
-  const stats = useMemo(() => {
-    if (filteredSnapshots.length < 2) return null
-    const first = filteredSnapshots[0].net_worth
-    const last = filteredSnapshots[filteredSnapshots.length - 1].net_worth
-    const change = last - first
-    const percentChange = first !== 0 ? ((last - first) / Math.abs(first)) * 100 : 0
-    return { change, percentChange, isPositive: change >= 0, last }
-  }, [filteredSnapshots])
-
-  const trajectorySummaryNet = stats?.last ?? m.netTotal
+  const quantMomChange = netWorth?.mom_change ?? null
+  const trajectorySummaryNet = m.netTotal
+  const assetsTotal = m.assetsTotal
+  const liabilitiesTotal = m.liabilitiesTotal
+  const netTotal = m.netTotal
 
   const netTone =
-    m.netTotal > 0 ? 'text-emerald-600' : m.netTotal < 0 ? 'text-red-600' : 'text-zinc-900'
+    netTotal == null
+      ? 'text-zinc-400'
+      : netTotal > 0
+        ? 'text-emerald-600'
+        : netTotal < 0
+          ? 'text-red-600'
+          : 'text-zinc-900'
 
-  const gross = m.assetsTotal + Math.abs(m.liabilitiesTotal)
-  const assetPct = gross > 0 ? (m.assetsTotal / gross) * 100 : 0
-  const liabilityPct = gross > 0 ? (Math.abs(m.liabilitiesTotal) / gross) * 100 : 0
+  const gross = assetsTotal != null && liabilitiesTotal != null ? assetsTotal + liabilitiesTotal : 0
+  const assetPct = gross > 0 && assetsTotal != null ? (assetsTotal / gross) * 100 : 0
+  const liabilityPct = gross > 0 && liabilitiesTotal != null ? (liabilitiesTotal / gross) * 100 : 0
 
   return (
     <section className="rounded-xl border border-zinc-200 bg-white" aria-label="Accounts overview">
@@ -172,6 +158,12 @@ export function AccountsOverviewSection({ ledger, accounts }: AccountsOverviewSe
                 Base {m.baseCurrency}
                 <span className="text-zinc-400"> · </span>
                 {m.includedMoneyAccounts} in net-worth totals
+                {!m.hasQuantSummary ? (
+                  <>
+                    <span className="text-zinc-400"> · </span>
+                    <span className="font-medium text-zinc-800">Waiting for Quant SSOT</span>
+                  </>
+                ) : null}
                 {m.mixedCurrency ? (
                   <>
                     <span className="text-zinc-400"> · </span>
@@ -186,10 +178,12 @@ export function AccountsOverviewSection({ ledger, accounts }: AccountsOverviewSe
                 Net position ({m.baseCurrency})
               </div>
               <div className={cn('text-3xl font-semibold tabular-nums tracking-tight', netTone)}>
-                {formatCurrency(m.netTotal, m.baseCurrency, {
-                  minimumFractionDigits: 2,
-                  maximumFractionDigits: 2,
-                })}
+                {netTotal == null
+                  ? '—'
+                  : formatCurrency(netTotal, m.baseCurrency, {
+                      minimumFractionDigits: 2,
+                      maximumFractionDigits: 2,
+                    })}
               </div>
             </div>
           </div>
@@ -201,10 +195,12 @@ export function AccountsOverviewSection({ ledger, accounts }: AccountsOverviewSe
                   Assets ({m.baseCurrency})
                 </div>
                 <div className="mt-1 truncate tabular-nums text-3xl font-semibold tracking-tight text-zinc-900 sm:text-4xl">
-                  {formatCurrency(m.assetsTotal, m.baseCurrency, {
-                    minimumFractionDigits: 2,
-                    maximumFractionDigits: 2,
-                  })}
+                  {assetsTotal == null
+                    ? '—'
+                    : formatCurrency(assetsTotal, m.baseCurrency, {
+                        minimumFractionDigits: 2,
+                        maximumFractionDigits: 2,
+                      })}
                 </div>
                 <div className="mt-2 text-sm text-zinc-400">
                   {m.assetAccountCount} asset accounts
@@ -216,10 +212,12 @@ export function AccountsOverviewSection({ ledger, accounts }: AccountsOverviewSe
                   Liabilities ({m.baseCurrency})
                 </div>
                 <div className="mt-1 truncate tabular-nums text-3xl font-semibold tracking-tight text-zinc-900 sm:text-4xl">
-                  {formatCurrency(Math.abs(m.liabilitiesTotal), m.baseCurrency, {
-                    minimumFractionDigits: 2,
-                    maximumFractionDigits: 2,
-                  })}
+                  {liabilitiesTotal == null
+                    ? '—'
+                    : formatCurrency(liabilitiesTotal, m.baseCurrency, {
+                        minimumFractionDigits: 2,
+                        maximumFractionDigits: 2,
+                      })}
                 </div>
                 <div className="mt-2 text-sm text-zinc-400">
                   {m.liabilityAccountCount} liability accounts
@@ -241,22 +239,22 @@ export function AccountsOverviewSection({ ledger, accounts }: AccountsOverviewSe
             <h3 className="text-base font-medium text-zinc-900">Wealth Trajectory</h3>
             <div className="mt-2 flex items-baseline gap-3">
               <span className="text-2xl font-semibold tabular-nums tracking-tight text-zinc-900">
-                {formatCurrency(trajectorySummaryNet, m.baseCurrency, {
-                  minimumFractionDigits: 2,
-                  maximumFractionDigits: 2,
-                })}
+                {trajectorySummaryNet == null
+                  ? '—'
+                  : formatCurrency(trajectorySummaryNet, m.baseCurrency, {
+                      minimumFractionDigits: 2,
+                      maximumFractionDigits: 2,
+                    })}
               </span>
-              {stats && (
+              {quantMomChange != null && (
                 <span
                   className={cn(
                     'text-sm font-medium tabular-nums',
-                    stats.isPositive ? 'text-emerald-600' : 'text-rose-600'
+                    quantMomChange >= 0 ? 'text-emerald-600' : 'text-rose-600'
                   )}
                 >
-                  {stats.isPositive ? '+' : ''}
-                  {formatCurrency(stats.change, m.baseCurrency, { maximumFractionDigits: 0 })} (
-                  {stats.isPositive ? '+' : ''}
-                  {stats.percentChange.toFixed(1)}%)
+                  MoM {quantMomChange >= 0 ? '+' : ''}
+                  {quantMomChange.toFixed(1)}%
                 </span>
               )}
             </div>
@@ -306,7 +304,11 @@ export function AccountsOverviewSection({ ledger, accounts }: AccountsOverviewSe
             role="img"
             aria-labelledby="accounts-net-wealth-chart-summary"
           >
-            <NetWorthTrendChart data={monthlySnapshots} period={period} showPeriodSelector={false} />
+            <NetWorthTrendChart
+              data={monthlySnapshots}
+              period={period}
+              showPeriodSelector={false}
+            />
           </div>
         )}
       </div>

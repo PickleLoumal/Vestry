@@ -2,6 +2,7 @@ import NumberFlow, { type Format, NumberFlowGroup } from '@number-flow/react'
 import { useEffect, useMemo, useState } from 'react'
 import { cn } from '../../lib/utils'
 import { DatePicker } from '../ui/DatePicker'
+import { Tabs, TabsList, TabsTrigger } from '../ui/tabs'
 import { type MonthCursor, type Period, PeriodSelector } from './PeriodSelector'
 import { TransactionCard } from './TransactionCard'
 import { useTransactionSummary, useTransactionsList } from './api'
@@ -251,11 +252,15 @@ function SummaryRowWithDelta({
   )
 }
 
+/** Matches backend `vestry.ledger.tag_query.TAG_QUERY_UNTAGGED`. */
+export const TAG_FILTER_UNTAGGED = '__untagged__' as const
+
 const TAG_VIEW_OPTIONS = [
   { value: 'all', label: 'All' },
   { value: '日常开支', label: '日常开支' },
   { value: '固定支出', label: '固定支出' },
   { value: '意外支出', label: '意外支出' },
+  { value: TAG_FILTER_UNTAGGED, label: '未分类' },
 ] as const
 
 export function TransactionList({
@@ -395,30 +400,34 @@ export function TransactionList({
 
       {/* Header & Period Selector */}
       <div className="mb-16 relative z-10 space-y-12">
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex select-none gap-6">
-            {TAG_VIEW_OPTIONS.map((option) => (
-              <button
-                key={option.value}
-                type="button"
-                onClick={() => setSelectedTag(option.value)}
-                className={cn(
-                  'relative pb-2 text-[11px] font-medium transition-all duration-300',
-                  selectedTag === option.value
-                    ? 'font-medium text-zinc-900'
-                    : 'text-zinc-400 hover:text-zinc-600'
-                )}
-              >
-                {option.label}
-                <span
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+          <Tabs
+            value={selectedTag}
+            onValueChange={setSelectedTag}
+            className="flex w-full min-w-0 flex-col gap-0"
+          >
+            <TabsList className="h-auto w-full min-w-0 flex-wrap justify-start gap-x-6 gap-y-2 rounded-none bg-transparent p-0 text-muted-foreground sm:w-auto">
+              {TAG_VIEW_OPTIONS.map((option) => (
+                <TabsTrigger
+                  key={option.value}
+                  value={option.value}
                   className={cn(
-                    'absolute bottom-0 left-0 h-px w-full origin-left bg-zinc-900 transition-transform duration-300',
-                    selectedTag === option.value ? 'scale-x-100' : 'scale-x-0'
+                    'relative rounded-none border-0 bg-transparent px-0 pb-2 text-[11px] font-medium text-zinc-400 shadow-none ring-offset-background',
+                    'hover:text-zinc-600 focus-visible:ring-2 focus-visible:ring-zinc-400 focus-visible:ring-offset-2',
+                    'data-[state=active]:bg-transparent data-[state=active]:font-medium data-[state=active]:text-zinc-900 data-[state=active]:shadow-none'
                   )}
-                />
-              </button>
-            ))}
-          </div>
+                >
+                  {option.label}
+                  <span
+                    className={cn(
+                      'pointer-events-none absolute bottom-0 left-0 h-px w-full origin-left bg-zinc-900 transition-transform duration-300',
+                      selectedTag === option.value ? 'scale-x-100' : 'scale-x-0'
+                    )}
+                  />
+                </TabsTrigger>
+              ))}
+            </TabsList>
+          </Tabs>
           <PeriodSelector
             value={period}
             onChange={setPeriod}

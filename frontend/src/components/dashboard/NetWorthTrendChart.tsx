@@ -50,16 +50,6 @@ export function NetWorthTrendChart({
     return data.slice(-months)
   }, [data, period])
 
-  // Calculate summary stats
-  const stats = useMemo(() => {
-    if (filteredData.length < 2) return null
-    const first = filteredData[0].net_worth
-    const last = filteredData[filteredData.length - 1].net_worth
-    const change = last - first
-    const percentChange = first !== 0 ? ((last - first) / Math.abs(first)) * 100 : 0
-    return { change, percentChange, isPositive: change >= 0 }
-  }, [filteredData])
-
   useEffect(() => {
     if (!chartRef.current || filteredData.length === 0) return
 
@@ -117,16 +107,6 @@ export function NetWorthTrendChart({
               label: (context) => {
                 const value = context.raw as number
                 return `Net Worth: ${formatCurrency(value)}`
-              },
-              afterLabel: (context) => {
-                const idx = context.dataIndex
-                if (idx === 0) return ''
-                const prev = filteredData[idx - 1].net_worth
-                const curr = context.raw as number
-                const change = curr - prev
-                const pct = prev !== 0 ? ((curr - prev) / Math.abs(prev)) * 100 : 0
-                const sign = change >= 0 ? '+' : ''
-                return `MoM: ${sign}${formatCurrency(change)} (${sign}${pct.toFixed(1)}%)`
               },
             },
           },
@@ -205,21 +185,6 @@ export function NetWorthTrendChart({
               </button>
             ))}
           </div>
-
-          {/* Summary Stats */}
-          {stats && (
-            <div className="flex items-center gap-6 text-sm font-mono">
-              <span className="text-zinc-400">Change:</span>
-              <span className={stats.isPositive ? 'text-emerald-600' : 'text-rose-600'}>
-                {stats.isPositive ? '+' : ''}
-                {formatCurrency(stats.change)}
-              </span>
-              <span className={stats.isPositive ? 'text-emerald-600' : 'text-rose-600'}>
-                ({stats.isPositive ? '+' : ''}
-                {stats.percentChange.toFixed(1)}%)
-              </span>
-            </div>
-          )}
         </div>
       )}
 
