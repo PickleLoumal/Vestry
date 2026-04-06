@@ -13,6 +13,9 @@ import type { BudgetComparisonItemCategoryId } from './budgetComparisonItemCateg
 export interface BudgetComparisonItem {
   id: string
   category_id?: BudgetComparisonItemCategoryId
+  scope_type?: 'total' | 'category' | 'tag'
+  scope_value?: string | null
+  scope_ref_id?: string | null
   category_name: string
   amount: number
   spent: number

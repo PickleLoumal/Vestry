@@ -10,6 +10,7 @@ from decimal import Decimal
 
 from sqlalchemy import (
     Boolean,
+    CheckConstraint,
     Date,
     DateTime,
     ForeignKey,
@@ -509,8 +510,49 @@ class AccountReconciliationModel(Base):
 
 class BudgetModel(Base):
     __tablename__ = "budgets"
+    __table_args__ = (
+        CheckConstraint(
+            "scope_type IN ('total', 'category', 'tag')",
+            name="ck_budgets_scope_type_valid",
+        ),
+        CheckConstraint(
+            """
+            (
+                scope_type = 'total'
+                AND scope_value IS NULL
+                AND scope_ref_id IS NULL
+                AND category_id IS NULL
+            ) OR (
+                scope_type = 'category'
+                AND scope_ref_id IS NOT NULL
+                AND scope_value IS NULL
+                AND (category_id IS NULL OR category_id = scope_ref_id)
+            ) OR (
+                scope_type = 'tag'
+                AND scope_value IS NOT NULL
+                AND btrim(scope_value) <> ''
+                AND scope_ref_id IS NULL
+                AND category_id IS NULL
+            )
+            """,
+            name="ck_budgets_scope_shape_valid",
+        ),
+        Index(
+            "ux_budgets_scope_identity",
+            "ledger_id",
+            "period_type",
+            "period_value",
+            "scope_type",
+            "scope_value",
+            "scope_ref_id",
+            unique=True,
+            postgresql_nulls_not_distinct=True,
+        ),
+    )
 
-    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
     ledger_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("ledgers.id", ondelete="CASCADE"),
@@ -524,6 +566,25 @@ class BudgetModel(Base):
         ForeignKey("categories.id", ondelete="SET NULL"),
         nullable=True,
     )
+    scope_type: Mapped[str] = mapped_column(
+        String(32),
+        nullable=False,
+        default=lambda context: (
+            "category"
+            if (
+                context.get_current_parameters().get("category_id") is not None
+                or context.get_current_parameters().get("scope_ref_id") is not None
+            )
+            else "total"
+        ),
+    )
+    scope_value: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    scope_ref_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("categories.id", ondelete="RESTRICT"),
+        nullable=True,
+        default=lambda context: context.get_current_parameters().get("category_id"),
+    )
     amount: Mapped[Decimal] = mapped_column(Numeric(18, 2), nullable=False)
     currency: Mapped[str] = mapped_column(String(3), nullable=False, default="HKD")
     budget_amount_original: Mapped[Decimal] = mapped_column(
@@ -531,13 +592,17 @@ class BudgetModel(Base):
         nullable=False,
         default=Decimal("0"),
     )
-    budget_currency_original: Mapped[str] = mapped_column(String(3), nullable=False, default="HKD")
+    budget_currency_original: Mapped[str] = mapped_column(
+        String(3), nullable=False, default="HKD"
+    )
     comparison_amount_base: Mapped[Decimal] = mapped_column(
         Numeric(18, 2),
         nullable=False,
         default=Decimal("0"),
     )
-    comparison_currency: Mapped[str] = mapped_column(String(3), nullable=False, default="HKD")
+    comparison_currency: Mapped[str] = mapped_column(
+        String(3), nullable=False, default="HKD"
+    )
     comparison_fx_rate_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("fx_rates.id", ondelete="SET NULL"),
@@ -554,6 +619,7 @@ class BudgetModel(Base):
         nullable=False,
         server_default=func.now(),
     )
+
 
 class SubscriptionModel(Base):
     __tablename__ = "subscriptions"

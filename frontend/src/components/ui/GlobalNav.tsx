@@ -70,7 +70,7 @@ const SUBMENU_DATA: Record<string, SubmenuData> = {
         items: [
           { text: 'Cash Flow', href: '/analytics/cashflow', comingSoon: true },
           { text: 'Net Worth', href: '/analytics/networth', comingSoon: true },
-          { text: 'Budgeting', href: '/analytics/budget', comingSoon: true },
+          { text: 'Budgeting', href: '/budgeting' },
           { text: 'Savings', href: '/savings' },
         ],
       },

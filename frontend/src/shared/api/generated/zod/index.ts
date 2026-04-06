@@ -940,7 +940,9 @@ export const reconcileAccountTargetBalanceAccountsAccountIdReconciliationsTarget
 
 export const reconcileAccountTargetBalanceAccountsAccountIdReconciliationsTargetBalancePostBody =
   zod.object({
-    target_balance: zod.number().describe('Desired account balance after reconcile'),
+    target_balance: zod
+      .string()
+      .describe('Target ledger balance as a decimal string (e.g. "2661.79")'),
     currency: zod
       .string()
       .min(
@@ -950,8 +952,10 @@ export const reconcileAccountTargetBalanceAccountsAccountIdReconciliationsTarget
         reconcileAccountTargetBalanceAccountsAccountIdReconciliationsTargetBalancePostBodyCurrencyMax
       ),
     expected_current_balance: zod
-      .number()
-      .describe('Client’s last known balance; mismatch yields 409 stale_balance'),
+      .string()
+      .describe(
+        'Balance the client saw when starting reconcile; decimal string. Mismatch with server yields 409 stale_balance.'
+      ),
     idempotency_key: zod
       .string()
       .min(
@@ -1072,11 +1076,29 @@ export const getAccountAccountsAccountIdGetHeader = zod.object({
   authorization: zod.string().describe('Bearer token for authentication'),
 })
 
+export const getAccountAccountsAccountIdGetResponseCreditCardIssuerMaxOne = 255
+
+export const getAccountAccountsAccountIdGetResponseCreditCardCreditLimitMinOne = 0
+
+export const getAccountAccountsAccountIdGetResponseCreditCardStatementDayMaxOne = 31
+
+export const getAccountAccountsAccountIdGetResponseCreditCardPaymentDueDayMaxOne = 31
+
+export const getAccountAccountsAccountIdGetResponseCreditCardGracePeriodDaysMinOne = 0
+export const getAccountAccountsAccountIdGetResponseCreditCardGracePeriodDaysMaxOne = 90
+
 export const getAccountAccountsAccountIdGetResponse = zod
   .object({
     id: zod.string().describe('Ledger account ID'),
     name: zod.string().describe('Account name'),
     type: zod.string().describe('Account type (asset, liability, income, expense, etc.)'),
+    subtype: zod
+      .union([
+        zod.enum(['checking', 'savings', 'cash', 'credit_card', 'loan', 'line_of_credit']),
+        zod.null(),
+      ])
+      .optional()
+      .describe('Optional semantic subtype for the account'),
     currency_code: zod.string().describe('Currency code'),
     current_balance: zod.number().describe('Current balance'),
     account_role: zod.union([zod.string(), zod.null()]).optional().describe('Account role'),
@@ -1085,6 +1107,73 @@ export const getAccountAccountsAccountIdGetResponse = zod
     card_network: zod
       .enum(['generic', 'visa', 'mastercard'])
       .describe('Payment card brand for UI (visa, mastercard, generic)'),
+    credit_card: zod
+      .union([
+        zod.object({
+          issuer: zod
+            .union([
+              zod.string().max(getAccountAccountsAccountIdGetResponseCreditCardIssuerMaxOne),
+              zod.null(),
+            ])
+            .optional(),
+          credit_limit: zod
+            .union([
+              zod.number().min(getAccountAccountsAccountIdGetResponseCreditCardCreditLimitMinOne),
+              zod.null(),
+            ])
+            .optional(),
+          statement_day: zod
+            .union([
+              zod
+                .number()
+                .min(1)
+                .max(getAccountAccountsAccountIdGetResponseCreditCardStatementDayMaxOne),
+              zod.null(),
+            ])
+            .optional(),
+          payment_due_day: zod
+            .union([
+              zod
+                .number()
+                .min(1)
+                .max(getAccountAccountsAccountIdGetResponseCreditCardPaymentDueDayMaxOne),
+              zod.null(),
+            ])
+            .optional(),
+          grace_period_days: zod
+            .union([
+              zod
+                .number()
+                .min(getAccountAccountsAccountIdGetResponseCreditCardGracePeriodDaysMinOne)
+                .max(getAccountAccountsAccountIdGetResponseCreditCardGracePeriodDaysMaxOne),
+              zod.null(),
+            ])
+            .optional(),
+          autopay_mode: zod
+            .union([
+              zod.enum(['off', 'minimum_due', 'statement_balance', 'full_balance']),
+              zod.null(),
+            ])
+            .optional(),
+          minimum_payment_rule: zod
+            .union([
+              zod.enum(['issuer_default', 'fixed_amount', 'percentage_of_balance']),
+              zod.null(),
+            ])
+            .optional(),
+          available_credit: zod
+            .union([zod.number(), zod.null()])
+            .optional()
+            .describe('Remaining available credit based on current ledger balance'),
+          utilization_pct: zod
+            .union([zod.number(), zod.null()])
+            .optional()
+            .describe('Credit utilization percentage based on current ledger balance'),
+        }),
+        zod.null(),
+      ])
+      .optional()
+      .describe('Credit-card specific profile metadata and derived indicators'),
   })
   .describe('Response schema for account data.')
 
@@ -1107,6 +1196,17 @@ export const updateAccountAccountsAccountIdPutHeader = zod.object({
   authorization: zod.string().describe('Bearer token for authentication'),
 })
 
+export const updateAccountAccountsAccountIdPutBodyCreditCardIssuerMaxOne = 255
+
+export const updateAccountAccountsAccountIdPutBodyCreditCardCreditLimitMinOne = 0
+
+export const updateAccountAccountsAccountIdPutBodyCreditCardStatementDayMaxOne = 31
+
+export const updateAccountAccountsAccountIdPutBodyCreditCardPaymentDueDayMaxOne = 31
+
+export const updateAccountAccountsAccountIdPutBodyCreditCardGracePeriodDaysMinOne = 0
+export const updateAccountAccountsAccountIdPutBodyCreditCardGracePeriodDaysMaxOne = 90
+
 export const updateAccountAccountsAccountIdPutBody = zod
   .object({
     name: zod.union([zod.string(), zod.null()]).optional().describe('New account name'),
@@ -1127,8 +1227,85 @@ export const updateAccountAccountsAccountIdPutBody = zod
       .union([zod.enum(['generic', 'visa', 'mastercard']), zod.null()])
       .optional()
       .describe('Payment card brand for UI (visa, mastercard, generic)'),
+    subtype: zod
+      .union([
+        zod.enum(['checking', 'savings', 'cash', 'credit_card', 'loan', 'line_of_credit']),
+        zod.null(),
+      ])
+      .optional()
+      .describe('Optional semantic subtype for the account'),
+    credit_card: zod
+      .union([
+        zod.object({
+          issuer: zod
+            .union([
+              zod.string().max(updateAccountAccountsAccountIdPutBodyCreditCardIssuerMaxOne),
+              zod.null(),
+            ])
+            .optional(),
+          credit_limit: zod
+            .union([
+              zod.number().min(updateAccountAccountsAccountIdPutBodyCreditCardCreditLimitMinOne),
+              zod.null(),
+            ])
+            .optional(),
+          statement_day: zod
+            .union([
+              zod
+                .number()
+                .min(1)
+                .max(updateAccountAccountsAccountIdPutBodyCreditCardStatementDayMaxOne),
+              zod.null(),
+            ])
+            .optional(),
+          payment_due_day: zod
+            .union([
+              zod
+                .number()
+                .min(1)
+                .max(updateAccountAccountsAccountIdPutBodyCreditCardPaymentDueDayMaxOne),
+              zod.null(),
+            ])
+            .optional(),
+          grace_period_days: zod
+            .union([
+              zod
+                .number()
+                .min(updateAccountAccountsAccountIdPutBodyCreditCardGracePeriodDaysMinOne)
+                .max(updateAccountAccountsAccountIdPutBodyCreditCardGracePeriodDaysMaxOne),
+              zod.null(),
+            ])
+            .optional(),
+          autopay_mode: zod
+            .union([
+              zod.enum(['off', 'minimum_due', 'statement_balance', 'full_balance']),
+              zod.null(),
+            ])
+            .optional(),
+          minimum_payment_rule: zod
+            .union([
+              zod.enum(['issuer_default', 'fixed_amount', 'percentage_of_balance']),
+              zod.null(),
+            ])
+            .optional(),
+        }),
+        zod.null(),
+      ])
+      .optional()
+      .describe('Credit-card specific profile metadata'),
   })
   .describe('Request schema for updating an account.')
+
+export const updateAccountAccountsAccountIdPutResponseAccountCreditCardIssuerMaxOne = 255
+
+export const updateAccountAccountsAccountIdPutResponseAccountCreditCardCreditLimitMinOne = 0
+
+export const updateAccountAccountsAccountIdPutResponseAccountCreditCardStatementDayMaxOne = 31
+
+export const updateAccountAccountsAccountIdPutResponseAccountCreditCardPaymentDueDayMaxOne = 31
+
+export const updateAccountAccountsAccountIdPutResponseAccountCreditCardGracePeriodDaysMinOne = 0
+export const updateAccountAccountsAccountIdPutResponseAccountCreditCardGracePeriodDaysMaxOne = 90
 
 export const updateAccountAccountsAccountIdPutResponse = zod
   .object({
@@ -1140,6 +1317,13 @@ export const updateAccountAccountsAccountIdPutResponse = zod
             id: zod.string().describe('Ledger account ID'),
             name: zod.string().describe('Account name'),
             type: zod.string().describe('Account type (asset, liability, income, expense, etc.)'),
+            subtype: zod
+              .union([
+                zod.enum(['checking', 'savings', 'cash', 'credit_card', 'loan', 'line_of_credit']),
+                zod.null(),
+              ])
+              .optional()
+              .describe('Optional semantic subtype for the account'),
             currency_code: zod.string().describe('Currency code'),
             current_balance: zod.number().describe('Current balance'),
             account_role: zod.union([zod.string(), zod.null()]).optional().describe('Account role'),
@@ -1148,6 +1332,89 @@ export const updateAccountAccountsAccountIdPutResponse = zod
             card_network: zod
               .enum(['generic', 'visa', 'mastercard'])
               .describe('Payment card brand for UI (visa, mastercard, generic)'),
+            credit_card: zod
+              .union([
+                zod.object({
+                  issuer: zod
+                    .union([
+                      zod
+                        .string()
+                        .max(
+                          updateAccountAccountsAccountIdPutResponseAccountCreditCardIssuerMaxOne
+                        ),
+                      zod.null(),
+                    ])
+                    .optional(),
+                  credit_limit: zod
+                    .union([
+                      zod
+                        .number()
+                        .min(
+                          updateAccountAccountsAccountIdPutResponseAccountCreditCardCreditLimitMinOne
+                        ),
+                      zod.null(),
+                    ])
+                    .optional(),
+                  statement_day: zod
+                    .union([
+                      zod
+                        .number()
+                        .min(1)
+                        .max(
+                          updateAccountAccountsAccountIdPutResponseAccountCreditCardStatementDayMaxOne
+                        ),
+                      zod.null(),
+                    ])
+                    .optional(),
+                  payment_due_day: zod
+                    .union([
+                      zod
+                        .number()
+                        .min(1)
+                        .max(
+                          updateAccountAccountsAccountIdPutResponseAccountCreditCardPaymentDueDayMaxOne
+                        ),
+                      zod.null(),
+                    ])
+                    .optional(),
+                  grace_period_days: zod
+                    .union([
+                      zod
+                        .number()
+                        .min(
+                          updateAccountAccountsAccountIdPutResponseAccountCreditCardGracePeriodDaysMinOne
+                        )
+                        .max(
+                          updateAccountAccountsAccountIdPutResponseAccountCreditCardGracePeriodDaysMaxOne
+                        ),
+                      zod.null(),
+                    ])
+                    .optional(),
+                  autopay_mode: zod
+                    .union([
+                      zod.enum(['off', 'minimum_due', 'statement_balance', 'full_balance']),
+                      zod.null(),
+                    ])
+                    .optional(),
+                  minimum_payment_rule: zod
+                    .union([
+                      zod.enum(['issuer_default', 'fixed_amount', 'percentage_of_balance']),
+                      zod.null(),
+                    ])
+                    .optional(),
+                  available_credit: zod
+                    .union([zod.number(), zod.null()])
+                    .optional()
+                    .describe('Remaining available credit based on current ledger balance'),
+                  utilization_pct: zod
+                    .union([zod.number(), zod.null()])
+                    .optional()
+                    .describe('Credit utilization percentage based on current ledger balance'),
+                }),
+                zod.null(),
+              ])
+              .optional()
+              .describe('Credit-card specific profile metadata and derived indicators'),
           })
           .describe('Response schema for account data.'),
         zod.null(),
@@ -1218,6 +1485,16 @@ export const createAccountAccountsPostBodyDisplayOrderDefault = 0
 export const createAccountAccountsPostBodyDisplayOrderMin = 0
 
 export const createAccountAccountsPostBodyCardNetworkDefault = 'generic'
+export const createAccountAccountsPostBodyCreditCardIssuerMaxOne = 255
+
+export const createAccountAccountsPostBodyCreditCardCreditLimitMinOne = 0
+
+export const createAccountAccountsPostBodyCreditCardStatementDayMaxOne = 31
+
+export const createAccountAccountsPostBodyCreditCardPaymentDueDayMaxOne = 31
+
+export const createAccountAccountsPostBodyCreditCardGracePeriodDaysMinOne = 0
+export const createAccountAccountsPostBodyCreditCardGracePeriodDaysMaxOne = 90
 
 export const createAccountAccountsPostBody = zod
   .object({
@@ -1226,6 +1503,13 @@ export const createAccountAccountsPostBody = zod
       .string()
       .default(createAccountAccountsPostBodyAccountTypeDefault)
       .describe('Account type'),
+    subtype: zod
+      .union([
+        zod.enum(['checking', 'savings', 'cash', 'credit_card', 'loan', 'line_of_credit']),
+        zod.null(),
+      ])
+      .optional()
+      .describe('Optional semantic subtype for the account'),
     currency_code: zod
       .string()
       .min(createAccountAccountsPostBodyCurrencyCodeMin)
@@ -1239,8 +1523,72 @@ export const createAccountAccountsPostBody = zod
       .enum(['generic', 'visa', 'mastercard'])
       .default(createAccountAccountsPostBodyCardNetworkDefault)
       .describe('Payment card brand for UI (visa, mastercard, generic)'),
+    credit_card: zod
+      .union([
+        zod.object({
+          issuer: zod
+            .union([
+              zod.string().max(createAccountAccountsPostBodyCreditCardIssuerMaxOne),
+              zod.null(),
+            ])
+            .optional(),
+          credit_limit: zod
+            .union([
+              zod.number().min(createAccountAccountsPostBodyCreditCardCreditLimitMinOne),
+              zod.null(),
+            ])
+            .optional(),
+          statement_day: zod
+            .union([
+              zod.number().min(1).max(createAccountAccountsPostBodyCreditCardStatementDayMaxOne),
+              zod.null(),
+            ])
+            .optional(),
+          payment_due_day: zod
+            .union([
+              zod.number().min(1).max(createAccountAccountsPostBodyCreditCardPaymentDueDayMaxOne),
+              zod.null(),
+            ])
+            .optional(),
+          grace_period_days: zod
+            .union([
+              zod
+                .number()
+                .min(createAccountAccountsPostBodyCreditCardGracePeriodDaysMinOne)
+                .max(createAccountAccountsPostBodyCreditCardGracePeriodDaysMaxOne),
+              zod.null(),
+            ])
+            .optional(),
+          autopay_mode: zod
+            .union([
+              zod.enum(['off', 'minimum_due', 'statement_balance', 'full_balance']),
+              zod.null(),
+            ])
+            .optional(),
+          minimum_payment_rule: zod
+            .union([
+              zod.enum(['issuer_default', 'fixed_amount', 'percentage_of_balance']),
+              zod.null(),
+            ])
+            .optional(),
+        }),
+        zod.null(),
+      ])
+      .optional()
+      .describe('Credit-card specific profile metadata'),
   })
   .describe('Request schema for creating an account.')
+
+export const createAccountAccountsPostResponseAccountCreditCardIssuerMaxOne = 255
+
+export const createAccountAccountsPostResponseAccountCreditCardCreditLimitMinOne = 0
+
+export const createAccountAccountsPostResponseAccountCreditCardStatementDayMaxOne = 31
+
+export const createAccountAccountsPostResponseAccountCreditCardPaymentDueDayMaxOne = 31
+
+export const createAccountAccountsPostResponseAccountCreditCardGracePeriodDaysMinOne = 0
+export const createAccountAccountsPostResponseAccountCreditCardGracePeriodDaysMaxOne = 90
 
 export const createAccountAccountsPostResponse = zod
   .object({
@@ -1252,6 +1600,13 @@ export const createAccountAccountsPostResponse = zod
             id: zod.string().describe('Ledger account ID'),
             name: zod.string().describe('Account name'),
             type: zod.string().describe('Account type (asset, liability, income, expense, etc.)'),
+            subtype: zod
+              .union([
+                zod.enum(['checking', 'savings', 'cash', 'credit_card', 'loan', 'line_of_credit']),
+                zod.null(),
+              ])
+              .optional()
+              .describe('Optional semantic subtype for the account'),
             currency_code: zod.string().describe('Currency code'),
             current_balance: zod.number().describe('Current balance'),
             account_role: zod.union([zod.string(), zod.null()]).optional().describe('Account role'),
@@ -1260,6 +1615,81 @@ export const createAccountAccountsPostResponse = zod
             card_network: zod
               .enum(['generic', 'visa', 'mastercard'])
               .describe('Payment card brand for UI (visa, mastercard, generic)'),
+            credit_card: zod
+              .union([
+                zod.object({
+                  issuer: zod
+                    .union([
+                      zod
+                        .string()
+                        .max(createAccountAccountsPostResponseAccountCreditCardIssuerMaxOne),
+                      zod.null(),
+                    ])
+                    .optional(),
+                  credit_limit: zod
+                    .union([
+                      zod
+                        .number()
+                        .min(createAccountAccountsPostResponseAccountCreditCardCreditLimitMinOne),
+                      zod.null(),
+                    ])
+                    .optional(),
+                  statement_day: zod
+                    .union([
+                      zod
+                        .number()
+                        .min(1)
+                        .max(createAccountAccountsPostResponseAccountCreditCardStatementDayMaxOne),
+                      zod.null(),
+                    ])
+                    .optional(),
+                  payment_due_day: zod
+                    .union([
+                      zod
+                        .number()
+                        .min(1)
+                        .max(createAccountAccountsPostResponseAccountCreditCardPaymentDueDayMaxOne),
+                      zod.null(),
+                    ])
+                    .optional(),
+                  grace_period_days: zod
+                    .union([
+                      zod
+                        .number()
+                        .min(
+                          createAccountAccountsPostResponseAccountCreditCardGracePeriodDaysMinOne
+                        )
+                        .max(
+                          createAccountAccountsPostResponseAccountCreditCardGracePeriodDaysMaxOne
+                        ),
+                      zod.null(),
+                    ])
+                    .optional(),
+                  autopay_mode: zod
+                    .union([
+                      zod.enum(['off', 'minimum_due', 'statement_balance', 'full_balance']),
+                      zod.null(),
+                    ])
+                    .optional(),
+                  minimum_payment_rule: zod
+                    .union([
+                      zod.enum(['issuer_default', 'fixed_amount', 'percentage_of_balance']),
+                      zod.null(),
+                    ])
+                    .optional(),
+                  available_credit: zod
+                    .union([zod.number(), zod.null()])
+                    .optional()
+                    .describe('Remaining available credit based on current ledger balance'),
+                  utilization_pct: zod
+                    .union([zod.number(), zod.null()])
+                    .optional()
+                    .describe('Credit utilization percentage based on current ledger balance'),
+                }),
+                zod.null(),
+              ])
+              .optional()
+              .describe('Credit-card specific profile metadata and derived indicators'),
           })
           .describe('Response schema for account data.'),
         zod.null(),
@@ -3251,6 +3681,10 @@ export const quantDeepscanQuantDeepscanPostBodyShockExpenseIncreasePctDefault = 
 export const quantDeepscanQuantDeepscanPostBodyShockExpenseIncreasePctMin = 0
 export const quantDeepscanQuantDeepscanPostBodyShockExpenseIncreasePctMax = 1
 
+export const quantDeepscanQuantDeepscanPostBodyAccountActivityDaysDefault = 30
+export const quantDeepscanQuantDeepscanPostBodyAccountActivityDaysMin = 7
+export const quantDeepscanQuantDeepscanPostBodyAccountActivityDaysMax = 365
+
 export const quantDeepscanQuantDeepscanPostBody = zod
   .object({
     limit: zod
@@ -3287,6 +3721,18 @@ export const quantDeepscanQuantDeepscanPostBody = zod
       .union([zod.record(zod.string(), zod.number()), zod.null()])
       .optional()
       .describe('Custom FX rates (currency -> HKD rate)'),
+    account_id: zod
+      .union([zod.string(), zod.null()])
+      .optional()
+      .describe(
+        'When set, response metrics include account_activity (daily gross in base currency).'
+      ),
+    account_activity_days: zod
+      .number()
+      .min(quantDeepscanQuantDeepscanPostBodyAccountActivityDaysMin)
+      .max(quantDeepscanQuantDeepscanPostBodyAccountActivityDaysMax)
+      .default(quantDeepscanQuantDeepscanPostBodyAccountActivityDaysDefault)
+      .describe('Calendar days of daily account_activity when account_id is set'),
   })
   .describe('Request parameters for Quant deep scan.')
 
@@ -3304,6 +3750,7 @@ export const quantDeepscanQuantDeepscanPostResponseMetricsNetWorthFinancialStruc
 export const quantDeepscanQuantDeepscanPostResponseMetricsNetWorthFinancialStructureFinancialProfileRoutingReasonDefault =
   'standard_analysis'
 export const quantDeepscanQuantDeepscanPostResponseMetricsHistoricalDrawdownRecoveredDefault = false
+export const quantDeepscanQuantDeepscanPostResponseMetricsAccountActivityDaysItemTransactionCountMin = 0
 
 export const quantDeepscanQuantDeepscanPostResponse = zod
   .object({
@@ -3571,6 +4018,44 @@ export const quantDeepscanQuantDeepscanPostResponse = zod
                 })
                 .describe('Monthly net worth snapshot for trend visualization.')
             ),
+            zod.null(),
+          ])
+          .optional(),
+        account_activity: zod
+          .union([
+            zod
+              .object({
+                base_currency: zod.string(),
+                account_id: zod.string(),
+                days: zod.array(
+                  zod
+                    .object({
+                      date: zod.string().describe('ISO date YYYY-MM-DD'),
+                      gross_flow_base: zod
+                        .number()
+                        .describe(
+                          'Total gross activity through the account that day in ledger base currency'
+                        ),
+                      transaction_count: zod
+                        .number()
+                        .min(
+                          quantDeepscanQuantDeepscanPostResponseMetricsAccountActivityDaysItemTransactionCountMin
+                        )
+                        .describe(
+                          'Distinct journal entries or legacy transactions counted that day'
+                        ),
+                    })
+                    .describe(
+                      'One calendar day of gross flow through a single ledger account (base currency).'
+                    )
+                ),
+                period_total_gross: zod.number(),
+                today_vs_yesterday_delta: zod.number(),
+                half_over_half_trend_pct: zod.union([zod.number(), zod.null()]).optional(),
+              })
+              .describe(
+                'Daily activity series for account detail; computed in LedgerAnalyticsRepository / Quant SQL path.'
+              ),
             zod.null(),
           ])
           .optional(),

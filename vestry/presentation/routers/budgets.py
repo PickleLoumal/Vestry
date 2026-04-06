@@ -53,6 +53,9 @@ async def upsert_budget(request: BudgetUpsertRequest) -> BudgetResponse:
             comparison_currency=request.comparison_currency,
             comparison_policy=request.comparison_policy,
             category_id=request.category_id,
+            scope_type=request.scope_type,
+            scope_value=request.scope_value,
+            scope_ref_id=request.scope_ref_id,
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -65,8 +68,8 @@ async def upsert_budget(request: BudgetUpsertRequest) -> BudgetResponse:
     dependencies=[Depends(verify_bearer_token)],
 )
 async def budget_comparison(
-    period_type: str = Query(..., description="week|month|year"),
-    period_value: str = Query(..., description="2026-W07 | 2026-02 | 2026"),
+    period_type: str = Query(..., description="week|month|day|year"),
+    period_value: str = Query(..., description="2026-W07 | 2026-02 | 2026-02-14 | 2026"),
 ) -> BudgetComparisonResponse:
     repo = _repo()
     try:

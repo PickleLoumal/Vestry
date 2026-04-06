@@ -15,6 +15,9 @@ export interface BudgetResponse {
   period_type: string
   period_value: string
   category_id?: BudgetResponseCategoryId
+  scope_type?: 'total' | 'category' | 'tag'
+  scope_value?: string | null
+  scope_ref_id?: string | null
   amount: number
   currency: string
   budget_amount_original: number

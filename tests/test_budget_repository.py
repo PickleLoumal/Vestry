@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
+from datetime import datetime, timezone
 from decimal import Decimal
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -10,6 +11,8 @@ import pytest
 
 from vestry.ledger.models import BudgetModel, LedgerModel
 from vestry.ledger.repositories.budget import LedgerBudgetRepository
+from vestry.presentation.routers.budgets import budget_comparison, upsert_budget
+from vestry.presentation.schemas.budgets import BudgetUpsertRequest
 
 
 class _DummySession:
@@ -51,6 +54,37 @@ async def test_budget_upsert_rejects_non_base_comparison_currency(monkeypatch) -
             amount=Decimal("100"),
             currency="JPY",
             comparison_currency="HKD",
+        )
+
+
+@pytest.mark.asyncio
+async def test_budget_upsert_rejects_non_month_period_type(monkeypatch) -> None:
+    ledger_id = uuid4()
+    session = _DummySession(
+        LedgerModel(
+            id=ledger_id,
+            name="Primary",
+            base_currency="HKD",
+        )
+    )
+
+    @asynccontextmanager
+    async def _fake_session_scope():
+        yield session
+
+    repo = LedgerBudgetRepository()
+    monkeypatch.setattr(
+        "vestry.ledger.repositories.budget.session_scope",
+        _fake_session_scope,
+    )
+    monkeypatch.setattr(repo, "_resolve_ledger_id", AsyncMock(return_value=ledger_id))
+
+    with pytest.raises(ValueError, match="month is the only writable period"):
+        await repo.upsert(
+            period_type="year",
+            period_value="2026",
+            amount=Decimal("100"),
+            currency="HKD",
         )
 
 
@@ -125,3 +159,743 @@ async def test_budget_vs_spending_respects_budget_exclusion_flag(monkeypatch) ->
 
     assert result["total_spent"] == 10.0
     assert flow_rows_mock.await_args.kwargs["respect_budget_exclusion"] is True
+
+
+@pytest.mark.asyncio
+async def test_budget_router_passes_scope_fields_to_repo(monkeypatch) -> None:
+    repo = SimpleNamespace(
+        upsert=AsyncMock(
+            return_value={
+                "id": "budget-1",
+                "period_type": "month",
+                "period_value": "2026-03",
+                "category_id": None,
+                "scope_type": "tag",
+                "scope_value": "固定",
+                "scope_ref_id": None,
+                "amount": 300.0,
+                "currency": "HKD",
+                "budget_amount_original": 300.0,
+                "budget_currency_original": "HKD",
+                "comparison_amount_base": 300.0,
+                "comparison_currency": "HKD",
+                "comparison_policy": "fixed_at_create",
+            }
+        )
+    )
+    monkeypatch.setattr("vestry.presentation.routers.budgets._repo", lambda: repo)
+
+    response = await upsert_budget(
+        BudgetUpsertRequest(
+            period_type="month",
+            period_value="2026-03",
+            amount=300,
+            currency="HKD",
+            scope_type="tag",
+            scope_value="固定",
+        )
+    )
+
+    assert response.scope_type == "tag"
+    assert response.scope_value == "固定"
+    assert repo.upsert.await_args.kwargs["scope_type"] == "tag"
+    assert repo.upsert.await_args.kwargs["scope_value"] == "固定"
+    assert repo.upsert.await_args.kwargs["scope_ref_id"] is None
+
+
+@pytest.mark.asyncio
+async def test_budget_comparison_typed_response_preserves_scope_identity(
+    monkeypatch,
+) -> None:
+    repo = SimpleNamespace(
+        get_budget_vs_spending=AsyncMock(
+            return_value={
+                "period_type": "month",
+                "period_value": "2026-03",
+                "items": [
+                    {
+                        "id": "budget-1",
+                        "category_id": None,
+                        "scope_type": "tag",
+                        "scope_value": "固定",
+                        "scope_ref_id": None,
+                        "category_name": "固定",
+                        "amount": 300.0,
+                        "spent": 120.0,
+                        "remaining": 180.0,
+                        "utilization_pct": 40.0,
+                        "currency": "HKD",
+                    }
+                ],
+                "total_budget": 300.0,
+                "total_spent": 120.0,
+                "total_remaining": 180.0,
+                "total_utilization_pct": 40.0,
+            }
+        )
+    )
+    monkeypatch.setattr("vestry.presentation.routers.budgets._repo", lambda: repo)
+
+    response = await budget_comparison(period_type="month", period_value="2026-03")
+
+    assert response.items[0].scope_type == "tag"
+    assert response.items[0].scope_value == "固定"
+    assert response.items[0].scope_ref_id is None
+
+
+@pytest.mark.asyncio
+async def test_budget_upsert_matches_and_persists_scope_identity(monkeypatch) -> None:
+    ledger_id = uuid4()
+    added_rows: list[BudgetModel] = []
+    captured_scalar_stmt: list[object] = []
+
+    class _UpsertSession:
+        async def get(self, model, _key):
+            if model is LedgerModel:
+                return LedgerModel(id=ledger_id, name="Primary", base_currency="HKD")
+            return None
+
+        async def scalar(self, stmt):
+            captured_scalar_stmt.append(stmt)
+            return None
+
+        def add(self, row) -> None:
+            added_rows.append(row)
+
+        async def flush(self) -> None:
+            return None
+
+    @asynccontextmanager
+    async def _fake_session_scope():
+        yield _UpsertSession()
+
+    repo = LedgerBudgetRepository()
+    monkeypatch.setattr(
+        "vestry.ledger.repositories.budget.session_scope",
+        _fake_session_scope,
+    )
+    monkeypatch.setattr(repo, "_resolve_ledger_id", AsyncMock(return_value=ledger_id))
+
+    row = await repo.upsert(
+        period_type="month",
+        period_value="2026-03",
+        amount=Decimal("300"),
+        currency="HKD",
+        scope_type="tag",
+        scope_value="固定",
+        scope_ref_id=None,
+    )
+
+    assert len(added_rows) == 1
+    assert added_rows[0].scope_type == "tag"
+    assert added_rows[0].scope_value == "固定"
+    assert added_rows[0].scope_ref_id is None
+    assert added_rows[0].category_id is None
+    assert row["scope_type"] == "tag"
+    assert row["scope_value"] == "固定"
+    assert row["scope_ref_id"] is None
+    stmt_sql = str(captured_scalar_stmt[0])
+    assert "scope_type" in stmt_sql
+    assert "scope_value" in stmt_sql
+    assert "scope_ref_id" in stmt_sql
+
+
+@pytest.mark.asyncio
+async def test_budget_vs_spending_allocates_multi_tag_transaction_once_by_priority(
+    monkeypatch,
+) -> None:
+    ledger_id = uuid4()
+    fixed_budget_id = uuid4()
+    daily_budget_id = uuid4()
+
+    class _Result:
+        def __init__(self, rows):
+            self._rows = rows
+
+        def scalars(self):
+            return self
+
+        def all(self):
+            return self._rows
+
+    class _DummySession:
+        async def get(self, model, _key):
+            if model is LedgerModel:
+                return LedgerModel(id=ledger_id, name="Primary", base_currency="HKD")
+            return None
+
+        async def execute(self, _stmt):
+            return _Result(
+                [
+                    BudgetModel(
+                        id=fixed_budget_id,
+                        ledger_id=ledger_id,
+                        period_type="month",
+                        period_value="2026-03",
+                        scope_type="tag",
+                        scope_value="固定",
+                        amount=Decimal("100"),
+                        currency="HKD",
+                        budget_amount_original=Decimal("100"),
+                        budget_currency_original="HKD",
+                        comparison_amount_base=Decimal("100"),
+                        comparison_currency="HKD",
+                        comparison_policy="fixed_at_create",
+                        created_at=datetime.now(timezone.utc),
+                    ),
+                    BudgetModel(
+                        id=daily_budget_id,
+                        ledger_id=ledger_id,
+                        period_type="month",
+                        period_value="2026-03",
+                        scope_type="tag",
+                        scope_value="日常",
+                        amount=Decimal("100"),
+                        currency="HKD",
+                        budget_amount_original=Decimal("100"),
+                        budget_currency_original="HKD",
+                        comparison_amount_base=Decimal("100"),
+                        comparison_currency="HKD",
+                        comparison_policy="fixed_at_create",
+                        created_at=datetime.now(timezone.utc),
+                    ),
+                ]
+            )
+
+    @asynccontextmanager
+    async def _fake_session_scope():
+        yield _DummySession()
+
+    repo = LedgerBudgetRepository()
+    monkeypatch.setattr(
+        "vestry.ledger.repositories.budget.session_scope",
+        _fake_session_scope,
+    )
+    monkeypatch.setattr(repo, "_resolve_ledger_id", AsyncMock(return_value=ledger_id))
+    monkeypatch.setattr(
+        "vestry.ledger.repositories.budget.LedgerAnalyticsRepository._flow_rows",
+        AsyncMock(
+            return_value=[
+                {
+                    "id": str(uuid4()),
+                    "amount_base": 60.0,
+                    "category_id": None,
+                    "tags": ["日常", "固定"],
+                    "type": "expense",
+                }
+            ]
+        ),
+    )
+
+    result = await repo.get_budget_vs_spending(period_type="month", period_value="2026-03")
+    items_by_scope = {item["scope_value"]: item for item in result["items"]}
+
+    assert items_by_scope["固定"]["spent"] == 60.0
+    assert items_by_scope["日常"]["spent"] == 0.0
+    assert result["total_spent"] == 60.0
+
+
+@pytest.mark.asyncio
+async def test_budget_vs_spending_matches_budget_aliases_to_real_transaction_tags(
+    monkeypatch,
+) -> None:
+    ledger_id = uuid4()
+    fixed_budget_id = uuid4()
+    daily_budget_id = uuid4()
+
+    class _Result:
+        def __init__(self, rows):
+            self._rows = rows
+
+        def scalars(self):
+            return self
+
+        def all(self):
+            return self._rows
+
+    class _DummySession:
+        async def get(self, model, _key):
+            if model is LedgerModel:
+                return LedgerModel(id=ledger_id, name="Primary", base_currency="HKD")
+            return None
+
+        async def execute(self, _stmt):
+            return _Result(
+                [
+                    BudgetModel(
+                        id=fixed_budget_id,
+                        ledger_id=ledger_id,
+                        period_type="month",
+                        period_value="2026-03",
+                        scope_type="tag",
+                        scope_value="固定",
+                        amount=Decimal("100"),
+                        currency="HKD",
+                        budget_amount_original=Decimal("100"),
+                        budget_currency_original="HKD",
+                        comparison_amount_base=Decimal("100"),
+                        comparison_currency="HKD",
+                        comparison_policy="fixed_at_create",
+                        created_at=datetime.now(timezone.utc),
+                    ),
+                    BudgetModel(
+                        id=daily_budget_id,
+                        ledger_id=ledger_id,
+                        period_type="month",
+                        period_value="2026-03",
+                        scope_type="tag",
+                        scope_value="日常",
+                        amount=Decimal("100"),
+                        currency="HKD",
+                        budget_amount_original=Decimal("100"),
+                        budget_currency_original="HKD",
+                        comparison_amount_base=Decimal("100"),
+                        comparison_currency="HKD",
+                        comparison_policy="fixed_at_create",
+                        created_at=datetime.now(timezone.utc),
+                    ),
+                ]
+            )
+
+    @asynccontextmanager
+    async def _fake_session_scope():
+        yield _DummySession()
+
+    repo = LedgerBudgetRepository()
+    monkeypatch.setattr(
+        "vestry.ledger.repositories.budget.session_scope",
+        _fake_session_scope,
+    )
+    monkeypatch.setattr(repo, "_resolve_ledger_id", AsyncMock(return_value=ledger_id))
+    monkeypatch.setattr(
+        "vestry.ledger.repositories.budget.LedgerAnalyticsRepository._flow_rows",
+        AsyncMock(
+            return_value=[
+                {
+                    "id": str(uuid4()),
+                    "amount_base": 60.0,
+                    "category_id": None,
+                    "tags": ["日常开支", "固定支出"],
+                    "type": "expense",
+                }
+            ]
+        ),
+    )
+
+    result = await repo.get_budget_vs_spending(period_type="month", period_value="2026-03")
+    items_by_scope = {item["scope_value"]: item for item in result["items"]}
+
+    assert items_by_scope["固定"]["spent"] == 60.0
+    assert items_by_scope["日常"]["spent"] == 0.0
+    assert result["total_spent"] == 60.0
+
+
+@pytest.mark.asyncio
+async def test_budget_vs_spending_derives_week_budget_from_overlapping_months(
+    monkeypatch,
+) -> None:
+    ledger_id = uuid4()
+
+    class _Result:
+        def __init__(self, rows):
+            self._rows = rows
+
+        def scalars(self):
+            return self
+
+        def all(self):
+            return self._rows
+
+    class _DummySession:
+        async def get(self, model, _key):
+            if model is LedgerModel:
+                return LedgerModel(id=ledger_id, name="Primary", base_currency="HKD")
+            return None
+
+        async def execute(self, _stmt):
+            return _Result(
+                [
+                    BudgetModel(
+                        id=uuid4(),
+                        ledger_id=ledger_id,
+                        period_type="month",
+                        period_value="2026-01",
+                        scope_type="tag",
+                        scope_value="固定",
+                        amount=Decimal("310"),
+                        currency="HKD",
+                        budget_amount_original=Decimal("310"),
+                        budget_currency_original="HKD",
+                        comparison_amount_base=Decimal("310"),
+                        comparison_currency="HKD",
+                        comparison_policy="fixed_at_create",
+                        created_at=datetime.now(timezone.utc),
+                    ),
+                    BudgetModel(
+                        id=uuid4(),
+                        ledger_id=ledger_id,
+                        period_type="month",
+                        period_value="2026-02",
+                        scope_type="tag",
+                        scope_value="固定",
+                        amount=Decimal("560"),
+                        currency="HKD",
+                        budget_amount_original=Decimal("560"),
+                        budget_currency_original="HKD",
+                        comparison_amount_base=Decimal("560"),
+                        comparison_currency="HKD",
+                        comparison_policy="fixed_at_create",
+                        created_at=datetime.now(timezone.utc),
+                    ),
+                ]
+            )
+
+    @asynccontextmanager
+    async def _fake_session_scope():
+        yield _DummySession()
+
+    repo = LedgerBudgetRepository()
+    monkeypatch.setattr(
+        "vestry.ledger.repositories.budget.session_scope",
+        _fake_session_scope,
+    )
+    monkeypatch.setattr(repo, "_resolve_ledger_id", AsyncMock(return_value=ledger_id))
+    monkeypatch.setattr(
+        "vestry.ledger.repositories.budget.LedgerAnalyticsRepository._flow_rows",
+        AsyncMock(return_value=[]),
+    )
+
+    result = await repo.get_budget_vs_spending(period_type="week", period_value="2026-W05")
+
+    assert result["items"][0]["amount"] == 80.0
+    assert result["total_budget"] == 80.0
+    assert result["total_remaining"] == 80.0
+
+
+@pytest.mark.asyncio
+async def test_budget_vs_spending_surfaces_unmatched_tag_spend_as_unbudgeted(
+    monkeypatch,
+) -> None:
+    ledger_id = uuid4()
+
+    class _Result:
+        def __init__(self, rows):
+            self._rows = rows
+
+        def scalars(self):
+            return self
+
+        def all(self):
+            return self._rows
+
+    class _DummySession:
+        async def get(self, model, _key):
+            if model is LedgerModel:
+                return LedgerModel(id=ledger_id, name="Primary", base_currency="HKD")
+            return None
+
+        async def execute(self, _stmt):
+            return _Result(
+                [
+                    BudgetModel(
+                        id=uuid4(),
+                        ledger_id=ledger_id,
+                        period_type="month",
+                        period_value="2026-03",
+                        scope_type="tag",
+                        scope_value="固定",
+                        amount=Decimal("100"),
+                        currency="HKD",
+                        budget_amount_original=Decimal("100"),
+                        budget_currency_original="HKD",
+                        comparison_amount_base=Decimal("100"),
+                        comparison_currency="HKD",
+                        comparison_policy="fixed_at_create",
+                        created_at=datetime.now(timezone.utc),
+                    )
+                ]
+            )
+
+    @asynccontextmanager
+    async def _fake_session_scope():
+        yield _DummySession()
+
+    repo = LedgerBudgetRepository()
+    monkeypatch.setattr(
+        "vestry.ledger.repositories.budget.session_scope",
+        _fake_session_scope,
+    )
+    monkeypatch.setattr(repo, "_resolve_ledger_id", AsyncMock(return_value=ledger_id))
+    monkeypatch.setattr(
+        "vestry.ledger.repositories.budget.LedgerAnalyticsRepository._flow_rows",
+        AsyncMock(
+            return_value=[
+                {
+                    "id": str(uuid4()),
+                    "amount_base": 42.0,
+                    "category_id": None,
+                    "tags": ["交通"],
+                    "type": "expense",
+                }
+            ]
+        ),
+    )
+
+    result = await repo.get_budget_vs_spending(period_type="month", period_value="2026-03")
+    items_by_name = {item["category_name"]: item for item in result["items"]}
+
+    assert "Unbudgeted" in items_by_name
+    assert items_by_name["Unbudgeted"]["amount"] == 0.0
+    assert items_by_name["Unbudgeted"]["spent"] == 42.0
+    assert items_by_name["Unbudgeted"]["remaining"] == -42.0
+    assert result["total_budget"] == 100.0
+    assert result["total_spent"] == 42.0
+
+
+@pytest.mark.asyncio
+async def test_budget_vs_spending_derives_year_budget_from_monthly_budgets(
+    monkeypatch,
+) -> None:
+    ledger_id = uuid4()
+
+    class _Result:
+        def __init__(self, rows):
+            self._rows = rows
+
+        def scalars(self):
+            return self
+
+        def all(self):
+            return self._rows
+
+    class _DummySession:
+        async def get(self, model, _key):
+            if model is LedgerModel:
+                return LedgerModel(id=ledger_id, name="Primary", base_currency="HKD")
+            return None
+
+        async def execute(self, _stmt):
+            return _Result(
+                [
+                    BudgetModel(
+                        id=uuid4(),
+                        ledger_id=ledger_id,
+                        period_type="month",
+                        period_value="2026-01",
+                        scope_type="tag",
+                        scope_value="固定",
+                        amount=Decimal("100"),
+                        currency="HKD",
+                        budget_amount_original=Decimal("100"),
+                        budget_currency_original="HKD",
+                        comparison_amount_base=Decimal("100"),
+                        comparison_currency="HKD",
+                        comparison_policy="fixed_at_create",
+                        created_at=datetime.now(timezone.utc),
+                    ),
+                    BudgetModel(
+                        id=uuid4(),
+                        ledger_id=ledger_id,
+                        period_type="month",
+                        period_value="2026-02",
+                        scope_type="tag",
+                        scope_value="固定",
+                        amount=Decimal("250"),
+                        currency="HKD",
+                        budget_amount_original=Decimal("250"),
+                        budget_currency_original="HKD",
+                        comparison_amount_base=Decimal("250"),
+                        comparison_currency="HKD",
+                        comparison_policy="fixed_at_create",
+                        created_at=datetime.now(timezone.utc),
+                    ),
+                ]
+            )
+
+    @asynccontextmanager
+    async def _fake_session_scope():
+        yield _DummySession()
+
+    repo = LedgerBudgetRepository()
+    monkeypatch.setattr(
+        "vestry.ledger.repositories.budget.session_scope",
+        _fake_session_scope,
+    )
+    monkeypatch.setattr(repo, "_resolve_ledger_id", AsyncMock(return_value=ledger_id))
+    monkeypatch.setattr(
+        "vestry.ledger.repositories.budget.LedgerAnalyticsRepository._flow_rows",
+        AsyncMock(return_value=[]),
+    )
+
+    result = await repo.get_budget_vs_spending(period_type="year", period_value="2026")
+
+    assert result["items"][0]["amount"] == 350.0
+    assert result["total_budget"] == 350.0
+    assert result["total_remaining"] == 350.0
+
+
+@pytest.mark.asyncio
+async def test_budget_vs_spending_derives_day_budget_from_month_budget(
+    monkeypatch,
+) -> None:
+    ledger_id = uuid4()
+
+    class _Result:
+        def __init__(self, rows):
+            self._rows = rows
+
+        def scalars(self):
+            return self
+
+        def all(self):
+            return self._rows
+
+    class _DummySession:
+        async def get(self, model, _key):
+            if model is LedgerModel:
+                return LedgerModel(id=ledger_id, name="Primary", base_currency="HKD")
+            return None
+
+        async def execute(self, _stmt):
+            return _Result(
+                [
+                    BudgetModel(
+                        id=uuid4(),
+                        ledger_id=ledger_id,
+                        period_type="month",
+                        period_value="2026-02",
+                        scope_type="tag",
+                        scope_value="固定",
+                        amount=Decimal("280"),
+                        currency="HKD",
+                        budget_amount_original=Decimal("280"),
+                        budget_currency_original="HKD",
+                        comparison_amount_base=Decimal("280"),
+                        comparison_currency="HKD",
+                        comparison_policy="fixed_at_create",
+                        created_at=datetime.now(timezone.utc),
+                    )
+                ]
+            )
+
+    @asynccontextmanager
+    async def _fake_session_scope():
+        yield _DummySession()
+
+    repo = LedgerBudgetRepository()
+    monkeypatch.setattr(
+        "vestry.ledger.repositories.budget.session_scope",
+        _fake_session_scope,
+    )
+    monkeypatch.setattr(repo, "_resolve_ledger_id", AsyncMock(return_value=ledger_id))
+    monkeypatch.setattr(
+        "vestry.ledger.repositories.budget.LedgerAnalyticsRepository._flow_rows",
+        AsyncMock(return_value=[]),
+    )
+
+    result = await repo.get_budget_vs_spending(
+        period_type="day",
+        period_value="2026-02-14",
+    )
+
+    assert result["items"][0]["amount"] == 10.0
+    assert result["total_budget"] == 10.0
+    assert result["total_remaining"] == 10.0
+
+
+@pytest.mark.asyncio
+async def test_budget_vs_spending_summary_totals_do_not_double_count_mixed_scopes(
+    monkeypatch,
+) -> None:
+    ledger_id = uuid4()
+    category_id = uuid4()
+
+    class _Result:
+        def __init__(self, rows):
+            self._rows = rows
+
+        def scalars(self):
+            return self
+
+        def all(self):
+            return self._rows
+
+    class _DummySession:
+        async def get(self, model, _key):
+            if model is LedgerModel:
+                return LedgerModel(id=ledger_id, name="Primary", base_currency="HKD")
+            return None
+
+        async def execute(self, stmt):
+            stmt_sql = str(stmt)
+            if "categories.id, categories.name" in stmt_sql:
+                return _Result([])
+            return _Result(
+                [
+                    BudgetModel(
+                        id=uuid4(),
+                        ledger_id=ledger_id,
+                        period_type="month",
+                        period_value="2026-03",
+                        scope_type="category",
+                        scope_ref_id=category_id,
+                        category_id=category_id,
+                        amount=Decimal("100"),
+                        currency="HKD",
+                        budget_amount_original=Decimal("100"),
+                        budget_currency_original="HKD",
+                        comparison_amount_base=Decimal("100"),
+                        comparison_currency="HKD",
+                        comparison_policy="fixed_at_create",
+                        created_at=datetime.now(timezone.utc),
+                    ),
+                    BudgetModel(
+                        id=uuid4(),
+                        ledger_id=ledger_id,
+                        period_type="month",
+                        period_value="2026-03",
+                        scope_type="tag",
+                        scope_value="固定",
+                        amount=Decimal("200"),
+                        currency="HKD",
+                        budget_amount_original=Decimal("200"),
+                        budget_currency_original="HKD",
+                        comparison_amount_base=Decimal("200"),
+                        comparison_currency="HKD",
+                        comparison_policy="fixed_at_create",
+                        created_at=datetime.now(timezone.utc),
+                    ),
+                ]
+            )
+
+    @asynccontextmanager
+    async def _fake_session_scope():
+        yield _DummySession()
+
+    repo = LedgerBudgetRepository()
+    monkeypatch.setattr(
+        "vestry.ledger.repositories.budget.session_scope",
+        _fake_session_scope,
+    )
+    monkeypatch.setattr(repo, "_resolve_ledger_id", AsyncMock(return_value=ledger_id))
+    monkeypatch.setattr(
+        "vestry.ledger.repositories.budget.LedgerAnalyticsRepository._flow_rows",
+        AsyncMock(
+            return_value=[
+                {
+                    "id": str(uuid4()),
+                    "amount_base": 50.0,
+                    "category_id": str(category_id),
+                    "tags": ["固定"],
+                    "type": "expense",
+                }
+            ]
+        ),
+    )
+
+    result = await repo.get_budget_vs_spending(period_type="month", period_value="2026-03")
+
+    assert result["total_budget"] == 300.0
+    assert result["total_spent"] == 50.0
+    assert result["total_remaining"] == 250.0
+    assert result["total_utilization_pct"] == 16.67

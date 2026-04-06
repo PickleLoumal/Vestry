@@ -34,4 +34,7 @@ export interface BudgetUpsertRequest {
   comparison_policy?: 'fixed_at_create'
   /** Optional category scope */
   category_id?: BudgetUpsertRequestCategoryId
+  scope_type?: 'total' | 'category' | 'tag'
+  scope_value?: string | null
+  scope_ref_id?: string | null
 }

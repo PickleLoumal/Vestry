@@ -108,7 +108,7 @@ const SUBMENU_DATA: Record<string, SubmenuData> = {
         items: [
           { text: 'Cash Flow', href: '/analytics/cashflow', comingSoon: true, icon: BarChartIcon }, // cash-flow statement lines
           { text: 'Net Worth', href: '/analytics/networth', comingSoon: true, icon: TargetIcon }, // balance-sheet headline
-          { text: 'Budgeting', href: '/analytics/budget', comingSoon: true, icon: ViewGridIcon }, // envelopes / budget grid
+          { text: 'Budgeting', href: '/budgeting', icon: ViewGridIcon }, // envelopes / budget grid
           { text: 'Savings', href: '/savings', icon: ArchiveIcon }, // earmarked / set-aside pools
         ],
       },

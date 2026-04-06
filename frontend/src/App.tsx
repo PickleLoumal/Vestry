@@ -6,6 +6,7 @@ import { useMarketData } from './hooks'
 import {
   AccountDetailPage,
   AccountsPage,
+  BudgetingPage,
   CategoriesPage,
   ChangelogPage,
   ChatPage,
@@ -44,6 +45,7 @@ function AppContent() {
         <Route path="/changelog" element={<ChangelogPage />} />
         <Route path="/accounts" element={<AccountsPage />} />
         <Route path="/accounts/:id" element={<AccountDetailPage />} />
+        <Route path="/budgeting" element={<BudgetingPage />} />
         <Route path="/categories" element={<CategoriesPage />} />
         <Route path="/installments" element={<InstallmentsPage />} />
         <Route path="/subscriptions" element={<SubscriptionsPage />} />

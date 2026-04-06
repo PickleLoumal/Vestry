@@ -4,9 +4,65 @@ Schemas for budget planning and tracking.
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Any, Literal, TypeVar
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+BudgetScopeType = Literal["total", "category", "tag"]
+TBudgetScopeModel = TypeVar("TBudgetScopeModel", bound=BaseModel)
+
+
+def _normalize_budget_scope_payload(data: Any) -> Any:
+    if not isinstance(data, dict):
+        return data
+
+    payload = dict(data)
+    category_id = payload.get("category_id")
+    scope_ref_id = payload.get("scope_ref_id")
+    scope_type = payload.get("scope_type")
+
+    if scope_ref_id is None and category_id is not None:
+        payload["scope_ref_id"] = category_id
+        scope_ref_id = category_id
+
+    if category_id is None and scope_ref_id is not None and scope_type in (None, "category"):
+        payload["category_id"] = scope_ref_id
+
+    if scope_type is None:
+        payload["scope_type"] = "category" if scope_ref_id is not None else "total"
+
+    return payload
+
+
+def _validate_budget_scope_model(model: TBudgetScopeModel) -> TBudgetScopeModel:
+    scope_type = model.scope_type
+    scope_value = model.scope_value
+    scope_ref_id = model.scope_ref_id
+    category_id = getattr(model, "category_id", None)
+
+    if scope_type == "total":
+        if scope_value is not None or scope_ref_id is not None or category_id is not None:
+            raise ValueError(
+                "total scope cannot include scope_value, scope_ref_id, or category_id"
+            )
+        return model
+
+    if scope_type == "category":
+        if scope_ref_id is None:
+            raise ValueError("category scope requires scope_ref_id")
+        if scope_value is not None:
+            raise ValueError("category scope cannot include scope_value")
+        if category_id is not None and category_id != scope_ref_id:
+            raise ValueError("category scope category_id must match scope_ref_id")
+        if category_id is None and hasattr(model, "category_id"):
+            model.category_id = scope_ref_id
+        return model
+
+    if scope_value is None or not scope_value.strip():
+        raise ValueError("tag scope requires scope_value")
+    if scope_ref_id is not None or category_id is not None:
+        raise ValueError("tag scope cannot include scope_ref_id or category_id")
+    return model
 
 
 class BudgetUpsertRequest(BaseModel):
@@ -14,7 +70,7 @@ class BudgetUpsertRequest(BaseModel):
 
     model_config = ConfigDict(strict=False)
 
-    period_type: Literal["week", "month", "year"]
+    period_type: Literal["month"]
     period_value: str = Field(..., min_length=4, max_length=16)
     amount: float = Field(..., gt=0)
     currency: str = Field(default="HKD", min_length=3, max_length=3)
@@ -31,6 +87,21 @@ class BudgetUpsertRequest(BaseModel):
     )
     comparison_policy: Literal["fixed_at_create"] = Field(default="fixed_at_create")
     category_id: str | None = Field(default=None, description="Optional category scope")
+    scope_type: BudgetScopeType = Field(default="total")
+    scope_value: str | None = Field(default=None, description="Budget scope string value")
+    scope_ref_id: str | None = Field(
+        default=None,
+        description="Optional category UUID for category-backed scopes",
+    )
+
+    @model_validator(mode="before")
+    @classmethod
+    def _normalize_scope(cls, data: Any) -> Any:
+        return _normalize_budget_scope_payload(data)
+
+    @model_validator(mode="after")
+    def _validate_scope(self) -> BudgetUpsertRequest:
+        return _validate_budget_scope_model(self)
 
 
 class BudgetResponse(BaseModel):
@@ -42,6 +113,9 @@ class BudgetResponse(BaseModel):
     period_type: str
     period_value: str
     category_id: str | None = None
+    scope_type: BudgetScopeType = "total"
+    scope_value: str | None = None
+    scope_ref_id: str | None = None
     amount: float
     currency: str
     budget_amount_original: float
@@ -49,6 +123,15 @@ class BudgetResponse(BaseModel):
     comparison_amount_base: float
     comparison_currency: str
     comparison_policy: str
+
+    @model_validator(mode="before")
+    @classmethod
+    def _normalize_scope(cls, data: Any) -> Any:
+        return _normalize_budget_scope_payload(data)
+
+    @model_validator(mode="after")
+    def _validate_scope(self) -> BudgetResponse:
+        return _validate_budget_scope_model(self)
 
 
 class BudgetListResponse(BaseModel):
@@ -61,18 +144,30 @@ class BudgetListResponse(BaseModel):
 
 
 class BudgetComparisonItem(BaseModel):
-    """Single category/total budget comparison row."""
+    """Single scoped budget comparison row."""
 
     model_config = ConfigDict(strict=True)
 
     id: str
     category_id: str | None = None
+    scope_type: BudgetScopeType = "total"
+    scope_value: str | None = None
+    scope_ref_id: str | None = None
     category_name: str
     amount: float
     spent: float
     remaining: float
     utilization_pct: float
     currency: str
+
+    @model_validator(mode="before")
+    @classmethod
+    def _normalize_scope(cls, data: Any) -> Any:
+        return _normalize_budget_scope_payload(data)
+
+    @model_validator(mode="after")
+    def _validate_scope(self) -> BudgetComparisonItem:
+        return _validate_budget_scope_model(self)
 
 
 class BudgetComparisonResponse(BaseModel):
