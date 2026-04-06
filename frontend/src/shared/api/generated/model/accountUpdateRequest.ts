@@ -11,6 +11,8 @@ import type { AccountUpdateRequestAccountRole } from './accountUpdateRequestAcco
 import type { AccountUpdateRequestIncludeNetWorth } from './accountUpdateRequestIncludeNetWorth'
 import type { AccountUpdateRequestNotes } from './accountUpdateRequestNotes'
 import type { AccountUpdateRequestCardNetwork } from './accountUpdateRequestCardNetwork'
+import type { AccountUpdateRequestSubtype } from './accountUpdateRequestSubtype'
+import type { AccountUpdateRequestCreditCard } from './accountUpdateRequestCreditCard'
 
 /**
  * Request schema for updating an account.
@@ -28,4 +30,8 @@ export interface AccountUpdateRequest {
   notes?: AccountUpdateRequestNotes
   /** Payment card brand for UI (visa, mastercard, generic) */
   card_network?: AccountUpdateRequestCardNetwork
+  /** Optional semantic subtype for the account */
+  subtype?: AccountUpdateRequestSubtype
+  /** Credit-card specific profile metadata */
+  credit_card?: AccountUpdateRequestCreditCard
 }

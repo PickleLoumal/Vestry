@@ -8,15 +8,15 @@
 import type { TargetBalanceReconcileRequestNotes } from './targetBalanceReconcileRequestNotes'
 
 export interface TargetBalanceReconcileRequest {
-  /** Desired account balance after reconcile */
-  target_balance: number
+  /** Target ledger balance as a decimal string (e.g. "2661.79") */
+  target_balance: string
   /**
    * @minLength 3
    * @maxLength 3
    */
   currency: string
-  /** Client’s last known balance; mismatch yields 409 stale_balance */
-  expected_current_balance: number
+  /** Balance the client saw when starting reconcile; decimal string. Mismatch with server yields 409 stale_balance. */
+  expected_current_balance: string
   /**
    * @minLength 8
    * @maxLength 255

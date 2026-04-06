@@ -15,6 +15,10 @@ from vestry.ledger.db import session_scope
 from vestry.ledger.models import AccountModel, AccountReconciliationModel
 from vestry.ledger.repositories.base import LedgerRepositoryBase
 from vestry.ledger.services.account_balance import compute_single_account_balance
+from vestry.ledger.services.installment_exposure import (
+    compute_credit_card_current_balance,
+    load_active_installment_exposures,
+)
 
 RECONCILIATION_CONTRA = "reconciliation_contra"
 
@@ -136,19 +140,33 @@ class AccountReconciliationService(LedgerRepositoryBase):
                 ledger_id=account.ledger_id,
                 account=account,
             )
+            current_effective = current
+            if account.subtype == "credit_card":
+                exposures = await load_active_installment_exposures(
+                    session=session,
+                    ledger_id=account.ledger_id,
+                    account_ids={account.id},
+                )
+                installment_outstanding = sum(
+                    exposure.contractual_remaining_amount for exposure in exposures
+                )
+                current_effective = compute_credit_card_current_balance(
+                    ledger_balance=current,
+                    installment_outstanding_amount=installment_outstanding,
+                )
             expected_dec = _q2(Decimal(expected_current_balance))
-            if _q2(current) != expected_dec:
-                raise ReconciliationStaleBalanceError(current_balance=current)
+            if _q2(current_effective) != expected_dec:
+                raise ReconciliationStaleBalanceError(current_balance=current_effective)
 
             target_dec = _q2(Decimal(target_balance))
-            delta = _q2(target_dec - current)
+            delta = _q2(target_dec - current_effective)
 
             if delta == Decimal("0"):
                 row = AccountReconciliationModel(
                     ledger_id=account.ledger_id,
                     account_id=account.id,
                     currency=cur,
-                    balance_before=current,
+                    balance_before=current_effective,
                     target_balance=target_dec,
                     difference_amount=Decimal("0"),
                     balance_after=target_dec,
@@ -200,14 +218,28 @@ class AccountReconciliationService(LedgerRepositoryBase):
                 ledger_id=account.ledger_id,
                 account=account,
             )
+            after_effective = after
+            if account.subtype == "credit_card":
+                exposures = await load_active_installment_exposures(
+                    session=session,
+                    ledger_id=account.ledger_id,
+                    account_ids={account.id},
+                )
+                installment_outstanding = sum(
+                    exposure.contractual_remaining_amount for exposure in exposures
+                )
+                after_effective = compute_credit_card_current_balance(
+                    ledger_balance=after,
+                    installment_outstanding_amount=installment_outstanding,
+                )
             row = AccountReconciliationModel(
                 ledger_id=account.ledger_id,
                 account_id=account.id,
                 currency=cur,
-                balance_before=current,
+                balance_before=current_effective,
                 target_balance=target_dec,
                 difference_amount=delta,
-                balance_after=after,
+                balance_after=after_effective,
                 correction_transaction_id=tx_uuid,
                 idempotency_key=key,
                 status="posted",

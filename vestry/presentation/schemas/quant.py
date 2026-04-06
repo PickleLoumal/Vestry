@@ -75,8 +75,16 @@ class FinancialStructure(BaseModel):
         description="Debt quality score (0-100): higher = more mortgage vs credit card debt",
     )
     mortgage_debt: float = Field(..., description="Total mortgage debt amount")
-    other_debt: float = Field(..., description="Total non-mortgage debt (credit cards, loans)")
-    liquid_assets: float = Field(..., description="Total liquid assets (cash, brokerage, etc.)")
+    other_debt: float = Field(
+        ..., description="Total non-mortgage debt (credit cards, loans)"
+    )
+    installment_commitments: float = Field(
+        default=0.0,
+        description="Remaining installment commitments not yet posted into account balances",
+    )
+    liquid_assets: float = Field(
+        ..., description="Total liquid assets (cash, brokerage, etc.)"
+    )
     diagnosis_tags: list[str] = Field(
         default_factory=list,
         description="Descriptive financial tags (e.g., High_Liquidity, Mortgage_Dominant, Healthy_Leverage)",
@@ -244,7 +252,9 @@ class ShockCase(BaseModel):
     shock_expense: float = Field(..., description="Post-shock expense")
     shock_net: float = Field(..., description="Post-shock net cash flow")
     shock_burn: float = Field(..., description="Post-shock burn rate")
-    recovery_months: int = Field(default=0, description="Months to recover from shock scenario")
+    recovery_months: int = Field(
+        default=0, description="Months to recover from shock scenario"
+    )
 
 
 class ExpenseSpike(BaseModel):

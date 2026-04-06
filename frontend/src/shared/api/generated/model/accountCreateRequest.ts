@@ -5,8 +5,10 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
+import type { AccountCreateRequestSubtype } from './accountCreateRequestSubtype'
 import type { AccountCreateRequestNotes } from './accountCreateRequestNotes'
 import type { AccountCreateRequestCardNetwork } from './accountCreateRequestCardNetwork'
+import type { AccountCreateRequestCreditCard } from './accountCreateRequestCreditCard'
 
 /**
  * Request schema for creating an account.
@@ -19,6 +21,8 @@ export interface AccountCreateRequest {
   name: string
   /** Account type */
   account_type?: string
+  /** Optional semantic subtype for the account */
+  subtype?: AccountCreateRequestSubtype
   /**
    * @minLength 3
    * @maxLength 3
@@ -31,4 +35,6 @@ export interface AccountCreateRequest {
   display_order?: number
   /** Payment card brand for UI (visa, mastercard, generic) */
   card_network?: AccountCreateRequestCardNetwork
+  /** Credit-card specific profile metadata */
+  credit_card?: AccountCreateRequestCreditCard
 }

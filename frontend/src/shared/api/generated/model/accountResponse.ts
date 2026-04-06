@@ -5,9 +5,11 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
+import type { AccountResponseSubtype } from './accountResponseSubtype'
 import type { AccountResponseAccountRole } from './accountResponseAccountRole'
 import type { AccountResponseNotes } from './accountResponseNotes'
 import type { AccountResponseCardNetwork } from './accountResponseCardNetwork'
+import type { AccountResponseCreditCard } from './accountResponseCreditCard'
 
 /**
  * Response schema for account data.
@@ -19,6 +21,8 @@ export interface AccountResponse {
   name: string
   /** Account type (asset, liability, income, expense, etc.) */
   type: string
+  /** Optional semantic subtype for the account */
+  subtype?: AccountResponseSubtype
   /** Currency code */
   currency_code: string
   /** Current balance */
@@ -31,4 +35,6 @@ export interface AccountResponse {
   notes?: AccountResponseNotes
   /** Payment card brand for UI (visa, mastercard, generic) */
   card_network: AccountResponseCardNetwork
+  /** Credit-card specific profile metadata and derived indicators */
+  credit_card?: AccountResponseCreditCard
 }

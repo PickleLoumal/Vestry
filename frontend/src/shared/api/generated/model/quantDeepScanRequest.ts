@@ -6,6 +6,7 @@
  * OpenAPI spec version: 0.2.0
  */
 import type { QuantDeepScanRequestFxRates } from './quantDeepScanRequestFxRates'
+import type { QuantDeepScanRequestAccountId } from './quantDeepScanRequestAccountId'
 
 /**
  * Request parameters for Quant deep scan.
@@ -43,4 +44,12 @@ export interface QuantDeepScanRequest {
   shock_expense_increase_pct?: number
   /** Custom FX rates (currency -> HKD rate) */
   fx_rates?: QuantDeepScanRequestFxRates
+  /** When set, response metrics include account_activity (daily gross in base currency). */
+  account_id?: QuantDeepScanRequestAccountId
+  /**
+   * Calendar days of daily account_activity when account_id is set
+   * @minimum 7
+   * @maximum 365
+   */
+  account_activity_days?: number
 }

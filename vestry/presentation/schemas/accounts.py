@@ -8,9 +8,55 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 CardNetwork = Literal["generic", "visa", "mastercard"]
+AccountSubtype = Literal[
+    "checking",
+    "savings",
+    "cash",
+    "credit_card",
+    "loan",
+    "line_of_credit",
+]
+AutopayMode = Literal["off", "minimum_due", "statement_balance", "full_balance"]
+MinimumPaymentRule = Literal[
+    "issuer_default",
+    "fixed_amount",
+    "percentage_of_balance",
+]
+
+
+class CreditCardProfileInput(BaseModel):
+    model_config = ConfigDict(strict=True)
+
+    issuer: str | None = Field(None, max_length=255)
+    credit_limit: float | None = Field(None, ge=0)
+    statement_day: int | None = Field(None, ge=1, le=31)
+    payment_due_day: int | None = Field(None, ge=1, le=31)
+    grace_period_days: int | None = Field(None, ge=0, le=90)
+    autopay_mode: AutopayMode | None = Field(None)
+    minimum_payment_rule: MinimumPaymentRule | None = Field(None)
+    minimum_payment_fixed_amount: float | None = Field(None, ge=0)
+
+
+class CreditCardProfileResponse(CreditCardProfileInput):
+    installment_outstanding_amount: float | None = Field(
+        None,
+        description="Remaining installment commitments not yet posted into the ledger balance",
+    )
+    total_exposure_amount: float | None = Field(
+        None,
+        description="Combined card exposure = current owed + unposted installment commitments",
+    )
+    available_credit: float | None = Field(
+        None,
+        description="Remaining available credit after current balance and installment commitments",
+    )
+    utilization_pct: float | None = Field(
+        None,
+        description="Credit utilization percentage including installment commitments",
+    )
 
 
 class AccountUpdateRequest(BaseModel):
@@ -34,6 +80,20 @@ class AccountUpdateRequest(BaseModel):
         None,
         description="Payment card brand for UI (visa, mastercard, generic)",
     )
+    subtype: AccountSubtype | None = Field(
+        None,
+        description="Optional semantic subtype for the account",
+    )
+    credit_card: CreditCardProfileInput | None = Field(
+        None,
+        description="Credit-card specific profile metadata",
+    )
+
+    @model_validator(mode="after")
+    def validate_credit_card_payload(self) -> "AccountUpdateRequest":
+        if self.credit_card is not None and self.subtype not in {None, "credit_card"}:
+            raise ValueError("credit_card metadata requires subtype='credit_card'")
+        return self
 
 
 class AccountCreateRequest(BaseModel):
@@ -43,6 +103,10 @@ class AccountCreateRequest(BaseModel):
 
     name: str = Field(..., min_length=1, max_length=255)
     account_type: str = Field(default="asset", description="Account type")
+    subtype: AccountSubtype | None = Field(
+        default=None,
+        description="Optional semantic subtype for the account",
+    )
     currency_code: str = Field(default="HKD", min_length=3, max_length=3)
     opening_balance: float = Field(default=0.0)
     include_net_worth: bool = Field(default=True)
@@ -52,6 +116,16 @@ class AccountCreateRequest(BaseModel):
         default="generic",
         description="Payment card brand for UI (visa, mastercard, generic)",
     )
+    credit_card: CreditCardProfileInput | None = Field(
+        default=None,
+        description="Credit-card specific profile metadata",
+    )
+
+    @model_validator(mode="after")
+    def validate_credit_card_payload(self) -> "AccountCreateRequest":
+        if self.credit_card is not None and self.subtype != "credit_card":
+            raise ValueError("credit_card metadata requires subtype='credit_card'")
+        return self
 
 
 class AccountResponse(BaseModel):
@@ -64,14 +138,28 @@ class AccountResponse(BaseModel):
     type: str = Field(
         ..., description="Account type (asset, liability, income, expense, etc.)"
     )
+    subtype: AccountSubtype | None = Field(
+        None,
+        description="Optional semantic subtype for the account",
+    )
     currency_code: str = Field(..., description="Currency code")
-    current_balance: float = Field(..., description="Current balance")
+    current_balance: float = Field(
+        ...,
+        description=(
+            "Current balance. For credit cards, this reflects the current exposure "
+            "including remaining installment commitments."
+        ),
+    )
     account_role: str | None = Field(None, description="Account role")
     include_net_worth: bool = Field(..., description="Include in net worth")
     notes: str | None = Field(None, description="Account notes")
     card_network: CardNetwork = Field(
         ...,
         description="Payment card brand for UI (visa, mastercard, generic)",
+    )
+    credit_card: CreditCardProfileResponse | None = Field(
+        None,
+        description="Credit-card specific profile metadata and derived indicators",
     )
 
 

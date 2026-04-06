@@ -15,7 +15,7 @@ from vestry.application.services.reconciliation import (
     ReconciliationError,
     ReconciliationStaleBalanceError,
 )
-from vestry.ledger.repositories.account import LedgerAccountRepository
+from vestry.ledger.repositories.account import LedgerAccountRepository, _UNSET
 from vestry.presentation.dependencies import verify_bearer_token
 from vestry.presentation.schemas.accounts import (
     AccountCreateRequest,
@@ -36,6 +36,22 @@ router = APIRouter()
 
 def _get_repo() -> LedgerAccountRepository:
     return LedgerAccountRepository()
+
+
+def _account_response_from_dict(account_data: dict[str, Any]) -> AccountResponse:
+    return AccountResponse(
+        id=account_data.get("id", ""),
+        name=account_data.get("name", ""),
+        type=account_data.get("type", ""),
+        subtype=account_data.get("subtype"),
+        currency_code=account_data.get("currency_code", "HKD"),
+        current_balance=float(account_data.get("current_balance", 0) or 0),
+        account_role=account_data.get("account_role"),
+        include_net_worth=account_data.get("include_net_worth", True),
+        notes=account_data.get("notes"),
+        card_network=account_data.get("card_network") or "generic",
+        credit_card=account_data.get("credit_card"),
+    )
 
 
 @router.post(
@@ -71,7 +87,9 @@ async def reconcile_account_target_balance(
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 
     return TargetBalanceReconcileResponse(
-        reconciliation=ReconciliationRecordResponse.model_validate(raw["reconciliation"]),
+        reconciliation=ReconciliationRecordResponse.model_validate(
+            raw["reconciliation"]
+        ),
         idempotent_retry=bool(raw.get("idempotent_retry")),
     )
 
@@ -133,19 +151,11 @@ async def get_account(
                 status_code=404, detail=f"Account {account_id} not found"
             )
 
-        return AccountResponse(
-            id=account_data.get("id", ""),
-            name=account_data.get("name", ""),
-            type=account_data.get("type", ""),
-            currency_code=account_data.get("currency_code", "HKD"),
-            current_balance=float(account_data.get("current_balance", 0) or 0),
-            account_role=account_data.get("account_role"),
-            include_net_worth=account_data.get("include_net_worth", True),
-            notes=account_data.get("notes"),
-            card_network=account_data.get("card_network") or "generic",
-        )
+        return _account_response_from_dict(account_data)
     except HTTPException:
         raise
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 
@@ -182,6 +192,15 @@ async def update_account(
             include_net_worth=request.include_net_worth,
             notes=request.notes,
             card_network=request.card_network,
+            subtype=(
+                request.subtype if "subtype" in request.model_fields_set else _UNSET
+            ),
+            credit_card=(
+                request.credit_card.model_dump()
+                if request.credit_card is not None
+                and "credit_card" in request.model_fields_set
+                else (None if "credit_card" in request.model_fields_set else _UNSET)
+            ),
         )
 
         if not updated_account:
@@ -191,17 +210,7 @@ async def update_account(
                 message="Failed to update account. Check server logs for details.",
             )
 
-        account_response = AccountResponse(
-            id=updated_account.get("id", ""),
-            name=updated_account.get("name", ""),
-            type=updated_account.get("type", ""),
-            currency_code=updated_account.get("currency_code", "HKD"),
-            current_balance=float(updated_account.get("current_balance", 0) or 0),
-            account_role=updated_account.get("account_role"),
-            include_net_worth=updated_account.get("include_net_worth", True),
-            notes=updated_account.get("notes"),
-            card_network=updated_account.get("card_network") or "generic",
-        )
+        account_response = _account_response_from_dict(updated_account)
 
         return AccountUpdateResponse(
             success=True,
@@ -210,6 +219,8 @@ async def update_account(
         )
     except HTTPException:
         raise
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 
@@ -258,28 +269,24 @@ async def create_account(request: AccountCreateRequest) -> AccountCreateResponse
         created = await repo.create_account(
             name=request.name,
             account_type=request.account_type,
+            subtype=request.subtype,
             currency_code=request.currency_code,
             opening_balance=request.opening_balance,
             include_net_worth=request.include_net_worth,
             notes=request.notes,
             display_order=request.display_order,
             card_network=request.card_network,
+            credit_card=request.credit_card.model_dump()
+            if request.credit_card is not None
+            else None,
         )
         return AccountCreateResponse(
             success=True,
-            account=AccountResponse(
-                id=created.get("id", ""),
-                name=created.get("name", ""),
-                type=created.get("type", ""),
-                currency_code=created.get("currency_code", "HKD"),
-                current_balance=float(created.get("current_balance", 0) or 0),
-                account_role=created.get("account_role"),
-                include_net_worth=created.get("include_net_worth", True),
-                notes=created.get("notes"),
-                card_network=created.get("card_network") or "generic",
-            ),
+            account=_account_response_from_dict(created),
             message="Account created successfully",
         )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 

@@ -12,6 +12,7 @@ import {
   type AccountActivityPeriod,
   AccountActivityStatCard,
 } from '@/components/accounts/AccountActivityStatCard'
+import { MonthlyDayPickerField } from '@/components/accounts/MonthlyDayPickerField'
 import { AccountsWorkspaceHeader } from '@/components/accounts/AccountsWorkspaceHeader'
 import { resolveCardNetwork } from '@/components/accounts/CreditCardVisual'
 import { AccountTransactionEditForm } from '@/components/transactions/AccountTransactionEditForm'
@@ -35,6 +36,8 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
+import { FieldDescription } from '@/components/ui/field'
+import { Label } from '@/components/ui/label'
 import {
   Pagination,
   PaginationContent,
@@ -42,6 +45,14 @@ import {
   PaginationNext,
   PaginationPrevious,
 } from '@/components/ui/pagination'
+import {
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/Select'
 import {
   Table,
   TableBody,
@@ -53,7 +64,10 @@ import {
 import { cn, formatCurrency } from '@/lib/utils'
 import { ApiError, customFetch } from '@/shared/api'
 import { getListAccountsAccountsGetQueryKey } from '@/shared/api/generated/endpoints/accounts/accounts'
-import { useListAccountsAccountsGet } from '@/shared/api/generated/endpoints/accounts/accounts'
+import {
+  useListAccountsAccountsGet,
+  useUpdateAccountAccountsAccountIdPut,
+} from '@/shared/api/generated/endpoints/accounts/accounts'
 
 type ReconciliationRecord = {
   id: string
@@ -73,6 +87,39 @@ type ReconciliationRecord = {
 type TargetBalanceReconcileResponse = {
   reconciliation: ReconciliationRecord
   idempotent_retry: boolean
+}
+
+const AUTOPAY_MODE_OPTIONS = [
+  { value: 'off', label: 'Off' },
+  { value: 'minimum_due', label: 'Minimum due' },
+  { value: 'statement_balance', label: 'Statement balance' },
+  { value: 'full_balance', label: 'Full balance' },
+] as const
+const MINIMUM_PAYMENT_RULE_OPTIONS = [
+  { value: 'issuer_default', label: 'Issuer default' },
+  { value: 'fixed_amount', label: 'Fixed amount' },
+  { value: 'percentage_of_balance', label: 'Percentage of balance' },
+] as const
+
+type CreditCardDetailMetrics = {
+  issuer?: string | null
+  credit_limit?: number | null
+  statement_day?: number | null
+  payment_due_day?: number | null
+  grace_period_days?: number | null
+  autopay_mode?: string | null
+  minimum_payment_rule?: string | null
+  minimum_payment_fixed_amount?: number | null
+  available_credit?: number | null
+  utilization_pct?: number | null
+  installment_outstanding_amount?: number | null
+  total_exposure_amount?: number | null
+}
+
+function parseOptionalNumber(value: string): number | undefined {
+  if (!value.trim()) return undefined
+  const parsed = Number.parseFloat(value)
+  return Number.isFinite(parsed) ? parsed : undefined
 }
 
 function formatMoney(amount: number, currencyCode: string): string {
@@ -328,10 +375,32 @@ export function AccountDetailPage() {
   const [reconcileBusy, setReconcileBusy] = useState(false)
   const [reconcileFlash, setReconcileFlash] = useState<string | null>(null)
   const [reconcileError, setReconcileError] = useState<string | null>(null)
+  const [settingsEditOpen, setSettingsEditOpen] = useState(false)
+  const [settingsBusy, setSettingsBusy] = useState(false)
+  const [settingsFlash, setSettingsFlash] = useState<string | null>(null)
+  const [settingsError, setSettingsError] = useState<string | null>(null)
+  const [metadataRole, setMetadataRole] = useState('asset')
+  const [cardMode, setCardMode] = useState<'standard' | 'credit_card'>('standard')
+  const [metadataCardNetwork, setMetadataCardNetwork] = useState<'generic' | 'visa' | 'mastercard'>(
+    'generic'
+  )
+  const [metadataIssuer, setMetadataIssuer] = useState('')
+  const [metadataCreditLimit, setMetadataCreditLimit] = useState('')
+  const [metadataStatementDay, setMetadataStatementDay] = useState('')
+  const [metadataPaymentDueDay, setMetadataPaymentDueDay] = useState('')
+  const [metadataGracePeriodDays, setMetadataGracePeriodDays] = useState('')
+  const [metadataAutopayMode, setMetadataAutopayMode] = useState<
+    'off' | 'minimum_due' | 'statement_balance' | 'full_balance'
+  >('off')
+  const [metadataMinimumPaymentRule, setMetadataMinimumPaymentRule] = useState<
+    'issuer_default' | 'fixed_amount' | 'percentage_of_balance'
+  >('issuer_default')
+  const [metadataMinimumPaymentFixedAmount, setMetadataMinimumPaymentFixedAmount] = useState('')
   const [transactionToEdit, setTransactionToEdit] = useState<TransactionResponse | null>(null)
   const [accountActivityPeriod, setAccountActivityPeriod] = useState<AccountActivityPeriod>('1m')
 
   const { data: accountsRes } = useListAccountsAccountsGet()
+  const updateAccount = useUpdateAccountAccountsAccountIdPut()
   const accounts =
     accountsRes && 'data' in accountsRes && Array.isArray(accountsRes.data) ? accountsRes.data : []
 
@@ -406,6 +475,11 @@ export function AccountDetailPage() {
 
   const momChange = useMemo(() => {
     if (!account) return { pct: null as number | null, label: 'MoM' as const }
+    const creditCard = account.credit_card as CreditCardDetailMetrics | null | undefined
+    const installmentOutstanding = Math.max(creditCard?.installment_outstanding_amount ?? 0, 0)
+    if (account.subtype === 'credit_card' && installmentOutstanding > 0.005) {
+      return { pct: null as number | null, label: 'MoM' as const }
+    }
     const now = new Date()
     const prior = impliedBalanceAtMonthStart(
       account.current_balance,
@@ -433,14 +507,18 @@ export function AccountDetailPage() {
   }
 
   const network = resolveCardNetwork(account.card_network, account.name)
+  const isCreditCard = account.subtype === 'credit_card'
+  const creditCard = account.credit_card as CreditCardDetailMetrics | null | undefined
   const { inflow, outflow } = accountFlowTotals
+  const installmentOutstanding = Math.max(creditCard?.installment_outstanding_amount ?? 0, 0)
+  const headlineBalance = account.current_balance
 
   const formattedBalanceParts = new Intl.NumberFormat('en-US', {
     style: 'currency',
     currency: account.currency_code,
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
-  }).formatToParts(account.current_balance)
+  }).formatToParts(headlineBalance)
 
   const integerPart = formattedBalanceParts
     .filter((p) => p.type !== 'fraction' && p.type !== 'decimal')
@@ -450,6 +528,99 @@ export function AccountDetailPage() {
     .filter((p) => p.type === 'fraction' || p.type === 'decimal')
     .map((p) => p.value)
     .join('')
+  const accountBadgeLabel = isCreditCard
+    ? `Stmt ${creditCard?.statement_day ?? '—'} · Due ${creditCard?.payment_due_day ?? '—'}`
+    : account.subtype
+      ? account.subtype.replaceAll('_', ' ')
+      : account.currency_code
+  const balanceLabel = isCreditCard ? 'Current balance' : 'Balance'
+  const reconcileButtonLabel = isCreditCard ? 'Adjust current balance' : 'Reconcile balance'
+  const reconcileTitle = isCreditCard ? 'Adjust current card balance' : 'Reconcile current balance'
+  const reconcileDescription = isCreditCard
+    ? 'Enter the signed current credit-card balance as the bank presents it. This balance includes installment commitments that already occupy your available credit.'
+    : 'Enter the current balance from your external record. If it differs from the ledger, a correction entry is posted.'
+
+  function openSettingsEditor() {
+    if (!account) return
+    setMetadataRole(account.type)
+    setCardMode(account.subtype === 'credit_card' ? 'credit_card' : 'standard')
+    setMetadataCardNetwork(account.card_network ?? 'generic')
+    setMetadataIssuer(account.credit_card?.issuer ?? '')
+    setMetadataCreditLimit(
+      account.credit_card?.credit_limit != null ? String(account.credit_card.credit_limit) : ''
+    )
+    setMetadataStatementDay(
+      account.credit_card?.statement_day != null ? String(account.credit_card.statement_day) : ''
+    )
+    setMetadataPaymentDueDay(
+      account.credit_card?.payment_due_day != null
+        ? String(account.credit_card.payment_due_day)
+        : ''
+    )
+    setMetadataGracePeriodDays(
+      account.credit_card?.grace_period_days != null
+        ? String(account.credit_card.grace_period_days)
+        : ''
+    )
+    setMetadataAutopayMode(account.credit_card?.autopay_mode ?? 'off')
+    setMetadataMinimumPaymentRule(account.credit_card?.minimum_payment_rule ?? 'issuer_default')
+    setMetadataMinimumPaymentFixedAmount(
+      account.credit_card?.minimum_payment_fixed_amount != null
+        ? String(account.credit_card.minimum_payment_fixed_amount)
+        : ''
+    )
+    setSettingsError(null)
+    setSettingsFlash(null)
+    setSettingsEditOpen(true)
+  }
+
+  async function submitAccountSettings() {
+    if (!account) return
+    setSettingsBusy(true)
+    setSettingsError(null)
+    setSettingsFlash(null)
+    if (
+      cardMode === 'credit_card' &&
+      metadataMinimumPaymentRule === 'fixed_amount' &&
+      parseOptionalNumber(metadataMinimumPaymentFixedAmount) == null
+    ) {
+      setSettingsError('Enter a fixed minimum payment amount before saving.')
+      setSettingsBusy(false)
+      return
+    }
+    try {
+      await updateAccount.mutateAsync({
+        accountId: account.id,
+        data: {
+          account_role: cardMode === 'credit_card' ? 'liability' : metadataRole,
+          subtype: cardMode === 'credit_card' ? 'credit_card' : null,
+          card_network: metadataCardNetwork,
+          credit_card:
+            cardMode === 'credit_card'
+              ? {
+                  issuer: metadataIssuer.trim() || undefined,
+                  credit_limit: parseOptionalNumber(metadataCreditLimit),
+                  statement_day: parseOptionalNumber(metadataStatementDay),
+                  payment_due_day: parseOptionalNumber(metadataPaymentDueDay),
+                  grace_period_days: parseOptionalNumber(metadataGracePeriodDays),
+                  autopay_mode: metadataAutopayMode,
+                  minimum_payment_rule: metadataMinimumPaymentRule,
+                  minimum_payment_fixed_amount: parseOptionalNumber(
+                    metadataMinimumPaymentFixedAmount
+                  ),
+                }
+              : null,
+        },
+      })
+      await queryClient.invalidateQueries({ queryKey: getListAccountsAccountsGetQueryKey() })
+      setSettingsFlash('Card settings updated.')
+      setSettingsEditOpen(false)
+    } catch (error) {
+      setSettingsError(error instanceof Error ? error.message : 'Failed to update card settings.')
+    } finally {
+      setSettingsBusy(false)
+    }
+  }
 
   async function submitReconcile() {
     if (!account) return
@@ -541,7 +712,7 @@ export function AccountDetailPage() {
               <div className="relative z-10 flex justify-between items-end mt-auto">
                 <div>
                   <div className="text-xs opacity-80 mb-1">{account.name}</div>
-                  <div className="text-xs font-mono opacity-80">08 / 26</div>
+                  <div className="text-xs font-mono opacity-80">{accountBadgeLabel}</div>
                 </div>
                 {network === 'visa' ? (
                   <img src={visaLogoUrl} alt="" className="h-4 w-auto opacity-90" />
@@ -559,7 +730,7 @@ export function AccountDetailPage() {
 
           {/* Middle: Balance & Flow */}
           <div className="flex flex-col justify-center xl:px-8 xl:border-r border-zinc-300/50 flex-1">
-            <div className="text-zinc-600 text-[15px] mb-1">Balance</div>
+            <div className="text-zinc-600 text-[15px] mb-1">{balanceLabel}</div>
             <div className="text-[40px] font-semibold tracking-tight text-zinc-900 mb-2 leading-none">
               {integerPart}
               <span className="text-[24px] text-zinc-600 font-medium">{decimalPart}</span>
@@ -598,6 +769,53 @@ export function AccountDetailPage() {
                 </div>
               </div>
             </div>
+            {isCreditCard ? (
+              <div className="mt-8 grid grid-cols-2 gap-3 xl:grid-cols-4">
+                <div className="rounded-2xl border border-zinc-200/70 bg-white/70 px-4 py-3">
+                  <div className="text-[11px] font-medium uppercase tracking-[0.12em] text-zinc-500">
+                    Credit limit
+                  </div>
+                  <div className="mt-2 text-sm font-semibold text-zinc-900">
+                    {typeof creditCard?.credit_limit === 'number'
+                      ? formatMoney(creditCard.credit_limit, account.currency_code)
+                      : '—'}
+                  </div>
+                </div>
+                <div className="rounded-2xl border border-zinc-200/70 bg-white/70 px-4 py-3">
+                  <div className="text-[11px] font-medium uppercase tracking-[0.12em] text-zinc-500">
+                    Available
+                  </div>
+                  <div className="mt-2 text-sm font-semibold text-zinc-900">
+                    {typeof creditCard?.available_credit === 'number'
+                      ? formatMoney(creditCard.available_credit, account.currency_code)
+                      : '—'}
+                  </div>
+                </div>
+                <div className="rounded-2xl border border-zinc-200/70 bg-white/70 px-4 py-3">
+                  <div className="text-[11px] font-medium uppercase tracking-[0.12em] text-zinc-500">
+                    Utilization
+                  </div>
+                  <div className="mt-2 text-sm font-semibold text-zinc-900">
+                    {typeof creditCard?.utilization_pct === 'number'
+                      ? `${creditCard.utilization_pct.toFixed(1)}%`
+                      : '—'}
+                  </div>
+                </div>
+                <div className="rounded-2xl border border-zinc-200/70 bg-white/70 px-4 py-3">
+                  <div className="text-[11px] font-medium uppercase tracking-[0.12em] text-zinc-500">
+                    Grace / Autopay
+                  </div>
+                  <div className="mt-2 text-sm font-semibold text-zinc-900">
+                    {creditCard?.grace_period_days != null
+                      ? `${creditCard.grace_period_days}d`
+                      : '—'}
+                    {creditCard?.autopay_mode
+                      ? ` · ${creditCard.autopay_mode.replaceAll('_', ' ')}`
+                      : ''}
+                  </div>
+                </div>
+              </div>
+            ) : null}
           </div>
 
           {/* Right: activity chart */}
@@ -625,9 +843,15 @@ export function AccountDetailPage() {
             </div>
 
             <div className="flex shrink-0 items-center gap-3 max-sm:mt-2">
+              {settingsFlash ? (
+                <div className="text-xs font-medium text-emerald-600">{settingsFlash}</div>
+              ) : null}
               {reconcileFlash ? (
                 <div className="text-xs font-medium text-emerald-600">{reconcileFlash}</div>
               ) : null}
+              <Button type="button" variant="outline" size="sm" onClick={openSettingsEditor}>
+                Card setup
+              </Button>
               <Button
                 type="button"
                 variant="outline"
@@ -642,7 +866,7 @@ export function AccountDetailPage() {
                   setReconcileFlash(null)
                 }}
               >
-                Reconcile to statement
+                {reconcileButtonLabel}
               </Button>
             </div>
           </div>
@@ -742,6 +966,228 @@ export function AccountDetailPage() {
           </Dialog>
 
           <Dialog
+            open={settingsEditOpen}
+            onOpenChange={(next) => {
+              if (!next && settingsBusy) return
+              setSettingsEditOpen(next)
+              if (!next) setSettingsError(null)
+            }}
+          >
+            <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-4xl">
+              <DialogHeader>
+                <DialogTitle>Card setup</DialogTitle>
+                <DialogDescription>
+                  Toggle whether this account behaves like a credit card and maintain its billing
+                  metadata here.
+                </DialogDescription>
+              </DialogHeader>
+              <div className="grid gap-4 py-1">
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <div className="flex flex-col gap-2">
+                    <Label htmlFor="account-detail-role">Account role</Label>
+                    <Select value={metadataRole} onValueChange={setMetadataRole}>
+                      <SelectTrigger id="account-detail-role" className="w-full">
+                        <SelectValue placeholder="Select role" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectGroup>
+                          <SelectItem value="asset">Asset</SelectItem>
+                          <SelectItem value="liability">Liability</SelectItem>
+                        </SelectGroup>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="flex flex-col gap-2">
+                    <Label htmlFor="account-detail-card-mode">Card mode</Label>
+                    <Select
+                      value={cardMode}
+                      onValueChange={(value) => setCardMode(value as 'standard' | 'credit_card')}
+                    >
+                      <SelectTrigger id="account-detail-card-mode" className="w-full">
+                        <SelectValue placeholder="Select mode" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectGroup>
+                          <SelectItem value="standard">Standard account</SelectItem>
+                          <SelectItem value="credit_card">Credit card</SelectItem>
+                        </SelectGroup>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="flex flex-col gap-2 sm:col-span-2">
+                    <Label htmlFor="account-detail-card-network">Card brand</Label>
+                    <Select
+                      value={metadataCardNetwork}
+                      onValueChange={(value) =>
+                        setMetadataCardNetwork(value as 'generic' | 'visa' | 'mastercard')
+                      }
+                    >
+                      <SelectTrigger id="account-detail-card-network" className="w-full">
+                        <SelectValue placeholder="Select card brand" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectGroup>
+                          <SelectItem value="generic">None / other</SelectItem>
+                          <SelectItem value="visa">Visa</SelectItem>
+                          <SelectItem value="mastercard">Mastercard</SelectItem>
+                        </SelectGroup>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                </div>
+
+                {cardMode === 'credit_card' ? (
+                  <div className="grid grid-cols-1 gap-4 rounded-2xl border border-zinc-200/70 bg-zinc-50/70 p-4 lg:grid-cols-2">
+                    <div className="flex flex-col gap-2">
+                      <Label htmlFor="account-detail-issuer">Issuer</Label>
+                      <Input
+                        id="account-detail-issuer"
+                        value={metadataIssuer}
+                        onChange={(e) => setMetadataIssuer(e.target.value)}
+                        placeholder="e.g. HSBC"
+                        autoComplete="off"
+                      />
+                    </div>
+                    <div className="flex flex-col gap-2">
+                      <Label htmlFor="account-detail-credit-limit">Credit limit</Label>
+                      <Input
+                        id="account-detail-credit-limit"
+                        value={metadataCreditLimit}
+                        onChange={(e) => setMetadataCreditLimit(e.target.value)}
+                        placeholder="e.g. 50000"
+                        inputMode="decimal"
+                        autoComplete="off"
+                      />
+                    </div>
+                    <MonthlyDayPickerField
+                      id="account-detail-statement-day"
+                      label="Statement day"
+                      value={metadataStatementDay}
+                      onChange={setMetadataStatementDay}
+                      description="This remains a recurring monthly statement day stored as 1-31 in the backend."
+                      emptyLabel="No statement day selected"
+                    />
+                    <MonthlyDayPickerField
+                      id="account-detail-payment-due-day"
+                      label="Payment due day"
+                      value={metadataPaymentDueDay}
+                      onChange={setMetadataPaymentDueDay}
+                      description="This remains a recurring monthly due day stored as 1-31 in the backend."
+                      emptyLabel="No payment due day selected"
+                    />
+                    <div className="flex flex-col gap-2">
+                      <Label htmlFor="account-detail-grace-days">Grace period (days)</Label>
+                      <Input
+                        id="account-detail-grace-days"
+                        value={metadataGracePeriodDays}
+                        onChange={(e) => setMetadataGracePeriodDays(e.target.value)}
+                        placeholder="e.g. 25"
+                        inputMode="numeric"
+                        autoComplete="off"
+                      />
+                      <FieldDescription>
+                        Days between statement closing and the payment due date when paying the full
+                        statement balance should avoid interest.
+                      </FieldDescription>
+                    </div>
+                    <div className="flex flex-col gap-2">
+                      <Label htmlFor="account-detail-autopay">Autopay</Label>
+                      <Select
+                        value={metadataAutopayMode}
+                        onValueChange={(value) =>
+                          setMetadataAutopayMode(
+                            value as 'off' | 'minimum_due' | 'statement_balance' | 'full_balance'
+                          )
+                        }
+                      >
+                        <SelectTrigger id="account-detail-autopay" className="w-full">
+                          <SelectValue placeholder="Autopay" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectGroup>
+                            {AUTOPAY_MODE_OPTIONS.map(({ value, label }) => (
+                              <SelectItem key={value} value={value}>
+                                {label}
+                              </SelectItem>
+                            ))}
+                          </SelectGroup>
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    <div className="flex flex-col gap-2 sm:col-span-2">
+                      <Label htmlFor="account-detail-minimum-rule">Minimum payment rule</Label>
+                      <Select
+                        value={metadataMinimumPaymentRule}
+                        onValueChange={(value) =>
+                          setMetadataMinimumPaymentRule(
+                            value as 'issuer_default' | 'fixed_amount' | 'percentage_of_balance'
+                          )
+                        }
+                      >
+                        <SelectTrigger id="account-detail-minimum-rule" className="w-full">
+                          <SelectValue placeholder="Minimum payment rule" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectGroup>
+                            {MINIMUM_PAYMENT_RULE_OPTIONS.map(({ value, label }) => (
+                              <SelectItem key={value} value={value}>
+                                {label}
+                              </SelectItem>
+                            ))}
+                          </SelectGroup>
+                        </SelectContent>
+                      </Select>
+                      <FieldDescription>
+                        Issuer default uses the bank rule. Fixed amount requires a concrete amount
+                        below.
+                      </FieldDescription>
+                    </div>
+                    {metadataMinimumPaymentRule === 'fixed_amount' ? (
+                      <div className="flex flex-col gap-2 sm:col-span-2">
+                        <Label htmlFor="account-detail-minimum-fixed-amount">
+                          Fixed minimum payment amount
+                        </Label>
+                        <Input
+                          id="account-detail-minimum-fixed-amount"
+                          value={metadataMinimumPaymentFixedAmount}
+                          onChange={(e) => setMetadataMinimumPaymentFixedAmount(e.target.value)}
+                          placeholder="e.g. 500"
+                          inputMode="decimal"
+                          required={metadataMinimumPaymentRule === 'fixed_amount'}
+                          autoComplete="off"
+                        />
+                      </div>
+                    ) : null}
+                    <div className="sm:col-span-2">
+                      <FieldDescription>
+                        Statement day and payment due day are recurring monthly day numbers, not
+                        one-off dates. The calendar is only a safer way to pick that day-of-month.
+                      </FieldDescription>
+                    </div>
+                  </div>
+                ) : null}
+
+                {settingsError ? (
+                  <div className="text-sm font-medium text-red-600">{settingsError}</div>
+                ) : null}
+              </div>
+              <DialogFooter>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setSettingsEditOpen(false)}
+                  disabled={settingsBusy}
+                >
+                  Cancel
+                </Button>
+                <Button type="button" onClick={submitAccountSettings} disabled={settingsBusy}>
+                  {settingsBusy ? 'Saving...' : 'Save setup'}
+                </Button>
+              </DialogFooter>
+            </DialogContent>
+          </Dialog>
+
+          <Dialog
             open={balanceEditOpen}
             onOpenChange={(next) => {
               if (!next && reconcileBusy) return
@@ -751,11 +1197,8 @@ export function AccountDetailPage() {
           >
             <DialogContent className="sm:max-w-md">
               <DialogHeader>
-                <DialogTitle>Reconcile to statement</DialogTitle>
-                <DialogDescription>
-                  Enter the ending balance from your statement. If it differs from the ledger, a
-                  correction entry is posted.
-                </DialogDescription>
+                <DialogTitle>{reconcileTitle}</DialogTitle>
+                <DialogDescription>{reconcileDescription}</DialogDescription>
               </DialogHeader>
               <div className="flex flex-col gap-3">
                 <div className="flex flex-col gap-1.5">
