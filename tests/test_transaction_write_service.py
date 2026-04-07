@@ -83,3 +83,44 @@ async def test_update_transaction_preserves_explicit_nulls_through_service(monke
     assert captured_payload["fx_fee_amount"] is None
     assert captured_payload["fx_fee_currency"] is None
     assert captured_payload["fx_rate_source"] is None
+
+
+@pytest.mark.asyncio
+async def test_resolve_expense_category_none_skips_resolve(monkeypatch) -> None:
+    async def _no_resolve(**_kwargs):
+        raise AssertionError("unexpected _resolve_category_id")
+
+    service = TransactionWriteService()
+    monkeypatch.setattr(service, "_resolve_category_id", _no_resolve)
+
+    out = await service.resolve_expense_category_id(
+        session=object(),
+        ledger_id=uuid4(),
+        category_id=None,
+    )
+    assert out is None
+
+
+@pytest.mark.asyncio
+async def test_resolve_expense_category_uses_expense_type(monkeypatch) -> None:
+    captured: dict[str, object] = {}
+
+    async def _fake_resolve(**kwargs):
+        captured.update(kwargs)
+        return "cat-uuid-str"
+
+    service = TransactionWriteService()
+    monkeypatch.setattr(service, "_resolve_category_id", _fake_resolve)
+
+    lid = uuid4()
+    sess = object()
+    out = await service.resolve_expense_category_id(
+        session=sess,
+        ledger_id=lid,
+        category_id="550e8400-e29b-41d4-a716-446655440000",
+    )
+    assert out == "cat-uuid-str"
+    assert captured["session"] is sess
+    assert captured["ledger_id"] == lid
+    assert captured["transaction_type"] == "expense"
+    assert captured["category_id"] == "550e8400-e29b-41d4-a716-446655440000"

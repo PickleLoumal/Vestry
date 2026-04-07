@@ -11,12 +11,17 @@ from typing import Any
 
 from sqlalchemy import select
 
-from vestry.application.services.recurring_journal import build_subscription_charge_payload
+from vestry.application.services.recurring_journal import (
+    build_subscription_charge_payload,
+)
 from vestry.application.services.transaction_write import TransactionWriteService
 from vestry.ledger.db import session_scope
-from vestry.ledger.models import AccountModel, CategoryModel, SubscriptionModel
+from vestry.ledger.models import AccountModel, SubscriptionModel
 from vestry.ledger.repositories.base import LedgerRepositoryBase
 from vestry.ledger.repositories.fx import LedgerFxService
+from vestry.logging import get_logger
+
+logger = get_logger(__name__)
 
 
 class LedgerSubscriptionRepository(LedgerRepositoryBase):
@@ -72,6 +77,14 @@ class LedgerSubscriptionRepository(LedgerRepositoryBase):
     ) -> dict[str, Any]:
         async with session_scope() as session:
             ledger_id = await self._resolve_ledger_id(session)
+            category_uuid = self._coerce_uuid(category_id)
+            if category_uuid is not None:
+                write = self._get_write_service()
+                await write.resolve_expense_category_id(
+                    session=session,
+                    ledger_id=ledger_id,
+                    category_id=self._uuid_str(category_uuid),
+                )
             row = SubscriptionModel(
                 ledger_id=ledger_id,
                 name=name,
@@ -79,7 +92,7 @@ class LedgerSubscriptionRepository(LedgerRepositoryBase):
                 currency=currency.upper(),
                 frequency=frequency,
                 next_billing_date=next_billing_date,
-                category_id=self._coerce_uuid(category_id),
+                category_id=category_uuid,
                 account_id=self._coerce_uuid(account_id),
                 auto_post=auto_post,
                 active=active,
@@ -111,7 +124,15 @@ class LedgerSubscriptionRepository(LedgerRepositoryBase):
                 elif key in {"next_billing_date"} and value is not None:
                     row.next_billing_date = value
                 elif key in {"category_id"}:
-                    row.category_id = self._coerce_uuid(value)
+                    new_cat = self._coerce_uuid(value)
+                    if new_cat is not None:
+                        write = self._get_write_service()
+                        await write.resolve_expense_category_id(
+                            session=session,
+                            ledger_id=ledger_id,
+                            category_id=self._uuid_str(new_cat),
+                        )
+                    row.category_id = new_cat
                 elif key in {"account_id"} and value is not None:
                     row.account_id = self._coerce_uuid(value)
                 elif key in {"auto_post", "active"} and value is not None:
@@ -161,61 +182,72 @@ class LedgerSubscriptionRepository(LedgerRepositoryBase):
                 account = await session.get(AccountModel, row.account_id)
                 if account is None:
                     continue
-                settled_amount = None
-                executed_fx_rate = None
-                if row.currency.upper() != account.currency.upper():
-                    executed_fx_rate = await fx_service.get_rate(
-                        row.currency,
-                        account.currency,
-                        as_of=posted_date,
-                        session=session,
-                        ledger_id=ledger_id,
+                try:
+                    async with session.begin_nested():
+                        settled_amount = None
+                        executed_fx_rate = None
+                        if row.currency.upper() != account.currency.upper():
+                            executed_fx_rate = await fx_service.get_rate(
+                                row.currency,
+                                account.currency,
+                                as_of=posted_date,
+                                session=session,
+                                ledger_id=ledger_id,
+                            )
+                            settled_amount = await fx_service.convert_amount(
+                                row.amount,
+                                row.currency,
+                                account.currency,
+                                as_of=posted_date,
+                                session=session,
+                                ledger_id=ledger_id,
+                            )
+
+                        payload = build_subscription_charge_payload(
+                            subscription_id=self._uuid_str(row.id) or "",
+                            name=row.name,
+                            amount=row.amount,
+                            billing_currency=row.currency,
+                            settlement_account_id=self._uuid_str(account.id) or "",
+                            settlement_currency=account.currency,
+                            category_id=self._uuid_str(row.category_id),
+                            posted_date=posted_date,
+                            settled_amount=settled_amount,
+                            executed_fx_rate=executed_fx_rate,
+                            fx_rate_source="fx_rates",
+                            tags=[],
+                        )
+                        result = await write_service.create_transaction(
+                            payload,
+                            session=session,
+                            ledger_id=ledger_id,
+                        )
+
+                        next_date = posted_date
+                        while next_date <= run_date:
+                            next_date = self._advance_billing_date(
+                                next_date, row.frequency
+                            )
+                        row.next_billing_date = next_date
+
+                        posted.append(
+                            {
+                                "subscription_id": self._uuid_str(row.id),
+                                "transaction_id": result["transaction"]["id"],
+                                "name": row.name,
+                                "amount": float(row.amount),
+                                "currency": row.currency,
+                                "posted_date": posted_date.isoformat(),
+                                "next_billing_date": next_date.isoformat(),
+                            }
+                        )
+                except Exception as exc:
+                    logger.warning(
+                        "subscription_auto_post_item_failed",
+                        subscription_id=self._uuid_str(row.id),
+                        name=row.name,
+                        error=str(exc),
                     )
-                    settled_amount = await fx_service.convert_amount(
-                        row.amount,
-                        row.currency,
-                        account.currency,
-                        as_of=posted_date,
-                        session=session,
-                        ledger_id=ledger_id,
-                    )
-
-                payload = build_subscription_charge_payload(
-                    subscription_id=self._uuid_str(row.id) or "",
-                    name=row.name,
-                    amount=row.amount,
-                    billing_currency=row.currency,
-                    settlement_account_id=self._uuid_str(account.id) or "",
-                    settlement_currency=account.currency,
-                    category_id=self._uuid_str(row.category_id),
-                    posted_date=posted_date,
-                    settled_amount=settled_amount,
-                    executed_fx_rate=executed_fx_rate,
-                    fx_rate_source="fx_rates",
-                    tags=[],
-                )
-                result = await write_service.create_transaction(
-                    payload,
-                    session=session,
-                    ledger_id=ledger_id,
-                )
-
-                next_date = posted_date
-                while next_date <= run_date:
-                    next_date = self._advance_billing_date(next_date, row.frequency)
-                row.next_billing_date = next_date
-
-                posted.append(
-                    {
-                        "subscription_id": self._uuid_str(row.id),
-                        "transaction_id": result["transaction"]["id"],
-                        "name": row.name,
-                        "amount": float(row.amount),
-                        "currency": row.currency,
-                        "posted_date": posted_date.isoformat(),
-                        "next_billing_date": next_date.isoformat(),
-                    }
-                )
 
         return {
             "as_of": run_date.isoformat(),

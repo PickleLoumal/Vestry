@@ -156,11 +156,8 @@ def _match_category_reference(
     candidates = [
         category
         for category in categories
-        if category.get("is_leaf", True)
-        and (
-            transaction_type not in {"expense", "income"}
-            or str(category.get("type") or "") == transaction_type
-        )
+        if transaction_type not in {"expense", "income"}
+        or str(category.get("type") or "") == transaction_type
     ]
 
     exact_path_matches = [

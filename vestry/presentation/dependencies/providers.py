@@ -325,8 +325,7 @@ def get_bookkeeping_schema_provider():
         category_lines = [
             f"Category [{category_type}]: {path}"
             for category in categories
-            if category.get("is_leaf", True)
-            and isinstance((path := category.get("full_path") or category.get("name")), str)
+            if isinstance((path := category.get("full_path") or category.get("name")), str)
             and path.strip()
             and isinstance((category_type := category.get("type") or "unknown"), str)
         ]

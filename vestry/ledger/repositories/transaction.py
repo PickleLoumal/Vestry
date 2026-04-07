@@ -403,15 +403,6 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
         if row.type != desired_type:
             raise ValueError("Category type does not match transaction type")
 
-        child_exists = await session.scalar(
-            select(CategoryModel.id).where(
-                CategoryModel.parent_id == row.id,
-            )
-            .limit(1)
-        )
-        if child_exists is not None:
-            raise ValueError("Transactions must reference a leaf category")
-
         return row.id
 
     async def _map_many(self, session, rows: list[TransactionModel]) -> list[Transaction]:

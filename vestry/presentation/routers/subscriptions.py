@@ -50,17 +50,20 @@ async def create_subscription(
     request: SubscriptionCreateRequest,
 ) -> SubscriptionResponse:
     repo = _repo()
-    row = await repo.create(
-        name=request.name,
-        amount=request.amount,
-        currency=request.currency,
-        frequency=request.frequency,
-        next_billing_date=request.next_billing_date,
-        category_id=request.category_id,
-        account_id=request.account_id,
-        auto_post=request.auto_post,
-        active=request.active,
-    )
+    try:
+        row = await repo.create(
+            name=request.name,
+            amount=request.amount,
+            currency=request.currency,
+            frequency=request.frequency,
+            next_billing_date=request.next_billing_date,
+            category_id=request.category_id,
+            account_id=request.account_id,
+            auto_post=request.auto_post,
+            active=request.active,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     return SubscriptionResponse.model_validate(row)
 
 
@@ -74,7 +77,10 @@ async def update_subscription(
     subscription_id: str = Path(..., description="Subscription ID"),
 ) -> SubscriptionResponse:
     repo = _repo()
-    row = await repo.update(subscription_id, **request.model_dump(exclude_none=True))
+    try:
+        row = await repo.update(subscription_id, **request.model_dump(exclude_none=True))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     if row is None:
         raise HTTPException(status_code=404, detail="Subscription not found")
     return SubscriptionResponse.model_validate(row)

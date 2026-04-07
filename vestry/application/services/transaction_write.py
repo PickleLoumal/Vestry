@@ -5,7 +5,6 @@ Journal-backed transaction write service with TransactionModel compatibility pro
 from __future__ import annotations
 
 import uuid
-from datetime import date
 from decimal import Decimal
 from typing import Any
 
@@ -470,6 +469,29 @@ class TransactionWriteService(LedgerRepositoryBase):
             raise ValueError("Account not found")
         return mapped
 
+    async def resolve_expense_category_id(
+        self,
+        *,
+        session,
+        ledger_id,
+        category_id: str | None,
+    ) -> str | None:
+        """
+        Validate and resolve an expense category for the ledger (type + ownership).
+
+        Categories are modeled as 分类 → 子分类; postings use the category row the user
+        selected at any depth. Subscription and manual writes share this via
+        `create_transaction`.
+        """
+        if not category_id:
+            return None
+        return await self._resolve_category_id(
+            session=session,
+            ledger_id=ledger_id,
+            transaction_type="expense",
+            category_id=category_id,
+        )
+
     async def _resolve_category_id(
         self,
         *,
@@ -491,14 +513,6 @@ class TransactionWriteService(LedgerRepositoryBase):
         category_type = "income" if transaction_type == "income" else "expense"
         if row.type != category_type:
             raise ValueError("Category type does not match transaction type")
-
-        child_exists = await session.scalar(
-            select(CategoryModel.id)
-            .where(CategoryModel.parent_id == row.id)
-            .limit(1)
-        )
-        if child_exists is not None:
-            raise ValueError("Transactions must reference a leaf category")
 
         return self._uuid_str(row.id)
 
