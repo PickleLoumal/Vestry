@@ -14,11 +14,13 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from vestry.application.services.transaction_write import TransactionWriteService
 from vestry.ledger.repositories.analytics import LedgerAnalyticsRepository
 from vestry.ledger.repositories.transaction import LedgerTransactionRepository
-from vestry.ledger.tag_query import CANONICAL_LEDGER_TAGS, TAG_QUERY_UNTAGGED
+from vestry.ledger.tag_query import CANONICAL_LEDGER_TAGS, TAG_QUERY_UNTAGGED, normalize_tags_for_api
 from vestry.presentation.dependencies import verify_bearer_token
 from vestry.presentation.schemas.transactions import (
     AccountsForTypeResponse,
     AllAccountsResponse,
+    BusinessTagCountItem,
+    BusinessTagsResponse,
     TransactionCategoryBreakdownItem,
     TransactionCategoryBreakdownResponse,
     TransactionCreateRequest,
@@ -65,6 +67,26 @@ def _map_request_type(tx_type: str) -> str:
 # =============================================================================
 # Transaction CRUD
 # =============================================================================
+
+
+@router.get(
+    "/business-tags",
+    response_model=BusinessTagsResponse,
+    dependencies=[Depends(verify_bearer_token)],
+)
+async def list_business_tags() -> BusinessTagsResponse:
+    """Distinct business budget tags from stored transactions, with counts."""
+    try:
+        repo = _get_repo()
+        payload = await repo.list_business_tag_counts()
+        return BusinessTagsResponse(
+            tags=[BusinessTagCountItem(**item) for item in payload["tags"]],
+            total_transactions_with_business_tag=int(
+                payload["total_transactions_with_business_tag"]
+            ),
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
 
 
 @router.get("/raw", dependencies=[Depends(verify_bearer_token)])
@@ -171,7 +193,7 @@ async def list_transactions(
                     category_id=tx.category_id,
                     category_name=tx.category_name,
                     category_path=tx.category_path,
-                    tags=tx.tags,
+                    tags=normalize_tags_for_api(tx.tags),
                     exclude_from_budget=tx.exclude_from_budget,
                     exclude_from_ei=tx.exclude_from_ei,
                 )

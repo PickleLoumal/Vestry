@@ -27,6 +27,7 @@ from vestry.ledger.models import (
 )
 from vestry.ledger.repositories.analytics import LedgerAnalyticsRepository
 from vestry.ledger.repositories.base import LedgerRepositoryBase
+from vestry.ledger.tag_query import normalize_transaction_tags_for_write
 
 
 class TransactionWriteService(LedgerRepositoryBase):
@@ -307,7 +308,7 @@ class TransactionWriteService(LedgerRepositoryBase):
             "counter_account_id": self._uuid_str(destination_row.id) if destination_row is not None else None,
             "category_id": category_id,
             "description": command.description,
-            "tags": list(payload.get("tags") or []),
+            "tags": normalize_transaction_tags_for_write(list(payload.get("tags") or [])),
             "external_ref": payload.get("external_ref"),
             "exclude_from_budget": bool(payload.get("exclude_from_budget", False)),
             "exclude_from_ei": bool(payload.get("exclude_from_ei", False)),

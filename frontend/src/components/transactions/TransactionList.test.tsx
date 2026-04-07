@@ -1,0 +1,142 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { render, screen } from '@testing-library/react'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+// ─── Hoisted mocks ────────────────────────────────────────────────────────────
+
+const transactionApiMocks = vi.hoisted(() => ({
+  useTransactionsList: vi.fn(),
+  useTransactionSummary: vi.fn(),
+}))
+
+const businessTagsMocks = vi.hoisted(() => ({
+  useTransactionBusinessTags: vi.fn(),
+}))
+
+vi.mock('./api', async () => {
+  const actual = await vi.importActual<typeof import('./api')>('./api')
+  return {
+    ...actual,
+    useTransactionsList: transactionApiMocks.useTransactionsList,
+    useTransactionSummary: transactionApiMocks.useTransactionSummary,
+  }
+})
+
+vi.mock('./useTransactionBusinessTags', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./useTransactionBusinessTags')>()
+  return {
+    ...actual,
+    useTransactionBusinessTags: businessTagsMocks.useTransactionBusinessTags,
+  }
+})
+
+// ─── Fixtures ─────────────────────────────────────────────────────────────────
+
+const BUSINESS_TAGS_PAYLOAD = {
+  tags: [
+    { tag: '固定支出', count: 10 },
+    { tag: '日常开支', count: 25 },
+    { tag: '意外支出', count: 3 },
+  ],
+  total_transactions_with_business_tag: 38,
+}
+
+const EMPTY_SUMMARY = { income: 0, expense: 0, balance: 0, entries: 0 }
+
+const EMPTY_LIST = { transactions: [], total: 0, page: 1, limit: 50 }
+
+// ─── Helpers ──────────────────────────────────────────────────────────────────
+
+function makeQueryClient() {
+  return new QueryClient({ defaultOptions: { queries: { retry: false } } })
+}
+
+function renderWithClient(ui: React.ReactElement) {
+  const qc = makeQueryClient()
+  return render(<QueryClientProvider client={qc}>{ui}</QueryClientProvider>)
+}
+
+// ─── Tests ────────────────────────────────────────────────────────────────────
+
+describe('TransactionList — tag filter tabs', () => {
+  beforeEach(() => {
+    transactionApiMocks.useTransactionsList.mockReturnValue({
+      data: EMPTY_LIST,
+      isPending: false,
+      isError: false,
+      refetch: vi.fn(),
+    })
+    transactionApiMocks.useTransactionSummary.mockReturnValue({
+      data: EMPTY_SUMMARY,
+      isPending: false,
+      isError: false,
+      error: undefined,
+    })
+  })
+
+  it('renders All and untagged sentinel tabs alongside API-driven business tags', async () => {
+    businessTagsMocks.useTransactionBusinessTags.mockReturnValue({
+      data: BUSINESS_TAGS_PAYLOAD,
+      isLoading: false,
+    })
+
+    const { TransactionList } = await import('./TransactionList')
+    renderWithClient(<TransactionList />)
+
+    // Static tabs
+    expect(screen.getByRole('tab', { name: 'All' })).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: '未分类' })).toBeInTheDocument()
+
+    // API-driven business tags
+    expect(screen.getByRole('tab', { name: '固定支出' })).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: '日常开支' })).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: '意外支出' })).toBeInTheDocument()
+  })
+
+  it('does not render __untagged__ as a visible tab label', async () => {
+    businessTagsMocks.useTransactionBusinessTags.mockReturnValue({
+      data: BUSINESS_TAGS_PAYLOAD,
+      isLoading: false,
+    })
+
+    const { TransactionList } = await import('./TransactionList')
+    renderWithClient(<TransactionList />)
+
+    // The sentinel value should not appear as visible text
+    expect(screen.queryByText('__untagged__')).not.toBeInTheDocument()
+  })
+
+  it('falls back to BUSINESS_TAG_FALLBACK tabs when API returns empty', async () => {
+    businessTagsMocks.useTransactionBusinessTags.mockReturnValue({
+      data: { tags: [], total_transactions_with_business_tag: 0 },
+      isLoading: false,
+    })
+
+    const { TransactionList } = await import('./TransactionList')
+    renderWithClient(<TransactionList />)
+
+    expect(screen.getByRole('tab', { name: 'All' })).toBeInTheDocument()
+    // Fallback tags should appear
+    expect(screen.getByRole('tab', { name: '固定支出' })).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: '日常开支' })).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: '意外支出' })).toBeInTheDocument()
+  })
+
+  it('shows All and untagged tabs while API is loading (undefined data)', async () => {
+    businessTagsMocks.useTransactionBusinessTags.mockReturnValue({
+      data: undefined,
+      isLoading: true,
+    })
+
+    const { TransactionList } = await import('./TransactionList')
+    renderWithClient(<TransactionList />)
+
+    expect(screen.getByRole('tab', { name: 'All' })).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: '未分类' })).toBeInTheDocument()
+  })
+
+  it('TAG_FILTER_UNTAGGED export matches backend sentinel', async () => {
+    const { TAG_FILTER_UNTAGGED } = await import('./TransactionList')
+    expect(TAG_FILTER_UNTAGGED).toBe('__untagged__')
+  })
+})

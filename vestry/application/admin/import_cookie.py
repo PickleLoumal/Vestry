@@ -312,12 +312,8 @@ def _merge_row_tags(*rows: CookieRow) -> list[str]:
 
 
 def _row_tags(row: CookieRow) -> list[str]:
-    tags = _merge_tags(row.tags, row.ledger_tag)
-    for refund_id in row.metadata.original_refund_bill_ids:
-        refund_tag = f"cookie_refund_of:{refund_id}"
-        if refund_tag not in tags:
-            tags.append(refund_tag)
-    return tags
+    """User-visible tags only; refund linkage stays in row metadata, not transaction.tags."""
+    return _merge_tags(row.tags, row.ledger_tag)
 
 
 def _fallback_cookie_id(row: CookieRow) -> str:
@@ -429,10 +425,6 @@ def _is_balance_update_row(row: CookieRow) -> bool:
 
 def _build_balance_update_payload(row: CookieRow, account: AccountSnapshot) -> dict[str, Any]:
     payload = _build_row_payload(row, account)
-    tags = list(payload.get("tags") or [])
-    if "cookie_balance_update" not in tags:
-        tags.append("cookie_balance_update")
-    payload["tags"] = tags
     payload["exclude_from_budget"] = True
     payload["exclude_from_ei"] = True
     return payload

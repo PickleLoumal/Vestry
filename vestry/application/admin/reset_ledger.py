@@ -93,6 +93,10 @@ def _transaction_tags(source_ledger_tag: str) -> list[str]:
     return tags
 
 
+def _category_type_for_flow(flow: str) -> str:
+    return "income" if (flow or "").strip() == "收入" else "expense"
+
+
 def _parse_transfer_destination(memo: str) -> str | None:
     m = re.search(r"[从自]\s*[「『\"]([^」』\"]+)[」』\"]", memo)
     if m:
@@ -313,10 +317,10 @@ async def reset_from_cookie_csv(csv_path: Path, *, apply: bool) -> dict[str, Any
         net = nets.get(name, Decimal("0"))
         opening_balances[name] = target - net
 
-    cat_set: set[str] = set()
+    cat_set: set[tuple[str, str]] = set()
     for tx in normal_txs:
         if not tx["is_transfer"]:
-            cat_set.add(tx["category"])
+            cat_set.add((tx["category"], _category_type_for_flow(tx["flow"])))
 
     dry_run_summary = {
         "dry_run": not apply,
@@ -365,16 +369,17 @@ async def reset_from_cookie_csv(csv_path: Path, *, apply: bool) -> dict[str, Any
             await session.flush()
             account_map[name] = account.id
 
-        category_map: dict[str, uuid.UUID] = {}
-        for cname in sorted(cat_set):
+        category_map: dict[tuple[str, str], uuid.UUID] = {}
+        for cname, ctype in sorted(cat_set):
             cat = CategoryModel(
                 ledger_id=ledger_id,
                 name=cname,
-                type="expense",
+                type=ctype,
+                is_budgetable=ctype == "expense",
             )
             session.add(cat)
             await session.flush()
-            category_map[cname] = cat.id
+            category_map[(cname, ctype)] = cat.id
 
         inserted = 0
         skipped = 0
@@ -384,9 +389,8 @@ async def reset_from_cookie_csv(csv_path: Path, *, apply: bool) -> dict[str, Any
             if not acc_id:
                 skipped += 1
                 continue
-            cat_id = category_map.get(tx["category"])
-
-            tx_type = "income" if tx["flow"] == "收入" else "expense"
+            tx_type = _category_type_for_flow(tx["flow"])
+            cat_id = category_map.get((tx["category"], tx_type))
 
             txm = TransactionModel(
                 ledger_id=ledger_id,

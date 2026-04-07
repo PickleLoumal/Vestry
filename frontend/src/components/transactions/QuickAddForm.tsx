@@ -10,6 +10,11 @@ import { type TransactionType, TransactionTypeSelector } from './TransactionType
 import { useAccountsForType, useCreateTransaction } from './api'
 import { buildCategoryTree, getCategoryIcon, resolveActiveParentCategoryId } from './categoryUi'
 import type { TransactionParseResponse } from './types'
+import {
+  BUSINESS_TAG_FALLBACK,
+  resolveBusinessTagOptions,
+  useTransactionBusinessTags,
+} from './useTransactionBusinessTags'
 
 interface QuickAddFormProps {
   prefillFromParse?: TransactionParseResponse | null
@@ -20,17 +25,11 @@ interface QuickAddFormProps {
   className?: string
 }
 
-const TAG_OPTIONS = ['日常开支', '固定支出', '意外支出'] as const
-type LedgerTag = (typeof TAG_OPTIONS)[number]
-const DEFAULT_TAG: LedgerTag = '日常开支'
+const DEFAULT_TAG = BUSINESS_TAG_FALLBACK[0]
 
-function isLedgerTag(tag: string): tag is LedgerTag {
-  return TAG_OPTIONS.includes(tag as LedgerTag)
-}
-
-function resolveFormTag(selectedTag: string): LedgerTag {
-  if (isLedgerTag(selectedTag)) return selectedTag
-  return DEFAULT_TAG
+function resolveFormTag(selectedTag: string, tagOptions: string[]): string {
+  if (tagOptions.includes(selectedTag)) return selectedTag
+  return tagOptions[0] ?? DEFAULT_TAG
 }
 
 function getTodayISO(): string {
@@ -61,20 +60,25 @@ export function QuickAddForm({
   const [destinationAccountId, setDestinationAccountId] = useState('')
   const [categoryId, setCategoryId] = useState('')
   const [activeParentCategoryId, setActiveParentCategoryId] = useState('')
-  const [formTag, setFormTag] = useState<string>(() => resolveFormTag(selectedTag))
+  const [formTag, setFormTag] = useState<string>(() => resolveFormTag(selectedTag, [...BUSINESS_TAG_FALLBACK]))
 
   // API queries
   const { data: accountsData, isLoading: accountsLoading } = useAccountsForType(type)
   const createTransaction = useCreateTransaction()
+  const { data: businessTagsData } = useTransactionBusinessTags()
+  const tagOptions = useMemo(
+    () => resolveBusinessTagOptions(businessTagsData),
+    [businessTagsData]
+  )
 
   // Fetch ALL categories (not ledger-scoped) — categories are shared across ledgers
   const { data: categoriesRes } = useListCategoriesCategoriesGet()
 
   useEffect(() => {
-    if (isLedgerTag(selectedTag)) {
+    if (tagOptions.includes(selectedTag)) {
       setFormTag(selectedTag)
     }
-  }, [selectedTag])
+  }, [selectedTag, tagOptions])
 
   // Populate form when AI parse result is provided (create mode with prefill)
   useEffect(() => {
@@ -153,7 +157,7 @@ export function QuickAddForm({
     setSourceAccountId('')
     setDestinationAccountId('')
     setType('expense')
-    setFormTag(resolveFormTag(selectedTag))
+    setFormTag(resolveFormTag(selectedTag, tagOptions))
   }
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -243,7 +247,7 @@ export function QuickAddForm({
   const destinationAccounts = accountsData?.destination_accounts || []
   const transferAccountsValid =
     type !== 'transfer' || (!!destinationAccountId && destinationAccountId !== sourceAccountId)
-  const createTags = [formTag]
+  const createTags = formTag ? [formTag] : []
 
   return (
     <div
@@ -629,7 +633,7 @@ export function QuickAddForm({
                     : 'border-zinc-100 focus:border-zinc-900 text-zinc-900'
                 )}
               >
-                {TAG_OPTIONS.map((tag) => (
+                {tagOptions.map((tag) => (
                   <option key={tag} value={tag} className="text-zinc-900">
                     {tag}
                   </option>

@@ -325,7 +325,7 @@ class InstallmentSettlementService(LedgerRepositoryBase):
                         fx_fee_amount=installment.fee_per_period if installment.fee_per_period else None,
                         fx_fee_currency=account.currency if installment.fee_per_period else None,
                         fx_rate_source="fx_rates" if executed_fx_rate is not None else None,
-                        tags=["installment", "settle"],
+                        tags=[],
                         exclude_from_budget=installment.exclude_from_budget,
                         exclude_from_ei=installment.exclude_from_ei,
                     )

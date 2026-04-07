@@ -1,0 +1,187 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { render, screen } from '@testing-library/react'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+// Prevent localStorage access at module init (ApiClient singleton)
+vi.mock('@/shared/api/client', () => ({
+  apiClient: { get: vi.fn(), post: vi.fn(), put: vi.fn(), delete: vi.fn() },
+  ApiClient: vi.fn(),
+}))
+
+// ─── Hoisted mocks ────────────────────────────────────────────────────────────
+
+const transactionApiMocks = vi.hoisted(() => ({
+  useAccountsForType: vi.fn(),
+  useUpdateTransaction: vi.fn(),
+  useDeleteTransaction: vi.fn(),
+}))
+
+const categoriesApiMocks = vi.hoisted(() => ({
+  useListCategoriesCategoriesGet: vi.fn(),
+}))
+
+const businessTagsMocks = vi.hoisted(() => ({
+  useTransactionBusinessTags: vi.fn(),
+}))
+
+const toastMocks = vi.hoisted(() => ({
+  success: vi.fn(),
+  error: vi.fn(),
+}))
+
+vi.mock('./api', async () => {
+  const actual = await vi.importActual<typeof import('./api')>('./api')
+  return {
+    ...actual,
+    useAccountsForType: transactionApiMocks.useAccountsForType,
+    useUpdateTransaction: transactionApiMocks.useUpdateTransaction,
+    useDeleteTransaction: transactionApiMocks.useDeleteTransaction,
+  }
+})
+
+vi.mock('@/shared/api/generated/endpoints/categories/categories', async () => {
+  const actual = await vi.importActual<
+    typeof import('@/shared/api/generated/endpoints/categories/categories')
+  >('@/shared/api/generated/endpoints/categories/categories')
+  return {
+    ...actual,
+    useListCategoriesCategoriesGet: categoriesApiMocks.useListCategoriesCategoriesGet,
+  }
+})
+
+vi.mock('./useTransactionBusinessTags', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./useTransactionBusinessTags')>()
+  return {
+    ...actual,
+    useTransactionBusinessTags: businessTagsMocks.useTransactionBusinessTags,
+  }
+})
+
+vi.mock('sonner', () => ({
+  toast: toastMocks,
+}))
+
+// ─── Fixtures ─────────────────────────────────────────────────────────────────
+
+const ACCOUNTS_DATA = {
+  source_accounts: [{ id: 'acc-1', name: 'HSBC Checking' }],
+  destination_accounts: [{ id: 'acc-2', name: 'Savings' }],
+}
+
+const BUSINESS_TAGS_PAYLOAD = {
+  tags: [
+    { tag: '固定支出', count: 10 },
+    { tag: '日常开支', count: 25 },
+    { tag: '意外支出', count: 3 },
+  ],
+  total_transactions_with_business_tag: 38,
+}
+
+const BASE_TRANSACTION = {
+  id: 'tx-1',
+  type: 'expense' as const,
+  amount: 150,
+  description: 'Test transaction',
+  date: '2026-04-07',
+  currency: 'HKD',
+  source_account: 'HSBC Checking',
+  source_account_id: 'acc-1',
+  destination_account: null,
+  destination_account_id: null,
+  category_id: null,
+  category_name: null,
+  category_path: null,
+  tags: ['日常开支'],
+}
+
+// ─── Helpers ──────────────────────────────────────────────────────────────────
+
+function makeQueryClient() {
+  return new QueryClient({ defaultOptions: { queries: { retry: false } } })
+}
+
+function renderWithClient(ui: React.ReactElement) {
+  const qc = makeQueryClient()
+  return render(<QueryClientProvider client={qc}>{ui}</QueryClientProvider>)
+}
+
+// ─── Tests ────────────────────────────────────────────────────────────────────
+
+describe('AccountTransactionEditForm — business tag integration', () => {
+  beforeEach(() => {
+    transactionApiMocks.useAccountsForType.mockReturnValue({
+      data: ACCOUNTS_DATA,
+      isLoading: false,
+    })
+    transactionApiMocks.useUpdateTransaction.mockReturnValue({
+      mutateAsync: vi.fn(),
+      isPending: false,
+      isError: false,
+    })
+    transactionApiMocks.useDeleteTransaction.mockReturnValue({
+      mutateAsync: vi.fn(),
+      isPending: false,
+    })
+    categoriesApiMocks.useListCategoriesCategoriesGet.mockReturnValue({
+      data: { items: [] },
+    })
+  })
+
+  it('renders tag selector with API-driven options', async () => {
+    businessTagsMocks.useTransactionBusinessTags.mockReturnValue({
+      data: BUSINESS_TAGS_PAYLOAD,
+      isLoading: false,
+    })
+
+    const { AccountTransactionEditForm } = await import('./AccountTransactionEditForm')
+    renderWithClient(
+      <AccountTransactionEditForm
+        transaction={BASE_TRANSACTION}
+        onCancel={vi.fn()}
+        onSaved={vi.fn()}
+      />
+    )
+
+    // The tag select should show the API-driven options
+    const tagTrigger = screen.getByRole('combobox', { name: /ledger tag/i })
+    expect(tagTrigger).toBeInTheDocument()
+  })
+
+  it('pre-selects the existing transaction tag when it matches API options', async () => {
+    businessTagsMocks.useTransactionBusinessTags.mockReturnValue({
+      data: BUSINESS_TAGS_PAYLOAD,
+      isLoading: false,
+    })
+
+    const { AccountTransactionEditForm } = await import('./AccountTransactionEditForm')
+    renderWithClient(
+      <AccountTransactionEditForm
+        transaction={{ ...BASE_TRANSACTION, tags: ['日常开支'] }}
+        onCancel={vi.fn()}
+        onSaved={vi.fn()}
+      />
+    )
+
+    const tagTrigger = screen.getByRole('combobox', { name: /ledger tag/i })
+    expect(tagTrigger).toHaveTextContent('日常开支')
+  })
+
+  it('falls back to BUSINESS_TAG_FALLBACK when API returns empty tags', async () => {
+    businessTagsMocks.useTransactionBusinessTags.mockReturnValue({
+      data: { tags: [], total_transactions_with_business_tag: 0 },
+      isLoading: false,
+    })
+
+    const { AccountTransactionEditForm } = await import('./AccountTransactionEditForm')
+    renderWithClient(
+      <AccountTransactionEditForm
+        transaction={BASE_TRANSACTION}
+        onCancel={vi.fn()}
+        onSaved={vi.fn()}
+      />
+    )
+
+    const tagTrigger = screen.getByRole('combobox', { name: /ledger tag/i })
+    expect(tagTrigger).toBeInTheDocument()
+  })
+})

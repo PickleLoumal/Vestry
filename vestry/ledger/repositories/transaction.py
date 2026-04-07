@@ -4,6 +4,7 @@ Transaction repository backed by self-hosted ledger tables.
 
 from __future__ import annotations
 
+from collections import Counter
 from datetime import date
 from decimal import Decimal
 from typing import Any
@@ -26,11 +27,41 @@ from vestry.ledger.models import (
 from vestry.ledger.repositories.account import LedgerAccountRepository
 from vestry.ledger.repositories.analytics import LedgerAnalyticsRepository
 from vestry.ledger.repositories.base import LedgerRepositoryBase
-from vestry.ledger.tag_query import CANONICAL_LEDGER_TAGS, TAG_QUERY_UNTAGGED
+from vestry.ledger.tag_query import (
+    CANONICAL_LEDGER_TAGS,
+    TAG_QUERY_UNTAGGED,
+    business_tag_literals_for_filter,
+    extract_business_tag_from_stored,
+    short_business_tag_label,
+)
 
 
 class LedgerTransactionRepository(LedgerRepositoryBase):
     """Transaction CRUD + list operations."""
+
+    async def list_business_tag_counts(self) -> dict[str, Any]:
+        """Distinct 长标签 with row counts (system/import tags ignored)."""
+        async with session_scope() as session:
+            ledger_id = await self._resolve_ledger_id(session)
+            stmt = select(TransactionModel.tags).where(TransactionModel.ledger_id == ledger_id)
+            rows = (await session.execute(stmt)).all()
+        counter: Counter[str] = Counter()
+        total_tagged = 0
+        for (tags,) in rows:
+            raw = extract_business_tag_from_stored(tags)
+            if raw is None:
+                continue
+            key = short_business_tag_label(raw)
+            counter[key] += 1
+            total_tagged += 1
+        items = [
+            {"tag": tag, "count": count}
+            for tag, count in sorted(counter.items(), key=lambda item: (-item[1], item[0]))
+        ]
+        return {
+            "tags": items,
+            "total_transactions_with_business_tag": total_tagged,
+        }
 
     @staticmethod
     def _normalize_tag(tag: str | None) -> str | None:
@@ -63,7 +94,11 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
                 )
                 conditions.append(~has_canonical)
             else:
-                conditions.append(TransactionModel.tags.contains([normalized_tag]))
+                literals = business_tag_literals_for_filter(normalized_tag)
+                if literals:
+                    conditions.append(
+                        or_(*[TransactionModel.tags.contains([lit]) for lit in literals])
+                    )
         return conditions
 
     async def get_all(self, limit: int = 500, max_pages: int = 20) -> list[Transaction]:

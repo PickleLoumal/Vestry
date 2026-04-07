@@ -58,11 +58,15 @@ def _validate_budget_scope_model(model: TBudgetScopeModel) -> TBudgetScopeModel:
             model.category_id = scope_ref_id
         return model
 
-    if scope_value is None or not scope_value.strip():
-        raise ValueError("tag scope requires scope_value")
-    if scope_ref_id is not None or category_id is not None:
-        raise ValueError("tag scope cannot include scope_ref_id or category_id")
-    return model
+    if scope_type == "tag":
+        if scope_value is None or not str(scope_value).strip():
+            raise ValueError("tag scope requires scope_value")
+        if scope_ref_id is not None or category_id is not None:
+            raise ValueError("tag scope cannot include scope_ref_id or category_id")
+        return model
+
+    msg = f"Unsupported scope_type: {scope_type!r}"
+    raise ValueError(msg)
 
 
 class BudgetUpsertRequest(BaseModel):

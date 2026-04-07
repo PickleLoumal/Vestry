@@ -29,14 +29,18 @@ from vestry.ledger.services.account_balance import compute_account_balances
 from vestry.ledger.services.installment_exposure import (
     load_active_installment_exposures,
 )
-from vestry.ledger.tag_query import CANONICAL_LEDGER_TAGS, TAG_QUERY_UNTAGGED
+from vestry.ledger.tag_query import (
+    CANONICAL_LEDGER_TAGS,
+    TAG_QUERY_UNTAGGED,
+    business_tag_literals_for_filter,
+    extract_business_tag_from_stored,
+    row_matches_business_tag_filter,
+)
 
 
 def _tags_match_untagged_filter(tags: list[str] | None) -> bool:
-    """True when no canonical ledger tag (日常/固定/意外) is present."""
-    canon_cf = {t.casefold() for t in CANONICAL_LEDGER_TAGS}
-    present = {str(t).casefold() for t in (tags or []) if str(t).strip()}
-    return not (present & canon_cf)
+    """True when no business bucket tag (短/长) is present."""
+    return extract_business_tag_from_stored(tags) is None
 
 
 def _empty_account_activity_series(
@@ -240,7 +244,7 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                 if normalized_tag == TAG_QUERY_UNTAGGED:
                     if not _tags_match_untagged_filter(tags):
                         continue
-                elif normalized_tag not in {t.lower() for t in tags}:
+                elif not row_matches_business_tag_filter(tags, tag or ""):
                     continue
             exclude_from_budget = bool(getattr(row, "exclude_from_budget", False))
             exclude_from_ei = bool(getattr(row, "exclude_from_ei", False))
@@ -336,7 +340,7 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                 if normalized_tag == TAG_QUERY_UNTAGGED:
                     if not _tags_match_untagged_filter(tags):
                         continue
-                elif normalized_tag not in {t.lower() for t in tags}:
+                elif not row_matches_business_tag_filter(tags, tag or ""):
                     continue
             exclude_from_budget = bool(getattr(row, "exclude_from_budget", False))
             exclude_from_ei = bool(getattr(row, "exclude_from_ei", False))
@@ -1000,9 +1004,11 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                 )
                 entries_stmt = entries_stmt.where(~has_canonical)
             elif normalized_tag:
-                entries_stmt = entries_stmt.where(
-                    TransactionModel.tags.contains([normalized_tag])
-                )
+                lit_list = list(business_tag_literals_for_filter(tag or ""))
+                if lit_list:
+                    entries_stmt = entries_stmt.where(
+                        or_(*[TransactionModel.tags.contains([lit]) for lit in lit_list])
+                    )
             entries = await session.scalar(entries_stmt)
 
             income = round(

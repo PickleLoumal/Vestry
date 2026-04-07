@@ -7,6 +7,7 @@ import { type MonthCursor, type Period, PeriodSelector } from './PeriodSelector'
 import { TransactionCard } from './TransactionCard'
 import { useTransactionSummary, useTransactionsList } from './api'
 import type { TransactionResponse } from './types'
+import { resolveBusinessTagOptions, useTransactionBusinessTags } from './useTransactionBusinessTags'
 
 type MetricKind = 'expense' | 'income' | 'balance'
 
@@ -255,13 +256,16 @@ function SummaryRowWithDelta({
 /** Matches backend `vestry.ledger.tag_query.TAG_QUERY_UNTAGGED`. */
 export const TAG_FILTER_UNTAGGED = '__untagged__' as const
 
-const TAG_VIEW_OPTIONS = [
-  { value: 'all', label: 'All' },
-  { value: '日常开支', label: '日常开支' },
-  { value: '固定支出', label: '固定支出' },
-  { value: '意外支出', label: '意外支出' },
-  { value: TAG_FILTER_UNTAGGED, label: '未分类' },
-] as const
+const STATIC_TAG_VIEW_PREFIX = [{ value: 'all', label: 'All' }] as const
+const STATIC_TAG_VIEW_SUFFIX = [{ value: TAG_FILTER_UNTAGGED, label: '未分类' }] as const
+
+function buildTagViewOptions(businessTags: string[]): { value: string; label: string }[] {
+  return [
+    ...STATIC_TAG_VIEW_PREFIX,
+    ...businessTags.map((tag) => ({ value: tag, label: tag })),
+    ...STATIC_TAG_VIEW_SUFFIX,
+  ]
+}
 
 export function TransactionList({
   onEdit,
@@ -282,6 +286,12 @@ export function TransactionList({
   const isControlled = activeTag !== undefined && onTagChange !== undefined
   const selectedTag = isControlled ? activeTag : internalTag
   const setSelectedTag = isControlled ? onTagChange : setInternalTag
+
+  const { data: businessTagsData } = useTransactionBusinessTags()
+  const tagViewOptions = useMemo(
+    () => buildTagViewOptions(resolveBusinessTagOptions(businessTagsData)),
+    [businessTagsData]
+  )
 
   // Calculate dates based on period
   const periodDates = useMemo(
@@ -407,7 +417,7 @@ export function TransactionList({
             className="flex w-full min-w-0 flex-col gap-0"
           >
             <TabsList className="h-auto w-full min-w-0 flex-wrap justify-start gap-x-6 gap-y-2 rounded-none bg-transparent p-0 text-muted-foreground sm:w-auto">
-              {TAG_VIEW_OPTIONS.map((option) => (
+              {tagViewOptions.map((option) => (
                 <TabsTrigger
                   key={option.value}
                   value={option.value}

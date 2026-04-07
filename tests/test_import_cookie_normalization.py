@@ -261,7 +261,7 @@ def test_build_balance_update_payload_for_unpaired_update_row():
     assert payload["source_account_id"] == "account-icbc"
     assert payload["exclude_from_budget"] is True
     assert payload["exclude_from_ei"] is True
-    assert "cookie_balance_update" in payload["tags"]
+    assert "cookie_balance_update" not in (payload.get("tags") or [])
 
 
 def test_normalize_installment_overrides_preserves_zero_amount():

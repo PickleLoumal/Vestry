@@ -25,6 +25,7 @@ def test_subscription_payload_uses_journal_source_and_external_ref() -> None:
         tags=["subscription", "auto_post"],
     )
 
+    assert payload["tags"] == []
     assert payload["source_type"] == "subscription"
     assert payload["source_id"] == "sub-1"
     assert payload["entry_kind"] == "subscription_charge"
@@ -34,6 +35,24 @@ def test_subscription_payload_uses_journal_source_and_external_ref() -> None:
     assert payload["executed_fx_rate"] == Decimal("7.8")
     assert payload["category_id"] == "category-ai-tools"
     assert "category_name" not in payload
+
+
+def test_subscription_payload_preserves_user_business_tag_after_strip() -> None:
+    payload = build_subscription_charge_payload(
+        subscription_id="sub-1",
+        name="Claude Pro",
+        amount=Decimal("20"),
+        billing_currency="USD",
+        settlement_account_id="account-hkd",
+        settlement_currency="HKD",
+        category_id="category-ai-tools",
+        posted_date=date(2026, 3, 17),
+        settled_amount=Decimal("156"),
+        executed_fx_rate=Decimal("7.8"),
+        fx_rate_source="fx_table",
+        tags=["subscription", "auto_post", "固定支出"],
+    )
+    assert payload["tags"] == ["固定支出"]
 
 
 def test_installment_payload_keeps_payment_number_and_fee() -> None:
@@ -56,6 +75,7 @@ def test_installment_payload_keeps_payment_number_and_fee() -> None:
         tags=["installment"],
     )
 
+    assert payload["tags"] == []
     assert payload["source_type"] == "installment"
     assert payload["source_id"] == "inst-1"
     assert payload["entry_kind"] == "installment_charge"

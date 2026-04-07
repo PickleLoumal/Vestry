@@ -15,13 +15,15 @@ import {
   useListBudgetsBudgetsGet,
   useUpsertBudgetBudgetsPut,
 } from '@/shared/api/generated/endpoints/budgets/budgets'
-import type { BudgetComparisonItem, BudgetComparisonResponse, BudgetResponse, BudgetUpsertRequest } from '@/shared/api/generated/model'
+import { useListCategoriesCategoriesGet } from '@/shared/api/generated/endpoints/categories/categories'
+import type { BudgetComparisonItem, BudgetComparisonResponse, BudgetResponse, BudgetUpsertRequest, CategoryResponse } from '@/shared/api/generated/model'
 import { useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { useEffect, useMemo, useState } from 'react'
+import { businessTagKeysForLookup, resolveBusinessTagOptions } from '@/shared/businessTags'
+import { useBudgetBusinessTags } from './useBudgetBusinessTags'
 
 type PeriodTab = 'month' | 'year' | 'week' | 'day'
-type EditableScopeLabel = (typeof EDITABLE_SCOPE_LABELS)[number]
 type BudgetSummary = {
   budget: number
   spent: number
@@ -29,9 +31,21 @@ type BudgetSummary = {
   utilizationPct: number
 }
 
-const MONTH_BUDGET_LIST_PARAMS = { period_type: 'month' } as const
-const EDITABLE_SCOPE_LABELS = ['固定', '日常', '意外'] as const
-const EDITABLE_SCOPE_LABEL_SET = new Set<string>(EDITABLE_SCOPE_LABELS)
+// Scope family type used to key separate API queries
+type ScopeFamily = 'category' | 'tag'
+
+// Extend params type to allow scope_family (codegen may not include it yet)
+type BudgetListParams = { period_type: string; scope_family?: ScopeFamily }
+type BudgetComparisonParams = {
+  period_type: string
+  period_value: string
+  template_period_value?: string
+  scope_family?: ScopeFamily
+}
+
+const MONTH_BUDGET_LIST_PARAMS_TAG: BudgetListParams = { period_type: 'month', scope_family: 'tag' }
+const MONTH_BUDGET_LIST_PARAMS_CATEGORY: BudgetListParams = { period_type: 'month', scope_family: 'category' }
+
 const PERIOD_TABS: Array<{ value: PeriodTab; label: string }> = [
   { value: 'month', label: 'Month' },
   { value: 'year', label: 'Year' },
@@ -42,20 +56,8 @@ const DEFAULT_CURRENCY = 'HKD'
 const DISPLAY_AMOUNT_PRECISION = 2
 const BUDGET_NUMERIC_PATTERN = /^-?(?:(?:\d{1,3}(?:,\d{3})+)|\d+)(?:\.\d+)?$|^-?\.\d+$/
 
-function isEditableScopeLabel(value: string): value is EditableScopeLabel {
-  return EDITABLE_SCOPE_LABEL_SET.has(value)
-}
-
 function isPeriodTab(value: string): value is PeriodTab {
   return PERIOD_TABS.some((tab) => tab.value === value)
-}
-
-function createEmptyDrafts(): Record<EditableScopeLabel, string> {
-  return {
-    固定: '',
-    日常: '',
-    意外: '',
-  }
 }
 
 function padNumber(value: number): string {
@@ -129,7 +131,13 @@ function resolveBudgetScopeType(item: {
 }
 
 function resolveComparisonLabel(item: BudgetComparisonItem): string {
-  return resolveBudgetScopeType(item) === 'tag' && item.scope_value ? item.scope_value : item.category_name
+  const scopeType = resolveBudgetScopeType(item)
+  if (scopeType === 'tag' && item.scope_value) return item.scope_value
+  if (scopeType === 'category') {
+    // Use scope_ref_id as key for category rows, fall back to category_name
+    return item.scope_ref_id ?? item.category_name
+  }
+  return item.category_name
 }
 
 function parseBudgetDraft(value: string): number | null {
@@ -217,6 +225,12 @@ function getRowStatus(
   }
 }
 
+function isBudgetableCategory(cat: CategoryResponse & { is_budgetable?: boolean | null }): boolean {
+  const t = (cat.type ?? '').toLowerCase().trim()
+  // Root expense rows only; is_budgetable false excludes income (backend) and user-disabled roots.
+  return t === 'expense' && cat.parent_id == null && cat.is_budgetable !== false
+}
+
 function BudgetingPageSkeleton() {
   return (
     <div className="flex flex-col gap-6">
@@ -248,16 +262,330 @@ function BudgetingPageSkeleton() {
   )
 }
 
+// ─── Tag Budget Section ───────────────────────────────────────────────────────
+
+type TagDrafts = Record<string, string>
+
+function useTagBudgetSection(
+  selectedMonth: string,
+  selectedTab: PeriodTab,
+  derivedPeriods: ReturnType<typeof getDerivedPeriodContext>,
+  comparisonParams: BudgetComparisonParams
+) {
+  const tagComparisonParams = useMemo(
+    () => ({ ...comparisonParams, scope_family: 'tag' as const }),
+    [comparisonParams]
+  )
+  const tagListParams = MONTH_BUDGET_LIST_PARAMS_TAG
+
+  const listQuery = useListBudgetsBudgetsGet(tagListParams as Parameters<typeof useListBudgetsBudgetsGet>[0])
+  const comparisonQuery = useBudgetComparisonBudgetsComparisonGet(tagComparisonParams as Parameters<typeof useBudgetComparisonBudgetsComparisonGet>[0])
+
+  const businessTagsQuery = useBudgetBusinessTags()
+
+  const tagLabels = useMemo<string[]>(
+    () => resolveBusinessTagOptions(businessTagsQuery.data),
+    [businessTagsQuery.data]
+  )
+
+  const monthBudgetItems = useMemo(
+    () =>
+      (listQuery.data?.items ?? []).filter(
+        (item) =>
+          item.period_value === selectedMonth &&
+          resolveBudgetScopeType(item) === 'tag' &&
+          typeof item.scope_value === 'string'
+      ),
+    [listQuery.data, selectedMonth]
+  )
+
+  const monthBudgetMap = useMemo(() => {
+    const next = new Map<string, BudgetResponse>()
+    for (const item of monthBudgetItems) {
+      if (item.scope_value) {
+        for (const k of businessTagKeysForLookup(item.scope_value)) {
+          next.set(k, item)
+        }
+      }
+    }
+    return next
+  }, [monthBudgetItems])
+
+  const [drafts, setDrafts] = useState<TagDrafts>({})
+
+  // Stable serialized keys prevent infinite loops when API mocks return new object references
+  const tagLabelsKey = tagLabels.join('\x00')
+  const budgetMapKey = useMemo(
+    () => Array.from(monthBudgetMap.entries()).map(([k, v]) => `${k}:${v.amount}`).join('\x00'),
+    [monthBudgetMap]
+  )
+
+  useEffect(() => {
+    const next: TagDrafts = {}
+    for (const label of tagLabels) {
+      next[label] = formatDraftValue(monthBudgetMap.get(label)?.amount)
+    }
+    setDrafts(next)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tagLabelsKey, budgetMapKey])
+
+  const comparisonPayload: BudgetComparisonResponse | null = comparisonQuery.data ?? null
+  const comparisonItems = comparisonPayload?.items ?? []
+
+  const comparisonMap = useMemo(() => {
+    const next = new Map<string, BudgetComparisonItem>()
+    for (const item of comparisonItems) {
+      const label = resolveComparisonLabel(item)
+      next.set(label, item)
+      if (resolveBudgetScopeType(item) === 'tag' && item.scope_value) {
+        for (const k of businessTagKeysForLookup(item.scope_value)) {
+          next.set(k, item)
+        }
+      }
+    }
+    return next
+  }, [comparisonItems])
+
+  const displayCurrency =
+    comparisonItems[0]?.currency ?? monthBudgetItems[0]?.currency ?? DEFAULT_CURRENCY
+
+  const rows = useMemo<BudgetScopeTableRow[]>(() => {
+    const nextRows = tagLabels.map((label) => {
+      const comparisonItem = comparisonMap.get(label)
+      const draftBudget = parseBudgetDraft(drafts[label] ?? '') ?? 0
+      const budget = selectedTab === 'month' ? draftBudget : comparisonItem?.amount ?? 0
+      const spent = comparisonItem?.spent ?? 0
+      const remaining = roundToTwo(budget - spent)
+      const utilizationPct = budget > 0 ? roundToTwo((spent / budget) * 100) : 0
+      const rowCurrency = comparisonItem?.currency ?? monthBudgetMap.get(label)?.currency ?? displayCurrency
+
+      return {
+        key: `tag-${label}`,
+        label,
+        budget,
+        budgetInput: drafts[label] ?? '',
+        spent,
+        remaining,
+        utilizationPct,
+        currency: rowCurrency,
+        editable: selectedTab === 'month',
+        inputLabel: `Monthly budget for ${label}`,
+        onBudgetInputChange:
+          selectedTab === 'month'
+            ? (value: string) => setDrafts((current) => ({ ...current, [label]: value }))
+            : undefined,
+        ...getRowStatus(budget, remaining, label),
+      }
+    })
+
+    const unbudgeted = comparisonMap.get('Unbudgeted')
+    if (unbudgeted) {
+      nextRows.push({
+        key: 'tag-Unbudgeted',
+        label: 'Unbudgeted',
+        budget: unbudgeted.amount,
+        budgetInput: '',
+        spent: unbudgeted.spent,
+        remaining: unbudgeted.remaining,
+        utilizationPct: unbudgeted.utilization_pct,
+        currency: unbudgeted.currency,
+        editable: false,
+        inputLabel: 'Computed unbudgeted spending',
+        ...getRowStatus(unbudgeted.amount, unbudgeted.remaining, 'Unbudgeted'),
+      })
+    }
+
+    return nextRows
+  }, [comparisonMap, displayCurrency, drafts, monthBudgetMap, selectedTab, tagLabels])
+
+  const summary = useMemo<BudgetSummary>(() => {
+    const budget =
+      selectedTab === 'month'
+        ? roundToTwo(rows.reduce((total, row) => total + (row.label === 'Unbudgeted' ? 0 : row.budget), 0))
+        : comparisonPayload?.total_budget ?? 0
+    const spent = comparisonPayload?.total_spent ?? 0
+    const remaining = roundToTwo(budget - spent)
+    const utilizationPct = budget > 0 ? roundToTwo((spent / budget) * 100) : 0
+    return { budget, spent, remaining, utilizationPct }
+  }, [comparisonPayload, rows, selectedTab])
+
+  return {
+    listQuery,
+    comparisonQuery,
+    tagLabels,
+    monthBudgetMap,
+    drafts,
+    rows,
+    summary,
+    displayCurrency,
+    tagListParams,
+    tagComparisonParams,
+  }
+}
+
+// ─── Category Budget Section ──────────────────────────────────────────────────
+
+type CategoryDrafts = Record<string, string>
+
+function useCategoryBudgetSection(
+  selectedMonth: string,
+  selectedTab: PeriodTab,
+  comparisonParams: BudgetComparisonParams
+) {
+  const catComparisonParams = useMemo(
+    () => ({ ...comparisonParams, scope_family: 'category' as const }),
+    [comparisonParams]
+  )
+  const catListParams = MONTH_BUDGET_LIST_PARAMS_CATEGORY
+
+  const listQuery = useListBudgetsBudgetsGet(catListParams as Parameters<typeof useListBudgetsBudgetsGet>[0])
+  const comparisonQuery = useBudgetComparisonBudgetsComparisonGet(catComparisonParams as Parameters<typeof useBudgetComparisonBudgetsComparisonGet>[0])
+  const categoriesQuery = useListCategoriesCategoriesGet()
+
+  // Root expense categories that are budgetable
+  const budgetableCategories = useMemo<(CategoryResponse & { is_budgetable?: boolean | null })[]>(() => {
+    const items = (categoriesQuery.data?.items ?? []) as (CategoryResponse & { is_budgetable?: boolean | null })[]
+    return items.filter(isBudgetableCategory)
+  }, [categoriesQuery.data])
+
+  const monthBudgetItems = useMemo(
+    () =>
+      (listQuery.data?.items ?? []).filter(
+        (item) =>
+          item.period_value === selectedMonth &&
+          resolveBudgetScopeType(item) === 'category'
+      ),
+    [listQuery.data, selectedMonth]
+  )
+
+  // Map by scope_ref_id (category id)
+  const monthBudgetMap = useMemo(() => {
+    const next = new Map<string, BudgetResponse>()
+    for (const item of monthBudgetItems) {
+      const key = item.scope_ref_id ?? item.category_id
+      if (key) next.set(key, item)
+    }
+    return next
+  }, [monthBudgetItems])
+
+  const [drafts, setDrafts] = useState<CategoryDrafts>({})
+
+  // Stable serialized keys prevent infinite loops when API mocks return new object references
+  const catIdsKey = budgetableCategories.map((c) => c.id).join('\x00')
+  const catBudgetMapKey = useMemo(
+    () => Array.from(monthBudgetMap.entries()).map(([k, v]) => `${k}:${v.amount}`).join('\x00'),
+    [monthBudgetMap]
+  )
+
+  useEffect(() => {
+    const next: CategoryDrafts = {}
+    for (const cat of budgetableCategories) {
+      next[cat.id] = formatDraftValue(monthBudgetMap.get(cat.id)?.amount)
+    }
+    setDrafts(next)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [catIdsKey, catBudgetMapKey])
+
+  const comparisonPayload: BudgetComparisonResponse | null = comparisonQuery.data ?? null
+  const comparisonItems = comparisonPayload?.items ?? []
+
+  // Map comparison items by scope_ref_id or category_name
+  const comparisonMap = useMemo(() => {
+    const next = new Map<string, BudgetComparisonItem>()
+    for (const item of comparisonItems) {
+      const key = item.scope_ref_id ?? resolveComparisonLabel(item)
+      next.set(key, item)
+    }
+    return next
+  }, [comparisonItems])
+
+  const displayCurrency =
+    comparisonItems[0]?.currency ?? monthBudgetItems[0]?.currency ?? DEFAULT_CURRENCY
+
+  const rows = useMemo<BudgetScopeTableRow[]>(() => {
+    const nextRows = budgetableCategories.map((cat) => {
+      const comparisonItem = comparisonMap.get(cat.id)
+      const draftBudget = parseBudgetDraft(drafts[cat.id] ?? '') ?? 0
+      const budget = selectedTab === 'month' ? draftBudget : comparisonItem?.amount ?? 0
+      const spent = comparisonItem?.spent ?? 0
+      const remaining = roundToTwo(budget - spent)
+      const utilizationPct = budget > 0 ? roundToTwo((spent / budget) * 100) : 0
+      const rowCurrency = comparisonItem?.currency ?? monthBudgetMap.get(cat.id)?.currency ?? displayCurrency
+
+      return {
+        key: `cat-${cat.id}`,
+        label: cat.name,
+        budget,
+        budgetInput: drafts[cat.id] ?? '',
+        spent,
+        remaining,
+        utilizationPct,
+        currency: rowCurrency,
+        editable: selectedTab === 'month',
+        inputLabel: `Monthly budget for ${cat.name}`,
+        onBudgetInputChange:
+          selectedTab === 'month'
+            ? (value: string) => setDrafts((current) => ({ ...current, [cat.id]: value }))
+            : undefined,
+        ...getRowStatus(budget, remaining, cat.name),
+      }
+    })
+
+    const unbudgeted = comparisonMap.get('Unbudgeted')
+    if (unbudgeted) {
+      nextRows.push({
+        key: 'cat-Unbudgeted',
+        label: 'Unbudgeted',
+        budget: unbudgeted.amount,
+        budgetInput: '',
+        spent: unbudgeted.spent,
+        remaining: unbudgeted.remaining,
+        utilizationPct: unbudgeted.utilization_pct,
+        currency: unbudgeted.currency,
+        editable: false,
+        inputLabel: 'Computed unbudgeted spending',
+        ...getRowStatus(unbudgeted.amount, unbudgeted.remaining, 'Unbudgeted'),
+      })
+    }
+
+    return nextRows
+  }, [budgetableCategories, comparisonMap, displayCurrency, drafts, monthBudgetMap, selectedTab])
+
+  const summary = useMemo<BudgetSummary>(() => {
+    const budget =
+      selectedTab === 'month'
+        ? roundToTwo(rows.reduce((total, row) => total + (row.label === 'Unbudgeted' ? 0 : row.budget), 0))
+        : comparisonPayload?.total_budget ?? 0
+    const spent = comparisonPayload?.total_spent ?? 0
+    const remaining = roundToTwo(budget - spent)
+    const utilizationPct = budget > 0 ? roundToTwo((spent / budget) * 100) : 0
+    return { budget, spent, remaining, utilizationPct }
+  }, [comparisonPayload, rows, selectedTab])
+
+  return {
+    listQuery,
+    comparisonQuery,
+    categoriesQuery,
+    budgetableCategories,
+    monthBudgetMap,
+    drafts,
+    rows,
+    summary,
+    displayCurrency,
+    catListParams,
+    catComparisonParams,
+  }
+}
+
+// ─── Main Page ────────────────────────────────────────────────────────────────
+
 export function BudgetingPage() {
   const queryClient = useQueryClient()
   const [selectedTab, setSelectedTab] = useState<PeriodTab>('month')
   const [selectedMonth, setSelectedMonth] = useState(() => formatMonthValue(new Date()))
-  const [monthlyDrafts, setMonthlyDrafts] = useState<Record<EditableScopeLabel, string>>(
-    createEmptyDrafts()
-  )
 
   const derivedPeriods = useMemo(() => getDerivedPeriodContext(selectedMonth), [selectedMonth])
-  const comparisonParams = useMemo(
+  const comparisonParams = useMemo<BudgetComparisonParams>(
     () => ({
       period_type: selectedTab,
       period_value:
@@ -275,119 +603,11 @@ export function BudgetingPage() {
     [derivedPeriods, selectedTab]
   )
 
-  const listBudgetsQuery = useListBudgetsBudgetsGet(MONTH_BUDGET_LIST_PARAMS)
-  const comparisonQuery = useBudgetComparisonBudgetsComparisonGet(comparisonParams)
   const upsertBudget = useUpsertBudgetBudgetsPut()
   const deleteBudget = useDeleteBudgetBudgetsBudgetIdDelete()
 
-  const monthBudgetItems = useMemo(
-    () =>
-      (listBudgetsQuery.data?.items ?? []).filter(
-        (item) =>
-          item.period_value === selectedMonth &&
-          resolveBudgetScopeType(item) === 'tag' &&
-          typeof item.scope_value === 'string'
-      ),
-    [listBudgetsQuery.data, selectedMonth]
-  )
-
-  const monthBudgetMap = useMemo(() => {
-    const next = new Map<EditableScopeLabel, BudgetResponse>()
-    for (const item of monthBudgetItems) {
-      if (item.scope_value && isEditableScopeLabel(item.scope_value)) {
-        next.set(item.scope_value, item)
-      }
-    }
-    return next
-  }, [monthBudgetItems])
-
-  useEffect(() => {
-    const nextDrafts = createEmptyDrafts()
-    for (const label of EDITABLE_SCOPE_LABELS) {
-      nextDrafts[label] = formatDraftValue(monthBudgetMap.get(label)?.amount)
-    }
-    setMonthlyDrafts(nextDrafts)
-  }, [monthBudgetMap])
-
-  const comparisonPayload: BudgetComparisonResponse | null = comparisonQuery.data ?? null
-  const comparisonItems = comparisonPayload?.items ?? []
-
-  const comparisonMap = useMemo(() => {
-    const next = new Map<string, BudgetComparisonItem>()
-    for (const item of comparisonItems) {
-      next.set(resolveComparisonLabel(item), item)
-    }
-    return next
-  }, [comparisonItems])
-
-  const displayCurrency =
-    comparisonItems[0]?.currency ?? monthBudgetItems[0]?.currency ?? DEFAULT_CURRENCY
-
-  const rows = useMemo<BudgetScopeTableRow[]>(() => {
-    const nextRows = EDITABLE_SCOPE_LABELS.map((label) => {
-      const comparisonItem = comparisonMap.get(label)
-      const draftBudget = parseBudgetDraft(monthlyDrafts[label]) ?? 0
-      const budget = selectedTab === 'month' ? draftBudget : comparisonItem?.amount ?? 0
-      const spent = comparisonItem?.spent ?? 0
-      const remaining = roundToTwo(budget - spent)
-      const utilizationPct = budget > 0 ? roundToTwo((spent / budget) * 100) : 0
-      const rowCurrency = comparisonItem?.currency ?? monthBudgetMap.get(label)?.currency ?? displayCurrency
-
-      return {
-        key: label,
-        label,
-        budget,
-        budgetInput: monthlyDrafts[label],
-        spent,
-        remaining,
-        utilizationPct,
-        currency: rowCurrency,
-        editable: selectedTab === 'month',
-        inputLabel: `Monthly budget for ${label}`,
-        onBudgetInputChange:
-          selectedTab === 'month'
-            ? (value: string) => setMonthlyDrafts((current) => ({ ...current, [label]: value }))
-            : undefined,
-        ...getRowStatus(budget, remaining, label),
-      }
-    })
-
-    const unbudgeted = comparisonMap.get('Unbudgeted')
-    if (unbudgeted) {
-      nextRows.push({
-        key: 'Unbudgeted',
-        label: 'Unbudgeted',
-        budget: unbudgeted.amount,
-        budgetInput: '',
-        spent: unbudgeted.spent,
-        remaining: unbudgeted.remaining,
-        utilizationPct: unbudgeted.utilization_pct,
-        currency: unbudgeted.currency,
-        editable: false,
-        inputLabel: 'Computed unbudgeted spending',
-        ...getRowStatus(unbudgeted.amount, unbudgeted.remaining, 'Unbudgeted'),
-      })
-    }
-
-    return nextRows
-  }, [comparisonMap, displayCurrency, monthBudgetMap, monthlyDrafts, selectedTab])
-
-  const summary = useMemo<BudgetSummary>(() => {
-    const budget =
-      selectedTab === 'month'
-        ? roundToTwo(rows.reduce((total, row) => total + (row.label === 'Unbudgeted' ? 0 : row.budget), 0))
-        : comparisonPayload?.total_budget ?? 0
-    const spent = comparisonPayload?.total_spent ?? 0
-    const remaining = roundToTwo(budget - spent)
-    const utilizationPct = budget > 0 ? roundToTwo((spent / budget) * 100) : 0
-
-    return {
-      budget,
-      spent,
-      remaining,
-      utilizationPct,
-    }
-  }, [comparisonPayload, rows, selectedTab])
+  const tagSection = useTagBudgetSection(selectedMonth, selectedTab, derivedPeriods, comparisonParams)
+  const categorySection = useCategoryBudgetSection(selectedMonth, selectedTab, comparisonParams)
 
   const activePeriodLabel =
     selectedTab === 'month'
@@ -398,57 +618,64 @@ export function BudgetingPage() {
           ? derivedPeriods.week
           : derivedPeriods.day
 
-  const errorMessage = listBudgetsQuery.isError
-    ? getErrorMessage(listBudgetsQuery.error)
-    : comparisonQuery.isError
-      ? getErrorMessage(comparisonQuery.error)
+  const tagErrorMessage = tagSection.listQuery.isError
+    ? getErrorMessage(tagSection.listQuery.error)
+    : tagSection.comparisonQuery.isError
+      ? getErrorMessage(tagSection.comparisonQuery.error)
       : null
 
-  const isLoading = listBudgetsQuery.isLoading || comparisonQuery.isLoading
+  const categoryErrorMessage = categorySection.listQuery.isError
+    ? getErrorMessage(categorySection.listQuery.error)
+    : categorySection.comparisonQuery.isError
+      ? getErrorMessage(categorySection.comparisonQuery.error)
+      : null
 
-  const handleSave = async () => {
-    if (selectedTab !== 'month') return
+  const isTagLoading = tagSection.listQuery.isLoading || tagSection.comparisonQuery.isLoading
+  const isCategoryLoading = categorySection.listQuery.isLoading || categorySection.comparisonQuery.isLoading
 
-    const invalidRows = EDITABLE_SCOPE_LABELS.filter((label) => {
-      const value = monthlyDrafts[label]
+  function validateDrafts(drafts: Record<string, string>, labels: string[]): string[] {
+    return labels.filter((key) => {
+      const value = drafts[key]
       return (
+        value != null &&
         value.trim().length > 0 &&
         (parseBudgetDraft(value) === null ||
           isNegativeBudgetDraft(value) ||
           isNegativeZeroBudgetDraft(value))
       )
     })
+  }
 
-    if (invalidRows.length > 0) {
-      toast.error(`Enter valid non-negative monthly amounts for ${invalidRows.join(' / ')}.`)
+  const handleSaveTagBudgets = async () => {
+    if (selectedTab !== 'month') return
+
+    const invalidKeys = validateDrafts(tagSection.drafts, tagSection.tagLabels)
+    if (invalidKeys.length > 0) {
+      toast.error(`Enter valid non-negative monthly amounts for ${invalidKeys.join(' / ')}.`)
       return
     }
 
-    const operations = EDITABLE_SCOPE_LABELS.flatMap((label) => {
-      const existingBudget = monthBudgetMap.get(label)
-      const amount = parseBudgetDraft(monthlyDrafts[label])
+    const operations = tagSection.tagLabels.flatMap((label) => {
+      const existingBudget = tagSection.monthBudgetMap.get(label)
+      const amount = parseBudgetDraft(tagSection.drafts[label] ?? '')
       if (amount != null && amount > 0) {
         if (existingBudget && materiallyMatchesPersistedAmount(amount, existingBudget.amount)) {
           return []
         }
-
         const payload: BudgetUpsertRequest = {
           period_type: 'month',
           period_value: selectedMonth,
           amount,
-          currency: existingBudget?.currency ?? displayCurrency,
+          currency: existingBudget?.currency ?? tagSection.displayCurrency,
           comparison_policy: 'fixed_at_create',
           scope_type: 'tag',
           scope_value: label,
         }
-
         return [{ kind: 'upsert' as const, payload }]
       }
-
       if (existingBudget && (amount == null || amount === 0)) {
         return [{ kind: 'delete' as const, budgetId: existingBudget.id }]
       }
-
       return []
     })
 
@@ -460,33 +687,103 @@ export function BudgetingPage() {
     try {
       for (const operation of operations) {
         if (operation.kind === 'upsert') {
-          await upsertBudget.mutateAsync({
-            data: operation.payload,
-          })
-          continue
+          await upsertBudget.mutateAsync({ data: operation.payload })
+        } else {
+          await deleteBudget.mutateAsync({ budgetId: operation.budgetId })
         }
-
-        await deleteBudget.mutateAsync({
-          budgetId: operation.budgetId,
-        })
       }
 
       await Promise.all([
         queryClient.invalidateQueries({
-          queryKey: getListBudgetsBudgetsGetQueryKey(MONTH_BUDGET_LIST_PARAMS),
+          queryKey: getListBudgetsBudgetsGetQueryKey(tagSection.tagListParams as Parameters<typeof getListBudgetsBudgetsGetQueryKey>[0]),
         }),
         queryClient.invalidateQueries({
           queryKey: getBudgetComparisonBudgetsComparisonGetQueryKey({
             period_type: 'month',
             period_value: selectedMonth,
-          }),
+            scope_family: 'tag',
+          } as Parameters<typeof getBudgetComparisonBudgetsComparisonGetQueryKey>[0]),
         }),
         queryClient.invalidateQueries({
-          queryKey: getBudgetComparisonBudgetsComparisonGetQueryKey(comparisonParams),
+          queryKey: getBudgetComparisonBudgetsComparisonGetQueryKey(tagSection.tagComparisonParams as Parameters<typeof getBudgetComparisonBudgetsComparisonGetQueryKey>[0]),
         }),
       ])
 
       toast.success('Monthly budgets saved.')
+    } catch (error) {
+      toast.error(getErrorMessage(error))
+    }
+  }
+
+  const handleSaveCategoryBudgets = async () => {
+    if (selectedTab !== 'month') return
+
+    const catIds = categorySection.budgetableCategories.map((c) => c.id)
+    const invalidKeys = validateDrafts(categorySection.drafts, catIds)
+    if (invalidKeys.length > 0) {
+      const names = invalidKeys.map(
+        (id) => categorySection.budgetableCategories.find((c) => c.id === id)?.name ?? id
+      )
+      toast.error(`Enter valid non-negative monthly amounts for ${names.join(' / ')}.`)
+      return
+    }
+
+    const operations = categorySection.budgetableCategories.flatMap((cat) => {
+      const existingBudget = categorySection.monthBudgetMap.get(cat.id)
+      const amount = parseBudgetDraft(categorySection.drafts[cat.id] ?? '')
+      if (amount != null && amount > 0) {
+        if (existingBudget && materiallyMatchesPersistedAmount(amount, existingBudget.amount)) {
+          return []
+        }
+        const payload: BudgetUpsertRequest = {
+          period_type: 'month',
+          period_value: selectedMonth,
+          amount,
+          currency: existingBudget?.currency ?? categorySection.displayCurrency,
+          comparison_policy: 'fixed_at_create',
+          scope_type: 'category',
+          scope_ref_id: cat.id,
+          category_id: cat.id,
+        }
+        return [{ kind: 'upsert' as const, payload }]
+      }
+      if (existingBudget && (amount == null || amount === 0)) {
+        return [{ kind: 'delete' as const, budgetId: existingBudget.id }]
+      }
+      return []
+    })
+
+    if (operations.length === 0) {
+      toast.success('No monthly category budget changes to save.')
+      return
+    }
+
+    try {
+      for (const operation of operations) {
+        if (operation.kind === 'upsert') {
+          await upsertBudget.mutateAsync({ data: operation.payload })
+        } else {
+          await deleteBudget.mutateAsync({ budgetId: operation.budgetId })
+        }
+      }
+
+      await Promise.all([
+        queryClient.invalidateQueries({
+          queryKey: getListBudgetsBudgetsGetQueryKey(categorySection.catListParams as Parameters<typeof getListBudgetsBudgetsGetQueryKey>[0]),
+        }),
+        queryClient.invalidateQueries({
+          queryKey: getBudgetComparisonBudgetsComparisonGetQueryKey({
+            period_type: 'month',
+            period_value: selectedMonth,
+            scope_family: 'category',
+          } as Parameters<typeof getBudgetComparisonBudgetsComparisonGetQueryKey>[0]),
+        }),
+        queryClient.invalidateQueries({
+          queryKey: getBudgetComparisonBudgetsComparisonGetQueryKey(categorySection.catComparisonParams as Parameters<typeof getBudgetComparisonBudgetsComparisonGetQueryKey>[0]),
+        }),
+      ])
+
+      toast.success('Monthly category budgets saved.')
     } catch (error) {
       toast.error(getErrorMessage(error))
     }
@@ -569,13 +866,6 @@ export function BudgetingPage() {
         </CardContent>
       </Card>
 
-      {errorMessage ? (
-        <Alert variant="destructive">
-          <AlertTitle>Budget data unavailable</AlertTitle>
-          <AlertDescription>{errorMessage}</AlertDescription>
-        </Alert>
-      ) : null}
-
       <Tabs
         value={selectedTab}
         onValueChange={(value) => {
@@ -593,7 +883,7 @@ export function BudgetingPage() {
           ))}
         </TabsList>
 
-        <TabsContent value={selectedTab} className="mt-0 flex flex-col gap-6">
+        <TabsContent value={selectedTab} className="mt-0 flex flex-col gap-8">
           <Alert className="border-zinc-200/70 bg-zinc-50">
             <AlertTitle>{selectedTab === 'month' ? 'Editable monthly source' : 'Derived view'}</AlertTitle>
             <AlertDescription>
@@ -603,52 +893,139 @@ export function BudgetingPage() {
             </AlertDescription>
           </Alert>
 
-          {isLoading ? (
-            <BudgetingPageSkeleton />
-          ) : (
-            <>
-              <BudgetSummaryCards
-                budget={summary.budget}
-                spent={summary.spent}
-                remaining={summary.remaining}
-                utilizationPct={summary.utilizationPct}
-                currency={displayCurrency}
-                periodLabel={`${PERIOD_TABS.find((tab) => tab.value === selectedTab)?.label}: ${activePeriodLabel}`}
-                budgetFooter={
-                  selectedTab === 'month'
-                    ? 'Saved monthly targets'
-                    : `Template: ${derivedPeriods.monthLabel}`
-                }
-              />
+          {/* ── Business Tag Budgets ─────────────────────────────────────── */}
+          <section className="flex flex-col gap-4">
+            <div className="flex items-center justify-between">
+              <div>
+                <h2 className="text-lg font-medium tracking-tight text-zinc-900">Business Tag Budgets</h2>
+                <p className="text-sm text-zinc-500">
+                  Monthly spending targets by business tag (固定支出 / 日常开支 / 意外支出 and any custom tags).
+                </p>
+              </div>
+              {selectedTab === 'month' && (
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={handleSaveTagBudgets}
+                  disabled={upsertBudget.isPending || deleteBudget.isPending}
+                >
+                  Save Tag Budgets
+                </Button>
+              )}
+            </div>
 
+            {tagErrorMessage ? (
+              <Alert variant="destructive">
+                <AlertTitle>Tag budget data unavailable</AlertTitle>
+                <AlertDescription>{tagErrorMessage}</AlertDescription>
+              </Alert>
+            ) : null}
+
+            {isTagLoading ? (
+              <BudgetingPageSkeleton />
+            ) : (
+              <>
+                <BudgetSummaryCards
+                  budget={tagSection.summary.budget}
+                  spent={tagSection.summary.spent}
+                  remaining={tagSection.summary.remaining}
+                  utilizationPct={tagSection.summary.utilizationPct}
+                  currency={tagSection.displayCurrency}
+                  periodLabel={`${PERIOD_TABS.find((tab) => tab.value === selectedTab)?.label}: ${activePeriodLabel}`}
+                  budgetFooter={
+                    selectedTab === 'month'
+                      ? 'Saved monthly targets'
+                      : `Template: ${derivedPeriods.monthLabel}`
+                  }
+                />
+
+                <Card className="border-zinc-200/70 shadow-none">
+                  <CardHeader className="gap-2">
+                    <CardTitle className="text-xl font-medium tracking-tight text-zinc-900">
+                      Tag Scope Budgets
+                    </CardTitle>
+                    <CardDescription>
+                      Rows cover business tag budgets. Unbudgeted appears only when comparison
+                      data finds spending without a matching budget tag.
+                    </CardDescription>
+                  </CardHeader>
+                  <CardContent className="pt-0">
+                    <BudgetScopeTable rows={tagSection.rows} />
+                  </CardContent>
+                </Card>
+              </>
+            )}
+          </section>
+
+          {/* ── Root Category Budgets ────────────────────────────────────── */}
+          <section className="flex flex-col gap-4">
+            <div className="flex items-center justify-between">
+              <div>
+                <h2 className="text-lg font-medium tracking-tight text-zinc-900">Root Category Budgets</h2>
+                <p className="text-sm text-zinc-500">Monthly spending targets by top-level expense category.</p>
+              </div>
+              {selectedTab === 'month' && (
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={handleSaveCategoryBudgets}
+                  disabled={upsertBudget.isPending || deleteBudget.isPending}
+                >
+                  Save Category Budgets
+                </Button>
+              )}
+            </div>
+
+            {categoryErrorMessage ? (
+              <Alert variant="destructive">
+                <AlertTitle>Category budget data unavailable</AlertTitle>
+                <AlertDescription>{categoryErrorMessage}</AlertDescription>
+              </Alert>
+            ) : null}
+
+            {isCategoryLoading ? (
+              <BudgetingPageSkeleton />
+            ) : categorySection.budgetableCategories.length === 0 ? (
               <Card className="border-zinc-200/70 shadow-none">
-                <CardHeader className="gap-2">
-                  <CardTitle className="text-xl font-medium tracking-tight text-zinc-900">
-                    Scope Budgets
-                  </CardTitle>
-                  <CardDescription>
-                    Rows cover the default budgeting tags. Unbudgeted appears only when comparison
-                    data finds spending without a matching budget tag.
-                  </CardDescription>
-                </CardHeader>
-                <CardContent className="pt-0">
-                  <BudgetScopeTable rows={rows} />
+                <CardContent className="py-8 text-center text-sm text-zinc-500">
+                  No budgetable root expense categories found. Add expense categories to enable category budgets.
                 </CardContent>
               </Card>
-            </>
-          )}
+            ) : (
+              <>
+                <BudgetSummaryCards
+                  budget={categorySection.summary.budget}
+                  spent={categorySection.summary.spent}
+                  remaining={categorySection.summary.remaining}
+                  utilizationPct={categorySection.summary.utilizationPct}
+                  currency={categorySection.displayCurrency}
+                  periodLabel={`${PERIOD_TABS.find((tab) => tab.value === selectedTab)?.label}: ${activePeriodLabel}`}
+                  budgetFooter={
+                    selectedTab === 'month'
+                      ? 'Saved monthly targets'
+                      : `Template: ${derivedPeriods.monthLabel}`
+                  }
+                />
+
+                <Card className="border-zinc-200/70 shadow-none">
+                  <CardHeader className="gap-2">
+                    <CardTitle className="text-xl font-medium tracking-tight text-zinc-900">
+                      Category Scope Budgets
+                    </CardTitle>
+                    <CardDescription>
+                      Rows cover root expense categories. Unbudgeted appears only when comparison
+                      data finds spending without a matching category budget.
+                    </CardDescription>
+                  </CardHeader>
+                  <CardContent className="pt-0">
+                    <BudgetScopeTable rows={categorySection.rows} />
+                  </CardContent>
+                </Card>
+              </>
+            )}
+          </section>
         </TabsContent>
       </Tabs>
-
-      <div className="flex justify-end">
-        <Button
-          type="button"
-          onClick={handleSave}
-          disabled={selectedTab !== 'month' || upsertBudget.isPending || deleteBudget.isPending}
-        >
-          Save Monthly Budget
-        </Button>
-      </div>
     </div>
   )
 }

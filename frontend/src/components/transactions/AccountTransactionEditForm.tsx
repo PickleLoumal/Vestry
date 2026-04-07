@@ -26,6 +26,13 @@ import type { TransactionType } from './TransactionTypeSelector'
 import { useAccountsForType, useDeleteTransaction, useUpdateTransaction } from './api'
 import { buildCategoryTree, getCategoryIcon, resolveActiveParentCategoryId } from './categoryUi'
 import type { AccountOption, AccountsForTypeResponse, TransactionResponse } from './types'
+import {
+  BUSINESS_TAG_FALLBACK,
+  mergeFormTagsForUpdate,
+  resolveBusinessTagOptions,
+  resolveFormTagFromTags,
+  useTransactionBusinessTags,
+} from './useTransactionBusinessTags'
 
 function sourceIfInList(sources: AccountOption[], defaultAccountId: string | undefined): string {
   return defaultAccountId && sources.some((a) => a.id === defaultAccountId) ? defaultAccountId : ''
@@ -116,25 +123,6 @@ function coalesceTransferDestination(input: {
   return dests.find((d) => d.id !== sourceAccountId)?.id ?? dests[0]?.id ?? ''
 }
 
-const TAG_OPTIONS = ['日常开支', '固定支出', '意外支出'] as const
-type LedgerTag = (typeof TAG_OPTIONS)[number]
-const DEFAULT_TAG: LedgerTag = '日常开支'
-
-function isLedgerTag(tag: string): tag is LedgerTag {
-  return TAG_OPTIONS.includes(tag as LedgerTag)
-}
-
-function resolveFormTag(transaction: TransactionResponse): LedgerTag {
-  const existingTag = transaction.tags?.find((tag): tag is LedgerTag => isLedgerTag(tag))
-  if (existingTag) return existingTag
-  return DEFAULT_TAG
-}
-
-function mergeFormTag(existingTags: string[] | undefined, formTag: string): string[] {
-  const preservedTags = (existingTags ?? []).filter((tag) => !isLedgerTag(tag))
-  return [...preservedTags, formTag]
-}
-
 const TX_TOAST_DECIMALS = { minimumFractionDigits: 2, maximumFractionDigits: 2 } as const
 
 function truncateForToast(value: string, maxLen: number): string {
@@ -218,12 +206,24 @@ export function AccountTransactionEditForm({
     dest?: string
   } | null>(null)
   const [categoryId, setCategoryId] = useState(() => transaction.category_id || '')
-  const [formTag, setFormTag] = useState<LedgerTag>(() => resolveFormTag(transaction))
+  const [formTag, setFormTag] = useState<string>(() =>
+    resolveFormTagFromTags(transaction.tags, [...BUSINESS_TAG_FALLBACK])
+  )
 
   const { data: accountsData, isLoading: accountsLoading } = useAccountsForType(type)
   const updateTransaction = useUpdateTransaction()
   const deleteTransaction = useDeleteTransaction()
+  const { data: businessTagsData } = useTransactionBusinessTags()
+  const tagOptions = useMemo(
+    () => resolveBusinessTagOptions(businessTagsData),
+    [businessTagsData]
+  )
   const { data: categoriesRes } = useListCategoriesCategoriesGet()
+
+  const transactionTagsKey = useMemo(
+    () => (transaction.tags ?? []).join('\x00'),
+    [transaction.tags]
+  )
 
   const categories =
     categoriesRes && 'items' in categoriesRes && Array.isArray(categoriesRes.items)
@@ -261,6 +261,14 @@ export function AccountTransactionEditForm({
       setCategoryId('')
     }
   }, [type, categoryId, categoryById])
+
+  // Re-resolve formTag once business-tags query has settled (avoid deps on full `transaction`)
+  useEffect(() => {
+    if (businessTagsData === undefined) return
+    setFormTag((prev) =>
+      tagOptions.includes(prev) ? prev : resolveFormTagFromTags(transaction.tags, tagOptions)
+    )
+  }, [businessTagsData, tagOptions, transaction.id, transactionTagsKey])
 
   const baselineAccountIds = useMemo(
     () =>
@@ -300,7 +308,7 @@ export function AccountTransactionEditForm({
   const destinationAccounts = accountsData?.destination_accounts || []
   const transferAccountsValid =
     type !== 'transfer' || (!!destinationAccountId && destinationAccountId !== sourceAccountId)
-  const updateTags = mergeFormTag(transaction.tags, formTag)
+  const updateTags = mergeFormTagsForUpdate(transaction.tags, formTag, tagOptions)
 
   const submitDisabled =
     !amount ||
@@ -642,7 +650,7 @@ export function AccountTransactionEditForm({
               <FieldContent>
                 <Select
                   value={formTag}
-                  onValueChange={(v) => setFormTag(v as LedgerTag)}
+                  onValueChange={(v) => setFormTag(v)}
                   disabled={updateTransaction.isPending}
                 >
                   <SelectTrigger id="acct-tx-tag">
@@ -650,7 +658,7 @@ export function AccountTransactionEditForm({
                   </SelectTrigger>
                   <SelectContent>
                     <SelectGroup>
-                      {TAG_OPTIONS.map((tag) => (
+                      {tagOptions.map((tag) => (
                         <SelectItem key={tag} value={tag}>
                           {tag}
                         </SelectItem>

@@ -7,6 +7,8 @@ from __future__ import annotations
 from datetime import date
 from decimal import Decimal
 
+from vestry.ledger.tag_query import normalize_transaction_tags_for_write
+
 
 def build_subscription_charge_payload(
     *,
@@ -44,7 +46,7 @@ def build_subscription_charge_payload(
         fx_fee_amount=fx_fee_amount,
         fx_fee_currency=fx_fee_currency,
         fx_rate_source=fx_rate_source,
-        tags=tags or ["subscription"],
+        tags=list(tags or []),
         exclude_from_budget=exclude_from_budget,
         exclude_from_ei=exclude_from_ei,
     )
@@ -89,11 +91,13 @@ def build_installment_charge_payload(
         fx_fee_amount=fx_fee_amount,
         fx_fee_currency=fx_fee_currency,
         fx_rate_source=fx_rate_source,
-        tags=tags or ["installment"],
+        tags=list(tags or []),
         exclude_from_budget=exclude_from_budget,
         exclude_from_ei=exclude_from_ei,
     )
     return payload
+
+
 def _base_expense_payload(
     *,
     source_type: str,
@@ -128,7 +132,7 @@ def _base_expense_payload(
         "transaction_date": posted_date.isoformat(),
         "source_account_id": settlement_account_id,
         "category_id": category_id,
-        "tags": tags,
+        "tags": normalize_transaction_tags_for_write(list(tags)),
         "source_type": source_type,
         "source_id": source_id,
         "external_ref": external_ref,

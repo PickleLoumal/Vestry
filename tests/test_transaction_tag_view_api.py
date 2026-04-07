@@ -2,11 +2,11 @@ from __future__ import annotations
 
 from datetime import date
 from decimal import Decimal
-
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from vestry.domain.entities.transaction import Transaction, TransactionType
+from vestry.ledger.repositories.analytics import LedgerAnalyticsRepository
 from vestry.presentation.routers import transactions
 
 
@@ -14,6 +14,19 @@ def _transactions_app() -> FastAPI:
     app = FastAPI()
     app.include_router(transactions.router, prefix="/transactions")
     return app
+
+
+def _patch_list_amounts_base(monkeypatch) -> None:
+    """List handler always converts amounts via analytics; stub to avoid DB."""
+
+    async def _convert(_self, rows):
+        return [t[0] for t in rows]
+
+    monkeypatch.setattr(
+        LedgerAnalyticsRepository,
+        "convert_projection_amounts_to_base",
+        _convert,
+    )
 
 
 def _sample_transaction(*, tag: str = "日常开支") -> Transaction:
@@ -44,6 +57,7 @@ def test_transactions_list_passes_tag_filter_to_page_repo(monkeypatch):
 
     repo = _Repo()
     monkeypatch.setattr(transactions, "_get_repo", lambda: repo)
+    _patch_list_amounts_base(monkeypatch)
     client = TestClient(_transactions_app())
 
     response = client.get(
@@ -76,6 +90,7 @@ def test_transactions_list_passes_tag_filter_to_date_range_repo(monkeypatch):
 
     repo = _Repo()
     monkeypatch.setattr(transactions, "_get_repo", lambda: repo)
+    _patch_list_amounts_base(monkeypatch)
     client = TestClient(_transactions_app())
 
     response = client.get(
@@ -88,27 +103,18 @@ def test_transactions_list_passes_tag_filter_to_date_range_repo(monkeypatch):
 
 
 def test_transactions_summary_endpoint_returns_tag_scoped_metrics(monkeypatch):
-    class _Repo:
-        def __init__(self) -> None:
-            self.calls: list[tuple] = []
+    calls: list[tuple] = []
 
-        async def get_summary(
-            self,
-            *,
-            start_date: date | None = None,
-            end_date: date | None = None,
-            tag: str | None = None,
-        ):
-            self.calls.append(("summary", start_date, end_date, tag))
-            return {
-                "income": 0.0,
-                "expense": 388.5,
-                "balance": -388.5,
-                "entries": 3,
-            }
+    async def _summary(_self, *, start_date=None, end_date=None, tag=None):
+        calls.append(("summary", start_date, end_date, tag))
+        return {
+            "income": 0.0,
+            "expense": 388.5,
+            "balance": -388.5,
+            "entries": 3,
+        }
 
-    repo = _Repo()
-    monkeypatch.setattr(transactions, "_get_repo", lambda: repo)
+    monkeypatch.setattr(LedgerAnalyticsRepository, "get_transaction_summary", _summary)
     client = TestClient(_transactions_app())
 
     response = client.get(
@@ -117,35 +123,58 @@ def test_transactions_summary_endpoint_returns_tag_scoped_metrics(monkeypatch):
     )
 
     assert response.status_code == 200
-    assert repo.calls == [("summary", date(2026, 2, 1), date(2026, 2, 28), "意外支出")]
+    assert calls == [("summary", date(2026, 2, 1), date(2026, 2, 28), "意外支出")]
     assert response.json() == {
         "income": 0.0,
         "expense": 388.5,
         "balance": -388.5,
         "entries": 3,
+        "currency": "HKD",
+    }
+
+
+def test_transactions_business_tags_endpoint_returns_counts(monkeypatch):
+    class _Repo:
+        async def list_business_tag_counts(self):
+            return {
+                "tags": [{"tag": "日常", "count": 2}, {"tag": "固定", "count": 1}],
+                "total_transactions_with_business_tag": 3,
+            }
+
+    monkeypatch.setattr(transactions, "_get_repo", lambda: _Repo())
+    client = TestClient(_transactions_app())
+
+    response = client.get(
+        "/transactions/business-tags",
+        headers={"Authorization": "Bearer dev-token"},
+    )
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "tags": [{"tag": "日常", "count": 2}, {"tag": "固定", "count": 1}],
+        "total_transactions_with_business_tag": 3,
     }
 
 
 def test_transactions_category_breakdown_endpoint_returns_tag_scoped_items(monkeypatch):
-    class _Repo:
-        def __init__(self) -> None:
-            self.calls: list[tuple] = []
+    calls: list[tuple] = []
 
-        async def get_category_breakdown(
-            self,
-            *,
-            start_date: date | None = None,
-            end_date: date | None = None,
-            tag: str | None = None,
-        ):
-            self.calls.append(("breakdown", start_date, end_date, tag))
-            return [
+    async def _breakdown(_self, *, start_date=None, end_date=None, tag=None):
+        calls.append(("breakdown", start_date, end_date, tag))
+        return {
+            "items": [
                 {"category": "餐饮", "amount": 152.3, "entries": 3},
                 {"category": "交通", "amount": 48.0, "entries": 1},
-            ]
+            ],
+            "total": 2,
+            "currency": "HKD",
+        }
 
-    repo = _Repo()
-    monkeypatch.setattr(transactions, "_get_repo", lambda: repo)
+    monkeypatch.setattr(
+        LedgerAnalyticsRepository,
+        "get_transaction_category_breakdown",
+        _breakdown,
+    )
     client = TestClient(_transactions_app())
 
     response = client.get(
@@ -154,11 +183,26 @@ def test_transactions_category_breakdown_endpoint_returns_tag_scoped_items(monke
     )
 
     assert response.status_code == 200
-    assert repo.calls == [("breakdown", None, None, "日常开支")]
+    assert calls == [("breakdown", None, None, "日常开支")]
     assert response.json() == {
         "items": [
-            {"category": "餐饮", "amount": 152.3, "entries": 3},
-            {"category": "交通", "amount": 48.0, "entries": 1},
+            {
+                "category": "餐饮",
+                "category_id": None,
+                "category_name": None,
+                "category_path": None,
+                "amount": 152.3,
+                "entries": 3,
+            },
+            {
+                "category": "交通",
+                "category_id": None,
+                "category_name": None,
+                "category_path": None,
+                "amount": 48.0,
+                "entries": 1,
+            },
         ],
         "total": 2,
+        "currency": "HKD",
     }

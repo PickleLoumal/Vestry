@@ -75,6 +75,7 @@ class LedgerCategoryRepository(LedgerRepositoryBase):
                 name=name,
                 type=category_type,
                 notes=notes,
+                is_budgetable=category_type == "expense",
             )
             session.add(row)
             await session.flush()
@@ -129,6 +130,7 @@ class LedgerCategoryRepository(LedgerRepositoryBase):
                 row.notes = notes
             if category_type is not None:
                 row.type = category_type
+                row.is_budgetable = category_type == "expense"
             await self._assert_unique_name_within_parent(
                 session=session,
                 ledger_id=ledger_id,
@@ -175,6 +177,7 @@ class LedgerCategoryRepository(LedgerRepositoryBase):
                 ledger_id=ledger_id,
                 name=name,
                 type=category_type,
+                is_budgetable=category_type == "expense",
             )
             session.add(row)
             await session.flush()
@@ -222,6 +225,7 @@ class LedgerCategoryRepository(LedgerRepositoryBase):
             "full_path": full_path,
             "depth": max(0, full_path.count(" / ")),
             "is_leaf": row.id not in child_ids,
+            "is_budgetable": bool(row.is_budgetable),
         }
 
     def _category_context(

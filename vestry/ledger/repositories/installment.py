@@ -209,7 +209,7 @@ class LedgerInstallmentRepository(LedgerRepositoryBase):
                 fx_fee_amount=row.fee_per_period if row.fee_per_period else None,
                 fx_fee_currency=account.currency if row.fee_per_period else None,
                 fx_rate_source="fx_rates" if executed_fx_rate is not None else None,
-                tags=["installment"],
+                tags=[],
                 exclude_from_budget=row.exclude_from_budget,
                 exclude_from_ei=row.exclude_from_ei,
             )
@@ -307,7 +307,7 @@ class LedgerInstallmentRepository(LedgerRepositoryBase):
                     fx_fee_amount=row.fee_per_period if row.fee_per_period else None,
                     fx_fee_currency=account.currency if row.fee_per_period else None,
                     fx_rate_source="fx_rates" if executed_fx_rate is not None else None,
-                    tags=["installment", "auto_post"],
+                    tags=[],
                     exclude_from_budget=row.exclude_from_budget,
                     exclude_from_ei=row.exclude_from_ei,
                 )

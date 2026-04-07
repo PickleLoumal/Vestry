@@ -1,6 +1,16 @@
+from __future__ import annotations
+
+from contextlib import asynccontextmanager
+from decimal import Decimal
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+from uuid import uuid4
+
 import pytest
 from pydantic import ValidationError
 
+from vestry.ledger.models import LedgerModel
+from vestry.ledger.repositories.budget import LedgerBudgetRepository
 from vestry.presentation.schemas.budgets import BudgetResponse, BudgetUpsertRequest
 
 
@@ -141,4 +151,126 @@ def test_budget_upsert_request_rejects_non_month_period_type() -> None:
             period_value="2026",
             amount=3200,
             currency="HKD",
+        )
+
+
+# ---------------------------------------------------------------------------
+# scope_family list filtering
+# ---------------------------------------------------------------------------
+
+class _FakeSession:
+    def __init__(self, ledger: LedgerModel) -> None:
+        self._ledger = ledger
+        self._execute_result: list = []
+
+    async def get(self, model, _key):
+        if model is LedgerModel:
+            return self._ledger
+        return None
+
+    async def execute(self, _stmt):
+        class _Result:
+            def __init__(self, rows):
+                self._rows = rows
+
+            def scalars(self):
+                class _Scalars:
+                    def __init__(self, rows):
+                        self._rows = rows
+                    def all(self):
+                        return self._rows
+                return _Scalars(self._rows)
+
+        return _Result(self._execute_result)
+
+
+def _make_budget_row(
+    scope_type: str, scope_value: str | None = None
+) -> SimpleNamespace:
+    ref_id = uuid4() if scope_type == "category" else None
+    return SimpleNamespace(
+        id=uuid4(),
+        ledger_id=uuid4(),
+        period_type="month",
+        period_value="2026-04",
+        scope_type=scope_type,
+        scope_value=scope_value,
+        scope_ref_id=ref_id,
+        category_id=ref_id,
+        amount=Decimal("3000"),
+        currency="HKD",
+        budget_amount_original=Decimal("3000"),
+        budget_currency_original="HKD",
+        comparison_amount_base=Decimal("3000"),
+        comparison_currency="HKD",
+        comparison_policy="fixed_at_create",
+    )
+
+
+@pytest.mark.asyncio
+async def test_list_budgets_scope_family_tag_filters_to_tag_rows(monkeypatch) -> None:
+    ledger_id = uuid4()
+    tag_row = _make_budget_row("tag", "日常")
+
+    session = _FakeSession(
+        LedgerModel(id=ledger_id, name="Primary", base_currency="HKD")
+    )
+    session._execute_result = [tag_row]  # only tag row returned by filtered query
+
+    @asynccontextmanager
+    async def _fake_scope():
+        yield session
+
+    repo = LedgerBudgetRepository()
+    monkeypatch.setattr("vestry.ledger.repositories.budget.session_scope", _fake_scope)
+    monkeypatch.setattr(repo, "_resolve_ledger_id", AsyncMock(return_value=ledger_id))
+
+    rows = await repo.list(scope_family="tag")
+    assert all(r["scope_type"] == "tag" for r in rows)
+
+
+@pytest.mark.asyncio
+async def test_list_budgets_scope_family_category_filters_to_category_rows(
+    monkeypatch,
+) -> None:
+    ledger_id = uuid4()
+    cat_row = _make_budget_row("category")
+
+    session = _FakeSession(
+        LedgerModel(id=ledger_id, name="Primary", base_currency="HKD")
+    )
+    session._execute_result = [cat_row]
+
+    @asynccontextmanager
+    async def _fake_scope():
+        yield session
+
+    repo = LedgerBudgetRepository()
+    monkeypatch.setattr("vestry.ledger.repositories.budget.session_scope", _fake_scope)
+    monkeypatch.setattr(repo, "_resolve_ledger_id", AsyncMock(return_value=ledger_id))
+
+    rows = await repo.list(scope_family="category")
+    assert all(r["scope_type"] == "category" for r in rows)
+
+
+@pytest.mark.asyncio
+async def test_get_budget_vs_spending_rejects_invalid_scope_family(monkeypatch) -> None:
+    ledger_id = uuid4()
+    session = _FakeSession(
+        LedgerModel(id=ledger_id, name="Primary", base_currency="HKD")
+    )
+
+    @asynccontextmanager
+    async def _fake_scope():
+        yield session
+
+    repo = LedgerBudgetRepository()
+    monkeypatch.setattr("vestry.ledger.repositories.budget.session_scope", _fake_scope)
+    monkeypatch.setattr(repo, "_resolve_ledger_id", AsyncMock(return_value=ledger_id))
+
+    with pytest.raises(ValueError, match="scope_family must be"):
+        await repo.get_budget_vs_spending(
+            period_type="month",
+            period_value="2026-04",
+            scope_family="invalid_value",
         )

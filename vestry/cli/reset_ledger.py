@@ -118,6 +118,10 @@ def _transaction_tags(source_ledger_tag: str) -> list[str]:
     return tags
 
 
+def _category_type_for_flow(flow: str) -> str:
+    return "income" if (flow or "").strip() == "收入" else "expense"
+
+
 def _parse_transfer_destination(memo: str, cat_1: str, account: str) -> str | None:
     """Extract the OTHER account from transfer memo."""
     # 从「汇丰One」还款 → other=汇丰One
@@ -381,10 +385,10 @@ async def _run_reset(csv_path: Path, apply: bool) -> None:
     console.print(tbl)
 
     # ── Collect unique categories ────────────────────────────────────
-    cat_set: set[str] = set()
+    cat_set: set[tuple[str, str]] = set()
     for tx in normal_txs:
         if not tx["is_transfer"]:
-            cat_set.add(tx["category"])
+            cat_set.add((tx["category"], _category_type_for_flow(tx["flow"])))
     console.print(f"\n  Unique categories: [bold]{len(cat_set)}[/]")
 
     # ── Collect source ledger tags (for tag backfill) ───────────────
@@ -436,16 +440,17 @@ async def _run_reset(csv_path: Path, apply: bool) -> None:
 
         # ── Phase 7: Create categories ──────────────────────────────
         console.print("\n[bold cyan]Phase 7:[/] Creating categories…")
-        category_map: dict[str, uuid.UUID] = {}
-        for cname in sorted(cat_set):
+        category_map: dict[tuple[str, str], uuid.UUID] = {}
+        for cname, ctype in sorted(cat_set):
             cat = CategoryModel(
                 ledger_id=ledger_id,
                 name=cname,
-                type="expense",
+                type=ctype,
+                is_budgetable=ctype == "expense",
             )
             session.add(cat)
             await session.flush()
-            category_map[cname] = cat.id
+            category_map[(cname, ctype)] = cat.id
         console.print(f"  Created [bold]{len(category_map)}[/] categories")
 
         # ── Phase 8: Insert normal transactions ─────────────────────
@@ -458,12 +463,8 @@ async def _run_reset(csv_path: Path, apply: bool) -> None:
             if not acc_id:
                 skipped += 1
                 continue
-            cat_id = category_map.get(tx["category"])
-
-            if tx["flow"] == "收入":
-                tx_type = "income"
-            else:
-                tx_type = "expense"
+            tx_type = _category_type_for_flow(tx["flow"])
+            cat_id = category_map.get((tx["category"], tx_type))
 
             txm = TransactionModel(
                 ledger_id=ledger_id,

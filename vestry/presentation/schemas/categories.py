@@ -43,6 +43,7 @@ class CategoryResponse(BaseModel):
     full_path: str
     depth: int
     is_leaf: bool
+    is_budgetable: bool = True
     notes: str | None = None
 
 

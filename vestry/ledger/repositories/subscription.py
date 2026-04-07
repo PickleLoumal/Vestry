@@ -192,7 +192,7 @@ class LedgerSubscriptionRepository(LedgerRepositoryBase):
                     settled_amount=settled_amount,
                     executed_fx_rate=executed_fx_rate,
                     fx_rate_source="fx_rates",
-                    tags=["subscription", "auto_post"],
+                    tags=[],
                 )
                 result = await write_service.create_transaction(
                     payload,

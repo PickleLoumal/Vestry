@@ -30,9 +30,13 @@ def _repo() -> LedgerBudgetRepository:
 )
 async def list_budgets(
     period_type: str | None = Query(default=None),
+    scope_family: str | None = Query(
+        default=None,
+        description="Filter by scope family: 'category' | 'tag' | 'all' (default: all)",
+    ),
 ) -> BudgetListResponse:
     repo = _repo()
-    rows = await repo.list(period_type=period_type)
+    rows = await repo.list(period_type=period_type, scope_family=scope_family)
     return BudgetListResponse(
         items=[BudgetResponse.model_validate(row) for row in rows], total=len(rows)
     )
@@ -80,6 +84,10 @@ async def budget_comparison(
             "comparison window. Spending still uses the real calendar window."
         ),
     ),
+    scope_family: str | None = Query(
+        None,
+        description="Filter comparison to a scope family: 'category' | 'tag' | 'all'",
+    ),
 ) -> BudgetComparisonResponse:
     repo = _repo()
     try:
@@ -87,6 +95,7 @@ async def budget_comparison(
             period_type=period_type,
             period_value=period_value,
             template_period_value=template_period_value,
+            scope_family=scope_family,
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc

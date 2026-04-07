@@ -10,7 +10,9 @@ from datetime import date as date_type
 from decimal import Decimal
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from vestry.ledger.tag_query import normalize_transaction_tags_for_write
 
 # =============================================================================
 # Request Schemas
@@ -92,6 +94,15 @@ class TransactionCreateRequest(BaseModel):
         default=None, max_length=1000, description="Optional notes"
     )
 
+    @field_validator("tags", mode="before")
+    @classmethod
+    def validate_tags(cls, v: object) -> list[str]:
+        tags = list(v) if isinstance(v, (list, tuple)) else []
+        try:
+            return normalize_transaction_tags_for_write(tags)
+        except ValueError as exc:
+            raise ValueError(str(exc)) from exc
+
 
 class TransactionParseRequest(BaseModel):
     """Request for AI-powered transaction parsing from natural language."""
@@ -151,6 +162,17 @@ class TransactionUpdateRequest(BaseModel):
     tags: list[str] | None = None
     exclude_from_budget: bool | None = None
     exclude_from_ei: bool | None = None
+
+    @field_validator("tags", mode="before")
+    @classmethod
+    def validate_tags(cls, v: object) -> list[str] | None:
+        if v is None:
+            return None
+        tags = list(v) if isinstance(v, (list, tuple)) else []
+        try:
+            return normalize_transaction_tags_for_write(tags)
+        except ValueError as exc:
+            raise ValueError(str(exc)) from exc
 
 
 # =============================================================================
@@ -316,3 +338,26 @@ class CategoriesListResponse(BaseModel):
     model_config = ConfigDict(strict=True)
 
     categories: list[CategoryResponse]
+
+
+# =============================================================================
+# Business Tag Schemas
+# =============================================================================
+
+
+class BusinessTagCountItem(BaseModel):
+    """Single business tag with transaction count."""
+
+    model_config = ConfigDict(strict=True)
+
+    tag: str
+    count: int
+
+
+class BusinessTagsResponse(BaseModel):
+    """Distinct business tags with transaction counts (system/import tags excluded)."""
+
+    model_config = ConfigDict(strict=True)
+
+    tags: list[BusinessTagCountItem]
+    total_transactions_with_business_tag: int
