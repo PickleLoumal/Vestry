@@ -21,6 +21,7 @@ from vestry.presentation.schemas.piggy_banks import (
     PiggyBankDeleteResponse,
     PiggyBankEventResponse,
     PiggyBankEventsResponse,
+    PiggyBankLinkedAccountResponse,
     PiggyBankListResponse,
     PiggyBankMoneyRequest,
     PiggyBankResponse,
@@ -39,11 +40,20 @@ def _get_repository() -> LedgerPiggyBankRepository:
 
 def _map_to_response(piggy_bank) -> PiggyBankResponse:
     """Map domain entity to response schema."""
+    linked = [
+        PiggyBankLinkedAccountResponse(
+            id=a.id,
+            name=a.name,
+            include_ledger_balance=bool(a.include_ledger_balance),
+        )
+        for a in (piggy_bank.linked_accounts or [])
+    ]
     return PiggyBankResponse(
         id=piggy_bank.id,
         name=piggy_bank.name,
         account_id=piggy_bank.account_id,
         account_name=piggy_bank.account_name,
+        linked_accounts=linked,
         currency_code=piggy_bank.currency_code,
         target_currency=piggy_bank.target_currency or piggy_bank.currency_code,
         current_amount=float(piggy_bank.current_amount),
@@ -180,7 +190,7 @@ async def create_piggy_bank(
     try:
         piggy_bank = await repo.create(
             name=request.name,
-            account_id=request.account_id,
+            account_ids=list(request.account_ids or ()),
             target_amount=request.target_amount,
             target_currency=request.target_currency,
             current_amount=request.current_amount,
@@ -188,6 +198,7 @@ async def create_piggy_bank(
             target_date=request.target_date,
             notes=request.notes,
             object_group_title=request.object_group_title,
+            include_ledger_balance_by_account_id=request.include_ledger_balance_by_account_id,
         )
 
         if piggy_bank:
@@ -238,6 +249,8 @@ async def update_piggy_bank(
             notes=request.notes,
             active=request.active,
             object_group_title=request.object_group_title,
+            account_ids=request.account_ids,
+            include_ledger_balance_by_account_id=request.include_ledger_balance_by_account_id,
         )
 
         if piggy_bank:

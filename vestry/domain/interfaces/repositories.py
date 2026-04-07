@@ -125,21 +125,24 @@ class IPiggyBankRepository(Protocol):
     async def create(
         self,
         name: str,
-        account_id: str,
+        account_ids: list[str],
         target_amount: Decimal | None = None,
+        target_currency: str | None = None,
         current_amount: Decimal | None = None,
         start_date: date | None = None,
         target_date: date | None = None,
         notes: str | None = None,
         object_group_title: str | None = None,
+        include_ledger_balance_by_account_id: dict[str, bool] | None = None,
     ) -> PiggyBank | None:
         """
         Create a new piggy bank.
 
         Args:
             name: Name of the savings goal.
-            account_id: ID of the linked asset account.
+            account_ids: One or more asset account IDs (same currency).
             target_amount: Optional target amount to save.
+            target_currency: Optional target currency code.
             current_amount: Initial amount (default 0).
             start_date: When to start saving.
             target_date: Target date to reach the goal.
@@ -157,18 +160,23 @@ class IPiggyBankRepository(Protocol):
         piggy_bank_id: str,
         name: str | None = None,
         target_amount: Decimal | None = None,
+        target_currency: str | None = None,
         current_amount: Decimal | None = None,
         start_date: date | None = None,
         target_date: date | None = None,
         notes: str | None = None,
         active: bool | None = None,
         object_group_title: str | None = None,
+        account_ids: list[str] | None = None,
+        include_ledger_balance_by_account_id: dict[str, bool] | None = None,
     ) -> PiggyBank | None:
         """
         Update an existing piggy bank.
 
         Args:
             piggy_bank_id: ID of the piggy bank to update.
+            account_ids: When set, replaces the full set of linked accounts.
+            include_ledger_balance_by_account_id: Updates per-account balance merge flags.
             Other args: Fields to update (None means no change).
 
         Returns:

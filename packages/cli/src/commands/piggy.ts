@@ -13,7 +13,11 @@ export function registerPiggyCommands(yargs: Argv): Argv {
         .positional("resourceId", { type: "string", describe: "Piggy bank ID (for deposit/withdraw/delete)" })
         .option("id", { type: "string", describe: "Piggy bank ID" })
         .option("ledger-id", { type: "string", describe: "Ledger ID" })
-        .option("account-id", { type: "string", describe: "Account ID" })
+        .option("account-id", { type: "string", describe: "Single funding account ID (legacy)" })
+        .option("account-ids", {
+          type: "string",
+          describe: "Comma-separated funding account UUIDs (same currency)"
+        })
         .option("name", { type: "string" })
         .option("target-amount", { type: "number" })
         .option("current-amount", { type: "number" })
@@ -43,7 +47,18 @@ export function registerPiggyCommands(yargs: Argv): Argv {
 
         if (action === "create") {
           const name = requireValue(argv.name as string | undefined, "Missing required option: --name");
-          const accountId = requireValue(argv.accountId as string | undefined, "Missing required option: --account-id");
+          const csv = (argv.accountIds as string | undefined)?.trim();
+          const single = (argv.accountId as string | undefined)?.trim();
+          const account_ids: string[] = [];
+          if (csv) {
+            account_ids.push(...csv.split(",").map((s) => s.trim()).filter(Boolean));
+          }
+          if (single && !account_ids.includes(single)) {
+            account_ids.unshift(single);
+          }
+          if (account_ids.length === 0) {
+            throw new Error("Missing required option: --account-id or --account-ids.");
+          }
           if (argv.targetAmount !== undefined && Number(argv.targetAmount) < 0) {
             throw new Error("Target amount cannot be negative.");
           }
@@ -54,7 +69,7 @@ export function registerPiggyCommands(yargs: Argv): Argv {
             query: { ledger_id: argv.ledgerId },
             body: {
               name,
-              account_id: accountId,
+              account_ids,
               target_amount: argv.targetAmount,
               current_amount: argv.currentAmount,
               start_date: argv.startDate,

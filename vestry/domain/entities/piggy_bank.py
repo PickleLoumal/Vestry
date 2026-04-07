@@ -14,14 +14,23 @@ from decimal import Decimal
 from typing import Self
 
 
+@dataclass(frozen=True)
+class PiggyBankLinkedAccount:
+    """A funding account attached to a savings goal."""
+
+    id: str
+    name: str
+    include_ledger_balance: bool = False
+
+
 @dataclass
 class PiggyBankEvent:
     """
     A single event in a piggy bank's history.
-    
+
     Represents money being added to or removed from a piggy bank.
     """
-    
+
     id: str
     amount: Decimal
     currency: str
@@ -44,16 +53,17 @@ class PiggyBankEvent:
 class PiggyBank:
     """
     Virtual savings goal entity.
-    
+
     A piggy bank is a way to virtually "earmark" money in an asset account
     for a specific savings goal. It doesn't create real transactions -
     it's just a label on existing money.
-    
+
     Attributes:
         id: Unique ledger identifier.
         name: Human-readable name (e.g., "Travel Fund", "Emergency Savings").
-        account_id: ID of the linked asset account.
-        account_name: Name of the linked asset account.
+        account_id: ID of the primary linked asset account (first in linked_accounts).
+        account_name: Name of the primary linked asset account.
+        linked_accounts: All funding accounts for this goal (same currency).
         currency_code: Currency of the piggy bank.
         target_amount: Optional target savings goal.
         current_amount: Amount currently allocated to this piggy bank.
@@ -77,6 +87,7 @@ class PiggyBank:
     account_name: str
     currency_code: str
     current_amount: Decimal
+    linked_accounts: list[PiggyBankLinkedAccount] = field(default_factory=list)
     target_amount: Decimal | None = None
     target_currency: str | None = None
     percentage: float | None = None
@@ -114,7 +125,7 @@ class PiggyBank:
     def can_add_amount(self, amount: Decimal, account_balance: Decimal) -> bool:
         """
         Check if a given amount can be added to this piggy bank.
-        
+
         The piggy bank total cannot exceed the linked account balance.
         """
         return (self.current_amount + amount) <= account_balance
@@ -127,11 +138,20 @@ class PiggyBank:
             account_id=self.account_id,
             account_name=self.account_name,
             currency_code=self.currency_code,
-            target_currency=self.target_currency,
             current_amount=new_amount,
+            linked_accounts=list(self.linked_accounts),
             target_amount=self.target_amount,
-            percentage=None if self.target_amount is None else float(new_amount / self.target_amount * 100),
-            left_to_save=None if self.target_amount is None else max(Decimal("0"), self.target_amount - new_amount),
+            target_currency=self.target_currency,
+            percentage=(
+                None
+                if self.target_amount is None
+                else float(new_amount / self.target_amount * 100)
+            ),
+            left_to_save=(
+                None
+                if self.target_amount is None
+                else max(Decimal("0"), self.target_amount - new_amount)
+            ),
             save_per_month=self.save_per_month,
             start_date=self.start_date,
             target_date=self.target_date,
@@ -147,5 +167,9 @@ class PiggyBank:
 
     def __str__(self) -> str:
         """Human-readable representation."""
-        target = f" / {self.currency_code} {self.target_amount}" if self.target_amount else ""
+        target = (
+            f" / {self.currency_code} {self.target_amount}"
+            if self.target_amount
+            else ""
+        )
         return f"{self.name}: {self.currency_code} {self.current_amount}{target}"

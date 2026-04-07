@@ -16,6 +16,7 @@ class _DummySession:
         self.account = account
         self.piggy_bank = piggy_bank
         self.added: list[object] = []
+        self.piggy_count_for_account = 1
 
     async def get(self, model, key):
         if model is PiggyBankModel and key == self.piggy_bank.id:
@@ -24,11 +25,32 @@ class _DummySession:
             return self.account
         return None
 
+    async def scalar(self, _statement):
+        """Return distinct goal count for account (sole-account merge)."""
+        return self.piggy_count_for_account
+
     def add(self, obj: object) -> None:
         self.added.append(obj)
 
     async def flush(self) -> None:
         return None
+
+    async def execute(self, _statement):
+        class _R:
+            def scalars(self_inner):
+                return self_inner
+
+            def all(self_inner):
+                return []
+
+        return _R()
+
+    async def delete(self, _obj):
+        return None
+
+
+async def _zero_account_balance(**_kwargs) -> Decimal:
+    return Decimal("0")
 
 
 @pytest.mark.asyncio
@@ -46,7 +68,6 @@ async def test_add_money_stays_virtual_and_records_event(monkeypatch) -> None:
     piggy_bank = PiggyBankModel(
         id=piggy_bank_id,
         ledger_id=ledger_id,
-        account_id=account_id,
         name="Japan Trip",
         current_amount=Decimal("100"),
         currency="HKD",
@@ -64,7 +85,16 @@ async def test_add_money_stays_virtual_and_records_event(monkeypatch) -> None:
         "vestry.ledger.repositories.piggy_bank.session_scope",
         _fake_session_scope,
     )
+    monkeypatch.setattr(
+        "vestry.ledger.repositories.piggy_bank.compute_single_account_balance",
+        _zero_account_balance,
+    )
     monkeypatch.setattr(repo, "_resolve_ledger_id", AsyncMock(return_value=ledger_id))
+    monkeypatch.setattr(
+        repo,
+        "_load_linked_accounts",
+        AsyncMock(return_value=[(0, False, account)]),
+    )
 
     result = await repo.add_money(str(piggy_bank_id), Decimal("25"))
 
@@ -93,7 +123,6 @@ async def test_remove_money_stays_virtual_and_clamps_at_zero(monkeypatch) -> Non
     piggy_bank = PiggyBankModel(
         id=piggy_bank_id,
         ledger_id=ledger_id,
-        account_id=account_id,
         name="Japan Trip",
         current_amount=Decimal("10"),
         currency="HKD",
@@ -111,7 +140,16 @@ async def test_remove_money_stays_virtual_and_clamps_at_zero(monkeypatch) -> Non
         "vestry.ledger.repositories.piggy_bank.session_scope",
         _fake_session_scope,
     )
+    monkeypatch.setattr(
+        "vestry.ledger.repositories.piggy_bank.compute_single_account_balance",
+        _zero_account_balance,
+    )
     monkeypatch.setattr(repo, "_resolve_ledger_id", AsyncMock(return_value=ledger_id))
+    monkeypatch.setattr(
+        repo,
+        "_load_linked_accounts",
+        AsyncMock(return_value=[(0, False, account)]),
+    )
 
     result = await repo.remove_money(str(piggy_bank_id), Decimal("25"))
 
@@ -123,3 +161,238 @@ async def test_remove_money_stays_virtual_and_clamps_at_zero(monkeypatch) -> Non
     assert event.amount == Decimal("-25")
     assert event.currency == "HKD"
     assert event.transaction_journal_id is None
+
+
+@pytest.mark.asyncio
+async def test_map_piggy_single_unflagged_uses_stored_only(monkeypatch) -> None:
+    ledger_id = uuid4()
+    account_id = uuid4()
+    piggy_bank_id = uuid4()
+    account = AccountModel(
+        id=account_id,
+        ledger_id=ledger_id,
+        name="HSBC Time Deposit",
+        type="asset",
+        currency="HKD",
+    )
+    piggy_bank = PiggyBankModel(
+        id=piggy_bank_id,
+        ledger_id=ledger_id,
+        name="Europe 2026",
+        current_amount=Decimal("0"),
+        target_amount=Decimal("25000"),
+        currency="HKD",
+        target_currency="HKD",
+        active=True,
+    )
+    session = _DummySession(account=account, piggy_bank=piggy_bank)
+
+    async def _balance(**_kwargs) -> Decimal:
+        return Decimal("5000")
+
+    monkeypatch.setattr(
+        "vestry.ledger.repositories.piggy_bank.compute_single_account_balance",
+        _balance,
+    )
+
+    repo = LedgerPiggyBankRepository()
+    monkeypatch.setattr(
+        repo,
+        "_load_linked_accounts",
+        AsyncMock(return_value=[(0, False, account)]),
+    )
+    mapped = await repo._map_piggy_bank(session, piggy_bank)
+    assert mapped.current_amount == Decimal("0")
+
+
+@pytest.mark.asyncio
+async def test_map_piggy_single_flagged_merges_ledger_balance(monkeypatch) -> None:
+    ledger_id = uuid4()
+    account_id = uuid4()
+    piggy_bank_id = uuid4()
+    account = AccountModel(
+        id=account_id,
+        ledger_id=ledger_id,
+        name="HSBC Time Deposit",
+        type="asset",
+        currency="HKD",
+    )
+    piggy_bank = PiggyBankModel(
+        id=piggy_bank_id,
+        ledger_id=ledger_id,
+        name="Europe 2026",
+        current_amount=Decimal("0"),
+        target_amount=Decimal("25000"),
+        currency="HKD",
+        target_currency="HKD",
+        active=True,
+    )
+    session = _DummySession(account=account, piggy_bank=piggy_bank)
+
+    async def _balance(**_kwargs) -> Decimal:
+        return Decimal("5000")
+
+    monkeypatch.setattr(
+        "vestry.ledger.repositories.piggy_bank.compute_single_account_balance",
+        _balance,
+    )
+
+    repo = LedgerPiggyBankRepository()
+    monkeypatch.setattr(
+        repo,
+        "_load_linked_accounts",
+        AsyncMock(return_value=[(0, True, account)]),
+    )
+    mapped = await repo._map_piggy_bank(session, piggy_bank)
+    assert mapped.current_amount == Decimal("5000")
+    assert mapped.percentage is not None and abs(mapped.percentage - 20.0) < 0.01
+
+
+@pytest.mark.asyncio
+async def test_map_piggy_skips_merge_when_shared_account(monkeypatch) -> None:
+    ledger_id = uuid4()
+    account_id = uuid4()
+    piggy_bank_id = uuid4()
+    account = AccountModel(
+        id=account_id,
+        ledger_id=ledger_id,
+        name="HSBC",
+        type="asset",
+        currency="HKD",
+    )
+    piggy_bank = PiggyBankModel(
+        id=piggy_bank_id,
+        ledger_id=ledger_id,
+        name="Goal A",
+        current_amount=Decimal("100"),
+        target_amount=Decimal("10000"),
+        currency="HKD",
+        target_currency="HKD",
+        active=True,
+    )
+    session = _DummySession(account=account, piggy_bank=piggy_bank)
+    session.piggy_count_for_account = 2
+
+    async def _balance(**_kwargs) -> Decimal:
+        return Decimal("99999")
+
+    monkeypatch.setattr(
+        "vestry.ledger.repositories.piggy_bank.compute_single_account_balance",
+        _balance,
+    )
+
+    repo = LedgerPiggyBankRepository()
+    monkeypatch.setattr(
+        repo,
+        "_load_linked_accounts",
+        AsyncMock(return_value=[(0, False, account)]),
+    )
+    mapped = await repo._map_piggy_bank(session, piggy_bank)
+    assert mapped.current_amount == Decimal("100")
+
+
+@pytest.mark.asyncio
+async def test_map_piggy_skips_merge_when_multiple_funding_accounts(monkeypatch) -> None:
+    ledger_id = uuid4()
+    a1 = uuid4()
+    a2 = uuid4()
+    piggy_bank_id = uuid4()
+    acc1 = AccountModel(
+        id=a1,
+        ledger_id=ledger_id,
+        name="CHK",
+        type="asset",
+        currency="HKD",
+    )
+    acc2 = AccountModel(
+        id=a2,
+        ledger_id=ledger_id,
+        name="SAV",
+        type="asset",
+        currency="HKD",
+    )
+    piggy_bank = PiggyBankModel(
+        id=piggy_bank_id,
+        ledger_id=ledger_id,
+        name="Combo Goal",
+        current_amount=Decimal("200"),
+        target_amount=Decimal("10000"),
+        currency="HKD",
+        target_currency="HKD",
+        active=True,
+    )
+    session = _DummySession(account=acc1, piggy_bank=piggy_bank)
+    session.piggy_count_for_account = 1
+
+    async def _balance(**_kwargs) -> Decimal:
+        return Decimal("99999")
+
+    monkeypatch.setattr(
+        "vestry.ledger.repositories.piggy_bank.compute_single_account_balance",
+        _balance,
+    )
+
+    repo = LedgerPiggyBankRepository()
+    monkeypatch.setattr(
+        repo,
+        "_load_linked_accounts",
+        AsyncMock(return_value=[(0, False, acc1), (1, False, acc2)]),
+    )
+    mapped = await repo._map_piggy_bank(session, piggy_bank)
+    assert mapped.current_amount == Decimal("200")
+
+
+@pytest.mark.asyncio
+async def test_map_piggy_multi_includes_requested_ledger_balances(monkeypatch) -> None:
+    ledger_id = uuid4()
+    a1 = uuid4()
+    a2 = uuid4()
+    piggy_bank_id = uuid4()
+    acc1 = AccountModel(
+        id=a1,
+        ledger_id=ledger_id,
+        name="CHK",
+        type="asset",
+        currency="HKD",
+    )
+    acc2 = AccountModel(
+        id=a2,
+        ledger_id=ledger_id,
+        name="SAV",
+        type="asset",
+        currency="HKD",
+    )
+    piggy_bank = PiggyBankModel(
+        id=piggy_bank_id,
+        ledger_id=ledger_id,
+        name="Combo Goal",
+        current_amount=Decimal("0"),
+        target_amount=Decimal("10000"),
+        currency="HKD",
+        target_currency="HKD",
+        active=True,
+    )
+    session = _DummySession(account=acc1, piggy_bank=piggy_bank)
+
+    calls: list[str] = []
+
+    async def _balance(*, account, **_kwargs):
+        calls.append(str(account.id))
+        if account.id == a1:
+            return Decimal("100")
+        return Decimal("50")
+
+    monkeypatch.setattr(
+        "vestry.ledger.repositories.piggy_bank.compute_single_account_balance",
+        _balance,
+    )
+
+    repo = LedgerPiggyBankRepository()
+    monkeypatch.setattr(
+        repo,
+        "_load_linked_accounts",
+        AsyncMock(return_value=[(0, True, acc1), (1, True, acc2)]),
+    )
+    mapped = await repo._map_piggy_bank(session, piggy_bank)
+    assert mapped.current_amount == Decimal("150")
+    assert len(calls) == 2

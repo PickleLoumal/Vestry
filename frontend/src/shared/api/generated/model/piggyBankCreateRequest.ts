@@ -23,8 +23,10 @@ export interface PiggyBankCreateRequest {
    * @maxLength 255
    */
   name: string
-  /** ID of the linked asset account */
-  account_id: string
+  /** One or more asset accounts (same currency) */
+  account_ids?: string[]
+  /** Legacy single account; merged with account_ids */
+  account_id?: string
   /** Target amount to save (optional) */
   target_amount?: PiggyBankCreateRequestTargetAmount
   /** Target currency; must match the funding account currency in v1 */

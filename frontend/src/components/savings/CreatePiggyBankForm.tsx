@@ -1,8 +1,9 @@
 import { useAccountsForType } from '@/components/transactions/api'
 import { Button } from '@/components/ui/Button'
 import { Spinner } from '@/components/ui/spinner'
+import { cn } from '@/lib/utils'
 import { X } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useCreatePiggyBank } from './api'
 
 interface CreatePiggyBankFormProps {
@@ -21,24 +22,77 @@ function getTodayISO(): string {
 export function CreatePiggyBankForm({ onClose, onSuccess }: CreatePiggyBankFormProps) {
   const [name, setName] = useState('')
   const [targetAmount, setTargetAmount] = useState('')
-  const [accountId, setAccountId] = useState('')
+  const [selectedAccountIds, setSelectedAccountIds] = useState<Set<string>>(() => new Set())
+  const [countLedgerBalanceIds, setCountLedgerBalanceIds] = useState<Set<string>>(() => new Set())
+  const prevSelectedCountRef = useRef(0)
+  const [accountError, setAccountError] = useState<string | null>(null)
   const [startDate, setStartDate] = useState(getTodayISO())
   const [targetDate, setTargetDate] = useState('')
   const [notes, setNotes] = useState('')
 
   const createPiggyBank = useCreatePiggyBank()
-  // Piggy banks are usually linked to asset accounts
   const { data: accountsData } = useAccountsForType('transfer')
   const accounts = accountsData?.source_accounts || []
 
+  const toggleAccount = (id: string) => {
+    setAccountError(null)
+    setSelectedAccountIds((prev) => {
+      const next = new Set(prev)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  }
+
+  const selectedMeta = useMemo(() => {
+    const sel = accounts.filter((a) => selectedAccountIds.has(a.id))
+    const curs = new Set(sel.map((a) => a.currency_code))
+    return { sel, mixedCurrency: curs.size > 1 }
+  }, [accounts, selectedAccountIds])
+
+  useEffect(() => {
+    const n = selectedAccountIds.size
+    const prev = prevSelectedCountRef.current
+    prevSelectedCountRef.current = n
+
+    if (n === 0) {
+      setCountLedgerBalanceIds(new Set())
+      return
+    }
+    if (prev === 1 && n >= 2) {
+      setCountLedgerBalanceIds(new Set())
+      return
+    }
+    setCountLedgerBalanceIds((prevIds) => new Set([...prevIds].filter((id) => selectedAccountIds.has(id))))
+  }, [selectedAccountIds])
+
+  const toggleCountLedgerBalance = (id: string) => {
+    setCountLedgerBalanceIds((prev) => {
+      const next = new Set(prev)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  }
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (!name || !accountId) return
+    if (!name || selectedAccountIds.size === 0) return
+    if (selectedMeta.mixedCurrency) {
+      setAccountError('Linked accounts must use the same currency.')
+      return
+    }
 
     try {
+      const ids = Array.from(selectedAccountIds)
+      const include_ledger_balance_by_account_id = Object.fromEntries(
+        ids.map((id) => [id, countLedgerBalanceIds.has(id)] as const)
+      )
+
       await createPiggyBank.mutateAsync({
         name,
-        account_id: accountId,
+        account_ids: ids,
+        include_ledger_balance_by_account_id,
         target_amount: targetAmount ? Number.parseFloat(targetAmount) : undefined,
         start_date: startDate || undefined,
         target_date: targetDate || undefined,
@@ -50,6 +104,9 @@ export function CreatePiggyBankForm({ onClose, onSuccess }: CreatePiggyBankFormP
       console.error('Failed to create piggy bank:', error)
     }
   }
+
+  const canSubmit =
+    !!name && selectedAccountIds.size > 0 && !selectedMeta.mixedCurrency && !createPiggyBank.isPending
 
   return (
     <div className="relative h-full flex flex-col">
@@ -68,7 +125,6 @@ export function CreatePiggyBankForm({ onClose, onSuccess }: CreatePiggyBankFormP
       </div>
 
       <form onSubmit={handleSubmit} className="space-y-12 flex-1">
-        {/* Primary Info */}
         <div className="space-y-8">
           <div className="group relative">
             <input
@@ -98,27 +154,68 @@ export function CreatePiggyBankForm({ onClose, onSuccess }: CreatePiggyBankFormP
           </div>
         </div>
 
-        {/* Configuration Grid */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-x-12 gap-y-8">
           <div className="group relative col-span-full">
             <label className="block text-[10px] font-mono uppercase tracking-[0.2em] text-zinc-400 mb-3">
-              Linked Account
+              Linked accounts
             </label>
-            <select
-              value={accountId}
-              onChange={(e) => setAccountId(e.target.value)}
-              required
-              className="w-full text-lg font-light tracking-tight border-b border-zinc-100 pb-2 focus:border-zinc-900 focus:outline-none transition-all bg-transparent appearance-none cursor-pointer"
-            >
-              <option value="" disabled>
-                Select Account
-              </option>
-              {accounts.map((acc) => (
-                <option key={acc.id} value={acc.id}>
-                  {acc.name} ({acc.currency_code === 'HKD' ? 'HK$' : acc.currency_code})
-                </option>
-              ))}
-            </select>
+            <p className="text-xs text-zinc-500 font-light mb-3">
+              Select one or more asset accounts that fund this goal (same currency). Optionally tick{' '}
+              <span className="text-zinc-700">Include current balance in goal progress</span> per account when
+              you want that account&apos;s ledger balance reflected in progress (off by default).
+            </p>
+            <div className="max-h-48 overflow-y-auto space-y-2 border-b border-zinc-100 pb-2">
+              {accounts.length === 0 ? (
+                <p className="text-sm text-zinc-400 font-light">No accounts available.</p>
+              ) : (
+                accounts.map((acc) => {
+                  const checked = selectedAccountIds.has(acc.id)
+                  return (
+                    <div
+                      key={acc.id}
+                      className={cn(
+                        'rounded-md px-2 py-2 text-lg font-light tracking-tight',
+                        checked ? 'bg-zinc-50' : 'hover:bg-zinc-50/80'
+                      )}
+                    >
+                      <label className="flex cursor-pointer items-center gap-3">
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => toggleAccount(acc.id)}
+                          className="h-4 w-4 rounded border-zinc-300"
+                        />
+                        <span className="flex-1 text-zinc-900">
+                          {acc.name}{' '}
+                          <span className="text-zinc-400 text-sm">
+                            ({acc.currency_code === 'HKD' ? 'HK$' : acc.currency_code})
+                          </span>
+                        </span>
+                      </label>
+                      {checked ? (
+                        <label className="mt-2 ml-7 flex cursor-pointer items-center gap-2 text-sm font-light text-zinc-600">
+                          <input
+                            type="checkbox"
+                            checked={countLedgerBalanceIds.has(acc.id)}
+                            onChange={() => toggleCountLedgerBalance(acc.id)}
+                            className="h-3.5 w-3.5 rounded border-zinc-300"
+                          />
+                          <span>Include current balance in goal progress</span>
+                        </label>
+                      ) : null}
+                    </div>
+                  )
+                })
+              )}
+            </div>
+            {accountError ? (
+              <p className="mt-2 text-xs text-red-600 font-light">{accountError}</p>
+            ) : null}
+            {selectedMeta.mixedCurrency ? (
+              <p className="mt-2 text-xs text-red-600 font-light">
+                All selected accounts must share one currency.
+              </p>
+            ) : null}
           </div>
 
           <div className="group relative">
@@ -146,7 +243,6 @@ export function CreatePiggyBankForm({ onClose, onSuccess }: CreatePiggyBankFormP
           </div>
         </div>
 
-        {/* Optional Notes */}
         <div className="group relative">
           <textarea
             value={notes}
@@ -160,7 +256,7 @@ export function CreatePiggyBankForm({ onClose, onSuccess }: CreatePiggyBankFormP
         <div className="pt-4">
           <Button
             type="submit"
-            disabled={!name || !accountId || createPiggyBank.isPending}
+            disabled={!canSubmit}
             aria-busy={createPiggyBank.isPending}
             className="h-auto w-full rounded-full bg-zinc-900 py-5 text-[10px] font-medium uppercase tracking-[0.2em] text-white shadow-xl shadow-zinc-900/5 transition-all duration-300 hover:-translate-y-0.5 hover:bg-black hover:shadow-zinc-900/10"
           >

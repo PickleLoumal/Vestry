@@ -1,3 +1,4 @@
+import { useAccountsForType } from '@/components/transactions/api'
 import { Button } from '@/components/ui/Button'
 import { Spinner } from '@/components/ui/spinner'
 import { cn } from '@/lib/utils'
@@ -12,9 +13,15 @@ import {
   TrendingUp,
   X,
 } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useDeletePiggyBank, usePiggyBankEvents, useUpdatePiggyBank } from './api'
-import type { PiggyBank, PiggyBankEvent } from './types'
+import {
+  piggyFundingAccountsLabel,
+  piggyLedgerInclusionInitial,
+  type PiggyBank,
+  type PiggyBankEvent,
+  type PiggyBankUpdateRequest,
+} from './types'
 
 interface PiggyBankDetailModalProps {
   piggyBank: PiggyBank
@@ -32,6 +39,15 @@ export function PiggyBankDetailModal({ piggyBank, onClose }: PiggyBankDetailModa
   )
   const [editTargetDate, setEditTargetDate] = useState(piggyBank.target_date || '')
   const [editNotes, setEditNotes] = useState(piggyBank.notes || '')
+  const [editAccountIds, setEditAccountIds] = useState<Set<string>>(() => new Set())
+  const [editCountLedgerBalanceIds, setEditCountLedgerBalanceIds] = useState<Set<string>>(
+    () => new Set()
+  )
+  const prevEditSelCountRef = useRef<number | null>(null)
+  const [accountEditError, setAccountEditError] = useState<string | null>(null)
+
+  const { data: accountsData } = useAccountsForType('transfer')
+  const fundingAccounts = accountsData?.source_accounts ?? []
 
   const { data: eventsData, isLoading: eventsLoading } = usePiggyBankEvents(piggyBank.id)
   const updatePiggyBank = useUpdatePiggyBank()
@@ -40,15 +56,98 @@ export function PiggyBankDetailModal({ piggyBank, onClose }: PiggyBankDetailModa
   const events = eventsData?.events || []
   const percentage = piggyBank.percentage || 0
 
+  const fundingIdsUnchanged = useMemo(() => {
+    const orig =
+      piggyBank.linked_accounts?.map((a) => a.id) ??
+      (piggyBank.account_id ? [piggyBank.account_id] : [])
+    const o = new Set(orig)
+    if (o.size !== editAccountIds.size) return false
+    return orig.every((id) => editAccountIds.has(id))
+  }, [piggyBank, editAccountIds])
+
+  const inclusionUnchanged = useMemo(() => {
+    if (!fundingIdsUnchanged) return false
+    const origInc = piggyLedgerInclusionInitial(piggyBank)
+    if (origInc.size !== editCountLedgerBalanceIds.size) return false
+    for (const id of origInc) {
+      if (!editCountLedgerBalanceIds.has(id)) return false
+    }
+    return true
+  }, [fundingIdsUnchanged, piggyBank, editCountLedgerBalanceIds])
+
+  useEffect(() => {
+    if (!isEditing) {
+      prevEditSelCountRef.current = null
+      return
+    }
+    const n = editAccountIds.size
+    const prev = prevEditSelCountRef.current
+    if (prev === null) {
+      prevEditSelCountRef.current = n
+      return
+    }
+    prevEditSelCountRef.current = n
+
+    if (n === 0) {
+      setEditCountLedgerBalanceIds(new Set())
+      return
+    }
+    if (prev === 1 && n >= 2) {
+      setEditCountLedgerBalanceIds(new Set())
+      return
+    }
+    setEditCountLedgerBalanceIds((prevSet) => new Set([...prevSet].filter((id) => editAccountIds.has(id))))
+  }, [isEditing, editAccountIds])
+
+  const toggleEditAccount = (id: string) => {
+    setAccountEditError(null)
+    setEditAccountIds((prev) => {
+      const next = new Set(prev)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  }
+
+  const toggleEditCountLedgerBalance = (id: string) => {
+    setEditCountLedgerBalanceIds((prev) => {
+      const next = new Set(prev)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  }
+
   const handleSave = async () => {
+    if (editAccountIds.size === 0) {
+      setAccountEditError('Select at least one funding account.')
+      return
+    }
+    const picked = fundingAccounts.filter((a) => editAccountIds.has(a.id))
+    const curs = new Set(picked.map((a) => a.currency_code))
+    if (curs.size > 1) {
+      setAccountEditError('Linked accounts must use the same currency.')
+      return
+    }
     try {
-      await updatePiggyBank.mutateAsync({
+      const payload: PiggyBankUpdateRequest & { id: string } = {
         id: piggyBank.id,
         name: editName !== piggyBank.name ? editName : undefined,
         target_amount: editTargetAmount ? Number.parseFloat(editTargetAmount) : undefined,
         target_date: editTargetDate || undefined,
         notes: editNotes || undefined,
-      })
+      }
+      if (!fundingIdsUnchanged) {
+        payload.account_ids = Array.from(editAccountIds)
+        payload.include_ledger_balance_by_account_id = Object.fromEntries(
+          [...editAccountIds].map((id) => [id, editCountLedgerBalanceIds.has(id)])
+        )
+      } else if (!inclusionUnchanged) {
+        payload.include_ledger_balance_by_account_id = Object.fromEntries(
+          [...editAccountIds].map((id) => [id, editCountLedgerBalanceIds.has(id)])
+        )
+      }
+      await updatePiggyBank.mutateAsync(payload)
       setIsEditing(false)
     } catch (error) {
       console.error('Failed to update piggy bank:', error)
@@ -104,8 +203,28 @@ export function PiggyBankDetailModal({ piggyBank, onClose }: PiggyBankDetailModa
               <h2 className="text-2xl font-light tracking-tight text-zinc-900">{piggyBank.name}</h2>
             )}
             <div className="mt-2 text-zinc-400 text-[10px] font-mono tracking-wide">
-              {piggyBank.account_name}
+              {piggyFundingAccountsLabel(piggyBank)}
             </div>
+            {!isEditing ? (
+              <p className="mt-2 text-xs text-zinc-500 font-light leading-relaxed">
+                {(() => {
+                  const rows = piggyBank.linked_accounts?.length
+                    ? piggyBank.linked_accounts
+                    : piggyBank.account_id
+                      ? [{ id: piggyBank.account_id, name: piggyBank.account_name }]
+                      : []
+                  if (rows.length === 0) return null
+                  const withBal = rows.filter((r) => r.include_ledger_balance === true)
+                  if (withBal.length === 0) {
+                    return 'Progress uses only the savings goal balance (not linked account balances).'
+                  }
+                  if (withBal.length === rows.length) {
+                    return 'Progress includes ledger balance from all linked accounts.'
+                  }
+                  return `Ledger balance included from: ${withBal.map((r) => r.name).join(' · ')}`
+                })()}
+              </p>
+            ) : null}
           </div>
 
           <div className="flex items-center gap-2">
@@ -115,7 +234,15 @@ export function PiggyBankDetailModal({ piggyBank, onClose }: PiggyBankDetailModa
                   type="button"
                   variant="ghost"
                   size="icon"
-                  onClick={() => setIsEditing(true)}
+                  onClick={() => {
+                    const ids =
+                      piggyBank.linked_accounts?.map((a) => a.id) ??
+                      (piggyBank.account_id ? [piggyBank.account_id] : [])
+                    setEditAccountIds(new Set(ids))
+                    setEditCountLedgerBalanceIds(piggyLedgerInclusionInitial(piggyBank))
+                    setAccountEditError(null)
+                    setIsEditing(true)
+                  }}
                   className="text-zinc-400 hover:text-zinc-900"
                   aria-label="Edit savings goal"
                 >
@@ -229,6 +356,58 @@ export function PiggyBankDetailModal({ piggyBank, onClose }: PiggyBankDetailModa
 
             {isEditing && (
               <>
+                <div className="col-span-2">
+                  <div className="flex items-center gap-2 text-[10px] font-mono uppercase tracking-[0.2em] text-zinc-400 mb-2">
+                    <FileText className="w-3 h-3" />
+                    <span>Linked accounts</span>
+                  </div>
+                  <p className="text-xs text-zinc-500 font-light mb-2">
+                    Optional: per account, include ledger balance in progress (off by default).
+                  </p>
+                  <div className="max-h-40 overflow-y-auto space-y-2 rounded-md border border-zinc-100 p-2">
+                    {fundingAccounts.map((acc) => {
+                      const checked = editAccountIds.has(acc.id)
+                      return (
+                        <div
+                          key={acc.id}
+                          className={cn(
+                            'rounded px-1 py-1.5 text-sm font-light',
+                            checked ? 'bg-zinc-50' : 'hover:bg-zinc-50/80'
+                          )}
+                        >
+                          <label className="flex cursor-pointer items-center gap-2">
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={() => toggleEditAccount(acc.id)}
+                              className="h-3.5 w-3.5 rounded border-zinc-300"
+                            />
+                            <span className="text-zinc-800">
+                              {acc.name}{' '}
+                              <span className="text-zinc-400">
+                                ({acc.currency_code === 'HKD' ? 'HK$' : acc.currency_code})
+                              </span>
+                            </span>
+                          </label>
+                          {checked ? (
+                            <label className="mt-1.5 ml-6 flex cursor-pointer items-center gap-2 text-xs text-zinc-600">
+                              <input
+                                type="checkbox"
+                                checked={editCountLedgerBalanceIds.has(acc.id)}
+                                onChange={() => toggleEditCountLedgerBalance(acc.id)}
+                                className="h-3 w-3 rounded border-zinc-300"
+                              />
+                              <span>Include current balance in goal progress</span>
+                            </label>
+                          ) : null}
+                        </div>
+                      )
+                    })}
+                  </div>
+                  {accountEditError ? (
+                    <p className="mt-1 text-xs text-red-600 font-light">{accountEditError}</p>
+                  ) : null}
+                </div>
                 <div>
                   <div className="flex items-center gap-2 text-[10px] font-mono uppercase tracking-[0.2em] text-zinc-400 mb-2">
                     <Target className="w-3 h-3" />
@@ -312,6 +491,12 @@ export function PiggyBankDetailModal({ piggyBank, onClose }: PiggyBankDetailModa
                   setEditTargetAmount(piggyBank.target_amount?.toString() || '')
                   setEditTargetDate(piggyBank.target_date || '')
                   setEditNotes(piggyBank.notes || '')
+                  const ids =
+                    piggyBank.linked_accounts?.map((a) => a.id) ??
+                    (piggyBank.account_id ? [piggyBank.account_id] : [])
+                  setEditAccountIds(new Set(ids))
+                  setEditCountLedgerBalanceIds(piggyLedgerInclusionInitial(piggyBank))
+                  setAccountEditError(null)
                 }}
               >
                 Cancel

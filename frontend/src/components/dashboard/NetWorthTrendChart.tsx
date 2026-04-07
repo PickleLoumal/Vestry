@@ -1,9 +1,8 @@
+import { ledgerPeriodToUtcMs } from '@/lib/livelineTime'
+import { formatCurrency } from '@/lib/utils'
 import type { MonthlySnapshot } from '@/shared/api/generated/model'
-import { Chart, registerables } from 'chart.js'
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { formatCurrency } from '../../lib/utils'
-
-Chart.register(...registerables)
+import { type CandlePoint, Liveline, type LivelinePoint } from 'liveline'
+import { useMemo, useState } from 'react'
 
 export type TrendPeriod = '3m' | '6m' | '1y' | 'all'
 
@@ -28,21 +27,43 @@ const PERIOD_MONTHS: Record<TrendPeriod, number> = {
   all: Number.POSITIVE_INFINITY,
 }
 
+function snapshotsToLinePoints(rows: MonthlySnapshot[]): LivelinePoint[] {
+  const sorted = [...rows].sort((a, b) => a.month.localeCompare(b.month))
+  return sorted.map((r) => ({
+    time: ledgerPeriodToUtcMs(`${r.month}-01`),
+    value: r.net_worth,
+  }))
+}
+
+function snapshotsToCandles(rows: MonthlySnapshot[]): CandlePoint[] {
+  const sorted = [...rows].sort((a, b) => a.month.localeCompare(b.month))
+  const out: CandlePoint[] = []
+  for (let i = 0; i < sorted.length; i++) {
+    const close = sorted[i].net_worth
+    const open = i === 0 ? close : sorted[i - 1].net_worth
+    out.push({
+      time: ledgerPeriodToUtcMs(`${sorted[i].month}-01`),
+      open,
+      high: Math.max(open, close),
+      low: Math.min(open, close),
+      close,
+    })
+  }
+  return out
+}
+
 export function NetWorthTrendChart({
   data,
   period: externalPeriod,
   onPeriodChange,
   showPeriodSelector = true,
 }: NetWorthTrendChartProps) {
-  const chartRef = useRef<HTMLCanvasElement>(null)
-  const chartInstance = useRef<Chart | null>(null)
   const [internalPeriod, setInternalPeriod] = useState<TrendPeriod>('6m')
+  const [chartMode, setChartMode] = useState<'line' | 'candle'>('line')
 
-  // Use external period if provided, otherwise use internal state
   const period = externalPeriod ?? internalPeriod
   const setPeriod = onPeriodChange ?? setInternalPeriod
 
-  // Filter data based on selected period
   const filteredData = useMemo(() => {
     if (!data || data.length === 0) return []
     const months = PERIOD_MONTHS[period]
@@ -50,135 +71,33 @@ export function NetWorthTrendChart({
     return data.slice(-months)
   }, [data, period])
 
-  useEffect(() => {
-    if (!chartRef.current || filteredData.length === 0) return
-
-    const ctx = chartRef.current.getContext('2d')
-    if (!ctx) return
-
-    if (chartInstance.current) {
-      chartInstance.current.destroy()
-    }
-
-    // Calculate min/max for better Y-axis scaling
-    const values = filteredData.map((d) => d.net_worth)
-    const minVal = Math.min(...values)
-    const maxVal = Math.max(...values)
-    const padding = (maxVal - minVal) * 0.1 || maxVal * 0.1
-
-    chartInstance.current = new Chart(ctx, {
-      type: 'line',
-      data: {
-        labels: filteredData.map((d) => d.month),
-        datasets: [
-          {
-            label: 'Net Worth',
-            data: values,
-            borderColor: '#18181b', // zinc-900
-            backgroundColor: 'rgba(24, 24, 27, 0.03)',
-            borderWidth: 1.5,
-            fill: true,
-            pointRadius: filteredData.length > 12 ? 0 : 3,
-            pointBackgroundColor: '#FFFFFF',
-            pointBorderColor: '#18181b',
-            pointBorderWidth: 1.5,
-            pointHoverRadius: 5,
-            pointHoverBackgroundColor: '#18181b',
-            pointHoverBorderColor: '#FFFFFF',
-            tension: 0.3,
-          },
-        ],
-      },
-      options: {
-        responsive: true,
-        maintainAspectRatio: false,
-        plugins: {
-          legend: { display: false },
-          tooltip: {
-            mode: 'index',
-            intersect: false,
-            backgroundColor: 'rgba(24, 24, 27, 0.95)',
-            titleFont: { family: 'ui-monospace, "SF Mono", SFMono-Regular, monospace' },
-            bodyFont: { family: 'ui-monospace, "SF Mono", SFMono-Regular, monospace' },
-            padding: 12,
-            cornerRadius: 2,
-            displayColors: false,
-            callbacks: {
-              label: (context) => {
-                const value = context.raw as number
-                return `Net Worth: ${formatCurrency(value)}`
-              },
-            },
-          },
-        },
-        scales: {
-          y: {
-            min: minVal - padding,
-            max: maxVal + padding,
-            grid: { color: 'rgba(24, 24, 27, 0.03)' },
-            ticks: {
-              color: '#a1a1aa',
-              font: { family: 'ui-monospace, "SF Mono", SFMono-Regular, monospace', size: 10 },
-              callback: (value) => {
-                const num = Number(value)
-                if (Math.abs(num) >= 1000000) {
-                  return (num / 1000000).toFixed(1) + 'M'
-                }
-                return (num / 1000).toFixed(0) + 'k'
-              },
-            },
-            border: { display: false },
-          },
-          x: {
-            grid: { display: false },
-            ticks: {
-              color: '#a1a1aa',
-              font: { family: '"Inter Variable", ui-sans-serif, system-ui, sans-serif', size: 10 },
-              maxRotation: 0,
-              autoSkip: true,
-              maxTicksLimit: filteredData.length > 12 ? 12 : filteredData.length,
-            },
-            border: { display: false },
-          },
-        },
-        interaction: {
-          mode: 'nearest',
-          axis: 'x',
-          intersect: false,
-        },
-      },
-    })
-
-    return () => {
-      if (chartInstance.current) {
-        chartInstance.current.destroy()
-      }
-    }
-  }, [filteredData])
+  const linePoints = useMemo(() => snapshotsToLinePoints(filteredData), [filteredData])
+  const candles = useMemo(() => snapshotsToCandles(filteredData), [filteredData])
+  const lastValue = linePoints.length ? linePoints[linePoints.length - 1].value : 0
 
   if (!data || data.length === 0) {
     return (
-      <div className="h-full flex items-center justify-center text-zinc-300 font-mono text-xs uppercase tracking-widest">
+      <div className="flex h-full items-center justify-center font-mono text-xs tracking-widest text-zinc-300 uppercase">
         No Trend Data
       </div>
     )
   }
 
   return (
-    <div className="h-full flex flex-col">
-      {/* Period Selector */}
+    <div className="flex h-full flex-col">
       {showPeriodSelector && (
-        <div className="flex justify-between items-center mb-8">
-          <div className="flex gap-6">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-4">
+          <div className="flex flex-wrap gap-6">
             {(Object.keys(PERIOD_LABELS) as TrendPeriod[]).map((p) => (
               <button
                 key={p}
+                type="button"
                 onClick={() => setPeriod(p)}
                 disabled={PERIOD_MONTHS[p] > data.length && p !== 'all'}
-                className={`text-[10px] font-mono uppercase tracking-widest transition-colors ${
+                className={`text-[10px] font-mono tracking-widest uppercase transition-colors ${
                   period === p
-                    ? 'text-zinc-900 border-b border-zinc-900'
-                    : 'text-zinc-400 hover:text-zinc-600 disabled:opacity-30 disabled:cursor-not-allowed'
+                    ? 'border-b border-zinc-900 text-zinc-900'
+                    : 'text-zinc-400 hover:text-zinc-600 disabled:cursor-not-allowed disabled:opacity-30'
                 }`}
               >
                 {PERIOD_LABELS[p]}
@@ -188,9 +107,34 @@ export function NetWorthTrendChart({
         </div>
       )}
 
-      {/* Chart */}
-      <div className="flex-1 relative min-h-0">
-        <canvas ref={chartRef}></canvas>
+      <div className="relative min-h-[220px] flex-1">
+        {linePoints.length === 0 ? (
+          <div className="flex h-full items-center justify-center text-sm text-zinc-400">
+            No points in this range
+          </div>
+        ) : (
+          <Liveline
+            className="h-full min-h-[220px] w-full"
+            theme="light"
+            color="#18181b"
+            mode={chartMode}
+            onModeChange={setChartMode}
+            data={linePoints}
+            value={lastValue}
+            candles={candles.length > 0 ? candles : undefined}
+            grid
+            scrub
+            badge={false}
+            momentum={false}
+            fill
+            emptyText="No trend data"
+            formatValue={(v) => formatCurrency(v)}
+            formatTime={(t) => {
+              const d = new Date(t)
+              return d.toLocaleDateString('en-HK', { month: 'short', year: 'numeric' })
+            }}
+          />
+        )}
       </div>
     </div>
   )

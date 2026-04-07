@@ -1,8 +1,16 @@
+export interface PiggyBankLinkedAccount {
+  id: string
+  name: string
+  /** When true, that account's ledger balance is merged into goal progress. */
+  include_ledger_balance?: boolean
+}
+
 export interface PiggyBank {
   id: string
   name: string
   account_id: string
   account_name: string
+  linked_accounts?: PiggyBankLinkedAccount[]
   currency_code: string
   current_amount: number
   target_amount?: number
@@ -31,7 +39,10 @@ export interface PiggyBankCreateResponse {
 
 export interface PiggyBankCreateRequest {
   name: string
-  account_id: string
+  account_ids: string[]
+  account_id?: string
+  /** Per linked account: count ledger balance toward progress. */
+  include_ledger_balance_by_account_id?: Record<string, boolean>
   target_amount?: number
   current_amount?: number
   start_date?: string
@@ -42,6 +53,8 @@ export interface PiggyBankCreateRequest {
 
 export interface PiggyBankUpdateRequest {
   name?: string
+  account_ids?: string[]
+  include_ledger_balance_by_account_id?: Record<string, boolean>
   target_amount?: number
   current_amount?: number
   start_date?: string
@@ -69,4 +82,35 @@ export interface PiggyBankEvent {
 export interface PiggyBankEventsResponse {
   events: PiggyBankEvent[]
   total: number
+}
+
+/** Accounts whose ledger balance is merged into goal progress (server flag). */
+export function piggyLedgerInclusionInitial(pb: PiggyBank): Set<string> {
+  const linked = pb.linked_accounts?.length
+    ? pb.linked_accounts
+    : pb.account_id
+      ? [{ id: pb.account_id, name: pb.account_name, include_ledger_balance: undefined as boolean | undefined }]
+      : []
+  if (linked.length === 0) return new Set()
+  if (linked.length === 1) {
+    const one = linked[0]
+    if (one.include_ledger_balance === true) return new Set([one.id])
+    return new Set()
+  }
+  const s = new Set<string>()
+  for (const la of linked) {
+    if (la.include_ledger_balance === true) s.add(la.id)
+  }
+  return s
+}
+
+/** Comma-joined funding account names for cards and headers. */
+export function piggyFundingAccountsLabel(pb: PiggyBank): string {
+  const rows = pb.linked_accounts?.length
+    ? pb.linked_accounts
+    : pb.account_id
+      ? [{ id: pb.account_id, name: pb.account_name }]
+      : []
+  if (!rows.length) return '—'
+  return rows.map((r) => r.name).join(' · ')
 }

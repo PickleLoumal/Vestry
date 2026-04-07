@@ -37,7 +37,11 @@ Note:
 
 from vestry.domain.entities.asset import Asset, AssetClass
 from vestry.domain.entities.cash_flow import CashFlowItem
-from vestry.domain.entities.piggy_bank import PiggyBank, PiggyBankEvent
+from vestry.domain.entities.piggy_bank import (
+    PiggyBank,
+    PiggyBankEvent,
+    PiggyBankLinkedAccount,
+)
 from vestry.domain.entities.portfolio import Portfolio
 from vestry.domain.entities.transaction import Transaction
 
@@ -47,6 +51,7 @@ __all__ = [
     "CashFlowItem",
     "PiggyBank",
     "PiggyBankEvent",
+    "PiggyBankLinkedAccount",
     "Portfolio",
     "Transaction",
 ]

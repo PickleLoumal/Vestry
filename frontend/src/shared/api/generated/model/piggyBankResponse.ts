@@ -15,6 +15,7 @@ import type { PiggyBankResponseTargetDate } from './piggyBankResponseTargetDate'
 import type { PiggyBankResponseNotes } from './piggyBankResponseNotes'
 import type { PiggyBankResponseObjectGroupId } from './piggyBankResponseObjectGroupId'
 import type { PiggyBankResponseObjectGroupTitle } from './piggyBankResponseObjectGroupTitle'
+import type { PiggyBankLinkedAccountResponse } from './piggyBankLinkedAccountResponse'
 
 /**
  * Response schema for a single piggy bank.
@@ -24,6 +25,7 @@ export interface PiggyBankResponse {
   name: string
   account_id: string
   account_name: string
+  linked_accounts?: PiggyBankLinkedAccountResponse[]
   currency_code: string
   target_currency?: PiggyBankResponseTargetCurrency
   current_amount: number

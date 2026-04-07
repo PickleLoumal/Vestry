@@ -1,14 +1,10 @@
-import type { ChartOptions } from 'chart.js'
-import { Chart as ChartJS, registerables } from 'chart.js'
-import { format } from 'date-fns'
-import { useMemo } from 'react'
-import { Line } from 'react-chartjs-2'
-
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { ledgerPeriodToUtcMs } from '@/lib/livelineTime'
 import { cn, formatCurrency } from '@/lib/utils'
 import type { AccountActivitySeries } from '@/shared/api/types'
-
-ChartJS.register(...registerables)
+import { format } from 'date-fns'
+import { Liveline } from 'liveline'
+import { useMemo } from 'react'
 
 export type AccountActivityPeriod = '1m' | '3m' | '6m' | '1y'
 
@@ -105,7 +101,7 @@ function processActivityDisplay(
         trendPct: null,
         periodDelta: activity.today_vs_yesterday_delta,
         deltaLabel: 'vs yesterday',
-        footnoteSuffix: 'Daily gross flow (inflows + outflows) through this account, from Quant.',
+        footnoteSuffix: 'Daily gross flow (inflows + outflows) through this account.',
       }
     }
     const labels = trimmed.map((d) => {
@@ -130,7 +126,7 @@ function processActivityDisplay(
       periodDelta: activity.today_vs_yesterday_delta,
       deltaLabel: 'vs yesterday',
       footnoteSuffix:
-        'Daily gross flow (inflows + outflows) through this account, from Quant. Chart starts at the first day with activity.',
+        'Daily gross flow (inflows + outflows) through this account. The chart starts at the first day with activity.',
     }
   }
 
@@ -150,7 +146,7 @@ function processActivityDisplay(
       periodDelta: 0,
       deltaLabel: 'vs prior month',
       footnoteSuffix:
-        'Monthly gross activity (inflows + outflows) through this account, from Quant. Chart starts at the first month with activity.',
+        'Monthly gross activity (inflows + outflows) through this account. The chart starts at the first month with activity.',
     }
   }
   const labels = trimmed.map((row) => {
@@ -179,99 +175,7 @@ function processActivityDisplay(
     periodDelta,
     deltaLabel: 'vs prior month',
     footnoteSuffix:
-      'Monthly gross activity (inflows + outflows) through this account, from Quant. Chart starts at the first month with activity.',
-  }
-}
-
-function activityChartOptions(
-  gross: number[],
-  dayKeys: string[],
-  txCounts: number[],
-  currencyCode: string,
-  granularity: 'daily' | 'monthly'
-): ChartOptions<'line'> {
-  const peak = gross.length === 0 ? 1 : Math.max(...gross, 1e-9)
-  return {
-    responsive: true,
-    maintainAspectRatio: false,
-    interaction: { mode: 'index', intersect: false },
-    plugins: {
-      legend: { display: false },
-      tooltip: {
-        backgroundColor: 'rgba(255,255,255,0.96)',
-        titleColor: '#71717a',
-        bodyColor: '#18181b',
-        borderColor: 'rgba(228, 228, 231, 1)',
-        borderWidth: 1,
-        padding: 10,
-        cornerRadius: 4,
-        displayColors: false,
-        callbacks: {
-          title(items) {
-            const i = items[0]?.dataIndex ?? 0
-            const src = dayKeys[i]
-            if (!src) return ''
-            if (granularity === 'monthly') {
-              const [y, m] = src.slice(0, 7).split('-').map(Number)
-              return format(new Date(y, m - 1, 1), 'MMM yyyy')
-            }
-            const [y, mo, d] = src.split('-').map(Number)
-            return format(new Date(y, mo - 1, d), 'd MMM, yyyy')
-          },
-          label: (item) => {
-            const idx = item.dataIndex
-            const v = gross[idx] ?? 0
-            const c = txCounts[idx] ?? 0
-            const amt = formatCurrency(v, currencyCode, {
-              minimumFractionDigits: 2,
-              maximumFractionDigits: 2,
-            })
-            const unit = c === 1 ? 'transaction' : 'transactions'
-            return `${amt} · ${c} ${unit}`
-          },
-        },
-      },
-    },
-    scales: {
-      x: {
-        display: false,
-        grid: { display: false },
-      },
-      y: {
-        display: false,
-        min: 0,
-        suggestedMax: peak * 1.08,
-      },
-    },
-  }
-}
-
-function activityChartData(labels: string[], gross: number[], densePoints: boolean) {
-  return {
-    labels,
-    datasets: [
-      {
-        label: 'Activity',
-        data: gross,
-        borderColor: '#27272a',
-        backgroundColor: (context: { chart: ChartJS }) => {
-          const { ctx, chartArea } = context.chart
-          if (!chartArea) return 'rgba(24, 24, 27, 0.04)'
-          const g = ctx.createLinearGradient(0, chartArea.top, 0, chartArea.bottom)
-          g.addColorStop(0, 'rgba(24, 24, 27, 0.07)')
-          g.addColorStop(1, 'rgba(24, 24, 27, 0)')
-          return g
-        },
-        borderWidth: 1.5,
-        fill: true,
-        tension: 0.32,
-        pointRadius: densePoints ? 0 : gross.length > 24 ? 0 : 2.5,
-        pointHoverRadius: 5,
-        pointBackgroundColor: '#ffffff',
-        pointBorderColor: '#3f3f46',
-        pointBorderWidth: 1.5,
-      },
-    ],
+      'Monthly gross activity (inflows + outflows) through this account. The chart starts at the first month with activity.',
   }
 }
 
@@ -305,37 +209,55 @@ function TrendReadout({ trendPct }: { trendPct: number | null }) {
   )
 }
 
-function ActivityAreaChart({
-  labels,
+function ActivityLivelineChart({
   gross,
   dayKeys,
   currencyCode,
-  txCounts,
   granularity,
 }: {
-  labels: string[]
   gross: number[]
   dayKeys: string[]
   currencyCode: string
-  txCounts: number[]
   granularity: 'daily' | 'monthly'
 }) {
-  const densePoints = granularity === 'daily' && gross.length > 24
-  const data = useMemo(
-    () => activityChartData(labels, gross, densePoints),
-    [labels, gross, densePoints]
+  const points = useMemo(
+    () =>
+      dayKeys.map((k, i) => ({
+        time: ledgerPeriodToUtcMs(k),
+        value: gross[i] ?? 0,
+      })),
+    [dayKeys, gross]
   )
-  const options = useMemo(
-    () => activityChartOptions(gross, dayKeys, txCounts, currencyCode, granularity),
-    [gross, dayKeys, txCounts, currencyCode, granularity]
-  )
+  const value = points.length ? points[points.length - 1].value : 0
+
   return (
     <div
       className="relative min-h-[140px] flex-1 lg:min-h-[168px]"
       role="img"
-      aria-label="Account activity time series chart. Use tooltips on hover for exact values."
+      aria-label="Account activity time series chart. Use scrubber for exact values."
     >
-      <Line data={data} options={options} />
+      <Liveline
+        className="h-[168px] w-full min-h-[140px]"
+        theme="light"
+        color="#27272a"
+        data={points}
+        value={value}
+        grid={false}
+        scrub
+        badge={false}
+        momentum={false}
+        fill
+        formatValue={(v) =>
+          formatCurrency(v, currencyCode, {
+            minimumFractionDigits: 2,
+            maximumFractionDigits: 2,
+          })
+        }
+        formatTime={(t) => {
+          const d = new Date(t)
+          return granularity === 'monthly' ? format(d, 'MMM yyyy') : format(d, 'd MMM, yyyy')
+        }}
+      />
     </div>
   )
 }
@@ -456,7 +378,7 @@ function ActivityLeftColumn({
   const totalTxCount = processed?.totalTxCount ?? 0
   const periodDelta = processed?.periodDelta ?? 0
   const deltaLabel = processed?.deltaLabel ?? 'vs yesterday'
-  const footnote = processed?.footnoteSuffix ?? 'From Quant.'
+  const footnote = processed?.footnoteSuffix ?? 'Activity in this account over the selected period.'
 
   return (
     <div className="min-w-0 flex-1 lg:max-w-[52%]">
@@ -561,12 +483,10 @@ function ActivityRightColumn({
   const dayKeys = processed?.dayKeys ?? []
   if (activity && dayKeys.length > 0 && processed) {
     return (
-      <ActivityAreaChart
-        labels={processed.labels}
+      <ActivityLivelineChart
         gross={processed.gross}
         dayKeys={processed.dayKeys}
         currencyCode={baseCurrency}
-        txCounts={processed.txCounts}
         granularity={granularity}
       />
     )

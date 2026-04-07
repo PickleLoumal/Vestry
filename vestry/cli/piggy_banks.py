@@ -47,7 +47,14 @@ def list_piggy_banks(
 @app.command("create")
 def create_piggy_bank(
     name: str = typer.Option(..., "--name", help="Piggy bank name."),
-    account_id: str = typer.Option(..., "--account-id", help="Linked account ID."),
+    account_id: str | None = typer.Option(
+        None, "--account-id", help="Single linked account ID (legacy)."
+    ),
+    account_ids: str | None = typer.Option(
+        None,
+        "--account-ids",
+        help="Comma-separated asset account UUIDs (same currency). Overrides --account-id when set.",
+    ),
     ledger_id: str | None = typer.Option(None, "--ledger-id", help="Optional ledger ID."),
     target_amount: str | None = typer.Option(
         None, "--target-amount", help="Optional target amount."
@@ -70,11 +77,20 @@ def create_piggy_bank(
     if current_amount_decimal is not None and current_amount_decimal < 0:
         fail("Current amount cannot be negative.")
 
+    id_list: list[str] = []
+    if account_ids:
+        id_list.extend(x.strip() for x in account_ids.split(",") if x.strip())
+    if account_id:
+        if account_id.strip() not in id_list:
+            id_list.insert(0, account_id.strip())
+    if not id_list:
+        fail("Provide --account-id and/or --account-ids.")
+
     try:
         created = run(
             _repo(ledger_id).create(
                 name=name,
-                account_id=account_id,
+                account_ids=id_list,
                 target_amount=target_amount_decimal,
                 current_amount=current_amount_decimal,
                 start_date=start_date,

@@ -390,7 +390,7 @@ export const WealthSidebar = ({ quantMetrics }: WealthSidebarProps) => {
             <span className="text-[11px] font-medium text-zinc-400">Guardian V2.1</span>
           </div>
           <p className="text-[11px] leading-relaxed text-zinc-400 font-normal">
-            All metrics sourced from Quant SSOT. Secure session active.
+            Figures reflect your books. Secure session active.
           </p>
         </section>
       </div>

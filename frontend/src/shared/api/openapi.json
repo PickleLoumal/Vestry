@@ -8415,6 +8415,24 @@
         ],
         "title": "NetWorth"
       },
+      "PiggyBankLinkedAccountResponse": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "PiggyBankLinkedAccountResponse"
+      },
       "PiggyBankCreateRequest": {
         "properties": {
           "name": {
@@ -8424,10 +8442,25 @@
             "title": "Name",
             "description": "Savings goal name"
           },
+          "account_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Account Ids",
+            "description": "One or more asset account IDs (same currency)"
+          },
           "account_id": {
-            "type": "string",
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Account Id",
-            "description": "ID of the linked asset account"
+            "description": "Legacy single account id; use account_ids for multiple accounts"
           },
           "target_amount": {
             "anyOf": [
@@ -8532,8 +8565,7 @@
         },
         "type": "object",
         "required": [
-          "name",
-          "account_id"
+          "name"
         ],
         "title": "PiggyBankCreateRequest",
         "description": "Request schema for creating a piggy bank."
@@ -8722,6 +8754,14 @@
           "account_name": {
             "type": "string",
             "title": "Account Name"
+          },
+          "linked_accounts": {
+            "items": {
+              "$ref": "#/components/schemas/PiggyBankLinkedAccountResponse"
+            },
+            "type": "array",
+            "title": "Linked Accounts",
+            "default": []
           },
           "currency_code": {
             "type": "string",
@@ -8983,6 +9023,14 @@
               }
             ],
             "title": "Object Group Title"
+          },
+          "account_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Account Ids",
+            "description": "When set, replaces all linked funding accounts (same currency)"
           }
         },
         "type": "object",

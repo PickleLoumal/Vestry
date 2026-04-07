@@ -3,8 +3,8 @@ import { useQuantDeepscan } from '@/components/transactions/api'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { cn, formatCurrency } from '@/lib/utils'
 import type { AccountResponse, LedgerResponse } from '@/shared/api'
-import { useId, useMemo, useState } from 'react'
 import type { NetWorth } from '@/shared/api/types'
+import { useId, useMemo, useState } from 'react'
 
 /** Months of cash-flow history requested for deepscan (API max 60). Same pipeline as Quant → monthly snapshots. */
 const ACCOUNTS_TRAJECTORY_CASHFLOW_MONTHS = 60
@@ -161,7 +161,7 @@ export function AccountsOverviewSection({ ledger, accounts }: AccountsOverviewSe
                 {!m.hasQuantSummary ? (
                   <>
                     <span className="text-zinc-400"> · </span>
-                    <span className="font-medium text-zinc-800">Waiting for Quant SSOT</span>
+                    <span className="font-medium text-zinc-800">Loading overview</span>
                   </>
                 ) : null}
                 {m.mixedCurrency ? (

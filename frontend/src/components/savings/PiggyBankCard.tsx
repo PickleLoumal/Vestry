@@ -5,7 +5,7 @@ import { AnimatePresence, motion } from 'framer-motion'
 import { Minus, Plus, Target } from 'lucide-react'
 import { useState } from 'react'
 import { useAddMoney, useRemoveMoney } from './api'
-import type { PiggyBank } from './types'
+import { piggyFundingAccountsLabel, type PiggyBank } from './types'
 
 interface PiggyBankCardProps {
   piggyBank: PiggyBank
@@ -88,7 +88,7 @@ export function PiggyBankCard({ piggyBank, onClick }: PiggyBankCardProps) {
           </div>
 
           <div className="text-[10px] text-zinc-400 font-mono tracking-wide">
-            {piggyBank.account_name}
+            {piggyFundingAccountsLabel(piggyBank)}
           </div>
         </div>
 

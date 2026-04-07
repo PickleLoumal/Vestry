@@ -2941,6 +2941,13 @@ export interface components {
             assets_breakdown: components["schemas"]["AssetBreakdownItem"][];
             financial_structure?: components["schemas"]["FinancialStructure"] | null;
         };
+        /** PiggyBankLinkedAccountResponse */
+        PiggyBankLinkedAccountResponse: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+        };
         /**
          * PiggyBankCreateRequest
          * @description Request schema for creating a piggy bank.
@@ -2952,10 +2959,15 @@ export interface components {
              */
             name: string;
             /**
-             * Account Id
-             * @description ID of the linked asset account
+             * Account Ids
+             * @description One or more asset account IDs (same currency)
              */
-            account_id: string;
+            account_ids?: string[];
+            /**
+             * Account Id
+             * @description Legacy single account id; use account_ids for multiple accounts
+             */
+            account_id?: string | null;
             /**
              * Target Amount
              * @description Target amount to save (optional)
@@ -3080,6 +3092,11 @@ export interface components {
             account_id: string;
             /** Account Name */
             account_name: string;
+            /**
+             * Linked Accounts
+             * @default []
+             */
+            linked_accounts: components["schemas"]["PiggyBankLinkedAccountResponse"][];
             /** Currency Code */
             currency_code: string;
             /** Target Currency */
@@ -3141,6 +3158,11 @@ export interface components {
             active?: boolean | null;
             /** Object Group Title */
             object_group_title?: string | null;
+            /**
+             * Account Ids
+             * @description When set, replaces all linked funding accounts (same currency)
+             */
+            account_ids?: string[];
         };
         /**
          * ProposalDecisionRequest

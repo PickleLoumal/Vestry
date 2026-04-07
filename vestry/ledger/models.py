@@ -771,11 +771,6 @@ class PiggyBankModel(Base):
         nullable=False,
         index=True,
     )
-    account_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True),
-        ForeignKey("accounts.id", ondelete="CASCADE"),
-        nullable=False,
-    )
     name: Mapped[str] = mapped_column(String(255), nullable=False)
     target_amount: Mapped[Decimal | None] = mapped_column(Numeric(18, 2), nullable=True)
     current_amount: Mapped[Decimal] = mapped_column(
@@ -799,6 +794,30 @@ class PiggyBankModel(Base):
         nullable=False,
         server_default=func.now(),
         onupdate=func.now(),
+    )
+
+
+class PiggyBankLinkedAccountModel(Base):
+    """Join rows: one savings goal may draw from multiple asset accounts (same currency)."""
+
+    __tablename__ = "piggy_bank_linked_accounts"
+
+    piggy_bank_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("piggy_banks.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    account_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("accounts.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    sort_order: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
+    include_ledger_balance: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=False,
+        server_default="false",
     )
 
 

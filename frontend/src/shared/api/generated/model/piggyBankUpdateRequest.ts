@@ -28,4 +28,6 @@ export interface PiggyBankUpdateRequest {
   notes?: PiggyBankUpdateRequestNotes
   active?: PiggyBankUpdateRequestActive
   object_group_title?: PiggyBankUpdateRequestObjectGroupTitle
+  /** When set, replaces all linked accounts */
+  account_ids?: string[]
 }
