@@ -2756,6 +2756,7 @@ export const upsertBudgetBudgetsPutResponse = zod
 export const budgetComparisonBudgetsComparisonGetQueryParams = zod.object({
   period_type: zod.string().describe('week|month|year'),
   period_value: zod.string().describe('2026-W07 | 2026-02 | 2026'),
+  template_period_value: zod.string().optional(),
 })
 
 export const budgetComparisonBudgetsComparisonGetHeader = zod.object({

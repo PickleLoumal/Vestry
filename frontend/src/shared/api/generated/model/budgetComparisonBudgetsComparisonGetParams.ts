@@ -15,4 +15,8 @@ export type BudgetComparisonBudgetsComparisonGetParams = {
    * 2026-W07 | 2026-02 | 2026
    */
   period_value: string
+  /**
+   * YYYY-MM month whose saved budgets are repeated across each calendar month in the comparison window (derived periods only).
+   */
+  template_period_value?: string
 }

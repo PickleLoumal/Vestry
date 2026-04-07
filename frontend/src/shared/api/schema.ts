@@ -6396,6 +6396,8 @@ export interface operations {
                 period_type: string;
                 /** @description 2026-W07 | 2026-02 | 2026 */
                 period_value: string;
+                /** @description Optional YYYY-MM template month for derived period rollups */
+                template_period_value?: string;
             };
             header: {
                 /** @description Bearer token for authentication */

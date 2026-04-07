@@ -735,6 +735,76 @@ async def test_budget_vs_spending_derives_year_budget_from_monthly_budgets(
 
 
 @pytest.mark.asyncio
+async def test_budget_vs_spending_derives_year_from_template_month(
+    monkeypatch,
+) -> None:
+    """Year tab repeats one template month across all 12 calendar months in that year."""
+    ledger_id = uuid4()
+
+    class _Result:
+        def __init__(self, rows):
+            self._rows = rows
+
+        def scalars(self):
+            return self
+
+        def all(self):
+            return self._rows
+
+    class _DummySession:
+        async def get(self, model, _key):
+            if model is LedgerModel:
+                return LedgerModel(id=ledger_id, name="Primary", base_currency="HKD")
+            return None
+
+        async def execute(self, _stmt):
+            return _Result(
+                [
+                    BudgetModel(
+                        id=uuid4(),
+                        ledger_id=ledger_id,
+                        period_type="month",
+                        period_value="2026-04",
+                        scope_type="tag",
+                        scope_value="固定",
+                        amount=Decimal("1500"),
+                        currency="HKD",
+                        budget_amount_original=Decimal("1500"),
+                        budget_currency_original="HKD",
+                        comparison_amount_base=Decimal("1500"),
+                        comparison_currency="HKD",
+                        comparison_policy="fixed_at_create",
+                        created_at=datetime.now(timezone.utc),
+                    ),
+                ]
+            )
+
+    @asynccontextmanager
+    async def _fake_session_scope():
+        yield _DummySession()
+
+    repo = LedgerBudgetRepository()
+    monkeypatch.setattr(
+        "vestry.ledger.repositories.budget.session_scope",
+        _fake_session_scope,
+    )
+    monkeypatch.setattr(repo, "_resolve_ledger_id", AsyncMock(return_value=ledger_id))
+    monkeypatch.setattr(
+        "vestry.ledger.repositories.budget.LedgerAnalyticsRepository._flow_rows",
+        AsyncMock(return_value=[]),
+    )
+
+    result = await repo.get_budget_vs_spending(
+        period_type="year",
+        period_value="2026",
+        template_period_value="2026-04",
+    )
+
+    assert result["items"][0]["amount"] == 18000.0
+    assert result["total_budget"] == 18000.0
+
+
+@pytest.mark.asyncio
 async def test_budget_vs_spending_derives_day_budget_from_month_budget(
     monkeypatch,
 ) -> None:

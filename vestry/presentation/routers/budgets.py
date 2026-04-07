@@ -69,12 +69,24 @@ async def upsert_budget(request: BudgetUpsertRequest) -> BudgetResponse:
 )
 async def budget_comparison(
     period_type: str = Query(..., description="week|month|day|year"),
-    period_value: str = Query(..., description="2026-W07 | 2026-02 | 2026-02-14 | 2026"),
+    period_value: str = Query(
+        ...,
+        description="2026-W07 | 2026-02 | 2026-02-14 | 2026",
+    ),
+    template_period_value: str | None = Query(
+        None,
+        description=(
+            "Optional YYYY-MM: repeat that month's saved budgets across each month in the "
+            "comparison window. Spending still uses the real calendar window."
+        ),
+    ),
 ) -> BudgetComparisonResponse:
     repo = _repo()
     try:
         payload = await repo.get_budget_vs_spending(
-            period_type=period_type, period_value=period_value
+            period_type=period_type,
+            period_value=period_value,
+            template_period_value=template_period_value,
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc

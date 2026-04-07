@@ -7,9 +7,10 @@ from __future__ import annotations
 import calendar
 from datetime import date, timedelta
 from decimal import Decimal
+from types import SimpleNamespace
 from typing import Any
 
-from sqlalchemy import and_, or_, select
+from sqlalchemy import or_, select
 
 from vestry.application.services.journal import (
     DEFAULT_BUDGET_COMPARISON_POLICY,
@@ -17,7 +18,12 @@ from vestry.application.services.journal import (
     build_budget_comparison_snapshot,
 )
 from vestry.ledger.db import session_scope
-from vestry.ledger.models import BudgetModel, CategoryModel, LedgerModel, TransactionModel
+from vestry.ledger.models import (
+    BudgetModel,
+    CategoryModel,
+    LedgerModel,
+    TransactionModel,
+)
 from vestry.ledger.repositories.analytics import LedgerAnalyticsRepository
 from vestry.ledger.repositories.base import LedgerRepositoryBase
 from vestry.ledger.repositories.fx import LedgerFxService
@@ -176,12 +182,46 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
             await session.delete(row)
             return True
 
+    def _coerce_template_month(self, value: str | None) -> str | None:
+        if value is None:
+            return None
+        trimmed = value.strip()
+        if not trimmed:
+            return None
+        try:
+            self._period_bounds(period_type="month", period_value=trimmed)
+        except ValueError as exc:
+            msg = f"Invalid template_period_value (expected YYYY-MM): {trimmed!r}"
+            raise ValueError(msg) from exc
+        return trimmed
+
+    def _synthetic_month_budget_row(
+        self, template: BudgetModel, month_period_value: str
+    ) -> Any:
+        return SimpleNamespace(
+            period_value=month_period_value,
+            scope_type=template.scope_type,
+            scope_value=template.scope_value,
+            scope_ref_id=template.scope_ref_id,
+            category_id=template.category_id,
+            comparison_amount_base=template.comparison_amount_base,
+            amount=template.amount,
+            currency=template.currency,
+            comparison_currency=template.comparison_currency,
+            created_at=template.created_at,
+        )
+
     async def get_budget_vs_spending(
         self,
         *,
         period_type: str,
         period_value: str,
+        template_period_value: str | None = None,
     ) -> dict[str, Any]:
+        normalized_period = period_type.lower().strip()
+        template_month = self._coerce_template_month(template_period_value)
+        if template_month and normalized_period == "month":
+            template_month = None
         start_date, end_date = self._period_bounds(
             period_type=period_type, period_value=period_value
         )
@@ -202,6 +242,7 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
                 start_date=start_date,
                 end_date=end_date,
                 base_currency=base_currency,
+                template_period_value=template_month,
             )
 
             if not budgets:
@@ -460,25 +501,50 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
         start_date: date,
         end_date: date,
         base_currency: str,
+        template_period_value: str | None = None,
     ) -> list[dict[str, Any]]:
         month_values = self._month_period_values(start_date, end_date)
-        monthly_rows = (
-            (
-                await session.execute(
-                    select(BudgetModel)
-                    .where(
-                        BudgetModel.ledger_id == ledger_id,
-                        BudgetModel.period_type == "month",
-                        BudgetModel.period_value.in_(month_values),
+        if template_period_value is not None:
+            tmpl_rows = (
+                (
+                    await session.execute(
+                        select(BudgetModel)
+                        .where(
+                            BudgetModel.ledger_id == ledger_id,
+                            BudgetModel.period_type == "month",
+                            BudgetModel.period_value == template_period_value,
+                        )
+                        .order_by(BudgetModel.created_at.asc())
                     )
-                    .order_by(BudgetModel.created_at.asc())
                 )
+                .scalars()
+                .all()
             )
-            .scalars()
-            .all()
-        )
-        if not monthly_rows:
-            return []
+            if not tmpl_rows:
+                return []
+            monthly_rows = [
+                self._synthetic_month_budget_row(row, mv)
+                for mv in month_values
+                for row in tmpl_rows
+            ]
+        else:
+            monthly_rows = (
+                (
+                    await session.execute(
+                        select(BudgetModel)
+                        .where(
+                            BudgetModel.ledger_id == ledger_id,
+                            BudgetModel.period_type == "month",
+                            BudgetModel.period_value.in_(month_values),
+                        )
+                        .order_by(BudgetModel.created_at.asc())
+                    )
+                )
+                .scalars()
+                .all()
+            )
+            if not monthly_rows:
+                return []
 
         if period_type == "month":
             direct_rows = [

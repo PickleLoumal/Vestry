@@ -268,6 +268,9 @@ export function BudgetingPage() {
             : selectedTab === 'week'
               ? derivedPeriods.week
               : derivedPeriods.day,
+      ...(selectedTab === 'month'
+        ? {}
+        : { template_period_value: derivedPeriods.month }),
     }),
     [derivedPeriods, selectedTab]
   )
@@ -595,8 +598,8 @@ export function BudgetingPage() {
             <AlertTitle>{selectedTab === 'month' ? 'Editable monthly source' : 'Derived view'}</AlertTitle>
             <AlertDescription>
               {selectedTab === 'month'
-                ? `Edit the monthly targets for ${derivedPeriods.monthLabel}. Year, week, and day tabs are derived from saved month-level budgets.`
-                : `${PERIOD_TABS.find((tab) => tab.value === selectedTab)?.label} values for ${activePeriodLabel} are computed from saved monthly budgets and are read-only here.`}
+                ? `Edit the monthly targets for ${derivedPeriods.monthLabel}. Year, week, and day tabs roll up targets using the month you set above as the template.`
+                : `${PERIOD_TABS.find((tab) => tab.value === selectedTab)?.label} targets for ${activePeriodLabel} repeat the amounts saved for ${derivedPeriods.monthLabel} across each calendar month in this window (then prorated to the week or day where needed). Spending always matches the real dates.`}
             </AlertDescription>
           </Alert>
 
@@ -611,6 +614,11 @@ export function BudgetingPage() {
                 utilizationPct={summary.utilizationPct}
                 currency={displayCurrency}
                 periodLabel={`${PERIOD_TABS.find((tab) => tab.value === selectedTab)?.label}: ${activePeriodLabel}`}
+                budgetFooter={
+                  selectedTab === 'month'
+                    ? 'Saved monthly targets'
+                    : `Template: ${derivedPeriods.monthLabel}`
+                }
               />
 
               <Card className="border-zinc-200/70 shadow-none">

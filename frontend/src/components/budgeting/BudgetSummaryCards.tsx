@@ -8,6 +8,8 @@ type BudgetSummaryCardsProps = {
   utilizationPct: number
   currency: string
   periodLabel: string
+  /** Explains how the headline Budget amount is derived (month vs template rollup). */
+  budgetFooter?: string
 }
 
 function formatPercent(value: number): string {
@@ -21,6 +23,7 @@ export function BudgetSummaryCards({
   utilizationPct,
   currency,
   periodLabel,
+  budgetFooter = 'Saved monthly targets',
 }: BudgetSummaryCardsProps) {
   const cards = [
     {
@@ -29,7 +32,7 @@ export function BudgetSummaryCards({
         minimumFractionDigits: 2,
         maximumFractionDigits: 2,
       }),
-      footer: 'Saved monthly targets',
+      footer: budgetFooter,
       className: 'text-zinc-900',
     },
     {
