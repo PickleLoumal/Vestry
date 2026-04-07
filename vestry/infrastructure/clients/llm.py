@@ -32,7 +32,6 @@ logger = get_logger(__name__)
 
 _PROVIDER_BASE_URLS: dict[str, str] = {
     "xai": "https://api.x.ai/v1",
-    "gemini": "https://generativelanguage.googleapis.com/v1beta/openai/",
 }
 
 
@@ -93,7 +92,10 @@ class AsyncLLMClient:
         else:
             raise ValueError(f"Unknown provider: {self._provider}")
 
-        self._base_url = _PROVIDER_BASE_URLS[self._provider]
+        if self._provider == "gemini":
+            self._base_url = settings.gemini_openai_compatible_base()
+        else:
+            self._base_url = _PROVIDER_BASE_URLS[self._provider]
 
         if self._api_key:
             logger.info(

@@ -1474,6 +1474,14 @@ const ThinkingBlockComponent = ({
         .map((s) => getTool(s) as string)
     )
 
+    const isGraphInfraNoise = (step: LogChunk): boolean => {
+      const meta = (step.metadata ?? {}) as Record<string, unknown>
+      if (meta.phase && meta.status) return true
+      if (meta.graph) return true
+      if (step.action === 'Response ready') return true
+      return false
+    }
+
     const segments: InterleavedSegment[] = []
     for (const event of steps) {
       if (isReasoningDelta(event)) {
@@ -1485,6 +1493,7 @@ const ThinkingBlockComponent = ({
         }
       } else if (isLogChunk(event)) {
         if (event.action === 'Model reasoning') continue
+        if (isGraphInfraNoise(event)) continue
         if (event.action.startsWith('Calling ')) {
           const tool = getTool(event)
           if (tool && completedTools.has(tool)) continue

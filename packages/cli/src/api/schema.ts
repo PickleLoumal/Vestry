@@ -95,6 +95,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/transactions/business-tags": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Business Tags
+         * @description Distinct business budget tags from stored transactions, with counts.
+         */
+        get: operations["list_business_tags_transactions_business_tags_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/transactions/raw": {
         parameters: {
             query?: never;
@@ -328,6 +348,57 @@ export interface paths {
          *         List of all accounts.
          */
         get: operations["get_all_accounts_transactions_accounts_all_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/accounts/{account_id}/reconciliations/target-balance": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Reconcile Account Target Balance */
+        post: operations["reconcile_account_target_balance_accounts__account_id__reconciliations_target_balance_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/accounts/{account_id}/reconciliations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Account Reconciliations */
+        get: operations["list_account_reconciliations_accounts__account_id__reconciliations_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/accounts/{account_id}/reconciliations/{reconciliation_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Account Reconciliation */
+        get: operations["get_account_reconciliation_accounts__account_id__reconciliations__reconciliation_id__get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -979,6 +1050,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/agents/tool-permissions/resolve/sse": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Resolve Tool Permission Sse */
+        post: operations["resolve_tool_permission_sse_agents_tool_permissions_resolve_sse_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/agents/approve": {
         parameters: {
             query?: never;
@@ -1215,6 +1303,45 @@ export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
         /**
+         * AccountActivityDayPoint
+         * @description One calendar day of gross flow through a single ledger account (base currency).
+         */
+        AccountActivityDayPoint: {
+            /**
+             * Date
+             * @description ISO date YYYY-MM-DD
+             */
+            date: string;
+            /**
+             * Gross Flow Base
+             * @description Total gross activity through the account that day in ledger base currency
+             */
+            gross_flow_base: number;
+            /**
+             * Transaction Count
+             * @description Distinct journal entries or legacy transactions counted that day
+             */
+            transaction_count: number;
+        };
+        /**
+         * AccountActivitySeries
+         * @description Daily activity series for account detail; computed in LedgerAnalyticsRepository / Quant SQL path.
+         */
+        AccountActivitySeries: {
+            /** Base Currency */
+            base_currency: string;
+            /** Account Id */
+            account_id: string;
+            /** Days */
+            days: components["schemas"]["AccountActivityDayPoint"][];
+            /** Period Total Gross */
+            period_total_gross: number;
+            /** Today Vs Yesterday Delta */
+            today_vs_yesterday_delta: number;
+            /** Half Over Half Trend Pct */
+            half_over_half_trend_pct?: number | null;
+        };
+        /**
          * AccountCreateRequest
          * @description Request schema for creating an account.
          */
@@ -1227,6 +1354,11 @@ export interface components {
              * @default asset
              */
             account_type: string;
+            /**
+             * Subtype
+             * @description Optional semantic subtype for the account
+             */
+            subtype?: ("checking" | "savings" | "cash" | "credit_card" | "loan" | "line_of_credit") | null;
             /**
              * Currency Code
              * @default HKD
@@ -1251,10 +1383,13 @@ export interface components {
             display_order: number;
             /**
              * Card Network
-             * @description Payment card brand for UI
+             * @description Payment card brand for UI (visa, mastercard, generic)
              * @default generic
+             * @enum {string}
              */
-            card_network?: "generic" | "visa" | "mastercard";
+            card_network: "generic" | "visa" | "mastercard";
+            /** @description Credit-card specific profile metadata */
+            credit_card?: components["schemas"]["CreditCardProfileInput"] | null;
         };
         /**
          * AccountCreateResponse
@@ -1327,13 +1462,18 @@ export interface components {
              */
             type: string;
             /**
+             * Subtype
+             * @description Optional semantic subtype for the account
+             */
+            subtype?: ("checking" | "savings" | "cash" | "credit_card" | "loan" | "line_of_credit") | null;
+            /**
              * Currency Code
              * @description Currency code
              */
             currency_code: string;
             /**
              * Current Balance
-             * @description Current balance
+             * @description Current balance. For credit cards, this reflects the current exposure including remaining installment commitments.
              */
             current_balance: number;
             /**
@@ -1353,9 +1493,12 @@ export interface components {
             notes?: string | null;
             /**
              * Card Network
-             * @description Payment card brand for UI
+             * @description Payment card brand for UI (visa, mastercard, generic)
+             * @enum {string}
              */
             card_network: "generic" | "visa" | "mastercard";
+            /** @description Credit-card specific profile metadata and derived indicators */
+            credit_card?: components["schemas"]["CreditCardProfileResponse"] | null;
         };
         /**
          * AccountUpdateRequest
@@ -1389,9 +1532,16 @@ export interface components {
             notes?: string | null;
             /**
              * Card Network
-             * @description Payment card brand for UI
+             * @description Payment card brand for UI (visa, mastercard, generic)
              */
-            card_network?: "generic" | "visa" | "mastercard";
+            card_network?: ("generic" | "visa" | "mastercard") | null;
+            /**
+             * Subtype
+             * @description Optional semantic subtype for the account
+             */
+            subtype?: ("checking" | "savings" | "cash" | "credit_card" | "loan" | "line_of_credit") | null;
+            /** @description Credit-card specific profile metadata */
+            credit_card?: components["schemas"]["CreditCardProfileInput"] | null;
         };
         /**
          * AccountUpdateResponse
@@ -1486,13 +1636,23 @@ export interface components {
         };
         /**
          * BudgetComparisonItem
-         * @description Single category/total budget comparison row.
+         * @description Single scoped budget comparison row.
          */
         BudgetComparisonItem: {
             /** Id */
             id: string;
             /** Category Id */
             category_id?: string | null;
+            /**
+             * Scope Type
+             * @default total
+             * @enum {string}
+             */
+            scope_type: "total" | "category" | "tag";
+            /** Scope Value */
+            scope_value?: string | null;
+            /** Scope Ref Id */
+            scope_ref_id?: string | null;
             /** Category Name */
             category_name: string;
             /** Amount */
@@ -1559,6 +1719,16 @@ export interface components {
             period_value: string;
             /** Category Id */
             category_id?: string | null;
+            /**
+             * Scope Type
+             * @default total
+             * @enum {string}
+             */
+            scope_type: "total" | "category" | "tag";
+            /** Scope Value */
+            scope_value?: string | null;
+            /** Scope Ref Id */
+            scope_ref_id?: string | null;
             /** Amount */
             amount: number;
             /** Currency */
@@ -1581,9 +1751,9 @@ export interface components {
         BudgetUpsertRequest: {
             /**
              * Period Type
-             * @enum {string}
+             * @constant
              */
-            period_type: "week" | "month" | "year";
+            period_type: "month";
             /** Period Value */
             period_value: string;
             /** Amount */
@@ -1614,6 +1784,22 @@ export interface components {
              * @description Optional category scope
              */
             category_id?: string | null;
+            /**
+             * Scope Type
+             * @default total
+             * @enum {string}
+             */
+            scope_type: "total" | "category" | "tag";
+            /**
+             * Scope Value
+             * @description Budget scope string value
+             */
+            scope_value?: string | null;
+            /**
+             * Scope Ref Id
+             * @description Optional category UUID for category-backed scopes
+             */
+            scope_ref_id?: string | null;
         };
         /**
          * BurnRate
@@ -1647,6 +1833,26 @@ export interface components {
              * @default Unknown
              */
             volatility: string;
+        };
+        /**
+         * BusinessTagCountItem
+         * @description Single business tag with transaction count.
+         */
+        BusinessTagCountItem: {
+            /** Tag */
+            tag: string;
+            /** Count */
+            count: number;
+        };
+        /**
+         * BusinessTagsResponse
+         * @description Distinct business tags with transaction counts (system/import tags excluded).
+         */
+        BusinessTagsResponse: {
+            /** Tags */
+            tags: components["schemas"]["BusinessTagCountItem"][];
+            /** Total Transactions With Business Tag */
+            total_transactions_with_business_tag: number;
         };
         /**
          * CashFlowItem
@@ -1725,6 +1931,17 @@ export interface components {
             type: string;
             /** Parent Id */
             parent_id?: string | null;
+            /** Full Path */
+            full_path: string;
+            /** Depth */
+            depth: number;
+            /** Is Leaf */
+            is_leaf: boolean;
+            /**
+             * Is Budgetable
+             * @default true
+             */
+            is_budgetable: boolean;
             /** Notes */
             notes?: string | null;
         };
@@ -1773,6 +1990,64 @@ export interface components {
              * @description Optional provider-native model override. When omitted, the backend resolves the default model for the selected provider.
              */
             provider_model?: string | null;
+        };
+        /** CreditCardProfileInput */
+        CreditCardProfileInput: {
+            /** Issuer */
+            issuer?: string | null;
+            /** Credit Limit */
+            credit_limit?: number | null;
+            /** Statement Day */
+            statement_day?: number | null;
+            /** Payment Due Day */
+            payment_due_day?: number | null;
+            /** Grace Period Days */
+            grace_period_days?: number | null;
+            /** Autopay Mode */
+            autopay_mode?: ("off" | "minimum_due" | "statement_balance" | "full_balance") | null;
+            /** Minimum Payment Rule */
+            minimum_payment_rule?: ("issuer_default" | "fixed_amount" | "percentage_of_balance") | null;
+            /** Minimum Payment Fixed Amount */
+            minimum_payment_fixed_amount?: number | null;
+        };
+        /** CreditCardProfileResponse */
+        CreditCardProfileResponse: {
+            /** Issuer */
+            issuer?: string | null;
+            /** Credit Limit */
+            credit_limit?: number | null;
+            /** Statement Day */
+            statement_day?: number | null;
+            /** Payment Due Day */
+            payment_due_day?: number | null;
+            /** Grace Period Days */
+            grace_period_days?: number | null;
+            /** Autopay Mode */
+            autopay_mode?: ("off" | "minimum_due" | "statement_balance" | "full_balance") | null;
+            /** Minimum Payment Rule */
+            minimum_payment_rule?: ("issuer_default" | "fixed_amount" | "percentage_of_balance") | null;
+            /** Minimum Payment Fixed Amount */
+            minimum_payment_fixed_amount?: number | null;
+            /**
+             * Installment Outstanding Amount
+             * @description Remaining installment commitments not yet posted into the ledger balance
+             */
+            installment_outstanding_amount?: number | null;
+            /**
+             * Total Exposure Amount
+             * @description Combined card exposure = current owed + unposted installment commitments
+             */
+            total_exposure_amount?: number | null;
+            /**
+             * Available Credit
+             * @description Remaining available credit after current balance and installment commitments
+             */
+            available_credit?: number | null;
+            /**
+             * Utilization Pct
+             * @description Credit utilization percentage including installment commitments
+             */
+            utilization_pct?: number | null;
         };
         /**
          * DiagMonthResponse
@@ -2995,6 +3270,17 @@ export interface components {
             fx_rates?: {
                 [key: string]: number;
             } | null;
+            /**
+             * Account Id
+             * @description When set, response metrics include account_activity (daily gross in base currency).
+             */
+            account_id?: string | null;
+            /**
+             * Account Activity Days
+             * @description Calendar days of daily account_activity when account_id is set
+             * @default 30
+             */
+            account_activity_days: number;
         };
         /**
          * QuantMetrics
@@ -3035,6 +3321,7 @@ export interface components {
             savings_rate?: number | null;
             /** Monthly Snapshots */
             monthly_snapshots?: components["schemas"]["MonthlySnapshot"][] | null;
+            account_activity?: components["schemas"]["AccountActivitySeries"] | null;
         };
         /**
          * QuantReport
@@ -3096,6 +3383,33 @@ export interface components {
             }[];
             /** Errors */
             errors: string[];
+        };
+        /** ReconciliationRecordResponse */
+        ReconciliationRecordResponse: {
+            /** Id */
+            id: string;
+            /** Account Id */
+            account_id: string;
+            /** Currency */
+            currency: string;
+            /** Balance Before */
+            balance_before: number;
+            /** Target Balance */
+            target_balance: number;
+            /** Difference Amount */
+            difference_amount: number;
+            /** Balance After */
+            balance_after: number;
+            /** Correction Transaction Id */
+            correction_transaction_id?: string | null;
+            /** Status */
+            status: string;
+            /** Notes */
+            notes?: string | null;
+            /** Trigger Source */
+            trigger_source: string;
+            /** Created At */
+            created_at: string;
         };
         /**
          * ResetLedgerResponse
@@ -3380,6 +3694,46 @@ export interface components {
              */
             recommendation: string;
         };
+        /** TargetBalanceReconcileRequest */
+        TargetBalanceReconcileRequest: {
+            /**
+             * Target Balance
+             * @description Target ledger balance as a decimal string (e.g. "2661.79")
+             */
+            target_balance: string;
+            /** Currency */
+            currency: string;
+            /**
+             * Expected Current Balance
+             * @description Balance the client saw when starting reconcile; decimal string. Mismatch with server yields 409 stale_balance.
+             */
+            expected_current_balance: string;
+            /** Idempotency Key */
+            idempotency_key: string;
+            /** Notes */
+            notes?: string | null;
+        };
+        /** TargetBalanceReconcileResponse */
+        TargetBalanceReconcileResponse: {
+            reconciliation: components["schemas"]["ReconciliationRecordResponse"];
+            /**
+             * Idempotent Retry
+             * @default false
+             */
+            idempotent_retry: boolean;
+        };
+        /**
+         * ToolPermissionDecisionRequest
+         * @description Request schema for POST /agents/tool-permissions/resolve/sse.
+         */
+        ToolPermissionDecisionRequest: {
+            /** Session Id */
+            session_id: string;
+            /** Call Id */
+            call_id: string;
+            /** Approved */
+            approved: boolean;
+        };
         /**
          * TransactionCategoryBreakdownItem
          * @description Single category row for expense breakdown.
@@ -3387,6 +3741,12 @@ export interface components {
         TransactionCategoryBreakdownItem: {
             /** Category */
             category: string;
+            /** Category Id */
+            category_id?: string | null;
+            /** Category Name */
+            category_name?: string | null;
+            /** Category Path */
+            category_path?: string | null;
             /** Amount */
             amount: number;
             /** Entries */
@@ -3483,10 +3843,10 @@ export interface components {
              */
             destination_account_id?: string | null;
             /**
-             * Category Name
-             * @description Category name (optional)
+             * Category Id
+             * @description Leaf category ID (optional)
              */
-            category_name?: string | null;
+            category_id?: string | null;
             /**
              * Tags
              * @description Optional tags
@@ -3573,8 +3933,12 @@ export interface components {
             source_account_id?: string | null;
             /** Destination Account Id */
             destination_account_id?: string | null;
+            /** Category Id */
+            category_id?: string | null;
             /** Category Name */
             category_name?: string | null;
+            /** Category Path */
+            category_path?: string | null;
             /**
              * Confidence
              * @default 1
@@ -3636,6 +4000,12 @@ export interface components {
             destination_account_id?: string | null;
             /** Category */
             category?: string | null;
+            /** Category Id */
+            category_id?: string | null;
+            /** Category Name */
+            category_name?: string | null;
+            /** Category Path */
+            category_path?: string | null;
             /** Tags */
             tags?: string[];
             /**
@@ -3705,8 +4075,8 @@ export interface components {
             source_account_id?: string | null;
             /** Destination Account Id */
             destination_account_id?: string | null;
-            /** Category Name */
-            category_name?: string | null;
+            /** Category Id */
+            category_id?: string | null;
             /** Tags */
             tags?: string[] | null;
             /** Exclude From Budget */
@@ -4235,6 +4605,66 @@ export interface components {
             };
         };
         /**
+         * ReasoningDeltaEvent
+         * @description Streaming reasoning text delta envelope.
+         *
+         *     Emitted for each incremental reasoning token chunk produced by the model
+         *     before it begins generating the answer.  Consumers that do not render
+         *     thinking blocks may safely discard these events; they must not be dropped
+         *     at the transport layer so that future replay tasks can reconstruct the full
+         *     reasoning trace.
+         */
+        ReasoningDeltaEvent: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            event: "reasoning_delta";
+            /** Run Id */
+            run_id: string;
+            /** Sequence */
+            sequence: number;
+            /**
+             * Node
+             * @description LangGraph node name when the event maps cleanly to one node.
+             * @default null
+             */
+            node: string | null;
+            /** Delta */
+            delta: string;
+        };
+        /**
+         * ReasoningEvent
+         * @description Terminal reasoning summary envelope.
+         *
+         *     Emitted once per model turn after all reasoning deltas for that turn have
+         *     been flushed.  ``reasoning_tokens`` mirrors the provider usage field;
+         *     events where ``reasoning_tokens == 0`` represent bootstrap / no-op turns
+         *     and should be suppressed or coalesced before UI rendering.
+         */
+        ReasoningEvent: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            event: "reasoning";
+            /** Run Id */
+            run_id: string;
+            /** Sequence */
+            sequence: number;
+            /**
+             * Node
+             * @description LangGraph node name when the event maps cleanly to one node.
+             * @default null
+             */
+            node: string | null;
+            /**
+             * Reasoning Tokens
+             * @default 0
+             */
+            reasoning_tokens: number;
+        };
+        /**
          * RetrievalEvent
          * @description Context retrieval envelope.
          */
@@ -4428,6 +4858,29 @@ export interface components {
             reasoning_tokens: number;
         };
         /**
+         * ToolArtifactRef
+         * @description Compact metadata for rendering persisted tool-result references.
+         */
+        ToolArtifactRef: {
+            /** Reference Id */
+            reference_id: string;
+            /**
+             * Summary
+             * @default null
+             */
+            summary: string | null;
+            /**
+             * Reference Kind
+             * @default null
+             */
+            reference_kind: ("json_ref" | "text_ref") | null;
+            /**
+             * Fetch Tool Name
+             * @default null
+             */
+            fetch_tool_name: string | null;
+        };
+        /**
          * ToolCallEvent
          * @description Tool invocation envelope.
          */
@@ -4455,6 +4908,140 @@ export interface components {
             arguments?: {
                 [key: string]: components["schemas"]["JsonValue"];
             };
+            /** @default null */
+            display: components["schemas"]["ToolDisplayPayload"] | null;
+        };
+        /**
+         * ToolDisplayPayload
+         * @description Structured UI metadata for tool lifecycle events.
+         */
+        ToolDisplayPayload: {
+            /** User Facing Name */
+            user_facing_name: string;
+            /** Group */
+            group: string;
+            /**
+             * Collapse Kind
+             * @default default
+             * @enum {string}
+             */
+            collapse_kind: "default" | "search" | "read" | "list";
+            /**
+             * Result Kind
+             * @default text
+             * @enum {string}
+             */
+            result_kind: "text" | "metric" | "table" | "document" | "artifact_ref" | "approval";
+            /**
+             * Transparent Wrapper
+             * @default false
+             */
+            transparent_wrapper: boolean;
+            /**
+             * Render Grouped
+             * @default false
+             */
+            render_grouped: boolean;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "running" | "success" | "error" | "pending" | "ask" | "allow" | "deny" | "passthrough";
+            /**
+             * Label
+             * @default null
+             */
+            label: string | null;
+            /**
+             * Tag
+             * @default null
+             */
+            tag: string | null;
+            /** @default null */
+            artifact_ref: components["schemas"]["ToolArtifactRef"] | null;
+        };
+        /**
+         * ToolPermissionRequestEvent
+         * @description Permission prompt envelope for a tool that cannot execute yet.
+         */
+        ToolPermissionRequestEvent: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            event: "tool_permission_request";
+            /** Run Id */
+            run_id: string;
+            /** Sequence */
+            sequence: number;
+            /**
+             * Node
+             * @description LangGraph node name when the event maps cleanly to one node.
+             * @default null
+             */
+            node: string | null;
+            /** Call Id */
+            call_id: string;
+            /** Tool Name */
+            tool_name: string;
+            /** Arguments */
+            arguments?: {
+                [key: string]: components["schemas"]["JsonValue"];
+            };
+            /**
+             * Reason
+             * @default null
+             */
+            reason: string | null;
+            /**
+             * Matched Rule
+             * @default null
+             */
+            matched_rule: string | null;
+            /** @default null */
+            display: components["schemas"]["ToolDisplayPayload"] | null;
+        };
+        /**
+         * ToolPermissionResolvedEvent
+         * @description Permission resolution envelope for a gated tool invocation.
+         */
+        ToolPermissionResolvedEvent: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            event: "tool_permission_resolved";
+            /** Run Id */
+            run_id: string;
+            /** Sequence */
+            sequence: number;
+            /**
+             * Node
+             * @description LangGraph node name when the event maps cleanly to one node.
+             * @default null
+             */
+            node: string | null;
+            /** Call Id */
+            call_id: string;
+            /** Tool Name */
+            tool_name: string;
+            /**
+             * Decision
+             * @enum {string}
+             */
+            decision: "allow" | "ask" | "deny" | "passthrough";
+            /**
+             * Reason
+             * @default null
+             */
+            reason: string | null;
+            /**
+             * Matched Rule
+             * @default null
+             */
+            matched_rule: string | null;
+            /** @default null */
+            display: components["schemas"]["ToolDisplayPayload"] | null;
         };
         /**
          * ToolResultEvent
@@ -4503,6 +5090,8 @@ export interface components {
              * @default null
              */
             duration_ms: number | null;
+            /** @default null */
+            display: components["schemas"]["ToolDisplayPayload"] | null;
         };
         /**
          * VerificationEvent
@@ -4538,6 +5127,8 @@ export interface components {
             summary: string;
             /** Provenance */
             provenance?: components["schemas"]["ProvenanceRecord"][];
+            /** Claims */
+            claims?: components["schemas"]["VerifiedClaim"][];
             /** Issues */
             issues?: components["schemas"]["VerificationIssue"][];
             /** Evidence */
@@ -4561,7 +5152,43 @@ export interface components {
              */
             evidence_id: string | null;
         };
-        RuntimeStreamEvent: components["schemas"]["RunStartedEvent"] | components["schemas"]["PhaseEvent"] | components["schemas"]["RetrievalEvent"] | components["schemas"]["ToolCallEvent"] | components["schemas"]["ToolResultEvent"] | components["schemas"]["VerificationEvent"] | components["schemas"]["AnswerDeltaEvent"] | components["schemas"]["ArtifactEvent"] | components["schemas"]["RunCompletedEvent"] | components["schemas"]["RunFailedEvent"];
+        /**
+         * VerifiedClaim
+         * @description Deterministic verification metadata for one fact-backed claim.
+         */
+        VerifiedClaim: {
+            /** Fact Id */
+            fact_id: string;
+            /** Label */
+            label: string;
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "quant" | "calc" | "scout";
+            /** Display Value */
+            display_value: string;
+            /**
+             * Numeric Value
+             * @default null
+             */
+            numeric_value: number | null;
+            /**
+             * Unit
+             * @default null
+             */
+            unit: string | null;
+            /**
+             * Match Type
+             * @enum {string}
+             */
+            match_type: "exact" | "fuzzy";
+            /** Confidence */
+            confidence: number;
+            /** Tooltip */
+            tooltip: string;
+        };
+        RuntimeStreamEvent: components["schemas"]["RunStartedEvent"] | components["schemas"]["PhaseEvent"] | components["schemas"]["RetrievalEvent"] | components["schemas"]["ToolCallEvent"] | components["schemas"]["ToolPermissionRequestEvent"] | components["schemas"]["ToolPermissionResolvedEvent"] | components["schemas"]["ToolResultEvent"] | components["schemas"]["VerificationEvent"] | components["schemas"]["ReasoningDeltaEvent"] | components["schemas"]["ReasoningEvent"] | components["schemas"]["AnswerDeltaEvent"] | components["schemas"]["ArtifactEvent"] | components["schemas"]["RunCompletedEvent"] | components["schemas"]["RunFailedEvent"];
     };
     responses: never;
     parameters: never;
@@ -4746,6 +5373,38 @@ export interface operations {
             };
         };
     };
+    list_business_tags_transactions_business_tags_get: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Bearer token for authentication */
+                authorization: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BusinessTagsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     transactions_raw_transactions_raw_get: {
         parameters: {
             query?: {
@@ -4796,7 +5455,7 @@ export interface operations {
                 start_date?: string | null;
                 /** @description Filter by end date */
                 end_date?: string | null;
-                /** @description Filter transactions by historical ledger tag */
+                /** @description Filter transactions by historical ledger tag. Use `__untagged__` for rows without any of: 日常开支, 固定支出, 意外支出. */
                 tag?: string | null;
             };
             header: {
@@ -4835,7 +5494,7 @@ export interface operations {
                 start_date?: string | null;
                 /** @description Filter by end date */
                 end_date?: string | null;
-                /** @description Filter summary by historical ledger tag */
+                /** @description Filter summary by historical ledger tag. Use `__untagged__` for rows without any of: 日常开支, 固定支出, 意外支出. */
                 tag?: string | null;
             };
             header: {
@@ -4874,7 +5533,7 @@ export interface operations {
                 start_date?: string | null;
                 /** @description Filter by end date */
                 end_date?: string | null;
-                /** @description Filter breakdown by historical ledger tag */
+                /** @description Filter breakdown by historical ledger tag. Use `__untagged__` for rows without any of: 日常开支, 固定支出, 意外支出. */
                 tag?: string | null;
             };
             header: {
@@ -5104,6 +5763,117 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AllAccountsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reconcile_account_target_balance_accounts__account_id__reconciliations_target_balance_post: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Bearer token for authentication */
+                authorization: string;
+            };
+            path: {
+                /** @description Ledger account ID */
+                account_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TargetBalanceReconcileRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TargetBalanceReconcileResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_account_reconciliations_accounts__account_id__reconciliations_get: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Bearer token for authentication */
+                authorization: string;
+            };
+            path: {
+                /** @description Ledger account ID */
+                account_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReconciliationRecordResponse"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_account_reconciliation_accounts__account_id__reconciliations__reconciliation_id__get: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Bearer token for authentication */
+                authorization: string;
+            };
+            path: {
+                /** @description Ledger account ID */
+                account_id: string;
+                /** @description Reconciliation row ID */
+                reconciliation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReconciliationRecordResponse"];
                 };
             };
             /** @description Validation Error */
@@ -6091,6 +6861,8 @@ export interface operations {
         parameters: {
             query?: {
                 period_type?: string | null;
+                /** @description Filter by scope family: 'category' | 'tag' | 'all' (default: all) */
+                scope_family?: string | null;
             };
             header: {
                 /** @description Bearer token for authentication */
@@ -6160,10 +6932,14 @@ export interface operations {
     budget_comparison_budgets_comparison_get: {
         parameters: {
             query: {
-                /** @description week|month|year */
+                /** @description week|month|day|year */
                 period_type: string;
-                /** @description 2026-W07 | 2026-02 | 2026 */
+                /** @description 2026-W07 | 2026-02 | 2026-02-14 | 2026 */
                 period_value: string;
+                /** @description Optional YYYY-MM: repeat that month's saved budgets across each month in the comparison window. Spending still uses the real calendar window. */
+                template_period_value?: string | null;
+                /** @description Filter comparison to a scope family: 'category' | 'tag' | 'all' */
+                scope_family?: string | null;
             };
             header: {
                 /** @description Bearer token for authentication */
@@ -6750,6 +7526,42 @@ export interface operations {
         };
         responses: {
             /** @description Server-sent stream of LangGraph runtime events. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": components["schemas"]["RuntimeStreamEvent"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    resolve_tool_permission_sse_agents_tool_permissions_resolve_sse_post: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Bearer token for authentication */
+                authorization: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ToolPermissionDecisionRequest"];
+            };
+        };
+        responses: {
+            /** @description Server-sent stream for tool permission continuations. */
             200: {
                 headers: {
                     [name: string]: unknown;

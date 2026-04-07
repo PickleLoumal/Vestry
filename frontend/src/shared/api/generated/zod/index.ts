@@ -137,6 +137,28 @@ export const adminDiagMonthAdminDiagMonthGetResponse = zod
   .describe('Response for diagnostic month summary.')
 
 /**
+ * Distinct business budget tags from stored transactions, with counts.
+ * @summary List Business Tags
+ */
+export const listBusinessTagsTransactionsBusinessTagsGetHeader = zod.object({
+  authorization: zod.string().describe('Bearer token for authentication'),
+})
+
+export const listBusinessTagsTransactionsBusinessTagsGetResponse = zod
+  .object({
+    tags: zod.array(
+      zod
+        .object({
+          tag: zod.string(),
+          count: zod.number(),
+        })
+        .describe('Single business tag with transaction count.')
+    ),
+    total_transactions_with_business_tag: zod.number(),
+  })
+  .describe('Distinct business tags with transaction counts (system/import tags excluded).')
+
+/**
  * Fetch raw transactions.
 
 Args:
@@ -210,7 +232,9 @@ export const listTransactionsTransactionsListGetQueryParams = zod.object({
   tag: zod
     .union([zod.string(), zod.null()])
     .optional()
-    .describe('Filter transactions by historical ledger tag'),
+    .describe(
+      'Filter transactions by historical ledger tag. Use `__untagged__` for rows without any of: 日常开支, 固定支出, 意外支出.'
+    ),
 })
 
 export const listTransactionsTransactionsListGetHeader = zod.object({
@@ -279,7 +303,9 @@ export const transactionSummaryTransactionsSummaryGetQueryParams = zod.object({
   tag: zod
     .union([zod.string(), zod.null()])
     .optional()
-    .describe('Filter summary by historical ledger tag'),
+    .describe(
+      'Filter summary by historical ledger tag. Use `__untagged__` for rows without any of: 日常开支, 固定支出, 意外支出.'
+    ),
 })
 
 export const transactionSummaryTransactionsSummaryGetHeader = zod.object({
@@ -311,7 +337,9 @@ export const transactionCategoryBreakdownTransactionsCategoryBreakdownGetQueryPa
   tag: zod
     .union([zod.string(), zod.null()])
     .optional()
-    .describe('Filter breakdown by historical ledger tag'),
+    .describe(
+      'Filter breakdown by historical ledger tag. Use `__untagged__` for rows without any of: 日常开支, 固定支出, 意外支出.'
+    ),
 })
 
 export const transactionCategoryBreakdownTransactionsCategoryBreakdownGetHeader = zod.object({
@@ -1087,6 +1115,8 @@ export const getAccountAccountsAccountIdGetResponseCreditCardPaymentDueDayMaxOne
 export const getAccountAccountsAccountIdGetResponseCreditCardGracePeriodDaysMinOne = 0
 export const getAccountAccountsAccountIdGetResponseCreditCardGracePeriodDaysMaxOne = 90
 
+export const getAccountAccountsAccountIdGetResponseCreditCardMinimumPaymentFixedAmountMinOne = 0
+
 export const getAccountAccountsAccountIdGetResponse = zod
   .object({
     id: zod.string().describe('Ledger account ID'),
@@ -1100,7 +1130,11 @@ export const getAccountAccountsAccountIdGetResponse = zod
       .optional()
       .describe('Optional semantic subtype for the account'),
     currency_code: zod.string().describe('Currency code'),
-    current_balance: zod.number().describe('Current balance'),
+    current_balance: zod
+      .number()
+      .describe(
+        'Current balance. For credit cards, this reflects the current exposure including remaining installment commitments.'
+      ),
     account_role: zod.union([zod.string(), zod.null()]).optional().describe('Account role'),
     include_net_worth: zod.boolean().describe('Include in net worth'),
     notes: zod.union([zod.string(), zod.null()]).optional().describe('Account notes'),
@@ -1161,14 +1195,34 @@ export const getAccountAccountsAccountIdGetResponse = zod
               zod.null(),
             ])
             .optional(),
+          minimum_payment_fixed_amount: zod
+            .union([
+              zod
+                .number()
+                .min(
+                  getAccountAccountsAccountIdGetResponseCreditCardMinimumPaymentFixedAmountMinOne
+                ),
+              zod.null(),
+            ])
+            .optional(),
+          installment_outstanding_amount: zod
+            .union([zod.number(), zod.null()])
+            .optional()
+            .describe('Remaining installment commitments not yet posted into the ledger balance'),
+          total_exposure_amount: zod
+            .union([zod.number(), zod.null()])
+            .optional()
+            .describe('Combined card exposure = current owed + unposted installment commitments'),
           available_credit: zod
             .union([zod.number(), zod.null()])
             .optional()
-            .describe('Remaining available credit based on current ledger balance'),
+            .describe(
+              'Remaining available credit after current balance and installment commitments'
+            ),
           utilization_pct: zod
             .union([zod.number(), zod.null()])
             .optional()
-            .describe('Credit utilization percentage based on current ledger balance'),
+            .describe('Credit utilization percentage including installment commitments'),
         }),
         zod.null(),
       ])
@@ -1206,6 +1260,8 @@ export const updateAccountAccountsAccountIdPutBodyCreditCardPaymentDueDayMaxOne 
 
 export const updateAccountAccountsAccountIdPutBodyCreditCardGracePeriodDaysMinOne = 0
 export const updateAccountAccountsAccountIdPutBodyCreditCardGracePeriodDaysMaxOne = 90
+
+export const updateAccountAccountsAccountIdPutBodyCreditCardMinimumPaymentFixedAmountMinOne = 0
 
 export const updateAccountAccountsAccountIdPutBody = zod
   .object({
@@ -1288,6 +1344,16 @@ export const updateAccountAccountsAccountIdPutBody = zod
               zod.null(),
             ])
             .optional(),
+          minimum_payment_fixed_amount: zod
+            .union([
+              zod
+                .number()
+                .min(
+                  updateAccountAccountsAccountIdPutBodyCreditCardMinimumPaymentFixedAmountMinOne
+                ),
+              zod.null(),
+            ])
+            .optional(),
         }),
         zod.null(),
       ])
@@ -1307,6 +1373,8 @@ export const updateAccountAccountsAccountIdPutResponseAccountCreditCardPaymentDu
 export const updateAccountAccountsAccountIdPutResponseAccountCreditCardGracePeriodDaysMinOne = 0
 export const updateAccountAccountsAccountIdPutResponseAccountCreditCardGracePeriodDaysMaxOne = 90
 
+export const updateAccountAccountsAccountIdPutResponseAccountCreditCardMinimumPaymentFixedAmountMinOne = 0
+
 export const updateAccountAccountsAccountIdPutResponse = zod
   .object({
     success: zod.boolean().describe('Whether the update was successful'),
@@ -1325,7 +1393,11 @@ export const updateAccountAccountsAccountIdPutResponse = zod
               .optional()
               .describe('Optional semantic subtype for the account'),
             currency_code: zod.string().describe('Currency code'),
-            current_balance: zod.number().describe('Current balance'),
+            current_balance: zod
+              .number()
+              .describe(
+                'Current balance. For credit cards, this reflects the current exposure including remaining installment commitments.'
+              ),
             account_role: zod.union([zod.string(), zod.null()]).optional().describe('Account role'),
             include_net_worth: zod.boolean().describe('Include in net worth'),
             notes: zod.union([zod.string(), zod.null()]).optional().describe('Account notes'),
@@ -1402,14 +1474,38 @@ export const updateAccountAccountsAccountIdPutResponse = zod
                       zod.null(),
                     ])
                     .optional(),
+                  minimum_payment_fixed_amount: zod
+                    .union([
+                      zod
+                        .number()
+                        .min(
+                          updateAccountAccountsAccountIdPutResponseAccountCreditCardMinimumPaymentFixedAmountMinOne
+                        ),
+                      zod.null(),
+                    ])
+                    .optional(),
+                  installment_outstanding_amount: zod
+                    .union([zod.number(), zod.null()])
+                    .optional()
+                    .describe(
+                      'Remaining installment commitments not yet posted into the ledger balance'
+                    ),
+                  total_exposure_amount: zod
+                    .union([zod.number(), zod.null()])
+                    .optional()
+                    .describe(
+                      'Combined card exposure = current owed + unposted installment commitments'
+                    ),
                   available_credit: zod
                     .union([zod.number(), zod.null()])
                     .optional()
-                    .describe('Remaining available credit based on current ledger balance'),
+                    .describe(
+                      'Remaining available credit after current balance and installment commitments'
+                    ),
                   utilization_pct: zod
                     .union([zod.number(), zod.null()])
                     .optional()
-                    .describe('Credit utilization percentage based on current ledger balance'),
+                    .describe('Credit utilization percentage including installment commitments'),
                 }),
                 zod.null(),
               ])
@@ -1496,6 +1592,8 @@ export const createAccountAccountsPostBodyCreditCardPaymentDueDayMaxOne = 31
 export const createAccountAccountsPostBodyCreditCardGracePeriodDaysMinOne = 0
 export const createAccountAccountsPostBodyCreditCardGracePeriodDaysMaxOne = 90
 
+export const createAccountAccountsPostBodyCreditCardMinimumPaymentFixedAmountMinOne = 0
+
 export const createAccountAccountsPostBody = zod
   .object({
     name: zod.string().min(1).max(createAccountAccountsPostBodyNameMax),
@@ -1571,6 +1669,14 @@ export const createAccountAccountsPostBody = zod
               zod.null(),
             ])
             .optional(),
+          minimum_payment_fixed_amount: zod
+            .union([
+              zod
+                .number()
+                .min(createAccountAccountsPostBodyCreditCardMinimumPaymentFixedAmountMinOne),
+              zod.null(),
+            ])
+            .optional(),
         }),
         zod.null(),
       ])
@@ -1590,6 +1696,8 @@ export const createAccountAccountsPostResponseAccountCreditCardPaymentDueDayMaxO
 export const createAccountAccountsPostResponseAccountCreditCardGracePeriodDaysMinOne = 0
 export const createAccountAccountsPostResponseAccountCreditCardGracePeriodDaysMaxOne = 90
 
+export const createAccountAccountsPostResponseAccountCreditCardMinimumPaymentFixedAmountMinOne = 0
+
 export const createAccountAccountsPostResponse = zod
   .object({
     success: zod.boolean().describe('Whether the create was successful'),
@@ -1608,7 +1716,11 @@ export const createAccountAccountsPostResponse = zod
               .optional()
               .describe('Optional semantic subtype for the account'),
             currency_code: zod.string().describe('Currency code'),
-            current_balance: zod.number().describe('Current balance'),
+            current_balance: zod
+              .number()
+              .describe(
+                'Current balance. For credit cards, this reflects the current exposure including remaining installment commitments.'
+              ),
             account_role: zod.union([zod.string(), zod.null()]).optional().describe('Account role'),
             include_net_worth: zod.boolean().describe('Include in net worth'),
             notes: zod.union([zod.string(), zod.null()]).optional().describe('Account notes'),
@@ -1677,14 +1789,38 @@ export const createAccountAccountsPostResponse = zod
                       zod.null(),
                     ])
                     .optional(),
+                  minimum_payment_fixed_amount: zod
+                    .union([
+                      zod
+                        .number()
+                        .min(
+                          createAccountAccountsPostResponseAccountCreditCardMinimumPaymentFixedAmountMinOne
+                        ),
+                      zod.null(),
+                    ])
+                    .optional(),
+                  installment_outstanding_amount: zod
+                    .union([zod.number(), zod.null()])
+                    .optional()
+                    .describe(
+                      'Remaining installment commitments not yet posted into the ledger balance'
+                    ),
+                  total_exposure_amount: zod
+                    .union([zod.number(), zod.null()])
+                    .optional()
+                    .describe(
+                      'Combined card exposure = current owed + unposted installment commitments'
+                    ),
                   available_credit: zod
                     .union([zod.number(), zod.null()])
                     .optional()
-                    .describe('Remaining available credit based on current ledger balance'),
+                    .describe(
+                      'Remaining available credit after current balance and installment commitments'
+                    ),
                   utilization_pct: zod
                     .union([zod.number(), zod.null()])
                     .optional()
-                    .describe('Credit utilization percentage based on current ledger balance'),
+                    .describe('Credit utilization percentage including installment commitments'),
                 }),
                 zod.null(),
               ])
@@ -1711,6 +1847,8 @@ export const listCategoriesCategoriesGetHeader = zod.object({
   authorization: zod.string().describe('Bearer token for authentication'),
 })
 
+export const listCategoriesCategoriesGetResponseItemsItemIsBudgetableDefault = true
+
 export const listCategoriesCategoriesGetResponse = zod
   .object({
     items: zod.array(
@@ -1723,6 +1861,9 @@ export const listCategoriesCategoriesGetResponse = zod
           full_path: zod.string(),
           depth: zod.number(),
           is_leaf: zod.boolean(),
+          is_budgetable: zod
+            .boolean()
+            .default(listCategoriesCategoriesGetResponseItemsItemIsBudgetableDefault),
           notes: zod.union([zod.string(), zod.null()]).optional(),
         })
         .describe('Category response payload.')
@@ -1754,6 +1895,8 @@ export const createCategoryCategoriesPostBody = zod
   })
   .describe('Request payload for creating a category.')
 
+export const createCategoryCategoriesPostResponseIsBudgetableDefault = true
+
 export const createCategoryCategoriesPostResponse = zod
   .object({
     id: zod.string(),
@@ -1763,6 +1906,7 @@ export const createCategoryCategoriesPostResponse = zod
     full_path: zod.string(),
     depth: zod.number(),
     is_leaf: zod.boolean(),
+    is_budgetable: zod.boolean().default(createCategoryCategoriesPostResponseIsBudgetableDefault),
     notes: zod.union([zod.string(), zod.null()]).optional(),
   })
   .describe('Category response payload.')
@@ -1779,6 +1923,8 @@ export const getCategoryCategoriesCategoryIdGetHeader = zod.object({
   authorization: zod.string().describe('Bearer token for authentication'),
 })
 
+export const getCategoryCategoriesCategoryIdGetResponseIsBudgetableDefault = true
+
 export const getCategoryCategoriesCategoryIdGetResponse = zod
   .object({
     id: zod.string(),
@@ -1788,6 +1934,9 @@ export const getCategoryCategoriesCategoryIdGetResponse = zod
     full_path: zod.string(),
     depth: zod.number(),
     is_leaf: zod.boolean(),
+    is_budgetable: zod
+      .boolean()
+      .default(getCategoryCategoriesCategoryIdGetResponseIsBudgetableDefault),
     notes: zod.union([zod.string(), zod.null()]).optional(),
   })
   .describe('Category response payload.')
@@ -1820,6 +1969,8 @@ export const updateCategoryCategoriesCategoryIdPatchBody = zod
   })
   .describe('Request payload for updating a category.')
 
+export const updateCategoryCategoriesCategoryIdPatchResponseIsBudgetableDefault = true
+
 export const updateCategoryCategoriesCategoryIdPatchResponse = zod
   .object({
     id: zod.string(),
@@ -1829,6 +1980,9 @@ export const updateCategoryCategoriesCategoryIdPatchResponse = zod
     full_path: zod.string(),
     depth: zod.number(),
     is_leaf: zod.boolean(),
+    is_budgetable: zod
+      .boolean()
+      .default(updateCategoryCategoriesCategoryIdPatchResponseIsBudgetableDefault),
     notes: zod.union([zod.string(), zod.null()]).optional(),
   })
   .describe('Category response payload.')
@@ -2649,11 +2803,17 @@ export const getLedgerCategoryBreakdownLedgersLedgerIdAnalyticsCategoryBreakdown
  */
 export const listBudgetsBudgetsGetQueryParams = zod.object({
   period_type: zod.union([zod.string(), zod.null()]).optional(),
+  scope_family: zod
+    .union([zod.string(), zod.null()])
+    .optional()
+    .describe("Filter by scope family: 'category' | 'tag' | 'all' (default: all)"),
 })
 
 export const listBudgetsBudgetsGetHeader = zod.object({
   authorization: zod.string().describe('Bearer token for authentication'),
 })
+
+export const listBudgetsBudgetsGetResponseItemsItemScopeTypeDefault = 'total'
 
 export const listBudgetsBudgetsGetResponse = zod
   .object({
@@ -2664,6 +2824,11 @@ export const listBudgetsBudgetsGetResponse = zod
           period_type: zod.string(),
           period_value: zod.string(),
           category_id: zod.union([zod.string(), zod.null()]).optional(),
+          scope_type: zod
+            .enum(['total', 'category', 'tag'])
+            .default(listBudgetsBudgetsGetResponseItemsItemScopeTypeDefault),
+          scope_value: zod.union([zod.string(), zod.null()]).optional(),
+          scope_ref_id: zod.union([zod.string(), zod.null()]).optional(),
           amount: zod.number(),
           currency: zod.string(),
           budget_amount_original: zod.number(),
@@ -2696,10 +2861,11 @@ export const upsertBudgetBudgetsPutBodyComparisonCurrencyMinOne = 3
 export const upsertBudgetBudgetsPutBodyComparisonCurrencyMaxOne = 3
 
 export const upsertBudgetBudgetsPutBodyComparisonPolicyDefault = 'fixed_at_create'
+export const upsertBudgetBudgetsPutBodyScopeTypeDefault = 'total'
 
 export const upsertBudgetBudgetsPutBody = zod
   .object({
-    period_type: zod.enum(['week', 'month', 'year']),
+    period_type: zod.literal('month'),
     period_value: zod
       .string()
       .min(upsertBudgetBudgetsPutBodyPeriodValueMin)
@@ -2731,8 +2897,21 @@ export const upsertBudgetBudgetsPutBody = zod
       .union([zod.string(), zod.null()])
       .optional()
       .describe('Optional category scope'),
+    scope_type: zod
+      .enum(['total', 'category', 'tag'])
+      .default(upsertBudgetBudgetsPutBodyScopeTypeDefault),
+    scope_value: zod
+      .union([zod.string(), zod.null()])
+      .optional()
+      .describe('Budget scope string value'),
+    scope_ref_id: zod
+      .union([zod.string(), zod.null()])
+      .optional()
+      .describe('Optional category UUID for category-backed scopes'),
   })
   .describe('Request payload for creating/updating a budget target.')
+
+export const upsertBudgetBudgetsPutResponseScopeTypeDefault = 'total'
 
 export const upsertBudgetBudgetsPutResponse = zod
   .object({
@@ -2740,6 +2919,11 @@ export const upsertBudgetBudgetsPutResponse = zod
     period_type: zod.string(),
     period_value: zod.string(),
     category_id: zod.union([zod.string(), zod.null()]).optional(),
+    scope_type: zod
+      .enum(['total', 'category', 'tag'])
+      .default(upsertBudgetBudgetsPutResponseScopeTypeDefault),
+    scope_value: zod.union([zod.string(), zod.null()]).optional(),
+    scope_ref_id: zod.union([zod.string(), zod.null()]).optional(),
     amount: zod.number(),
     currency: zod.string(),
     budget_amount_original: zod.number(),
@@ -2754,14 +2938,25 @@ export const upsertBudgetBudgetsPutResponse = zod
  * @summary Budget Comparison
  */
 export const budgetComparisonBudgetsComparisonGetQueryParams = zod.object({
-  period_type: zod.string().describe('week|month|year'),
-  period_value: zod.string().describe('2026-W07 | 2026-02 | 2026'),
-  template_period_value: zod.string().optional(),
+  period_type: zod.string().describe('week|month|day|year'),
+  period_value: zod.string().describe('2026-W07 | 2026-02 | 2026-02-14 | 2026'),
+  template_period_value: zod
+    .union([zod.string(), zod.null()])
+    .optional()
+    .describe(
+      "Optional YYYY-MM: repeat that month's saved budgets across each month in the comparison window. Spending still uses the real calendar window."
+    ),
+  scope_family: zod
+    .union([zod.string(), zod.null()])
+    .optional()
+    .describe("Filter comparison to a scope family: 'category' | 'tag' | 'all'"),
 })
 
 export const budgetComparisonBudgetsComparisonGetHeader = zod.object({
   authorization: zod.string().describe('Bearer token for authentication'),
 })
+
+export const budgetComparisonBudgetsComparisonGetResponseItemsItemScopeTypeDefault = 'total'
 
 export const budgetComparisonBudgetsComparisonGetResponse = zod
   .object({
@@ -2772,6 +2967,11 @@ export const budgetComparisonBudgetsComparisonGetResponse = zod
         .object({
           id: zod.string(),
           category_id: zod.union([zod.string(), zod.null()]).optional(),
+          scope_type: zod
+            .enum(['total', 'category', 'tag'])
+            .default(budgetComparisonBudgetsComparisonGetResponseItemsItemScopeTypeDefault),
+          scope_value: zod.union([zod.string(), zod.null()]).optional(),
+          scope_ref_id: zod.union([zod.string(), zod.null()]).optional(),
           category_name: zod.string(),
           amount: zod.number(),
           spent: zod.number(),
@@ -2779,7 +2979,7 @@ export const budgetComparisonBudgetsComparisonGetResponse = zod
           utilization_pct: zod.number(),
           currency: zod.string(),
         })
-        .describe('Single category/total budget comparison row.')
+        .describe('Single scoped budget comparison row.')
     ),
     total_budget: zod.number(),
     total_spent: zod.number(),

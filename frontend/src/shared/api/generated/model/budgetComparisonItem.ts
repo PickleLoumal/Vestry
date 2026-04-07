@@ -6,16 +6,19 @@
  * OpenAPI spec version: 0.2.0
  */
 import type { BudgetComparisonItemCategoryId } from './budgetComparisonItemCategoryId'
+import type { BudgetComparisonItemScopeType } from './budgetComparisonItemScopeType'
+import type { BudgetComparisonItemScopeValue } from './budgetComparisonItemScopeValue'
+import type { BudgetComparisonItemScopeRefId } from './budgetComparisonItemScopeRefId'
 
 /**
- * Single category/total budget comparison row.
+ * Single scoped budget comparison row.
  */
 export interface BudgetComparisonItem {
   id: string
   category_id?: BudgetComparisonItemCategoryId
-  scope_type?: 'total' | 'category' | 'tag'
-  scope_value?: string | null
-  scope_ref_id?: string | null
+  scope_type?: BudgetComparisonItemScopeType
+  scope_value?: BudgetComparisonItemScopeValue
+  scope_ref_id?: BudgetComparisonItemScopeRefId
   category_name: string
   amount: number
   spent: number

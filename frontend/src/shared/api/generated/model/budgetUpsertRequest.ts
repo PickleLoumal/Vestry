@@ -5,16 +5,18 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
-import type { BudgetUpsertRequestPeriodType } from './budgetUpsertRequestPeriodType'
 import type { BudgetUpsertRequestComparisonAmountBase } from './budgetUpsertRequestComparisonAmountBase'
 import type { BudgetUpsertRequestComparisonCurrency } from './budgetUpsertRequestComparisonCurrency'
 import type { BudgetUpsertRequestCategoryId } from './budgetUpsertRequestCategoryId'
+import type { BudgetUpsertRequestScopeType } from './budgetUpsertRequestScopeType'
+import type { BudgetUpsertRequestScopeValue } from './budgetUpsertRequestScopeValue'
+import type { BudgetUpsertRequestScopeRefId } from './budgetUpsertRequestScopeRefId'
 
 /**
  * Request payload for creating/updating a budget target.
  */
 export interface BudgetUpsertRequest {
-  period_type: BudgetUpsertRequestPeriodType
+  period_type: 'month'
   /**
    * @minLength 4
    * @maxLength 16
@@ -34,7 +36,9 @@ export interface BudgetUpsertRequest {
   comparison_policy?: 'fixed_at_create'
   /** Optional category scope */
   category_id?: BudgetUpsertRequestCategoryId
-  scope_type?: 'total' | 'category' | 'tag'
-  scope_value?: string | null
-  scope_ref_id?: string | null
+  scope_type?: BudgetUpsertRequestScopeType
+  /** Budget scope string value */
+  scope_value?: BudgetUpsertRequestScopeValue
+  /** Optional category UUID for category-backed scopes */
+  scope_ref_id?: BudgetUpsertRequestScopeRefId
 }

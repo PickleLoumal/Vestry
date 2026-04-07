@@ -24,6 +24,7 @@ import type {
 import type {
   AccountsForTypeResponse,
   AllAccountsResponse,
+  BusinessTagsResponse,
   GetAccountsForTypeTransactionsAccountsForTypeGetParams,
   HTTPValidationError,
   ListTransactionsTransactionsListGetParams,
@@ -43,6 +44,177 @@ import type {
 } from '../../model'
 
 import { customFetch } from '../../../fetcher'
+
+/**
+ * Distinct business budget tags from stored transactions, with counts.
+ * @summary List Business Tags
+ */
+export type listBusinessTagsTransactionsBusinessTagsGetResponse200 = {
+  data: BusinessTagsResponse
+  status: 200
+}
+
+export type listBusinessTagsTransactionsBusinessTagsGetResponse422 = {
+  data: HTTPValidationError
+  status: 422
+}
+
+export type listBusinessTagsTransactionsBusinessTagsGetResponseSuccess =
+  listBusinessTagsTransactionsBusinessTagsGetResponse200 & {
+    headers: Headers
+  }
+export type listBusinessTagsTransactionsBusinessTagsGetResponseError =
+  listBusinessTagsTransactionsBusinessTagsGetResponse422 & {
+    headers: Headers
+  }
+
+export type listBusinessTagsTransactionsBusinessTagsGetResponse =
+  | listBusinessTagsTransactionsBusinessTagsGetResponseSuccess
+  | listBusinessTagsTransactionsBusinessTagsGetResponseError
+
+export const getListBusinessTagsTransactionsBusinessTagsGetUrl = () => {
+  return `/transactions/business-tags`
+}
+
+export const listBusinessTagsTransactionsBusinessTagsGet = async (
+  options?: RequestInit
+): Promise<listBusinessTagsTransactionsBusinessTagsGetResponse> => {
+  return customFetch<listBusinessTagsTransactionsBusinessTagsGetResponse>(
+    getListBusinessTagsTransactionsBusinessTagsGetUrl(),
+    {
+      ...options,
+      method: 'GET',
+    }
+  )
+}
+
+export const getListBusinessTagsTransactionsBusinessTagsGetQueryKey = () => {
+  return [`/transactions/business-tags`] as const
+}
+
+export const getListBusinessTagsTransactionsBusinessTagsGetQueryOptions = <
+  TData = Awaited<ReturnType<typeof listBusinessTagsTransactionsBusinessTagsGet>>,
+  TError = HTTPValidationError,
+>(options?: {
+  query?: Partial<
+    UseQueryOptions<
+      Awaited<ReturnType<typeof listBusinessTagsTransactionsBusinessTagsGet>>,
+      TError,
+      TData
+    >
+  >
+}) => {
+  const { query: queryOptions } = options ?? {}
+
+  const queryKey =
+    queryOptions?.queryKey ?? getListBusinessTagsTransactionsBusinessTagsGetQueryKey()
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof listBusinessTagsTransactionsBusinessTagsGet>>
+  > = ({ signal }) => listBusinessTagsTransactionsBusinessTagsGet(signal)
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof listBusinessTagsTransactionsBusinessTagsGet>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData> }
+}
+
+export type ListBusinessTagsTransactionsBusinessTagsGetQueryResult = NonNullable<
+  Awaited<ReturnType<typeof listBusinessTagsTransactionsBusinessTagsGet>>
+>
+export type ListBusinessTagsTransactionsBusinessTagsGetQueryError = HTTPValidationError
+
+export function useListBusinessTagsTransactionsBusinessTagsGet<
+  TData = Awaited<ReturnType<typeof listBusinessTagsTransactionsBusinessTagsGet>>,
+  TError = HTTPValidationError,
+>(
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listBusinessTagsTransactionsBusinessTagsGet>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listBusinessTagsTransactionsBusinessTagsGet>>,
+          TError,
+          Awaited<ReturnType<typeof listBusinessTagsTransactionsBusinessTagsGet>>
+        >,
+        'initialData'
+      >
+  },
+  queryClient?: QueryClient
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
+export function useListBusinessTagsTransactionsBusinessTagsGet<
+  TData = Awaited<ReturnType<typeof listBusinessTagsTransactionsBusinessTagsGet>>,
+  TError = HTTPValidationError,
+>(
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listBusinessTagsTransactionsBusinessTagsGet>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listBusinessTagsTransactionsBusinessTagsGet>>,
+          TError,
+          Awaited<ReturnType<typeof listBusinessTagsTransactionsBusinessTagsGet>>
+        >,
+        'initialData'
+      >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
+export function useListBusinessTagsTransactionsBusinessTagsGet<
+  TData = Awaited<ReturnType<typeof listBusinessTagsTransactionsBusinessTagsGet>>,
+  TError = HTTPValidationError,
+>(
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listBusinessTagsTransactionsBusinessTagsGet>>,
+        TError,
+        TData
+      >
+    >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
+/**
+ * @summary List Business Tags
+ */
+
+export function useListBusinessTagsTransactionsBusinessTagsGet<
+  TData = Awaited<ReturnType<typeof listBusinessTagsTransactionsBusinessTagsGet>>,
+  TError = HTTPValidationError,
+>(
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listBusinessTagsTransactionsBusinessTagsGet>>,
+        TError,
+        TData
+      >
+    >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> } {
+  const queryOptions = getListBusinessTagsTransactionsBusinessTagsGetQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData>
+  }
+
+  query.queryKey = queryOptions.queryKey
+
+  return query
+}
 
 /**
  * Fetch raw transactions.

@@ -13,6 +13,8 @@ import type { CreditCardProfileResponseGracePeriodDays } from './creditCardProfi
 import type { CreditCardProfileResponseAutopayMode } from './creditCardProfileResponseAutopayMode'
 import type { CreditCardProfileResponseMinimumPaymentRule } from './creditCardProfileResponseMinimumPaymentRule'
 import type { CreditCardProfileResponseMinimumPaymentFixedAmount } from './creditCardProfileResponseMinimumPaymentFixedAmount'
+import type { CreditCardProfileResponseInstallmentOutstandingAmount } from './creditCardProfileResponseInstallmentOutstandingAmount'
+import type { CreditCardProfileResponseTotalExposureAmount } from './creditCardProfileResponseTotalExposureAmount'
 import type { CreditCardProfileResponseAvailableCredit } from './creditCardProfileResponseAvailableCredit'
 import type { CreditCardProfileResponseUtilizationPct } from './creditCardProfileResponseUtilizationPct'
 
@@ -25,8 +27,12 @@ export interface CreditCardProfileResponse {
   autopay_mode?: CreditCardProfileResponseAutopayMode
   minimum_payment_rule?: CreditCardProfileResponseMinimumPaymentRule
   minimum_payment_fixed_amount?: CreditCardProfileResponseMinimumPaymentFixedAmount
-  /** Remaining available credit based on current ledger balance */
+  /** Remaining installment commitments not yet posted into the ledger balance */
+  installment_outstanding_amount?: CreditCardProfileResponseInstallmentOutstandingAmount
+  /** Combined card exposure = current owed + unposted installment commitments */
+  total_exposure_amount?: CreditCardProfileResponseTotalExposureAmount
+  /** Remaining available credit after current balance and installment commitments */
   available_credit?: CreditCardProfileResponseAvailableCredit
-  /** Credit utilization percentage based on current ledger balance */
+  /** Credit utilization percentage including installment commitments */
   utilization_pct?: CreditCardProfileResponseUtilizationPct
 }

@@ -19,6 +19,8 @@ import {
   factRowsFromRuntimeEvidence,
   factRowsFromRuntimeRecords,
   isAbortError,
+  reasoningDeltaToTimelineEvent,
+  reasoningTokensFromEvent,
   runtimeEventToThinkingTimeline,
   sourceRowsFromRuntimeProvenance,
   toolPermissionFromRuntimeRequest,
@@ -216,6 +218,15 @@ export function useAgentAnalyzeStream({
       let collectedVerifiedClaims: VerifiedClaim[] = []
       let collectedSources: SourceRow[] = []
       let collectedApprovals: ApprovalRequest[] = []
+      // Track reasoning display state per provider turn.
+      // A new model turn only begins after tool results are fed back into the loop.
+      let turnHasReasoningDelta = false
+      let turnHasReasoningFallback = false
+
+      const resetReasoningTurn = () => {
+        turnHasReasoningDelta = false
+        turnHasReasoningFallback = false
+      }
 
       const upsertSources = (sources: SourceRow[]) => {
         if (!isCurrentRequest()) {
@@ -369,12 +380,47 @@ export function useAgentAnalyzeStream({
             addRuntimeEvent(payload)
             upsertSources(mappedSources)
             upsertFacts(mappedFacts)
+            resetReasoningTurn()
           },
           onVerification: (payload) => {
             addRuntimeEvent(payload)
             upsertSources(sourceRowsFromRuntimeProvenance(payload.provenance))
             upsertFacts(factRowsFromRuntimeRecords(payload.evidence, payload.provenance))
             upsertVerifiedClaims(payload.claims)
+          },
+          onReasoningDelta: (payload) => {
+            if (!isCurrentRequest()) {
+              return
+            }
+            // Build timeline step via the single mapping function.
+            // addRuntimeEvent is intentionally NOT used here: runtimeEventToThinkingTimeline
+            // delegates to reasoningDeltaToTimelineEvent, so calling addRuntimeEvent would
+            // produce an identical step — double-dispatching the same event.
+            const timelineEvent = reasoningDeltaToTimelineEvent(payload, {
+              timestamp: Date.now(),
+              elapsedMs: Date.now() - thinkingStartTime,
+            })
+            addThinkingStep(timelineEvent)
+            turnHasReasoningDelta = true
+            dispatchChatHistory(chatPageActions.appendReasoningText(loadingMessageId, payload.delta))
+          },
+          onReasoning: (payload) => {
+            if (!isCurrentRequest()) {
+              return
+            }
+            const tokens = reasoningTokensFromEvent(payload)
+            // Only append the token-count summary when no streaming deltas arrived this turn.
+            // If deltas were streamed, the full reasoning text is already in reasoningText and
+            // appending a summary here would duplicate or reorder the content.
+            if (tokens > 0 && !turnHasReasoningDelta && !turnHasReasoningFallback) {
+              turnHasReasoningFallback = true
+              dispatchChatHistory(
+                chatPageActions.appendReasoningText(
+                  loadingMessageId,
+                  `Used ${tokens.toLocaleString()} reasoning tokens.`
+                )
+              )
+            }
           },
           onArtifact: (payload) => {
             addRuntimeEvent(payload)

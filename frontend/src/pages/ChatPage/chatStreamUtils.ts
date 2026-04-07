@@ -15,9 +15,11 @@ import type {
   UsageSummary,
   VerifiedClaim,
 } from '@/shared/api/streaming'
+import type { ReasoningDeltaEvent, ReasoningEvent } from '@/shared/api/sse'
 import type {
   ApprovalRequest,
   ChatMessage,
+  ReasoningDeltaEvent as InternalReasoningDeltaEvent,
   ThinkingTimelineEvent,
   ToolPermissionState,
 } from './types'
@@ -895,12 +897,44 @@ export const runtimeEventToThinkingTimeline = (
         }),
       ]
 
+    case 'reasoning_delta':
+      // Delegate to the single mapping function so wire→internal shape is defined in one place.
+      return [reasoningDeltaToTimelineEvent(event, context)]
+
+    case 'reasoning':
+      // Token-count summary event — no timeline step; caller handles reasoningText separately.
+      return []
+
     case 'answer_delta':
       return []
   }
 
   return []
 }
+
+/**
+ * Maps a wire `reasoning_delta` SSE event to the internal `ReasoningDeltaEvent` timeline shape.
+ * Single source of truth for the wire field name (`delta`) → internal field name (`text`) mapping.
+ * `runtimeEventToThinkingTimeline` delegates here for `reasoning_delta` so no duplicate mapping exists.
+ * `onReasoningDelta` in useAgentAnalyzeStream calls this directly instead of going through
+ * `addRuntimeEvent` to avoid double-dispatching timeline steps for the same event.
+ */
+export const reasoningDeltaToTimelineEvent = (
+  event: ReasoningDeltaEvent,
+  context: { timestamp?: number; elapsedMs?: number } = {}
+): InternalReasoningDeltaEvent => ({
+  type: 'reasoning_delta',
+  text: event.delta,
+  timestamp: context.timestamp ?? 0,
+  elapsed_ms: context.elapsedMs ?? 0,
+})
+
+/**
+ * Returns the reasoning token count from a wire `reasoning` event, or 0 if absent/undefined.
+ * The caller uses this to append a token-count summary to `reasoningText`.
+ */
+export const reasoningTokensFromEvent = (event: ReasoningEvent): number =>
+  event.reasoning_tokens ?? 0
 
 export const normalizeThinkingTimeline = (value: unknown): ThinkingTimelineEvent[] => {
   if (!Array.isArray(value)) {

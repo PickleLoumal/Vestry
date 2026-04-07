@@ -412,6 +412,10 @@ class ResponsesAgentLoop:
         turn_index = 0
 
         while True:
+            # Bootstrap sentinel: emitted before each provider call so
+            # downstream consumers can detect a new turn boundary.
+            # reasoning_tokens=0 signals no actual reasoning content yet;
+            # the synthesis node suppresses these before writing to the stream.
             yield RuntimeReasoning(reasoning_tokens=0)
 
             # xAI rejects instructions + previous_response_id together;

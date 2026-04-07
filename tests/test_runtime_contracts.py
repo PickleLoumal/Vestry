@@ -17,6 +17,8 @@ from vestry.runtime import (
     PhaseEvent,
     ProvenanceLocator,
     ProvenanceRecord,
+    ReasoningDeltaEvent,
+    ReasoningEvent,
     RetrievalEvent,
     RunCompletedEvent,
     RunError,
@@ -773,3 +775,120 @@ def test_run_failed_event_serializes_error_payload() -> None:
             "details": {"phase": "tool_execution"},
         },
     }
+
+
+# ---------------------------------------------------------------------------
+# Reasoning event tests
+# ---------------------------------------------------------------------------
+
+
+def test_reasoning_delta_event_validates_and_round_trips() -> None:
+    raw = {
+        "event": "reasoning_delta",
+        "run_id": "run_123",
+        "sequence": 3,
+        "node": "synthesis",
+        "delta": "Let me think about the runway calculation...",
+    }
+    event = EVENT_ADAPTER.validate_python(raw)
+    assert isinstance(event, ReasoningDeltaEvent)
+    assert event.event == "reasoning_delta"
+    assert event.delta == "Let me think about the runway calculation..."
+    assert event.node == "synthesis"
+
+    dumped = event.model_dump(mode="json", exclude_none=True)
+    assert dumped == raw
+
+    round_tripped = EVENT_ADAPTER.validate_json(event.model_dump_json())
+    assert isinstance(round_tripped, ReasoningDeltaEvent)
+    assert round_tripped.delta == event.delta
+
+
+def test_reasoning_event_validates_and_round_trips() -> None:
+    raw = {
+        "event": "reasoning",
+        "run_id": "run_123",
+        "sequence": 4,
+        "node": "synthesis",
+        "reasoning_tokens": 128,
+    }
+    event = EVENT_ADAPTER.validate_python(raw)
+    assert isinstance(event, ReasoningEvent)
+    assert event.event == "reasoning"
+    assert event.reasoning_tokens == 128
+
+    dumped = event.model_dump(mode="json", exclude_none=True)
+    assert dumped == raw
+
+    round_tripped = EVENT_ADAPTER.validate_json(event.model_dump_json())
+    assert isinstance(round_tripped, ReasoningEvent)
+    assert round_tripped.reasoning_tokens == 128
+
+
+def test_reasoning_event_defaults_reasoning_tokens_to_zero() -> None:
+    event = ReasoningEvent(run_id="run_123", sequence=0)
+    assert event.reasoning_tokens == 0
+    assert event.event == "reasoning"
+
+
+def test_reasoning_delta_event_preserves_whitespace() -> None:
+    event = ReasoningDeltaEvent(
+        run_id="run_123",
+        sequence=2,
+        delta="  step one\n  step two\n",
+    )
+    assert event.delta == "  step one\n  step two\n"
+    assert event.model_dump(mode="json")["delta"] == "  step one\n  step two\n"
+
+
+def test_reasoning_events_appear_in_union_discriminated_correctly() -> None:
+    raw_events = [
+        {
+            "event": "reasoning_delta",
+            "run_id": "run_123",
+            "sequence": 0,
+            "delta": "Thinking...",
+        },
+        {
+            "event": "reasoning",
+            "run_id": "run_123",
+            "sequence": 1,
+            "reasoning_tokens": 64,
+        },
+        {
+            "event": "answer_delta",
+            "run_id": "run_123",
+            "sequence": 2,
+            "delta": "The answer is 7.2 months.",
+        },
+    ]
+    events = [EVENT_ADAPTER.validate_python(raw) for raw in raw_events]
+    assert [type(e) for e in events] == [
+        ReasoningDeltaEvent,
+        ReasoningEvent,
+        AnswerDeltaEvent,
+    ]
+    assert events[0].delta == "Thinking..."
+    assert events[1].reasoning_tokens == 64
+    assert events[2].delta == "The answer is 7.2 months."
+
+
+def test_reasoning_delta_event_accepts_empty_delta() -> None:
+    # PreservedText has no min_length — streaming chunks may be empty strings.
+    event = ReasoningDeltaEvent(run_id="run_123", sequence=0, delta="")
+    assert event.delta == ""
+
+
+def test_reasoning_event_rejects_negative_reasoning_tokens() -> None:
+    with pytest.raises(ValidationError):
+        ReasoningEvent(run_id="run_123", sequence=0, reasoning_tokens=-1)
+
+
+def test_reasoning_events_are_frozen() -> None:
+    event = ReasoningDeltaEvent(run_id="run_123", sequence=0, delta="thinking")
+    with pytest.raises((ValidationError, TypeError)):
+        event.delta = "mutated"  # type: ignore[misc]
+
+    summary = ReasoningEvent(run_id="run_123", sequence=1, reasoning_tokens=32)
+    with pytest.raises((ValidationError, TypeError)):
+        summary.reasoning_tokens = 99  # type: ignore[misc]

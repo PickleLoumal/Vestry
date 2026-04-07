@@ -27,7 +27,7 @@ export type ListTransactionsTransactionsListGetParams = {
    */
   end_date?: string | null
   /**
-   * Filter transactions by historical ledger tag
+   * Filter transactions by historical ledger tag. Use `__untagged__` for rows without any of: 日常开支, 固定支出, 意外支出.
    */
   tag?: string | null
 }

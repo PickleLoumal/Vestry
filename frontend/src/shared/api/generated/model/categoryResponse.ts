@@ -19,5 +19,6 @@ export interface CategoryResponse {
   full_path: string
   depth: number
   is_leaf: boolean
+  is_budgetable?: boolean
   notes?: CategoryResponseNotes
 }

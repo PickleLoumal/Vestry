@@ -7,6 +7,6 @@
  */
 
 /**
- * Remaining available credit based on current ledger balance
+ * Remaining available credit after current balance and installment commitments
  */
 export type CreditCardProfileResponseAvailableCredit = number | null

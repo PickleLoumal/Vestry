@@ -32,7 +32,7 @@ from vestry.logging import get_logger
 
 logger = get_logger(__name__)
 
-_GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta"
+_GOOGLE_AI_BASE = "https://generativelanguage.googleapis.com/v1beta"
 
 
 def _coerce_gemini_usage(usage_meta: dict[str, Any] | None) -> dict[str, int]:
@@ -69,7 +69,9 @@ class GeminiResponsesClient:
         timeout: int = 300,
     ) -> None:
         self._api_key = api_key or settings.gemini_api_key
-        self._base_url = (base_url or _GEMINI_BASE_URL).rstrip("/")
+        resolved_base = base_url or settings.gemini_base_url or _GOOGLE_AI_BASE
+        self._base_url = resolved_base.rstrip("/")
+        self._use_vertex = "aiplatform.googleapis.com" in self._base_url
         self._timeout = timeout
         self._http: httpx.AsyncClient | None = None
         self._conversations: dict[str, _ConversationState] = {}
@@ -177,6 +179,17 @@ class GeminiResponsesClient:
             parts.append({"functionResponse": {"name": name, "response": resp_data}})
         return parts
 
+    @staticmethod
+    def _resolve_max_function_calls(
+        *,
+        parallel_tool_calls: bool | None,
+        max_tool_calls: int | None,
+    ) -> int | None:
+        resolved_limit = max_tool_calls if isinstance(max_tool_calls, int) and max_tool_calls > 0 else None
+        if parallel_tool_calls is False:
+            return 1 if resolved_limit is None else min(resolved_limit, 1)
+        return resolved_limit
+
     # ------------------------------------------------------------------
     # Public interface (duck-types XAIResponsesClient.create)
     # ------------------------------------------------------------------
@@ -213,6 +226,8 @@ class GeminiResponsesClient:
             instructions=instructions,
             temperature=temperature,
             max_output_tokens=max_output_tokens,
+            parallel_tool_calls=parallel_tool_calls,
+            max_tool_calls=max_tool_calls,
         )
 
     async def _stream_sse(
@@ -225,6 +240,8 @@ class GeminiResponsesClient:
         instructions: str | None,
         temperature: float | None,
         max_output_tokens: int | None,
+        parallel_tool_calls: bool | None,
+        max_tool_calls: int | None,
     ) -> AsyncGenerator[ResponseStreamEvent, None]:
         state = self._conversations.get(previous_response_id or "")
 
@@ -257,8 +274,12 @@ class GeminiResponsesClient:
             gen_config["maxOutputTokens"] = max_output_tokens
         body["generationConfig"] = gen_config
 
-        url = f"{self._base_url}/models/{model}:streamGenerateContent?alt=sse"
-        headers = {
+        if self._use_vertex:
+            model_path = f"publishers/google/models/{model}"
+        else:
+            model_path = f"models/{model}"
+        url = f"{self._base_url}/{model_path}:streamGenerateContent?alt=sse"
+        headers: dict[str, str] = {
             "Content-Type": "application/json",
             "x-goog-api-key": self._api_key or "",
         }
@@ -266,6 +287,8 @@ class GeminiResponsesClient:
         logger.info(
             "gemini_stream_start",
             model=model,
+            url=url,
+            use_vertex=self._use_vertex,
             contents_len=len(contents),
             has_tools=gemini_tools is not None,
         )
@@ -274,6 +297,10 @@ class GeminiResponsesClient:
         response_id = str(uuid.uuid4())
         model_parts: list[dict[str, Any]] = []
         function_calls: list[dict[str, str]] = []
+        max_function_calls = self._resolve_max_function_calls(
+            parallel_tool_calls=parallel_tool_calls,
+            max_tool_calls=max_tool_calls,
+        )
         usage: dict[str, int] = {"input_tokens": 0, "output_tokens": 0, "reasoning_tokens": 0}
         thinking_started = False
 
@@ -320,7 +347,12 @@ class GeminiResponsesClient:
                         continue
 
                     for event in self._process_chunk(
-                        data, model_parts, function_calls, usage, thinking_started
+                        data,
+                        model_parts,
+                        function_calls,
+                        usage,
+                        thinking_started,
+                        max_function_calls=max_function_calls,
                     ):
                         if isinstance(event, ResponseReasoningUpdate):
                             thinking_started = True
@@ -351,6 +383,8 @@ class GeminiResponsesClient:
         function_calls: list[dict[str, str]],
         usage: dict[str, int],
         thinking_started: bool,
+        *,
+        max_function_calls: int | None,
     ) -> list[ResponseStreamEvent]:
         results: list[ResponseStreamEvent] = []
 
@@ -377,6 +411,13 @@ class GeminiResponsesClient:
 
                 elif "functionCall" in part:
                     fc = part["functionCall"]
+                    if max_function_calls is not None and len(function_calls) >= max_function_calls:
+                        logger.info(
+                            "gemini_tool_call_suppressed",
+                            tool_name=fc.get("name", ""),
+                            max_function_calls=max_function_calls,
+                        )
+                        continue
                     call_id = f"call_{uuid.uuid4().hex[:12]}"
                     name = fc.get("name", "")
                     args = json.dumps(fc.get("args", {}), ensure_ascii=False)

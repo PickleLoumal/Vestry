@@ -6,12 +6,12 @@
  * OpenAPI spec version: 0.2.0
  */
 
-export type BudgetUpsertRequestPeriodType =
-  (typeof BudgetUpsertRequestPeriodType)[keyof typeof BudgetUpsertRequestPeriodType]
+export type BudgetComparisonItemScopeType =
+  (typeof BudgetComparisonItemScopeType)[keyof typeof BudgetComparisonItemScopeType]
 
 // eslint-disable-next-line @typescript-eslint/no-redeclare
-export const BudgetUpsertRequestPeriodType = {
-  week: 'week',
-  month: 'month',
-  year: 'year',
+export const BudgetComparisonItemScopeType = {
+  total: 'total',
+  category: 'category',
+  tag: 'tag',
 } as const

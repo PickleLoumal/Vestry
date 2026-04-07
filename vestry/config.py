@@ -9,10 +9,22 @@ Uses pydantic-settings for robust environment variable handling:
 """
 
 from functools import lru_cache
+from pathlib import Path
 from typing import Literal
 
 from pydantic import AliasChoices, Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+# Repo root (parent of `vestry/`). Keeps env_file loading valid even if cwd is not project root.
+_REPO_ROOT = Path(__file__).resolve().parent.parent
+
+
+def _settings_env_files() -> tuple[Path, ...]:
+    return (
+        _REPO_ROOT / "config" / ".env.local",
+        _REPO_ROOT / "config" / ".env",
+        _REPO_ROOT / ".env",
+    )
 
 
 class Settings(BaseSettings):
@@ -30,8 +42,8 @@ class Settings(BaseSettings):
     """
 
     model_config = SettingsConfigDict(
-        # Look for .env file in config directory
-        env_file=("config/.env.local", "config/.env", ".env"),
+        # Absolute paths so uvicorn/tests work regardless of process cwd
+        env_file=_settings_env_files(),
         env_file_encoding="utf-8",
         # Case-insensitive environment variable matching
         case_sensitive=False,
@@ -82,6 +94,13 @@ class Settings(BaseSettings):
         default="gemini-3-flash-preview",
         validation_alias=AliasChoices("gemini_model", "GEMINI_MODEL"),
         description="Gemini model name (e.g., gemini-3-flash-preview, gemini-2.0-flash)",
+    )
+    gemini_base_url: str | None = Field(
+        default=None,
+        description=(
+            "Native Gemini/Vertex REST prefix, e.g. "
+            "https://{region}-aiplatform.googleapis.com/v1beta1/projects/PROJECT/locations/REGION"
+        ),
     )
 
     # =====================================================
@@ -279,6 +298,20 @@ class Settings(BaseSettings):
     )
 
     # =====================================================
+    # Agent Behavior Configuration
+    # =====================================================
+
+    parallel_tool_calls: bool = Field(
+        default=True,
+        validation_alias=AliasChoices("parallel_tool_calls", "PARALLEL_TOOL_CALLS"),
+        description=(
+            "Allow the LLM to call multiple tools per turn. "
+            "Set to false for Cursor-like sequential reasoning "
+            "where the model thinks before each individual tool call (slower)."
+        ),
+    )
+
+    # =====================================================
     # Application Configuration
     # =====================================================
 
@@ -350,6 +383,18 @@ class Settings(BaseSettings):
             f"postgresql://{self.rag_postgres_user}:{self.rag_postgres_password}"
             f"@{self.rag_postgres_host}:{self.rag_postgres_port}/{self.rag_postgres_database}"
         )
+
+    def gemini_openai_compatible_base(self) -> str:
+        """OpenAI SDK base for `llm_provider=gemini` (Google AI Studio vs Vertex openapi)."""
+        native = self.gemini_base_url
+        if native and "aiplatform.googleapis.com" in native:
+            root = native.rstrip("/")
+            if root.endswith("/endpoints/openapi"):
+                return root
+            if "/v1beta1/" in root:
+                root = root.replace("/v1beta1/", "/v1/")
+            return f"{root}/endpoints/openapi"
+        return "https://generativelanguage.googleapis.com/v1beta/openai/"
 
 
 @lru_cache(maxsize=1)

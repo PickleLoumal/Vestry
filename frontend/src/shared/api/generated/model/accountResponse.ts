@@ -25,7 +25,7 @@ export interface AccountResponse {
   subtype?: AccountResponseSubtype
   /** Currency code */
   currency_code: string
-  /** Current balance */
+  /** Current balance. For credit cards, this reflects the current exposure including remaining installment commitments. */
   current_balance: number
   /** Account role */
   account_role?: AccountResponseAccountRole

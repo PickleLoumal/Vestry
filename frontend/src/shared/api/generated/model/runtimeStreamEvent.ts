@@ -13,6 +13,8 @@ import type { ToolPermissionRequestEvent } from './toolPermissionRequestEvent'
 import type { ToolPermissionResolvedEvent } from './toolPermissionResolvedEvent'
 import type { ToolResultEvent } from './toolResultEvent'
 import type { VerificationEvent } from './verificationEvent'
+import type { ReasoningDeltaEvent } from './reasoningDeltaEvent'
+import type { ReasoningEvent } from './reasoningEvent'
 import type { AnswerDeltaEvent } from './answerDeltaEvent'
 import type { ArtifactEvent } from './artifactEvent'
 import type { RunCompletedEvent } from './runCompletedEvent'
@@ -27,6 +29,8 @@ export type RuntimeStreamEvent =
   | ToolPermissionResolvedEvent
   | ToolResultEvent
   | VerificationEvent
+  | ReasoningDeltaEvent
+  | ReasoningEvent
   | AnswerDeltaEvent
   | ArtifactEvent
   | RunCompletedEvent

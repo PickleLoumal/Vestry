@@ -7,6 +7,6 @@
  */
 
 /**
- * Credit utilization percentage based on current ledger balance
+ * Credit utilization percentage including installment commitments
  */
 export type CreditCardProfileResponseUtilizationPct = number | null

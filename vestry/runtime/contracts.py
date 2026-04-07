@@ -601,6 +601,33 @@ class VerificationEvent(RuntimeEventBase):
         return self
 
 
+class ReasoningDeltaEvent(RuntimeEventBase):
+    """Streaming reasoning text delta envelope.
+
+    Emitted for each incremental reasoning token chunk produced by the model
+    before it begins generating the answer.  Consumers that do not render
+    thinking blocks may safely discard these events; they must not be dropped
+    at the transport layer so that future replay tasks can reconstruct the full
+    reasoning trace.
+    """
+
+    event: Literal["reasoning_delta"] = "reasoning_delta"
+    delta: PreservedText
+
+
+class ReasoningEvent(RuntimeEventBase):
+    """Terminal reasoning summary envelope.
+
+    Emitted once per model turn after all reasoning deltas for that turn have
+    been flushed.  ``reasoning_tokens`` mirrors the provider usage field;
+    events where ``reasoning_tokens == 0`` represent bootstrap / no-op turns
+    and should be suppressed or coalesced before UI rendering.
+    """
+
+    event: Literal["reasoning"] = "reasoning"
+    reasoning_tokens: int = Field(default=0, ge=0)
+
+
 class AnswerDeltaEvent(RuntimeEventBase):
     """Streaming answer delta envelope."""
 
@@ -653,6 +680,8 @@ RuntimeStreamEvent = Annotated[
     | ToolPermissionResolvedEvent
     | ToolResultEvent
     | VerificationEvent
+    | ReasoningDeltaEvent
+    | ReasoningEvent
     | AnswerDeltaEvent
     | ArtifactEvent
     | RunCompletedEvent
@@ -672,6 +701,8 @@ __all__ = [
     "PhaseEvent",
     "ProvenanceLocator",
     "ProvenanceRecord",
+    "ReasoningDeltaEvent",
+    "ReasoningEvent",
     "RetrievalEvent",
     "RetrievalItem",
     "RunCompletedEvent",

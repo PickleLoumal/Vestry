@@ -6,6 +6,9 @@
  * OpenAPI spec version: 0.2.0
  */
 import type { BudgetResponseCategoryId } from './budgetResponseCategoryId'
+import type { BudgetResponseScopeType } from './budgetResponseScopeType'
+import type { BudgetResponseScopeValue } from './budgetResponseScopeValue'
+import type { BudgetResponseScopeRefId } from './budgetResponseScopeRefId'
 
 /**
  * Budget entry response.
@@ -15,9 +18,9 @@ export interface BudgetResponse {
   period_type: string
   period_value: string
   category_id?: BudgetResponseCategoryId
-  scope_type?: 'total' | 'category' | 'tag'
-  scope_value?: string | null
-  scope_ref_id?: string | null
+  scope_type?: BudgetResponseScopeType
+  scope_value?: BudgetResponseScopeValue
+  scope_ref_id?: BudgetResponseScopeRefId
   amount: number
   currency: string
   budget_amount_original: number

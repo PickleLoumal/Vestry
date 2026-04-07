@@ -310,6 +310,16 @@ export const VerificationEventSchema = RuntimeEventBaseSchema.extend({
   evidence: z.array(EvidenceRecordSchema).default([]),
 })
 
+export const ReasoningDeltaEventSchema = RuntimeEventBaseSchema.extend({
+  event: z.literal('reasoning_delta'),
+  delta: z.string(),
+})
+
+export const ReasoningEventSchema = RuntimeEventBaseSchema.extend({
+  event: z.literal('reasoning'),
+  reasoning_tokens: z.number().int().min(0),
+})
+
 export const AnswerDeltaEventSchema = RuntimeEventBaseSchema.extend({
   event: z.literal('answer_delta'),
   format: z.enum(['markdown', 'text']).default('markdown'),
@@ -341,6 +351,8 @@ export const RuntimeStreamEventSchema = z.discriminatedUnion('event', [
   ToolPermissionResolvedEventSchema,
   ToolResultEventSchema,
   VerificationEventSchema,
+  ReasoningDeltaEventSchema,
+  ReasoningEventSchema,
   AnswerDeltaEventSchema,
   ArtifactEventSchema,
   RunCompletedEventSchema,
@@ -398,6 +410,8 @@ export type ToolPermissionRequestEvent = z.infer<typeof ToolPermissionRequestEve
 export type ToolPermissionResolvedEvent = z.infer<typeof ToolPermissionResolvedEventSchema>
 export type ToolResultEvent = z.infer<typeof ToolResultEventSchema>
 export type VerificationEvent = z.infer<typeof VerificationEventSchema>
+export type ReasoningDeltaEvent = z.infer<typeof ReasoningDeltaEventSchema>
+export type ReasoningEvent = z.infer<typeof ReasoningEventSchema>
 export type AnswerDeltaEvent = z.infer<typeof AnswerDeltaEventSchema>
 export type ArtifactEvent = z.infer<typeof ArtifactEventSchema>
 export type RunCompletedEvent = z.infer<typeof RunCompletedEventSchema>
@@ -425,6 +439,10 @@ export interface SseParserOptions {
   onToolPermissionResolved?: (payload: ToolPermissionResolvedEvent) => void
   onToolResult?: (payload: ToolResultEvent) => void
   onVerification?: (payload: VerificationEvent) => void
+  /** Incremental reasoning text delta from LangGraph raw reasoning rollout */
+  onReasoningDelta?: (payload: ReasoningDeltaEvent) => void
+  /** Reasoning summary event carrying total token count (no delta text) */
+  onReasoning?: (payload: ReasoningEvent) => void
   onAnswerDelta?: (payload: AnswerDeltaEvent) => void
   onArtifact?: (payload: ArtifactEvent) => void
   onRunCompleted?: (payload: RunCompletedEvent) => void
@@ -569,6 +587,12 @@ function processFrame(
       break
     case 'verification':
       options.onVerification?.(parsedEvent)
+      break
+    case 'reasoning_delta':
+      options.onReasoningDelta?.(parsedEvent)
+      break
+    case 'reasoning':
+      options.onReasoning?.(parsedEvent)
       break
     case 'answer_delta':
       options.onAnswerDelta?.(parsedEvent)

@@ -52,6 +52,7 @@ from vestry.runtime import (
     EvidencePayload,
     EvidenceRecord,
     ProvenanceRecord,
+    ReasoningDeltaEvent,
     RetrievalEvent,
     RunCompletedEvent,
     RunError,
@@ -659,6 +660,23 @@ def _proposal_approvals_from_events(
     return list(by_id.values()) if by_id else None
 
 
+def _reasoning_text_from_events(
+    events: Iterable[RuntimeStreamEvent],
+) -> str | None:
+    """Aggregate all ReasoningDeltaEvent deltas into a single reasoning_text string.
+
+    ReasoningEvent (terminal summary) carries only a token count, not the raw
+    text, so we reconstruct the full trace from the ordered delta stream.
+    Zero-token turns (bootstrap suppression) produce no deltas, so they are
+    naturally excluded.
+    """
+    parts: list[str] = []
+    for event in events:
+        if isinstance(event, ReasoningDeltaEvent) and event.delta:
+            parts.append(event.delta)
+    return "".join(parts) or None
+
+
 def _tool_permission_history_query(tool_name: str, *, approved: bool) -> str:
     action = "Approved" if approved else "Denied"
     return f"{action} tool permission for {tool_name}."
@@ -1163,7 +1181,7 @@ class LangGraphChatService:
                 for event in events
             ],
             thinking_start_ms=None,
-            reasoning_text=None,
+            reasoning_text=_reasoning_text_from_events(events),
             references=None,
             formulas=None,
             parts=parts,
@@ -1228,7 +1246,7 @@ class LangGraphChatService:
                 for event in events
             ],
             thinking_start_ms=None,
-            reasoning_text=None,
+            reasoning_text=_reasoning_text_from_events(events),
             references=None,
             formulas=None,
             parts=_analysis_parts_from_markdown(normalized_markdown),

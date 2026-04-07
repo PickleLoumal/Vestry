@@ -349,6 +349,8 @@ def get_graph_runtime_service() -> GraphRuntimeService:
         request_ctx=build_langgraph_tool_pool_request(),
     )
     guardian_agent = get_guardian_agent()
+    from vestry.config import settings
+
     return GraphRuntimeService(
         node_services=build_production_node_services(
             retrieval_service=retrieval_service,
@@ -358,6 +360,7 @@ def get_graph_runtime_service() -> GraphRuntimeService:
             guardian_agent=guardian_agent,
             tool_permission_store=get_tool_permission_store(),
             tool_result_store=get_tool_result_store(),
+            parallel_tool_calls=settings.parallel_tool_calls,
         )
     )
 

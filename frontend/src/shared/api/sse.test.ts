@@ -312,6 +312,106 @@ describe('stream parsers', () => {
     ).rejects.toThrow(/unknown evidence/i)
   })
 
+  it('parses reasoning_delta events and delivers delta text to onReasoningDelta', async () => {
+    const deltas: string[] = []
+    const seenEvents: string[] = []
+
+    await parseSseResponse(
+      new Response(
+        [
+          'event: reasoning_delta',
+          'data: {"event":"reasoning_delta","run_id":"run_123","sequence":1,"node":"synthesis","delta":"I need to check"}',
+          '',
+          'event: reasoning_delta',
+          'data: {"event":"reasoning_delta","run_id":"run_123","sequence":2,"node":"synthesis","delta":" the ledger first."}',
+          '',
+          'event: run_failed',
+          'data: {"event":"run_failed","run_id":"run_123","sequence":3,"node":"synthesis","error":{"code":"SYNTHESIS_FAILED","message":"No answer.","retryable":false,"details":{}}}',
+          '',
+        ].join('\n'),
+        {
+          status: 200,
+          headers: { 'Content-Type': 'text/event-stream' },
+        }
+      ),
+      {
+        onReasoningDelta: (payload) => {
+          deltas.push(payload.delta)
+        },
+        onEvent: (event) => {
+          seenEvents.push(event.event)
+        },
+      }
+    )
+
+    expect(seenEvents).toEqual(['reasoning_delta', 'reasoning_delta', 'run_failed'])
+    expect(deltas).toEqual(['I need to check', ' the ledger first.'])
+  })
+
+  it('parses reasoning events and delivers token count to onReasoning', async () => {
+    let tokenCount = 0
+    const seenEvents: string[] = []
+
+    await parseSseResponse(
+      new Response(
+        [
+          'event: reasoning',
+          'data: {"event":"reasoning","run_id":"run_123","sequence":1,"node":"synthesis","reasoning_tokens":512}',
+          '',
+          'event: run_failed',
+          'data: {"event":"run_failed","run_id":"run_123","sequence":2,"node":"synthesis","error":{"code":"SYNTHESIS_FAILED","message":"No answer.","retryable":false,"details":{}}}',
+          '',
+        ].join('\n'),
+        {
+          status: 200,
+          headers: { 'Content-Type': 'text/event-stream' },
+        }
+      ),
+      {
+        onReasoning: (payload) => {
+          tokenCount = payload.reasoning_tokens
+        },
+        onEvent: (event) => {
+          seenEvents.push(event.event)
+        },
+      }
+    )
+
+    expect(seenEvents).toEqual(['reasoning', 'run_failed'])
+    expect(tokenCount).toBe(512)
+  })
+
+  it('rejects reasoning_delta with missing delta field', async () => {
+    const onValidationError = vi.fn()
+    const seenEvents: string[] = []
+
+    await parseSseResponse(
+      new Response(
+        [
+          'event: reasoning_delta',
+          'data: {"event":"reasoning_delta","run_id":"run_123","sequence":1,"node":"synthesis"}',
+          '',
+          'event: run_failed',
+          'data: {"event":"run_failed","run_id":"run_123","sequence":2,"node":"synthesis","error":{"code":"SYNTHESIS_FAILED","message":"No answer.","retryable":false,"details":{}}}',
+          '',
+        ].join('\n'),
+        {
+          status: 200,
+          headers: { 'Content-Type': 'text/event-stream' },
+        }
+      ),
+      {
+        onValidationError,
+        onEvent: (event) => {
+          seenEvents.push(event.event)
+        },
+      }
+    )
+
+    expect(onValidationError).toHaveBeenCalledOnce()
+    expect(seenEvents).toEqual(['run_failed'])
+  })
+
   it('propagates callback failures instead of swallowing them as parse errors', async () => {
     await expect(
       parseSseResponse(

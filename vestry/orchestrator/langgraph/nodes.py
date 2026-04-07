@@ -40,6 +40,8 @@ from vestry.runtime import (
     AnswerPayload,
     EvidenceRecord,
     ProvenanceRecord,
+    ReasoningDeltaEvent,
+    ReasoningEvent,
     TokenUsage,
     ToolCallEvent,
     ToolPermissionRequestEvent,
@@ -334,6 +336,7 @@ class SynthesisNodeService:
         tool_result_store: FileToolResultStore | None = None,
         temperature: float = 0.2,
         max_output_tokens: int = 4096,
+        parallel_tool_calls: bool | None = None,
     ) -> None:
         self._tool_registry = tool_registry
         self._system_prompt_builder = system_prompt_builder
@@ -342,6 +345,7 @@ class SynthesisNodeService:
         self._tool_result_store = tool_result_store
         self._temperature = temperature
         self._max_output_tokens = max_output_tokens
+        self._parallel_tool_calls = parallel_tool_calls
 
     async def __call__(self, context: GraphNodeContext) -> GraphNodeResult:
         writer = get_stream_writer()
@@ -398,6 +402,7 @@ class SynthesisNodeService:
             "tools": self._tool_registry.tools,
             "temperature": self._temperature,
             "max_output_tokens": self._max_output_tokens,
+            "parallel_tool_calls": self._parallel_tool_calls,
         }
         if context.provider.capabilities.supports_reasoning_encryption:
             loop_kwargs["include"] = ["reasoning.encrypted_content"]
@@ -441,9 +446,29 @@ class SynthesisNodeService:
                     continue
 
                 if isinstance(event, LoopReasoningDelta):
+                    writer(ReasoningDeltaEvent(
+                        run_id=run_id,
+                        sequence=sequence,
+                        node=phase_node,
+                        delta=event.text,
+                    ))
+                    sequence += 1
                     continue
 
                 if isinstance(event, RuntimeReasoning):
+                    # Suppress bootstrap turns where the provider emits a
+                    # zero-token reasoning sentinel before actual generation
+                    # begins; these carry no content and would create empty
+                    # rows in the UI.
+                    if event.reasoning_tokens == 0:
+                        continue
+                    writer(ReasoningEvent(
+                        run_id=run_id,
+                        sequence=sequence,
+                        node=phase_node,
+                        reasoning_tokens=event.reasoning_tokens,
+                    ))
+                    sequence += 1
                     continue
 
                 if isinstance(event, RuntimeToolStart):
@@ -817,6 +842,7 @@ def build_production_node_services(
     guardian_agent: Any,
     tool_permission_store: InMemoryToolPermissionStore | None = None,
     tool_result_store: FileToolResultStore | None = None,
+    parallel_tool_calls: bool | None = None,
 ) -> GraphNodeServices:
     return GraphNodeServices(
         planning=PlanningNodeService(),
@@ -828,6 +854,7 @@ def build_production_node_services(
             bookkeeping_schema_provider=bookkeeping_schema_provider,
             tool_permission_store=tool_permission_store,
             tool_result_store=tool_result_store,
+            parallel_tool_calls=parallel_tool_calls,
         ),
         verification=VerificationNodeService(guardian_agent=guardian_agent),
     )

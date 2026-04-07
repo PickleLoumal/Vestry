@@ -8,4 +8,8 @@
 
 export type ListBudgetsBudgetsGetParams = {
   period_type?: string | null
+  /**
+   * Filter by scope family: 'category' | 'tag' | 'all' (default: all)
+   */
+  scope_family?: string | null
 }

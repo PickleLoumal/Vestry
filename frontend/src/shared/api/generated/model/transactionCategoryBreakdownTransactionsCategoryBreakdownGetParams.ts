@@ -16,7 +16,7 @@ export type TransactionCategoryBreakdownTransactionsCategoryBreakdownGetParams =
    */
   end_date?: string | null
   /**
-   * Filter breakdown by historical ledger tag
+   * Filter breakdown by historical ledger tag. Use `__untagged__` for rows without any of: 日常开支, 固定支出, 意外支出.
    */
   tag?: string | null
 }

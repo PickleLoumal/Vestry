@@ -1226,6 +1226,189 @@ describe('analysis parts and facts', () => {
   })
 })
 
+describe('reasoningDeltaToTimelineEvent', () => {
+  it('maps wire reasoning_delta to internal ReasoningDeltaEvent shape (full toEqual)', async () => {
+    const { reasoningDeltaToTimelineEvent } = await import('../chatStreamUtils')
+    const result = reasoningDeltaToTimelineEvent(
+      {
+        event: 'reasoning_delta',
+        run_id: 'run-1',
+        sequence: 1,
+        node: 'synthesis',
+        delta: 'I need to check the ledger.',
+      },
+      { timestamp: 1000, elapsedMs: 200 }
+    )
+    expect(result).toEqual({
+      type: 'reasoning_delta',
+      text: 'I need to check the ledger.',
+      timestamp: 1000,
+      elapsed_ms: 200,
+    })
+  })
+
+  it('uses zero defaults when context is omitted', async () => {
+    const { reasoningDeltaToTimelineEvent } = await import('../chatStreamUtils')
+    const result = reasoningDeltaToTimelineEvent({
+      event: 'reasoning_delta',
+      run_id: 'run-1',
+      sequence: 1,
+      node: null,
+      delta: 'hi',
+    })
+    expect(result).toEqual({
+      type: 'reasoning_delta',
+      text: 'hi',
+      timestamp: 0,
+      elapsed_ms: 0,
+    })
+  })
+
+  it('handles empty delta string', async () => {
+    const { reasoningDeltaToTimelineEvent } = await import('../chatStreamUtils')
+    const result = reasoningDeltaToTimelineEvent({
+      event: 'reasoning_delta',
+      run_id: 'run-1',
+      sequence: 1,
+      node: null,
+      delta: '',
+    })
+    expect(result).toEqual({
+      type: 'reasoning_delta',
+      text: '',
+      timestamp: 0,
+      elapsed_ms: 0,
+    })
+  })
+})
+
+describe('reasoningTokensFromEvent', () => {
+  it('returns token count from wire reasoning event', async () => {
+    const { reasoningTokensFromEvent } = await import('../chatStreamUtils')
+    expect(
+      reasoningTokensFromEvent({
+        event: 'reasoning',
+        run_id: 'run-1',
+        sequence: 1,
+        node: null,
+        reasoning_tokens: 512,
+      })
+    ).toBe(512)
+  })
+
+  it('returns 0 when reasoning_tokens is 0', async () => {
+    const { reasoningTokensFromEvent } = await import('../chatStreamUtils')
+    expect(
+      reasoningTokensFromEvent({
+        event: 'reasoning',
+        run_id: 'run-1',
+        sequence: 1,
+        node: null,
+        reasoning_tokens: 0,
+      })
+    ).toBe(0)
+  })
+})
+
+describe('runtimeEventToThinkingTimeline — reasoning events', () => {
+  it('maps reasoning_delta wire event to a reasoning_delta timeline step (full toEqual)', async () => {
+    const { runtimeEventToThinkingTimeline } = await import('../chatStreamUtils')
+    const steps = runtimeEventToThinkingTimeline(
+      {
+        event: 'reasoning_delta',
+        run_id: 'run-1',
+        sequence: 1,
+        node: 'synthesis',
+        delta: 'Checking burn rate...',
+      },
+      { timestamp: 5000, elapsedMs: 300 }
+    )
+    expect(steps).toEqual([
+      {
+        type: 'reasoning_delta',
+        text: 'Checking burn rate...',
+        timestamp: 5000,
+        elapsed_ms: 300,
+      },
+    ])
+  })
+
+  it('produces the same output as reasoningDeltaToTimelineEvent (single mapping function)', async () => {
+    const { runtimeEventToThinkingTimeline, reasoningDeltaToTimelineEvent } = await import(
+      '../chatStreamUtils'
+    )
+    const event = {
+      event: 'reasoning_delta' as const,
+      run_id: 'run-1',
+      sequence: 1,
+      node: 'synthesis' as string | null,
+      delta: 'Consistent output.',
+    }
+    const context = { timestamp: 2000, elapsedMs: 100 }
+    const fromTimeline = runtimeEventToThinkingTimeline(event, context)
+    const fromDirect = reasoningDeltaToTimelineEvent(event, context)
+    expect(fromTimeline).toEqual([fromDirect])
+  })
+
+  it('maps reasoning (token summary) wire event to empty timeline steps', async () => {
+    const { runtimeEventToThinkingTimeline } = await import('../chatStreamUtils')
+    const steps = runtimeEventToThinkingTimeline({
+      event: 'reasoning',
+      run_id: 'run-1',
+      sequence: 2,
+      node: 'synthesis',
+      reasoning_tokens: 1024,
+    })
+    expect(steps).toEqual([])
+  })
+})
+
+describe('normalizeThinkingTimeline — reasoning events round-trip', () => {
+  it('preserves reasoning_delta entries stored in session history', () => {
+    const steps = normalizeThinkingTimeline([
+      { type: 'reasoning_delta', text: 'First thought.', timestamp: 100, elapsed_ms: 50 },
+      { type: 'reasoning_delta', text: 'Second thought.', timestamp: 200, elapsed_ms: 150 },
+    ])
+    expect(steps).toEqual([
+      { type: 'reasoning_delta', text: 'First thought.', timestamp: 100, elapsed_ms: 50 },
+      { type: 'reasoning_delta', text: 'Second thought.', timestamp: 200, elapsed_ms: 150 },
+    ])
+  })
+
+  it('maps stored runtime reasoning_delta events into timeline steps (full toEqual)', () => {
+    const steps = normalizeThinkingTimeline([
+      {
+        event: 'reasoning_delta',
+        run_id: 'run-1',
+        sequence: 1,
+        node: 'synthesis',
+        delta: 'Thinking about runway...',
+      },
+    ])
+    expect(steps).toEqual([
+      {
+        type: 'reasoning_delta',
+        text: 'Thinking about runway...',
+        timestamp: 0,
+        elapsed_ms: 0,
+      },
+    ])
+  })
+
+  it('drops stored runtime reasoning (token-only) events from the timeline', () => {
+    const steps = normalizeThinkingTimeline([
+      {
+        event: 'reasoning',
+        run_id: 'run-1',
+        sequence: 1,
+        node: 'synthesis',
+        reasoning_tokens: 256,
+      },
+    ])
+    expect(steps).toEqual([])
+  })
+})
+
 describe('formatReasoningTokenSummary', () => {
   it('returns undefined when zero or missing', () => {
     expect(formatReasoningTokenSummary(null)).toBeUndefined()

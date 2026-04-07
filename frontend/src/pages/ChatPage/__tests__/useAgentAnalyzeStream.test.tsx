@@ -88,6 +88,20 @@ type StreamCall = {
   body?: Record<string, unknown>
   signal?: AbortSignal
   throwOnValidationError?: boolean
+  onReasoningDelta?: (payload: {
+    event: 'reasoning_delta'
+    run_id: string
+    sequence: number
+    node: string | null
+    delta: string
+  }) => void
+  onReasoning?: (payload: {
+    event: 'reasoning'
+    run_id: string
+    sequence: number
+    node: string | null
+    reasoning_tokens: number
+  }) => void
   onRunStarted?: (payload: {
     event: 'run_started'
     run_id: string
@@ -944,6 +958,169 @@ describe('useAgentAnalyzeStream', () => {
       sources: [],
       approvals: [],
     })
+  })
+
+  it('dispatches reasoning_delta events to thinkingSteps and accumulates reasoningText', async () => {
+    const { result } = renderHook(() => useHarness())
+
+    await startRequest(result, 'explain my burn rate')
+
+    act(() => {
+      streamCalls[0].onReasoningDelta?.({
+        event: 'reasoning_delta',
+        run_id: 'run-1',
+        sequence: 0,
+        node: 'synthesis',
+        delta: 'I need to check the ledger. ',
+      })
+      streamCalls[0].onReasoningDelta?.({
+        event: 'reasoning_delta',
+        run_id: 'run-1',
+        sequence: 1,
+        node: 'synthesis',
+        delta: 'Burn rate looks elevated.',
+      })
+      streamCalls[0].onReasoning?.({
+        event: 'reasoning',
+        run_id: 'run-1',
+        sequence: 2,
+        node: 'synthesis',
+        reasoning_tokens: 64,
+      })
+      streamCalls[0].onAnswerDelta?.({
+        event: 'answer_delta',
+        run_id: 'run-1',
+        sequence: 3,
+        node: 'synthesis',
+        format: 'markdown',
+        delta: '## Burn Rate\n\nElevated.',
+      })
+      streamCalls[0].onRunCompleted?.(buildRunCompleted('## Burn Rate\n\nElevated.'))
+    })
+
+    await act(async () => {
+      streamCalls[0].resolve?.()
+    })
+
+    await waitFor(() => {
+      expect(result.current.isProcessing).toBe(false)
+    })
+
+    const msg = result.current.chatHistory[1]
+    expect(msg).toBeDefined()
+
+    // reasoning_delta steps must appear in thinkingSteps
+    expect(msg?.thinkingSteps).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          type: 'reasoning_delta',
+          text: 'I need to check the ledger. ',
+        }),
+        expect.objectContaining({
+          type: 'reasoning_delta',
+          text: 'Burn rate looks elevated.',
+        }),
+      ])
+    )
+
+    // reasoningText must be the concatenation of all deltas
+    expect(msg?.reasoningText).toBe('I need to check the ledger. Burn rate looks elevated.')
+  })
+
+  it('appends token-count summary to reasoningText when only a reasoning event arrives (no deltas)', async () => {
+    const { result } = renderHook(() => useHarness())
+
+    await startRequest(result, 'quick question')
+
+    act(() => {
+      streamCalls[0].onReasoning?.({
+        event: 'reasoning',
+        run_id: 'run-1',
+        sequence: 0,
+        node: 'synthesis',
+        reasoning_tokens: 512,
+      })
+      streamCalls[0].onAnswerDelta?.({
+        event: 'answer_delta',
+        run_id: 'run-1',
+        sequence: 1,
+        node: 'synthesis',
+        format: 'markdown',
+        delta: 'Short answer.',
+      })
+      streamCalls[0].onRunCompleted?.(buildRunCompleted('Short answer.'))
+    })
+
+    await act(async () => {
+      streamCalls[0].resolve?.()
+    })
+
+    await waitFor(() => {
+      expect(result.current.isProcessing).toBe(false)
+    })
+
+    const msg = result.current.chatHistory[1]
+    // When no deltas arrived, the token-count summary is appended
+    expect(msg?.reasoningText).toMatch(/512/)
+  })
+
+  it('appends a token-count fallback for a later turn after earlier reasoning deltas already arrived', async () => {
+    const { result } = renderHook(() => useHarness())
+
+    await startRequest(result, 'multi-turn reasoning')
+
+    act(() => {
+      streamCalls[0].onReasoningDelta?.({
+        event: 'reasoning_delta',
+        run_id: 'run-1',
+        sequence: 0,
+        node: 'synthesis',
+        delta: 'First turn reasoning. ',
+      })
+      streamCalls[0].onToolResult?.({
+        event: 'tool_result',
+        run_id: 'run-1',
+        sequence: 1,
+        node: 'synthesis',
+        call_id: 'call-1',
+        tool_name: 'quant_get_balance',
+        status: 'success',
+        summary: 'Fetched balance snapshot',
+        output: { summary: 'Fetched balance snapshot' },
+        provenance: [],
+        evidence: [],
+        artifacts: [],
+        duration_ms: 12,
+      })
+      streamCalls[0].onReasoning?.({
+        event: 'reasoning',
+        run_id: 'run-1',
+        sequence: 2,
+        node: 'synthesis',
+        reasoning_tokens: 128,
+      })
+      streamCalls[0].onAnswerDelta?.({
+        event: 'answer_delta',
+        run_id: 'run-1',
+        sequence: 3,
+        node: 'synthesis',
+        format: 'markdown',
+        delta: 'Second turn answer.',
+      })
+      streamCalls[0].onRunCompleted?.(buildRunCompleted('Second turn answer.'))
+    })
+
+    await act(async () => {
+      streamCalls[0].resolve?.()
+    })
+
+    await waitFor(() => {
+      expect(result.current.isProcessing).toBe(false)
+    })
+
+    const msg = result.current.chatHistory[1]
+    expect(msg?.reasoningText).toContain('First turn reasoning.')
+    expect(msg?.reasoningText).toContain('128')
   })
 
   it('keeps the union of streamed and terminal sources after completion', async () => {

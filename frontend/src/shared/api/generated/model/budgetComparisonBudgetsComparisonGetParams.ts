@@ -8,15 +8,19 @@
 
 export type BudgetComparisonBudgetsComparisonGetParams = {
   /**
-   * week|month|year
+   * week|month|day|year
    */
   period_type: string
   /**
-   * 2026-W07 | 2026-02 | 2026
+   * 2026-W07 | 2026-02 | 2026-02-14 | 2026
    */
   period_value: string
   /**
-   * YYYY-MM month whose saved budgets are repeated across each calendar month in the comparison window (derived periods only).
+   * Optional YYYY-MM: repeat that month's saved budgets across each month in the comparison window. Spending still uses the real calendar window.
    */
-  template_period_value?: string
+  template_period_value?: string | null
+  /**
+   * Filter comparison to a scope family: 'category' | 'tag' | 'all'
+   */
+  scope_family?: string | null
 }
