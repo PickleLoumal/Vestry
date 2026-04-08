@@ -1,15 +1,17 @@
 import '@/lib/chartjsLineRegister'
+import { resolveCategoryIcon } from '@/components/transactions/categoryResolve'
+import { CATEGORY_ICON_DISPLAY, splitCategoryPath } from '@/components/transactions/categoryUi'
 import { Card, CardContent } from '@/components/ui/Card'
+import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { ledgerPeriodToUtcMs } from '@/lib/livelineTime'
 import { setSpendingChartHoverIndex } from '@/lib/spendingCrosshairPlugin'
 import { cn, formatCurrency } from '@/lib/utils'
-import { useListTransactionsTransactionsListGet } from '@/shared/api/generated/endpoints/transactions/transactions'
-import type { TransactionListResponse } from '@/shared/api/generated/model/transactionListResponse'
+import type { ExpenseMtdMonthComparison } from '@/shared/api/generated/model/expenseMtdMonthComparison'
+import type { ExpenseOverviewOneMonth } from '@/shared/api/generated/model/expenseOverviewOneMonth'
 import type { CashFlowItem } from '@/shared/api/types'
-import type { Chart as ChartJS, ChartOptions } from 'chart.js'
-import { eachDayOfInterval, format, subDays } from 'date-fns'
+import type { ChartData, Chart as ChartJS, ChartOptions } from 'chart.js'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Line } from 'react-chartjs-2'
 
@@ -25,72 +27,45 @@ const PERIOD_LABELS: Record<TrendPeriod, string> = {
   all: 'ALL',
 }
 
-function isTransactionListBody(x: unknown): x is TransactionListResponse {
-  return (
-    typeof x === 'object' &&
-    x !== null &&
-    'transactions' in x &&
-    Array.isArray((x as { transactions: unknown }).transactions)
-  )
+function iconLabelFromCategoryPath(path: string): string {
+  const sp = splitCategoryPath(path)
+  if (!sp) return path.trim() || 'Category'
+  return sp.child ?? sp.parent
 }
 
 export interface SpendingSummaryCardProps {
   cashFlow: CashFlowItem[] | null | undefined
   isLoading: boolean
+  expenseOverview1m?: ExpenseOverviewOneMonth | null
+  expenseMtdMonth?: ExpenseMtdMonthComparison | null
   className?: string
 }
 
 // biome-ignore lint/complexity/noExcessiveCognitiveComplexity: overview card composes KPI + chart + tabs
-export function SpendingSummaryCard({ cashFlow, isLoading, className }: SpendingSummaryCardProps) {
+export function SpendingSummaryCard({
+  cashFlow,
+  isLoading,
+  expenseOverview1m,
+  expenseMtdMonth,
+  className,
+}: SpendingSummaryCardProps) {
   const [period, setPeriod] = useState<TrendPeriod>('1m')
   /** `null` = show latest point; else hovered index */
   const [focusIndex, setFocusIndex] = useState<number | null>(null)
 
-  const today = useMemo(() => new Date(), [])
-  const days60Ago = useMemo(() => format(subDays(today, 60), 'yyyy-MM-dd'), [today])
-  const days30Ago = useMemo(() => format(subDays(today, 30), 'yyyy-MM-dd'), [today])
-  const todayStr = useMemo(() => format(today, 'yyyy-MM-dd'), [today])
-
-  const { data: txData, isLoading: txLoading } = useListTransactionsTransactionsListGet(
-    {
-      // biome-ignore lint/style/useNamingConvention: OpenAPI query uses snake_case
-      start_date: days60Ago,
-      // biome-ignore lint/style/useNamingConvention: OpenAPI query uses snake_case
-      end_date: todayStr,
-      limit: 500,
-    },
-    { query: { enabled: period === '1m' } }
-  )
-
-  // biome-ignore lint/complexity/noExcessiveCognitiveComplexity: 30d / prior-30d split from tx list
   const dailyRows = useMemo(() => {
-    if (period !== '1m' || txData == null || !isTransactionListBody(txData)) return null
-    const txs = txData.transactions
-    const byDay = new Map<string, number>()
-    let current30Total = 0
-    let prev30Total = 0
-
-    for (const t of txs) {
-      if (t.type === 'expense' && !t.exclude_from_ei) {
-        const d = t.date.slice(0, 10)
-        if (d >= days30Ago) {
-          byDay.set(d, (byDay.get(d) ?? 0) + t.amount_base)
-          current30Total += t.amount_base
-        } else if (d >= days60Ago) {
-          prev30Total += t.amount_base
-        }
-      }
-    }
-
-    const start = subDays(today, 29)
-    const days = eachDayOfInterval({ start, end: today })
-    const rows = days.map((d) => {
-      const ds = format(d, 'yyyy-MM-dd')
-      return { period: ds, expense: byDay.get(ds) ?? 0 }
-    })
-
+    if (period !== '1m') return null
+    const days = expenseOverview1m?.days
+    if (!days?.length) return null
+    const rows = days.map((d) => ({
+      period: d.date,
+      expense: d.expense,
+      prior: d.prior_period_expense,
+    }))
+    const current30Total = expenseOverview1m.current_window_total_expense ?? 0
+    const prev30Total = expenseOverview1m.prior_window_total_expense ?? 0
     return { rows, current30Total, prev30Total }
-  }, [period, txData, days30Ago, days60Ago, today])
+  }, [period, expenseOverview1m])
 
   const monthlyRows = useMemo(() => {
     if (!cashFlow?.length) return []
@@ -110,8 +85,9 @@ export function SpendingSummaryCard({ cashFlow, isLoading, className }: Spending
       const pts = dailyRows.rows.map((r) => ({
         t: new Date(`${r.period}T00:00:00Z`).getTime() / 1000,
         v: r.expense,
+        priorV: r.prior,
       }))
-      const signal = pts.some((p) => p.v > 1e-9)
+      const signal = pts.some((p) => p.v > 1e-9 || p.priorV > 1e-9)
       const delta = dailyRows.current30Total - dailyRows.prev30Total
       const pct = dailyRows.prev30Total > 1e-9 ? (delta / dailyRows.prev30Total) * 100 : null
       const hl = {
@@ -127,25 +103,34 @@ export function SpendingSummaryCard({ cashFlow, isLoading, className }: Spending
     const pts = monthlyRows.map((r) => ({
       t: ledgerPeriodToUtcMs(`${r.period}-01`) / 1000,
       v: r.expense,
+      priorV: 0,
     }))
     const signal = pts.some((p) => p.v > 1e-9)
 
-    const lastV = monthlyRows[monthlyRows.length - 1]?.expense ?? 0
+    let lastV: number
     let delta: number | null = null
     let pct: number | null = null
-    if (monthlyRows.length >= 2) {
-      const prevV = monthlyRows[monthlyRows.length - 2]?.expense ?? 0
-      delta = lastV - prevV
-      pct = prevV > 1e-9 ? (delta / prevV) * 100 : null
+    let label: string
+
+    if (expenseMtdMonth != null) {
+      lastV = expenseMtdMonth.current_mtd_expense ?? 0
+      const priorMtd = expenseMtdMonth.prior_mtd_expense ?? 0
+      delta = lastV - priorMtd
+      pct = priorMtd > 1e-9 ? (delta / priorMtd) * 100 : null
+      label = 'vs same period last month'
+    } else {
+      lastV = monthlyRows[monthlyRows.length - 1]?.expense ?? 0
+      if (monthlyRows.length >= 2) {
+        const prevV = monthlyRows[monthlyRows.length - 2]?.expense ?? 0
+        delta = lastV - prevV
+        pct = prevV > 1e-9 ? (delta / prevV) * 100 : null
+      }
+      label = 'vs prior month'
     }
-    const hl = {
-      lastV,
-      delta,
-      pct,
-      label: 'vs prior month',
-    }
+
+    const hl = { lastV, delta, pct, label }
     return { chartPoints: pts, headline: hl, hasExpenseSignal: signal }
-  }, [period, dailyRows, monthlyRows])
+  }, [period, dailyRows, monthlyRows, expenseMtdMonth])
 
   const chartLabels = useMemo(
     () =>
@@ -159,6 +144,7 @@ export function SpendingSummaryCard({ cashFlow, isLoading, className }: Spending
   )
 
   const chartValues = useMemo(() => chartPoints.map((p) => p.v), [chartPoints])
+  const priorChartValues = useMemo(() => chartPoints.map((p) => p.priorV), [chartPoints])
 
   const focusValue =
     chartValues.length === 0
@@ -167,10 +153,25 @@ export function SpendingSummaryCard({ cashFlow, isLoading, className }: Spending
         ? chartValues[focusIndex]
         : chartValues[chartValues.length - 1]
 
-  const handleChartHover = useCallback((_evt: unknown, elements: { index: number }[]) => {
-    if (elements.length > 0) setFocusIndex(elements[0].index)
-    else setFocusIndex(null)
-  }, [])
+  const focusDayCategories = useMemo(() => {
+    if (period !== '1m') return []
+    const days = expenseOverview1m?.days
+    if (!days?.length) return []
+    const idx =
+      focusIndex != null && focusIndex >= 0 && focusIndex < days.length
+        ? focusIndex
+        : days.length - 1
+    return days[idx]?.by_category ?? []
+  }, [period, expenseOverview1m, focusIndex])
+
+  const handleChartHover = useCallback(
+    (_evt: unknown, elements: { index: number; datasetIndex: number }[]) => {
+      const primary = elements.find((e) => e.datasetIndex === 0)
+      if (primary !== undefined) setFocusIndex(primary.index)
+      else setFocusIndex(null)
+    },
+    []
+  )
 
   const clearSpendSummaryHover = useCallback(() => setFocusIndex(null), [])
 
@@ -186,7 +187,8 @@ export function SpendingSummaryCard({ cashFlow, isLoading, className }: Spending
       animation: false,
       interaction: { mode: 'index', intersect: false },
       onHover: (evt, elements, chart) => {
-        setSpendingChartHoverIndex(chart as ChartJS, elements.length > 0 ? elements[0].index : null)
+        const primary = elements.find((e) => e.datasetIndex === 0)
+        setSpendingChartHoverIndex(chart as ChartJS, primary !== undefined ? primary.index : null)
         handleChartHover(evt, elements)
       },
       plugins: {
@@ -218,35 +220,47 @@ export function SpendingSummaryCard({ cashFlow, isLoading, className }: Spending
     }
   }, [clearSpendSummaryHover, handleChartHover, period])
 
-  const lineChartData = useMemo(
-    () => ({
-      labels: chartLabels,
-      datasets: [
-        {
-          label: 'Expense',
-          data: chartValues,
-          borderColor: '#EAB308',
-          borderWidth: 2,
-          pointRadius: 0,
-          pointHoverRadius: 0,
-          fill: true,
-          backgroundColor: (ctx: { chart: ChartJS }) => {
-            const c = ctx.chart
-            const { chartArea } = c
-            if (!chartArea) return 'transparent'
-            const g = c.ctx.createLinearGradient(0, chartArea.top, 0, chartArea.bottom)
-            g.addColorStop(0, 'rgba(234, 179, 8, 0.22)')
-            g.addColorStop(1, 'rgba(234, 179, 8, 0)')
-            return g
-          },
-          tension: 0.4,
+  const lineChartData = useMemo((): ChartData<'line'> => {
+    const datasets: ChartData<'line'>['datasets'] = [
+      {
+        label: 'Expense',
+        data: chartValues,
+        order: 2,
+        borderColor: '#EAB308',
+        borderWidth: 2,
+        pointRadius: 0,
+        pointHoverRadius: 0,
+        fill: true,
+        backgroundColor: (ctx: { chart: ChartJS }) => {
+          const c = ctx.chart
+          const { chartArea } = c
+          if (!chartArea) return 'transparent'
+          const g = c.ctx.createLinearGradient(0, chartArea.top, 0, chartArea.bottom)
+          g.addColorStop(0, 'rgba(234, 179, 8, 0.22)')
+          g.addColorStop(1, 'rgba(234, 179, 8, 0)')
+          return g
         },
-      ],
-    }),
-    [chartLabels, chartValues]
-  )
-
-  const isDataLoading = isLoading || (period === '1m' && txLoading)
+        tension: 0.4,
+      },
+    ]
+    if (period === '1m') {
+      datasets.push({
+        label: 'Prior period',
+        data: priorChartValues,
+        order: 1,
+        borderColor: 'rgba(161, 161, 170, 0.5)',
+        borderWidth: 1.5,
+        pointRadius: 0,
+        pointHoverRadius: 0,
+        fill: false,
+        tension: 0.4,
+      })
+    }
+    return {
+      labels: chartLabels,
+      datasets,
+    }
+  }, [chartLabels, chartValues, period, priorChartValues])
 
   return (
     <Card
@@ -267,7 +281,7 @@ export function SpendingSummaryCard({ cashFlow, isLoading, className }: Spending
               className="flex flex-col"
             >
               <div className="min-w-0 flex flex-col gap-4 px-5 pr-[30px] pt-5">
-                {isDataLoading ? (
+                {isLoading ? (
                   <Skeleton className="h-[320px] w-full rounded-lg bg-zinc-100" />
                 ) : chartPoints.length === 0 ? (
                   <div className="flex h-[320px] items-center justify-center rounded-lg border border-dashed border-zinc-200 text-sm text-muted-foreground">
@@ -324,6 +338,39 @@ export function SpendingSummaryCard({ cashFlow, isLoading, className }: Spending
                             <p className="text-xl font-light tabular-nums leading-none tracking-tight text-foreground">
                               {formatCurrency(focusValue)}
                             </p>
+                            {focusDayCategories.length > 0 ? (
+                              <div
+                                className="mt-2 flex max-w-[220px] flex-row flex-nowrap items-center justify-end"
+                                aria-label="Categories for this day"
+                              >
+                                {focusDayCategories.map((c, i) => {
+                                  const label = iconLabelFromCategoryPath(c.category_path)
+                                  const Icon = resolveCategoryIcon({ label })
+                                  return (
+                                    <Avatar
+                                      key={`${c.category_path}-${i}`}
+                                      className={cn(
+                                        'relative size-6 shrink-0 border border-border bg-background ring-1 ring-background',
+                                        i > 0 && '-ml-1.5'
+                                      )}
+                                      style={{
+                                        zIndex: focusDayCategories.length - i,
+                                      }}
+                                      title={`${label} · ${formatCurrency(c.amount)}`}
+                                    >
+                                      <AvatarFallback className="rounded-full bg-muted text-muted-foreground">
+                                        <Icon
+                                          {...CATEGORY_ICON_DISPLAY}
+                                          size={12}
+                                          aria-hidden
+                                          className="block"
+                                        />
+                                      </AvatarFallback>
+                                    </Avatar>
+                                  )
+                                })}
+                              </div>
+                            ) : null}
                           </div>
                         ) : null}
                       </div>

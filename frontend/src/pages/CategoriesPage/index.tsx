@@ -1,4 +1,10 @@
+import { resolveCategoryIcon } from '@/components/transactions/categoryResolve'
+import {
+  CATEGORY_ICON_DISPLAY,
+  normalizeCategoryLedgerType,
+} from '@/components/transactions/categoryUi'
 import { Button } from '@/components/ui/Button'
+import { LUCIDE_PICKER_ICON_NAMES, getLucideIconByName } from '@/lib/lucideIconRegistry'
 import { cn } from '@/lib/utils'
 import {
   useCreateCategoryCategoriesPost,
@@ -11,7 +17,7 @@ import type { CategoryResponse, LedgerResponse } from '@/shared/api'
 import { useQueryClient } from '@tanstack/react-query'
 import { AnimatePresence, motion } from 'framer-motion'
 import { ArrowDownToLine, ArrowUpFromLine, FolderOpen, Plus, X } from 'lucide-react'
-import { useId, useState } from 'react'
+import { useId, useMemo, useState } from 'react'
 
 function getLedgerCreatedAtMs(createdAt: string | null | undefined): number {
   const timestamp = Date.parse(createdAt ?? '')
@@ -112,60 +118,72 @@ export function CategoriesPage() {
 
     return (
       <div className="space-y-2">
-        {items.map((c) => (
-          <div
-            key={c.id}
-            className="group flex items-center justify-between py-3 px-4 rounded-xl border border-zinc-200/60 bg-white hover:border-zinc-300 hover:shadow-sm transition-all cursor-default"
-          >
-            <div className="flex items-center gap-3">
-              {c.parent_id ? (
-                <div className="w-4 h-4 border-b-2 border-l-2 border-zinc-200 rounded-bl-sm ml-2 mr-1" />
-              ) : (
-                <div
-                  className={cn(
-                    'w-2 h-2 rounded-full',
-                    type === 'income' ? 'bg-blue-500' : 'bg-orange-500'
-                  )}
+        {items.map((c) => {
+          const RowIcon = resolveCategoryIcon({ iconKey: c.icon_key, label: c.name })
+          return (
+            <div
+              key={c.id}
+              className="group flex items-center justify-between py-3 px-4 rounded-xl border border-zinc-200/60 bg-white hover:border-zinc-300 hover:shadow-sm transition-all cursor-default"
+            >
+              <div className="flex items-center gap-3">
+                {c.parent_id ? (
+                  <div className="w-4 h-4 border-b-2 border-l-2 border-zinc-200 rounded-bl-sm ml-2 mr-1" />
+                ) : (
+                  <div
+                    className={cn(
+                      'w-2 h-2 rounded-full',
+                      type === 'income' ? 'bg-blue-500' : 'bg-orange-500'
+                    )}
+                  />
+                )}
+                <RowIcon
+                  {...CATEGORY_ICON_DISPLAY}
+                  size={16}
+                  className="shrink-0 text-zinc-500"
+                  aria-hidden
                 />
-              )}
-              <span
-                className={cn('text-sm text-zinc-900', c.parent_id ? 'font-normal' : 'font-medium')}
-              >
-                {c.name}
-              </span>
-            </div>
+                <span
+                  className={cn(
+                    'text-sm text-zinc-900',
+                    c.parent_id ? 'font-normal' : 'font-medium'
+                  )}
+                >
+                  {c.name}
+                </span>
+              </div>
 
-            <div className="flex gap-1 opacity-0 transition-opacity group-hover:opacity-100">
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                onClick={() => setCategoryModal(c)}
-                className="h-7 text-xs font-medium text-zinc-400 hover:bg-zinc-100 hover:text-zinc-900"
-              >
-                Edit
-              </Button>
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                onClick={async () => {
-                  if (confirm(`Are you sure you want to delete category "${c.name}"?`)) {
-                    try {
-                      await deleteCategory.mutateAsync({ categoryId: c.id })
-                      queryClient.invalidateQueries({ queryKey: ['/categories'] })
-                    } catch (error) {
-                      alert(getErrorMessage(error))
+              <div className="flex gap-1 opacity-0 transition-opacity group-hover:opacity-100">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setCategoryModal(c)}
+                  className="h-7 text-xs font-medium text-zinc-400 hover:bg-zinc-100 hover:text-zinc-900"
+                >
+                  Edit
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={async () => {
+                    if (confirm(`Are you sure you want to delete category "${c.name}"?`)) {
+                      try {
+                        await deleteCategory.mutateAsync({ categoryId: c.id })
+                        queryClient.invalidateQueries({ queryKey: ['/categories'] })
+                      } catch (error) {
+                        alert(getErrorMessage(error))
+                      }
                     }
-                  }
-                }}
-                className="h-7 text-xs font-medium text-zinc-400 hover:bg-red-50 hover:text-red-600"
-              >
-                Delete
-              </Button>
+                  }}
+                  className="h-7 text-xs font-medium text-zinc-400 hover:bg-red-50 hover:text-red-600"
+                >
+                  Delete
+                </Button>
+              </div>
             </div>
-          </div>
-        ))}
+          )
+        })}
       </div>
     )
   }
@@ -225,6 +243,7 @@ export function CategoriesPage() {
             onClose={() => setCategoryModal(null)}
           >
             <CategoryForm
+              key={categoryModal === 'create' ? 'create' : categoryModal.id}
               category={categoryModal === 'create' ? null : categoryModal}
               categories={categories}
               onSubmit={async (data) => {
@@ -236,6 +255,7 @@ export function CategoriesPage() {
                         category_type: data.categoryType,
                         parent_id: data.parentId || null,
                         notes: data.notes ?? undefined,
+                        icon_key: data.iconKey?.trim() || undefined,
                       },
                     })
                   } else {
@@ -246,6 +266,7 @@ export function CategoriesPage() {
                         category_type: data.categoryType,
                         parent_id: data.parentId ?? null,
                         notes: data.notes ?? undefined,
+                        icon_key: data.iconKey?.trim() ? data.iconKey.trim() : null,
                       },
                     })
                   }
@@ -264,6 +285,114 @@ export function CategoriesPage() {
   )
 }
 
+function LucideIconPickerField({
+  id,
+  value,
+  onChange,
+}: {
+  id: string
+  value: string
+  onChange: (next: string) => void
+}) {
+  const [q, setQ] = useState('')
+  const filtered = useMemo(() => {
+    const t = q.trim().toLowerCase()
+    if (!t) return LUCIDE_PICKER_ICON_NAMES
+    return LUCIDE_PICKER_ICON_NAMES.filter((n) => n.toLowerCase().includes(t))
+  }, [q])
+  const visible = filtered.length > 360 ? filtered.slice(0, 360) : filtered
+  const Preview = value ? getLucideIconByName(value) : null
+
+  return (
+    <div className="space-y-2">
+      <label htmlFor={id} className="block text-xs font-medium text-zinc-700">
+        Icon <span className="text-zinc-400 font-normal">(Lucide)</span>
+      </label>
+      <p className="text-[11px] text-zinc-500 leading-snug">
+        Optional. Names match{' '}
+        <a
+          href="https://lucide.dev/icons/"
+          target="_blank"
+          rel="noreferrer"
+          className="underline decoration-zinc-300 underline-offset-2 hover:text-zinc-800"
+        >
+          lucide.dev/icons
+        </a>
+        . Empty = infer from label. List uses the full{' '}
+        <code className="rounded bg-zinc-100 px-1 text-[10px]">lucide-react</code> catalog (search
+        below).
+      </p>
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="flex h-10 w-10 items-center justify-center rounded-lg border border-zinc-200 bg-zinc-50">
+          {Preview ? (
+            <Preview {...CATEGORY_ICON_DISPLAY} className="text-zinc-700" aria-hidden />
+          ) : (
+            <span className="text-[10px] text-zinc-400">Auto</span>
+          )}
+        </div>
+        <input
+          id={id}
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          placeholder="PascalCase, e.g. ShoppingBag"
+          className="min-w-[12rem] flex-1 px-3 py-2 border border-zinc-200 rounded-lg bg-white text-sm text-zinc-900 focus:border-zinc-400 focus:ring-1 focus:ring-zinc-400 focus:outline-none"
+          spellCheck={false}
+        />
+        <Button
+          type="button"
+          variant="outline"
+          className="shrink-0 text-xs"
+          onClick={() => onChange('')}
+        >
+          Clear
+        </Button>
+      </div>
+      <input
+        value={q}
+        onChange={(e) => setQ(e.target.value)}
+        placeholder="Search icons…"
+        className="w-full px-3 py-2 border border-zinc-200 rounded-lg bg-white text-xs text-zinc-900 focus:border-zinc-400 focus:ring-1 focus:ring-zinc-400 focus:outline-none"
+      />
+      <p className="text-[10px] text-zinc-400">
+        {filtered.length} match{filtered.length === 1 ? '' : 'es'}
+        {q.trim() === '' && filtered.length > visible.length
+          ? ` — showing first ${visible.length}; search to narrow`
+          : null}
+      </p>
+      <div className="max-h-52 overflow-y-auto rounded-lg border border-zinc-200 bg-white p-2">
+        <div className="grid grid-cols-8 gap-1 sm:grid-cols-10">
+          {visible.map((name) => {
+            const Ic = getLucideIconByName(name)
+            if (!Ic) return null
+            const active = value === name
+            return (
+              <button
+                key={name}
+                type="button"
+                title={name}
+                onClick={() => onChange(name)}
+                className={cn(
+                  'flex h-9 items-center justify-center rounded-md border text-zinc-600 transition-colors',
+                  active
+                    ? 'border-zinc-900 bg-zinc-900 text-white'
+                    : 'border-transparent hover:border-zinc-200 hover:bg-zinc-50'
+                )}
+              >
+                <Ic
+                  {...CATEGORY_ICON_DISPLAY}
+                  size={18}
+                  className={active ? 'text-white' : ''}
+                  aria-hidden
+                />
+              </button>
+            )
+          })}
+        </div>
+      </div>
+    </div>
+  )
+}
+
 function CategoryForm({
   category,
   categories,
@@ -277,6 +406,7 @@ function CategoryForm({
     categoryType: 'income' | 'expense'
     parentId?: string | null
     notes?: string
+    iconKey?: string
   }) => void
   onCancel: () => void
 }) {
@@ -286,10 +416,12 @@ function CategoryForm({
   )
   const [parentId, setParentId] = useState<string | ''>(category?.parent_id ?? '')
   const [notes, setNotes] = useState(category?.notes ?? '')
+  const [iconKey, setIconKey] = useState(category?.icon_key ?? '')
   const nameInputId = useId()
   const typeInputId = useId()
   const parentInputId = useId()
   const notesInputId = useId()
+  const iconInputId = useId()
 
   return (
     <form
@@ -301,6 +433,7 @@ function CategoryForm({
           categoryType,
           parentId: parentId || undefined,
           notes: notes || undefined,
+          iconKey,
         })
       }}
       className="space-y-5"
@@ -346,7 +479,9 @@ function CategoryForm({
           >
             <option value="">None (Top Level)</option>
             {categories
-              .filter((c) => c.id !== category?.id && c.type === categoryType)
+              .filter(
+                (c) => c.id !== category?.id && normalizeCategoryLedgerType(c) === categoryType
+              )
               .map((c) => (
                 <option key={c.id} value={c.id}>
                   {c.name}
@@ -355,6 +490,8 @@ function CategoryForm({
           </select>
         </div>
       </div>
+
+      <LucideIconPickerField id={iconInputId} value={iconKey} onChange={setIconKey} />
 
       <div>
         <label htmlFor={notesInputId} className="block text-xs font-medium text-zinc-700 mb-1.5">

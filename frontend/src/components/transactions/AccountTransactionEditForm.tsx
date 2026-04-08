@@ -24,7 +24,12 @@ import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { cn, formatCurrency } from '@/lib/utils'
 import type { TransactionType } from './TransactionTypeSelector'
 import { useAccountsForType, useDeleteTransaction, useUpdateTransaction } from './api'
-import { buildCategoryTree, getCategoryIcon, resolveActiveParentCategoryId } from './categoryUi'
+import { resolveCategoryIcon } from './categoryResolve'
+import {
+  buildCategoryTree,
+  CATEGORY_ICON_DISPLAY,
+  resolveActiveParentCategoryId,
+} from './categoryUi'
 import type { AccountOption, AccountsForTypeResponse, TransactionResponse } from './types'
 import {
   BUSINESS_TAG_FALLBACK,
@@ -593,7 +598,7 @@ export function AccountTransactionEditForm({
                   <div className="flex flex-col gap-4">
                     <div className="grid grid-cols-4 gap-2">
                       {parentCategories.map((cat) => {
-                        const Icon = getCategoryIcon(cat.name)
+                        const Icon = resolveCategoryIcon({ iconKey: cat.icon_key, label: cat.name })
                         const isActive = activeParentId === cat.id
                         return (
                           <button
@@ -609,7 +614,7 @@ export function AccountTransactionEditForm({
                               updateTransaction.isPending && 'opacity-50 cursor-not-allowed'
                             )}
                           >
-                            <Icon className="size-5" />
+                            <Icon {...CATEGORY_ICON_DISPLAY} className="shrink-0" />
                             <span className="truncate w-full text-center">{cat.name}</span>
                           </button>
                         )

@@ -13,8 +13,14 @@ import type { PiggyBankMoneyRequestAmount } from './piggyBankMoneyRequestAmount'
 export interface PiggyBankMoneyRequest {
   /** Amount to add/remove (positive) */
   amount: PiggyBankMoneyRequestAmount
-  /** Transfer source asset account id */
+  /**
+   * Transfer source asset account id
+   * @minLength 1
+   */
   from_account_id: string
-  /** Transfer destination asset account id */
+  /**
+   * Transfer destination asset account id
+   * @minLength 1
+   */
   to_account_id: string
 }

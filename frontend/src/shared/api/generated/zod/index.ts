@@ -2016,6 +2016,7 @@ export const listPiggyBanksPiggyBanksListGetHeader = zod.object({
   authorization: zod.string().describe('Bearer token for authentication'),
 })
 
+export const listPiggyBanksPiggyBanksListGetResponsePiggyBanksItemLinkedAccountsItemIncludeLedgerBalanceDefault = false
 export const listPiggyBanksPiggyBanksListGetResponsePiggyBanksItemActiveDefault = true
 export const listPiggyBanksPiggyBanksListGetResponsePiggyBanksItemOrderDefault = 0
 
@@ -2028,6 +2029,17 @@ export const listPiggyBanksPiggyBanksListGetResponse = zod
           name: zod.string(),
           account_id: zod.string(),
           account_name: zod.string(),
+          linked_accounts: zod
+            .array(
+              zod
+                .object({
+                  id: zod.string(),
+                  name: zod.string(),
+                  include_ledger_balance: zod.boolean().optional(),
+                })
+                .describe('One funding account linked to a savings goal.')
+            )
+            .optional(),
           currency_code: zod.string(),
           target_currency: zod.union([zod.string(), zod.null()]).optional(),
           current_amount: zod.number(),
@@ -2063,6 +2075,7 @@ export const getPiggyBankPiggyBanksPiggyBankIdGetHeader = zod.object({
   authorization: zod.string().describe('Bearer token for authentication'),
 })
 
+export const getPiggyBankPiggyBanksPiggyBankIdGetResponseLinkedAccountsItemIncludeLedgerBalanceDefault = false
 export const getPiggyBankPiggyBanksPiggyBankIdGetResponseActiveDefault = true
 export const getPiggyBankPiggyBanksPiggyBankIdGetResponseOrderDefault = 0
 
@@ -2072,6 +2085,17 @@ export const getPiggyBankPiggyBanksPiggyBankIdGetResponse = zod
     name: zod.string(),
     account_id: zod.string(),
     account_name: zod.string(),
+    linked_accounts: zod
+      .array(
+        zod
+          .object({
+            id: zod.string(),
+            name: zod.string(),
+            include_ledger_balance: zod.boolean().optional(),
+          })
+          .describe('One funding account linked to a savings goal.')
+      )
+      .optional(),
     currency_code: zod.string(),
     target_currency: zod.union([zod.string(), zod.null()]).optional(),
     current_amount: zod.number(),
@@ -2155,9 +2179,20 @@ export const updatePiggyBankPiggyBanksPiggyBankIdPutBody = zod
     notes: zod.union([zod.string(), zod.null()]).optional(),
     active: zod.union([zod.boolean(), zod.null()]).optional(),
     object_group_title: zod.union([zod.string(), zod.null()]).optional(),
+    account_ids: zod
+      .union([zod.array(zod.string()), zod.null()])
+      .optional()
+      .describe('When set, replaces all linked funding accounts (same currency)'),
+    include_ledger_balance_by_account_id: zod
+      .union([zod.record(zod.string(), zod.boolean()), zod.null()])
+      .optional()
+      .describe(
+        'When account_ids is set, per-account balance inclusion for the new set; when only this field is set, updates flags on existing links.'
+      ),
   })
   .describe('Request schema for updating a piggy bank.')
 
+export const updatePiggyBankPiggyBanksPiggyBankIdPutResponsePiggyBankLinkedAccountsItemIncludeLedgerBalanceDefault = false
 export const updatePiggyBankPiggyBanksPiggyBankIdPutResponsePiggyBankActiveDefault = true
 export const updatePiggyBankPiggyBanksPiggyBankIdPutResponsePiggyBankOrderDefault = 0
 
@@ -2172,6 +2207,17 @@ export const updatePiggyBankPiggyBanksPiggyBankIdPutResponse = zod
             name: zod.string(),
             account_id: zod.string(),
             account_name: zod.string(),
+            linked_accounts: zod
+              .array(
+                zod
+                  .object({
+                    id: zod.string(),
+                    name: zod.string(),
+                    include_ledger_balance: zod.boolean().optional(),
+                  })
+                  .describe('One funding account linked to a savings goal.')
+              )
+              .optional(),
             currency_code: zod.string(),
             target_currency: zod.union([zod.string(), zod.null()]).optional(),
             current_amount: zod.number(),
@@ -2234,6 +2280,7 @@ export const getPiggyBanksForAccountPiggyBanksAccountAccountIdGetHeader = zod.ob
   authorization: zod.string().describe('Bearer token for authentication'),
 })
 
+export const getPiggyBanksForAccountPiggyBanksAccountAccountIdGetResponsePiggyBanksItemLinkedAccountsItemIncludeLedgerBalanceDefault = false
 export const getPiggyBanksForAccountPiggyBanksAccountAccountIdGetResponsePiggyBanksItemActiveDefault = true
 export const getPiggyBanksForAccountPiggyBanksAccountAccountIdGetResponsePiggyBanksItemOrderDefault = 0
 
@@ -2246,6 +2293,17 @@ export const getPiggyBanksForAccountPiggyBanksAccountAccountIdGetResponse = zod
           name: zod.string(),
           account_id: zod.string(),
           account_name: zod.string(),
+          linked_accounts: zod
+            .array(
+              zod
+                .object({
+                  id: zod.string(),
+                  name: zod.string(),
+                  include_ledger_balance: zod.boolean().optional(),
+                })
+                .describe('One funding account linked to a savings goal.')
+            )
+            .optional(),
           currency_code: zod.string(),
           target_currency: zod.union([zod.string(), zod.null()]).optional(),
           current_amount: zod.number(),
@@ -2341,7 +2399,16 @@ export const createPiggyBankPiggyBanksPostBody = zod
       .min(1)
       .max(createPiggyBankPiggyBanksPostBodyNameMax)
       .describe('Savings goal name'),
-    account_id: zod.string().describe('ID of the linked asset account'),
+    account_ids: zod
+      .union([zod.array(zod.string()), zod.null()])
+      .optional()
+      .describe(
+        'One or more asset account IDs (must share the same currency). Each account may be linked to at most one savings goal.'
+      ),
+    account_id: zod
+      .union([zod.string(), zod.null()])
+      .optional()
+      .describe('Legacy single account id; merged with account_ids when both are sent'),
     target_amount: zod
       .union([
         zod.number().min(createPiggyBankPiggyBanksPostBodyTargetAmountMinOne),
@@ -2387,9 +2454,16 @@ export const createPiggyBankPiggyBanksPostBody = zod
       ])
       .optional()
       .describe('Group name for organizing piggy banks'),
+    include_ledger_balance_by_account_id: zod
+      .union([zod.record(zod.string(), zod.boolean()), zod.null()])
+      .optional()
+      .describe(
+        "Optional map account_id -> count that account's ledger balance toward progress. When omitted: single linked account defaults to True, multiple default to False."
+      ),
   })
   .describe('Request schema for creating a piggy bank.')
 
+export const createPiggyBankPiggyBanksPostResponsePiggyBankLinkedAccountsItemIncludeLedgerBalanceDefault = false
 export const createPiggyBankPiggyBanksPostResponsePiggyBankActiveDefault = true
 export const createPiggyBankPiggyBanksPostResponsePiggyBankOrderDefault = 0
 
@@ -2404,6 +2478,17 @@ export const createPiggyBankPiggyBanksPostResponse = zod
             name: zod.string(),
             account_id: zod.string(),
             account_name: zod.string(),
+            linked_accounts: zod
+              .array(
+                zod
+                  .object({
+                    id: zod.string(),
+                    name: zod.string(),
+                    include_ledger_balance: zod.boolean().optional(),
+                  })
+                  .describe('One funding account linked to a savings goal.')
+              )
+              .optional(),
             currency_code: zod.string(),
             target_currency: zod.union([zod.string(), zod.null()]).optional(),
             current_amount: zod.number(),
@@ -2433,7 +2518,8 @@ export const createPiggyBankPiggyBanksPostResponse = zod
   .describe('Response schema for piggy bank creation.')
 
 /**
- * Deposit into a savings goal: books a ledger transfer from from_account_id to to_account_id. The destination must be one of the goal's linked asset accounts.
+ * Deposit into a goal: posts a ledger transfer from ``from_account_id`` to
+``to_account_id``. The destination must be one of the goal's linked accounts.
  * @summary Add Money To Piggy Bank
  */
 export const addMoneyToPiggyBankPiggyBanksPiggyBankIdAddPostParams = zod.object({
@@ -2461,6 +2547,7 @@ export const addMoneyToPiggyBankPiggyBanksPiggyBankIdAddPostBody = zod
   })
   .describe('Body for goal deposit/withdraw: always books a ledger transfer.')
 
+export const addMoneyToPiggyBankPiggyBanksPiggyBankIdAddPostResponsePiggyBankLinkedAccountsItemIncludeLedgerBalanceDefault = false
 export const addMoneyToPiggyBankPiggyBanksPiggyBankIdAddPostResponsePiggyBankActiveDefault = true
 export const addMoneyToPiggyBankPiggyBanksPiggyBankIdAddPostResponsePiggyBankOrderDefault = 0
 
@@ -2475,6 +2562,17 @@ export const addMoneyToPiggyBankPiggyBanksPiggyBankIdAddPostResponse = zod
             name: zod.string(),
             account_id: zod.string(),
             account_name: zod.string(),
+            linked_accounts: zod
+              .array(
+                zod
+                  .object({
+                    id: zod.string(),
+                    name: zod.string(),
+                    include_ledger_balance: zod.boolean().optional(),
+                  })
+                  .describe('One funding account linked to a savings goal.')
+              )
+              .optional(),
             currency_code: zod.string(),
             target_currency: zod.union([zod.string(), zod.null()]).optional(),
             current_amount: zod.number(),
@@ -2506,7 +2604,8 @@ export const addMoneyToPiggyBankPiggyBanksPiggyBankIdAddPostResponse = zod
   .describe('Response schema for piggy bank creation.')
 
 /**
- * Withdraw from a goal: books a transfer from a linked account (from_account_id) to to_account_id and reduces the goal virtual balance.
+ * Withdraw from a goal: posts a transfer from a linked account
+(``from_account_id``) to ``to_account_id``, and reduces the goal virtual balance.
  * @summary Remove Money From Piggy Bank
  */
 export const removeMoneyFromPiggyBankPiggyBanksPiggyBankIdRemovePostParams = zod.object({
@@ -2535,6 +2634,7 @@ export const removeMoneyFromPiggyBankPiggyBanksPiggyBankIdRemovePostBody = zod
   })
   .describe('Body for goal deposit/withdraw: always books a ledger transfer.')
 
+export const removeMoneyFromPiggyBankPiggyBanksPiggyBankIdRemovePostResponsePiggyBankLinkedAccountsItemIncludeLedgerBalanceDefault = false
 export const removeMoneyFromPiggyBankPiggyBanksPiggyBankIdRemovePostResponsePiggyBankActiveDefault = true
 export const removeMoneyFromPiggyBankPiggyBanksPiggyBankIdRemovePostResponsePiggyBankOrderDefault = 0
 
@@ -2549,6 +2649,17 @@ export const removeMoneyFromPiggyBankPiggyBanksPiggyBankIdRemovePostResponse = z
             name: zod.string(),
             account_id: zod.string(),
             account_name: zod.string(),
+            linked_accounts: zod
+              .array(
+                zod
+                  .object({
+                    id: zod.string(),
+                    name: zod.string(),
+                    include_ledger_balance: zod.boolean().optional(),
+                  })
+                  .describe('One funding account linked to a savings goal.')
+              )
+              .optional(),
             currency_code: zod.string(),
             target_currency: zod.union([zod.string(), zod.null()]).optional(),
             current_amount: zod.number(),
@@ -3951,6 +4062,17 @@ export const quantDeepscanQuantDeepscanPostResponseMetricsNetWorthFinancialStruc
 export const quantDeepscanQuantDeepscanPostResponseMetricsHistoricalDrawdownRecoveredDefault = false
 export const quantDeepscanQuantDeepscanPostResponseMetricsAccountActivityDaysItemTransactionCountMin = 0
 
+export const quantDeepscanQuantDeepscanPostResponseMetricsExpenseOverview1mDailyAverageExpenseDefault = 0
+export const quantDeepscanQuantDeepscanPostResponseMetricsExpenseOverview1mCurrentWindowTotalExpenseDefault = 0
+export const quantDeepscanQuantDeepscanPostResponseMetricsExpenseOverview1mPriorWindowTotalExpenseDefault = 0
+export const quantDeepscanQuantDeepscanPostResponseMetricsExpenseChartAveragesOneMonthDailyDefault = 0
+export const quantDeepscanQuantDeepscanPostResponseMetricsExpenseChartAveragesThreeMonthDefault = 0
+export const quantDeepscanQuantDeepscanPostResponseMetricsExpenseChartAveragesSixMonthDefault = 0
+export const quantDeepscanQuantDeepscanPostResponseMetricsExpenseChartAveragesOneYearDefault = 0
+export const quantDeepscanQuantDeepscanPostResponseMetricsExpenseChartAveragesAllMonthsDefault = 0
+export const quantDeepscanQuantDeepscanPostResponseMetricsExpenseMtdMonthCurrentMtdExpenseDefault = 0
+export const quantDeepscanQuantDeepscanPostResponseMetricsExpenseMtdMonthPriorMtdExpenseDefault = 0
+
 export const quantDeepscanQuantDeepscanPostResponse = zod
   .object({
     focus: zod.string().default(quantDeepscanQuantDeepscanPostResponseFocusDefault),
@@ -4258,6 +4380,115 @@ export const quantDeepscanQuantDeepscanPostResponse = zod
             zod.null(),
           ])
           .optional(),
+        expense_overview_1m: zod
+          .union([
+            zod
+              .object({
+                days: zod
+                  .array(
+                    zod
+                      .object({
+                        date: zod.string().describe('ISO date YYYY-MM-DD'),
+                        expense: zod.number().describe('Expense on this calendar day'),
+                        prior_period_expense: zod
+                          .number()
+                          .describe(
+                            'Expense on the day 30 calendar days earlier (prior rolling window)'
+                          ),
+                        by_category: zod
+                          .array(
+                            zod
+                              .object({
+                                category_path: zod
+                                  .string()
+                                  .describe(
+                                    'Ledger category path; used client-side for icon / label'
+                                  ),
+                                amount: zod.number().describe('Amount in base currency that day'),
+                              })
+                              .describe(
+                                'Per-category expense for a single day (overview breakdown).'
+                              )
+                          )
+                          .optional()
+                          .describe('Breakdown by category for this day, largest amounts first'),
+                      })
+                      .describe(
+                        'One day in the rolling 30-day expense overview (ledger base currency).'
+                      )
+                  )
+                  .optional(),
+                daily_average_expense: zod
+                  .number()
+                  .optional()
+                  .describe('Mean daily expense across the 30-day window'),
+                current_window_total_expense: zod
+                  .number()
+                  .optional()
+                  .describe('Sum of daily expenses in the current 30-day window'),
+                prior_window_total_expense: zod
+                  .number()
+                  .optional()
+                  .describe('Sum of daily expenses in the immediately preceding 30-day window'),
+              })
+              .describe(
+                'Daily expense series for the overview 1M tab; computed in LedgerAnalyticsRepository.'
+              ),
+            zod.null(),
+          ])
+          .optional(),
+        expense_chart_averages: zod
+          .union([
+            zod
+              .object({
+                one_month_daily: zod
+                  .number()
+                  .optional()
+                  .describe('Mean of the 30 daily expense points (1M tab)'),
+                three_month: zod
+                  .number()
+                  .optional()
+                  .describe('Mean monthly expense over the last 3 cash-flow months'),
+                six_month: zod
+                  .number()
+                  .optional()
+                  .describe('Mean monthly expense over the last 6 cash-flow months'),
+                one_year: zod
+                  .number()
+                  .optional()
+                  .describe('Mean monthly expense over the last 12 cash-flow months'),
+                all_months: zod
+                  .number()
+                  .optional()
+                  .describe('Mean monthly expense across all months in the cash-flow series'),
+              })
+              .describe(
+                'Pre-computed mean expense for each overview chart tab (from Quant cash-flow / daily rollup).'
+              ),
+            zod.null(),
+          ])
+          .optional(),
+        expense_mtd_month: zod
+          .union([
+            zod
+              .object({
+                current_mtd_expense: zod
+                  .number()
+                  .optional()
+                  .describe('Sum of expenses from month-start through today (base currency)'),
+                prior_mtd_expense: zod
+                  .number()
+                  .optional()
+                  .describe(
+                    "Sum of expenses from prior month 1st through the matching calendar day (clamped to that month's length)"
+                  ),
+              })
+              .describe(
+                'Current calendar month-to-date expense vs same day-range in the previous month.'
+              ),
+            zod.null(),
+          ])
+          .optional(),
       })
       .describe('Aggregated Quant metrics for deep scan.'),
     meta: zod
@@ -4357,6 +4588,71 @@ export const approveProposalAgentsApprovePostResponse = zod
       .describe('API-safe projection of a proposal record.'),
   })
   .describe('Response schema for proposal approve/reject endpoint.')
+
+/**
+ * @summary Get Proposal Group
+ */
+export const getProposalGroupAgentsProposalGroupsGroupIdGetParams = zod.object({
+  group_id: zod.string(),
+})
+
+export const getProposalGroupAgentsProposalGroupsGroupIdGetHeader = zod.object({
+  authorization: zod.string().describe('Bearer token for authentication'),
+})
+
+export const getProposalGroupAgentsProposalGroupsGroupIdGetResponse = zod
+  .object({
+    proposal_group: zod.record(zod.string(), zod.unknown()),
+  })
+  .describe('API projection of grouped proposal state.')
+
+/**
+ * @summary Approve All Proposal Group
+ */
+export const approveAllProposalGroupAgentsProposalGroupsGroupIdApproveAllPostParams = zod.object({
+  group_id: zod.string(),
+})
+
+export const approveAllProposalGroupAgentsProposalGroupsGroupIdApproveAllPostHeader = zod.object({
+  authorization: zod.string().describe('Bearer token for authentication'),
+})
+
+export const approveAllProposalGroupAgentsProposalGroupsGroupIdApproveAllPostBody = zod
+  .object({
+    expected_version: zod.number(),
+  })
+  .describe('Request body for batch-approving all pending rows in a proposal group.')
+
+export const approveAllProposalGroupAgentsProposalGroupsGroupIdApproveAllPostResponse = zod
+  .object({
+    proposal_group: zod.record(zod.string(), zod.unknown()),
+  })
+  .describe('API projection of grouped proposal state.')
+
+/**
+ * @summary Edit Proposal Group Item
+ */
+export const editProposalGroupItemAgentsProposalGroupsGroupIdItemsItemIdPatchParams = zod.object({
+  group_id: zod.string(),
+  item_id: zod.string(),
+})
+
+export const editProposalGroupItemAgentsProposalGroupsGroupIdItemsItemIdPatchHeader = zod.object({
+  authorization: zod.string().describe('Bearer token for authentication'),
+})
+
+export const editProposalGroupItemAgentsProposalGroupsGroupIdItemsItemIdPatchBody = zod
+  .object({
+    expected_version: zod.number(),
+    patch: zod.record(zod.string(), zod.unknown()).optional(),
+  })
+  .describe('Row edit request: patches bookkeeping fields into a new revision.')
+
+export const editProposalGroupItemAgentsProposalGroupsGroupIdItemsItemIdPatchResponse = zod
+  .object({
+    proposal_group: zod.record(zod.string(), zod.unknown()),
+  })
+  .describe('API projection of grouped proposal state.')
 
 /**
  * Resolve provider + provider-native model for the LangGraph chat runtime.

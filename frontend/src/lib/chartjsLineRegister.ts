@@ -3,8 +3,8 @@ import {
   Chart as ChartJS,
   Filler,
   Legend,
-  LinearScale,
   LineElement,
+  LinearScale,
   PointElement,
   Tooltip,
 } from 'chart.js'

@@ -48,6 +48,90 @@ class CashFlowItem(BaseModel):
     net: float = Field(..., description="Net cash flow (income - expense)")
 
 
+class ExpenseOverviewDayCategory(BaseModel):
+    """Per-category expense for a single day (overview breakdown)."""
+
+    category_path: str = Field(
+        ...,
+        description="Ledger category path; used client-side for icon / label",
+    )
+    amount: float = Field(..., description="Amount in base currency that day")
+
+
+class ExpenseOverviewDayPoint(BaseModel):
+    """One day in the rolling 30-day expense overview (ledger base currency)."""
+
+    date: str = Field(..., description="ISO date YYYY-MM-DD")
+    expense: float = Field(..., description="Expense on this calendar day")
+    prior_period_expense: float = Field(
+        ...,
+        description="Expense on the day 30 calendar days earlier (prior rolling window)",
+    )
+    by_category: list[ExpenseOverviewDayCategory] = Field(
+        default_factory=list,
+        description="Breakdown by category for this day, largest amounts first",
+    )
+
+
+class ExpenseOverviewOneMonth(BaseModel):
+    """Daily expense series for the overview 1M tab; computed in LedgerAnalyticsRepository."""
+
+    days: list[ExpenseOverviewDayPoint] = Field(default_factory=list)
+    daily_average_expense: float = Field(
+        default=0.0,
+        description="Mean daily expense across the 30-day window",
+    )
+    current_window_total_expense: float = Field(
+        default=0.0,
+        description="Sum of daily expenses in the current 30-day window",
+    )
+    prior_window_total_expense: float = Field(
+        default=0.0,
+        description="Sum of daily expenses in the immediately preceding 30-day window",
+    )
+
+
+class ExpenseMtdMonthComparison(BaseModel):
+    """Current calendar month-to-date expense vs same day-range in the previous month."""
+
+    current_mtd_expense: float = Field(
+        default=0.0,
+        description="Sum of expenses from month-start through today (base currency)",
+    )
+    prior_mtd_expense: float = Field(
+        default=0.0,
+        description=(
+            "Sum of expenses from prior month 1st through the matching calendar day "
+            "(clamped to that month's length)"
+        ),
+    )
+
+
+class ExpenseChartAverages(BaseModel):
+    """Pre-computed mean expense for each overview chart tab (from Quant cash-flow / daily rollup)."""
+
+    one_month_daily: float = Field(
+        default=0.0,
+        description="Mean of the 30 daily expense points (1M tab)",
+    )
+    three_month: float = Field(
+        default=0.0,
+        description="Mean monthly expense over the last 3 cash-flow months",
+    )
+    six_month: float = Field(
+        default=0.0,
+        description="Mean monthly expense over the last 6 cash-flow months",
+    )
+    one_year: float = Field(
+        default=0.0,
+        description="Mean monthly expense over the last 12 cash-flow months",
+    )
+    all_months: float = Field(
+        default=0.0,
+        description="Mean monthly expense across all months in the cash-flow series",
+    )
+
+
 class ShockCase(BaseModel):
     """Stress test simulation results."""
 
@@ -253,6 +337,11 @@ class QuantMetrics(BaseModel):
 
     # Per-account daily gross (optional; when /quant/deepscan includes account_id)
     account_activity: AccountActivitySeries | None = None
+
+    # Overview expense chart (1M daily from ledger SQL; multi-month means from cash_flow)
+    expense_overview_1m: ExpenseOverviewOneMonth | None = None
+    expense_chart_averages: ExpenseChartAverages | None = None
+    expense_mtd_month: ExpenseMtdMonthComparison | None = None
 
 
 class QuantReport(BaseModel):

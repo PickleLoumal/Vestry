@@ -21,7 +21,8 @@ import {
   useQuantDeepscan,
   useTransactionsList,
 } from '@/components/transactions/api'
-import { getCategoryIcon, splitCategoryPath } from '@/components/transactions/categoryUi'
+import { resolveCategoryIcon } from '@/components/transactions/categoryResolve'
+import { CATEGORY_ICON_DISPLAY, splitCategoryPath } from '@/components/transactions/categoryUi'
 import {
   type TransactionResponse,
   isBalanceReconciliationTransaction,
@@ -257,7 +258,10 @@ function TransactionTableRow({
   const categoryDisplay =
     transaction.category_path ?? transaction.category_name ?? transaction.category
   const categoryMeta = splitCategoryPath(categoryDisplay)
-  const CategoryIcon = getCategoryIcon(categoryMeta?.parent)
+  const CategoryIcon = resolveCategoryIcon({
+    iconKey: transaction.category_icon_key,
+    label: categoryMeta?.parent,
+  })
 
   const type = transaction.type as 'expense' | 'income' | 'transfer'
 
@@ -309,7 +313,12 @@ function TransactionTableRow({
             )}
           >
             <span className="inline-flex max-w-[10rem] items-center gap-1.5 rounded-full border border-zinc-200 px-2.5 py-1 text-[10px] font-medium tracking-tight text-zinc-600">
-              <CategoryIcon className="size-3.5 shrink-0" aria-hidden />
+              <CategoryIcon
+                {...CATEGORY_ICON_DISPLAY}
+                size={14}
+                className="shrink-0 text-muted-foreground"
+                aria-hidden
+              />
               <span className="truncate">{categoryMeta.parent}</span>
             </span>
             {categoryMeta.child && (

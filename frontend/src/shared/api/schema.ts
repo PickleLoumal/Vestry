@@ -664,10 +664,8 @@ export interface paths {
         put?: never;
         /**
          * Add Money To Piggy Bank
-         * @description Add money to a piggy bank.
-         *
-         *     This is a virtual operation - it doesn't create a real transaction,
-         *     just increases the earmarked amount within the linked account.
+         * @description Deposit into a goal: posts a ledger transfer from ``from_account_id`` to
+         *     ``to_account_id``. The destination must be one of the goal's linked accounts.
          */
         post: operations["add_money_to_piggy_bank_piggy_banks__piggy_bank_id__add_post"];
         delete?: never;
@@ -687,10 +685,8 @@ export interface paths {
         put?: never;
         /**
          * Remove Money From Piggy Bank
-         * @description Remove money from a piggy bank.
-         *
-         *     This is a virtual operation - it doesn't create a real transaction,
-         *     just decreases the earmarked amount.
+         * @description Withdraw from a goal: posts a transfer from a linked account
+         *     (``from_account_id``) to ``to_account_id``, and reduces the goal virtual balance.
          */
         post: operations["remove_money_from_piggy_bank_piggy_banks__piggy_bank_id__remove_post"];
         delete?: never;
@@ -1085,6 +1081,57 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/agents/proposal-groups/{group_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Proposal Group */
+        get: operations["get_proposal_group_agents_proposal_groups__group_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/agents/proposal-groups/{group_id}/approve-all": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Approve All Proposal Group */
+        post: operations["approve_all_proposal_group_agents_proposal_groups__group_id__approve_all_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/agents/proposal-groups/{group_id}/items/{item_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Edit Proposal Group Item */
+        patch: operations["edit_proposal_group_item_agents_proposal_groups__group_id__items__item_id__patch"];
         trace?: never;
     };
     "/agents/provider": {
@@ -1897,6 +1944,8 @@ export interface components {
             parent_id?: string | null;
             /** Notes */
             notes?: string | null;
+            /** Icon Key */
+            icon_key?: string | null;
         };
         /**
          * CategoryDeleteResponse
@@ -1944,6 +1993,8 @@ export interface components {
             is_budgetable: boolean;
             /** Notes */
             notes?: string | null;
+            /** Icon Key */
+            icon_key?: string | null;
         };
         /**
          * CategoryUpdateRequest
@@ -1958,6 +2009,8 @@ export interface components {
             parent_id?: string | null;
             /** Notes */
             notes?: string | null;
+            /** Icon Key */
+            icon_key?: string | null;
         };
         /**
          * ChatStreamRequest
@@ -2080,6 +2133,128 @@ export interface components {
             quant_ssot: {
                 [key: string]: unknown;
             };
+        };
+        /**
+         * ExpenseChartAverages
+         * @description Pre-computed mean expense for each overview chart tab (from Quant cash-flow / daily rollup).
+         */
+        ExpenseChartAverages: {
+            /**
+             * One Month Daily
+             * @description Mean of the 30 daily expense points (1M tab)
+             * @default 0
+             */
+            one_month_daily: number;
+            /**
+             * Three Month
+             * @description Mean monthly expense over the last 3 cash-flow months
+             * @default 0
+             */
+            three_month: number;
+            /**
+             * Six Month
+             * @description Mean monthly expense over the last 6 cash-flow months
+             * @default 0
+             */
+            six_month: number;
+            /**
+             * One Year
+             * @description Mean monthly expense over the last 12 cash-flow months
+             * @default 0
+             */
+            one_year: number;
+            /**
+             * All Months
+             * @description Mean monthly expense across all months in the cash-flow series
+             * @default 0
+             */
+            all_months: number;
+        };
+        /**
+         * ExpenseMtdMonthComparison
+         * @description Current calendar month-to-date expense vs same day-range in the previous month.
+         */
+        ExpenseMtdMonthComparison: {
+            /**
+             * Current Mtd Expense
+             * @description Sum of expenses from month-start through today (base currency)
+             * @default 0
+             */
+            current_mtd_expense: number;
+            /**
+             * Prior Mtd Expense
+             * @description Sum of expenses from prior month 1st through the matching calendar day (clamped to that month's length)
+             * @default 0
+             */
+            prior_mtd_expense: number;
+        };
+        /**
+         * ExpenseOverviewDayCategory
+         * @description Per-category expense for a single day (overview breakdown).
+         */
+        ExpenseOverviewDayCategory: {
+            /**
+             * Category Path
+             * @description Ledger category path; used client-side for icon / label
+             */
+            category_path: string;
+            /**
+             * Amount
+             * @description Amount in base currency that day
+             */
+            amount: number;
+        };
+        /**
+         * ExpenseOverviewDayPoint
+         * @description One day in the rolling 30-day expense overview (ledger base currency).
+         */
+        ExpenseOverviewDayPoint: {
+            /**
+             * Date
+             * @description ISO date YYYY-MM-DD
+             */
+            date: string;
+            /**
+             * Expense
+             * @description Expense on this calendar day
+             */
+            expense: number;
+            /**
+             * Prior Period Expense
+             * @description Expense on the day 30 calendar days earlier (prior rolling window)
+             */
+            prior_period_expense: number;
+            /**
+             * By Category
+             * @description Breakdown by category for this day, largest amounts first
+             */
+            by_category?: components["schemas"]["ExpenseOverviewDayCategory"][];
+        };
+        /**
+         * ExpenseOverviewOneMonth
+         * @description Daily expense series for the overview 1M tab; computed in LedgerAnalyticsRepository.
+         */
+        ExpenseOverviewOneMonth: {
+            /** Days */
+            days?: components["schemas"]["ExpenseOverviewDayPoint"][];
+            /**
+             * Daily Average Expense
+             * @description Mean daily expense across the 30-day window
+             * @default 0
+             */
+            daily_average_expense: number;
+            /**
+             * Current Window Total Expense
+             * @description Sum of daily expenses in the current 30-day window
+             * @default 0
+             */
+            current_window_total_expense: number;
+            /**
+             * Prior Window Total Expense
+             * @description Sum of daily expenses in the immediately preceding 30-day window
+             * @default 0
+             */
+            prior_window_total_expense: number;
         };
         /**
          * FinancialProfile
@@ -2941,13 +3116,6 @@ export interface components {
             assets_breakdown: components["schemas"]["AssetBreakdownItem"][];
             financial_structure?: components["schemas"]["FinancialStructure"] | null;
         };
-        /** PiggyBankLinkedAccountResponse */
-        PiggyBankLinkedAccountResponse: {
-            /** Id */
-            id: string;
-            /** Name */
-            name: string;
-        };
         /**
          * PiggyBankCreateRequest
          * @description Request schema for creating a piggy bank.
@@ -2960,12 +3128,12 @@ export interface components {
             name: string;
             /**
              * Account Ids
-             * @description One or more asset account IDs (same currency)
+             * @description One or more asset account IDs (must share the same currency). Each account may be linked to at most one savings goal.
              */
-            account_ids?: string[];
+            account_ids?: string[] | null;
             /**
              * Account Id
-             * @description Legacy single account id; use account_ids for multiple accounts
+             * @description Legacy single account id; merged with account_ids when both are sent
              */
             account_id?: string | null;
             /**
@@ -3003,6 +3171,13 @@ export interface components {
              * @description Group name for organizing piggy banks
              */
             object_group_title?: string | null;
+            /**
+             * Include Ledger Balance By Account Id
+             * @description Optional map account_id -> count that account's ledger balance toward progress. When omitted: single linked account defaults to True, multiple default to False.
+             */
+            include_ledger_balance_by_account_id?: {
+                [key: string]: boolean;
+            } | null;
         };
         /**
          * PiggyBankCreateResponse
@@ -3059,6 +3234,21 @@ export interface components {
             total: number;
         };
         /**
+         * PiggyBankLinkedAccountResponse
+         * @description One funding account linked to a savings goal.
+         */
+        PiggyBankLinkedAccountResponse: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /**
+             * Include Ledger Balance
+             * @default false
+             */
+            include_ledger_balance: boolean;
+        };
+        /**
          * PiggyBankListResponse
          * @description Response schema for piggy bank list.
          */
@@ -3102,11 +3292,8 @@ export interface components {
             account_id: string;
             /** Account Name */
             account_name: string;
-            /**
-             * Linked Accounts
-             * @default []
-             */
-            linked_accounts: components["schemas"]["PiggyBankLinkedAccountResponse"][];
+            /** Linked Accounts */
+            linked_accounts?: components["schemas"]["PiggyBankLinkedAccountResponse"][];
             /** Currency Code */
             currency_code: string;
             /** Target Currency */
@@ -3172,7 +3359,22 @@ export interface components {
              * Account Ids
              * @description When set, replaces all linked funding accounts (same currency)
              */
-            account_ids?: string[];
+            account_ids?: string[] | null;
+            /**
+             * Include Ledger Balance By Account Id
+             * @description When account_ids is set, per-account balance inclusion for the new set; when only this field is set, updates flags on existing links.
+             */
+            include_ledger_balance_by_account_id?: {
+                [key: string]: boolean;
+            } | null;
+        };
+        /**
+         * ProposalApproveAllRequest
+         * @description Request body for batch-approving all pending rows in a proposal group.
+         */
+        ProposalApproveAllRequest: {
+            /** Expected Version */
+            expected_version: number;
         };
         /**
          * ProposalDecisionRequest
@@ -3190,6 +3392,28 @@ export interface components {
          */
         ProposalDecisionResponse: {
             proposal: components["schemas"]["ProposalResponse"];
+        };
+        /**
+         * ProposalEditItemRequest
+         * @description Row edit request: patches bookkeeping fields into a new revision.
+         */
+        ProposalEditItemRequest: {
+            /** Expected Version */
+            expected_version: number;
+            /** Patch */
+            patch?: {
+                [key: string]: unknown;
+            };
+        };
+        /**
+         * ProposalGroupResponse
+         * @description API projection of grouped proposal state.
+         */
+        ProposalGroupResponse: {
+            /** Proposal Group */
+            proposal_group: {
+                [key: string]: unknown;
+            };
         };
         /**
          * ProposalResponse
@@ -3354,6 +3578,9 @@ export interface components {
             /** Monthly Snapshots */
             monthly_snapshots?: components["schemas"]["MonthlySnapshot"][] | null;
             account_activity?: components["schemas"]["AccountActivitySeries"] | null;
+            expense_overview_1m?: components["schemas"]["ExpenseOverviewOneMonth"] | null;
+            expense_chart_averages?: components["schemas"]["ExpenseChartAverages"] | null;
+            expense_mtd_month?: components["schemas"]["ExpenseMtdMonthComparison"] | null;
         };
         /**
          * QuantReport
@@ -3779,6 +4006,8 @@ export interface components {
             category_name?: string | null;
             /** Category Path */
             category_path?: string | null;
+            /** Category Icon Key */
+            category_icon_key?: string | null;
             /** Amount */
             amount: number;
             /** Entries */
@@ -4038,6 +4267,8 @@ export interface components {
             category_name?: string | null;
             /** Category Path */
             category_path?: string | null;
+            /** Category Icon Key */
+            category_icon_key?: string | null;
             /** Tags */
             tags?: string[];
             /**
@@ -7636,6 +7867,117 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProposalDecisionResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_proposal_group_agents_proposal_groups__group_id__get: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Bearer token for authentication */
+                authorization: string;
+            };
+            path: {
+                group_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProposalGroupResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    approve_all_proposal_group_agents_proposal_groups__group_id__approve_all_post: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Bearer token for authentication */
+                authorization: string;
+            };
+            path: {
+                group_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProposalApproveAllRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProposalGroupResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    edit_proposal_group_item_agents_proposal_groups__group_id__items__item_id__patch: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Bearer token for authentication */
+                authorization: string;
+            };
+            path: {
+                group_id: string;
+                item_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProposalEditItemRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProposalGroupResponse"];
                 };
             };
             /** @description Validation Error */

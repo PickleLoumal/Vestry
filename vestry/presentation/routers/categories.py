@@ -58,6 +58,7 @@ async def create_category(request: CategoryCreateRequest) -> CategoryResponse:
             category_type=request.category_type,
             parent_id=request.parent_id,
             notes=request.notes,
+            icon_key=request.icon_key,
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -91,13 +92,16 @@ async def update_category(
 ) -> CategoryResponse:
     """Update a category, including parent relationship."""
     repo = _get_repo()
+    patch = request.model_dump(exclude_unset=True)
     try:
         row = await repo.update(
             category_id=category_id,
-            name=request.name,
-            parent_id=request.parent_id,
-            notes=request.notes,
-            category_type=request.category_type,
+            name=patch.get("name"),
+            parent_id=patch.get("parent_id"),
+            notes=patch.get("notes"),
+            category_type=patch.get("category_type"),
+            icon_key=patch.get("icon_key"),
+            patch_icon_key="icon_key" in patch,
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc

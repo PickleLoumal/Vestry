@@ -2206,7 +2206,7 @@
           "Piggy Banks"
         ],
         "summary": "Add Money To Piggy Bank",
-        "description": "Deposit into a savings goal: books a ledger transfer from from_account_id to to_account_id. The destination must be one of the goal's linked asset accounts.",
+        "description": "Deposit into a goal: posts a ledger transfer from ``from_account_id`` to\n``to_account_id``. The destination must be one of the goal's linked accounts.",
         "operationId": "add_money_to_piggy_bank_piggy_banks__piggy_bank_id__add_post",
         "parameters": [
           {
@@ -2270,7 +2270,7 @@
           "Piggy Banks"
         ],
         "summary": "Remove Money From Piggy Bank",
-        "description": "Withdraw from a goal: books a transfer from a linked account (from_account_id) to to_account_id and reduces the goal virtual balance.",
+        "description": "Withdraw from a goal: posts a transfer from a linked account\n(``from_account_id``) to ``to_account_id``, and reduces the goal virtual balance.",
         "operationId": "remove_money_from_piggy_bank_piggy_banks__piggy_bank_id__remove_post",
         "parameters": [
           {
@@ -4008,6 +4008,194 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ProposalDecisionResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/agents/proposal-groups/{group_id}": {
+      "get": {
+        "tags": [
+          "Agents"
+        ],
+        "summary": "Get Proposal Group",
+        "operationId": "get_proposal_group_agents_proposal_groups__group_id__get",
+        "parameters": [
+          {
+            "name": "group_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Group Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Bearer token for authentication",
+              "title": "Authorization"
+            },
+            "description": "Bearer token for authentication"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProposalGroupResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/agents/proposal-groups/{group_id}/approve-all": {
+      "post": {
+        "tags": [
+          "Agents"
+        ],
+        "summary": "Approve All Proposal Group",
+        "operationId": "approve_all_proposal_group_agents_proposal_groups__group_id__approve_all_post",
+        "parameters": [
+          {
+            "name": "group_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Group Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Bearer token for authentication",
+              "title": "Authorization"
+            },
+            "description": "Bearer token for authentication"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProposalApproveAllRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProposalGroupResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/agents/proposal-groups/{group_id}/items/{item_id}": {
+      "patch": {
+        "tags": [
+          "Agents"
+        ],
+        "summary": "Edit Proposal Group Item",
+        "operationId": "edit_proposal_group_item_agents_proposal_groups__group_id__items__item_id__patch",
+        "parameters": [
+          {
+            "name": "group_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Group Id"
+            }
+          },
+          {
+            "name": "item_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Item Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Bearer token for authentication",
+              "title": "Authorization"
+            },
+            "description": "Bearer token for authentication"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProposalEditItemRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProposalGroupResponse"
                 }
               }
             }
@@ -5789,6 +5977,18 @@
               }
             ],
             "title": "Notes"
+          },
+          "icon_key": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Icon Key"
           }
         },
         "type": "object",
@@ -5891,6 +6091,18 @@
               }
             ],
             "title": "Notes"
+          },
+          "icon_key": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Icon Key"
           }
         },
         "type": "object",
@@ -5956,6 +6168,18 @@
               }
             ],
             "title": "Notes"
+          },
+          "icon_key": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Icon Key"
           }
         },
         "type": "object",
@@ -6357,6 +6581,150 @@
         ],
         "title": "DiagMonthResponse",
         "description": "Response for diagnostic month summary."
+      },
+      "ExpenseChartAverages": {
+        "properties": {
+          "one_month_daily": {
+            "type": "number",
+            "title": "One Month Daily",
+            "description": "Mean of the 30 daily expense points (1M tab)",
+            "default": 0.0
+          },
+          "three_month": {
+            "type": "number",
+            "title": "Three Month",
+            "description": "Mean monthly expense over the last 3 cash-flow months",
+            "default": 0.0
+          },
+          "six_month": {
+            "type": "number",
+            "title": "Six Month",
+            "description": "Mean monthly expense over the last 6 cash-flow months",
+            "default": 0.0
+          },
+          "one_year": {
+            "type": "number",
+            "title": "One Year",
+            "description": "Mean monthly expense over the last 12 cash-flow months",
+            "default": 0.0
+          },
+          "all_months": {
+            "type": "number",
+            "title": "All Months",
+            "description": "Mean monthly expense across all months in the cash-flow series",
+            "default": 0.0
+          }
+        },
+        "type": "object",
+        "title": "ExpenseChartAverages",
+        "description": "Pre-computed mean expense for each overview chart tab (from Quant cash-flow / daily rollup)."
+      },
+      "ExpenseMtdMonthComparison": {
+        "properties": {
+          "current_mtd_expense": {
+            "type": "number",
+            "title": "Current Mtd Expense",
+            "description": "Sum of expenses from month-start through today (base currency)",
+            "default": 0.0
+          },
+          "prior_mtd_expense": {
+            "type": "number",
+            "title": "Prior Mtd Expense",
+            "description": "Sum of expenses from prior month 1st through the matching calendar day (clamped to that month's length)",
+            "default": 0.0
+          }
+        },
+        "type": "object",
+        "title": "ExpenseMtdMonthComparison",
+        "description": "Current calendar month-to-date expense vs same day-range in the previous month."
+      },
+      "ExpenseOverviewDayCategory": {
+        "properties": {
+          "category_path": {
+            "type": "string",
+            "title": "Category Path",
+            "description": "Ledger category path; used client-side for icon / label"
+          },
+          "amount": {
+            "type": "number",
+            "title": "Amount",
+            "description": "Amount in base currency that day"
+          }
+        },
+        "type": "object",
+        "required": [
+          "category_path",
+          "amount"
+        ],
+        "title": "ExpenseOverviewDayCategory",
+        "description": "Per-category expense for a single day (overview breakdown)."
+      },
+      "ExpenseOverviewDayPoint": {
+        "properties": {
+          "date": {
+            "type": "string",
+            "title": "Date",
+            "description": "ISO date YYYY-MM-DD"
+          },
+          "expense": {
+            "type": "number",
+            "title": "Expense",
+            "description": "Expense on this calendar day"
+          },
+          "prior_period_expense": {
+            "type": "number",
+            "title": "Prior Period Expense",
+            "description": "Expense on the day 30 calendar days earlier (prior rolling window)"
+          },
+          "by_category": {
+            "items": {
+              "$ref": "#/components/schemas/ExpenseOverviewDayCategory"
+            },
+            "type": "array",
+            "title": "By Category",
+            "description": "Breakdown by category for this day, largest amounts first"
+          }
+        },
+        "type": "object",
+        "required": [
+          "date",
+          "expense",
+          "prior_period_expense"
+        ],
+        "title": "ExpenseOverviewDayPoint",
+        "description": "One day in the rolling 30-day expense overview (ledger base currency)."
+      },
+      "ExpenseOverviewOneMonth": {
+        "properties": {
+          "days": {
+            "items": {
+              "$ref": "#/components/schemas/ExpenseOverviewDayPoint"
+            },
+            "type": "array",
+            "title": "Days"
+          },
+          "daily_average_expense": {
+            "type": "number",
+            "title": "Daily Average Expense",
+            "description": "Mean daily expense across the 30-day window",
+            "default": 0.0
+          },
+          "current_window_total_expense": {
+            "type": "number",
+            "title": "Current Window Total Expense",
+            "description": "Sum of daily expenses in the current 30-day window",
+            "default": 0.0
+          },
+          "prior_window_total_expense": {
+            "type": "number",
+            "title": "Prior Window Total Expense",
+            "description": "Sum of daily expenses in the immediately preceding 30-day window",
+            "default": 0.0
+          }
+        },
+        "type": "object",
+        "title": "ExpenseOverviewOneMonth",
+        "description": "Daily expense series for the overview 1M tab; computed in LedgerAnalyticsRepository."
       },
       "FinancialProfile": {
         "properties": {
@@ -8415,24 +8783,6 @@
         ],
         "title": "NetWorth"
       },
-      "PiggyBankLinkedAccountResponse": {
-        "properties": {
-          "id": {
-            "type": "string",
-            "title": "Id"
-          },
-          "name": {
-            "type": "string",
-            "title": "Name"
-          }
-        },
-        "type": "object",
-        "required": [
-          "id",
-          "name"
-        ],
-        "title": "PiggyBankLinkedAccountResponse"
-      },
       "PiggyBankCreateRequest": {
         "properties": {
           "name": {
@@ -8443,12 +8793,19 @@
             "description": "Savings goal name"
           },
           "account_ids": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Account Ids",
-            "description": "One or more asset account IDs (same currency)"
+            "description": "One or more asset account IDs (must share the same currency). Each account may be linked to at most one savings goal."
           },
           "account_id": {
             "anyOf": [
@@ -8460,7 +8817,7 @@
               }
             ],
             "title": "Account Id",
-            "description": "Legacy single account id; use account_ids for multiple accounts"
+            "description": "Legacy single account id; merged with account_ids when both are sent"
           },
           "target_amount": {
             "anyOf": [
@@ -8561,6 +8918,21 @@
             ],
             "title": "Object Group Title",
             "description": "Group name for organizing piggy banks"
+          },
+          "include_ledger_balance_by_account_id": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "boolean"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Include Ledger Balance By Account Id",
+            "description": "Optional map account_id -> count that account's ledger balance toward progress. When omitted: single linked account defaults to True, multiple default to False."
           }
         },
         "type": "object",
@@ -8691,6 +9063,30 @@
         "title": "PiggyBankEventsResponse",
         "description": "Response schema for piggy bank events list."
       },
+      "PiggyBankLinkedAccountResponse": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "include_ledger_balance": {
+            "type": "boolean",
+            "title": "Include Ledger Balance",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "PiggyBankLinkedAccountResponse",
+        "description": "One funding account linked to a savings goal."
+      },
       "PiggyBankListResponse": {
         "properties": {
           "piggy_banks": {
@@ -8774,8 +9170,7 @@
               "$ref": "#/components/schemas/PiggyBankLinkedAccountResponse"
             },
             "type": "array",
-            "title": "Linked Accounts",
-            "default": []
+            "title": "Linked Accounts"
           },
           "currency_code": {
             "type": "string",
@@ -9039,17 +9434,54 @@
             "title": "Object Group Title"
           },
           "account_ids": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Account Ids",
             "description": "When set, replaces all linked funding accounts (same currency)"
+          },
+          "include_ledger_balance_by_account_id": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "boolean"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Include Ledger Balance By Account Id",
+            "description": "When account_ids is set, per-account balance inclusion for the new set; when only this field is set, updates flags on existing links."
           }
         },
         "type": "object",
         "title": "PiggyBankUpdateRequest",
         "description": "Request schema for updating a piggy bank."
+      },
+      "ProposalApproveAllRequest": {
+        "properties": {
+          "expected_version": {
+            "type": "integer",
+            "title": "Expected Version"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "expected_version"
+        ],
+        "title": "ProposalApproveAllRequest",
+        "description": "Request body for batch-approving all pending rows in a proposal group."
       },
       "ProposalDecisionRequest": {
         "properties": {
@@ -9084,6 +9516,41 @@
         ],
         "title": "ProposalDecisionResponse",
         "description": "Response schema for proposal approve/reject endpoint."
+      },
+      "ProposalEditItemRequest": {
+        "properties": {
+          "expected_version": {
+            "type": "integer",
+            "title": "Expected Version"
+          },
+          "patch": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Patch"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "expected_version"
+        ],
+        "title": "ProposalEditItemRequest",
+        "description": "Row edit request: patches bookkeeping fields into a new revision."
+      },
+      "ProposalGroupResponse": {
+        "properties": {
+          "proposal_group": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Proposal Group"
+          }
+        },
+        "type": "object",
+        "required": [
+          "proposal_group"
+        ],
+        "title": "ProposalGroupResponse",
+        "description": "API projection of grouped proposal state."
       },
       "ProposalResponse": {
         "properties": {
@@ -9499,6 +9966,36 @@
             "anyOf": [
               {
                 "$ref": "#/components/schemas/AccountActivitySeries"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "expense_overview_1m": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExpenseOverviewOneMonth"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "expense_chart_averages": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExpenseChartAverages"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "expense_mtd_month": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExpenseMtdMonthComparison"
               },
               {
                 "type": "null"
@@ -10513,6 +11010,17 @@
             ],
             "title": "Category Path"
           },
+          "category_icon_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category Icon Key"
+          },
           "amount": {
             "type": "number",
             "title": "Amount"
@@ -11224,6 +11732,17 @@
               }
             ],
             "title": "Category Path"
+          },
+          "category_icon_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category Icon Key"
           },
           "tags": {
             "items": {

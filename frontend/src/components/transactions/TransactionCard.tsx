@@ -3,7 +3,8 @@ import { useState } from 'react'
 import { toast } from 'sonner'
 import { cn, formatCurrency } from '../../lib/utils'
 import { useDeleteTransaction } from './api'
-import { getCategoryIcon, splitCategoryPath } from './categoryUi'
+import { resolveCategoryIcon } from './categoryResolve'
+import { CATEGORY_ICON_DISPLAY, splitCategoryPath } from './categoryUi'
 import { type TransactionResponse, isBalanceReconciliationTransaction } from './types'
 
 const TX_LIST_DECIMALS = { minimumFractionDigits: 2, maximumFractionDigits: 2 } as const
@@ -22,7 +23,10 @@ export function TransactionCard({ transaction, onEdit, className }: TransactionC
   const categoryDisplay =
     transaction.category_path ?? transaction.category_name ?? transaction.category
   const categoryMeta = splitCategoryPath(categoryDisplay)
-  const CategoryIcon = getCategoryIcon(categoryMeta?.parent)
+  const CategoryIcon = resolveCategoryIcon({
+    iconKey: transaction.category_icon_key,
+    label: categoryMeta?.parent,
+  })
 
   const type = transaction.type as 'expense' | 'income' | 'transfer'
 
@@ -92,7 +96,12 @@ export function TransactionCard({ transaction, onEdit, className }: TransactionC
             {categoryMeta && (
               <span className="inline-flex min-w-0 items-center gap-2 opacity-60 transition-opacity group-hover:opacity-100">
                 <span className="inline-flex max-w-[10rem] items-center gap-1.5 rounded-full border border-zinc-200 px-2.5 py-1 text-[10px] font-medium tracking-tight text-zinc-600">
-                  <CategoryIcon className="size-3.5 shrink-0" aria-hidden />
+                  <CategoryIcon
+                    {...CATEGORY_ICON_DISPLAY}
+                    size={14}
+                    className="shrink-0 text-zinc-600"
+                    aria-hidden
+                  />
                   <span className="truncate">{categoryMeta.parent}</span>
                 </span>
                 {categoryMeta.child && (

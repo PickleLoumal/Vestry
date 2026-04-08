@@ -18,6 +18,7 @@ class CategoryCreateRequest(BaseModel):
     category_type: Literal["income", "expense"] = Field(default="expense")
     parent_id: str | None = None
     notes: str | None = None
+    icon_key: str | None = Field(default=None, max_length=64)
 
 
 class CategoryUpdateRequest(BaseModel):
@@ -29,6 +30,7 @@ class CategoryUpdateRequest(BaseModel):
     category_type: Literal["income", "expense"] | None = None
     parent_id: str | None = None
     notes: str | None = None
+    icon_key: str | None = Field(default=None, max_length=64)
 
 
 class CategoryResponse(BaseModel):
@@ -45,6 +47,7 @@ class CategoryResponse(BaseModel):
     is_leaf: bool
     is_budgetable: bool = True
     notes: str | None = None
+    icon_key: str | None = None
 
 
 class CategoryListResponse(BaseModel):

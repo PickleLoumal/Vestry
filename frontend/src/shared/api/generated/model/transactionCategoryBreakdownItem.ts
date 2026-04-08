@@ -17,6 +17,7 @@ export interface TransactionCategoryBreakdownItem {
   category_id?: TransactionCategoryBreakdownItemCategoryId
   category_name?: TransactionCategoryBreakdownItemCategoryName
   category_path?: TransactionCategoryBreakdownItemCategoryPath
+  category_icon_key?: string | null
   amount: number
   entries: number
 }

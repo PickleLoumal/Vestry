@@ -42,6 +42,7 @@ class Transaction:
     category_id: str | None = None
     category_name: str | None = None
     category_path: str | None = None
+    category_icon_key: str | None = None
     source_account: str | None = None
     destination_account: str | None = None
     source_account_id: str | None = None
@@ -93,6 +94,7 @@ class Transaction:
             category_id=self.category_id,
             category_name=self.category_name,
             category_path=self.category_path,
+            category_icon_key=self.category_icon_key,
             source_account=self.source_account,
             destination_account=self.destination_account,
             source_account_id=self.source_account_id,

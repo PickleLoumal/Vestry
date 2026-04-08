@@ -18,4 +18,5 @@ export interface CategoryUpdateRequest {
   category_type?: CategoryUpdateRequestCategoryType
   parent_id?: CategoryUpdateRequestParentId
   notes?: CategoryUpdateRequestNotes
+  icon_key?: string | null
 }

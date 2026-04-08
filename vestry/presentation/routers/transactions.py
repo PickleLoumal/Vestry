@@ -193,6 +193,7 @@ async def list_transactions(
                     category_id=tx.category_id,
                     category_name=tx.category_name,
                     category_path=tx.category_path,
+                    category_icon_key=tx.category_icon_key,
                     tags=normalize_tags_for_api(tx.tags),
                     exclude_from_budget=tx.exclude_from_budget,
                     exclude_from_ei=tx.exclude_from_ei,

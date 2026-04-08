@@ -21,4 +21,5 @@ export interface CategoryCreateRequest {
   category_type?: CategoryCreateRequestCategoryType
   parent_id?: CategoryCreateRequestParentId
   notes?: CategoryCreateRequestNotes
+  icon_key?: string | null
 }

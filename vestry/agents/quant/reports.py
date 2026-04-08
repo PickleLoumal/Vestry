@@ -14,6 +14,11 @@ from vestry.agents.quant.models import (
     AssetBreakdownItem,
     BurnRate,
     CashFlowItem,
+    ExpenseChartAverages,
+    ExpenseMtdMonthComparison,
+    ExpenseOverviewDayCategory,
+    ExpenseOverviewDayPoint,
+    ExpenseOverviewOneMonth,
     FinancialStructure,
     MonteCarloResult,
     MonthlySnapshot,
@@ -25,6 +30,28 @@ from vestry.agents.quant.models import (
     ShockCase,
     SurvivalRunway,
 )
+
+
+def _expense_chart_averages(
+    sorted_cash_flow: list[CashFlowItem], one_month_daily_avg: float
+) -> ExpenseChartAverages:
+    exps = [c.expense for c in sorted_cash_flow]
+    n = len(exps)
+
+    def tail_mean(k: int) -> float:
+        if n == 0 or k <= 0:
+            return 0.0
+        take = min(k, n)
+        slice_ = exps[-take:]
+        return round(sum(slice_) / len(slice_), 2)
+
+    return ExpenseChartAverages(
+        one_month_daily=round(float(one_month_daily_avg), 2),
+        three_month=tail_mean(3),
+        six_month=tail_mean(6),
+        one_year=tail_mean(12),
+        all_months=tail_mean(n),
+    )
 
 
 def build_report(
@@ -41,6 +68,8 @@ def build_report(
     rebalancing: dict[str, Any] | None = None,
     historical_drawdown: HistoricalDrawdownAnalysis | None = None,
     account_activity: AccountActivitySeries | None = None,
+    expense_overview_1m: dict[str, Any] | None = None,
+    expense_mtd_month: dict[str, Any] | None = None,
 ) -> QuantReport:
     """Assemble a structured report for Strategist consumption."""
 
@@ -181,6 +210,47 @@ def build_report(
         # Return all snapshots in chronological order (oldest to newest)
         monthly_snapshots = snapshots
 
+    expense_overview_model: ExpenseOverviewOneMonth | None = None
+    daily_avg_1m = 0.0
+    if expense_overview_1m and expense_overview_1m.get("days"):
+        expense_overview_model = ExpenseOverviewOneMonth(
+            days=[
+                ExpenseOverviewDayPoint(
+                    date=d["date"],
+                    expense=float(d["expense"]),
+                    prior_period_expense=float(d["prior_period_expense"]),
+                    by_category=[
+                        ExpenseOverviewDayCategory(**c)
+                        for c in d.get("by_category") or []
+                    ],
+                )
+                for d in expense_overview_1m["days"]
+            ],
+            daily_average_expense=float(
+                expense_overview_1m.get("daily_average_expense", 0.0)
+            ),
+            current_window_total_expense=float(
+                expense_overview_1m.get("current_window_total_expense", 0.0)
+            ),
+            prior_window_total_expense=float(
+                expense_overview_1m.get("prior_window_total_expense", 0.0)
+            ),
+        )
+        daily_avg_1m = expense_overview_model.daily_average_expense
+
+    expense_chart_avgs = _expense_chart_averages(sorted_cash_flow_models, daily_avg_1m)
+
+    expense_mtd_model: ExpenseMtdMonthComparison | None = None
+    if expense_mtd_month is not None:
+        expense_mtd_model = ExpenseMtdMonthComparison(
+            current_mtd_expense=float(
+                expense_mtd_month.get("current_mtd_expense", 0.0)
+            ),
+            prior_mtd_expense=float(
+                expense_mtd_month.get("prior_mtd_expense", 0.0)
+            ),
+        )
+
     metrics = QuantMetrics(
         burn_rate=burn_rate_model,
         survival_runway=runway_model,
@@ -199,6 +269,9 @@ def build_report(
         savings_rate=savings_rate_val,
         monthly_snapshots=monthly_snapshots,
         account_activity=account_activity,
+        expense_overview_1m=expense_overview_model,
+        expense_chart_averages=expense_chart_avgs,
+        expense_mtd_month=expense_mtd_model,
     )
 
     return QuantReport(metrics=metrics, meta={"transactions_analyzed": tx_count})

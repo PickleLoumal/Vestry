@@ -21,6 +21,9 @@ import type { QuantMetricsAvgMonthlyNetFlow } from './quantMetricsAvgMonthlyNetF
 import type { QuantMetricsSavingsRate } from './quantMetricsSavingsRate'
 import type { QuantMetricsMonthlySnapshots } from './quantMetricsMonthlySnapshots'
 import type { QuantMetricsAccountActivity } from './quantMetricsAccountActivity'
+import type { QuantMetricsExpenseOverview1m } from './quantMetricsExpenseOverview1m'
+import type { QuantMetricsExpenseChartAverages } from './quantMetricsExpenseChartAverages'
+import type { QuantMetricsExpenseMtdMonth } from './quantMetricsExpenseMtdMonth'
 
 /**
  * Aggregated Quant metrics for deep scan.
@@ -44,4 +47,7 @@ export interface QuantMetrics {
   savings_rate?: QuantMetricsSavingsRate
   monthly_snapshots?: QuantMetricsMonthlySnapshots
   account_activity?: QuantMetricsAccountActivity
+  expense_overview_1m?: QuantMetricsExpenseOverview1m
+  expense_chart_averages?: QuantMetricsExpenseChartAverages
+  expense_mtd_month?: QuantMetricsExpenseMtdMonth
 }

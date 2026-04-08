@@ -21,6 +21,8 @@ export function QuantPage() {
     })
 
   const cashFlow = quantReport?.metrics?.cash_flow
+  const expenseOverview1m = quantReport?.metrics?.expense_overview_1m
+  const expenseMtdMonth = quantReport?.metrics?.expense_mtd_month
 
   return (
     <div className="flex min-h-full w-full flex-col bg-white font-sans text-foreground">
@@ -41,7 +43,12 @@ export function QuantPage() {
 
         <div className="grid w-full grid-cols-1 gap-8 lg:grid-cols-3 lg:gap-10">
           <div className="flex min-w-0 flex-col gap-8 lg:col-span-2">
-            <SpendingSummaryCard cashFlow={cashFlow} isLoading={quantLoading} />
+            <SpendingSummaryCard
+              cashFlow={cashFlow}
+              isLoading={quantLoading}
+              expenseOverview1m={expenseOverview1m}
+              expenseMtdMonth={expenseMtdMonth}
+            />
             <RecentTransactionsCard />
           </div>
           <OverviewSidebar className="min-w-0" />

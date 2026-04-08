@@ -13,6 +13,24 @@ from vestry.ledger.models import CategoryModel
 from vestry.ledger.repositories.base import LedgerRepositoryBase
 
 
+def _coerce_category_icon_key(raw: str | None) -> str | None:
+    if raw is None:
+        return None
+    key = str(raw).strip()
+    if not key:
+        return None
+    if len(key) > 64:
+        msg = "icon_key must be at most 64 characters"
+        raise ValueError(msg)
+    if not key.isascii():
+        msg = "icon_key must be ASCII (Lucide component export name)"
+        raise ValueError(msg)
+    if not key.isidentifier() or not key[0].isupper():
+        msg = "icon_key must be a PascalCase Lucide export name (e.g. ShoppingBag)"
+        raise ValueError(msg)
+    return key
+
+
 class LedgerCategoryRepository(LedgerRepositoryBase):
     """Category CRUD and lookup operations."""
 
@@ -50,6 +68,7 @@ class LedgerCategoryRepository(LedgerRepositoryBase):
         category_type: str = "expense",
         parent_id: str | None = None,
         notes: str | None = None,
+        icon_key: str | None = None,
     ) -> dict[str, Any]:
         async with session_scope() as session:
             ledger_id = await self._resolve_ledger_id(session)
@@ -75,6 +94,7 @@ class LedgerCategoryRepository(LedgerRepositoryBase):
                 name=name,
                 type=category_type,
                 notes=notes,
+                icon_key=_coerce_category_icon_key(icon_key),
                 is_budgetable=category_type == "expense",
             )
             session.add(row)
@@ -94,6 +114,9 @@ class LedgerCategoryRepository(LedgerRepositoryBase):
         parent_id: str | None = None,
         notes: str | None = None,
         category_type: str | None = None,
+        icon_key: str | None = None,
+        *,
+        patch_icon_key: bool = False,
     ) -> dict[str, Any] | None:
         async with session_scope() as session:
             ledger_id = await self._resolve_ledger_id(session)
@@ -128,6 +151,8 @@ class LedgerCategoryRepository(LedgerRepositoryBase):
                 row.parent_id = parent_uuid
             if notes is not None:
                 row.notes = notes
+            if patch_icon_key:
+                row.icon_key = _coerce_category_icon_key(icon_key)
             if category_type is not None:
                 row.type = category_type
                 row.is_budgetable = category_type == "expense"
@@ -220,6 +245,7 @@ class LedgerCategoryRepository(LedgerRepositoryBase):
             "id": self._uuid_str(row.id),
             "name": row.name,
             "notes": row.notes,
+            "icon_key": row.icon_key,
             "type": row.type,
             "parent_id": self._uuid_str(row.parent_id),
             "full_path": full_path,

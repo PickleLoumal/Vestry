@@ -52,6 +52,7 @@ export interface TransactionResponse {
   category_id?: TransactionResponseCategoryId
   category_name?: TransactionResponseCategoryName
   category_path?: TransactionResponseCategoryPath
+  category_icon_key?: string | null
   tags?: string[]
   exclude_from_budget?: boolean
   exclude_from_ei?: boolean

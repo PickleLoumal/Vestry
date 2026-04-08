@@ -5,6 +5,7 @@ Ledger analytics repository on PostgreSQL ledger.
 from __future__ import annotations
 
 import uuid
+from calendar import monthrange
 from collections import defaultdict
 from datetime import date, timedelta
 from decimal import Decimal
@@ -276,6 +277,7 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                     "category_name": category_snapshot["name"],
                     "category_path": category_snapshot["path"],
                     "category": category_snapshot["path"],
+                    "category_icon_key": category_snapshot.get("icon_key"),
                     "type": row.type,
                     "amount_base": float(amount_base),
                     "exclude_from_budget": exclude_from_budget,
@@ -375,6 +377,7 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                     "category_name": category_snapshot["name"],
                     "category_path": category_snapshot["path"],
                     "category": category_snapshot["path"],
+                    "category_icon_key": category_snapshot.get("icon_key"),
                     "type": flow_type,
                     "amount_base": float(amount_base),
                     "exclude_from_budget": exclude_from_budget,
@@ -601,6 +604,136 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                     }
                 )
             return result
+
+    async def get_expense_daily_windows_1m(self) -> dict[str, Any]:
+        """
+        Rolling 30-day daily expense (base currency) with prior-window comparison.
+
+        Current window: ``today - 29`` … ``today`` (inclusive). Prior window: the 30 days
+        immediately before that, aligned so each current day maps to the expense on the
+        day 30 calendar days earlier (same semantics as the overview "vs prior 30 days").
+        Uses ``_flow_rows`` with ``tx_type='expense'`` and ``respect_ei_exclusion=True``,
+        matching monthly cash-flow expense logic.
+        """
+        end_d = date.today()
+        start_current = end_d - timedelta(days=29)
+        start_prior = end_d - timedelta(days=59)
+        end_prior = end_d - timedelta(days=30)
+
+        async with session_scope() as session:
+            ledger_id = await self._analytics_ledger_id(session)
+            base_currency = await self._base_currency(session, ledger_id)
+            flow_rows = await self._flow_rows(
+                session=session,
+                ledger_id=ledger_id,
+                base_currency=base_currency,
+                start_bound=start_prior,
+                end_bound=end_d,
+                tx_type="expense",
+                respect_ei_exclusion=True,
+            )
+
+        by_date_current: dict[str, float] = defaultdict(float)
+        by_date_prior: dict[str, float] = defaultdict(float)
+        by_date_category: dict[str, dict[str, float]] = defaultdict(lambda: defaultdict(float))
+        for row in flow_rows:
+            d: date = row["transaction_date"]
+            amt = float(row["amount_base"])
+            ds = d.isoformat()
+            if d >= start_current:
+                by_date_current[ds] += amt
+                if amt > 0:
+                    path = (
+                        (row.get("category_path") or row.get("category") or "Uncategorized")
+                        .strip()
+                        or "Uncategorized"
+                    )
+                    by_date_category[ds][path] += amt
+            elif start_prior <= d <= end_prior:
+                by_date_prior[ds] += amt
+
+        days_out: list[dict[str, Any]] = []
+        for i in range(30):
+            d = start_current + timedelta(days=i)
+            ds = d.isoformat()
+            prior_d = d - timedelta(days=30)
+            prior_ds = prior_d.isoformat()
+            raw_cats = by_date_category.get(ds, {})
+            top_cats = sorted(raw_cats.items(), key=lambda x: -x[1])[:8]
+            by_category = [
+                {"category_path": k, "amount": round(float(v), 2)}
+                for k, v in top_cats
+                if float(v) > 1e-9
+            ]
+            days_out.append(
+                {
+                    "date": ds,
+                    "expense": round(by_date_current.get(ds, 0.0), 2),
+                    "prior_period_expense": round(by_date_prior.get(prior_ds, 0.0), 2),
+                    "by_category": by_category,
+                }
+            )
+
+        daily_vals = [float(x["expense"]) for x in days_out]
+        daily_avg = round(sum(daily_vals) / 30.0, 2) if daily_vals else 0.0
+        cur_total = round(sum(daily_vals), 2)
+        prior_total = round(sum(by_date_prior.values()), 2)
+
+        return {
+            "days": days_out,
+            "daily_average_expense": daily_avg,
+            "current_window_total_expense": cur_total,
+            "prior_window_total_expense": prior_total,
+        }
+
+    async def get_expense_mtd_vs_prior_mtd(self) -> dict[str, Any]:
+        """
+        Calendar month-to-date expense vs the same calendar-day span last month.
+
+        Current window: first day of this month … ``today``. Prior window: first day of
+        the previous calendar month … the same day-of-month as today, clamped to that
+        month's last day (e.g. Mar 31 → Feb 28/29). Same ``_flow_rows`` semantics as
+        monthly cash-flow expense (``expense`` + ``respect_ei_exclusion``).
+        """
+        today = date.today()
+        start_current = date(today.year, today.month, 1)
+        if today.month == 1:
+            py, pm = today.year - 1, 12
+        else:
+            py, pm = today.year, today.month - 1
+        dim_prior = monthrange(py, pm)[1]
+        end_day_prior = min(today.day, dim_prior)
+        start_prior = date(py, pm, 1)
+        end_prior = date(py, pm, end_day_prior)
+        range_start = min(start_current, start_prior)
+
+        async with session_scope() as session:
+            ledger_id = await self._analytics_ledger_id(session)
+            base_currency = await self._base_currency(session, ledger_id)
+            flow_rows = await self._flow_rows(
+                session=session,
+                ledger_id=ledger_id,
+                base_currency=base_currency,
+                start_bound=range_start,
+                end_bound=today,
+                tx_type="expense",
+                respect_ei_exclusion=True,
+            )
+
+        cur_total = 0.0
+        prior_total = 0.0
+        for row in flow_rows:
+            d: date = row["transaction_date"]
+            amt = float(row["amount_base"])
+            if start_current <= d <= today:
+                cur_total += amt
+            if start_prior <= d <= end_prior:
+                prior_total += amt
+
+        return {
+            "current_mtd_expense": round(cur_total, 2),
+            "prior_mtd_expense": round(prior_total, 2),
+        }
 
     @staticmethod
     def _legacy_account_gross_native(
@@ -1070,10 +1203,16 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                         "category_path": row.get("category_path")
                         or row.get("category")
                         or "Uncategorized",
+                        "category_icon_key": row.get("category_icon_key"),
                         "amount": 0.0,
                         "entries": 0,
                     },
                 )
+                if (
+                    bucket.get("category_icon_key") is None
+                    and row.get("category_icon_key")
+                ):
+                    bucket["category_icon_key"] = row["category_icon_key"]
                 bucket["amount"] = float(bucket["amount"]) + float(row["amount_base"])
                 bucket["entries"] = int(bucket["entries"]) + 1
 
@@ -1083,6 +1222,7 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                     "category_id": values["category_id"],
                     "category_name": str(values["category_name"]),
                     "category_path": str(values["category_path"]),
+                    "category_icon_key": values.get("category_icon_key"),
                     "amount": round(float(values["amount"]), 2),
                     "entries": int(values["entries"]),
                 }
@@ -1376,18 +1516,28 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
 
         label = str(fallback_name or "Uncategorized")
         if category_id is None:
-            snapshot = {"id": None, "name": label, "path": label}
+            snapshot = {"id": None, "name": label, "path": label, "icon_key": None}
             cache[cache_key] = snapshot
             return snapshot
 
         if not hasattr(session, "get"):
-            snapshot = {"id": self._uuid_str(category_id), "name": label, "path": label}
+            snapshot = {
+                "id": self._uuid_str(category_id),
+                "name": label,
+                "path": label,
+                "icon_key": None,
+            }
             cache[cache_key] = snapshot
             return snapshot
 
         category = await session.get(CategoryModel, category_id)
         if category is None:
-            snapshot = {"id": self._uuid_str(category_id), "name": label, "path": label}
+            snapshot = {
+                "id": self._uuid_str(category_id),
+                "name": label,
+                "path": label,
+                "icon_key": None,
+            }
             cache[cache_key] = snapshot
             return snapshot
 
@@ -1395,6 +1545,7 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
             "id": self._uuid_str(category.id),
             "name": category.name,
             "path": await self._category_path(session, category),
+            "icon_key": category.icon_key,
         }
         cache[cache_key] = snapshot
         return snapshot

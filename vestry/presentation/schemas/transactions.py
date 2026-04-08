@@ -213,6 +213,7 @@ class TransactionResponse(BaseModel):
     category_id: str | None = None
     category_name: str | None = None
     category_path: str | None = None
+    category_icon_key: str | None = None
     tags: list[str] = Field(default_factory=list)
     exclude_from_budget: bool = False
     exclude_from_ei: bool = False
@@ -250,6 +251,7 @@ class TransactionCategoryBreakdownItem(BaseModel):
     category_id: str | None = None
     category_name: str | None = None
     category_path: str | None = None
+    category_icon_key: str | None = None
     amount: float
     entries: int
 

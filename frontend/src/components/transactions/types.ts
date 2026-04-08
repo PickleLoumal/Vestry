@@ -17,11 +17,15 @@ export interface CategoryOption {
   id: string
   name: string
   type?: string
+  /** Rare: API mirror of `type` if the wire shape uses `category_type`. */
+  category_type?: string | null
   parent_id?: string | null
   full_path?: string
   depth?: number
   is_leaf?: boolean
   notes?: string | null
+  /** Lucide React export name (PascalCase), e.g. ShoppingBag */
+  icon_key?: string | null
 }
 
 export interface TransactionResponse {
@@ -46,6 +50,7 @@ export interface TransactionResponse {
   category_id?: string | null
   category_name?: string | null
   category_path?: string | null
+  category_icon_key?: string | null
   tags?: string[]
   exclude_from_budget?: boolean
   exclude_from_ei?: boolean

@@ -14,6 +14,8 @@ import type { PiggyBankUpdateRequestTargetDate } from './piggyBankUpdateRequestT
 import type { PiggyBankUpdateRequestNotes } from './piggyBankUpdateRequestNotes'
 import type { PiggyBankUpdateRequestActive } from './piggyBankUpdateRequestActive'
 import type { PiggyBankUpdateRequestObjectGroupTitle } from './piggyBankUpdateRequestObjectGroupTitle'
+import type { PiggyBankUpdateRequestAccountIds } from './piggyBankUpdateRequestAccountIds'
+import type { PiggyBankUpdateRequestIncludeLedgerBalanceByAccountId } from './piggyBankUpdateRequestIncludeLedgerBalanceByAccountId'
 
 /**
  * Request schema for updating a piggy bank.
@@ -28,6 +30,8 @@ export interface PiggyBankUpdateRequest {
   notes?: PiggyBankUpdateRequestNotes
   active?: PiggyBankUpdateRequestActive
   object_group_title?: PiggyBankUpdateRequestObjectGroupTitle
-  /** When set, replaces all linked accounts */
-  account_ids?: string[]
+  /** When set, replaces all linked funding accounts (same currency) */
+  account_ids?: PiggyBankUpdateRequestAccountIds
+  /** When account_ids is set, per-account balance inclusion for the new set; when only this field is set, updates flags on existing links. */
+  include_ledger_balance_by_account_id?: PiggyBankUpdateRequestIncludeLedgerBalanceByAccountId
 }

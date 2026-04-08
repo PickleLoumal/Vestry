@@ -346,6 +346,7 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
                     "id": self._uuid_str(c.id),
                     "name": c.name,
                     "notes": c.notes,
+                    "icon_key": c.icon_key,
                     "parent_id": self._uuid_str(c.parent_id),
                     "type": c.type,
                     "full_path": self._category_path_from_map(c, row_by_id),
@@ -417,6 +418,7 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
         destination_account_name = None
         category_name = None
         category_path = None
+        category_icon_key = None
         destination = None
 
         source = await session.get(AccountModel, row.account_id)
@@ -465,6 +467,7 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
             category_id=self._uuid_str(row.category_id),
             category_name=category_name,
             category_path=category_path,
+            category_icon_key=category_icon_key,
             source_account=source_account_name,
             destination_account=destination_account_name,
             source_account_id=self._uuid_str(row.account_id),
@@ -507,6 +510,7 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
             category_id=payload.get("category_id"),
             category_name=payload.get("category_name"),
             category_path=payload.get("category_path"),
+            category_icon_key=payload.get("category_icon_key"),
             source_account=payload.get("source_account"),
             destination_account=payload.get("destination_account"),
             source_account_id=payload.get("source_account_id"),

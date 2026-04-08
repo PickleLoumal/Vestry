@@ -21,4 +21,6 @@ export interface CategoryResponse {
   is_leaf: boolean
   is_budgetable?: boolean
   notes?: CategoryResponseNotes
+  /** Lucide React export name (PascalCase), e.g. ShoppingBag */
+  icon_key?: string | null
 }

@@ -1,72 +1,97 @@
+import type { LucideIcon } from 'lucide-react'
 import {
-  ArchiveIcon,
-  BackpackIcon,
-  CircleIcon,
-  CookieIcon,
-  DrawingPinFilledIcon,
-  HeartFilledIcon,
-  HomeIcon,
-  IdCardIcon,
-  MobileIcon,
-  PaperPlaneIcon,
-  PersonIcon,
-  QuestionMarkCircledIcon,
-  ReaderIcon,
-  RocketIcon,
-  SewingPinFilledIcon,
-  StarFilledIcon,
-} from '@radix-ui/react-icons'
-import type { ForwardRefExoticComponent, RefAttributes, SVGProps } from 'react'
+  Archive,
+  Banknote,
+  BookOpen,
+  Circle,
+  CreditCard,
+  ForkKnife,
+  Gift,
+  Heart,
+  HelpCircle,
+  Home,
+  Plane,
+  Shirt,
+  ShoppingBag,
+  Smartphone,
+  TrainFront,
+  Users,
+  Wallet,
+} from 'lucide-react'
 import type { CategoryOption, TransactionType } from './types'
 
-export type RadixIcon = ForwardRefExoticComponent<
-  SVGProps<SVGSVGElement> & RefAttributes<SVGSVGElement>
->
-
-export const CATEGORY_ICON_MAP: Record<string, RadixIcon> = {
-  身体: HeartFilledIcon,
-  购物: BackpackIcon,
-  'App 订阅': MobileIcon,
-  餐饮: CookieIcon,
-  旅行: PaperPlaneIcon,
-  住房: HomeIcon,
-  交通: RocketIcon,
-  礼物: StarFilledIcon,
-  社交: PersonIcon,
-  红包: DrawingPinFilledIcon,
-  工资: IdCardIcon,
-  收入: ArchiveIcon,
-  学习: ReaderIcon,
+/**
+ * Ledger-side category kind for UI grouping: **only** API `type` / `category_type`
+ * (`income` | `expense`). Invalid/missing values return `null` (excluded from both columns).
+ */
+export function normalizeCategoryLedgerType(c: {
+  type?: string | null
+  category_type?: string | null
+}): 'income' | 'expense' | null {
+  const raw = String(c.type ?? c.category_type ?? '')
+    .trim()
+    .toLowerCase()
+  if (raw === 'income') return 'income'
+  if (raw === 'expense') return 'expense'
+  return null
 }
 
-const CATEGORY_ICON_RULES: Array<{ keywords: string[]; icon: RadixIcon }> = [
-  { keywords: ['订阅', 'app', '软件'], icon: MobileIcon },
-  { keywords: ['餐饮', '早餐', '午餐', '晚餐', '咖啡'], icon: CookieIcon },
-  { keywords: ['旅行', '娱乐', '影音'], icon: PaperPlaneIcon },
-  { keywords: ['交通', '通勤', '出行'], icon: RocketIcon },
-  { keywords: ['身体', '健康'], icon: HeartFilledIcon },
-  { keywords: ['健身', '运动'], icon: HeartFilledIcon },
-  { keywords: ['医疗', '诊所'], icon: HeartFilledIcon },
-  { keywords: ['购物', '生活', '服饰', '美容'], icon: BackpackIcon },
-  { keywords: ['住房', '房租', '家'], icon: HomeIcon },
-  { keywords: ['社交', '朋友'], icon: PersonIcon },
-  { keywords: ['礼物'], icon: StarFilledIcon },
-  { keywords: ['红包', '奖励'], icon: DrawingPinFilledIcon },
-  { keywords: ['工资', '收入', '现金'], icon: IdCardIcon },
-  { keywords: ['学习', '课程', '书'], icon: ReaderIcon },
-  { keywords: ['服饰'], icon: SewingPinFilledIcon },
+/** Default display for category Lucide icons (1.25px stroke, 20px size, absolute stroke). */
+export const CATEGORY_ICON_DISPLAY = {
+  size: 20,
+  strokeWidth: 1.25,
+  absoluteStrokeWidth: true,
+} as const
+
+export type CategoryIcon = LucideIcon
+
+/** @deprecated Renamed for Lucide-era imports; same as `CategoryIcon`. */
+export type RadixIcon = CategoryIcon
+
+export const CATEGORY_ICON_MAP: Record<string, CategoryIcon> = {
+  身体: Heart,
+  购物: ShoppingBag,
+  'App 订阅': CreditCard,
+  餐饮: ForkKnife,
+  旅行: Plane,
+  住房: Home,
+  交通: TrainFront,
+  礼物: Gift,
+  社交: Users,
+  红包: Wallet,
+  工资: Banknote,
+  收入: Archive,
+  学习: BookOpen,
+}
+
+const CATEGORY_ICON_RULES: Array<{ keywords: string[]; icon: CategoryIcon }> = [
+  { keywords: ['订阅', 'app', '软件'], icon: Smartphone },
+  { keywords: ['餐饮', '早餐', '午餐', '晚餐', '咖啡'], icon: ForkKnife },
+  { keywords: ['旅行', '娱乐', '影音'], icon: Plane },
+  { keywords: ['交通', '通勤', '出行'], icon: TrainFront },
+  { keywords: ['身体', '健康'], icon: Heart },
+  { keywords: ['健身', '运动'], icon: Heart },
+  { keywords: ['医疗', '诊所'], icon: Heart },
+  { keywords: ['购物', '生活', '服饰', '美容'], icon: ShoppingBag },
+  { keywords: ['住房', '房租', '家'], icon: Home },
+  { keywords: ['社交', '朋友'], icon: Users },
+  { keywords: ['礼物'], icon: Gift },
+  { keywords: ['红包', '奖励', '奖赏'], icon: Wallet },
+  { keywords: ['工资', '收入', '现金'], icon: Banknote },
+  { keywords: ['学习', '课程', '书'], icon: BookOpen },
+  { keywords: ['服饰'], icon: Shirt },
 ]
 
-export function getCategoryIcon(label?: string | null): RadixIcon {
+export function getCategoryIcon(label?: string | null): CategoryIcon {
   const normalized = (label ?? '').trim()
-  if (!normalized) return CircleIcon
+  if (!normalized) return Circle
   if (normalized in CATEGORY_ICON_MAP) return CATEGORY_ICON_MAP[normalized]
 
   const lower = normalized.toLowerCase()
   const matched = CATEGORY_ICON_RULES.find(({ keywords }) =>
     keywords.some((keyword) => lower.includes(keyword.toLowerCase()))
   )
-  return matched?.icon ?? QuestionMarkCircledIcon
+  return matched?.icon ?? HelpCircle
 }
 
 export function splitCategoryPath(
@@ -98,7 +123,7 @@ export function buildCategoryTree(
 } {
   const expectedType = transactionType === 'income' ? 'income' : 'expense'
   const filtered = categories
-    .filter((cat) => !cat.type || cat.type === expectedType)
+    .filter((cat) => normalizeCategoryLedgerType(cat) === expectedType)
     .sort((a, b) => (a.full_path ?? a.name).localeCompare(b.full_path ?? b.name, 'zh-Hans'))
 
   const categoryById = new Map(filtered.map((cat) => [cat.id, cat]))

@@ -5,6 +5,7 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
+import type { PiggyBankLinkedAccountResponse } from './piggyBankLinkedAccountResponse'
 import type { PiggyBankResponseTargetCurrency } from './piggyBankResponseTargetCurrency'
 import type { PiggyBankResponseTargetAmount } from './piggyBankResponseTargetAmount'
 import type { PiggyBankResponsePercentage } from './piggyBankResponsePercentage'
@@ -15,7 +16,6 @@ import type { PiggyBankResponseTargetDate } from './piggyBankResponseTargetDate'
 import type { PiggyBankResponseNotes } from './piggyBankResponseNotes'
 import type { PiggyBankResponseObjectGroupId } from './piggyBankResponseObjectGroupId'
 import type { PiggyBankResponseObjectGroupTitle } from './piggyBankResponseObjectGroupTitle'
-import type { PiggyBankLinkedAccountResponse } from './piggyBankLinkedAccountResponse'
 
 /**
  * Response schema for a single piggy bank.

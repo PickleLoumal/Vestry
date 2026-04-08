@@ -1088,9 +1088,21 @@ class QuantAgent:
                 cash_flow_task = repo.get_monthly_cashflow(cash_flow_months)
                 expenses_task = repo.get_category_breakdown("Expense")
                 incomes_task = repo.get_category_breakdown("Revenue")
+                expense_1m_task = repo.get_expense_daily_windows_1m()
+                expense_mtd_task = repo.get_expense_mtd_vs_prior_mtd()
 
-                cash_flow, expenses, incomes = await asyncio.gather(
-                    cash_flow_task, expenses_task, incomes_task
+                (
+                    cash_flow,
+                    expenses,
+                    incomes,
+                    expense_1m_raw,
+                    expense_mtd_raw,
+                ) = await asyncio.gather(
+                    cash_flow_task,
+                    expenses_task,
+                    incomes_task,
+                    expense_1m_task,
+                    expense_mtd_task,
                 )
 
                 # Calculate avg_expense for net_worth calculation
@@ -1326,6 +1338,8 @@ class QuantAgent:
                     monte_carlo=monte_carlo,
                     historical_drawdown=historical_drawdown,
                     account_activity=account_activity_model,
+                    expense_overview_1m=expense_1m_raw,
+                    expense_mtd_month=expense_mtd_raw,
                 )
 
             except Exception as e:

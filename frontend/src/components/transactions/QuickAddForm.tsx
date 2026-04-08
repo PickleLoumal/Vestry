@@ -8,7 +8,12 @@ import { Spinner } from '../ui/spinner'
 import { AiParseInput } from './AiParseInput'
 import { type TransactionType, TransactionTypeSelector } from './TransactionTypeSelector'
 import { useAccountsForType, useCreateTransaction } from './api'
-import { buildCategoryTree, getCategoryIcon, resolveActiveParentCategoryId } from './categoryUi'
+import { resolveCategoryIcon } from './categoryResolve'
+import {
+  buildCategoryTree,
+  CATEGORY_ICON_DISPLAY,
+  resolveActiveParentCategoryId,
+} from './categoryUi'
 import type { TransactionParseResponse } from './types'
 import {
   BUSINESS_TAG_FALLBACK,
@@ -496,7 +501,7 @@ export function QuickAddForm({
                   </label>
                   <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
                     {parentCategories.map((cat) => {
-                      const Icon = getCategoryIcon(cat.name)
+                      const Icon = resolveCategoryIcon({ iconKey: cat.icon_key, label: cat.name })
                       const isActive = activeParentCategoryId === cat.id
                       const childCount = subcategoryMap.get(cat.id)?.length ?? 0
                       const isLeaf = cat.is_leaf ?? childCount === 0
@@ -536,7 +541,7 @@ export function QuickAddForm({
                                     : 'bg-zinc-100 text-zinc-500'
                               )}
                             >
-                              <Icon className="size-4" strokeWidth={1.8} aria-hidden />
+                              <Icon {...CATEGORY_ICON_DISPLAY} size={16} className="shrink-0" aria-hidden />
                             </div>
                             <span
                               className={cn(

@@ -5,6 +5,8 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
+import type { PiggyBankCreateRequestAccountIds } from './piggyBankCreateRequestAccountIds'
+import type { PiggyBankCreateRequestAccountId } from './piggyBankCreateRequestAccountId'
 import type { PiggyBankCreateRequestTargetAmount } from './piggyBankCreateRequestTargetAmount'
 import type { PiggyBankCreateRequestTargetCurrency } from './piggyBankCreateRequestTargetCurrency'
 import type { PiggyBankCreateRequestCurrentAmount } from './piggyBankCreateRequestCurrentAmount'
@@ -12,6 +14,7 @@ import type { PiggyBankCreateRequestStartDate } from './piggyBankCreateRequestSt
 import type { PiggyBankCreateRequestTargetDate } from './piggyBankCreateRequestTargetDate'
 import type { PiggyBankCreateRequestNotes } from './piggyBankCreateRequestNotes'
 import type { PiggyBankCreateRequestObjectGroupTitle } from './piggyBankCreateRequestObjectGroupTitle'
+import type { PiggyBankCreateRequestIncludeLedgerBalanceByAccountId } from './piggyBankCreateRequestIncludeLedgerBalanceByAccountId'
 
 /**
  * Request schema for creating a piggy bank.
@@ -23,10 +26,10 @@ export interface PiggyBankCreateRequest {
    * @maxLength 255
    */
   name: string
-  /** One or more asset accounts (same currency) */
-  account_ids?: string[]
-  /** Legacy single account; merged with account_ids */
-  account_id?: string
+  /** One or more asset account IDs (must share the same currency). Each account may be linked to at most one savings goal. */
+  account_ids?: PiggyBankCreateRequestAccountIds
+  /** Legacy single account id; merged with account_ids when both are sent */
+  account_id?: PiggyBankCreateRequestAccountId
   /** Target amount to save (optional) */
   target_amount?: PiggyBankCreateRequestTargetAmount
   /** Target currency; must match the funding account currency in v1 */
@@ -41,4 +44,6 @@ export interface PiggyBankCreateRequest {
   notes?: PiggyBankCreateRequestNotes
   /** Group name for organizing piggy banks */
   object_group_title?: PiggyBankCreateRequestObjectGroupTitle
+  /** Optional map account_id -> count that account's ledger balance toward progress. When omitted: single linked account defaults to True, multiple default to False. */
+  include_ledger_balance_by_account_id?: PiggyBankCreateRequestIncludeLedgerBalanceByAccountId
 }

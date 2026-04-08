@@ -1079,7 +1079,8 @@ export const useCreatePiggyBankPiggyBanksPost = <TError = HTTPValidationError, T
   return useMutation(mutationOptions, queryClient)
 }
 /**
- * Deposit into a savings goal: books a ledger transfer from from_account_id to to_account_id. The destination must be one of the goal's linked asset accounts.
+ * Deposit into a goal: posts a ledger transfer from ``from_account_id`` to
+``to_account_id``. The destination must be one of the goal's linked accounts.
  * @summary Add Money To Piggy Bank
  */
 export type addMoneyToPiggyBankPiggyBanksPiggyBankIdAddPostResponse200 = {
@@ -1193,7 +1194,8 @@ export const useAddMoneyToPiggyBankPiggyBanksPiggyBankIdAddPost = <
   return useMutation(mutationOptions, queryClient)
 }
 /**
- * Withdraw from a goal: books a transfer from a linked account (from_account_id) to to_account_id and reduces the goal virtual balance.
+ * Withdraw from a goal: posts a transfer from a linked account
+(``from_account_id``) to ``to_account_id``, and reduces the goal virtual balance.
  * @summary Remove Money From Piggy Bank
  */
 export type removeMoneyFromPiggyBankPiggyBanksPiggyBankIdRemovePostResponse200 = {
