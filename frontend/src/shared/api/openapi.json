@@ -6649,6 +6649,18 @@
             "type": "number",
             "title": "Amount",
             "description": "Amount in base currency that day"
+          },
+          "category_id": {
+            "type": "string",
+            "nullable": true,
+            "title": "Category Id",
+            "description": "Ledger category UUID when known; aligns breakdown with transaction rows"
+          },
+          "icon_key": {
+            "type": "string",
+            "nullable": true,
+            "title": "Icon Key",
+            "description": "Persisted Lucide icon name from Category row; matches transaction list"
           }
         },
         "type": "object",

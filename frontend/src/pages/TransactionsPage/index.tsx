@@ -12,13 +12,8 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
-import { useEffect, useState } from 'react'
-import { useLocation, useNavigate } from 'react-router-dom'
+import { useState } from 'react'
 
-import {
-  SIDEBAR_LEDGER_PREFILL_STATE_KEY,
-  type SidebarLedgerPrefillLocationState,
-} from '@/shared/sidebarLedgerPrefill'
 import {
   AccountTransactionEditForm,
   QuickAddForm,
@@ -29,24 +24,9 @@ import {
 } from '../../components/transactions'
 
 export function TransactionsPage() {
-  const location = useLocation()
-  const navigate = useNavigate()
   const [editingTransaction, setEditingTransaction] = useState<TransactionResponse | null>(null)
   const [prefillFromParse, setPrefillFromParse] = useState<TransactionParseResponse | null>(null)
   const [activeTag, setActiveTag] = useState<string>('all')
-
-  useEffect(() => {
-    const state = location.state as SidebarLedgerPrefillLocationState | null
-    const parsed = state?.[SIDEBAR_LEDGER_PREFILL_STATE_KEY]
-    if (!parsed) return
-    setPrefillFromParse(parsed)
-    setEditingTransaction(null)
-    navigate(
-      { pathname: location.pathname, search: location.search, hash: location.hash },
-      { replace: true, state: null }
-    )
-    window.scrollTo({ top: 0, behavior: 'smooth' })
-  }, [location.hash, location.pathname, location.search, location.state, navigate])
 
   const handleEdit = (transaction: TransactionResponse) => {
     if (isBalanceReconciliationTransaction(transaction)) return
@@ -62,8 +42,8 @@ export function TransactionsPage() {
   }
 
   return (
-    <div className="min-h-screen bg-white text-zinc-900 font-sans text-[16px] font-normal tracking-[-0.01em] selection:bg-zinc-900 selection:text-white pt-[54px] lg:h-screen lg:overflow-hidden lg:flex lg:flex-col">
-      <main className="flex w-full flex-1 min-h-0 flex-col lg:flex-row min-h-[calc(100vh-54px)] lg:min-h-0">
+    <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-white font-sans text-[16px] font-normal tracking-[-0.01em] text-zinc-900 selection:bg-zinc-900 selection:text-white lg:flex lg:flex-col">
+      <main className="flex min-h-0 w-full flex-1 flex-col lg:min-h-0 lg:flex-row">
         {/* Desktop: two independent scroll regions so wheel over the form does not scroll the list */}
         <aside className="z-10 w-full select-none overflow-y-auto overscroll-y-contain bg-white shadow-[20px_0_40px_-10px_rgba(0,0,0,0.02)] [&_input]:select-text [&_textarea]:select-text lg:h-full lg:min-h-0 lg:w-5/12 lg:shrink-0 xl:w-1/3">
           <QuickAddForm

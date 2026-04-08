@@ -91,7 +91,7 @@ export function SubscriptionsPage() {
   }
 
   return (
-    <div className="min-h-screen bg-background pt-[54px] font-sans text-[16px] font-normal tracking-[-0.01em] text-foreground selection:bg-primary selection:text-primary-foreground">
+    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-background font-sans text-[16px] font-normal tracking-[-0.01em] text-foreground selection:bg-primary selection:text-primary-foreground">
       <main className="px-8 pb-24 pt-12 lg:px-16 lg:pt-20">
         <div className="mx-auto flex max-w-7xl flex-col gap-16">
           <motion.header

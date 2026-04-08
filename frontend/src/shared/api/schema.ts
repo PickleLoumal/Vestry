@@ -2203,6 +2203,10 @@ export interface components {
              * @description Amount in base currency that day
              */
             amount: number;
+            /** Ledger category UUID when known */
+            category_id?: string | null;
+            /** Persisted Lucide icon name from Category row */
+            icon_key?: string | null;
         };
         /**
          * ExpenseOverviewDayPoint

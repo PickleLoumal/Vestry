@@ -1,10 +1,16 @@
 import { BudgetScopeTable, type BudgetScopeTableRow } from '@/components/budgeting/BudgetScopeTable'
 import { BudgetSummaryCards } from '@/components/budgeting/BudgetSummaryCards'
 import { Button } from '@/components/ui/Button'
-import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/Card'
-import { Field, FieldContent, FieldDescription, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/Input'
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
+import {
+  Field,
+  FieldContent,
+  FieldDescription,
+  FieldGroup,
+  FieldLabel,
+} from '@/components/ui/field'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { getListBudgetsBudgetsGetQueryKey } from '@/shared/api/generated/endpoints/budgets/budgets'
@@ -16,11 +22,17 @@ import {
   useUpsertBudgetBudgetsPut,
 } from '@/shared/api/generated/endpoints/budgets/budgets'
 import { useListCategoriesCategoriesGet } from '@/shared/api/generated/endpoints/categories/categories'
-import type { BudgetComparisonItem, BudgetComparisonResponse, BudgetResponse, BudgetUpsertRequest, CategoryResponse } from '@/shared/api/generated/model'
-import { useQueryClient } from '@tanstack/react-query'
-import { toast } from 'sonner'
-import { useEffect, useMemo, useState } from 'react'
+import type {
+  BudgetComparisonItem,
+  BudgetComparisonResponse,
+  BudgetResponse,
+  BudgetUpsertRequest,
+  CategoryResponse,
+} from '@/shared/api/generated/model'
 import { businessTagKeysForLookup, resolveBusinessTagOptions } from '@/shared/businessTags'
+import { useQueryClient } from '@tanstack/react-query'
+import { useEffect, useMemo, useState } from 'react'
+import { toast } from 'sonner'
 import { useBudgetBusinessTags } from './useBudgetBusinessTags'
 
 type PeriodTab = 'month' | 'year' | 'week' | 'day'
@@ -44,7 +56,10 @@ type BudgetComparisonParams = {
 }
 
 const MONTH_BUDGET_LIST_PARAMS_TAG: BudgetListParams = { period_type: 'month', scope_family: 'tag' }
-const MONTH_BUDGET_LIST_PARAMS_CATEGORY: BudgetListParams = { period_type: 'month', scope_family: 'category' }
+const MONTH_BUDGET_LIST_PARAMS_CATEGORY: BudgetListParams = {
+  period_type: 'month',
+  scope_family: 'category',
+}
 
 const PERIOD_TABS: Array<{ value: PeriodTab; label: string }> = [
   { value: 'month', label: 'Month' },
@@ -97,7 +112,7 @@ function getIsoWeekValue(date: Date): string {
   utcDate.setUTCDate(utcDate.getUTCDate() + 4 - weekDay)
   const isoYear = utcDate.getUTCFullYear()
   const yearStart = new Date(Date.UTC(isoYear, 0, 1))
-  const weekNumber = Math.ceil((((utcDate.getTime() - yearStart.getTime()) / 86400000) + 1) / 7)
+  const weekNumber = Math.ceil(((utcDate.getTime() - yearStart.getTime()) / 86400000 + 1) / 7)
 
   return `${isoYear}-W${padNumber(weekNumber)}`
 }
@@ -179,7 +194,10 @@ function materiallyMatchesPersistedAmount(
   persistedAmount: number,
   precision = DISPLAY_AMOUNT_PRECISION
 ): boolean {
-  return roundToDisplayPrecision(draftAmount, precision) === roundToDisplayPrecision(persistedAmount, precision)
+  return (
+    roundToDisplayPrecision(draftAmount, precision) ===
+    roundToDisplayPrecision(persistedAmount, precision)
+  )
 }
 
 function getErrorMessage(error: unknown): string {
@@ -278,8 +296,12 @@ function useTagBudgetSection(
   )
   const tagListParams = MONTH_BUDGET_LIST_PARAMS_TAG
 
-  const listQuery = useListBudgetsBudgetsGet(tagListParams as Parameters<typeof useListBudgetsBudgetsGet>[0])
-  const comparisonQuery = useBudgetComparisonBudgetsComparisonGet(tagComparisonParams as Parameters<typeof useBudgetComparisonBudgetsComparisonGet>[0])
+  const listQuery = useListBudgetsBudgetsGet(
+    tagListParams as Parameters<typeof useListBudgetsBudgetsGet>[0]
+  )
+  const comparisonQuery = useBudgetComparisonBudgetsComparisonGet(
+    tagComparisonParams as Parameters<typeof useBudgetComparisonBudgetsComparisonGet>[0]
+  )
 
   const businessTagsQuery = useBudgetBusinessTags()
 
@@ -316,7 +338,10 @@ function useTagBudgetSection(
   // Stable serialized keys prevent infinite loops when API mocks return new object references
   const tagLabelsKey = tagLabels.join('\x00')
   const budgetMapKey = useMemo(
-    () => Array.from(monthBudgetMap.entries()).map(([k, v]) => `${k}:${v.amount}`).join('\x00'),
+    () =>
+      Array.from(monthBudgetMap.entries())
+        .map(([k, v]) => `${k}:${v.amount}`)
+        .join('\x00'),
     [monthBudgetMap]
   )
 
@@ -353,11 +378,12 @@ function useTagBudgetSection(
     const nextRows = tagLabels.map((label) => {
       const comparisonItem = comparisonMap.get(label)
       const draftBudget = parseBudgetDraft(drafts[label] ?? '') ?? 0
-      const budget = selectedTab === 'month' ? draftBudget : comparisonItem?.amount ?? 0
+      const budget = selectedTab === 'month' ? draftBudget : (comparisonItem?.amount ?? 0)
       const spent = comparisonItem?.spent ?? 0
       const remaining = roundToTwo(budget - spent)
       const utilizationPct = budget > 0 ? roundToTwo((spent / budget) * 100) : 0
-      const rowCurrency = comparisonItem?.currency ?? monthBudgetMap.get(label)?.currency ?? displayCurrency
+      const rowCurrency =
+        comparisonItem?.currency ?? monthBudgetMap.get(label)?.currency ?? displayCurrency
 
       return {
         key: `tag-${label}`,
@@ -401,8 +427,10 @@ function useTagBudgetSection(
   const summary = useMemo<BudgetSummary>(() => {
     const budget =
       selectedTab === 'month'
-        ? roundToTwo(rows.reduce((total, row) => total + (row.label === 'Unbudgeted' ? 0 : row.budget), 0))
-        : comparisonPayload?.total_budget ?? 0
+        ? roundToTwo(
+            rows.reduce((total, row) => total + (row.label === 'Unbudgeted' ? 0 : row.budget), 0)
+          )
+        : (comparisonPayload?.total_budget ?? 0)
     const spent = comparisonPayload?.total_spent ?? 0
     const remaining = roundToTwo(budget - spent)
     const utilizationPct = budget > 0 ? roundToTwo((spent / budget) * 100) : 0
@@ -438,22 +466,28 @@ function useCategoryBudgetSection(
   )
   const catListParams = MONTH_BUDGET_LIST_PARAMS_CATEGORY
 
-  const listQuery = useListBudgetsBudgetsGet(catListParams as Parameters<typeof useListBudgetsBudgetsGet>[0])
-  const comparisonQuery = useBudgetComparisonBudgetsComparisonGet(catComparisonParams as Parameters<typeof useBudgetComparisonBudgetsComparisonGet>[0])
+  const listQuery = useListBudgetsBudgetsGet(
+    catListParams as Parameters<typeof useListBudgetsBudgetsGet>[0]
+  )
+  const comparisonQuery = useBudgetComparisonBudgetsComparisonGet(
+    catComparisonParams as Parameters<typeof useBudgetComparisonBudgetsComparisonGet>[0]
+  )
   const categoriesQuery = useListCategoriesCategoriesGet()
 
   // Root expense categories that are budgetable
-  const budgetableCategories = useMemo<(CategoryResponse & { is_budgetable?: boolean | null })[]>(() => {
-    const items = (categoriesQuery.data?.items ?? []) as (CategoryResponse & { is_budgetable?: boolean | null })[]
+  const budgetableCategories = useMemo<
+    (CategoryResponse & { is_budgetable?: boolean | null })[]
+  >(() => {
+    const items = (categoriesQuery.data?.items ?? []) as (CategoryResponse & {
+      is_budgetable?: boolean | null
+    })[]
     return items.filter(isBudgetableCategory)
   }, [categoriesQuery.data])
 
   const monthBudgetItems = useMemo(
     () =>
       (listQuery.data?.items ?? []).filter(
-        (item) =>
-          item.period_value === selectedMonth &&
-          resolveBudgetScopeType(item) === 'category'
+        (item) => item.period_value === selectedMonth && resolveBudgetScopeType(item) === 'category'
       ),
     [listQuery.data, selectedMonth]
   )
@@ -473,7 +507,10 @@ function useCategoryBudgetSection(
   // Stable serialized keys prevent infinite loops when API mocks return new object references
   const catIdsKey = budgetableCategories.map((c) => c.id).join('\x00')
   const catBudgetMapKey = useMemo(
-    () => Array.from(monthBudgetMap.entries()).map(([k, v]) => `${k}:${v.amount}`).join('\x00'),
+    () =>
+      Array.from(monthBudgetMap.entries())
+        .map(([k, v]) => `${k}:${v.amount}`)
+        .join('\x00'),
     [monthBudgetMap]
   )
 
@@ -506,11 +543,12 @@ function useCategoryBudgetSection(
     const nextRows = budgetableCategories.map((cat) => {
       const comparisonItem = comparisonMap.get(cat.id)
       const draftBudget = parseBudgetDraft(drafts[cat.id] ?? '') ?? 0
-      const budget = selectedTab === 'month' ? draftBudget : comparisonItem?.amount ?? 0
+      const budget = selectedTab === 'month' ? draftBudget : (comparisonItem?.amount ?? 0)
       const spent = comparisonItem?.spent ?? 0
       const remaining = roundToTwo(budget - spent)
       const utilizationPct = budget > 0 ? roundToTwo((spent / budget) * 100) : 0
-      const rowCurrency = comparisonItem?.currency ?? monthBudgetMap.get(cat.id)?.currency ?? displayCurrency
+      const rowCurrency =
+        comparisonItem?.currency ?? monthBudgetMap.get(cat.id)?.currency ?? displayCurrency
 
       return {
         key: `cat-${cat.id}`,
@@ -554,8 +592,10 @@ function useCategoryBudgetSection(
   const summary = useMemo<BudgetSummary>(() => {
     const budget =
       selectedTab === 'month'
-        ? roundToTwo(rows.reduce((total, row) => total + (row.label === 'Unbudgeted' ? 0 : row.budget), 0))
-        : comparisonPayload?.total_budget ?? 0
+        ? roundToTwo(
+            rows.reduce((total, row) => total + (row.label === 'Unbudgeted' ? 0 : row.budget), 0)
+          )
+        : (comparisonPayload?.total_budget ?? 0)
     const spent = comparisonPayload?.total_spent ?? 0
     const remaining = roundToTwo(budget - spent)
     const utilizationPct = budget > 0 ? roundToTwo((spent / budget) * 100) : 0
@@ -596,9 +636,7 @@ export function BudgetingPage() {
             : selectedTab === 'week'
               ? derivedPeriods.week
               : derivedPeriods.day,
-      ...(selectedTab === 'month'
-        ? {}
-        : { template_period_value: derivedPeriods.month }),
+      ...(selectedTab === 'month' ? {} : { template_period_value: derivedPeriods.month }),
     }),
     [derivedPeriods, selectedTab]
   )
@@ -606,7 +644,12 @@ export function BudgetingPage() {
   const upsertBudget = useUpsertBudgetBudgetsPut()
   const deleteBudget = useDeleteBudgetBudgetsBudgetIdDelete()
 
-  const tagSection = useTagBudgetSection(selectedMonth, selectedTab, derivedPeriods, comparisonParams)
+  const tagSection = useTagBudgetSection(
+    selectedMonth,
+    selectedTab,
+    derivedPeriods,
+    comparisonParams
+  )
   const categorySection = useCategoryBudgetSection(selectedMonth, selectedTab, comparisonParams)
 
   const activePeriodLabel =
@@ -631,7 +674,8 @@ export function BudgetingPage() {
       : null
 
   const isTagLoading = tagSection.listQuery.isLoading || tagSection.comparisonQuery.isLoading
-  const isCategoryLoading = categorySection.listQuery.isLoading || categorySection.comparisonQuery.isLoading
+  const isCategoryLoading =
+    categorySection.listQuery.isLoading || categorySection.comparisonQuery.isLoading
 
   function validateDrafts(drafts: Record<string, string>, labels: string[]): string[] {
     return labels.filter((key) => {
@@ -695,7 +739,9 @@ export function BudgetingPage() {
 
       await Promise.all([
         queryClient.invalidateQueries({
-          queryKey: getListBudgetsBudgetsGetQueryKey(tagSection.tagListParams as Parameters<typeof getListBudgetsBudgetsGetQueryKey>[0]),
+          queryKey: getListBudgetsBudgetsGetQueryKey(
+            tagSection.tagListParams as Parameters<typeof getListBudgetsBudgetsGetQueryKey>[0]
+          ),
         }),
         queryClient.invalidateQueries({
           queryKey: getBudgetComparisonBudgetsComparisonGetQueryKey({
@@ -705,7 +751,11 @@ export function BudgetingPage() {
           } as Parameters<typeof getBudgetComparisonBudgetsComparisonGetQueryKey>[0]),
         }),
         queryClient.invalidateQueries({
-          queryKey: getBudgetComparisonBudgetsComparisonGetQueryKey(tagSection.tagComparisonParams as Parameters<typeof getBudgetComparisonBudgetsComparisonGetQueryKey>[0]),
+          queryKey: getBudgetComparisonBudgetsComparisonGetQueryKey(
+            tagSection.tagComparisonParams as Parameters<
+              typeof getBudgetComparisonBudgetsComparisonGetQueryKey
+            >[0]
+          ),
         }),
       ])
 
@@ -769,7 +819,9 @@ export function BudgetingPage() {
 
       await Promise.all([
         queryClient.invalidateQueries({
-          queryKey: getListBudgetsBudgetsGetQueryKey(categorySection.catListParams as Parameters<typeof getListBudgetsBudgetsGetQueryKey>[0]),
+          queryKey: getListBudgetsBudgetsGetQueryKey(
+            categorySection.catListParams as Parameters<typeof getListBudgetsBudgetsGetQueryKey>[0]
+          ),
         }),
         queryClient.invalidateQueries({
           queryKey: getBudgetComparisonBudgetsComparisonGetQueryKey({
@@ -779,7 +831,11 @@ export function BudgetingPage() {
           } as Parameters<typeof getBudgetComparisonBudgetsComparisonGetQueryKey>[0]),
         }),
         queryClient.invalidateQueries({
-          queryKey: getBudgetComparisonBudgetsComparisonGetQueryKey(categorySection.catComparisonParams as Parameters<typeof getBudgetComparisonBudgetsComparisonGetQueryKey>[0]),
+          queryKey: getBudgetComparisonBudgetsComparisonGetQueryKey(
+            categorySection.catComparisonParams as Parameters<
+              typeof getBudgetComparisonBudgetsComparisonGetQueryKey
+            >[0]
+          ),
         }),
       ])
 
@@ -790,242 +846,256 @@ export function BudgetingPage() {
   }
 
   return (
-    <div className="mx-auto flex max-w-6xl flex-col gap-8 p-6 lg:p-8">
-      <header className="flex flex-col gap-3">
-        <h1 className="text-4xl font-light tracking-tight text-zinc-900">Budgeting</h1>
-        <p className="max-w-3xl text-sm leading-6 text-zinc-500">
-          Monthly budgets are the editable source of truth. Year, week, and day views are derived
-          from those saved monthly budgets and remain read-only on this page.
-        </p>
-      </header>
+    <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        <div className="mx-auto flex max-w-6xl flex-col gap-8 p-6 lg:p-8">
+          <header className="flex flex-col gap-3">
+            <h1 className="text-4xl font-light tracking-tight text-zinc-900">Budgeting</h1>
+            <p className="max-w-3xl text-sm leading-6 text-zinc-500">
+              Monthly budgets are the editable source of truth. Year, week, and day views are
+              derived from those saved monthly budgets and remain read-only on this page.
+            </p>
+          </header>
 
-      <Card className="border-zinc-200/70 shadow-none">
-        <CardHeader className="gap-2">
-          <CardTitle className="text-xl font-medium tracking-tight text-zinc-900">
-            Budgeting Context
-          </CardTitle>
-          <CardDescription>
-            Edit the month, then review how the same saved monthly targets roll up into derived
-            year, week, and day views.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="flex flex-col gap-6">
-          <FieldGroup>
-            <Field>
-              <FieldLabel htmlFor="budget-month">Editable month</FieldLabel>
-              <FieldContent>
-                <Input
-                  id="budget-month"
-                  type="month"
-                  value={selectedMonth}
-                  onChange={(event) => setSelectedMonth(event.target.value)}
-                  className="max-w-[14rem]"
-                />
-                <FieldDescription>
-                  Save monthly budgets here. The derived tabs below use this month context for their
-                  read-only comparison views.
-                </FieldDescription>
-              </FieldContent>
-            </Field>
-            <div className="grid gap-4 md:grid-cols-3">
-              <Field>
-                <FieldLabel htmlFor="budget-derived-year">Derived year</FieldLabel>
-                <FieldContent>
-                  <Input
-                    id="budget-derived-year"
-                    value={derivedPeriods.year}
-                    readOnly
-                    className="bg-zinc-50 text-zinc-500"
-                  />
-                </FieldContent>
-              </Field>
-              <Field>
-                <FieldLabel htmlFor="budget-derived-week">Derived week</FieldLabel>
-                <FieldContent>
-                  <Input
-                    id="budget-derived-week"
-                    value={derivedPeriods.week}
-                    readOnly
-                    className="bg-zinc-50 text-zinc-500"
-                  />
-                </FieldContent>
-              </Field>
-              <Field>
-                <FieldLabel htmlFor="budget-derived-day">Derived day</FieldLabel>
-                <FieldContent>
-                  <Input
-                    id="budget-derived-day"
-                    value={derivedPeriods.day}
-                    readOnly
-                    className="bg-zinc-50 text-zinc-500"
-                  />
-                </FieldContent>
-              </Field>
-            </div>
-          </FieldGroup>
-        </CardContent>
-      </Card>
+          <Card className="border-zinc-200/70 shadow-none">
+            <CardHeader className="gap-2">
+              <CardTitle className="text-xl font-medium tracking-tight text-zinc-900">
+                Budgeting Context
+              </CardTitle>
+              <CardDescription>
+                Edit the month, then review how the same saved monthly targets roll up into derived
+                year, week, and day views.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="flex flex-col gap-6">
+              <FieldGroup>
+                <Field>
+                  <FieldLabel htmlFor="budget-month">Editable month</FieldLabel>
+                  <FieldContent>
+                    <Input
+                      id="budget-month"
+                      type="month"
+                      value={selectedMonth}
+                      onChange={(event) => setSelectedMonth(event.target.value)}
+                      className="max-w-[14rem]"
+                    />
+                    <FieldDescription>
+                      Save monthly budgets here. The derived tabs below use this month context for
+                      their read-only comparison views.
+                    </FieldDescription>
+                  </FieldContent>
+                </Field>
+                <div className="grid gap-4 md:grid-cols-3">
+                  <Field>
+                    <FieldLabel htmlFor="budget-derived-year">Derived year</FieldLabel>
+                    <FieldContent>
+                      <Input
+                        id="budget-derived-year"
+                        value={derivedPeriods.year}
+                        readOnly
+                        className="bg-zinc-50 text-zinc-500"
+                      />
+                    </FieldContent>
+                  </Field>
+                  <Field>
+                    <FieldLabel htmlFor="budget-derived-week">Derived week</FieldLabel>
+                    <FieldContent>
+                      <Input
+                        id="budget-derived-week"
+                        value={derivedPeriods.week}
+                        readOnly
+                        className="bg-zinc-50 text-zinc-500"
+                      />
+                    </FieldContent>
+                  </Field>
+                  <Field>
+                    <FieldLabel htmlFor="budget-derived-day">Derived day</FieldLabel>
+                    <FieldContent>
+                      <Input
+                        id="budget-derived-day"
+                        value={derivedPeriods.day}
+                        readOnly
+                        className="bg-zinc-50 text-zinc-500"
+                      />
+                    </FieldContent>
+                  </Field>
+                </div>
+              </FieldGroup>
+            </CardContent>
+          </Card>
 
-      <Tabs
-        value={selectedTab}
-        onValueChange={(value) => {
-          if (isPeriodTab(value)) {
-            setSelectedTab(value)
-          }
-        }}
-        className="flex flex-col gap-6"
-      >
-        <TabsList className="grid w-full max-w-md grid-cols-4">
-          {PERIOD_TABS.map((tab) => (
-            <TabsTrigger key={tab.value} value={tab.value}>
-              {tab.label}
-            </TabsTrigger>
-          ))}
-        </TabsList>
+          <Tabs
+            value={selectedTab}
+            onValueChange={(value) => {
+              if (isPeriodTab(value)) {
+                setSelectedTab(value)
+              }
+            }}
+            className="flex flex-col gap-6"
+          >
+            <TabsList className="grid w-full max-w-md grid-cols-4">
+              {PERIOD_TABS.map((tab) => (
+                <TabsTrigger key={tab.value} value={tab.value}>
+                  {tab.label}
+                </TabsTrigger>
+              ))}
+            </TabsList>
 
-        <TabsContent value={selectedTab} className="mt-0 flex flex-col gap-8">
-          <Alert className="border-zinc-200/70 bg-zinc-50">
-            <AlertTitle>{selectedTab === 'month' ? 'Editable monthly source' : 'Derived view'}</AlertTitle>
-            <AlertDescription>
-              {selectedTab === 'month'
-                ? `Edit the monthly targets for ${derivedPeriods.monthLabel}. Year, week, and day tabs roll up targets using the month you set above as the template.`
-                : `${PERIOD_TABS.find((tab) => tab.value === selectedTab)?.label} targets for ${activePeriodLabel} repeat the amounts saved for ${derivedPeriods.monthLabel} across each calendar month in this window (then prorated to the week or day where needed). Spending always matches the real dates.`}
-            </AlertDescription>
-          </Alert>
-
-          {/* ── Business Tag Budgets ─────────────────────────────────────── */}
-          <section className="flex flex-col gap-4">
-            <div className="flex items-center justify-between">
-              <div>
-                <h2 className="text-lg font-medium tracking-tight text-zinc-900">Business Tag Budgets</h2>
-                <p className="text-sm text-zinc-500">
-                  Monthly spending targets by business tag (固定支出 / 日常开支 / 意外支出 and any custom tags).
-                </p>
-              </div>
-              {selectedTab === 'month' && (
-                <Button
-                  type="button"
-                  size="sm"
-                  onClick={handleSaveTagBudgets}
-                  disabled={upsertBudget.isPending || deleteBudget.isPending}
-                >
-                  Save Tag Budgets
-                </Button>
-              )}
-            </div>
-
-            {tagErrorMessage ? (
-              <Alert variant="destructive">
-                <AlertTitle>Tag budget data unavailable</AlertTitle>
-                <AlertDescription>{tagErrorMessage}</AlertDescription>
+            <TabsContent value={selectedTab} className="mt-0 flex flex-col gap-8">
+              <Alert className="border-zinc-200/70 bg-zinc-50">
+                <AlertTitle>
+                  {selectedTab === 'month' ? 'Editable monthly source' : 'Derived view'}
+                </AlertTitle>
+                <AlertDescription>
+                  {selectedTab === 'month'
+                    ? `Edit the monthly targets for ${derivedPeriods.monthLabel}. Year, week, and day tabs roll up targets using the month you set above as the template.`
+                    : `${PERIOD_TABS.find((tab) => tab.value === selectedTab)?.label} targets for ${activePeriodLabel} repeat the amounts saved for ${derivedPeriods.monthLabel} across each calendar month in this window (then prorated to the week or day where needed). Spending always matches the real dates.`}
+                </AlertDescription>
               </Alert>
-            ) : null}
 
-            {isTagLoading ? (
-              <BudgetingPageSkeleton />
-            ) : (
-              <>
-                <BudgetSummaryCards
-                  budget={tagSection.summary.budget}
-                  spent={tagSection.summary.spent}
-                  remaining={tagSection.summary.remaining}
-                  utilizationPct={tagSection.summary.utilizationPct}
-                  currency={tagSection.displayCurrency}
-                  periodLabel={`${PERIOD_TABS.find((tab) => tab.value === selectedTab)?.label}: ${activePeriodLabel}`}
-                  budgetFooter={
-                    selectedTab === 'month'
-                      ? 'Saved monthly targets'
-                      : `Template: ${derivedPeriods.monthLabel}`
-                  }
-                />
+              {/* ── Business Tag Budgets ─────────────────────────────────────── */}
+              <section className="flex flex-col gap-4">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <h2 className="text-lg font-medium tracking-tight text-zinc-900">
+                      Business Tag Budgets
+                    </h2>
+                    <p className="text-sm text-zinc-500">
+                      Monthly spending targets by business tag (固定支出 / 日常开支 / 意外支出 and
+                      any custom tags).
+                    </p>
+                  </div>
+                  {selectedTab === 'month' && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      onClick={handleSaveTagBudgets}
+                      disabled={upsertBudget.isPending || deleteBudget.isPending}
+                    >
+                      Save Tag Budgets
+                    </Button>
+                  )}
+                </div>
 
-                <Card className="border-zinc-200/70 shadow-none">
-                  <CardHeader className="gap-2">
-                    <CardTitle className="text-xl font-medium tracking-tight text-zinc-900">
-                      Tag Scope Budgets
-                    </CardTitle>
-                    <CardDescription>
-                      Rows cover business tag budgets. Unbudgeted appears only when comparison
-                      data finds spending without a matching budget tag.
-                    </CardDescription>
-                  </CardHeader>
-                  <CardContent className="pt-0">
-                    <BudgetScopeTable rows={tagSection.rows} />
-                  </CardContent>
-                </Card>
-              </>
-            )}
-          </section>
+                {tagErrorMessage ? (
+                  <Alert variant="destructive">
+                    <AlertTitle>Tag budget data unavailable</AlertTitle>
+                    <AlertDescription>{tagErrorMessage}</AlertDescription>
+                  </Alert>
+                ) : null}
 
-          {/* ── Root Category Budgets ────────────────────────────────────── */}
-          <section className="flex flex-col gap-4">
-            <div className="flex items-center justify-between">
-              <div>
-                <h2 className="text-lg font-medium tracking-tight text-zinc-900">Root Category Budgets</h2>
-                <p className="text-sm text-zinc-500">Monthly spending targets by top-level expense category.</p>
-              </div>
-              {selectedTab === 'month' && (
-                <Button
-                  type="button"
-                  size="sm"
-                  onClick={handleSaveCategoryBudgets}
-                  disabled={upsertBudget.isPending || deleteBudget.isPending}
-                >
-                  Save Category Budgets
-                </Button>
-              )}
-            </div>
+                {isTagLoading ? (
+                  <BudgetingPageSkeleton />
+                ) : (
+                  <>
+                    <BudgetSummaryCards
+                      budget={tagSection.summary.budget}
+                      spent={tagSection.summary.spent}
+                      remaining={tagSection.summary.remaining}
+                      utilizationPct={tagSection.summary.utilizationPct}
+                      currency={tagSection.displayCurrency}
+                      periodLabel={`${PERIOD_TABS.find((tab) => tab.value === selectedTab)?.label}: ${activePeriodLabel}`}
+                      budgetFooter={
+                        selectedTab === 'month'
+                          ? 'Saved monthly targets'
+                          : `Template: ${derivedPeriods.monthLabel}`
+                      }
+                    />
 
-            {categoryErrorMessage ? (
-              <Alert variant="destructive">
-                <AlertTitle>Category budget data unavailable</AlertTitle>
-                <AlertDescription>{categoryErrorMessage}</AlertDescription>
-              </Alert>
-            ) : null}
+                    <Card className="border-zinc-200/70 shadow-none">
+                      <CardHeader className="gap-2">
+                        <CardTitle className="text-xl font-medium tracking-tight text-zinc-900">
+                          Tag Scope Budgets
+                        </CardTitle>
+                        <CardDescription>
+                          Rows cover business tag budgets. Unbudgeted appears only when comparison
+                          data finds spending without a matching budget tag.
+                        </CardDescription>
+                      </CardHeader>
+                      <CardContent className="pt-0">
+                        <BudgetScopeTable rows={tagSection.rows} />
+                      </CardContent>
+                    </Card>
+                  </>
+                )}
+              </section>
 
-            {isCategoryLoading ? (
-              <BudgetingPageSkeleton />
-            ) : categorySection.budgetableCategories.length === 0 ? (
-              <Card className="border-zinc-200/70 shadow-none">
-                <CardContent className="py-8 text-center text-sm text-zinc-500">
-                  No budgetable root expense categories found. Add expense categories to enable category budgets.
-                </CardContent>
-              </Card>
-            ) : (
-              <>
-                <BudgetSummaryCards
-                  budget={categorySection.summary.budget}
-                  spent={categorySection.summary.spent}
-                  remaining={categorySection.summary.remaining}
-                  utilizationPct={categorySection.summary.utilizationPct}
-                  currency={categorySection.displayCurrency}
-                  periodLabel={`${PERIOD_TABS.find((tab) => tab.value === selectedTab)?.label}: ${activePeriodLabel}`}
-                  budgetFooter={
-                    selectedTab === 'month'
-                      ? 'Saved monthly targets'
-                      : `Template: ${derivedPeriods.monthLabel}`
-                  }
-                />
+              {/* ── Root Category Budgets ────────────────────────────────────── */}
+              <section className="flex flex-col gap-4">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <h2 className="text-lg font-medium tracking-tight text-zinc-900">
+                      Root Category Budgets
+                    </h2>
+                    <p className="text-sm text-zinc-500">
+                      Monthly spending targets by top-level expense category.
+                    </p>
+                  </div>
+                  {selectedTab === 'month' && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      onClick={handleSaveCategoryBudgets}
+                      disabled={upsertBudget.isPending || deleteBudget.isPending}
+                    >
+                      Save Category Budgets
+                    </Button>
+                  )}
+                </div>
 
-                <Card className="border-zinc-200/70 shadow-none">
-                  <CardHeader className="gap-2">
-                    <CardTitle className="text-xl font-medium tracking-tight text-zinc-900">
-                      Category Scope Budgets
-                    </CardTitle>
-                    <CardDescription>
-                      Rows cover root expense categories. Unbudgeted appears only when comparison
-                      data finds spending without a matching category budget.
-                    </CardDescription>
-                  </CardHeader>
-                  <CardContent className="pt-0">
-                    <BudgetScopeTable rows={categorySection.rows} />
-                  </CardContent>
-                </Card>
-              </>
-            )}
-          </section>
-        </TabsContent>
-      </Tabs>
+                {categoryErrorMessage ? (
+                  <Alert variant="destructive">
+                    <AlertTitle>Category budget data unavailable</AlertTitle>
+                    <AlertDescription>{categoryErrorMessage}</AlertDescription>
+                  </Alert>
+                ) : null}
+
+                {isCategoryLoading ? (
+                  <BudgetingPageSkeleton />
+                ) : categorySection.budgetableCategories.length === 0 ? (
+                  <Card className="border-zinc-200/70 shadow-none">
+                    <CardContent className="py-8 text-center text-sm text-zinc-500">
+                      No budgetable root expense categories found. Add expense categories to enable
+                      category budgets.
+                    </CardContent>
+                  </Card>
+                ) : (
+                  <>
+                    <BudgetSummaryCards
+                      budget={categorySection.summary.budget}
+                      spent={categorySection.summary.spent}
+                      remaining={categorySection.summary.remaining}
+                      utilizationPct={categorySection.summary.utilizationPct}
+                      currency={categorySection.displayCurrency}
+                      periodLabel={`${PERIOD_TABS.find((tab) => tab.value === selectedTab)?.label}: ${activePeriodLabel}`}
+                      budgetFooter={
+                        selectedTab === 'month'
+                          ? 'Saved monthly targets'
+                          : `Template: ${derivedPeriods.monthLabel}`
+                      }
+                    />
+
+                    <Card className="border-zinc-200/70 shadow-none">
+                      <CardHeader className="gap-2">
+                        <CardTitle className="text-xl font-medium tracking-tight text-zinc-900">
+                          Category Scope Budgets
+                        </CardTitle>
+                        <CardDescription>
+                          Rows cover root expense categories. Unbudgeted appears only when
+                          comparison data finds spending without a matching category budget.
+                        </CardDescription>
+                      </CardHeader>
+                      <CardContent className="pt-0">
+                        <BudgetScopeTable rows={categorySection.rows} />
+                      </CardContent>
+                    </Card>
+                  </>
+                )}
+              </section>
+            </TabsContent>
+          </Tabs>
+        </div>
+      </div>
     </div>
   )
 }

@@ -1,4 +1,3 @@
-import { SidebarLedgerQuickEntry } from '@/components/layout/SidebarLedgerQuickEntry'
 import { cn } from '@/lib/utils'
 import { WeatherIcon } from '@/pages/ChatPage/ContextBar'
 import { useEnvironmentContext } from '@/pages/ChatPage/useEnvironmentContext'
@@ -271,7 +270,7 @@ function AppLayoutTopBar({
   return (
     <header
       className={cn(
-        'relative flex h-8 select-none items-center justify-between rounded-[10px] border border-zinc-200/50 bg-white/80 px-4 backdrop-blur-md'
+        'relative mb-3.5 flex h-10 select-none items-center justify-between rounded-[10px] border border-zinc-200/50 bg-white/80 px-4 backdrop-blur-md'
       )}
     >
       <div className="flex items-center gap-4">
@@ -387,15 +386,14 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
         </div>
 
         <SidebarNavSections pathname={location.pathname} onNavigate={closeMobileMenu} />
-        <SidebarLedgerQuickEntry />
       </aside>
 
       {/* ==========================================
           MAIN CONTENT AREA (Outlet)
           ========================================== */}
-      <div className="relative z-0 flex min-w-0 flex-1 flex-col overflow-hidden bg-[#F3F4F3] pr-2 pb-2 md:z-10">
+      <div className="relative z-0 flex min-w-0 flex-1 flex-col overflow-hidden bg-[#F3F4F3] pr-0 pb-6 md:z-10">
         {/* TopBar: high z on desktop so flex sidebar never paints over the date strip; mobile stays below drawer (z-50) */}
-        <div className="relative z-40 shrink-0 select-none pt-2.5 pb-3.5 md:z-[100]">
+        <div className="relative z-40 shrink-0 select-none pt-2.5 pb-0 md:z-[100]">
           <AppLayoutTopBar
             currentDate={currentDate}
             env={env}
@@ -407,8 +405,10 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
         </div>
 
         {/* Page Content Container (Card-like) */}
-        <main className="relative flex min-h-0 flex-1 flex-col overflow-y-auto rounded-[10px] border border-zinc-200/50 bg-white">
-          <Outlet />
+        <main className="relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-[10px] border border-zinc-200/50 bg-white">
+          <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+            <Outlet />
+          </div>
         </main>
       </div>
     </div>

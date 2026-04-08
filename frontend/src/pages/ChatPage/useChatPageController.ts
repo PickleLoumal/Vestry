@@ -1,5 +1,5 @@
 import { transactionKeys } from '@/components/transactions/api'
-import { ApiError, type QuantReport, customFetch } from '@/shared/api'
+import { ApiError, customFetch } from '@/shared/api'
 import { useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react'
 import { chatPageActions, chatPageReducer } from './chatPageReducer'
@@ -58,31 +58,9 @@ export function useChatPageController() {
     activeSessionIdRef.current = sessionId
   }, [sessionId])
 
-  const [quantMetrics, setQuantMetrics] = useState<QuantReport['metrics'] | null>(null)
   const [sessionRefreshTrigger, setSessionRefreshTrigger] = useState(0)
   const requestStartedHandlerRef = useRef<() => void>(() => {})
   const [chatHistory, dispatchChatHistory] = useReducer(chatPageReducer, [])
-
-  useEffect(() => {
-    const fetchQuantMetrics = async () => {
-      try {
-        const data = await customFetch<QuantReport>('/quant/deepscan', {
-          method: 'POST',
-          body: { cash_flow_months: 3 },
-        })
-
-        if (data.metrics) {
-          setQuantMetrics(data.metrics)
-        } else {
-          console.log('Initial metrics fetch failed, will populate on first query')
-        }
-      } catch {
-        console.log('Initial metrics parse failed')
-      }
-    }
-
-    void fetchQuantMetrics()
-  }, [])
 
   const handleCurrentRequestSettled = useCallback(() => {
     setSessionRefreshTrigger((prev) => prev + 1)
@@ -328,7 +306,6 @@ export function useChatPageController() {
     setModelPreference,
     sessionId,
     sessionRefreshTrigger,
-    quantMetrics,
     chatHistory,
     isProcessing,
     isEmptySession,

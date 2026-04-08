@@ -1,9 +1,9 @@
 import mastercardSymbolUrl from '@/assets/cards/mastercard-symbol.svg'
 import visaLogoUrl from '@/assets/cards/visa-logo.svg'
-import { MonthlyDayPickerField } from '@/components/accounts/MonthlyDayPickerField'
 import { AccountsOverviewSection } from '@/components/accounts/AccountsOverviewSection'
 import { AccountsWorkspaceHeader } from '@/components/accounts/AccountsWorkspaceHeader'
 import { resolveCardNetwork } from '@/components/accounts/CreditCardVisual'
+import { MonthlyDayPickerField } from '@/components/accounts/MonthlyDayPickerField'
 import { Button } from '@/components/ui/Button'
 import { Card, CardContent } from '@/components/ui/Card'
 import { Input } from '@/components/ui/Input'
@@ -194,7 +194,7 @@ export function AccountsPage() {
   }, [accounts])
 
   return (
-    <div className="bg-white font-sans text-foreground">
+    <div className="flex min-h-0 flex-1 flex-col bg-white font-sans text-foreground">
       <AccountsWorkspaceHeader
         breadcrumbs={[{ label: 'Accounts' }]}
         actions={
@@ -211,135 +211,137 @@ export function AccountsPage() {
         }
       />
 
-      <main className="p-6 lg:p-8 select-none [&_input]:select-text [&_textarea]:select-text">
-        {!canonicalLedger ? (
-          <Card className="border-dashed">
-            <CardContent className="flex flex-col items-center p-12 text-center">
-              <TokensIcon className="mb-4 size-8 text-muted-foreground" aria-hidden />
-              <h3 className="mb-1 text-sm font-medium">System Not Initialized</h3>
-              <p className="text-sm text-muted-foreground">
-                Please initialize the system to start creating accounts.
-              </p>
-            </CardContent>
-          </Card>
-        ) : accounts.length === 0 ? (
-          <Card className="border-dashed">
-            <CardContent className="flex flex-col items-center gap-3 p-12 text-center">
-              <CardStackIcon className="size-8 text-muted-foreground" aria-hidden />
-              <div className="space-y-1">
-                <h3 className="text-sm font-medium">No Accounts Yet</h3>
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        <main className="p-6 lg:p-8 select-none [&_input]:select-text [&_textarea]:select-text">
+          {!canonicalLedger ? (
+            <Card className="border-dashed">
+              <CardContent className="flex flex-col items-center p-12 text-center">
+                <TokensIcon className="mb-4 size-8 text-muted-foreground" aria-hidden />
+                <h3 className="mb-1 text-sm font-medium">System Not Initialized</h3>
                 <p className="text-sm text-muted-foreground">
-                  Create your first account to start building the overview.
+                  Please initialize the system to start creating accounts.
                 </p>
-              </div>
-            </CardContent>
-          </Card>
-        ) : (
-          <div className="flex flex-col gap-6">
-            <AccountsOverviewSection ledger={canonicalLedger} accounts={accounts} />
+              </CardContent>
+            </Card>
+          ) : accounts.length === 0 ? (
+            <Card className="border-dashed">
+              <CardContent className="flex flex-col items-center gap-3 p-12 text-center">
+                <CardStackIcon className="size-8 text-muted-foreground" aria-hidden />
+                <div className="space-y-1">
+                  <h3 className="text-sm font-medium">No Accounts Yet</h3>
+                  <p className="text-sm text-muted-foreground">
+                    Create your first account to start building the overview.
+                  </p>
+                </div>
+              </CardContent>
+            </Card>
+          ) : (
+            <div className="flex flex-col gap-6">
+              <AccountsOverviewSection ledger={canonicalLedger} accounts={accounts} />
 
-            <div className="flex flex-col gap-8 mt-4">
-              {(['asset', 'liability', 'income', 'expense'] as const).map((type) => {
-                const group = groupedAccounts[type]
-                if (group.length === 0) return null
-                const config = ACCOUNT_TYPES.find((t) => t.value === type) ?? ACCOUNT_TYPES[0]
-                const Icon = config.icon
+              <div className="flex flex-col gap-8 mt-4">
+                {(['asset', 'liability', 'income', 'expense'] as const).map((type) => {
+                  const group = groupedAccounts[type]
+                  if (group.length === 0) return null
+                  const config = ACCOUNT_TYPES.find((t) => t.value === type) ?? ACCOUNT_TYPES[0]
+                  const Icon = config.icon
 
-                return (
-                  <div key={type} className="flex flex-col gap-3">
-                    <div className="flex items-center gap-2 px-1">
-                      <Icon className="size-4 shrink-0 text-zinc-500" aria-hidden />
-                      <h3 className="text-sm font-medium text-zinc-900">{config.label}</h3>
-                      <span className="text-xs text-zinc-400 tabular-nums">{group.length}</span>
-                    </div>
-                    <div className="flex flex-col rounded-xl border border-zinc-200 bg-white overflow-hidden shadow-sm">
-                      {/* biome-ignore lint/complexity/noExcessiveCognitiveComplexity: keep account-row rendering inline until the page is split into smaller presentation components. */}
-                      {group.map((account, i) => {
-                        const network = resolveCardNetwork(account.card_network, account.name)
-                        const isVisa = network === 'visa'
-                        const isMC = network === 'mastercard'
-                        const isCreditCard = account.subtype === 'credit_card'
-                        const creditLimit = account.credit_card?.credit_limit
-                        const utilizationPct = account.credit_card?.utilization_pct
+                  return (
+                    <div key={type} className="flex flex-col gap-3">
+                      <div className="flex items-center gap-2 px-1">
+                        <Icon className="size-4 shrink-0 text-zinc-500" aria-hidden />
+                        <h3 className="text-sm font-medium text-zinc-900">{config.label}</h3>
+                        <span className="text-xs text-zinc-400 tabular-nums">{group.length}</span>
+                      </div>
+                      <div className="flex flex-col rounded-xl border border-zinc-200 bg-white overflow-hidden shadow-sm">
+                        {/* biome-ignore lint/complexity/noExcessiveCognitiveComplexity: keep account-row rendering inline until the page is split into smaller presentation components. */}
+                        {group.map((account, i) => {
+                          const network = resolveCardNetwork(account.card_network, account.name)
+                          const isVisa = network === 'visa'
+                          const isMC = network === 'mastercard'
+                          const isCreditCard = account.subtype === 'credit_card'
+                          const creditLimit = account.credit_card?.credit_limit
+                          const utilizationPct = account.credit_card?.utilization_pct
 
-                        return (
-                          <Link
-                            key={account.id}
-                            to={`/accounts/${account.id}`}
-                            className={cn(
-                              'flex items-center justify-between p-4 hover:bg-zinc-50 transition-colors',
-                              i !== group.length - 1 && 'border-b border-zinc-100'
-                            )}
-                          >
-                            <div className="flex items-center gap-4">
-                              <div className="flex size-10 shrink-0 items-center justify-center rounded-full bg-zinc-100 border border-zinc-200/50">
-                                {isVisa ? (
-                                  <img src={visaLogoUrl} alt="Visa" className="w-6 opacity-90" />
-                                ) : isMC ? (
-                                  <img
-                                    src={mastercardSymbolUrl}
-                                    alt="Mastercard"
-                                    className="w-6 opacity-90"
-                                  />
-                                ) : (
-                                  <Icon className="size-4 text-zinc-600" />
-                                )}
-                              </div>
-                              <div className="flex flex-col">
-                                <span className="text-sm font-medium text-zinc-900">
-                                  {account.name}
-                                </span>
-                                <div className="flex items-center gap-2 text-xs text-zinc-500">
-                                  <span>{account.currency_code}</span>
-                                  {account.subtype ? (
-                                    <>
-                                      <span className="text-zinc-300">•</span>
-                                      <span>{account.subtype.replaceAll('_', ' ')}</span>
-                                    </>
-                                  ) : null}
-                                  {isCreditCard && typeof creditLimit === 'number' ? (
-                                    <>
-                                      <span className="text-zinc-300">•</span>
-                                      <span>
-                                        Limit {formatMoney(creditLimit, account.currency_code)}
-                                      </span>
-                                    </>
-                                  ) : null}
-                                  {isCreditCard && typeof utilizationPct === 'number' ? (
-                                    <>
-                                      <span className="text-zinc-300">•</span>
-                                      <span>{utilizationPct.toFixed(0)}% used</span>
-                                    </>
-                                  ) : null}
-                                  {!account.include_net_worth && (
-                                    <>
-                                      <span className="text-zinc-300">•</span>
-                                      <span>Excluded</span>
-                                    </>
+                          return (
+                            <Link
+                              key={account.id}
+                              to={`/accounts/${account.id}`}
+                              className={cn(
+                                'flex items-center justify-between p-4 hover:bg-zinc-50 transition-colors',
+                                i !== group.length - 1 && 'border-b border-zinc-100'
+                              )}
+                            >
+                              <div className="flex items-center gap-4">
+                                <div className="flex size-10 shrink-0 items-center justify-center rounded-full bg-zinc-100 border border-zinc-200/50">
+                                  {isVisa ? (
+                                    <img src={visaLogoUrl} alt="Visa" className="w-6 opacity-90" />
+                                  ) : isMC ? (
+                                    <img
+                                      src={mastercardSymbolUrl}
+                                      alt="Mastercard"
+                                      className="w-6 opacity-90"
+                                    />
+                                  ) : (
+                                    <Icon className="size-4 text-zinc-600" />
                                   )}
                                 </div>
+                                <div className="flex flex-col">
+                                  <span className="text-sm font-medium text-zinc-900">
+                                    {account.name}
+                                  </span>
+                                  <div className="flex items-center gap-2 text-xs text-zinc-500">
+                                    <span>{account.currency_code}</span>
+                                    {account.subtype ? (
+                                      <>
+                                        <span className="text-zinc-300">•</span>
+                                        <span>{account.subtype.replaceAll('_', ' ')}</span>
+                                      </>
+                                    ) : null}
+                                    {isCreditCard && typeof creditLimit === 'number' ? (
+                                      <>
+                                        <span className="text-zinc-300">•</span>
+                                        <span>
+                                          Limit {formatMoney(creditLimit, account.currency_code)}
+                                        </span>
+                                      </>
+                                    ) : null}
+                                    {isCreditCard && typeof utilizationPct === 'number' ? (
+                                      <>
+                                        <span className="text-zinc-300">•</span>
+                                        <span>{utilizationPct.toFixed(0)}% used</span>
+                                      </>
+                                    ) : null}
+                                    {!account.include_net_worth && (
+                                      <>
+                                        <span className="text-zinc-300">•</span>
+                                        <span>Excluded</span>
+                                      </>
+                                    )}
+                                  </div>
+                                </div>
                               </div>
-                            </div>
-                            <div className="flex items-center gap-4">
-                              <span className="text-sm font-medium tabular-nums text-zinc-900">
-                                {formatMoney(account.current_balance, account.currency_code)}
-                              </span>
-                              <ChevronRightIcon
-                                className="size-4 shrink-0 text-zinc-400"
-                                aria-hidden
-                              />
-                            </div>
-                          </Link>
-                        )
-                      })}
+                              <div className="flex items-center gap-4">
+                                <span className="text-sm font-medium tabular-nums text-zinc-900">
+                                  {formatMoney(account.current_balance, account.currency_code)}
+                                </span>
+                                <ChevronRightIcon
+                                  className="size-4 shrink-0 text-zinc-400"
+                                  aria-hidden
+                                />
+                              </div>
+                            </Link>
+                          )
+                        })}
+                      </div>
                     </div>
-                  </div>
-                )
-              })}
+                  )
+                })}
+              </div>
             </div>
-          </div>
-        )}
-      </main>
+          )}
+        </main>
+      </div>
 
       <Dialog
         open={dialogOpen}

@@ -56,6 +56,14 @@ class ExpenseOverviewDayCategory(BaseModel):
         description="Ledger category path; used client-side for icon / label",
     )
     amount: float = Field(..., description="Amount in base currency that day")
+    category_id: str | None = Field(
+        default=None,
+        description="Ledger category UUID when known; aligns breakdown with transaction rows",
+    )
+    icon_key: str | None = Field(
+        default=None,
+        description="Persisted Lucide icon name from Category row; matches transaction list",
+    )
 
 
 class ExpenseOverviewDayPoint(BaseModel):

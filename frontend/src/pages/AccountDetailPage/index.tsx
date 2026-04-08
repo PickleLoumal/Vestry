@@ -12,9 +12,9 @@ import {
   type AccountActivityPeriod,
   AccountActivityStatCard,
 } from '@/components/accounts/AccountActivityStatCard'
-import { MonthlyDayPickerField } from '@/components/accounts/MonthlyDayPickerField'
 import { AccountsWorkspaceHeader } from '@/components/accounts/AccountsWorkspaceHeader'
 import { resolveCardNetwork } from '@/components/accounts/CreditCardVisual'
+import { MonthlyDayPickerField } from '@/components/accounts/MonthlyDayPickerField'
 import { AccountTransactionEditForm } from '@/components/transactions/AccountTransactionEditForm'
 import {
   transactionKeys,
@@ -29,6 +29,14 @@ import {
 } from '@/components/transactions/types'
 import { Button } from '@/components/ui/Button'
 import { Input } from '@/components/ui/Input'
+import {
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/Select'
 import {
   Dialog,
   DialogContent,
@@ -46,14 +54,6 @@ import {
   PaginationNext,
   PaginationPrevious,
 } from '@/components/ui/pagination'
-import {
-  Select,
-  SelectContent,
-  SelectGroup,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/Select'
 import {
   Table,
   TableBody,
@@ -687,12 +687,12 @@ export function AccountDetailPage() {
   }
 
   return (
-    <div className="flex h-full flex-col bg-white font-sans text-foreground">
+    <div className="flex min-h-0 flex-1 flex-col bg-white font-sans text-foreground">
       <AccountsWorkspaceHeader
         breadcrumbs={[{ label: 'Accounts', to: '/accounts' }, { label: account.name }]}
       />
 
-      <main className="flex-1 overflow-y-auto p-6 lg:p-8 select-none [&_input]:select-text [&_textarea]:select-text">
+      <main className="min-h-0 flex-1 overflow-y-auto p-6 lg:p-8 select-none [&_input]:select-text [&_textarea]:select-text">
         {/* New Header Section */}
         <div className="mb-8 flex flex-col xl:flex-row gap-12 xl:items-center rounded-[24px] bg-[#F3F4F3] p-8 shadow-[0_1px_1px_rgb(0_0_0/0.04)]">
           {/* Left: Card */}

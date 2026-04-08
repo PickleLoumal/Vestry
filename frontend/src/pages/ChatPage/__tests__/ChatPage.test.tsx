@@ -96,10 +96,6 @@ vi.mock('../ThinkingBlock', () => ({
   ),
 }))
 
-vi.mock('../WealthSidebar', () => ({
-  WealthSidebar: () => <div data-testid="wealth-sidebar" />,
-}))
-
 vi.mock('@/components/ui/GradualBlur', () => ({
   default: () => <div data-testid="gradual-blur" />,
 }))

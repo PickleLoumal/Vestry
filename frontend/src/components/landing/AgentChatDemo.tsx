@@ -5,7 +5,6 @@ import { AnimatePresence, motion } from 'framer-motion'
 import { useEffect, useRef, useState } from 'react'
 import { ChatInput } from '../../pages/ChatPage/ChatInput'
 import { TranscriptRow } from '../../pages/ChatPage/TranscriptRow'
-import { WealthSidebar } from '../../pages/ChatPage/WealthSidebar'
 import type { ChatMessage } from '../../pages/ChatPage/types'
 
 // ------------------------------------------------------------------
@@ -1643,32 +1642,6 @@ const SCENARIOS: DemoScenario[] = [
   },
 ]
 
-// Mock Wealth Metrics
-const MOCK_METRICS = {
-  net_worth: {
-    total_assets: 2450320,
-    total_liabilities: 0,
-    net_worth: 2450320,
-    mom_change: 1.2,
-    assets_breakdown: [
-      { name: 'HSBC Savings', value: 450000, allocation: 18 },
-      { name: 'IBKR Portfolio', value: 1200000, allocation: 49 },
-      { name: 'Time Deposits', value: 800320, allocation: 33 },
-    ],
-  },
-  burn_rate: {
-    mean: 58000,
-    median: 55000,
-    std: 5000,
-    volatility: 'Low',
-  },
-  survival_runway: {
-    months: 14.2,
-    status: 'Safe',
-  },
-  savings_rate: 32.5,
-}
-
 // ------------------------------------------------------------------
 // SUB-COMPONENTS (Mocked for Demo)
 // ------------------------------------------------------------------
@@ -2024,13 +1997,6 @@ export function AgentChatDemo() {
             </>
           )}
         </main>
-
-        {/* RIGHT COLUMN: Wealth Sidebar */}
-        <aside className="w-[320px] hidden xl:flex flex-col flex-shrink-0 border-l border-zinc-100 bg-white min-h-0">
-          <div className="flex-1 overflow-y-auto scrollbar-hide">
-            <WealthSidebar quantMetrics={MOCK_METRICS as any} />
-          </div>
-        </aside>
       </div>
     </div>
   )

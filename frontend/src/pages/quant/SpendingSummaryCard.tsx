@@ -345,7 +345,10 @@ export function SpendingSummaryCard({
                               >
                                 {focusDayCategories.map((c, i) => {
                                   const label = iconLabelFromCategoryPath(c.category_path)
-                                  const Icon = resolveCategoryIcon({ label })
+                                  const Icon = resolveCategoryIcon({
+                                    iconKey: c.icon_key,
+                                    label,
+                                  })
                                   return (
                                     <Avatar
                                       key={`${c.category_path}-${i}`}

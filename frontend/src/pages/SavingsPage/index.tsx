@@ -19,8 +19,8 @@ export function SavingsPage() {
   const totalTarget = piggyBanks.reduce((sum, pb) => sum + (pb.target_amount || 0), 0)
 
   return (
-    <div className="min-h-screen bg-white text-zinc-900 font-sans selection:bg-zinc-900 selection:text-white">
-      <main className="pt-[120px] pb-24 px-8 lg:px-16 min-h-screen relative">
+    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-white font-sans text-zinc-900 selection:bg-zinc-900 selection:text-white">
+      <main className="relative flex-1 px-8 pb-24 pt-10 lg:px-16 lg:pt-12">
         {/* Background Texture */}
         <div className="fixed inset-0 bg-noise opacity-50 pointer-events-none z-0" />
 

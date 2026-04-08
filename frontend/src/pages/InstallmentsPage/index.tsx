@@ -219,7 +219,7 @@ export function InstallmentsPage() {
       : undefined
 
   return (
-    <div className="min-h-screen bg-white pt-[54px] font-sans text-[16px] font-normal tracking-[-0.01em] text-zinc-900 selection:bg-zinc-900 selection:text-white">
+    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-white font-sans text-[16px] font-normal tracking-[-0.01em] text-zinc-900 selection:bg-zinc-900 selection:text-white">
       <main className="px-8 pb-24 pt-12 lg:px-16 lg:pt-20">
         <div className="mx-auto max-w-7xl space-y-20">
           <motion.header

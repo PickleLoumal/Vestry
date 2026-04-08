@@ -189,8 +189,8 @@ export function CategoriesPage() {
   }
 
   return (
-    <div className="bg-white font-sans text-foreground">
-      <div className="sticky top-0 z-10 flex select-none items-center justify-end border-b border-border bg-white/95 px-6 py-3 backdrop-blur supports-[backdrop-filter]:bg-white/60">
+    <div className="flex min-h-0 flex-1 flex-col bg-white font-sans text-foreground">
+      <div className="z-10 flex shrink-0 select-none items-center justify-end border-b border-border bg-white/95 px-6 py-3 backdrop-blur supports-[backdrop-filter]:bg-white/60">
         <Button
           type="button"
           size="sm"
@@ -203,37 +203,39 @@ export function CategoriesPage() {
         </Button>
       </div>
 
-      <main className="p-6 lg:p-8">
-        {!canonicalLedger && (
-          <div className="mb-8 p-4 bg-amber-50 text-amber-800 text-sm rounded-lg border border-amber-200">
-            System not initialized. Please initialize the system in the Accounts page first.
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        <main className="p-6 lg:p-8">
+          {!canonicalLedger && (
+            <div className="mb-8 p-4 bg-amber-50 text-amber-800 text-sm rounded-lg border border-amber-200">
+              System not initialized. Please initialize the system in the Accounts page first.
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-12">
+            {/* Income Categories */}
+            <section>
+              <div className="flex items-center gap-2 mb-6">
+                <div className="p-1.5 rounded-md bg-blue-50">
+                  <ArrowDownToLine className="w-4 h-4 text-blue-600" />
+                </div>
+                <h2 className="text-lg font-medium text-zinc-900">Income</h2>
+              </div>
+              {renderCategoryList(incomeCategories, 'income')}
+            </section>
+
+            {/* Expense Categories */}
+            <section>
+              <div className="flex items-center gap-2 mb-6">
+                <div className="p-1.5 rounded-md bg-orange-50">
+                  <ArrowUpFromLine className="w-4 h-4 text-orange-600" />
+                </div>
+                <h2 className="text-lg font-medium text-zinc-900">Expenses</h2>
+              </div>
+              {renderCategoryList(expenseCategories, 'expense')}
+            </section>
           </div>
-        )}
-
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-12">
-          {/* Income Categories */}
-          <section>
-            <div className="flex items-center gap-2 mb-6">
-              <div className="p-1.5 rounded-md bg-blue-50">
-                <ArrowDownToLine className="w-4 h-4 text-blue-600" />
-              </div>
-              <h2 className="text-lg font-medium text-zinc-900">Income</h2>
-            </div>
-            {renderCategoryList(incomeCategories, 'income')}
-          </section>
-
-          {/* Expense Categories */}
-          <section>
-            <div className="flex items-center gap-2 mb-6">
-              <div className="p-1.5 rounded-md bg-orange-50">
-                <ArrowUpFromLine className="w-4 h-4 text-orange-600" />
-              </div>
-              <h2 className="text-lg font-medium text-zinc-900">Expenses</h2>
-            </div>
-            {renderCategoryList(expenseCategories, 'expense')}
-          </section>
-        </div>
-      </main>
+        </main>
+      </div>
 
       {/* Category Modal */}
       <AnimatePresence>

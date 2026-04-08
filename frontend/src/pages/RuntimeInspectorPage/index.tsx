@@ -137,8 +137,8 @@ export function RuntimeInspectorPage() {
   }
 
   return (
-    <div className="min-h-screen bg-white text-zinc-900">
-      <main className="pt-[120px] pb-20 px-8 lg:px-16">
+    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-white text-zinc-900">
+      <main className="px-8 pb-20 pt-10 lg:px-16 lg:pt-12">
         <div className="max-w-7xl mx-auto space-y-10">
           <header className="space-y-3">
             <p className="text-[11px] uppercase tracking-[0.22em] text-zinc-400">

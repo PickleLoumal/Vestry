@@ -635,7 +635,8 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
 
         by_date_current: dict[str, float] = defaultdict(float)
         by_date_prior: dict[str, float] = defaultdict(float)
-        by_date_category: dict[str, dict[str, float]] = defaultdict(lambda: defaultdict(float))
+        # date -> bucket_key -> {amount, category_path, category_id, icon_key}
+        by_date_category: dict[str, dict[str, dict[str, Any]]] = defaultdict(dict)
         for row in flow_rows:
             d: date = row["transaction_date"]
             amt = float(row["amount_base"])
@@ -648,7 +649,21 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                         .strip()
                         or "Uncategorized"
                     )
-                    by_date_category[ds][path] += amt
+                    cid = row.get("category_id")
+                    icon_key = row.get("category_icon_key")
+                    bucket_key = str(cid) if cid else f"path:{path}"
+                    day_buckets = by_date_category[ds]
+                    if bucket_key not in day_buckets:
+                        day_buckets[bucket_key] = {
+                            "amount": 0.0,
+                            "category_path": path,
+                            "category_id": str(cid) if cid else None,
+                            "icon_key": icon_key,
+                        }
+                    b = day_buckets[bucket_key]
+                    b["amount"] = float(b["amount"]) + amt
+                    if b.get("icon_key") is None and icon_key:
+                        b["icon_key"] = icon_key
             elif start_prior <= d <= end_prior:
                 by_date_prior[ds] += amt
 
@@ -658,12 +673,17 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
             ds = d.isoformat()
             prior_d = d - timedelta(days=30)
             prior_ds = prior_d.isoformat()
-            raw_cats = by_date_category.get(ds, {})
-            top_cats = sorted(raw_cats.items(), key=lambda x: -x[1])[:8]
+            raw_buckets = list(by_date_category.get(ds, {}).values())
+            top_buckets = sorted(raw_buckets, key=lambda x: -float(x["amount"]))[:8]
             by_category = [
-                {"category_path": k, "amount": round(float(v), 2)}
-                for k, v in top_cats
-                if float(v) > 1e-9
+                {
+                    "category_path": str(b["category_path"]),
+                    "amount": round(float(b["amount"]), 2),
+                    "category_id": b.get("category_id"),
+                    "icon_key": b.get("icon_key"),
+                }
+                for b in top_buckets
+                if float(b["amount"]) > 1e-9
             ]
             days_out.append(
                 {

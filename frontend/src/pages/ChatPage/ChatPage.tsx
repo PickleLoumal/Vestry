@@ -4,7 +4,6 @@ import { ChatInput } from './ChatInput'
 import { ChatSessionSidebar } from './ChatSessionSidebar'
 import { StructuredStrategistRow } from './StructuredStrategistRow'
 import { TranscriptRow } from './TranscriptRow'
-import { WealthSidebar } from './WealthSidebar'
 import { useChatPageController } from './useChatPageController'
 
 /**
@@ -22,7 +21,6 @@ export default function ChatPage() {
     setModelPreference,
     sessionId,
     sessionRefreshTrigger,
-    quantMetrics,
     chatHistory,
     isProcessing,
     isEmptySession,
@@ -41,8 +39,8 @@ export default function ChatPage() {
   } = useChatPageController()
 
   return (
-    <div className="flex h-full min-h-0 flex-col overflow-hidden bg-white font-sans text-[16px] font-normal tracking-[-0.01em] text-zinc-900 selection:bg-zinc-900 selection:text-white">
-      {/* TRIPTYCH LAYOUT - Three independent scrolling columns */}
+    <div className="flex h-full min-h-0 flex-1 flex-col overflow-hidden bg-white font-sans text-[16px] font-normal tracking-[-0.01em] text-zinc-900 selection:bg-zinc-900 selection:text-white">
+      {/* Sessions + chat */}
       <div className="flex flex-1 min-h-0">
         {/* LEFT COLUMN: Sessions - Independent scroll */}
         <aside className="w-[380px] shrink-0 select-none overflow-y-auto border-r border-zinc-100 bg-zinc-50/50 scrollbar-hide [&_input]:select-text [&_textarea]:select-text">
@@ -163,13 +161,6 @@ export default function ChatPage() {
             </>
           )}
         </main>
-
-        {/* RIGHT COLUMN: Wealth Sidebar - Independent scroll */}
-        <aside className="w-[380px] hidden xl:flex flex-col flex-shrink-0 border-l border-zinc-100 bg-white min-h-0">
-          <div className="flex-1 overflow-y-auto scrollbar-hide">
-            <WealthSidebar quantMetrics={quantMetrics} />
-          </div>
-        </aside>
       </div>
     </div>
   )

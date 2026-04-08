@@ -23,7 +23,7 @@ export function AccountsWorkspaceHeader({
   return (
     <div
       className={cn(
-        'sticky top-0 z-10 flex select-none items-center justify-between border-b border-border bg-white/95 px-3 py-2 backdrop-blur supports-[backdrop-filter]:bg-white/60',
+        'z-10 flex shrink-0 select-none items-center justify-between border-b border-border bg-white/95 px-3 py-2 backdrop-blur supports-[backdrop-filter]:bg-white/60',
         className
       )}
     >

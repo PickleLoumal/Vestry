@@ -14,4 +14,8 @@ export interface ExpenseOverviewDayCategory {
   category_path: string
   /** Amount in base currency that day */
   amount: number
+  /** Ledger category id when present */
+  category_id?: string | null
+  /** Persisted Lucide icon key from the category row */
+  icon_key?: string | null
 }
