@@ -854,3 +854,109 @@ class PiggyBankEventModel(Base):
         nullable=False,
         server_default=func.now(),
     )
+
+
+# --- Approval-gated proposals (legacy single + grouped batches) ----------------
+
+
+class ProposalLegacyRecordModel(Base):
+    """Single-proposal rows for POST /agents/approve (non-grouped tool path)."""
+
+    __tablename__ = "proposal_legacy_records"
+
+    proposal_id: Mapped[str] = mapped_column(String(80), primary_key=True)
+    session_id: Mapped[str] = mapped_column(String(128), nullable=False, index=True)
+    actor: Mapped[str] = mapped_column(String(256), nullable=False)
+    action_type: Mapped[str] = mapped_column(String(64), nullable=False)
+    summary: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
+    details: Mapped[dict] = mapped_column(JSONB, nullable=False, server_default=text("'{}'::jsonb"))
+    impact_snapshot: Mapped[dict] = mapped_column(
+        JSONB, nullable=False, server_default=text("'{}'::jsonb")
+    )
+    payload: Mapped[dict] = mapped_column(JSONB, nullable=False, server_default=text("'{}'::jsonb"))
+    status: Mapped[str] = mapped_column(String(32), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    executed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    execution_result: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
+
+
+class ProposalGroupORM(Base):
+    __tablename__ = "proposal_groups"
+
+    __table_args__ = (Index("ix_proposal_groups_session_created", "session_id", "created_at"),)
+
+    group_id: Mapped[str] = mapped_column(String(80), primary_key=True)
+    session_id: Mapped[str] = mapped_column(String(128), nullable=False)
+    actor: Mapped[str] = mapped_column(String(256), nullable=False)
+    kind: Mapped[str] = mapped_column(String(64), nullable=False)
+    status: Mapped[str] = mapped_column(String(32), nullable=False)
+    title: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
+    summary: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
+    version: Mapped[int] = mapped_column(Integer, nullable=False, server_default="1")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    executed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    items: Mapped[list["ProposalItemORM"]] = relationship(
+        "ProposalItemORM",
+        back_populates="group",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+    )
+
+
+class ProposalItemORM(Base):
+    __tablename__ = "proposal_items"
+
+    __table_args__ = (
+        UniqueConstraint("group_id", "display_order", name="uq_proposal_items_group_display_order"),
+    )
+
+    item_id: Mapped[str] = mapped_column(String(80), primary_key=True)
+    group_id: Mapped[str] = mapped_column(
+        String(80),
+        ForeignKey("proposal_groups.group_id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    display_order: Mapped[int] = mapped_column(Integer, nullable=False)
+    action_type: Mapped[str] = mapped_column(String(64), nullable=False)
+    status: Mapped[str] = mapped_column(String(32), nullable=False)
+    current_revision_id: Mapped[str] = mapped_column(String(80), nullable=False)
+    execution_result: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
+    legacy_proposal_id: Mapped[str | None] = mapped_column(String(80), nullable=True)
+
+    group: Mapped["ProposalGroupORM"] = relationship(back_populates="items")
+    revisions: Mapped[list["ProposalRevisionORM"]] = relationship(
+        "ProposalRevisionORM",
+        back_populates="item",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+    )
+
+
+class ProposalRevisionORM(Base):
+    __tablename__ = "proposal_revisions"
+
+    __table_args__ = (Index("ix_proposal_revisions_item_created", "item_id", "created_at"),)
+
+    revision_id: Mapped[str] = mapped_column(String(80), primary_key=True)
+    item_id: Mapped[str] = mapped_column(
+        String(80),
+        ForeignKey("proposal_items.item_id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    summary: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
+    details: Mapped[dict] = mapped_column(JSONB, nullable=False, server_default=text("'{}'::jsonb"))
+    impact_snapshot: Mapped[dict] = mapped_column(
+        JSONB, nullable=False, server_default=text("'{}'::jsonb")
+    )
+    payload: Mapped[dict] = mapped_column(JSONB, nullable=False, server_default=text("'{}'::jsonb"))
+    status: Mapped[str] = mapped_column(String(32), nullable=False)
+    supersedes_revision_id: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+    item: Mapped["ProposalItemORM"] = relationship(back_populates="revisions")

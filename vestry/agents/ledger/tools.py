@@ -13,14 +13,17 @@ from datetime import date
 from decimal import Decimal
 from typing import Any
 
+from vestry.application.services.proposal_models import grouped_tool_result
 from vestry.application.services.proposals import ProposalService
 from vestry.application.services.proposals_store import InMemoryProposalStore
 from vestry.application.services.transaction_write import TransactionWriteService
+from vestry.config import settings
 from vestry.ledger.db import session_scope
 from vestry.ledger.models import AccountModel, CategoryModel, PiggyBankModel
 from vestry.ledger.repositories.budget import LedgerBudgetRepository
 from vestry.ledger.repositories.installment import LedgerInstallmentRepository
 from vestry.ledger.repositories.piggy_bank import LedgerPiggyBankRepository
+from vestry.ledger.repositories.proposal_store import PostgresProposalStore
 from vestry.ledger.repositories.subscription import LedgerSubscriptionRepository
 from vestry.ledger.repositories.transaction import LedgerTransactionRepository
 
@@ -105,7 +108,7 @@ def _normalized_text(value: object) -> str:
 
 def _normalized_category_text(value: object) -> str:
     normalized = _normalized_text(value)
-    return re.sub(r"\s*[/／>\-]+\s*", "/", normalized)
+    return re.sub(r"\s*[/\uFF0F>\-]+\s*", "/", normalized)
 
 
 def _is_uuid_reference(value: object) -> bool:
@@ -346,8 +349,13 @@ def create_default_proposal_service() -> ProposalService:
             raise ValueError("Piggy bank transfer failed")
         return result.model_dump(mode="json")
 
+    store = (
+        InMemoryProposalStore()
+        if settings.proposal_store_backend == "memory"
+        else PostgresProposalStore()
+    )
     return ProposalService(
-        store=InMemoryProposalStore(),
+        store=store,
         executors={
             "create_transaction": _create_transaction,
             "create_budget": _create_budget,
@@ -362,6 +370,43 @@ def create_ledger_proposal_tools(
     proposal_service: ProposalService,
 ) -> tuple[list[dict[str, Any]], dict[str, ProposalToolHandler]]:
     tools = [
+        _function_tool(
+            name="propose_transactions",
+            description=(
+                "Prepare one or more transaction write proposals in a single batch. "
+                "Requires one user approval gate to commit all rows atomically."
+            ),
+            parameters={
+                "type": "object",
+                "properties": {
+                    "items": {
+                        "type": "array",
+                        "minItems": 1,
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "type": {
+                                    "type": "string",
+                                    "enum": ["expense", "income", "transfer"],
+                                },
+                                "amount": {"type": "number"},
+                                "currency": {"type": "string", "default": "HKD"},
+                                "description": {"type": "string"},
+                                "date": {"type": "string"},
+                                "source_account_id": {"type": "string"},
+                                "destination_account_id": {"type": "string"},
+                                "category_id": {"type": "string"},
+                                "tags": {"type": "array", "items": {"type": "string"}},
+                            },
+                            "required": ["type", "amount", "description", "date", "source_account_id"],
+                            "additionalProperties": True,
+                        },
+                    },
+                },
+                "required": ["items"],
+                "additionalProperties": False,
+            },
+        ),
         _function_tool(
             name="propose_transaction",
             description="Prepare a transaction write proposal that requires explicit user approval before execution.",
@@ -504,17 +549,10 @@ def create_ledger_proposal_tools(
         ),
     ]
 
-    async def propose_transaction(
-        arguments: dict[str, Any],
-        *,
-        session_id: str | None = None,
-        actor: str | None = None,
+    async def _validate_and_build_transaction_entry(
+        txn_arguments: dict[str, Any],
     ) -> dict[str, Any]:
-        context = ProposalRuntimeContext(
-            session_id=session_id or _current_runtime_context().session_id,
-            actor=actor or _current_runtime_context().actor,
-        )
-        resolved_arguments = await _resolve_transaction_references(arguments)
+        resolved_arguments = await _resolve_transaction_references(txn_arguments)
         if float(resolved_arguments.get("amount", 0)) <= 0:
             raise ValueError("amount must be positive")
         account_id = str(resolved_arguments.get("source_account_id") or "")
@@ -528,19 +566,76 @@ def create_ledger_proposal_tools(
         date.fromisoformat(
             str(resolved_arguments.get("date") or resolved_arguments.get("transaction_date"))
         )
-        record = await proposal_service.create_proposal(
-            session_id=context.session_id,
-            actor=context.actor,
-            action_type="create_transaction",
-            payload=dict(resolved_arguments),
-            impact_snapshot={},
-            summary="Create transaction proposal",
-            details={
+        return {
+            "action_type": "create_transaction",
+            "payload": dict(resolved_arguments),
+            "impact_snapshot": {},
+            "summary": str(resolved_arguments.get("description") or "").strip() or "Transaction",
+            "details": {
                 "description": str(resolved_arguments.get("description") or ""),
                 "currency": str(resolved_arguments.get("currency") or "HKD"),
             },
+        }
+
+    async def propose_transactions(
+        arguments: dict[str, Any],
+        *,
+        session_id: str | None = None,
+        actor: str | None = None,
+    ) -> dict[str, Any]:
+        context = ProposalRuntimeContext(
+            session_id=session_id or _current_runtime_context().session_id,
+            actor=actor or _current_runtime_context().actor,
         )
-        return _proposal_output(record, summary="Create transaction proposal")
+        raw_items = arguments.get("items")
+        if not isinstance(raw_items, list) or not raw_items:
+            raise ValueError("items must be a non-empty array")
+        entries: list[dict[str, Any]] = []
+        for it in raw_items:
+            if not isinstance(it, dict):
+                raise ValueError("each item must be an object")
+            entries.append(await _validate_and_build_transaction_entry(it))
+        n = len(entries)
+        title = f"{n} transactions ready" if n > 1 else "1 transaction ready"
+        doc = await proposal_service.create_group_transaction_batch(
+            session_id=context.session_id,
+            actor=context.actor,
+            title=title,
+            summary="Review and approve the transactions below.",
+            entries=entries,
+            assign_legacy_ids_for_single_item=False,
+        )
+        summary = f"Prepared {n} transaction proposals" if n > 1 else "Prepared 1 transaction proposal"
+        return grouped_tool_result(
+            document=doc,
+            summary=summary,
+            include_legacy_single_proposal=False,
+        )
+
+    async def propose_transaction(
+        arguments: dict[str, Any],
+        *,
+        session_id: str | None = None,
+        actor: str | None = None,
+    ) -> dict[str, Any]:
+        context = ProposalRuntimeContext(
+            session_id=session_id or _current_runtime_context().session_id,
+            actor=actor or _current_runtime_context().actor,
+        )
+        entry = await _validate_and_build_transaction_entry(arguments)
+        doc = await proposal_service.create_group_transaction_batch(
+            session_id=context.session_id,
+            actor=context.actor,
+            title="1 transaction ready",
+            summary="Review and approve the transactions below.",
+            entries=[entry],
+            assign_legacy_ids_for_single_item=True,
+        )
+        return grouped_tool_result(
+            document=doc,
+            summary="Create transaction proposal",
+            include_legacy_single_proposal=True,
+        )
 
     async def propose_budget(
         arguments: dict[str, Any],
@@ -668,6 +763,7 @@ def create_ledger_proposal_tools(
         return _proposal_output(record, summary="Create savings transfer proposal")
 
     return tools, {
+        "propose_transactions": propose_transactions,
         "propose_transaction": propose_transaction,
         "propose_budget": propose_budget,
         "propose_subscription": propose_subscription,

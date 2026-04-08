@@ -11,10 +11,25 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from vestry.application.services.proposal_models import (
+    ProposalGroupDocument,
+    ProposalItem,
+    ProposalRevision,
+    build_transaction_batch_document,
+    new_revision_id,
+)
 from vestry.application.services.proposals_store import ProposalStore
 
 ProposalStatus = Literal["pending", "approved", "rejected", "expired", "failed"]
 ProposalExecutor = Callable[[dict[str, Any]], Awaitable[dict[str, Any]]]
+
+
+class ProposalVersionConflictError(ValueError):
+    """Raised when expected_version does not match the stored group version."""
+
+    def __init__(self, message: str, *, document: ProposalGroupDocument) -> None:
+        super().__init__(message)
+        self.document = document
 
 
 class ProposalRecord(BaseModel):
@@ -47,6 +62,180 @@ class ProposalService:
         self._executors = executors
         self._ttl = ttl
 
+    def _expiry_boundary(self, *, now: datetime | None) -> datetime:
+        return now or datetime.now(timezone.utc)
+
+    async def create_group_transaction_batch(
+        self,
+        *,
+        session_id: str,
+        actor: str,
+        title: str,
+        summary: str,
+        entries: list[dict[str, Any]],
+        assign_legacy_ids_for_single_item: bool = False,
+        now: datetime | None = None,
+    ) -> ProposalGroupDocument:
+        """Create a transaction_batch proposal group (persisted)."""
+        ts = self._expiry_boundary(now=now)
+        expires = ts + self._ttl
+        prepared = list(entries)
+        if assign_legacy_ids_for_single_item and len(prepared) == 1:
+            row = dict(prepared[0])
+            if not row.get("legacy_proposal_id"):
+                row["legacy_proposal_id"] = f"prop_{uuid.uuid4().hex[:12]}"
+            prepared[0] = row
+
+        doc = build_transaction_batch_document(
+            session_id=session_id,
+            actor=actor,
+            title=title,
+            summary=summary,
+            created_at=ts,
+            expires_at=expires,
+            entries=prepared,
+        )
+        await self._persist_group(doc)
+        return doc
+
+    async def get_group_document(
+        self,
+        group_id: str,
+        *,
+        now: datetime | None = None,
+    ) -> ProposalGroupDocument | None:
+        row = await self._store.get_group(group_id)
+        if row is None:
+            return None
+        doc = ProposalGroupDocument.model_validate(row)
+        expired = self._expire_group_if_needed(doc, now=now)
+        if expired is not doc:
+            await self._persist_group(expired)
+        return expired
+
+    async def approve_all(
+        self,
+        group_id: str,
+        *,
+        actor: str,
+        expected_version: int | None = None,
+        now: datetime | None = None,
+    ) -> ProposalGroupDocument:
+        doc = await self._require_group_pending(group_id, now=now)
+        if expected_version is not None and doc.version != expected_version:
+            raise ProposalVersionConflictError(
+                f"Proposal group version mismatch (expected {expected_version}, got {doc.version})",
+                document=doc,
+            )
+
+        pending_items = [i for i in doc.items if i.status == "pending"]
+        if not pending_items:
+            raise ValueError(f"No pending items in proposal group {group_id}")
+        for item in pending_items:
+            if self._executors.get(item.action_type) is None:
+                raise KeyError(f"No executor registered for action {item.action_type!r}")
+
+        approved_at = self._expiry_boundary(now=now)
+        try:
+            for item in pending_items:
+                rev = doc.require_revision(item.current_revision_id)
+                executor = self._executors[item.action_type]
+                result = await executor(dict(rev.payload))
+                new_rev = rev.model_copy(
+                    update={"status": "approved"},
+                )
+                doc.revisions[new_rev.revision_id] = new_rev
+                idx = doc.items.index(item)
+                doc.items[idx] = item.model_copy(
+                    update={
+                        "status": "approved",
+                        "execution_result": result,
+                    }
+                )
+        except Exception:
+            fresh_row = await self._store.get_group(group_id)
+            if fresh_row:
+                fresh_doc = ProposalGroupDocument.model_validate(fresh_row)
+                await self._persist_group(fresh_doc.model_copy(update={"status": "failed"}))
+            raise
+
+        doc = doc.model_copy(
+            update={
+                "status": "approved",
+                "approved_at": approved_at,
+                "executed_at": approved_at,
+                "version": doc.version + 1,
+            }
+        )
+        await self._persist_group(doc)
+        return doc
+
+    async def edit_item(
+        self,
+        group_id: str,
+        item_id: str,
+        *,
+        patch: dict[str, Any],
+        expected_version: int | None = None,
+        now: datetime | None = None,
+    ) -> ProposalGroupDocument:
+        doc = await self._require_group_pending(group_id, now=now)
+        if expected_version is not None and doc.version != expected_version:
+            raise ProposalVersionConflictError(
+                f"Proposal group version mismatch (expected {expected_version}, got {doc.version})",
+                document=doc,
+            )
+        item_idx: int | None = None
+        item: ProposalItem | None = None
+        for i, it in enumerate(doc.items):
+            if it.item_id == item_id:
+                item_idx = i
+                item = it
+                break
+        if item is None or item_idx is None:
+            raise KeyError(f"Item {item_id} not found in group {group_id}")
+        if item.status != "pending":
+            raise ValueError(f"Item {item_id} is not pending")
+
+        old_rev = doc.require_revision(item.current_revision_id)
+        new_payload = dict(old_rev.payload)
+        for key in (
+            "description",
+            "amount",
+            "currency",
+            "category_id",
+            "source_account_id",
+            "destination_account_id",
+            "date",
+            "transaction_date",
+            "type",
+            "tags",
+        ):
+            if key in patch:
+                new_payload[key] = patch[key]
+
+        ts = self._expiry_boundary(now=now)
+        description = str(new_payload.get("description") or old_rev.summary)
+        new_rev = ProposalRevision(
+            revision_id=new_revision_id(),
+            item_id=item.item_id,
+            summary=description,
+            details=dict(old_rev.details),
+            impact_snapshot=dict(old_rev.impact_snapshot),
+            payload=new_payload,
+            status="pending",
+            created_at=ts,
+            supersedes_revision_id=old_rev.revision_id,
+        )
+        doc.revisions[new_rev.revision_id] = new_rev
+        old_rev_sup = old_rev.model_copy(update={"status": "superseded"})
+        doc.revisions[old_rev_sup.revision_id] = old_rev_sup
+
+        doc.items[item_idx] = item.model_copy(update={"current_revision_id": new_rev.revision_id})
+        doc = doc.model_copy(update={"version": doc.version + 1})
+        await self._persist_group(doc)
+        return doc
+
     async def create_proposal(
         self,
         *,
@@ -59,7 +248,7 @@ class ProposalService:
         details: dict[str, Any] | None = None,
         now: datetime | None = None,
     ) -> ProposalRecord:
-        created_at = now or datetime.now(timezone.utc)
+        created_at = self._expiry_boundary(now=now)
         record = ProposalRecord(
             proposal_id=f"prop_{uuid.uuid4().hex[:12]}",
             session_id=session_id,
@@ -81,15 +270,22 @@ class ProposalService:
         now: datetime | None = None,
     ) -> ProposalRecord | None:
         row = await self._store.get(proposal_id)
-        if row is None:
-            return None
+        if row is not None:
+            record = ProposalRecord.model_validate(row)
+            if self._is_expired(record, now=now):
+                expired = record.model_copy(update={"status": "expired"})
+                await self._persist(expired)
+                return expired
+            return record
 
-        record = ProposalRecord.model_validate(row)
-        if self._is_expired(record, now=now):
-            expired = record.model_copy(update={"status": "expired"})
-            await self._persist(expired)
-            return expired
-        return record
+        alias = await self._store.get_alias_target(proposal_id)
+        if alias is None:
+            return None
+        group_id, item_id = alias
+        doc = await self.get_group_document(group_id, now=now)
+        if doc is None:
+            return None
+        return self._proposal_record_from_group_item(doc, item_id, proposal_id)
 
     async def reject_proposal(
         self,
@@ -98,10 +294,32 @@ class ProposalService:
         actor: str,
         now: datetime | None = None,
     ) -> ProposalRecord:
-        record = await self._require_pending(proposal_id, now=now)
-        rejected = record.model_copy(update={"actor": actor, "status": "rejected"})
-        await self._persist(rejected)
-        return rejected
+        row = await self._store.get(proposal_id)
+        if row is not None:
+            record = await self._require_pending(proposal_id, now=now)
+            rejected = record.model_copy(update={"actor": actor, "status": "rejected"})
+            await self._persist(rejected)
+            return rejected
+
+        alias = await self._store.get_alias_target(proposal_id)
+        if alias is None:
+            raise KeyError(f"Proposal {proposal_id} not found")
+        group_id, item_id = alias
+        doc = await self._require_group_pending(group_id, now=now)
+        item = self._find_item(doc, item_id)
+        if item is None:
+            raise KeyError(f"Proposal {proposal_id} not found")
+        if item.legacy_proposal_id != proposal_id:
+            raise KeyError(f"Proposal {proposal_id} not found")
+        rev = doc.require_revision(item.current_revision_id)
+        new_rev = rev.model_copy(update={"status": "rejected"})
+        doc.revisions[new_rev.revision_id] = new_rev
+        idx = doc.items.index(item)
+        doc.items[idx] = item.model_copy(update={"status": "rejected"})
+        doc = self._recompute_group_status(doc)
+        doc = doc.model_copy(update={"version": doc.version + 1})
+        await self._persist_group(doc)
+        return self._proposal_record_from_group_item(doc, item_id, proposal_id)
 
     async def approve_proposal(
         self,
@@ -118,11 +336,75 @@ class ProposalService:
         if existing.status != "pending":
             raise ValueError(f"Proposal {proposal_id} is not pending")
 
+        row = await self._store.get(proposal_id)
+        if row is not None:
+            return await self._approve_legacy_record(proposal_id, actor=actor, now=now)
+
+        alias = await self._store.get_alias_target(proposal_id)
+        if alias is None:
+            raise KeyError(f"Proposal {proposal_id} not found")
+        group_id, item_id = alias
+        doc = await self._require_group_pending(group_id, now=now)
+        item = self._find_item(doc, item_id)
+        if item is None or item.legacy_proposal_id != proposal_id:
+            raise KeyError(f"Proposal {proposal_id} not found")
+
+        executor = self._executors.get(item.action_type)
+        if executor is None:
+            raise KeyError(f"No executor registered for action {item.action_type!r}")
+
+        approved_at = self._expiry_boundary(now=now)
+        rev = doc.require_revision(item.current_revision_id)
+        try:
+            result = await executor(dict(rev.payload))
+        except Exception as exc:
+            idx = doc.items.index(item)
+            doc.items[idx] = item.model_copy(
+                update={
+                    "status": "failed",
+                    "execution_result": {"success": False, "error": str(exc)},
+                }
+            )
+            failed_rev = rev.model_copy(update={"status": "failed"})
+            doc.revisions[failed_rev.revision_id] = failed_rev
+            doc = self._recompute_group_status(doc)
+            doc = doc.model_copy(update={"version": doc.version + 1})
+            await self._persist_group(doc)
+            raise
+
+        ok_rev = rev.model_copy(update={"status": "approved"})
+        doc.revisions[ok_rev.revision_id] = ok_rev
+        idx = doc.items.index(item)
+        doc.items[idx] = item.model_copy(
+            update={
+                "status": "approved",
+                "execution_result": result,
+            }
+        )
+        doc = self._recompute_group_status(doc)
+        doc = doc.model_copy(
+            update={
+                "approved_at": approved_at,
+                "executed_at": approved_at,
+                "version": doc.version + 1,
+            }
+        )
+        await self._persist_group(doc)
+        return self._proposal_record_from_group_item(doc, item_id, proposal_id)
+
+    async def _approve_legacy_record(
+        self,
+        proposal_id: str,
+        *,
+        actor: str,
+        now: datetime | None,
+    ) -> ProposalRecord:
+        existing = await self._require_pending(proposal_id, now=now)
         executor = self._executors.get(existing.action_type)
         if executor is None:
             raise KeyError(f"No executor registered for action {existing.action_type!r}")
 
-        approved_at = now or datetime.now(timezone.utc)
+        approved_at = self._expiry_boundary(now=now)
         try:
             result = await executor(dict(existing.payload))
         except Exception as exc:
@@ -149,6 +431,100 @@ class ProposalService:
         await self._persist(approved)
         return approved
 
+    def _proposal_record_from_group_item(
+        self,
+        doc: ProposalGroupDocument,
+        item_id: str,
+        proposal_id: str,
+    ) -> ProposalRecord:
+        item = self._find_item(doc, item_id)
+        if item is None:
+            raise KeyError(item_id)
+        rev = doc.get_current_revision(item)
+        if rev is None:
+            raise KeyError(item_id)
+        st: ProposalStatus = "pending"
+        if item.status == "approved":
+            st = "approved"
+        elif item.status in ("rejected", "failed"):
+            st = item.status  # type: ignore[assignment]
+        elif item.status == "superseded" or doc.status == "expired":
+            st = "expired"
+
+        executed_at = doc.executed_at if item.status == "approved" else None
+        approved_row = doc.approved_at if item.status == "approved" else None
+
+        return ProposalRecord(
+            proposal_id=proposal_id,
+            session_id=doc.session_id,
+            actor=doc.actor,
+            action_type=item.action_type,
+            summary=rev.summary,
+            details=dict(rev.details),
+            impact_snapshot=dict(rev.impact_snapshot),
+            payload=dict(rev.payload),
+            status=st,
+            created_at=doc.created_at,
+            approved_at=approved_row,
+            executed_at=executed_at,
+            execution_result=item.execution_result,
+        )
+
+    def _find_item(self, doc: ProposalGroupDocument, item_id: str) -> ProposalItem | None:
+        for it in doc.items:
+            if it.item_id == item_id:
+                return it
+        return None
+
+    def _recompute_group_status(self, doc: ProposalGroupDocument) -> ProposalGroupDocument:
+        stats = {i.status for i in doc.items}
+        if "failed" in stats:
+            return doc.model_copy(update={"status": "failed"})
+        if stats == {"approved"}:
+            return doc.model_copy(update={"status": "approved"})
+        if "pending" in stats:
+            return doc.model_copy(update={"status": "pending"})
+        if "rejected" in stats and "approved" in stats:
+            return doc.model_copy(update={"status": "partially_approved"})
+        if "rejected" in stats:
+            return doc.model_copy(update={"status": "rejected"})
+        return doc.model_copy(update={"status": "pending"})
+
+    async def _require_group_pending(
+        self,
+        group_id: str,
+        *,
+        now: datetime | None = None,
+    ) -> ProposalGroupDocument:
+        doc = await self.get_group_document(group_id, now=now)
+        if doc is None:
+            raise KeyError(f"Proposal group {group_id} not found")
+        if doc.status in ("expired", "approved", "rejected", "failed"):
+            raise ValueError(f"Proposal group {group_id} is not actionable ({doc.status})")
+        return doc
+
+    def _expire_group_if_needed(
+        self,
+        doc: ProposalGroupDocument,
+        *,
+        now: datetime | None = None,
+    ) -> ProposalGroupDocument:
+        if doc.status != "pending":
+            return doc
+        if doc.expires_at is None:
+            return doc
+        current = self._expiry_boundary(now=now)
+        if current < doc.expires_at:
+            return doc
+        items = [
+            item.model_copy(update={"status": "superseded"}) if item.status == "pending" else item
+            for item in doc.items
+        ]
+        return doc.model_copy(update={"status": "expired", "items": items})
+
+    async def _persist_group(self, doc: ProposalGroupDocument) -> None:
+        await self._store.save_group(doc.model_dump(mode="python"))
+
     async def _require_pending(
         self,
         proposal_id: str,
@@ -173,5 +549,5 @@ class ProposalService:
     ) -> bool:
         if record.status != "pending":
             return False
-        current = now or datetime.now(timezone.utc)
+        current = self._expiry_boundary(now=now)
         return current >= record.created_at + self._ttl

@@ -660,6 +660,36 @@ def _proposal_approvals_from_events(
     return list(by_id.values()) if by_id else None
 
 
+def _proposal_groups_from_events(
+    events: Iterable[RuntimeStreamEvent],
+) -> list[dict[str, Any]] | None:
+    """Collect latest proposal_group snapshots from propose_* tool results."""
+    by_gid: dict[str, dict[str, Any]] = {}
+    for event in events:
+        if not isinstance(event, ToolResultEvent):
+            continue
+        if event.status != "success":
+            continue
+        if not str(event.tool_name).startswith("propose_"):
+            continue
+        out_raw = event.output
+        if out_raw is None or not isinstance(out_raw, Mapping):
+            continue
+        out_any = thaw_json_value(out_raw)
+        if not isinstance(out_any, dict):
+            continue
+        out: dict[str, Any] = out_any
+        if out.get("kind") == "tool_result_reference":
+            continue
+        pg = out.get("proposal_group")
+        if not isinstance(pg, dict):
+            continue
+        gid = pg.get("group_id")
+        if isinstance(gid, str) and gid:
+            by_gid[gid] = pg
+    return list(by_gid.values()) if by_gid else None
+
+
 def _reasoning_text_from_events(
     events: Iterable[RuntimeStreamEvent],
 ) -> str | None:
@@ -1161,11 +1191,13 @@ class LangGraphChatService:
         source_urls = self._collect_source_urls(events) if success else []
         context_payload = thaw_json_object(result.context)
         raw_tool_runtime_state = context_payload.get("tool_runtime_state")
-        interaction_metadata = (
-            {"tool_runtime_state": raw_tool_runtime_state}
-            if isinstance(raw_tool_runtime_state, dict) and raw_tool_runtime_state
-            else None
-        )
+        interaction_metadata: dict[str, Any] = {}
+        if isinstance(raw_tool_runtime_state, dict) and raw_tool_runtime_state:
+            interaction_metadata["tool_runtime_state"] = raw_tool_runtime_state
+        proposal_groups = _proposal_groups_from_events(events)
+        if proposal_groups:
+            interaction_metadata["proposal_groups"] = proposal_groups
+        interaction_meta_out = interaction_metadata if interaction_metadata else None
         approval_rows = _proposal_approvals_from_events(events)
         interaction = Interaction(
             interaction_id=request.run_id,
@@ -1189,7 +1221,7 @@ class LangGraphChatService:
             verified_claims=verified_claims,
             formula_fact_ids=None,
             interaction_kind="chat_turn",
-            interaction_metadata=interaction_metadata,
+            interaction_metadata=interaction_meta_out,
             approvals=approval_rows,
             tool_permissions=_tool_permissions_from_events(events),
             stream_version="langgraph_runtime_v1",
@@ -1229,6 +1261,10 @@ class LangGraphChatService:
         )
         if tool_runtime_state is not None and tool_runtime_state.has_persisted_state:
             interaction_metadata["tool_runtime_state"] = tool_runtime_state.to_dict()
+        if approved:
+            proposal_groups = _proposal_groups_from_events(events)
+            if proposal_groups:
+                interaction_metadata["proposal_groups"] = proposal_groups
         approval_rows = (
             _proposal_approvals_from_events(events) if approved else None
         )

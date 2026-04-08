@@ -133,6 +133,39 @@ async def test_propose_transaction_resolves_labels_to_canonical_ids_before_stori
         def __init__(self) -> None:
             self.calls: list[dict[str, object]] = []
 
+        async def create_group_transaction_batch(
+            self,
+            *,
+            session_id: str,
+            actor: str,
+            title: str,
+            summary: str,
+            entries: list[dict[str, object]],
+            assign_legacy_ids_for_single_item: bool = False,
+            now: datetime | None = None,
+        ):
+            from vestry.application.services.proposal_models import (
+                build_transaction_batch_document,
+            )
+
+            prepared = list(entries)
+            if assign_legacy_ids_for_single_item and len(prepared) == 1:
+                row = dict(prepared[0])
+                row.setdefault("legacy_proposal_id", "prop_bookkeeping_1")
+                prepared[0] = row
+            for entry in prepared:
+                self.calls.append({"payload": dict(entry["payload"])})  # type: ignore[arg-type]
+            created = now or datetime.now(timezone.utc)
+            return build_transaction_batch_document(
+                session_id=session_id,
+                actor=actor,
+                title=title,
+                summary=summary,
+                created_at=created,
+                expires_at=None,
+                entries=prepared,  # type: ignore[arg-type]
+            )
+
         async def create_proposal(
             self,
             *,

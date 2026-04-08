@@ -1,24 +1,28 @@
-import type {
-  AnalysisPart,
-  EvidencePayload,
-  EvidenceRecord,
-  FactRow,
-  LogChunk,
-  ProvenanceRecord,
-  RetrievalEvent,
-  RunCompletedEvent,
-  RuntimeStreamEvent,
-  SourceRow,
-  ToolPermissionRequestEvent,
-  ToolPermissionResolvedEvent,
-  ToolResultEvent,
-  UsageSummary,
-  VerifiedClaim,
+import {
+  parseProposalGroupFromToolOutput,
+  parseProposalGroupPayload,
+  type AnalysisPart,
+  type EvidencePayload,
+  type EvidenceRecord,
+  type FactRow,
+  type LogChunk,
+  type ProvenanceRecord,
+  type ProposalGroupPayload,
+  type RetrievalEvent,
+  type RunCompletedEvent,
+  type RuntimeStreamEvent,
+  type SourceRow,
+  type ToolPermissionRequestEvent,
+  type ToolPermissionResolvedEvent,
+  type ToolResultEvent,
+  type UsageSummary,
+  type VerifiedClaim,
 } from '@/shared/api/streaming'
 import type { ReasoningDeltaEvent, ReasoningEvent } from '@/shared/api/sse'
 import type {
   ApprovalRequest,
   ChatMessage,
+  ProposalGroupView,
   ReasoningDeltaEvent as InternalReasoningDeltaEvent,
   ThinkingTimelineEvent,
   ToolPermissionState,
@@ -49,6 +53,7 @@ export interface SessionHistoryItem {
   source_urls?: string[] | null
   sources?: SourceRow[] | null
   approvals?: unknown
+  proposal_groups?: unknown
   tool_permissions?: unknown
   usage?: UsageSummary | null
   duration_ms?: number | null
@@ -58,6 +63,7 @@ export interface SessionHistoryItem {
   facts?: FactRow[] | null
   verified_claims?: VerifiedClaim[] | null
   formula_fact_ids?: ChatMessage['formulaFactIds'] | null
+  proposal_groups?: unknown
 }
 
 export const isAbortError = (error: unknown): boolean => {
@@ -1111,6 +1117,86 @@ export function approvalRequestFromProposalToolOutput(
   }
 }
 
+function proposalGroupPayloadToView(g: ProposalGroupPayload): ProposalGroupView {
+  return {
+    group_id: g.group_id,
+    kind: g.kind,
+    status: g.status,
+    title: g.title,
+    summary: g.summary,
+    version: g.version,
+    created_at: g.created_at,
+    approved_at: g.approved_at ?? null,
+    executed_at: g.executed_at ?? null,
+    expires_at: g.expires_at ?? null,
+    items: g.items.map((it) => ({
+      item_id: it.item_id,
+      display_order: it.display_order,
+      action_type: it.action_type,
+      status: it.status,
+      execution_result:
+        it.execution_result && typeof it.execution_result === 'object'
+          ? it.execution_result
+          : null,
+      legacy_proposal_id:
+        typeof it.legacy_proposal_id === 'string' && it.legacy_proposal_id
+          ? it.legacy_proposal_id
+          : null,
+      current_revision: {
+        revision_id: it.current_revision.revision_id,
+        supersedes_revision_id: it.current_revision.supersedes_revision_id ?? null,
+        summary: it.current_revision.summary,
+        details: { ...it.current_revision.details },
+        impact_snapshot: { ...it.current_revision.impact_snapshot },
+        payload: { ...it.current_revision.payload },
+        status: it.current_revision.status,
+        created_at: it.current_revision.created_at,
+      },
+    })),
+  }
+}
+
+export function proposalGroupFromToolOutput(toolName: string, output: unknown): ProposalGroupView | null {
+  if (!toolName.startsWith('propose_')) {
+    return null
+  }
+  const parsed = parseProposalGroupFromToolOutput(output)
+  if (!parsed) {
+    return null
+  }
+  return proposalGroupPayloadToView(parsed)
+}
+
+export function upsertProposalGroups(
+  groups: ProposalGroupView[],
+  next: ProposalGroupView
+): ProposalGroupView[] {
+  const idx = groups.findIndex((x) => x.group_id === next.group_id)
+  if (idx === -1) {
+    return [...groups, next]
+  }
+  const copy = [...groups]
+  copy[idx] = next
+  return copy
+}
+
+export function normalizeStoredProposalGroups(value: unknown): ProposalGroupView[] {
+  if (!Array.isArray(value)) {
+    return []
+  }
+  return value.flatMap((entry) => {
+    const parsed = parseProposalGroupPayload(entry)
+    if (parsed) {
+      return [proposalGroupPayloadToView(parsed)]
+    }
+    const g = proposalGroupFromToolOutput('propose_transaction', {
+      proposal_group: entry,
+      summary: '',
+    })
+    return g ? [g] : []
+  })
+}
+
 export const normalizeStoredToolPermissions = (value: unknown): ToolPermissionState[] => {
   if (!Array.isArray(value)) {
     return []
@@ -1607,6 +1693,9 @@ export const buildChatHistoryFromHistory = (
     const sourceUrls = succeeded && Array.isArray(item.source_urls) ? item.source_urls : []
     const sources = succeeded && Array.isArray(item.sources) ? item.sources : []
     const approvals = succeeded ? normalizeStoredApprovals(item.approvals) : []
+    const proposalGroups = succeeded
+      ? normalizeStoredProposalGroups(item.proposal_groups)
+      : []
     const toolPermissions = succeeded ? normalizeStoredToolPermissions(item.tool_permissions) : []
     const references = succeeded && Array.isArray(item.references) ? item.references : []
     const formulas = succeeded ? (item.formulas ?? {}) : {}
@@ -1634,6 +1723,7 @@ export const buildChatHistoryFromHistory = (
       sourceUrls,
       sources,
       approvals,
+      proposalGroups,
       toolPermissions,
       usage: succeeded ? (item.usage ?? null) : null,
       durationMs: succeeded ? (item.duration_ms ?? null) : null,

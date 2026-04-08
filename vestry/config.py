@@ -187,6 +187,29 @@ class Settings(BaseSettings):
         description="PostgreSQL DSN for self-hosted ledger",
     )
 
+    proposal_store_backend: Literal["postgres", "memory"] = Field(
+        default="postgres",
+        validation_alias=AliasChoices(
+            "proposal_store_backend",
+            "VESTRY_PROPOSAL_STORE_BACKEND",
+        ),
+        description=(
+            "Ledger proposal persistence: postgres (tables on ledger DB) or "
+            "memory (process-local; for tests without DB)."
+        ),
+    )
+
+    @field_validator("proposal_store_backend", mode="before")
+    @classmethod
+    def _normalize_proposal_store_backend(cls, value: object) -> object:
+        if isinstance(value, str):
+            v = value.strip().lower()
+            if v in ("postgres", "postgresql", "db"):
+                return "postgres"
+            if v in ("memory", "mem", "inmemory"):
+                return "memory"
+        return value
+
     # =====================================================
     # Quant Configuration
     # =====================================================

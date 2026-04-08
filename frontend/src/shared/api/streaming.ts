@@ -77,6 +77,71 @@ export const ApprovalRowSchema = z.object({
   impact: z.record(z.unknown()).nullable().optional(),
 })
 
+/** Nested proposal revision as emitted in tool output / API `proposal_group` items. */
+export const ProposalRevisionPayloadSchema = z.object({
+  revision_id: z.string().min(1),
+  supersedes_revision_id: z.string().nullable().optional(),
+  summary: z.string().optional().default(''),
+  details: z.record(z.unknown()).optional().default({}),
+  impact_snapshot: z.record(z.unknown()).optional().default({}),
+  payload: z.record(z.unknown()).optional().default({}),
+  status: z.string().optional().default('pending'),
+  created_at: z.string().optional(),
+})
+
+const _strOr = (fallback: string) => (v: unknown) =>
+  v == null || v === '' ? fallback : v
+
+export const ProposalItemPayloadSchema = z.object({
+  item_id: z.string().min(1),
+  display_order: z.coerce.number(),
+  action_type: z.preprocess(_strOr('create_transaction'), z.string()),
+  status: z.preprocess(_strOr('pending'), z.string()),
+  execution_result: z.record(z.unknown()).nullable().optional(),
+  legacy_proposal_id: z.string().nullable().optional(),
+  current_revision: ProposalRevisionPayloadSchema,
+})
+
+export const ProposalGroupPayloadSchema = z.object({
+  group_id: z.string().min(1),
+  kind: z.preprocess(_strOr('transaction_batch'), z.string()),
+  status: z.preprocess(_strOr('pending'), z.string()),
+  title: z.preprocess(_strOr(''), z.string()),
+  summary: z.preprocess(_strOr(''), z.string()),
+  version: z.coerce.number().default(1),
+  created_at: z.string().optional(),
+  approved_at: z.string().nullable().optional(),
+  executed_at: z.string().nullable().optional(),
+  expires_at: z.string().nullable().optional(),
+  items: z.array(ProposalItemPayloadSchema).min(1),
+})
+
+export type ProposalGroupPayload = z.infer<typeof ProposalGroupPayloadSchema>
+
+/** Validate a `proposal_group` object (API or tool nested field). */
+export function parseProposalGroupPayload(value: unknown): ProposalGroupPayload | null {
+  const parsed = ProposalGroupPayloadSchema.safeParse(value)
+  return parsed.success ? parsed.data : null
+}
+
+/**
+ * Extract `proposal_group` from a propose_* tool output dict and validate.
+ */
+export function parseProposalGroupFromToolOutput(output: unknown): ProposalGroupPayload | null {
+  if (!output || typeof output !== 'object' || Array.isArray(output)) {
+    return null
+  }
+  const root = output as Record<string, unknown>
+  if (root.kind === 'tool_result_reference') {
+    return null
+  }
+  const pg = root.proposal_group
+  if (!pg || typeof pg !== 'object' || Array.isArray(pg)) {
+    return null
+  }
+  return parseProposalGroupPayload(pg)
+}
+
 export const LogChunkSchema = z.object({
   type: z.literal('log'),
   agent: z.enum(['orchestrator', 'scout', 'quant', 'guardian', 'strategist']),

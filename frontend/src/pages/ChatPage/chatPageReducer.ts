@@ -15,12 +15,14 @@ import {
   formatReasoningTokenSummary,
   upsertApprovalRequests,
   upsertFactRows,
+  upsertProposalGroups,
   upsertSourceRows,
   upsertToolPermissions,
 } from './chatStreamUtils'
 import type {
   ApprovalRequest,
   ChatMessage,
+  ProposalGroupView,
   ThinkingTimelineEvent,
   ToolPermissionState,
 } from './types'
@@ -34,6 +36,7 @@ export interface CommitAssistantDonePayload {
   verifiedClaims: VerifiedClaim[]
   sources: SourceRow[]
   approvals: ApprovalRequest[]
+  proposalGroups: ProposalGroupView[]
   usage: UsageSummary | null
   durationMs: number | null
   formulas: Record<string, string>
@@ -61,6 +64,7 @@ export type ChatPageAction =
   | { type: 'upsert_fact'; messageId: number; fact: FactRow }
   | { type: 'upsert_source'; messageId: number; source: SourceRow }
   | { type: 'upsert_approval'; messageId: number; approval: ApprovalRequest }
+  | { type: 'upsert_proposal_group'; messageId: number; group: ProposalGroupView }
   | { type: 'upsert_tool_permission'; messageId: number; permission: ToolPermissionState }
   | { type: 'append_text_part'; messageId: number; text: string }
   | { type: 'append_ref_part'; messageId: number; factId: string }
@@ -125,6 +129,7 @@ const commitAssistantDone = (
     verifiedClaims: payload.verifiedClaims ?? [],
     sources: payload.sources ?? [],
     approvals: payload.approvals ?? [],
+    proposalGroups: payload.proposalGroups ?? message.proposalGroups ?? [],
     usage: payload.usage ?? null,
     durationMs: payload.durationMs ?? null,
     formulas: payload.formulas ?? {},
@@ -185,6 +190,11 @@ export const chatPageActions = {
     type: 'upsert_approval',
     messageId,
     approval,
+  }),
+  upsertProposalGroup: (messageId: number, group: ProposalGroupView): ChatPageAction => ({
+    type: 'upsert_proposal_group',
+    messageId,
+    group,
   }),
   upsertToolPermission: (messageId: number, permission: ToolPermissionState): ChatPageAction => ({
     type: 'upsert_tool_permission',
@@ -274,6 +284,12 @@ export const chatPageReducer = (
         approvals: upsertApprovalRequests(message.approvals, action.approval),
       }))
 
+    case 'upsert_proposal_group':
+      return updateMessageById(state, action.messageId, (message) => ({
+        ...message,
+        proposalGroups: upsertProposalGroups(message.proposalGroups ?? [], action.group),
+      }))
+
     case 'upsert_tool_permission':
       return updateMessageById(state, action.messageId, (message) => ({
         ...message,
@@ -310,6 +326,7 @@ export const chatPageReducer = (
         facts: [],
         sources: [],
         approvals: [],
+        proposalGroups: [],
         usage: null,
         durationMs: null,
       }))
@@ -321,9 +338,8 @@ export const chatPageReducer = (
       }))
 
     case 'apply_approval_decision':
-      return updateMessageById(state, action.payload.messageId, (message) => ({
-        ...message,
-        approvals: (message.approvals ?? []).map((approval) =>
+      return updateMessageById(state, action.payload.messageId, (message) => {
+        const nextApprovals = (message.approvals ?? []).map((approval) =>
           approval.proposal_id === action.payload.proposalId
             ? {
                 ...approval,
@@ -331,8 +347,27 @@ export const chatPageReducer = (
                 executionResult: action.payload.executionResult,
               }
             : approval
-        ),
-      }))
+        )
+        const itemStatus =
+          action.payload.status === 'approved'
+            ? 'approved'
+            : action.payload.status === 'rejected'
+              ? 'rejected'
+              : 'pending'
+        const nextGroups = (message.proposalGroups ?? []).map((g) => ({
+          ...g,
+          items: g.items.map((it) =>
+            it.legacy_proposal_id === action.payload.proposalId
+              ? {
+                  ...it,
+                  status: itemStatus,
+                  execution_result: action.payload.executionResult,
+                }
+              : it
+          ),
+        }))
+        return { ...message, approvals: nextApprovals, proposalGroups: nextGroups }
+      })
 
     default:
       return state

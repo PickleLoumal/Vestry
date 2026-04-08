@@ -147,6 +147,43 @@ def _normalize_history_thinking_steps(value: Any) -> Any:
     return steps
 
 
+async def _hydrate_proposal_groups_from_store(
+    groups: Any,
+    proposal_service: object | None,
+) -> list[dict[str, Any]]:
+    """Overlay live group + row status from ProposalService for replay."""
+    from vestry.application.services.proposal_models import document_to_proposal_group_api
+
+    if proposal_service is None or not isinstance(groups, list):
+        return [dict(x) for x in groups if isinstance(x, dict)] if isinstance(groups, list) else []
+
+    out: list[dict[str, Any]] = []
+    for raw in groups:
+        if not isinstance(raw, dict):
+            continue
+        gid = raw.get("group_id")
+        if not isinstance(gid, str) or not gid.strip():
+            out.append(dict(raw))
+            continue
+        get_doc = getattr(proposal_service, "get_group_document", None)
+        if not callable(get_doc):
+            out.append(dict(raw))
+            continue
+        try:
+            doc = await get_doc(gid)  # type: ignore[misc]
+        except Exception:
+            out.append(dict(raw))
+            continue
+        if doc is None:
+            out.append(dict(raw))
+            continue
+        try:
+            out.append(document_to_proposal_group_api(doc))
+        except Exception:
+            out.append(dict(raw))
+    return out
+
+
 async def _hydrate_approvals_from_proposal_store(
     approvals: Any,
     proposal_service: object | None,
@@ -204,6 +241,12 @@ def _normalize_session_history_item(item: dict[str, Any]) -> dict[str, Any]:
     facts = _normalize_history_facts(item.get("facts"))
     formula_fact_ids = item.get("formula_fact_ids")
     success = item.get("success")
+    proposal_groups: list[Any] = []
+    meta = item.get("interaction_metadata")
+    if isinstance(meta, dict):
+        raw_pg = meta.get("proposal_groups")
+        if isinstance(raw_pg, list):
+            proposal_groups = raw_pg
     return {
         "id": item.get("id"),
         "query": item.get("query"),
@@ -223,6 +266,7 @@ def _normalize_session_history_item(item: dict[str, Any]) -> dict[str, Any]:
         "interaction_kind": item.get("interaction_kind") or "chat_turn",
         "interaction_metadata": item.get("interaction_metadata"),
         "approvals": item.get("approvals") or [],
+        "proposal_groups": proposal_groups,
         "tool_permissions": item.get("tool_permissions") or [],
         "success": success is not False,
         "created_at": item.get("created_at"),
@@ -292,6 +336,12 @@ class AnalysisService:
                 if isinstance(appr, list) and appr:
                     item["approvals"] = await _hydrate_approvals_from_proposal_store(
                         appr,
+                        self._proposal_service,
+                    )
+                groups = item.get("proposal_groups")
+                if isinstance(groups, list) and groups:
+                    item["proposal_groups"] = await _hydrate_proposal_groups_from_store(
+                        groups,
                         self._proposal_service,
                     )
         return rows

@@ -5,6 +5,7 @@ import {
   StructuredDocumentRenderer,
 } from '@/components/widgets'
 import { ApprovalCard } from './ApprovalCard'
+import { ProposalTableCard } from './ProposalTableCard'
 import { ThinkingBlock } from './ThinkingBlock'
 import { ToolPermissionCard } from './ToolPermissionCard'
 import { EMPTY_PARTS, deriveSourceUrlsFromFacts, hasAnalysisParts } from './chatStreamUtils'
@@ -17,6 +18,18 @@ export interface StructuredStrategistRowProps {
     messageId: number,
     proposalId: string,
     approved: boolean
+  ) => Promise<void> | void
+  onApproveProposalGroup?: (
+    messageId: number,
+    groupId: string,
+    version: number
+  ) => Promise<void> | void
+  onEditProposalGroupItem?: (
+    messageId: number,
+    groupId: string,
+    itemId: string,
+    version: number,
+    patch: Record<string, unknown>
   ) => Promise<void> | void
   onToolPermissionDecision: (
     messageId: number,
@@ -37,12 +50,21 @@ export const StructuredStrategistRow = ({
   msg,
   onFactSelect,
   onApprovalDecision,
+  onApproveProposalGroup,
+  onEditProposalGroupItem,
   onToolPermissionDecision,
 }: StructuredStrategistRowProps) => {
   const thinkingSteps = msg.thinkingSteps ?? []
   const parts = msg.parts ?? EMPTY_PARTS
   const facts = msg.facts ?? []
   const approvals = msg.approvals ?? []
+  const proposalGroups = msg.proposalGroups ?? []
+  const legacyIdsInGroups = new Set(
+    proposalGroups.flatMap((g) =>
+      g.items.map((i) => i.legacy_proposal_id).filter((x): x is string => !!x)
+    )
+  )
+  const approvalCards = approvals.filter((a) => !legacyIdsInGroups.has(a.proposal_id))
   const toolPermissions = msg.toolPermissions ?? []
   const messageScopeId = `message-${msg.id}`
   const sourceUrls = deriveSourceUrlsFromFacts(facts, msg.sourceUrls, msg.sources)
@@ -94,9 +116,27 @@ export const StructuredStrategistRow = ({
         </div>
       ) : null}
 
-      {!msg.isLoading && approvals.length > 0 && (
+      {!msg.isLoading && proposalGroups.length > 0 && onApproveProposalGroup && (
         <div className="mt-4 max-w-3xl space-y-3">
-          {approvals.map((approval) => (
+          {proposalGroups.map((group) => (
+            <ProposalTableCard
+              key={group.group_id}
+              group={group}
+              messageId={msg.id}
+              canAct={canResolveToolPermissions}
+              onApproveAll={onApproveProposalGroup}
+              onEditItem={onEditProposalGroupItem}
+              onRowDecision={(messageId, proposalId, approved) =>
+                onApprovalDecision(messageId, proposalId, approved)
+              }
+            />
+          ))}
+        </div>
+      )}
+
+      {!msg.isLoading && approvalCards.length > 0 && (
+        <div className="mt-4 max-w-3xl space-y-3">
+          {approvalCards.map((approval) => (
             <ApprovalCard
               key={approval.proposal_id}
               approval={approval}

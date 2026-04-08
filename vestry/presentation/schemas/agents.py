@@ -149,6 +149,31 @@ class ProposalDecisionResponse(BaseModel):
     proposal: ProposalResponse
 
 
+class ProposalApproveAllRequest(BaseModel):
+    """Request body for batch-approving all pending rows in a proposal group."""
+
+    model_config = ConfigDict(strict=True, extra="forbid")
+
+    expected_version: int
+
+
+class ProposalEditItemRequest(BaseModel):
+    """Row edit request: patches bookkeeping fields into a new revision."""
+
+    model_config = ConfigDict(strict=True, extra="forbid")
+
+    expected_version: int
+    patch: dict[str, Any] = Field(default_factory=dict)
+
+
+class ProposalGroupResponse(BaseModel):
+    """API projection of grouped proposal state."""
+
+    model_config = ConfigDict(strict=True)
+
+    proposal_group: dict[str, Any]
+
+
 class ProviderSelectionRequest(BaseModel):
     """Request body for POST /agents/provider."""
 

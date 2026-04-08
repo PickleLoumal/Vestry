@@ -25,13 +25,16 @@ import {
   sourceRowsFromRuntimeProvenance,
   toolPermissionFromRuntimeRequest,
   toolPermissionFromRuntimeResolved,
+  proposalGroupFromToolOutput,
   upsertApprovalRequests,
   upsertFactRows,
+  upsertProposalGroups,
   upsertSourceRows,
 } from './chatStreamUtils'
 import type {
   ApprovalRequest,
   ChatMessage,
+  ProposalGroupView,
   ThinkingTimelineEvent,
   ToolPermissionState,
 } from './types'
@@ -90,6 +93,7 @@ const buildLoadingMessage = (messageId: number, thinkingStartTime: number): Chat
   facts: [],
   sources: [],
   approvals: [],
+  proposalGroups: [],
   toolPermissions: [],
   usage: null,
   durationMs: null,
@@ -218,6 +222,7 @@ export function useAgentAnalyzeStream({
       let collectedVerifiedClaims: VerifiedClaim[] = []
       let collectedSources: SourceRow[] = []
       let collectedApprovals: ApprovalRequest[] = []
+      let collectedProposalGroups: ProposalGroupView[] = []
       // Track reasoning display state per provider turn.
       // A new model turn only begins after tool results are fed back into the loop.
       let turnHasReasoningDelta = false
@@ -315,6 +320,7 @@ export function useAgentAnalyzeStream({
             facts: collectedFacts,
             sources: committedSources,
             approvals: [...collectedApprovals],
+            proposalGroups: [...collectedProposalGroups],
             usage: payload.output.usage ?? null,
             durationMs: payload.output.duration_ms ?? null,
             verifiedClaims: collectedVerifiedClaims,
@@ -372,6 +378,16 @@ export function useAgentAnalyzeStream({
             if (approval) {
               collectedApprovals = upsertApprovalRequests(collectedApprovals, approval)
               dispatchChatHistory(chatPageActions.upsertApproval(loadingMessageId, approval))
+            }
+            const proposalGroup = proposalGroupFromToolOutput(payload.tool_name, payload.output)
+            if (proposalGroup) {
+              collectedProposalGroups = upsertProposalGroups(
+                collectedProposalGroups,
+                proposalGroup
+              )
+              dispatchChatHistory(
+                chatPageActions.upsertProposalGroup(loadingMessageId, proposalGroup)
+              )
             }
             const mappedSources = sourceRowsFromRuntimeProvenance(payload.provenance)
             const mappedFacts = factRowsFromRuntimeRecords(payload.evidence, payload.provenance, {

@@ -14,9 +14,11 @@ import uuid
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException
-from fastapi.responses import StreamingResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 
 from vestry.agents.ledger import proposal_runtime_context
+from vestry.application.services.proposal_models import document_to_proposal_group_api
+from vestry.application.services.proposals import ProposalVersionConflictError
 from vestry.application.services.analysis import AnalysisService
 from vestry.config import settings
 from vestry.logging import get_logger
@@ -28,8 +30,11 @@ from vestry.presentation.dependencies import (
 )
 from vestry.presentation.schemas.agents import (
     ChatStreamRequest,
+    ProposalApproveAllRequest,
     ProposalDecisionRequest,
     ProposalDecisionResponse,
+    ProposalEditItemRequest,
+    ProposalGroupResponse,
     ProposalResponse,
     ProviderSelectionRequest,
     ProviderSelectionResponse,
@@ -243,6 +248,99 @@ async def approve_proposal(
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 
     return ProposalDecisionResponse(proposal=_proposal_response(proposal))
+
+
+@router.get(
+    "/proposal-groups/{group_id}",
+    dependencies=[Depends(verify_bearer_token)],
+    response_model=ProposalGroupResponse,
+)
+async def get_proposal_group(
+    group_id: str,
+    proposal_service: Annotated[object, Depends(get_proposal_service)],
+) -> ProposalGroupResponse:
+    get_doc = getattr(proposal_service, "get_group_document", None)
+    if not callable(get_doc):
+        raise HTTPException(status_code=503, detail="Proposal groups are not available")
+    doc = await get_doc(group_id)  # type: ignore[misc]
+    if doc is None:
+        raise HTTPException(status_code=404, detail="Proposal group not found")
+    return ProposalGroupResponse(
+        proposal_group=document_to_proposal_group_api(doc),
+    )
+
+
+@router.post(
+    "/proposal-groups/{group_id}/approve-all",
+    dependencies=[Depends(verify_bearer_token)],
+    response_model=ProposalGroupResponse,
+)
+async def approve_all_proposal_group(
+    group_id: str,
+    body: ProposalApproveAllRequest,
+    actor: Annotated[str, Depends(verify_bearer_token)],
+    proposal_service: Annotated[object, Depends(get_proposal_service)],
+) -> ProposalGroupResponse:
+    approve_all = getattr(proposal_service, "approve_all", None)
+    if not callable(approve_all):
+        raise HTTPException(status_code=503, detail="Proposal groups are not available")
+    try:
+        doc = await approve_all(  # type: ignore[misc]
+            group_id,
+            actor=actor,
+            expected_version=body.expected_version,
+        )
+    except ProposalVersionConflictError as exc:
+        return JSONResponse(
+            status_code=409,
+            content={
+                "detail": "version_conflict",
+                "proposal_group": document_to_proposal_group_api(exc.document),
+            },
+        )  # type: ignore[return-value]
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+    return ProposalGroupResponse(proposal_group=document_to_proposal_group_api(doc))
+
+
+@router.patch(
+    "/proposal-groups/{group_id}/items/{item_id}",
+    dependencies=[Depends(verify_bearer_token)],
+    response_model=ProposalGroupResponse,
+)
+async def edit_proposal_group_item(
+    group_id: str,
+    item_id: str,
+    body: ProposalEditItemRequest,
+    proposal_service: Annotated[object, Depends(get_proposal_service)],
+) -> ProposalGroupResponse:
+    edit_item = getattr(proposal_service, "edit_item", None)
+    if not callable(edit_item):
+        raise HTTPException(status_code=503, detail="Proposal groups are not available")
+    try:
+        doc = await edit_item(  # type: ignore[misc]
+            group_id,
+            item_id,
+            patch=body.patch,
+            expected_version=body.expected_version,
+        )
+    except ProposalVersionConflictError as exc:
+        return JSONResponse(
+            status_code=409,
+            content={
+                "detail": "version_conflict",
+                "proposal_group": document_to_proposal_group_api(exc.document),
+            },
+        )  # type: ignore[return-value]
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+    return ProposalGroupResponse(proposal_group=document_to_proposal_group_api(doc))
 
 
 @router.post(

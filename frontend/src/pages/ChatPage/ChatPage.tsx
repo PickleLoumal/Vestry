@@ -33,6 +33,8 @@ export default function ChatPage() {
     handleSessionDeleted,
     handleFactSelect,
     handleApprovalDecision,
+    handleApproveProposalGroup,
+    handleEditProposalGroupItem,
     handleToolPermissionDecision,
     messagesEndRef,
     scrollContainerRef,
@@ -128,6 +130,8 @@ export default function ChatPage() {
                               msg={msg}
                               onFactSelect={handleFactSelect}
                               onApprovalDecision={handleApprovalDecision}
+                              onApproveProposalGroup={handleApproveProposalGroup}
+                              onEditProposalGroupItem={handleEditProposalGroupItem}
                               onToolPermissionDecision={handleToolPermissionDecision}
                             />
                           ) : (

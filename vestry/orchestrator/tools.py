@@ -1085,6 +1085,7 @@ def _proposal_tool_def(
         semantics=ToolSemanticsSpec(
             is_read_only=lambda _request: False,
             requires_user_interaction=True,
+            is_concurrent_safe=lambda _ctx: False,
         ),
         display=ToolDisplaySpec(
             user_facing_name=_tool_display_name(name),

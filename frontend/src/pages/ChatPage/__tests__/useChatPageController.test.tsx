@@ -1,4 +1,6 @@
 import { act, renderHook, waitFor } from '@testing-library/react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import type { ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { chatPageActions } from '../chatPageReducer'
 import { MODEL_STORAGE_KEY, SESSION_STORAGE_KEY } from '../chatStreamUtils'
@@ -126,12 +128,20 @@ const buildHistoryItem = (
 })
 
 let storage: Record<string, string> = {}
+let queryClient: QueryClient
+
+const queryClientWrapper = ({ children }: { children: ReactNode }) => (
+  <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+)
 
 describe('useChatPageController', () => {
   beforeEach(() => {
     streamHookCalls.length = 0
     scrollHookCalls.length = 0
     storage = {}
+    queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    })
 
     vi.stubGlobal('localStorage', {
       getItem: (key: string) => (Object.hasOwn(storage, key) ? storage[key] : null),
@@ -186,7 +196,9 @@ describe('useChatPageController', () => {
     })
 
     const { useChatPageController } = await import('../useChatPageController')
-    const { result } = renderHook(() => useChatPageController())
+    const { result } = renderHook(() => useChatPageController(), {
+      wrapper: queryClientWrapper,
+    })
 
     await waitFor(() => {
       expect(streamHookCalls.length).toBeGreaterThan(0)
@@ -217,7 +229,9 @@ describe('useChatPageController', () => {
     })
 
     const { useChatPageController } = await import('../useChatPageController')
-    const { result } = renderHook(() => useChatPageController())
+    const { result } = renderHook(() => useChatPageController(), {
+      wrapper: queryClientWrapper,
+    })
 
     await waitFor(() => {
       expect(result.current.chatHistory).toHaveLength(2)
@@ -265,7 +279,9 @@ describe('useChatPageController', () => {
     vi.spyOn(globalThis.crypto, 'randomUUID').mockReturnValue('fresh-session')
 
     const { useChatPageController } = await import('../useChatPageController')
-    const { result } = renderHook(() => useChatPageController())
+    const { result } = renderHook(() => useChatPageController(), {
+      wrapper: queryClientWrapper,
+    })
 
     await waitFor(() => {
       expect(result.current.chatHistory).toHaveLength(2)
@@ -303,7 +319,9 @@ describe('useChatPageController', () => {
     })
 
     const { useChatPageController } = await import('../useChatPageController')
-    const { result } = renderHook(() => useChatPageController())
+    const { result } = renderHook(() => useChatPageController(), {
+      wrapper: queryClientWrapper,
+    })
 
     act(() => {
       void result.current.handleSessionSelect('session-a')
@@ -372,7 +390,9 @@ describe('useChatPageController', () => {
     vi.spyOn(globalThis.crypto, 'randomUUID').mockReturnValue('fresh-session')
 
     const { useChatPageController } = await import('../useChatPageController')
-    const { result } = renderHook(() => useChatPageController())
+    const { result } = renderHook(() => useChatPageController(), {
+      wrapper: queryClientWrapper,
+    })
 
     act(() => {
       void result.current.handleSessionSelect('session-a')
@@ -419,7 +439,9 @@ describe('useChatPageController', () => {
     })
 
     const { useChatPageController } = await import('../useChatPageController')
-    const { result } = renderHook(() => useChatPageController())
+    const { result } = renderHook(() => useChatPageController(), {
+      wrapper: queryClientWrapper,
+    })
 
     act(() => {
       void result.current.handleSessionSelect('session-a')
@@ -515,7 +537,9 @@ describe('useChatPageController', () => {
     })
 
     const { useChatPageController } = await import('../useChatPageController')
-    const { result } = renderHook(() => useChatPageController())
+    const { result } = renderHook(() => useChatPageController(), {
+      wrapper: queryClientWrapper,
+    })
 
     await waitFor(() => {
       expect(result.current.chatHistory).toHaveLength(2)
