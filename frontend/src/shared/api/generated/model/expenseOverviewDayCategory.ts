@@ -5,6 +5,8 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
+import type { ExpenseOverviewDayCategoryCategoryId } from './expenseOverviewDayCategoryCategoryId'
+import type { ExpenseOverviewDayCategoryIconKey } from './expenseOverviewDayCategoryIconKey'
 
 /**
  * Per-category expense for a single day (overview breakdown).
@@ -14,8 +16,8 @@ export interface ExpenseOverviewDayCategory {
   category_path: string
   /** Amount in base currency that day */
   amount: number
-  /** Ledger category id when present */
-  category_id?: string | null
-  /** Persisted Lucide icon key from the category row */
-  icon_key?: string | null
+  /** Ledger category UUID when known; aligns breakdown with transaction rows */
+  category_id?: ExpenseOverviewDayCategoryCategoryId
+  /** Persisted Lucide icon name from Category row; matches transaction list */
+  icon_key?: ExpenseOverviewDayCategoryIconKey
 }

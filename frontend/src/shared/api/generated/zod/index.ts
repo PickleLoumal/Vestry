@@ -278,6 +278,7 @@ export const listTransactionsTransactionsListGetResponse = zod
           category_id: zod.union([zod.string(), zod.null()]).optional(),
           category_name: zod.union([zod.string(), zod.null()]).optional(),
           category_path: zod.union([zod.string(), zod.null()]).optional(),
+          category_icon_key: zod.union([zod.string(), zod.null()]).optional(),
           tags: zod.array(zod.string()).optional(),
           exclude_from_budget: zod.boolean().optional(),
           exclude_from_ei: zod.boolean().optional(),
@@ -358,6 +359,7 @@ export const transactionCategoryBreakdownTransactionsCategoryBreakdownGetRespons
           category_id: zod.union([zod.string(), zod.null()]).optional(),
           category_name: zod.union([zod.string(), zod.null()]).optional(),
           category_path: zod.union([zod.string(), zod.null()]).optional(),
+          category_icon_key: zod.union([zod.string(), zod.null()]).optional(),
           amount: zod.number(),
           entries: zod.number(),
         })
@@ -626,6 +628,7 @@ export const createTransactionTransactionsPostResponse = zod
             category_id: zod.union([zod.string(), zod.null()]).optional(),
             category_name: zod.union([zod.string(), zod.null()]).optional(),
             category_path: zod.union([zod.string(), zod.null()]).optional(),
+            category_icon_key: zod.union([zod.string(), zod.null()]).optional(),
             tags: zod.array(zod.string()).optional(),
             exclude_from_budget: zod.boolean().optional(),
             exclude_from_ei: zod.boolean().optional(),
@@ -830,6 +833,7 @@ export const updateTransactionTransactionsTransactionIdPutResponse = zod
             category_id: zod.union([zod.string(), zod.null()]).optional(),
             category_name: zod.union([zod.string(), zod.null()]).optional(),
             category_path: zod.union([zod.string(), zod.null()]).optional(),
+            category_icon_key: zod.union([zod.string(), zod.null()]).optional(),
             tags: zod.array(zod.string()).optional(),
             exclude_from_budget: zod.boolean().optional(),
             exclude_from_ei: zod.boolean().optional(),
@@ -1865,6 +1869,7 @@ export const listCategoriesCategoriesGetResponse = zod
             .boolean()
             .default(listCategoriesCategoriesGetResponseItemsItemIsBudgetableDefault),
           notes: zod.union([zod.string(), zod.null()]).optional(),
+          icon_key: zod.union([zod.string(), zod.null()]).optional(),
         })
         .describe('Category response payload.')
     ),
@@ -1883,6 +1888,7 @@ export const createCategoryCategoriesPostHeader = zod.object({
 export const createCategoryCategoriesPostBodyNameMax = 255
 
 export const createCategoryCategoriesPostBodyCategoryTypeDefault = 'expense'
+export const createCategoryCategoriesPostBodyIconKeyMaxOne = 64
 
 export const createCategoryCategoriesPostBody = zod
   .object({
@@ -1892,6 +1898,9 @@ export const createCategoryCategoriesPostBody = zod
       .default(createCategoryCategoriesPostBodyCategoryTypeDefault),
     parent_id: zod.union([zod.string(), zod.null()]).optional(),
     notes: zod.union([zod.string(), zod.null()]).optional(),
+    icon_key: zod
+      .union([zod.string().max(createCategoryCategoriesPostBodyIconKeyMaxOne), zod.null()])
+      .optional(),
   })
   .describe('Request payload for creating a category.')
 
@@ -1908,6 +1917,7 @@ export const createCategoryCategoriesPostResponse = zod
     is_leaf: zod.boolean(),
     is_budgetable: zod.boolean().default(createCategoryCategoriesPostResponseIsBudgetableDefault),
     notes: zod.union([zod.string(), zod.null()]).optional(),
+    icon_key: zod.union([zod.string(), zod.null()]).optional(),
   })
   .describe('Category response payload.')
 
@@ -1938,6 +1948,7 @@ export const getCategoryCategoriesCategoryIdGetResponse = zod
       .boolean()
       .default(getCategoryCategoriesCategoryIdGetResponseIsBudgetableDefault),
     notes: zod.union([zod.string(), zod.null()]).optional(),
+    icon_key: zod.union([zod.string(), zod.null()]).optional(),
   })
   .describe('Category response payload.')
 
@@ -1955,6 +1966,8 @@ export const updateCategoryCategoriesCategoryIdPatchHeader = zod.object({
 
 export const updateCategoryCategoriesCategoryIdPatchBodyNameMaxOne = 255
 
+export const updateCategoryCategoriesCategoryIdPatchBodyIconKeyMaxOne = 64
+
 export const updateCategoryCategoriesCategoryIdPatchBody = zod
   .object({
     name: zod
@@ -1966,6 +1979,12 @@ export const updateCategoryCategoriesCategoryIdPatchBody = zod
     category_type: zod.union([zod.enum(['income', 'expense']), zod.null()]).optional(),
     parent_id: zod.union([zod.string(), zod.null()]).optional(),
     notes: zod.union([zod.string(), zod.null()]).optional(),
+    icon_key: zod
+      .union([
+        zod.string().max(updateCategoryCategoriesCategoryIdPatchBodyIconKeyMaxOne),
+        zod.null(),
+      ])
+      .optional(),
   })
   .describe('Request payload for updating a category.')
 
@@ -1984,6 +2003,7 @@ export const updateCategoryCategoriesCategoryIdPatchResponse = zod
       .boolean()
       .default(updateCategoryCategoriesCategoryIdPatchResponseIsBudgetableDefault),
     notes: zod.union([zod.string(), zod.null()]).optional(),
+    icon_key: zod.union([zod.string(), zod.null()]).optional(),
   })
   .describe('Category response payload.')
 
@@ -4405,6 +4425,18 @@ export const quantDeepscanQuantDeepscanPostResponse = zod
                                     'Ledger category path; used client-side for icon / label'
                                   ),
                                 amount: zod.number().describe('Amount in base currency that day'),
+                                category_id: zod
+                                  .union([zod.string(), zod.null()])
+                                  .optional()
+                                  .describe(
+                                    'Ledger category UUID when known; aligns breakdown with transaction rows'
+                                  ),
+                                icon_key: zod
+                                  .union([zod.string(), zod.null()])
+                                  .optional()
+                                  .describe(
+                                    'Persisted Lucide icon name from Category row; matches transaction list'
+                                  ),
                               })
                               .describe(
                                 'Per-category expense for a single day (overview breakdown).'

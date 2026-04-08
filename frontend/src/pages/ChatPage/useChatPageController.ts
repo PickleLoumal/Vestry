@@ -2,6 +2,7 @@ import { transactionKeys } from '@/components/transactions/api'
 import { ApiError, customFetch } from '@/shared/api'
 import { useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react'
+import { useLocation, useNavigate } from 'react-router-dom'
 import { chatPageActions, chatPageReducer } from './chatPageReducer'
 import {
   MODEL_STORAGE_KEY,
@@ -18,8 +19,15 @@ import { useChatScroll } from './useChatScroll'
 const DEFAULT_MODEL = 'reasoning'
 const ALLOWED_MODELS = ['fast', 'reasoning', 'gemini', 'gemini-thinking']
 
+function chatLocationWantsFreshSession(search: string) {
+  const q = new URLSearchParams(search)
+  return q.get('new') === '1' || q.get('new') === 'true'
+}
+
 export function useChatPageController() {
   const queryClient = useQueryClient()
+  const location = useLocation()
+  const navigate = useNavigate()
   const [input, setInput] = useState('')
 
   const [modelPreference, setModelPreference] = useState<string>(() => {
@@ -141,13 +149,16 @@ export function useChatPageController() {
   )
 
   useEffect(() => {
+    if (chatLocationWantsFreshSession(location.search)) {
+      return
+    }
     if (!initialSessionId || hasRestoredSession.current) {
       return
     }
 
     hasRestoredSession.current = true
     void loadSessionHistory(initialSessionId)
-  }, [initialSessionId, loadSessionHistory])
+  }, [location.search, initialSessionId, loadSessionHistory])
 
   useEffect(() => {
     setStorageItem(SESSION_STORAGE_KEY, sessionId)
@@ -168,7 +179,17 @@ export function useChatPageController() {
     const newId = crypto.randomUUID()
     setActiveSession(newId)
     dispatchChatHistory(chatPageActions.clearConversation())
+    setInput('')
   }, [abortActiveStream, invalidateHistoryLoads, setActiveSession])
+
+  useEffect(() => {
+    if (!chatLocationWantsFreshSession(location.search)) {
+      return
+    }
+    handleNewSession()
+    hasRestoredSession.current = true
+    navigate('/chat', { replace: true })
+  }, [location.search, handleNewSession, navigate])
 
   const handleSessionDeleted = useCallback(
     (deletedId: string) => {

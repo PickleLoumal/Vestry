@@ -2203,9 +2203,15 @@ export interface components {
              * @description Amount in base currency that day
              */
             amount: number;
-            /** Ledger category UUID when known */
+            /**
+             * Category Id
+             * @description Ledger category UUID when known; aligns breakdown with transaction rows
+             */
             category_id?: string | null;
-            /** Persisted Lucide icon name from Category row */
+            /**
+             * Icon Key
+             * @description Persisted Lucide icon name from Category row; matches transaction list
+             */
             icon_key?: string | null;
         };
         /**

@@ -1,9 +1,11 @@
 import { useTransactionsList } from '@/components/transactions/api'
+import { Button } from '@/components/ui/Button'
 import { Calendar } from '@/components/ui/calendar'
+import { Input } from '@/components/ui/Input'
+import { Skeleton } from '@/components/ui/skeleton'
 import { cn } from '@/lib/utils'
 import { customFetch } from '@/shared/api'
 import { endOfMonth, format, startOfMonth } from 'date-fns'
-import { motion } from 'framer-motion'
 import { Pencil, Trash2 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 
@@ -77,7 +79,7 @@ interface SessionHistoryPreviewItem {
 
 interface ChatSessionSidebarProps {
   currentSessionId: string
-  onSessionSelect: (sessionId: string) => void
+  onSessionSelect: (sessionId: string) => void | Promise<void>
   onNewSession: () => void
   onSessionDeleted?: (sessionId: string) => void
   refreshTrigger?: number // Increment to force refresh
@@ -258,19 +260,21 @@ export function ChatSessionSidebar({
 
   const renderSessionRow = (session: SessionInfo) => {
     const isEditing = editingSessionId === session.id
+    const isActive = session.id === currentSessionId
 
     return (
-      <div
-        key={session.id}
-        className={cn(
-          'group relative flex items-stretch min-h-[48px]',
-          session.id === currentSessionId ? 'bg-zinc-50' : 'hover:bg-zinc-50/50'
-        )}
-      >
+      <div key={session.id} className="group relative flex min-h-[48px] items-stretch">
+        <div
+          aria-hidden
+          className={cn(
+            'pointer-events-none absolute inset-x-4 inset-y-1.5 rounded-md transition-colors',
+            isActive ? 'bg-zinc-200/50' : 'bg-transparent group-hover:bg-zinc-200/30'
+          )}
+        />
         {isEditing ? (
-          <div className="flex-1 px-6 py-2 flex items-center gap-2">
-            <input
-              className="w-full bg-white border border-zinc-200 rounded-sm px-2 py-1.5 text-[13px] text-zinc-900 outline-none focus:border-zinc-400"
+          <div className="relative z-10 flex flex-1 items-center gap-2 px-6 py-2">
+            <Input
+              className="h-9 rounded-sm border-zinc-200 text-[13px]"
               value={renameDraft}
               autoFocus
               maxLength={200}
@@ -292,15 +296,13 @@ export function ChatSessionSidebar({
           <button
             type="button"
             onClick={() => onSessionSelect(session.id)}
-            className="flex-1 text-left px-6 py-3 min-w-0 transition-all duration-200"
+            className="relative z-10 min-w-0 flex-1 select-none px-6 py-3 text-left transition-all duration-200"
           >
-            <div className="w-full flex items-baseline justify-between gap-3">
+            <div className="flex w-full items-baseline justify-between gap-3">
               <p
                 className={cn(
-                  'text-[13px] leading-snug truncate tracking-[-0.01em] font-normal transition-colors flex-1',
-                  session.id === currentSessionId
-                    ? 'text-zinc-900'
-                    : 'text-zinc-500 group-hover:text-zinc-700'
+                  'flex-1 truncate text-[13px] font-medium leading-snug tracking-[-0.01em] transition-colors',
+                  isActive ? 'text-zinc-900' : 'text-zinc-600 group-hover:text-zinc-900'
                 )}
               >
                 {displayLabel(session)}
@@ -308,10 +310,8 @@ export function ChatSessionSidebar({
 
               <span
                 className={cn(
-                  'text-[10px] tracking-tight transition-colors shrink-0',
-                  session.id === currentSessionId
-                    ? 'text-zinc-400'
-                    : 'text-zinc-300 group-hover:text-zinc-400'
+                  'shrink-0 text-[10px] tracking-tight transition-colors',
+                  isActive ? 'text-zinc-400' : 'text-zinc-400 group-hover:text-zinc-500'
                 )}
               >
                 {formatRelativeTime(session.createdAt)}
@@ -321,18 +321,18 @@ export function ChatSessionSidebar({
             {/* Hover action overlay — absolutely positioned, wide gradient fade */}
             <div
               className={cn(
-                'absolute inset-y-0 right-0 flex items-center gap-1 pr-3 pl-12',
-                'opacity-0 group-hover:opacity-100 focus-within:opacity-100',
-                'transition-opacity duration-150',
-                session.id === currentSessionId
-                  ? 'bg-gradient-to-l from-zinc-50 via-zinc-50/95 via-60% to-transparent'
-                  : 'bg-gradient-to-l from-white via-white/95 via-60% to-transparent'
+                'absolute inset-y-1.5 right-4 flex items-center gap-0.5 pl-12 pr-2 rounded-r-md',
+                'opacity-0 transition-opacity duration-150 group-hover:opacity-100 focus-within:opacity-100',
+                isActive
+                  ? 'bg-gradient-to-l from-[#ebebeb] via-[#ebebeb]/95 via-60% to-transparent'
+                  : 'bg-gradient-to-l from-[#F3F4F3] via-[#F3F4F3]/95 via-60% to-transparent group-hover:from-[#eeeeee] group-hover:via-[#eeeeee]/95'
               )}
             >
-              <span
-                role="button"
-                tabIndex={0}
-                className="p-1 text-zinc-300 hover:text-zinc-500 cursor-pointer transition-colors"
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-xs"
+                className="text-muted-foreground hover:text-foreground"
                 aria-label="Rename session"
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={(e) => {
@@ -340,20 +340,14 @@ export function ChatSessionSidebar({
                   e.stopPropagation()
                   beginRename(session)
                 }}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' || e.key === ' ') {
-                    e.preventDefault()
-                    e.stopPropagation()
-                    beginRename(session)
-                  }
-                }}
               >
                 <Pencil className="w-3 h-3" strokeWidth={1.5} />
-              </span>
-              <span
-                role="button"
-                tabIndex={0}
-                className="p-1 text-zinc-300 hover:text-red-400 cursor-pointer transition-colors"
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-xs"
+                className="text-muted-foreground hover:text-destructive"
                 aria-label="Delete session"
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={(e) => {
@@ -361,25 +355,11 @@ export function ChatSessionSidebar({
                   e.stopPropagation()
                   void removeSession(session.id)
                 }}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' || e.key === ' ') {
-                    e.preventDefault()
-                    e.stopPropagation()
-                    void removeSession(session.id)
-                  }
-                }}
               >
                 <Trash2 className="w-3 h-3" strokeWidth={1.5} />
-              </span>
+              </Button>
             </div>
           </button>
-        )}
-
-        {!isEditing && session.id === currentSessionId && (
-          <motion.div
-            layoutId="active-indicator"
-            className="absolute left-0 top-0 bottom-0 w-[2px] bg-zinc-900 pointer-events-none"
-          />
         )}
       </div>
     )
@@ -404,25 +384,24 @@ export function ChatSessionSidebar({
           classNames={{ root: 'w-full' }}
         />
 
-        {/* New Chat Action */}
-        <button
-          onClick={onNewSession}
+        <Button
+          type="button"
+          variant="outline"
+          className="h-9 w-full text-[13px] font-normal tracking-[-0.01em]"
           aria-label="Start new chat session"
-          className="w-full flex items-center justify-center px-4 py-2 bg-white border border-zinc-200 text-zinc-900 text-[13px] font-normal hover:bg-zinc-50 transition-all rounded-sm tracking-[-0.01em]"
+          onClick={onNewSession}
         >
           New Chat
-        </button>
+        </Button>
 
-        {/* Search Action / Input */}
-        <div className="relative group">
-          <input
-            type="text"
-            placeholder="Search"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            className="w-full bg-transparent px-0 py-2 text-[13px] outline-none text-zinc-900 placeholder:text-zinc-400 transition-all font-normal tracking-[-0.01em] border-b border-zinc-100 focus:border-zinc-300"
-          />
-        </div>
+        <Input
+          type="search"
+          placeholder="Search sessions"
+          value={searchQuery}
+          onChange={(e) => setSearchQuery(e.target.value)}
+          className="h-9 rounded-sm text-[13px] font-normal tracking-[-0.01em]"
+          aria-label="Search sessions"
+        />
       </div>
 
       {/* Session List */}
@@ -430,7 +409,7 @@ export function ChatSessionSidebar({
         <div className="flex flex-col gap-0.5 pt-2">
           {isLoading ? (
             Array.from({ length: 5 }).map((_, i) => (
-              <div key={i} className="h-12 bg-zinc-50/50 animate-pulse mx-6 my-1 rounded-sm" />
+              <Skeleton key={i} className="mx-6 my-1 h-12 rounded-sm" />
             ))
           ) : filteredSessions.length === 0 ? (
             <div className="px-6 py-12 text-center">

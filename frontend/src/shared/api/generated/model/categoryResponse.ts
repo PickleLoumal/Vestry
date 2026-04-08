@@ -7,6 +7,7 @@
  */
 import type { CategoryResponseParentId } from './categoryResponseParentId'
 import type { CategoryResponseNotes } from './categoryResponseNotes'
+import type { CategoryResponseIconKey } from './categoryResponseIconKey'
 
 /**
  * Category response payload.
@@ -21,6 +22,5 @@ export interface CategoryResponse {
   is_leaf: boolean
   is_budgetable?: boolean
   notes?: CategoryResponseNotes
-  /** Lucide React export name (PascalCase), e.g. ShoppingBag */
-  icon_key?: string | null
+  icon_key?: CategoryResponseIconKey
 }

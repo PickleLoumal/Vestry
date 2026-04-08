@@ -782,22 +782,8 @@ export const runtimeEventToThinkingTimeline = (
     }
 
     case 'retrieval':
-      return [
-        buildRuntimeLog(
-          `Retrieved ${event.source} context`,
-          event.source === 'ledger' ? 'quant' : 'scout',
-          context,
-          withRuntimeSourceMetadata(
-            {
-              query: event.query,
-              result_count: event.items.length,
-              duration_ms: event.duration_ms,
-              source: event.source,
-            },
-            sourceRowsFromRuntimeRetrieval(event.items)
-          )
-        ),
-      ]
+      // RAG prefetch is noisy in the thinking UI; context is still injected for the model.
+      return []
 
     case 'tool_call': {
       const display = toolDisplayFromUnknown(event.display)

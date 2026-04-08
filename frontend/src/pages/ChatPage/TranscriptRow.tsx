@@ -7,11 +7,11 @@ interface TranscriptRowProps {
 export const TranscriptRow = ({ msg }: TranscriptRowProps) => {
   const isUser = msg.role === 'user'
 
-  // User message - Right aligned, minimal style
+  // User message - Block stays right; text is left-aligned inside the block
   if (isUser) {
     return (
       <div className="py-1 flex justify-end">
-        <div className="text-[16px] font-normal leading-relaxed text-zinc-900 whitespace-pre-wrap max-w-4xl text-right">
+        <div className="text-[16px] font-normal leading-relaxed text-zinc-900 whitespace-pre-wrap max-w-4xl text-left">
           {msg.content}
         </div>
       </div>

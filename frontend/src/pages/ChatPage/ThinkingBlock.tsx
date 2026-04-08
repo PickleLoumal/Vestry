@@ -1217,7 +1217,7 @@ const ToolStepRow = ({ step }: { step: LogChunk }) => {
   const structuredStaticHeader = display ? renderStructuredToolHeaderAction(display, null) : null
 
   const metadataPanel = (
-    <div className="mt-2 space-y-2">
+    <div className="mt-3 space-y-3">
       {sourceItems.length > 0 &&
         renderMetaRow(
           'Sources',
@@ -1313,7 +1313,7 @@ const ToolStepRow = ({ step }: { step: LogChunk }) => {
   )
 
   return (
-    <div className="py-1.5">
+    <div className="py-2.5">
       {hasMetadata ? (
         <button
           type="button"
@@ -1368,16 +1368,27 @@ const isReasoningDelta = (e: ThinkingTimelineEvent): e is ReasoningDeltaEvent =>
 
 const isLogChunk = (e: ThinkingTimelineEvent): e is LogChunk => 'type' in e && e.type === 'log'
 
+/** RAG "Retrieved … context" rows — hidden from the timeline (older sessions may still have them). */
+const RETRIEVED_CONTEXT_ACTION_RE = /^Retrieved [\w_]+ context$/
+
+/** Remove retrieval status lines echoed in model reasoning (plain or **bold**). */
+const stripRetrievalContextNotices = (text: string): string => {
+  const withoutBold = text.replace(/\*\*Retrieved [\w_]+ context\*\*/g, '')
+  return withoutBold
+    .split(/\r?\n/)
+    .filter((line) => !/^\s*Retrieved [\w_]+ context\s*$/.test(line))
+    .join('\n')
+}
+
 const BOLD_RE = /\*\*([^*]+)\*\*/g
 
 /**
- * Strip newlines after **heading** — heading is `display:block`, so extra `\n` before the body
- * only blows up line height. Do not insert a literal space: it would sit at column 0 of the next
- * line and look like a paragraph indent under `pre-wrap`.
+ * After `**heading**`, drop newline runs before body — the heading is `display:block`, so extra `\n`
+ * becomes visible blank lines under `whitespace-pre-wrap`.
  */
 const tightenAfterBoldHeadings = (text: string): string =>
   text
-    .replace(/\*\*([^*]+)\*\*(?:\r?\n)+[ \t]*(?=\S)/g, '**$1**')
+    .replace(/\*\*([^*]+)\*\*(?:\r?\n)+(?=\S)/g, '**$1**')
     .replace(/\*\*([^*]+)\*\*(?:\r?\n)+[ \t]*$/g, '**$1**')
 
 /** Collapse 2+ newlines before a `**heading**` — models emit `\n\n\n**Section**` which renders as blank lines under `pre-wrap`. */
@@ -1388,7 +1399,7 @@ const renderReasoningInline = (
   text: string,
   { finalize = true }: { finalize?: boolean } = {}
 ): ReactNode[] => {
-  let cleaned = tightenAfterBoldHeadings(text)
+  let cleaned = finalize ? tightenAfterBoldHeadings(text) : text
   if (finalize) {
     cleaned = collapseBlankLinesBeforeBoldHeadings(cleaned)
     cleaned = cleaned.replace(/(?:\r?\n|\u00a0)+$/g, '').trimEnd()
@@ -1403,17 +1414,17 @@ const renderReasoningInline = (
     if (match.index > lastIndex) {
       let chunk = cleaned.slice(lastIndex, match.index)
       if (trimStartAfterHeading) {
-        chunk = chunk.replace(/^[ \t]+/, '')
+        chunk = chunk.replace(/^[ \t\r\n]+/, '')
         trimStartAfterHeading = false
       }
       parts.push(chunk)
     }
-    const headingMt = boldOrdinal === 0 && match.index === 0 ? 'mt-0' : 'mt-1'
+    const headingMt = boldOrdinal === 0 && match.index === 0 ? 'mt-0' : 'mt-2'
     boldOrdinal += 1
     parts.push(
       <span
         key={match.index}
-        className={`block font-medium text-zinc-700 leading-snug ${headingMt} mb-1`}
+        className={`block font-medium text-zinc-700 leading-snug ${headingMt} mb-0 whitespace-pre-wrap`}
       >
         {match[1]}
       </span>
@@ -1424,7 +1435,7 @@ const renderReasoningInline = (
   if (lastIndex < cleaned.length) {
     let tail = cleaned.slice(lastIndex)
     if (trimStartAfterHeading) {
-      tail = tail.replace(/^[ \t]+/, '')
+      tail = tail.replace(/^[ \t\r\n]+/, '')
     }
     parts.push(tail)
   }
@@ -1494,6 +1505,7 @@ const ThinkingBlockComponent = ({
       } else if (isLogChunk(event)) {
         if (event.action === 'Model reasoning') continue
         if (isGraphInfraNoise(event)) continue
+        if (RETRIEVED_CONTEXT_ACTION_RE.test(event.action.trim())) continue
         if (event.action.startsWith('Calling ')) {
           const tool = getTool(event)
           if (tool && completedTools.has(tool)) continue
@@ -1510,6 +1522,11 @@ const ThinkingBlockComponent = ({
     const hasReasoningDeltas = steps.some(isReasoningDelta)
     if (!hasReasoningDeltas && reasoningText) {
       segments.unshift({ kind: 'reasoning', text: reasoningText })
+    }
+    for (const seg of segments) {
+      if (seg.kind === 'reasoning') {
+        seg.text = stripRetrievalContextNotices(seg.text)
+      }
     }
     return segments
   }, [steps, reasoningText])
@@ -1562,7 +1579,7 @@ const ThinkingBlockComponent = ({
     : { duration: THINKING_TIMELINE_FADE_SEC, ease: THINKING_TIMELINE_EASE }
 
   const timeline = (
-    <div className="pt-3 space-y-0">
+    <div className="pt-4 space-y-3">
       <AnimatePresence mode="popLayout">
         {interleaved.map((seg, i) => {
           if (seg.kind === 'reasoning') {
@@ -1575,7 +1592,7 @@ const ThinkingBlockComponent = ({
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
                 transition={{ opacity: timelineFadeTransition }}
-                className="text-[13px] leading-[1.55] text-zinc-500 whitespace-pre-wrap py-1"
+                className="text-[13px] leading-[1.6] text-zinc-500 whitespace-pre-wrap py-0"
               >
                 {renderReasoningInline(seg.text, {
                   finalize: isComplete || !isLastReasoning,
@@ -1667,7 +1684,7 @@ const ThinkingBlockComponent = ({
                     transition={shouldReduceMotion ? { duration: 0 } : { duration: 0.15 }}
                     className="inline-flex items-baseline"
                   >
-                    {currentStageLabel}
+                    <span className="thinking-shimmer-text">{currentStageLabel}</span>
                   </motion.span>
                 ) : (
                   <span key="_thinking" className="inline-flex items-baseline">

@@ -8,6 +8,7 @@
 import type { TransactionCategoryBreakdownItemCategoryId } from './transactionCategoryBreakdownItemCategoryId'
 import type { TransactionCategoryBreakdownItemCategoryName } from './transactionCategoryBreakdownItemCategoryName'
 import type { TransactionCategoryBreakdownItemCategoryPath } from './transactionCategoryBreakdownItemCategoryPath'
+import type { TransactionCategoryBreakdownItemCategoryIconKey } from './transactionCategoryBreakdownItemCategoryIconKey'
 
 /**
  * Single category row for expense breakdown.
@@ -17,7 +18,7 @@ export interface TransactionCategoryBreakdownItem {
   category_id?: TransactionCategoryBreakdownItemCategoryId
   category_name?: TransactionCategoryBreakdownItemCategoryName
   category_path?: TransactionCategoryBreakdownItemCategoryPath
-  category_icon_key?: string | null
+  category_icon_key?: TransactionCategoryBreakdownItemCategoryIconKey
   amount: number
   entries: number
 }

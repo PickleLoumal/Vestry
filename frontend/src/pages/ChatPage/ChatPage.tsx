@@ -1,10 +1,27 @@
+import type { AppLayoutChatOutletContext } from '@/components/layout/appLayoutChatOutletContext'
 import GradualBlur from '@/components/ui/GradualBlur'
+import { format } from 'date-fns'
 import { AnimatePresence, motion } from 'framer-motion'
+import { List, RotateCw } from 'lucide-react'
+import { useCallback, useEffect, useState } from 'react'
+import { useOutletContext } from 'react-router-dom'
 import { ChatInput } from './ChatInput'
-import { ChatSessionSidebar } from './ChatSessionSidebar'
+import {
+  consumeInitialSuggestedGroupIndex,
+  persistNextSuggestedGroupCursor,
+  SUGGESTED_TASK_GROUPS,
+} from './suggestedTasks'
 import { StructuredStrategistRow } from './StructuredStrategistRow'
 import { TranscriptRow } from './TranscriptRow'
 import { useChatPageController } from './useChatPageController'
+import { ChatPageSummary } from './ChatPageSummary'
+
+function getGreeting() {
+  const hour = new Date().getHours()
+  if (hour < 12) return 'Good morning'
+  if (hour < 18) return 'Good afternoon'
+  return 'Good evening'
+}
 
 /**
  * VESTRY TERMINAL - SWISS INTELLIGENCE CHAT
@@ -14,6 +31,20 @@ import { useChatPageController } from './useChatPageController'
  */
 
 export default function ChatPage() {
+  const { setChatSessionApi } = useOutletContext<AppLayoutChatOutletContext>()
+  const [suggestedGroupIndex, setSuggestedGroupIndex] = useState(consumeInitialSuggestedGroupIndex)
+  const suggestedTasks = SUGGESTED_TASK_GROUPS[suggestedGroupIndex] ?? []
+
+  const showNextSuggestedGroup = useCallback(() => {
+    setSuggestedGroupIndex((prev) => {
+      const n = SUGGESTED_TASK_GROUPS.length
+      if (n === 0) return prev
+      const next = (prev + 1) % n
+      persistNextSuggestedGroupCursor(next)
+      return next
+    })
+  }, [])
+    // summaryText handled by ChatPageSummary component
   const {
     input,
     setInput,
@@ -38,44 +69,86 @@ export default function ChatPage() {
     scrollContainerRef,
   } = useChatPageController()
 
+  useEffect(() => {
+    setChatSessionApi({
+      sessionId,
+      sessionRefreshTrigger,
+      onSessionSelect: handleSessionSelect,
+      onNewSession: handleNewSession,
+      onSessionDeleted: handleSessionDeleted,
+    })
+    return () => setChatSessionApi(null)
+  }, [
+    sessionId,
+    sessionRefreshTrigger,
+    handleSessionSelect,
+    handleNewSession,
+    handleSessionDeleted,
+    setChatSessionApi,
+  ])
+
   return (
     <div className="flex h-full min-h-0 flex-1 flex-col overflow-hidden bg-white font-sans text-[16px] font-normal tracking-[-0.01em] text-zinc-900 selection:bg-zinc-900 selection:text-white">
-      {/* Sessions + chat */}
-      <div className="flex flex-1 min-h-0">
-        {/* LEFT COLUMN: Sessions - Independent scroll */}
-        <aside className="w-[380px] shrink-0 select-none overflow-y-auto border-r border-zinc-100 bg-zinc-50/50 scrollbar-hide [&_input]:select-text [&_textarea]:select-text">
-          <ChatSessionSidebar
-            currentSessionId={sessionId}
-            onSessionSelect={handleSessionSelect}
-            onNewSession={handleNewSession}
-            onSessionDeleted={handleSessionDeleted}
-            refreshTrigger={sessionRefreshTrigger}
-          />
-        </aside>
-
-        {/* CENTER COLUMN: Chat - Independent scroll + floating input */}
-        <main className="flex-1 flex flex-col min-w-0 min-h-0 relative overflow-hidden bg-white">
+      <div className="flex min-h-0 flex-1 flex-col">
+        <main className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-white">
           {isEmptySession ? (
-            /* EMPTY SESSION: Centered greeting + input (input-centered, not title-centered) */
-            <div className="flex-1 flex flex-col items-center justify-center px-8 md:px-16 pb-24">
-              <div className="w-full max-w-3xl flex flex-col items-center">
-                {/* Greeting */}
-                <motion.div
-                  initial={{ opacity: 0, y: 10 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ duration: 0.6, ease: [0.23, 1, 0.32, 1] }}
-                  className="mb-10 text-center"
-                >
-                  <h1 className="text-[32px] md:text-[40px] font-normal text-zinc-900 tracking-tight leading-[1.1] mb-3">
-                    What would you like to know?
-                  </h1>
-                  <p className="text-[15px] text-zinc-400 font-normal">
-                    Ask about your finances, market trends, or spending decisions
-                  </p>
-                </motion.div>
+            /* EMPTY SESSION: Centered greeting + suggestions, bottom-aligned input */
+            <div className="flex-1 flex flex-col relative">
+              <div className="flex-1 overflow-y-auto scrollbar-hide flex flex-col items-center justify-center px-8 md:px-16">
+                <div className="w-full max-w-3xl pb-32">
+                  <motion.div
+                    initial={{ opacity: 0, y: 10 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ duration: 0.6, ease: [0.23, 1, 0.32, 1] }}
+                    className="flex flex-col"
+                  >
+                    <p className="text-[13px] text-zinc-400 font-medium mb-3">
+                      {format(new Date(), 'EEEE, MMMM d')}
+                    </p>
+                    <h1 
+                      className="text-[40px] md:text-[48px] text-zinc-900 tracking-tight leading-[1.1] mb-10" 
+                      style={{ fontFamily: 'Georgia, "Times New Roman", serif' }}
+                    >
+                      <span className="text-[#8BA382]">{getGreeting()}</span>, Jiajun
+                    </h1>
+                <ChatPageSummary />
 
-                {/* Centered Input (includes model selector) */}
-                <div className="w-full max-w-3xl">
+                    {/* Suggested Queries Card */}
+                    <div className="rounded-lg border text-card-foreground border-zinc-200/50 bg-[#F3F4F3] px-1.5 pb-1.5 pt-0 text-left shadow-none">
+                      <div className="flex items-center justify-between gap-2 px-2.5 py-2.5">
+                        <div className="flex min-w-0 items-center gap-2">
+                          <List className="size-4 shrink-0 text-zinc-500" />
+                          <span className="text-[13px] font-medium text-zinc-500">Suggested Queries</span>
+                        </div>
+                        <button
+                          type="button"
+                          aria-label="Show next suggested queries"
+                          className="shrink-0 rounded-md p-1 text-zinc-400 transition-colors hover:bg-zinc-200/50 hover:text-zinc-600"
+                          onClick={showNextSuggestedGroup}
+                        >
+                          <RotateCw className="size-4" aria-hidden />
+                        </button>
+                      </div>
+
+                      <div className="flex flex-col gap-1.5">
+                        {suggestedTasks.map((task) => (
+                          <div
+                            key={task.id}
+                            className="flex cursor-pointer items-center rounded-md border border-zinc-200/50 bg-white px-4 py-3 text-left shadow-sm transition-colors hover:border-zinc-300"
+                            onClick={() => setInput(task.prompt)}
+                          >
+                            <span className="text-[14px] text-zinc-700">{task.title}</span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  </motion.div>
+                </div>
+              </div>
+
+              {/* FLOATING INPUT - Absolute positioned with gradient fade */}
+              <div className="absolute bottom-0 left-0 right-0 z-20 pointer-events-none px-8 md:px-16 pb-10 pt-32 bg-gradient-to-t from-white via-white/95 to-transparent flex justify-center">
+                <div className="w-full max-w-3xl pointer-events-auto">
                   <ChatInput
                     input={input}
                     setInput={setInput}
@@ -83,6 +156,7 @@ export default function ChatPage() {
                     handleSend={handleSend}
                     model={modelPreference}
                     onModelChange={setModelPreference}
+                    dropUp
                   />
                 </div>
               </div>

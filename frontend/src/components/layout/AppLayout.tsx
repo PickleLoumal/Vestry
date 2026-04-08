@@ -1,32 +1,30 @@
+import { Button } from '@/components/ui/Button'
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/Card'
 import { cn } from '@/lib/utils'
+import { ChatSessionSidebar } from '@/pages/ChatPage/ChatSessionSidebar'
 import { WeatherIcon } from '@/pages/ChatPage/ContextBar'
 import { useEnvironmentContext } from '@/pages/ChatPage/useEnvironmentContext'
 import type { MarketDataResponse } from '@/shared/api/generated/model'
 import {
   ActivityLogIcon,
   ArchiveIcon,
-  BarChartIcon,
   CalendarIcon,
   CardStackIcon,
-  CounterClockwiseClockIcon,
   DashboardIcon,
   HamburgerMenuIcon,
   LayersIcon,
   ListBulletIcon,
-  LoopIcon,
-  MagicWandIcon,
-  MagnifyingGlassIcon,
+  Pencil2Icon,
   PieChartIcon,
-  PlusCircledIcon,
   ReaderIcon,
-  TargetIcon,
   TokensIcon,
-  UpdateIcon,
   ViewGridIcon,
 } from '@radix-ui/react-icons'
+import { History } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Link, Outlet, useLocation } from 'react-router-dom'
+import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import '@/components/ui/GlobalNav.css'
+import type { AppLayoutChatOutletContext, ChatSessionPanelApi } from '@/components/layout/appLayoutChatOutletContext'
 
 type RadixIcon = any
 
@@ -34,17 +32,16 @@ type MenuItem = {
   text: string
   href: string
   comingSoon?: boolean
+  /** Active only for exact `/chat` (not `/chat/reports`, etc.) */
+  activeChatRoot?: boolean
   /** Semantic pick for finance / quant workflows ([Radix Icons](https://www.radix-ui.com/icons), 15×15 base grid) */
   icon: RadixIcon
 }
 
-type MenuGroup = {
+type SidebarSection = {
+  /** Omit for a label-free block (e.g. Ask Vestry links before Core Ledger) */
   title?: string
   items: MenuItem[]
-}
-
-type SubmenuData = {
-  groups: MenuGroup[]
 }
 
 interface AppLayoutProps {
@@ -52,68 +49,50 @@ interface AppLayoutProps {
   marketLoading?: boolean
 }
 
-const SUBMENU_DATA: Record<string, SubmenuData> = {
-  analysis: {
-    groups: [
+/** Ask Vestry (no section label); Core Ledger (Overview + ledger surfaces); config; quant */
+const SIDEBAR_SECTIONS: SidebarSection[] = [
+  {
+    items: [
       {
-        title: 'Quantitative Engine',
-        items: [
-          { text: 'Overview', href: '/quant', icon: DashboardIcon }, // market / performance time series
-          {
-            text: 'Portfolio Analysis',
-            href: '/quant/portfolio',
-            comingSoon: true,
-            icon: PieChartIcon,
-          }, // weights / allocation
-          { text: 'Risk Metrics', href: '/quant/risk', comingSoon: true, icon: ActivityLogIcon }, // exposures / factor stack / volatility
-          {
-            text: 'Backtesting',
-            href: '/quant/backtest',
-            comingSoon: true,
-            icon: CounterClockwiseClockIcon,
-          }, // historical replay
-        ],
+        text: 'Ask Vestry',
+        href: '/chat?new=1',
+        icon: Pencil2Icon,
+        activeChatRoot: true,
       },
-      {
-        title: 'Intelligence',
-        items: [
-          { text: 'AI Research', href: '/chat', icon: MagicWandIcon },
-          { text: 'Deep Scan', href: '/chat/scan', comingSoon: true, icon: MagnifyingGlassIcon },
-          { text: 'Agent Reports', href: '/chat/reports', comingSoon: true, icon: ReaderIcon },
-          { text: 'Changelog', href: '/changelog', icon: UpdateIcon },
-        ],
-      },
+      { text: 'Agent Reports', href: '/chat/reports', comingSoon: true, icon: ReaderIcon },
     ],
   },
-  ledger: {
-    groups: [
-      {
-        title: 'Daily Bookkeeping',
-        items: [
-          { text: 'Transactions', href: '/transactions', icon: ListBulletIcon }, // GL / register grid
-          { text: 'Accounts', href: '/accounts', icon: TokensIcon },
-          { text: 'Categories', href: '/categories', icon: LayersIcon },
-          { text: 'Quick Add', href: '/transactions/new', comingSoon: true, icon: PlusCircledIcon },
-          { text: 'Recurring', href: '/transactions/recurring', comingSoon: true, icon: LoopIcon }, // accrual / periodicity
-          { text: 'Installments', href: '/installments', icon: CardStackIcon }, // amortization schedule
-          { text: 'Subscriptions', href: '/subscriptions', icon: CalendarIcon }, // renewals / billing cadence
-        ],
-      },
+  {
+    title: 'Core Ledger',
+    items: [
+      { text: 'Overview', href: '/quant', icon: DashboardIcon },
+      { text: 'Transactions', href: '/transactions', icon: ListBulletIcon },
+      { text: 'Accounts', href: '/accounts', icon: TokensIcon },
+      { text: 'Subscriptions', href: '/subscriptions', icon: CalendarIcon },
+      { text: 'Installments', href: '/installments', icon: CardStackIcon },
     ],
   },
-  'financial health': {
-    groups: [
-      {
-        items: [
-          { text: 'Cash Flow', href: '/analytics/cashflow', comingSoon: true, icon: BarChartIcon }, // cash-flow statement lines
-          { text: 'Net Worth', href: '/analytics/networth', comingSoon: true, icon: TargetIcon }, // balance-sheet headline
-          { text: 'Budgeting', href: '/budgeting', icon: ViewGridIcon }, // envelopes / budget grid
-          { text: 'Savings', href: '/savings', icon: ArchiveIcon }, // earmarked / set-aside pools
-        ],
-      },
+  {
+    title: 'Configuration',
+    items: [
+      { text: 'Categories', href: '/categories', icon: LayersIcon },
+      { text: 'Budgeting', href: '/budgeting', icon: ViewGridIcon },
+      { text: 'Savings', href: '/savings', icon: ArchiveIcon },
     ],
   },
-}
+  {
+    title: 'Quant & Research',
+    items: [
+      {
+        text: 'Portfolio Analysis',
+        href: '/quant/portfolio',
+        comingSoon: true,
+        icon: PieChartIcon,
+      },
+      { text: 'Risk Metrics', href: '/quant/risk', comingSoon: true, icon: ActivityLogIcon },
+    ],
+  },
+]
 
 function NavIcon({ icon: Icon, className }: { icon: RadixIcon; className?: string }) {
   return (
@@ -131,56 +110,47 @@ function SidebarNavSections({
   onNavigate: () => void
 }) {
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-8 overflow-y-auto px-4 py-4">
-      {Object.entries(SUBMENU_DATA).map(([sectionKey, data]) => (
-        <div key={sectionKey}>
-          <h3 className="globalnav-sidebar-section-title mb-3 px-2">{sectionKey}</h3>
-          <div className="flex flex-col gap-4">
-            {data.groups.map((group) => (
-              <div key={`${sectionKey}-${group.title ?? 'main'}`}>
-                {group.title && (
-                  <h4 className="mb-1 px-2 text-[10px] font-medium text-zinc-400">{group.title}</h4>
-                )}
-                <ul className="flex flex-col gap-0.5">
-                  {group.items.map((item) => {
-                    const isActive = pathname === item.href || pathname.startsWith(`${item.href}/`)
-                    return (
-                      <li key={item.href}>
-                        <Link
-                          to={item.href}
-                          className={cn(
-                            'flex min-h-9 select-none items-center gap-2.5 rounded-md px-2 py-1.5 text-[13px] font-medium transition-colors',
-                            isActive
-                              ? 'bg-zinc-200/50 text-zinc-900'
-                              : 'text-zinc-600 hover:bg-zinc-200/30 hover:text-zinc-900',
-                            item.comingSoon && 'cursor-not-allowed opacity-40 hover:bg-transparent'
-                          )}
-                          onClick={(e) => {
-                            if (item.comingSoon) e.preventDefault()
-                            else onNavigate()
-                          }}
-                        >
-                          <NavIcon
-                            icon={item.icon}
-                            className={cn(
-                              isActive ? 'text-zinc-800' : 'text-zinc-400',
-                              item.comingSoon && 'text-zinc-300'
-                            )}
-                          />
-                          <span className="min-w-0 flex-1 truncate">{item.text}</span>
-                          {item.comingSoon && (
-                            <span className="ml-auto rounded border border-zinc-200 px-1 py-0.5 font-mono text-[9px] text-zinc-400">
-                              SOON
-                            </span>
-                          )}
-                        </Link>
-                      </li>
-                    )
-                  })}
-                </ul>
-              </div>
-            ))}
-          </div>
+    <div className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto px-4 py-4">
+      {SIDEBAR_SECTIONS.map((section, sectionIndex) => (
+        <div key={section.title ?? `sidebar-block-${sectionIndex}-${section.items[0]?.href}`}>
+          {section.title ? (
+            <h3 className="globalnav-sidebar-section-title mb-2 px-2">{section.title}</h3>
+          ) : null}
+          <ul className="flex flex-col gap-0.5">
+            {section.items.map((item) => {
+              const itemPath = item.href.split('?')[0]
+              const isActive = item.activeChatRoot
+                ? pathname === '/chat'
+                : pathname === itemPath || pathname.startsWith(`${itemPath}/`)
+              return (
+                <li key={item.href}>
+                  <Link
+                    to={item.href}
+                    className={cn(
+                      'flex min-h-9 select-none items-center gap-2.5 rounded-md px-2 py-1.5 text-[13px] font-medium transition-colors',
+                      isActive
+                        ? 'bg-zinc-200/50 text-zinc-900'
+                        : 'text-zinc-600 hover:bg-zinc-200/30 hover:text-zinc-900',
+                      item.comingSoon && 'cursor-not-allowed opacity-40 hover:bg-transparent'
+                    )}
+                    onClick={(e) => {
+                      if (item.comingSoon) e.preventDefault()
+                      else onNavigate()
+                    }}
+                  >
+                    <NavIcon
+                      icon={item.icon}
+                      className={cn(
+                        isActive ? 'text-zinc-800' : 'text-zinc-400',
+                        item.comingSoon && 'text-zinc-300'
+                      )}
+                    />
+                    <span className="min-w-0 flex-1 truncate">{item.text}</span>
+                  </Link>
+                </li>
+              )
+            })}
+          </ul>
         </div>
       ))}
     </div>
@@ -270,10 +240,10 @@ function AppLayoutTopBar({
   return (
     <header
       className={cn(
-        'relative mb-3.5 flex h-10 select-none items-center justify-between rounded-[10px] border border-zinc-200/50 bg-white/80 px-4 backdrop-blur-md'
+        'relative mb-3.5 flex h-10 w-full min-w-0 select-none items-center justify-between rounded-[10px] border border-zinc-200/50 bg-white/80 pl-4 pr-[30px] backdrop-blur-md'
       )}
     >
-      <div className="flex items-center gap-4">
+      <div className="relative z-10 flex min-w-0 flex-1 items-center gap-4">
         {/* Mobile toggle */}
         <button
           type="button"
@@ -294,7 +264,9 @@ function AppLayoutTopBar({
                   {env.city && <span className="opacity-40">·</span>}
                   <span className="inline-flex items-center gap-1">
                     <WeatherIcon code={env.weatherCode} />
-                    <span className="tabular-nums">{env.temperature}°</span>
+                    <span className="tabular-nums leading-none">
+                      {env.temperature}°
+                    </span>
                   </span>
                 </>
               )}
@@ -303,7 +275,7 @@ function AppLayoutTopBar({
         </div>
       </div>
 
-      <div className="flex items-center">
+      <div className="relative z-0 flex shrink-0 items-center">
         {marketLoading ? (
           <span className="text-[11px] text-zinc-400">Loading market data...</span>
         ) : row ? (
@@ -327,7 +299,10 @@ function AppLayoutTopBar({
 
 export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
+  const [chatHistoryOpen, setChatHistoryOpen] = useState(false)
+  const [chatSessionApi, setChatSessionApi] = useState<ChatSessionPanelApi | null>(null)
   const location = useLocation()
+  const navigate = useNavigate()
   const [currentDate, setCurrentDate] = useState('')
   const env = useEnvironmentContext()
   const { allTickerItems, safeIndex } = useHeaderMarketTicker(marketData)
@@ -350,6 +325,34 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
     setMobileMenuOpen(false)
   }, [location.pathname])
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: chat rail only on /chat routes
+  useEffect(() => {
+    if (!location.pathname.startsWith('/chat')) {
+      setChatHistoryOpen(false)
+    }
+  }, [location.pathname])
+
+  const layoutOutletContext = useMemo<AppLayoutChatOutletContext>(
+    () => ({
+      chatHistoryOpen,
+      setChatHistoryOpen,
+      setChatSessionApi,
+    }),
+    [chatHistoryOpen, setChatHistoryOpen, setChatSessionApi]
+  )
+
+  const toggleChatHistory = useCallback(() => {
+    setChatHistoryOpen((prev) => {
+      if (!prev) {
+        if (!location.pathname.startsWith('/chat')) {
+          void navigate('/chat')
+        }
+        return true
+      }
+      return false
+    })
+  }, [location.pathname, navigate])
+
   return (
     <div className="flex h-screen w-full overflow-hidden bg-[#F3F4F3] text-zinc-900 font-sans">
       {/* ==========================================
@@ -367,33 +370,119 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
         onClick={closeMobileMenu}
       />
 
-      <aside
-        data-app-sidebar
-        className={cn(
-          // z-50: mobile drawer above scrim; md:z-0: flex sibling must not stack above main (static flex items still use z-index)
-          'fixed inset-y-0 left-0 z-50 flex w-[248px] flex-col bg-[#F3F4F3] pt-14 transition-transform duration-300 ease-in-out md:static md:z-0 md:translate-x-0',
-          mobileMenuOpen ? 'translate-x-0' : '-translate-x-full md:translate-x-0'
-        )}
-      >
-        {/* Sidebar header */}
-        <div className="flex items-center px-6 pb-4">
-          <Link
-            to="/"
-            className="select-none font-['UnifrakturMaguntia'] text-2xl tracking-tight text-zinc-900 transition-opacity hover:opacity-80"
-          >
-            Vestry.
-          </Link>
+      <div className="flex min-h-0 min-w-0 flex-1">
+        {/* Chat — session history rail (left of app sidebar) */}
+        <div
+          className={cn(
+            'flex h-full min-h-0 shrink-0 flex-col overflow-hidden transition-[width] duration-200 ease-out',
+            chatHistoryOpen ? 'w-[380px]' : 'w-0'
+          )}
+        >
+          <div className="flex h-full w-[380px] min-h-0 flex-col pl-[30px] pr-4 pb-6">
+            {/* Rail TopBar (aligned with AppLayoutTopBar) */}
+            <div className="relative z-40 shrink-0 overflow-visible pt-2.5 pb-0">
+              <header
+                className={cn(
+                  'relative mb-3.5 flex h-10 w-full min-w-0 select-none items-center rounded-[10px] border border-zinc-200/50 bg-white/80 backdrop-blur-md',
+                  chatHistoryOpen ? 'justify-between pl-4 pr-2' : 'px-4'
+                )}
+              >
+                <span className="text-[13px] font-medium text-zinc-900">Sessions</span>
+                {chatHistoryOpen ? (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-sm"
+                    className="shrink-0 bg-transparent text-zinc-500 hover:bg-transparent hover:text-zinc-900 aria-expanded:bg-transparent dark:hover:bg-transparent"
+                    aria-label="Toggle chat session history"
+                    aria-expanded
+                    onClick={toggleChatHistory}
+                  >
+                    <History className="size-4" strokeWidth={1.8} />
+                  </Button>
+                ) : null}
+              </header>
+            </div>
+
+            {/* Rail Main Content (aligned with ChatPage) */}
+            <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+              <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-[10px] border border-zinc-200/50 bg-white">
+                {chatSessionApi ? (
+                  <ChatSessionSidebar
+                    currentSessionId={chatSessionApi.sessionId}
+                    refreshTrigger={chatSessionApi.sessionRefreshTrigger}
+                    onNewSession={chatSessionApi.onNewSession}
+                    onSessionDeleted={chatSessionApi.onSessionDeleted}
+                    onSessionSelect={async (id) => {
+                      await chatSessionApi.onSessionSelect(id)
+                      setChatHistoryOpen(false)
+                    }}
+                  />
+                ) : (
+                  <div className="flex h-full flex-col gap-3 p-3">
+                    <Card>
+                      <CardHeader className="p-4 pb-2">
+                        <CardTitle className="text-sm font-medium">Chat</CardTitle>
+                        <CardDescription className="text-xs">
+                          Open chat to list and switch sessions.
+                        </CardDescription>
+                      </CardHeader>
+                      <CardContent className="flex flex-col gap-2 p-4 pt-0">
+                        <Button type="button" className="w-full" variant="outline" size="sm" asChild>
+                          <Link to="/chat?new=1">Ask Vestry</Link>
+                        </Button>
+                      </CardContent>
+                    </Card>
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
         </div>
 
-        <SidebarNavSections pathname={location.pathname} onNavigate={closeMobileMenu} />
-      </aside>
+        <aside
+          data-app-sidebar
+          className={cn(
+            // z-50: mobile drawer above scrim; md:z-0: flex sibling must not stack above main (static flex items still use z-index)
+            'fixed inset-y-0 left-0 z-50 flex w-[248px] flex-col bg-[#F3F4F3] pt-14 transition-transform duration-300 ease-in-out md:static md:z-0 md:translate-x-0',
+            mobileMenuOpen ? 'translate-x-0' : '-translate-x-full md:translate-x-0'
+          )}
+        >
+          {/* Sidebar header */}
+          <div className="flex items-center px-6 pb-4">
+            <Link
+              to="/"
+              className="select-none font-['UnifrakturMaguntia'] text-2xl tracking-tight text-zinc-900 transition-opacity hover:opacity-80"
+            >
+              <span className="text-[#8BA382]">V</span>estry.
+            </Link>
+          </div>
 
-      {/* ==========================================
+          <SidebarNavSections pathname={location.pathname} onNavigate={closeMobileMenu} />
+        </aside>
+
+        {/* ==========================================
           MAIN CONTENT AREA (Outlet)
           ========================================== */}
-      <div className="relative z-0 flex min-w-0 flex-1 flex-col overflow-hidden bg-[#F3F4F3] pr-0 pb-6 md:z-10">
+        <div className="relative z-0 flex min-h-0 min-w-0 flex-1 flex-col bg-[#F3F4F3] pr-[30px] pb-6 md:z-10">
         {/* TopBar: high z on desktop so flex sidebar never paints over the date strip; mobile stays below drawer (z-50) */}
-        <div className="relative z-40 shrink-0 select-none pt-2.5 pb-0 md:z-[100]">
+        <div className="relative z-40 shrink-0 overflow-visible pt-2.5 pb-0 md:z-[100]">
+          {!chatHistoryOpen ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              aria-label="Toggle chat session history"
+              aria-expanded={false}
+              onClick={toggleChatHistory}
+              className={cn(
+                'absolute top-2.5 z-[110] size-10 rounded-[10px] bg-transparent text-zinc-500 hover:bg-transparent hover:text-zinc-900 aria-expanded:bg-transparent dark:hover:bg-transparent',
+                'left-3 translate-x-0 md:left-0 md:-translate-x-[calc(100%+8px)]'
+              )}
+            >
+              <History className="size-4" strokeWidth={1.8} />
+            </Button>
+          ) : null}
           <AppLayoutTopBar
             currentDate={currentDate}
             env={env}
@@ -404,12 +493,14 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
           />
         </div>
 
-        {/* Page Content Container (Card-like) */}
-        <main className="relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-[10px] border border-zinc-200/50 bg-white">
-          <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-            <Outlet />
-          </div>
-        </main>
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+          <main className="relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-[10px] border border-zinc-200/50 bg-white">
+            <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+              <Outlet context={layoutOutletContext} />
+            </div>
+          </main>
+        </div>
+        </div>
       </div>
     </div>
   )

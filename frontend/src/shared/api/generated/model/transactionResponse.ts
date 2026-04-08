@@ -21,6 +21,7 @@ import type { TransactionResponseCategory } from './transactionResponseCategory'
 import type { TransactionResponseCategoryId } from './transactionResponseCategoryId'
 import type { TransactionResponseCategoryName } from './transactionResponseCategoryName'
 import type { TransactionResponseCategoryPath } from './transactionResponseCategoryPath'
+import type { TransactionResponseCategoryIconKey } from './transactionResponseCategoryIconKey'
 
 /**
  * Response schema for a single transaction.
@@ -52,7 +53,7 @@ export interface TransactionResponse {
   category_id?: TransactionResponseCategoryId
   category_name?: TransactionResponseCategoryName
   category_path?: TransactionResponseCategoryPath
-  category_icon_key?: string | null
+  category_icon_key?: TransactionResponseCategoryIconKey
   tags?: string[]
   exclude_from_budget?: boolean
   exclude_from_ei?: boolean

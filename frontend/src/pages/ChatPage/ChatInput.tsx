@@ -1,4 +1,4 @@
-import { ArrowUp, ChevronDown, Mic, Plus, ReceiptText, Wrench, X } from 'lucide-react'
+import { ArrowUp, ChevronDown, Mic, Paperclip, Plus, ReceiptText, Wrench, X, Box } from 'lucide-react'
 import { type ReactNode, useEffect, useRef, useState } from 'react'
 
 import geminiIconUrl from '@/assets/icons/gemini.svg'
@@ -203,66 +203,57 @@ export const ChatInput = ({
       <div className="w-full max-w-3xl pointer-events-auto relative">
         <div
           className={`
-          relative flex flex-col p-2 pl-5
-          bg-white
-          rounded-[22px]
-          shadow-[0_2px_8px_rgba(0,0,0,0.05),0_0_1px_rgba(0,0,0,0.1)]
-          ${
-            isProcessing
-              ? 'bg-zinc-50/50'
-              : 'focus-within:shadow-[0_4px_12px_rgba(0,0,0,0.08),0_0_1px_rgba(0,0,0,0.1)]'
-          }
+          relative flex flex-col p-1.5
+          bg-zinc-100/80
+          rounded-[20px]
+          border border-zinc-200/50
+          transition-all duration-200
+          ${isProcessing ? 'opacity-70' : ''}
         `}
         >
-          <textarea
-            ref={textareaRef}
-            rows={1}
-            className="
-              w-full bg-transparent 
-              text-[16px] text-zinc-900 placeholder:text-zinc-400
-              resize-none outline-none 
-              font-sans font-normal tracking-[-0.01em] leading-[1.5]
-              max-h-[200px] py-2.5 pr-2
-              disabled:opacity-50 disabled:cursor-not-allowed
-            "
-            placeholder="Ask your money anything"
-            value={input}
-            onChange={(e) => setInput(e.target.value)}
-            onKeyDown={onKeyDown}
-            disabled={isProcessing}
-            autoFocus
-            spellCheck={false}
-          />
+          <div className="bg-white rounded-[14px] shadow-sm border border-zinc-200/50 pt-[6px] pb-[2px] pl-4 pr-2">
+            <textarea
+              ref={textareaRef}
+              rows={1}
+              className="
+                w-full bg-transparent 
+                text-[15px] text-zinc-900 placeholder:text-zinc-400
+                resize-none outline-none 
+                font-sans font-normal tracking-[-0.01em] leading-[1.5]
+                max-h-[200px] py-1.5 pr-2
+                disabled:opacity-50 disabled:cursor-not-allowed
+              "
+              placeholder="Ask anything..."
+              value={input}
+              onChange={(e) => setInput(e.target.value)}
+              onKeyDown={onKeyDown}
+              disabled={isProcessing}
+              autoFocus
+              spellCheck={false}
+            />
+          </div>
 
           {/* Bottom row */}
-          <div className="flex items-center justify-between pb-1.5 pr-1">
-            {/* Left: + button, tools menu, active tool pills */}
+          <div className="flex items-center justify-between px-2 pt-1.5 pb-0.5">
+            {/* Left: Tools menu (Skills) & Model selector */}
             <div className="flex items-center gap-1">
-              {/* + button */}
-              <button
-                type="button"
-                className="p-2 rounded-full text-zinc-400 hover:text-zinc-600 hover:bg-zinc-100 transition-colors"
-                aria-label="Add attachment"
-              >
-                <Plus size={18} strokeWidth={2} />
-              </button>
-
-              {/* Tools dropdown */}
               <div className="relative" ref={toolMenuRef}>
                 <button
                   type="button"
                   onClick={() => setShowToolMenu((prev) => !prev)}
-                  className="p-2 rounded-full text-zinc-400 hover:text-zinc-600 hover:bg-zinc-100 transition-colors"
-                  aria-label="Tools"
+                  className="flex items-center gap-1.5 px-2 py-1.5 rounded-md text-zinc-600 hover:bg-zinc-200/50 transition-colors font-normal text-[13px]"
+                  aria-label="Skills"
                 >
-                  <Wrench size={17} strokeWidth={2} />
+                  <Box size={16} strokeWidth={2} className="text-zinc-500" />
+                  Skills
+                  <ChevronDown size={14} strokeWidth={2} className="text-zinc-400 ml-0.5" />
                 </button>
 
                 {showToolMenu && (
                   <div
                     className={`absolute left-0 w-48 bg-white rounded-xl shadow-[0_8px_30px_rgba(0,0,0,0.12),0_0_1px_rgba(0,0,0,0.1)] py-1.5 z-50 ${dropUp ? 'bottom-full mb-2' : 'top-full mt-2'}`}
                   >
-                    <div className="px-3 py-2 text-[11px] font-medium text-zinc-400">tools</div>
+                    <div className="px-3 py-2 text-[11px] font-normal text-zinc-400">tools</div>
                     {TOOLS.map((t) => {
                       const Icon = t.icon
                       const isActive = activeTools.has(t.id)
@@ -314,39 +305,38 @@ export const ChatInput = ({
                   </button>
                 )
               })}
-            </div>
 
-            {/* Right: model + mic + send */}
-            <div className="flex items-center gap-1">
               {/* Model selector */}
-              <div className="relative" ref={modelMenuRef}>
+              <div className="relative ml-1" ref={modelMenuRef}>
                 <button
                   type="button"
                   onClick={() => setShowModelMenu((prev) => !prev)}
                   className="
-                    flex items-center gap-1.5 px-3 py-1.5
-                    rounded-full hover:bg-zinc-100
+                    flex items-center gap-1.5 px-2 py-1.5
+                    rounded-md hover:bg-zinc-200/50
                     transition-colors select-none
-                    text-zinc-500
+                    text-zinc-500 font-normal text-[13px]
                   "
+                  aria-label="Select model"
                 >
-                  <span className="shrink-0">{currentProvider.icon(14)}</span>
-                  <span className="text-[13px]">
+                  <span className="text-zinc-600">
                     {currentProvider.label}
-                    {thinking ? ' · Thinking' : ''}
                   </span>
+                  {thinking && (
+                    <span className="text-[13px] font-normal text-zinc-400">Thinking</span>
+                  )}
                   <ChevronDown
-                    size={12}
+                    size={14}
                     strokeWidth={2}
-                    className={`text-zinc-400 transition-transform duration-150 ${showModelMenu ? 'rotate-180' : ''}`}
+                    className={`text-zinc-400 ml-0.5 transition-transform duration-150 ${showModelMenu ? 'rotate-180' : ''}`}
                   />
                 </button>
 
                 {showModelMenu && (
                   <div
-                    className={`absolute right-0 w-60 bg-white rounded-xl shadow-[0_8px_30px_rgba(0,0,0,0.12),0_0_1px_rgba(0,0,0,0.1)] py-1.5 z-50 ${dropUp ? 'bottom-full mb-2' : 'top-full mt-2'}`}
+                    className={`absolute left-0 w-60 bg-white rounded-xl shadow-[0_8px_30px_rgba(0,0,0,0.12),0_0_1px_rgba(0,0,0,0.1)] py-1.5 z-50 ${dropUp ? 'bottom-full mb-2' : 'top-full mt-2'}`}
                   >
-                    <div className="px-3 py-2 text-[11px] font-medium text-zinc-400">model</div>
+                    <div className="px-3 py-2 text-[11px] font-normal text-zinc-400">model</div>
                     {PROVIDERS.map((p) => {
                       const isSelected = currentProvider.provider === p.provider
                       const providerThinking = isSelected && thinking
@@ -416,14 +406,17 @@ export const ChatInput = ({
                   </div>
                 )}
               </div>
+            </div>
 
-              {/* Mic */}
+            {/* Right: mic + send */}
+            <div className="flex items-center gap-1.5">
+              {/* Add files / Paperclip */}
               <button
-                className="p-2 text-zinc-400 hover:text-zinc-600 transition-colors rounded-full hover:bg-zinc-100"
                 type="button"
-                aria-label="Voice input"
+                className="flex items-center justify-center w-8 h-8 rounded-full text-zinc-500 hover:text-zinc-800 hover:bg-zinc-200/50 transition-colors"
+                aria-label="Add files"
               >
-                <Mic size={20} strokeWidth={2} />
+                <Paperclip size={16} strokeWidth={2} />
               </button>
 
               {/* Send */}
@@ -432,17 +425,17 @@ export const ChatInput = ({
                 disabled={!input.trim() || isProcessing}
                 className={`
                   flex items-center justify-center
-                  w-8 h-8 rounded-full
-                  transition-colors duration-150
+                  w-8 h-8 rounded-full border
+                  transition-colors duration-150 ml-1
                   ${
                     input.trim() && !isProcessing
-                      ? 'bg-zinc-900 text-white hover:bg-zinc-700'
-                      : 'bg-zinc-200 text-zinc-400 cursor-not-allowed'
+                      ? 'border-zinc-300 bg-white text-zinc-900 hover:bg-zinc-50'
+                      : 'border-zinc-200/50 bg-white/50 text-zinc-400 cursor-not-allowed'
                   }
                 `}
                 aria-label="Send message"
               >
-                <ArrowUp size={18} strokeWidth={2} />
+                <ArrowUp size={16} strokeWidth={2} />
               </button>
             </div>
           </div>

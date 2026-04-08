@@ -9,6 +9,7 @@ import type { CategoryUpdateRequestName } from './categoryUpdateRequestName'
 import type { CategoryUpdateRequestCategoryType } from './categoryUpdateRequestCategoryType'
 import type { CategoryUpdateRequestParentId } from './categoryUpdateRequestParentId'
 import type { CategoryUpdateRequestNotes } from './categoryUpdateRequestNotes'
+import type { CategoryUpdateRequestIconKey } from './categoryUpdateRequestIconKey'
 
 /**
  * Request payload for updating a category.
@@ -18,5 +19,5 @@ export interface CategoryUpdateRequest {
   category_type?: CategoryUpdateRequestCategoryType
   parent_id?: CategoryUpdateRequestParentId
   notes?: CategoryUpdateRequestNotes
-  icon_key?: string | null
+  icon_key?: CategoryUpdateRequestIconKey
 }

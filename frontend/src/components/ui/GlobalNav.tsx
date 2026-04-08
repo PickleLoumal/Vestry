@@ -1,4 +1,5 @@
 import { cn } from '@/lib/utils'
+import { Pencil2Icon } from '@radix-ui/react-icons'
 import { WeatherIcon } from '@/pages/ChatPage/ContextBar'
 import { useEnvironmentContext } from '@/pages/ChatPage/useEnvironmentContext'
 import type { MarketDataResponse } from '@/shared/api/generated/model'
@@ -10,15 +11,13 @@ type MenuItem = {
   text: string
   href: string
   comingSoon?: boolean
+  /** Show pencil icon (Ask Vestry entry) */
+  pencil?: boolean
 }
 
-type MenuGroup = {
+type SidebarSection = {
   title?: string
   items: MenuItem[]
-}
-
-type SubmenuData = {
-  groups: MenuGroup[]
 }
 
 interface GlobalNavProps {
@@ -26,97 +25,74 @@ interface GlobalNavProps {
   marketLoading?: boolean
 }
 
-const SUBMENU_DATA: Record<string, SubmenuData> = {
-  analysis: {
-    groups: [
-      {
-        title: 'Quantitative Engine',
-        items: [
-          { text: 'Overview', href: '/quant' },
-          { text: 'Portfolio Analysis', href: '/quant/portfolio', comingSoon: true },
-          { text: 'Risk Metrics', href: '/quant/risk', comingSoon: true },
-          { text: 'Backtesting', href: '/quant/backtest', comingSoon: true },
-        ],
-      },
-      {
-        title: 'Intelligence',
-        items: [
-          { text: 'AI Research', href: '/chat' },
-          { text: 'Deep Scan', href: '/chat/scan', comingSoon: true },
-          { text: 'Agent Reports', href: '/chat/reports', comingSoon: true },
-          { text: 'Changelog', href: '/changelog' },
-        ],
-      },
+/** Mirrors AppLayout `SIDEBAR_SECTIONS` */
+const SIDEBAR_SECTIONS: SidebarSection[] = [
+  {
+    items: [
+      { text: 'Ask Vestry', href: '/chat?new=1', pencil: true },
+      { text: 'Agent Reports', href: '/chat/reports', comingSoon: true },
     ],
   },
-  ledger: {
-    groups: [
-      {
-        title: 'Daily Bookkeeping',
-        items: [
-          { text: 'Transactions', href: '/transactions' },
-          { text: 'Ledger Setup', href: '/settings/ledger' },
-          { text: 'Quick Add', href: '/transactions/new', comingSoon: true },
-          { text: 'Recurring', href: '/transactions/recurring', comingSoon: true },
-          { text: 'Installments', href: '/installments' },
-          { text: 'Subscriptions', href: '/subscriptions' },
-        ],
-      },
+  {
+    title: 'Core Ledger',
+    items: [
+      { text: 'Overview', href: '/quant' },
+      { text: 'Transactions', href: '/transactions' },
+      { text: 'Accounts', href: '/accounts' },
+      { text: 'Subscriptions', href: '/subscriptions' },
+      { text: 'Installments', href: '/installments' },
     ],
   },
-  'financial health': {
-    groups: [
-      {
-        items: [
-          { text: 'Cash Flow', href: '/analytics/cashflow', comingSoon: true },
-          { text: 'Net Worth', href: '/analytics/networth', comingSoon: true },
-          { text: 'Budgeting', href: '/budgeting' },
-          { text: 'Savings', href: '/savings' },
-        ],
-      },
+  {
+    title: 'Configuration',
+    items: [
+      { text: 'Categories', href: '/categories' },
+      { text: 'Budgeting', href: '/budgeting' },
+      { text: 'Savings', href: '/savings' },
     ],
   },
-}
+  {
+    title: 'Quant & Research',
+    items: [
+      { text: 'Portfolio Analysis', href: '/quant/portfolio', comingSoon: true },
+      { text: 'Risk Metrics', href: '/quant/risk', comingSoon: true },
+    ],
+  },
+]
 
 function SidebarMenu({ isOpen, onClose }: { isOpen: boolean; onClose: () => void }) {
   return (
     <>
       <div className={cn('globalnav-mobile-overlay', isOpen && 'show')} onClick={onClose} />
-      <div className={cn('globalnav-sidebar', isOpen && 'show')}>
-        {Object.entries(SUBMENU_DATA).map(([key, data]) => (
-          <div key={key} className="globalnav-sidebar-section">
-            <h3 className="globalnav-sidebar-section-title">{key}</h3>
-            {data.groups.map((group, gIdx) => (
-              <div key={gIdx} className="mb-6 last:mb-0">
-                {group.title && (
-                  <h4 className="text-[10px] font-medium text-zinc-400 mb-3">{group.title}</h4>
-                )}
-                <ul className="space-y-1">
-                  {group.items.map((item, iIdx) => (
-                    <li key={iIdx}>
-                      <Link
-                        to={item.href}
-                        className={cn(
-                          'globalnav-submenu-link',
-                          item.comingSoon && 'opacity-40 cursor-not-allowed'
-                        )}
-                        onClick={(e) => {
-                          if (item.comingSoon) e.preventDefault()
-                          else onClose()
-                        }}
-                      >
-                        {item.text}
-                        {item.comingSoon && (
-                          <span className="ml-2 text-[9px] font-mono text-zinc-400 border border-zinc-200 rounded px-1 py-0.5 align-middle">
-                            SOON
-                          </span>
-                        )}
-                      </Link>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            ))}
+      <div className={cn('globalnav-sidebar flex flex-col gap-6', isOpen && 'show')}>
+        {SIDEBAR_SECTIONS.map((section, sectionIndex) => (
+          <div
+            key={section.title ?? `sidebar-block-${sectionIndex}-${section.items[0]?.href}`}
+            className="globalnav-sidebar-section"
+          >
+            {section.title ? (
+              <h3 className="globalnav-sidebar-section-title mb-2">{section.title}</h3>
+            ) : null}
+            <ul className="space-y-1">
+              {section.items.map((item, iIdx) => (
+                <li key={`${section.title}-${iIdx}`}>
+                  <Link
+                    to={item.href}
+                    className={cn(
+                      'globalnav-submenu-link inline-flex items-center gap-2',
+                      item.comingSoon && 'opacity-40 cursor-not-allowed'
+                    )}
+                    onClick={(e) => {
+                      if (item.comingSoon) e.preventDefault()
+                      else onClose()
+                    }}
+                  >
+                    {item.pencil ? <Pencil2Icon className="size-[18px] shrink-0 opacity-80" aria-hidden /> : null}
+                    {item.text}
+                  </Link>
+                </li>
+              ))}
+            </ul>
           </div>
         ))}
       </div>
@@ -298,7 +274,7 @@ export function GlobalNav({ marketData, marketLoading = false }: GlobalNavProps)
                       {env.city && <span className="opacity-40">·</span>}
                       <span className="inline-flex items-center gap-1">
                         <WeatherIcon code={env.weatherCode} />
-                        <span className="tabular-nums">{env.temperature}°</span>
+                        <span className="tabular-nums leading-none">{env.temperature}°</span>
                       </span>
                     </>
                   )}
