@@ -1,6 +1,6 @@
 # Vestry Project Structure
 
-*Last scanned: 2026-04-08T12:00:00Z*
+*Last scanned: 2026-04-08T06:27:41Z*
 
 High-level map of the **Vestry** repo: dual-core architecture (PostgreSQL ledger + LangGraph / multi-agent reasoning), Clean Architecture on the backend, and a **pages + components + shared** web client (Feature-Sliced Design is aspirational, not strict).
 
@@ -32,7 +32,7 @@ High-level map of the **Vestry** repo: dual-core architecture (PostgreSQL ledger
 
 - **`contracts.py`**: **authoritative runtime event model** for LangGraph streaming (phases, tool call/result, permissions, verification, artifacts, retrieval, provenance). Intentionally separated from legacy presentation `streaming` schemas where types diverge.
 - **`graph_service.py`**: `GraphRuntimeService` — compiles/runs the LangGraph app, maps graph state to `RuntimeStreamEvent` frames, handles run lifecycle/errors.
-- **`chat_service.py`**: `LangGraphChatService` — session-aware chat orchestration over `GraphRuntimeService`; primary dependency for `presentation/routers/agents.py` SSE endpoints (`/analyze/sse`, tool-permission resolution streams).
+- **`chat_service.py`**: `LangGraphChatService` — session-aware chat orchestration over `GraphRuntimeService`; primary dependency for `presentation/routers/agents.py` SSE endpoints (`/analyze/sse`, tool-permission resolution streams). **`_tool_permissions_from_events`** thaws nested runtime JSON (`thaw_json_object`) before persisting `tool_permissions` on `chat_turn` rows so `json.dumps` / RAG memory storage cannot drop the real user prompt on permission resolve + refresh.
 - **`__init__.py`**: re-exports public contract types for routers and clients.
 
 ### Infrastructure layer (`infrastructure/`)
@@ -54,7 +54,7 @@ High-level map of the **Vestry** repo: dual-core architecture (PostgreSQL ledger
 - **`quant/`**: ledger analytics, engines under `engines/` (e.g. `cashflow.py`), `facts.py`, `engine_facts.py`, `tools.py`, `agent.py`.
 - **`guardian/`**: verification — `verification.py`, `ground_truth.py`, `calc.py`, rulesets, adversarial checks on strategist/orchestrator claims.
 - **`strategist/`**: final synthesis, formatters, markdown output assembly.
-- **`ledger/`**: **`tools.py`** — ledger-facing tools and **`proposal_runtime_context`** for proposal flows. **`_match_category_reference`** resolves category names/paths against **all** typed categories (not restricted to `is_leaf`), matching hierarchical display paths.
+- **`ledger/`**: **`tools.py`** — ledger-facing tools and **`proposal_runtime_context`** for proposal flows. **`_match_category_reference`** resolves category names/paths against **all** typed categories (not restricted to `is_leaf`), matching hierarchical display paths. **`_resolve_transaction_references`** returns structured resolution tuples and populates **`revision.details`** for richer proposal/table display in chat.
 
 ### Orchestrator (`orchestrator/`)
 
@@ -103,15 +103,19 @@ High-level map of the **Vestry** repo: dual-core architecture (PostgreSQL ledger
 
 ### Pages (`pages/`)
 
+Aligned with **`App.tsx`** nested routes under `AppLayout` (see **`components/layout/AppLayout.tsx`** — flex column + **`min-h-0`** on scroll regions so chat main pane scrolls correctly).
+
 - **`landing/`**: marketing home (`/`).
 - **`quant/`**: quantitative dashboard (`/quant`).
-- **`ChatPage/`**: streamed chat, sessions, verification UI, wealth sidebar (`/chat`); implementation is modular (`useAgentAnalyzeStream`, `chatPageReducer`, `chatStreamUtils`, Vitest coverage) rather than a single monolithic component.
+- **`ChatPage/`**: streamed chat, sessions, verification UI, wealth sidebar (`/chat`); modular stack (`useAgentAnalyzeStream`, `useChatPageController`, `chatPageReducer`, `chatStreamUtils`, Vitest). Proposal UX: **`ProposalTableCard.tsx`** + **`proposalTableDisplay.ts`** (normalized table copy); history replay uses **`isToolPermissionHistoryRow`** (+ related helpers in **`chatStreamUtils`**) so synthetic “approved tool permission” lines are not shown as standalone user turns.
 - **`RuntimeInspectorPage/`**: developer-oriented runtime/stream inspection (`/chat/runtime-inspector`).
 - **`TransactionsPage/`**: journal, quick-add, tag-driven history (`/transactions`).
+- **`AccountsPage/`**, **`AccountDetailPage/`**: account list and detail (`/accounts`, `/accounts/:id`).
+- **`BudgetingPage/`**: budgets (`/budgeting`).
+- **`CategoriesPage/`**: category management (`/categories`).
 - **`InstallmentsPage/`**: installment management (`/installments`).
 - **`SavingsPage/`**: piggy banks (`/savings`).
 - **`SubscriptionsPage/`**: recurring expenses (`/subscriptions`).
-- **`LedgerSettingsPage/`**: accounts/categories/canonical ledger settings (`/settings/ledger`).
 - **`ChangelogPage/`**: release notes (`/changelog`).
 
 ### Components-first layout (`components/`)
@@ -183,6 +187,9 @@ The tree is **`pages + components + shared + hooks + lib`**, not strict Feature-
 | `alembic/versions/20260316_0003_consolidate_single_ledger.py` | Irreversible multi-ledger → single ledger |
 | `frontend/src/main.tsx` | Web app entry |
 | `frontend/src/App.tsx` | Router, providers, GlobalNav, routes |
+| `frontend/src/components/layout/AppLayout.tsx` | App chrome; **`min-h-0`** flex children for correct overflow scrolling (e.g. chat column) |
+| `frontend/src/pages/ChatPage/proposalTableDisplay.ts` | Proposal table labels / display helpers for `ProposalTableCard` |
+| `tests/test_chat_service_reasoning_persistence.py` | Chat persistence regressions (e.g. tool-permissions JSON thaw for storage) |
 | `frontend/src/shared/api/runtime.ts` | API base URL and auth token resolution |
 | `packages/cli/src/index.tsx` | Packaged `vestry` CLI entry |
 | `vestry/cli/entry.py` | Python CLI/TUI entry |
@@ -218,9 +225,9 @@ The tree is **`pages + components + shared + hooks + lib`**, not strict Feature-
 
 ## Recent changes (this scan / live stack notes)
 
-- **Hierarchical categories (Alembic `0007` + follow-ons `0008`–`0015`)** — `CategoryModel.parent_id`, path display, budgetable flags, income/budget rules, legacy type repairs. API still exposes **`is_leaf`** as metadata (has children); it is **not** a gate for transaction writes, subscription auto-post, bookkeeping schema snippets, or **`agents/ledger/tools`** category matching.
-- **Transaction writes** — `TransactionWriteService._resolve_category_id` and `LedgerTransactionRepository._resolve_category_id` require ledger + type alignment only; postings can target **parent or child** expense categories.
-- **Subscriptions** — `LedgerSubscriptionRepository.run_auto_post` uses **nested transactions per row**; **`resolve_expense_category_id`** on create/update; router **400** on invalid category **`ValueError`**.
-- **LangGraph / runtime / orchestrator tool stack** — unchanged as the primary chat path since the 2026-03/04 refactors; see earlier bullets in this file and `git log` for commit-level archaeology.
+- **Chat turn persistence after tool permission** — `LangGraphChatService` / **`_tool_permissions_from_events`** deep-thaws **`ToolPermissionRequestEvent.arguments`** (and related snapshots) with **`thaw_json_object`** so `chat_turn.tool_permissions` is JSON-serializable; avoids losing the real user message on approve + refresh (regression: `tests/test_chat_service_reasoning_persistence.py`).
+- **Ledger proposals in chat** — **`agents/ledger/tools.py`**: **`_resolve_transaction_references`** returns resolution metadata for UI; **`revision.details`** carries display-facing fields consumed by the proposal table path.
+- **Chat UI** — **`ProposalTableCard`** + **`proposalTableDisplay.ts`**; **`chatStreamUtils`** **`isToolPermissionHistoryRow`** and nearby replay helpers normalize history so permission rows do not masquerade as user prompts. **`AppLayout`** flex + **`min-h-0`** keeps the chat body scrollable inside the shell.
+- **Route table** — **`AccountsPage`**, **`AccountDetailPage`**, **`BudgetingPage`**, **`CategoriesPage`** are first-class **`App.tsx`** routes ( **`LedgerSettingsPage`** is no longer a dedicated route in this shell).
 
-For **pre-2026-04** narrative (runtime cutover, tool pool, ChatPage split, etc.), the sections **Backend**, **Frontend**, and **Primary data and AI paths** above remain valid; use `git log --after=2026-03-16` for SHA-level cross-checks.
+**Earlier stack (still current):** hierarchical categories (Alembic **`0007`**–**`0015`**), transaction category resolution (parent/child allowed), subscriptions auto-post savepoints + **400** on bad category — see **Backend** sections above and `git log` for SHA-level detail.

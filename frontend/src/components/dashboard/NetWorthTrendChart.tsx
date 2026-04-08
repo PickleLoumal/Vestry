@@ -1,8 +1,8 @@
-import { ledgerPeriodToUtcMs } from '@/lib/livelineTime'
+import '@/lib/chartjsLineRegister'
 import { formatCurrency } from '@/lib/utils'
 import type { MonthlySnapshot } from '@/shared/api/generated/model'
-import { type CandlePoint, Liveline, type LivelinePoint } from 'liveline'
 import { useMemo, useState } from 'react'
+import { Line } from 'react-chartjs-2'
 
 export type TrendPeriod = '3m' | '6m' | '1y' | 'all'
 
@@ -27,31 +27,6 @@ const PERIOD_MONTHS: Record<TrendPeriod, number> = {
   all: Number.POSITIVE_INFINITY,
 }
 
-function snapshotsToLinePoints(rows: MonthlySnapshot[]): LivelinePoint[] {
-  const sorted = [...rows].sort((a, b) => a.month.localeCompare(b.month))
-  return sorted.map((r) => ({
-    time: ledgerPeriodToUtcMs(`${r.month}-01`),
-    value: r.net_worth,
-  }))
-}
-
-function snapshotsToCandles(rows: MonthlySnapshot[]): CandlePoint[] {
-  const sorted = [...rows].sort((a, b) => a.month.localeCompare(b.month))
-  const out: CandlePoint[] = []
-  for (let i = 0; i < sorted.length; i++) {
-    const close = sorted[i].net_worth
-    const open = i === 0 ? close : sorted[i - 1].net_worth
-    out.push({
-      time: ledgerPeriodToUtcMs(`${sorted[i].month}-01`),
-      open,
-      high: Math.max(open, close),
-      low: Math.min(open, close),
-      close,
-    })
-  }
-  return out
-}
-
 export function NetWorthTrendChart({
   data,
   period: externalPeriod,
@@ -59,7 +34,6 @@ export function NetWorthTrendChart({
   showPeriodSelector = true,
 }: NetWorthTrendChartProps) {
   const [internalPeriod, setInternalPeriod] = useState<TrendPeriod>('6m')
-  const [chartMode, setChartMode] = useState<'line' | 'candle'>('line')
 
   const period = externalPeriod ?? internalPeriod
   const setPeriod = onPeriodChange ?? setInternalPeriod
@@ -71,9 +45,15 @@ export function NetWorthTrendChart({
     return data.slice(-months)
   }, [data, period])
 
-  const linePoints = useMemo(() => snapshotsToLinePoints(filteredData), [filteredData])
-  const candles = useMemo(() => snapshotsToCandles(filteredData), [filteredData])
-  const lastValue = linePoints.length ? linePoints[linePoints.length - 1].value : 0
+  const chartPayload = useMemo(() => {
+    const sorted = [...filteredData].sort((a, b) => a.month.localeCompare(b.month))
+    const labels = sorted.map((r) => {
+      const d = new Date(`${r.month}-01T00:00:00Z`)
+      return d.toLocaleDateString('en-HK', { month: 'short', year: 'numeric' })
+    })
+    const values = sorted.map((r) => r.net_worth)
+    return { labels, values }
+  }, [filteredData])
 
   if (!data || data.length === 0) {
     return (
@@ -108,32 +88,65 @@ export function NetWorthTrendChart({
       )}
 
       <div className="relative min-h-[220px] flex-1">
-        {linePoints.length === 0 ? (
+        {chartPayload.labels.length === 0 ? (
           <div className="flex h-full items-center justify-center text-sm text-zinc-400">
             No points in this range
           </div>
         ) : (
-          <Liveline
-            className="h-full min-h-[220px] w-full"
-            theme="light"
-            color="#18181b"
-            mode={chartMode}
-            onModeChange={setChartMode}
-            data={linePoints}
-            value={lastValue}
-            candles={candles.length > 0 ? candles : undefined}
-            grid
-            scrub
-            badge={false}
-            momentum={false}
-            fill
-            emptyText="No trend data"
-            formatValue={(v) => formatCurrency(v)}
-            formatTime={(t) => {
-              const d = new Date(t)
-              return d.toLocaleDateString('en-HK', { month: 'short', year: 'numeric' })
-            }}
-          />
+          <div className="h-full min-h-[220px] w-full">
+            <Line
+              data={{
+                labels: chartPayload.labels,
+                datasets: [
+                  {
+                    label: 'Net worth',
+                    data: chartPayload.values,
+                    borderColor: '#18181b',
+                    backgroundColor: 'rgba(24, 24, 27, 0.08)',
+                    borderWidth: 2,
+                    pointRadius: 2,
+                    pointHoverRadius: 4,
+                    fill: true,
+                    tension: 0,
+                  },
+                ],
+              }}
+              options={{
+                responsive: true,
+                maintainAspectRatio: false,
+                interaction: { mode: 'index', intersect: false },
+                plugins: {
+                  legend: { display: false },
+                  tooltip: {
+                    displayColors: false,
+                    callbacks: {
+                      label: (ctx) => formatCurrency(Number(ctx.raw)),
+                    },
+                  },
+                },
+                scales: {
+                  x: {
+                    border: { display: false },
+                    grid: { display: false },
+                    ticks: {
+                      color: '#a1a1aa',
+                      font: { size: 10, family: '"Inter Variable", ui-sans-serif, system-ui' },
+                      maxRotation: 0,
+                    },
+                  },
+                  y: {
+                    border: { display: false },
+                    grid: { color: 'rgba(24, 24, 27, 0.06)' },
+                    ticks: {
+                      color: '#a1a1aa',
+                      font: { size: 10, family: 'ui-monospace, "SF Mono", monospace' },
+                      callback: (value) => formatCurrency(Number(value)),
+                    },
+                  },
+                },
+              }}
+            />
+          </div>
         )}
       </div>
     </div>

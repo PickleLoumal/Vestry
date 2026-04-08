@@ -1,10 +1,10 @@
+import '@/lib/chartjsLineRegister'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { ledgerPeriodToUtcMs } from '@/lib/livelineTime'
 import { cn, formatCurrency } from '@/lib/utils'
 import type { AccountActivitySeries } from '@/shared/api/types'
 import { format } from 'date-fns'
-import { Liveline } from 'liveline'
 import { useMemo } from 'react'
+import { Line } from 'react-chartjs-2'
 
 export type AccountActivityPeriod = '1m' | '3m' | '6m' | '1y'
 
@@ -209,53 +209,81 @@ function TrendReadout({ trendPct }: { trendPct: number | null }) {
   )
 }
 
-function ActivityLivelineChart({
+function ActivityLineChart({
+  labels,
   gross,
-  dayKeys,
   currencyCode,
-  granularity,
 }: {
+  labels: string[]
   gross: number[]
-  dayKeys: string[]
   currencyCode: string
-  granularity: 'daily' | 'monthly'
 }) {
-  const points = useMemo(
-    () =>
-      dayKeys.map((k, i) => ({
-        time: ledgerPeriodToUtcMs(k),
-        value: gross[i] ?? 0,
-      })),
-    [dayKeys, gross]
-  )
-  const value = points.length ? points[points.length - 1].value : 0
-
   return (
     <div
-      className="relative min-h-[140px] flex-1 lg:min-h-[168px]"
+      className="relative h-[168px] min-h-[140px] w-full flex-1 lg:min-h-[168px]"
       role="img"
-      aria-label="Account activity time series chart. Use scrubber for exact values."
+      aria-label="Account activity time series chart"
     >
-      <Liveline
-        className="h-[168px] w-full min-h-[140px]"
-        theme="light"
-        color="#27272a"
-        data={points}
-        value={value}
-        grid={false}
-        scrub
-        badge={false}
-        momentum={false}
-        fill
-        formatValue={(v) =>
-          formatCurrency(v, currencyCode, {
-            minimumFractionDigits: 2,
-            maximumFractionDigits: 2,
-          })
-        }
-        formatTime={(t) => {
-          const d = new Date(t)
-          return granularity === 'monthly' ? format(d, 'MMM yyyy') : format(d, 'd MMM, yyyy')
+      <Line
+        data={{
+          labels,
+          datasets: [
+            {
+              label: 'Gross flow',
+              data: gross,
+              borderColor: '#27272a',
+              backgroundColor: 'rgba(39, 39, 42, 0.08)',
+              borderWidth: 2,
+              pointRadius: 1,
+              pointHoverRadius: 4,
+              fill: true,
+              tension: 0,
+            },
+          ],
+        }}
+        options={{
+          responsive: true,
+          maintainAspectRatio: false,
+          interaction: { mode: 'index', intersect: false },
+          plugins: {
+            legend: { display: false },
+            tooltip: {
+              displayColors: false,
+              callbacks: {
+                label: (ctx) =>
+                  formatCurrency(Number(ctx.raw), currencyCode, {
+                    minimumFractionDigits: 2,
+                    maximumFractionDigits: 2,
+                  }),
+              },
+            },
+          },
+          scales: {
+            x: {
+              border: { display: false },
+              grid: { display: false },
+              ticks: {
+                color: '#a1a1aa',
+                font: { size: 9 },
+                maxRotation: 0,
+                autoSkip: true,
+                maxTicksLimit: 6,
+              },
+            },
+            y: {
+              border: { display: false },
+              grid: { color: 'rgba(24, 24, 27, 0.06)' },
+              ticks: {
+                color: '#a1a1aa',
+                font: { size: 9, family: 'ui-monospace, "SF Mono", monospace' },
+                callback: (value) =>
+                  formatCurrency(Number(value), currencyCode, {
+                    minimumFractionDigits: 0,
+                    maximumFractionDigits: 0,
+                  }),
+              },
+            },
+          },
         }}
       />
     </div>
@@ -466,28 +494,25 @@ function ActivityRightColumn({
   activity,
   processed,
   baseCurrency,
-  granularity,
 }: {
   isLoading: boolean
   error: unknown
   activity: AccountActivitySeries | null | undefined
   processed: ReturnType<typeof processActivityDisplay>
   baseCurrency: string
-  granularity: 'daily' | 'monthly'
 }) {
   if (isLoading) {
     return (
       <div className="relative min-h-[140px] flex-1 animate-pulse rounded-lg bg-zinc-50 lg:min-h-[168px]" />
     )
   }
-  const dayKeys = processed?.dayKeys ?? []
-  if (activity && dayKeys.length > 0 && processed) {
+  const labels = processed?.labels ?? []
+  if (activity && labels.length > 0 && processed) {
     return (
-      <ActivityLivelineChart
+      <ActivityLineChart
+        labels={processed.labels}
         gross={processed.gross}
-        dayKeys={processed.dayKeys}
         currencyCode={baseCurrency}
-        granularity={granularity}
       />
     )
   }
@@ -520,7 +545,6 @@ export function AccountActivityStatCard({
   onPeriodChange,
 }: AccountActivityStatCardProps) {
   const baseCurrency = activity?.base_currency ?? accountCurrencyCode
-  const granularity = period === '1m' ? 'daily' : 'monthly'
 
   const processed = useMemo(() => processActivityDisplay(activity, period), [activity, period])
 
@@ -556,7 +580,6 @@ export function AccountActivityStatCard({
           activity={activity}
           processed={processed}
           baseCurrency={baseCurrency}
-          granularity={granularity}
         />
       </div>
     </section>

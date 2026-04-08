@@ -1,57 +1,30 @@
-import { yearStartUtcMs } from '@/lib/livelineTime'
+import '@/lib/chartjsLineRegister'
 import { formatCurrency } from '@/lib/utils'
 import type { MonteCarloResult } from '@/shared/api/types'
-import { Liveline, type LivelineSeries } from 'liveline'
 import { useMemo } from 'react'
+import { Line } from 'react-chartjs-2'
 
 export interface MonteCarloChartProps {
   data: MonteCarloResult | undefined
 }
 
 export function MonteCarloChart({ data }: MonteCarloChartProps) {
-  const { lineData, lineValue, series } = useMemo(() => {
+  const chartPayload = useMemo(() => {
     if (!data?.simulated_paths?.length) {
-      return {
-        lineData: [] as { time: number; value: number }[],
-        lineValue: 0,
-        series: [] as LivelineSeries[],
-      }
+      return { labels: [] as string[], p10: [] as number[], p50: [] as number[], p90: [] as number[] }
     }
     const paths = [...data.simulated_paths].sort((a, b) => a.year - b.year)
-    const toPoints = (pick: (p: (typeof paths)[0]) => number) =>
-      paths.map((p) => ({
-        time: yearStartUtcMs(p.year),
-        value: pick(p),
-      }))
-    const p50 = toPoints((p) => p.p50)
-    const p90 = toPoints((p) => p.p90)
-    const p10 = toPoints((p) => p.p10)
-    const last = p50[p50.length - 1]
     return {
-      lineData: p50,
-      lineValue: last?.value ?? 0,
-      series: [
-        {
-          id: 'p90',
-          label: 'P90',
-          color: 'rgba(24, 24, 27, 0.35)',
-          data: p90,
-          value: p90[p90.length - 1]?.value ?? 0,
-        },
-        {
-          id: 'p10',
-          label: 'P10',
-          color: 'rgba(24, 24, 27, 0.35)',
-          data: p10,
-          value: p10[p10.length - 1]?.value ?? 0,
-        },
-      ],
+      labels: paths.map((p) => `Year ${p.year}`),
+      p10: paths.map((p) => p.p10),
+      p50: paths.map((p) => p.p50),
+      p90: paths.map((p) => p.p90),
     }
   }, [data])
 
   if (!data) return null
 
-  if (lineData.length === 0) {
+  if (chartPayload.labels.length === 0) {
     return (
       <div className="relative flex h-full w-full items-center justify-center text-sm text-zinc-400">
         No simulation paths
@@ -60,21 +33,86 @@ export function MonteCarloChart({ data }: MonteCarloChartProps) {
   }
 
   return (
-    <div className="relative h-full w-full min-h-[200px]">
-      <Liveline
-        className="h-full w-full min-h-[200px]"
-        theme="light"
-        color="#18181b"
-        data={lineData}
-        value={lineValue}
-        series={series}
-        grid
-        scrub
-        badge={false}
-        momentum={false}
-        fill
-        formatValue={(v) => formatCurrency(v)}
-        formatTime={(t) => `Year ${new Date(t).getUTCFullYear()}`}
+    <div className="relative h-full min-h-[200px] w-full">
+      <Line
+        data={{
+          labels: chartPayload.labels,
+          datasets: [
+            {
+              label: 'P90',
+              data: chartPayload.p90,
+              borderColor: 'rgba(24, 24, 27, 0.35)',
+              backgroundColor: 'transparent',
+              borderWidth: 1,
+              pointRadius: 0,
+              fill: false,
+              tension: 0,
+            },
+            {
+              label: 'P10',
+              data: chartPayload.p10,
+              borderColor: 'rgba(24, 24, 27, 0.35)',
+              backgroundColor: 'transparent',
+              borderWidth: 1,
+              pointRadius: 0,
+              fill: false,
+              tension: 0,
+            },
+            {
+              label: 'P50',
+              data: chartPayload.p50,
+              borderColor: '#18181b',
+              backgroundColor: 'rgba(24, 24, 27, 0.06)',
+              borderWidth: 2,
+              pointRadius: 2,
+              fill: true,
+              tension: 0,
+            },
+          ],
+        }}
+        options={{
+          responsive: true,
+          maintainAspectRatio: false,
+          interaction: { mode: 'index', intersect: false },
+          plugins: {
+            legend: {
+              display: true,
+              position: 'top',
+              align: 'end',
+              labels: {
+                boxWidth: 10,
+                color: '#71717a',
+                font: { size: 10 },
+              },
+            },
+            tooltip: {
+              displayColors: true,
+              callbacks: {
+                label: (ctx) => `${ctx.dataset.label}: ${formatCurrency(Number(ctx.raw))}`,
+              },
+            },
+          },
+          scales: {
+            x: {
+              border: { display: false },
+              grid: { display: false },
+              ticks: {
+                color: '#a1a1aa',
+                font: { size: 10 },
+                maxRotation: 0,
+              },
+            },
+            y: {
+              border: { display: false },
+              grid: { color: 'rgba(24, 24, 27, 0.06)' },
+              ticks: {
+                color: '#a1a1aa',
+                font: { size: 10, family: 'ui-monospace, "SF Mono", monospace' },
+                callback: (value) => formatCurrency(Number(value)),
+              },
+            },
+          },
+        }}
       />
     </div>
   )
