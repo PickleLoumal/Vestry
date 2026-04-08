@@ -1,14 +1,11 @@
 """
-Piggy Banks Router - Virtual Savings Management.
+Piggy Banks Router — savings goals linked to asset accounts.
 
-Provides endpoints for managing piggy banks (virtual savings goals).
-In double-entry bookkeeping, piggy banks are virtual allocations
-of existing account balances - they don't create real transactions.
+CRUD and metadata stay on piggy rows; deposits and withdrawals always book
+ledger transfers between user-chosen asset accounts (see add/remove).
 """
 
 from __future__ import annotations
-
-from decimal import Decimal
 
 from fastapi import APIRouter, Depends, HTTPException
 
@@ -320,15 +317,18 @@ async def add_money_to_piggy_bank(
     request: PiggyBankMoneyRequest,
 ):
     """
-    Add money to a piggy bank.
-
-    This is a virtual operation - it doesn't create a real transaction,
-    just increases the earmarked amount within the linked account.
+    Deposit into a goal: posts a ledger transfer from ``from_account_id`` to
+    ``to_account_id``. The destination must be one of the goal's linked accounts.
     """
     repo = _get_repository()
 
     try:
-        piggy_bank = await repo.add_money(piggy_bank_id, request.amount)
+        piggy_bank = await repo.add_money(
+            piggy_bank_id,
+            request.amount,
+            from_account_id=request.from_account_id,
+            to_account_id=request.to_account_id,
+        )
 
         if piggy_bank:
             logger.info(
@@ -347,6 +347,8 @@ async def add_money_to_piggy_bank(
                 piggy_bank=None,
                 message="Failed to add money to piggy bank",
             )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
     except Exception as e:
         logger.exception(
             "piggy_bank_add_money_error",
@@ -362,15 +364,18 @@ async def remove_money_from_piggy_bank(
     request: PiggyBankMoneyRequest,
 ):
     """
-    Remove money from a piggy bank.
-
-    This is a virtual operation - it doesn't create a real transaction,
-    just decreases the earmarked amount.
+    Withdraw from a goal: posts a transfer from a linked account
+    (``from_account_id``) to ``to_account_id``, and reduces the goal virtual balance.
     """
     repo = _get_repository()
 
     try:
-        piggy_bank = await repo.remove_money(piggy_bank_id, request.amount)
+        piggy_bank = await repo.remove_money(
+            piggy_bank_id,
+            request.amount,
+            from_account_id=request.from_account_id,
+            to_account_id=request.to_account_id,
+        )
 
         if piggy_bank:
             logger.info(
@@ -389,6 +394,8 @@ async def remove_money_from_piggy_bank(
                 piggy_bank=None,
                 message="Failed to remove money from piggy bank",
             )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
     except Exception as e:
         logger.exception(
             "piggy_bank_remove_money_error",

@@ -11,6 +11,7 @@ from decimal import Decimal
 from sqlalchemy import delete, inspect, select, update
 
 from vestry.application.services.journal import validate_piggy_bank_target_currency
+from vestry.application.services.transaction_write import TransactionWriteService
 from vestry.domain.entities import PiggyBank, PiggyBankEvent, PiggyBankLinkedAccount
 from vestry.ledger.db import session_scope
 from vestry.ledger.models import (
@@ -95,6 +96,116 @@ class LedgerPiggyBankRepository(LedgerRepositoryBase):
             for sort_order, include_bal, acc in rows
         ]
 
+    async def _ensure_accounts_not_used_by_other_goals(
+        self,
+        session,
+        ledger_id: uuid_mod.UUID,
+        account_models: list[AccountModel],
+        *,
+        exclude_piggy_bank_id: uuid_mod.UUID | None,
+    ) -> None:
+        """Each asset account may fund at most one savings goal (this ledger)."""
+        if not account_models:
+            return
+        ids = [acc.id for acc in account_models]
+        stmt = (
+            select(AccountModel.name, PiggyBankModel.name)
+            .select_from(PiggyBankLinkedAccountModel)
+            .join(
+                PiggyBankModel,
+                PiggyBankModel.id == PiggyBankLinkedAccountModel.piggy_bank_id,
+            )
+            .join(
+                AccountModel,
+                AccountModel.id == PiggyBankLinkedAccountModel.account_id,
+            )
+            .where(
+                PiggyBankModel.ledger_id == ledger_id,
+                PiggyBankLinkedAccountModel.account_id.in_(ids),
+            )
+        )
+        if exclude_piggy_bank_id is not None:
+            stmt = stmt.where(PiggyBankModel.id != exclude_piggy_bank_id)
+        rows = (await session.execute(stmt)).all()
+        if not rows:
+            return
+        parts = [f"«{acc_name}» → «{goal_name}»" for acc_name, goal_name in rows]
+        raise ValueError(
+            "Each asset account can only be linked to one savings goal. "
+            "Already linked: "
+            + "; ".join(parts)
+        )
+
+    def _linked_account_id_strs(
+        self,
+        linked: list[tuple[int, bool, AccountModel]],
+    ) -> set[str]:
+        return {str(acc.id) for _, _, acc in linked}
+
+    async def _get_asset_in_ledger(
+        self,
+        session,
+        ledger_id: uuid_mod.UUID,
+        account_id: str,
+        *,
+        expect_currency: str,
+    ) -> AccountModel:
+        uid = self._coerce_uuid(account_id)
+        if uid is None:
+            raise ValueError("Invalid account id")
+        acc = await session.get(AccountModel, uid)
+        if acc is None or acc.ledger_id != ledger_id:
+            raise ValueError("Account not found in this ledger")
+        if acc.type != "asset":
+            raise ValueError("Only asset accounts can be used for savings transfers")
+        if (acc.currency or "").upper() != expect_currency.upper():
+            raise ValueError("Account currency does not match this savings goal")
+        return acc
+
+    async def _post_ledger_transfer_for_goal(
+        self,
+        session,
+        ledger_id: uuid_mod.UUID,
+        row: PiggyBankModel,
+        amount: Decimal,
+        *,
+        from_account_id: str,
+        to_account_id: str,
+        verb_en: str,
+    ) -> str:
+        cur = (row.currency or "").upper()
+        if from_account_id.strip() == to_account_id.strip():
+            raise ValueError("Source and destination accounts must be different")
+        await self._get_asset_in_ledger(
+            session, ledger_id, from_account_id, expect_currency=cur
+        )
+        await self._get_asset_in_ledger(
+            session, ledger_id, to_account_id, expect_currency=cur
+        )
+
+        tw = TransactionWriteService(ledger_id=str(ledger_id))
+        resp = await tw.create_transaction(
+            {
+                "type": "transfer",
+                "amount": float(amount),
+                "currency": cur,
+                "source_account_id": from_account_id.strip(),
+                "destination_account_id": to_account_id.strip(),
+                "date": date.today().isoformat(),
+                "description": f"Savings goal «{row.name}»: {verb_en}",
+                "source_type": "piggy_bank",
+            },
+            session=session,
+            ledger_id=ledger_id,
+        )
+        if not resp.get("success"):
+            raise ValueError(resp.get("message") or "Ledger transfer failed")
+        tx = resp.get("transaction") or {}
+        jid = tx.get("journal_entry_id")
+        if not jid:
+            raise ValueError("Ledger transfer did not return a journal entry id")
+        return str(jid)
+
     async def get_all(self) -> list[PiggyBank]:
         async with session_scope() as session:
             ledger_id = await self._resolve_ledger_id(session)
@@ -159,6 +270,12 @@ class LedgerPiggyBankRepository(LedgerRepositoryBase):
             accounts = await self._resolve_funding_accounts(session, ledger_id, deduped)
             if accounts is None:
                 return None
+            await self._ensure_accounts_not_used_by_other_goals(
+                session,
+                ledger_id,
+                accounts,
+                exclude_piggy_bank_id=None,
+            )
             primary = accounts[0]
             normalized_target_currency = (target_currency or primary.currency).upper()
             validate_piggy_bank_target_currency(
@@ -246,6 +363,12 @@ class LedgerPiggyBankRepository(LedgerRepositoryBase):
                 )
                 if accounts is None:
                     return None
+                await self._ensure_accounts_not_used_by_other_goals(
+                    session,
+                    ledger_id,
+                    accounts,
+                    exclude_piggy_bank_id=row.id,
+                )
                 primary = accounts[0]
                 row.currency = primary.currency
                 await session.execute(
@@ -314,6 +437,9 @@ class LedgerPiggyBankRepository(LedgerRepositoryBase):
         self,
         piggy_bank_id: str,
         amount: Decimal,
+        *,
+        from_account_id: str,
+        to_account_id: str,
     ) -> PiggyBank | None:
         if amount <= 0:
             return None
@@ -322,6 +448,25 @@ class LedgerPiggyBankRepository(LedgerRepositoryBase):
             row = await session.get(PiggyBankModel, self._coerce_uuid(piggy_bank_id))
             if row is None or row.ledger_id != ledger_id:
                 return None
+            linked = await self._load_linked_accounts(session, row.id)
+            if not linked:
+                raise ValueError("This savings goal has no linked accounts")
+            linked_ids = self._linked_account_id_strs(linked)
+            if str(to_account_id).strip() not in linked_ids:
+                raise ValueError(
+                    "Deposit destination must be one of this goal's linked accounts"
+                )
+
+            journal_id = await self._post_ledger_transfer_for_goal(
+                session,
+                ledger_id,
+                row,
+                amount,
+                from_account_id=from_account_id,
+                to_account_id=to_account_id,
+                verb_en="deposit",
+            )
+
             row.current_amount = (row.current_amount or Decimal("0")) + amount
             session.add(
                 PiggyBankEventModel(
@@ -329,6 +474,7 @@ class LedgerPiggyBankRepository(LedgerRepositoryBase):
                     amount=amount,
                     currency=row.target_currency or row.currency,
                     event_date=date.today(),
+                    transaction_journal_id=journal_id,
                 )
             )
             await session.flush()
@@ -338,6 +484,9 @@ class LedgerPiggyBankRepository(LedgerRepositoryBase):
         self,
         piggy_bank_id: str,
         amount: Decimal,
+        *,
+        from_account_id: str,
+        to_account_id: str,
     ) -> PiggyBank | None:
         if amount <= 0:
             return None
@@ -347,13 +496,36 @@ class LedgerPiggyBankRepository(LedgerRepositoryBase):
             if row is None or row.ledger_id != ledger_id:
                 return None
             prev = row.current_amount or Decimal("0")
-            row.current_amount = max(Decimal("0"), prev - amount)
+            if amount > prev:
+                raise ValueError(
+                    "Withdrawal exceeds the virtual balance allocated to this goal"
+                )
+
+            linked = await self._load_linked_accounts(session, row.id)
+            linked_ids = self._linked_account_id_strs(linked)
+            if str(from_account_id).strip() not in linked_ids:
+                raise ValueError(
+                    "Withdrawal must be transferred from one of this goal's linked accounts"
+                )
+
+            journal_id = await self._post_ledger_transfer_for_goal(
+                session,
+                ledger_id,
+                row,
+                amount,
+                from_account_id=from_account_id,
+                to_account_id=to_account_id,
+                verb_en="withdrawal",
+            )
+
+            row.current_amount = prev - amount
             session.add(
                 PiggyBankEventModel(
                     piggy_bank_id=row.id,
                     amount=-amount,
                     currency=row.target_currency or row.currency,
                     event_date=date.today(),
+                    transaction_journal_id=journal_id,
                 )
             )
             await session.flush()

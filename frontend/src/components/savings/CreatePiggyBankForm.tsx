@@ -5,10 +5,13 @@ import { cn } from '@/lib/utils'
 import { X } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useCreatePiggyBank } from './api'
+import { accountIdsReservedByOtherGoals, type PiggyBank } from './types'
 
 interface CreatePiggyBankFormProps {
   onClose: () => void
   onSuccess?: () => void
+  /** Other goals (to disable accounts already linked elsewhere). */
+  existingGoals?: PiggyBank[]
 }
 
 function getTodayISO(): string {
@@ -19,7 +22,11 @@ function getTodayISO(): string {
   return `${year}-${month}-${day}`
 }
 
-export function CreatePiggyBankForm({ onClose, onSuccess }: CreatePiggyBankFormProps) {
+export function CreatePiggyBankForm({
+  onClose,
+  onSuccess,
+  existingGoals = [],
+}: CreatePiggyBankFormProps) {
   const [name, setName] = useState('')
   const [targetAmount, setTargetAmount] = useState('')
   const [selectedAccountIds, setSelectedAccountIds] = useState<Set<string>>(() => new Set())
@@ -43,6 +50,11 @@ export function CreatePiggyBankForm({ onClose, onSuccess }: CreatePiggyBankFormP
       return next
     })
   }
+
+  const reservedByGoal = useMemo(
+    () => accountIdsReservedByOtherGoals(existingGoals),
+    [existingGoals]
+  )
 
   const selectedMeta = useMemo(() => {
     const sel = accounts.filter((a) => selectedAccountIds.has(a.id))
@@ -160,7 +172,8 @@ export function CreatePiggyBankForm({ onClose, onSuccess }: CreatePiggyBankFormP
               Linked accounts
             </label>
             <p className="text-xs text-zinc-500 font-light mb-3">
-              Select one or more asset accounts that fund this goal (same currency). Optionally tick{' '}
+              Each account can only belong to one goal. Select one or more asset accounts (same currency).
+              Optionally tick{' '}
               <span className="text-zinc-700">Include current balance in goal progress</span> per account when
               you want that account&apos;s ledger balance reflected in progress (off by default).
             </p>
@@ -170,18 +183,27 @@ export function CreatePiggyBankForm({ onClose, onSuccess }: CreatePiggyBankFormP
               ) : (
                 accounts.map((acc) => {
                   const checked = selectedAccountIds.has(acc.id)
+                  const takenBy = reservedByGoal.get(acc.id)
+                  const rowLocked = Boolean(takenBy) && !checked
                   return (
                     <div
                       key={acc.id}
                       className={cn(
                         'rounded-md px-2 py-2 text-lg font-light tracking-tight',
+                        rowLocked ? 'opacity-50' : '',
                         checked ? 'bg-zinc-50' : 'hover:bg-zinc-50/80'
                       )}
                     >
-                      <label className="flex cursor-pointer items-center gap-3">
+                      <label
+                        className={cn(
+                          'flex items-center gap-3',
+                          rowLocked ? 'cursor-not-allowed' : 'cursor-pointer'
+                        )}
+                      >
                         <input
                           type="checkbox"
                           checked={checked}
+                          disabled={rowLocked}
                           onChange={() => toggleAccount(acc.id)}
                           className="h-4 w-4 rounded border-zinc-300"
                         />
@@ -190,6 +212,11 @@ export function CreatePiggyBankForm({ onClose, onSuccess }: CreatePiggyBankFormP
                           <span className="text-zinc-400 text-sm">
                             ({acc.currency_code === 'HKD' ? 'HK$' : acc.currency_code})
                           </span>
+                          {takenBy ? (
+                            <span className="block text-xs text-zinc-400 font-light mt-0.5">
+                              In use by goal «{takenBy}»
+                            </span>
+                          ) : null}
                         </span>
                       </label>
                       {checked ? (

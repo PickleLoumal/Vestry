@@ -12,17 +12,28 @@ from vestry.ledger.repositories.piggy_bank import LedgerPiggyBankRepository
 
 
 class _DummySession:
-    def __init__(self, *, account: AccountModel, piggy_bank: PiggyBankModel) -> None:
-        self.account = account
+    def __init__(
+        self,
+        *,
+        piggy_bank: PiggyBankModel,
+        account: AccountModel | None = None,
+        accounts: dict | None = None,
+    ) -> None:
         self.piggy_bank = piggy_bank
+        if accounts is not None:
+            self._accounts = accounts
+        elif account is not None:
+            self._accounts = {account.id: account}
+        else:
+            self._accounts = {}
         self.added: list[object] = []
         self.piggy_count_for_account = 1
 
     async def get(self, model, key):
         if model is PiggyBankModel and key == self.piggy_bank.id:
             return self.piggy_bank
-        if model is AccountModel and key == self.account.id:
-            return self.account
+        if model is AccountModel:
+            return self._accounts.get(key)
         return None
 
     async def scalar(self, _statement):
@@ -54,14 +65,22 @@ async def _zero_account_balance(**_kwargs) -> Decimal:
 
 
 @pytest.mark.asyncio
-async def test_add_money_stays_virtual_and_records_event(monkeypatch) -> None:
+async def test_add_money_posts_transfer_and_records_event(monkeypatch) -> None:
     ledger_id = uuid4()
-    account_id = uuid4()
+    linked_id = uuid4()
+    funding_id = uuid4()
     piggy_bank_id = uuid4()
-    account = AccountModel(
-        id=account_id,
+    linked_acc = AccountModel(
+        id=linked_id,
         ledger_id=ledger_id,
-        name="HSBC One",
+        name="Goal savings",
+        type="asset",
+        currency="HKD",
+    )
+    funding_acc = AccountModel(
+        id=funding_id,
+        ledger_id=ledger_id,
+        name="Checking",
         type="asset",
         currency="HKD",
     )
@@ -74,7 +93,18 @@ async def test_add_money_stays_virtual_and_records_event(monkeypatch) -> None:
         target_currency="HKD",
         active=True,
     )
-    session = _DummySession(account=account, piggy_bank=piggy_bank)
+    session = _DummySession(
+        piggy_bank=piggy_bank,
+        accounts={linked_id: linked_acc, funding_id: funding_acc},
+    )
+
+    journal_id = str(uuid4())
+
+    async def _fake_tx(*_a, **_k):
+        return {
+            "success": True,
+            "transaction": {"journal_entry_id": journal_id},
+        }
 
     @asynccontextmanager
     async def _fake_session_scope():
@@ -93,10 +123,19 @@ async def test_add_money_stays_virtual_and_records_event(monkeypatch) -> None:
     monkeypatch.setattr(
         repo,
         "_load_linked_accounts",
-        AsyncMock(return_value=[(0, False, account)]),
+        AsyncMock(return_value=[(0, False, linked_acc)]),
+    )
+    monkeypatch.setattr(
+        "vestry.ledger.repositories.piggy_bank.TransactionWriteService.create_transaction",
+        AsyncMock(side_effect=_fake_tx),
     )
 
-    result = await repo.add_money(str(piggy_bank_id), Decimal("25"))
+    result = await repo.add_money(
+        str(piggy_bank_id),
+        Decimal("25"),
+        from_account_id=str(funding_id),
+        to_account_id=str(linked_id),
+    )
 
     assert result is not None
     assert result.current_amount == Decimal("125")
@@ -105,18 +144,26 @@ async def test_add_money_stays_virtual_and_records_event(monkeypatch) -> None:
     assert isinstance(event, PiggyBankEventModel)
     assert event.amount == Decimal("25")
     assert event.currency == "HKD"
-    assert event.transaction_journal_id is None
+    assert event.transaction_journal_id == journal_id
 
 
 @pytest.mark.asyncio
-async def test_remove_money_stays_virtual_and_clamps_at_zero(monkeypatch) -> None:
+async def test_remove_money_posts_transfer_and_records_negative_event(monkeypatch) -> None:
     ledger_id = uuid4()
-    account_id = uuid4()
+    linked_id = uuid4()
+    external_id = uuid4()
     piggy_bank_id = uuid4()
-    account = AccountModel(
-        id=account_id,
+    linked_acc = AccountModel(
+        id=linked_id,
         ledger_id=ledger_id,
-        name="HSBC One",
+        name="Goal savings",
+        type="asset",
+        currency="HKD",
+    )
+    external_acc = AccountModel(
+        id=external_id,
+        ledger_id=ledger_id,
+        name="Checking",
         type="asset",
         currency="HKD",
     )
@@ -129,7 +176,18 @@ async def test_remove_money_stays_virtual_and_clamps_at_zero(monkeypatch) -> Non
         target_currency="HKD",
         active=True,
     )
-    session = _DummySession(account=account, piggy_bank=piggy_bank)
+    session = _DummySession(
+        piggy_bank=piggy_bank,
+        accounts={linked_id: linked_acc, external_id: external_acc},
+    )
+
+    journal_id = str(uuid4())
+
+    async def _fake_tx(*_a, **_k):
+        return {
+            "success": True,
+            "transaction": {"journal_entry_id": journal_id},
+        }
 
     @asynccontextmanager
     async def _fake_session_scope():
@@ -148,19 +206,161 @@ async def test_remove_money_stays_virtual_and_clamps_at_zero(monkeypatch) -> Non
     monkeypatch.setattr(
         repo,
         "_load_linked_accounts",
-        AsyncMock(return_value=[(0, False, account)]),
+        AsyncMock(return_value=[(0, False, linked_acc)]),
+    )
+    monkeypatch.setattr(
+        "vestry.ledger.repositories.piggy_bank.TransactionWriteService.create_transaction",
+        AsyncMock(side_effect=_fake_tx),
     )
 
-    result = await repo.remove_money(str(piggy_bank_id), Decimal("25"))
+    result = await repo.remove_money(
+        str(piggy_bank_id),
+        Decimal("8"),
+        from_account_id=str(linked_id),
+        to_account_id=str(external_id),
+    )
 
     assert result is not None
-    assert result.current_amount == Decimal("0")
+    assert result.current_amount == Decimal("2")
     assert len(session.added) == 1
     event = session.added[0]
     assert isinstance(event, PiggyBankEventModel)
-    assert event.amount == Decimal("-25")
+    assert event.amount == Decimal("-8")
     assert event.currency == "HKD"
-    assert event.transaction_journal_id is None
+    assert event.transaction_journal_id == journal_id
+
+
+@pytest.mark.asyncio
+async def test_remove_money_raises_when_exceeds_virtual_balance(monkeypatch) -> None:
+    ledger_id = uuid4()
+    linked_id = uuid4()
+    external_id = uuid4()
+    piggy_bank_id = uuid4()
+    linked_acc = AccountModel(
+        id=linked_id,
+        ledger_id=ledger_id,
+        name="Goal savings",
+        type="asset",
+        currency="HKD",
+    )
+    external_acc = AccountModel(
+        id=external_id,
+        ledger_id=ledger_id,
+        name="Checking",
+        type="asset",
+        currency="HKD",
+    )
+    piggy_bank = PiggyBankModel(
+        id=piggy_bank_id,
+        ledger_id=ledger_id,
+        name="Japan Trip",
+        current_amount=Decimal("10"),
+        currency="HKD",
+        target_currency="HKD",
+        active=True,
+    )
+    session = _DummySession(
+        piggy_bank=piggy_bank,
+        accounts={linked_id: linked_acc, external_id: external_acc},
+    )
+
+    create_tx = AsyncMock()
+
+    @asynccontextmanager
+    async def _fake_session_scope():
+        yield session
+
+    repo = LedgerPiggyBankRepository()
+    monkeypatch.setattr(
+        "vestry.ledger.repositories.piggy_bank.session_scope",
+        _fake_session_scope,
+    )
+    monkeypatch.setattr(repo, "_resolve_ledger_id", AsyncMock(return_value=ledger_id))
+    monkeypatch.setattr(
+        repo,
+        "_load_linked_accounts",
+        AsyncMock(return_value=[(0, False, linked_acc)]),
+    )
+    monkeypatch.setattr(
+        "vestry.ledger.repositories.piggy_bank.TransactionWriteService.create_transaction",
+        create_tx,
+    )
+
+    with pytest.raises(ValueError, match="exceeds"):
+        await repo.remove_money(
+            str(piggy_bank_id),
+            Decimal("25"),
+            from_account_id=str(linked_id),
+            to_account_id=str(external_id),
+        )
+
+    create_tx.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_add_money_rejects_destination_not_linked(monkeypatch) -> None:
+    ledger_id = uuid4()
+    linked_id = uuid4()
+    stray_id = uuid4()
+    piggy_bank_id = uuid4()
+    linked_acc = AccountModel(
+        id=linked_id,
+        ledger_id=ledger_id,
+        name="Linked",
+        type="asset",
+        currency="HKD",
+    )
+    stray_acc = AccountModel(
+        id=stray_id,
+        ledger_id=ledger_id,
+        name="Not linked",
+        type="asset",
+        currency="HKD",
+    )
+    piggy_bank = PiggyBankModel(
+        id=piggy_bank_id,
+        ledger_id=ledger_id,
+        name="Trip",
+        current_amount=Decimal("0"),
+        currency="HKD",
+        target_currency="HKD",
+        active=True,
+    )
+    session = _DummySession(
+        piggy_bank=piggy_bank,
+        accounts={linked_id: linked_acc, stray_id: stray_acc},
+    )
+    create_tx = AsyncMock()
+
+    @asynccontextmanager
+    async def _fake_session_scope():
+        yield session
+
+    repo = LedgerPiggyBankRepository()
+    monkeypatch.setattr(
+        "vestry.ledger.repositories.piggy_bank.session_scope",
+        _fake_session_scope,
+    )
+    monkeypatch.setattr(repo, "_resolve_ledger_id", AsyncMock(return_value=ledger_id))
+    monkeypatch.setattr(
+        repo,
+        "_load_linked_accounts",
+        AsyncMock(return_value=[(0, False, linked_acc)]),
+    )
+    monkeypatch.setattr(
+        "vestry.ledger.repositories.piggy_bank.TransactionWriteService.create_transaction",
+        create_tx,
+    )
+
+    with pytest.raises(ValueError, match="linked"):
+        await repo.add_money(
+            str(piggy_bank_id),
+            Decimal("10"),
+            from_account_id=str(linked_id),
+            to_account_id=str(stray_id),
+        )
+
+    create_tx.assert_not_called()
 
 
 @pytest.mark.asyncio

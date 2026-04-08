@@ -19,6 +19,7 @@ from sqlalchemy import (
     Numeric,
     String,
     Text,
+    UniqueConstraint,
     func,
     text,
 )
@@ -798,9 +799,18 @@ class PiggyBankModel(Base):
 
 
 class PiggyBankLinkedAccountModel(Base):
-    """Join rows: one savings goal may draw from multiple asset accounts (same currency)."""
+    """Goal–account links: one goal may use several asset accounts (one currency).
+
+    Each account_id is unique across goals (one savings goal per funding account).
+    """
 
     __tablename__ = "piggy_bank_linked_accounts"
+    __table_args__ = (
+        UniqueConstraint(
+            "account_id",
+            name="uq_piggy_bank_linked_accounts_account_id",
+        ),
+    )
 
     piggy_bank_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),

@@ -111,6 +111,7 @@ export function SavingsPage() {
               className="fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-full max-w-2xl bg-white shadow-2xl z-50 p-12 rounded-2xl border border-zinc-100 max-h-[90vh] overflow-y-auto"
             >
               <CreatePiggyBankForm
+                existingGoals={piggyBanks}
                 onClose={() => setIsCreateOpen(false)}
                 onSuccess={() => {
                   // Optional: Show toast
@@ -126,6 +127,7 @@ export function SavingsPage() {
         {selectedPiggyBank && (
           <PiggyBankDetailModal
             piggyBank={selectedPiggyBank}
+            allPiggyBanks={piggyBanks}
             onClose={() => setSelectedPiggyBank(null)}
           />
         )}

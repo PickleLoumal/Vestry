@@ -16,6 +16,7 @@ import {
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useDeletePiggyBank, usePiggyBankEvents, useUpdatePiggyBank } from './api'
 import {
+  accountIdsReservedByOtherGoals,
   piggyFundingAccountsLabel,
   piggyLedgerInclusionInitial,
   type PiggyBank,
@@ -26,9 +27,10 @@ import {
 interface PiggyBankDetailModalProps {
   piggyBank: PiggyBank
   onClose: () => void
+  allPiggyBanks: PiggyBank[]
 }
 
-export function PiggyBankDetailModal({ piggyBank, onClose }: PiggyBankDetailModalProps) {
+export function PiggyBankDetailModal({ piggyBank, onClose, allPiggyBanks }: PiggyBankDetailModalProps) {
   const [isEditing, setIsEditing] = useState(false)
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false)
 
@@ -48,6 +50,11 @@ export function PiggyBankDetailModal({ piggyBank, onClose }: PiggyBankDetailModa
 
   const { data: accountsData } = useAccountsForType('transfer')
   const fundingAccounts = accountsData?.source_accounts ?? []
+
+  const reservedByGoal = useMemo(
+    () => accountIdsReservedByOtherGoals(allPiggyBanks, piggyBank.id),
+    [allPiggyBanks, piggyBank.id]
+  )
 
   const { data: eventsData, isLoading: eventsLoading } = usePiggyBankEvents(piggyBank.id)
   const updatePiggyBank = useUpdatePiggyBank()
@@ -367,18 +374,27 @@ export function PiggyBankDetailModal({ piggyBank, onClose }: PiggyBankDetailModa
                   <div className="max-h-40 overflow-y-auto space-y-2 rounded-md border border-zinc-100 p-2">
                     {fundingAccounts.map((acc) => {
                       const checked = editAccountIds.has(acc.id)
+                      const takenBy = reservedByGoal.get(acc.id)
+                      const rowLocked = Boolean(takenBy) && !checked
                       return (
                         <div
                           key={acc.id}
                           className={cn(
                             'rounded px-1 py-1.5 text-sm font-light',
+                            rowLocked ? 'opacity-50' : '',
                             checked ? 'bg-zinc-50' : 'hover:bg-zinc-50/80'
                           )}
                         >
-                          <label className="flex cursor-pointer items-center gap-2">
+                          <label
+                            className={cn(
+                              'flex items-center gap-2',
+                              rowLocked ? 'cursor-not-allowed' : 'cursor-pointer'
+                            )}
+                          >
                             <input
                               type="checkbox"
                               checked={checked}
+                              disabled={rowLocked}
                               onChange={() => toggleEditAccount(acc.id)}
                               className="h-3.5 w-3.5 rounded border-zinc-300"
                             />
@@ -387,6 +403,11 @@ export function PiggyBankDetailModal({ piggyBank, onClose }: PiggyBankDetailModa
                               <span className="text-zinc-400">
                                 ({acc.currency_code === 'HKD' ? 'HK$' : acc.currency_code})
                               </span>
+                              {takenBy ? (
+                                <span className="block text-xs text-zinc-400 font-light mt-0.5">
+                                  In use by «{takenBy}»
+                                </span>
+                              ) : null}
                             </span>
                           </label>
                           {checked ? (

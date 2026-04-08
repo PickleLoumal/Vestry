@@ -112,15 +112,32 @@ def create_piggy_bank(
 def deposit_to_piggy_bank(
     piggy_bank_id: str = typer.Argument(..., help="Piggy bank ID."),
     amount: str = typer.Option(..., "--amount", help="Deposit amount."),
+    from_account_id: str = typer.Option(
+        ...,
+        "--from-account-id",
+        help="Asset account debited (funding source).",
+    ),
+    to_account_id: str = typer.Option(
+        ...,
+        "--to-account-id",
+        help="Linked asset account that receives the deposit.",
+    ),
     ledger_id: str | None = typer.Option(None, "--ledger-id", help="Optional ledger ID."),
 ) -> None:
-    """Deposit money into a piggy bank."""
+    """Deposit into a goal: books a ledger transfer into a linked account."""
     amount_decimal = parse_decimal(amount, field_name="amount") or Decimal("0")
     if amount_decimal <= 0:
         fail("Amount must be greater than 0.")
 
     try:
-        updated = run(_repo(ledger_id).add_money(piggy_bank_id, amount_decimal))
+        updated = run(
+            _repo(ledger_id).add_money(
+                piggy_bank_id,
+                amount_decimal,
+                from_account_id=from_account_id,
+                to_account_id=to_account_id,
+            )
+        )
         if updated is None:
             fail("Piggy bank not found.")
         echo_json(updated)
@@ -134,15 +151,32 @@ def deposit_to_piggy_bank(
 def withdraw_from_piggy_bank(
     piggy_bank_id: str = typer.Argument(..., help="Piggy bank ID."),
     amount: str = typer.Option(..., "--amount", help="Withdrawal amount."),
+    from_account_id: str = typer.Option(
+        ...,
+        "--from-account-id",
+        help="Linked asset account debited.",
+    ),
+    to_account_id: str = typer.Option(
+        ...,
+        "--to-account-id",
+        help="Asset account that receives the withdrawal.",
+    ),
     ledger_id: str | None = typer.Option(None, "--ledger-id", help="Optional ledger ID."),
 ) -> None:
-    """Withdraw money from a piggy bank."""
+    """Withdraw from a goal: books a transfer out of a linked account."""
     amount_decimal = parse_decimal(amount, field_name="amount") or Decimal("0")
     if amount_decimal <= 0:
         fail("Amount must be greater than 0.")
 
     try:
-        updated = run(_repo(ledger_id).remove_money(piggy_bank_id, amount_decimal))
+        updated = run(
+            _repo(ledger_id).remove_money(
+                piggy_bank_id,
+                amount_decimal,
+                from_account_id=from_account_id,
+                to_account_id=to_account_id,
+            )
+        )
         if updated is None:
             fail("Piggy bank not found.")
         echo_json(updated)

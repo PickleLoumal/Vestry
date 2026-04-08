@@ -3070,7 +3070,7 @@ export interface components {
         };
         /**
          * PiggyBankMoneyRequest
-         * @description Request schema for adding/removing money from a piggy bank.
+         * @description Body for goal deposit/withdraw: always books a ledger transfer.
          */
         PiggyBankMoneyRequest: {
             /**
@@ -3078,6 +3078,16 @@ export interface components {
              * @description Amount to add/remove (positive)
              */
             amount: number | string;
+            /**
+             * From Account Id
+             * @description Transfer source asset account id
+             */
+            from_account_id: string;
+            /**
+             * To Account Id
+             * @description Transfer destination asset account id
+             */
+            to_account_id: string;
         };
         /**
          * PiggyBankResponse

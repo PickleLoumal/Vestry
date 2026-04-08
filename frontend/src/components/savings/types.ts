@@ -26,6 +26,26 @@ export interface PiggyBank {
   object_group_title?: string
 }
 
+/** Map account id → goal name that already owns that account (optionally skip one goal when editing). */
+export function accountIdsReservedByOtherGoals(
+  piggyBanks: PiggyBank[],
+  excludeGoalId?: string
+): Map<string, string> {
+  const m = new Map<string, string>()
+  for (const pb of piggyBanks) {
+    if (excludeGoalId && pb.id === excludeGoalId) continue
+    const rows = pb.linked_accounts?.length
+      ? pb.linked_accounts
+      : pb.account_id
+        ? [{ id: pb.account_id, name: pb.account_name }]
+        : []
+    for (const r of rows) {
+      m.set(r.id, pb.name)
+    }
+  }
+  return m
+}
+
 export interface PiggyBankListResponse {
   piggy_banks: PiggyBank[]
   total: number
@@ -66,6 +86,8 @@ export interface PiggyBankUpdateRequest {
 
 export interface PiggyBankMoneyRequest {
   amount: number
+  from_account_id: string
+  to_account_id: string
 }
 
 // Events (deposit/withdrawal history)

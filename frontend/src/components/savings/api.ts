@@ -1,3 +1,4 @@
+import { transactionKeys } from '@/components/transactions/api'
 import { customFetch } from '@/shared/api/fetcher'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type {
@@ -96,14 +97,21 @@ export function useAddMoney() {
   const queryClient = useQueryClient()
 
   return useMutation({
-    mutationFn: async ({ id, amount }: { id: string; amount: number }) => {
+    mutationFn: async (params: {
+      id: string
+      amount: number
+      from_account_id: string
+      to_account_id: string
+    }) => {
+      const { id, amount, from_account_id, to_account_id } = params
       return customFetch<PiggyBankCreateResponse>(`/piggy-banks/${id}/add`, {
         method: 'POST',
-        body: { amount },
+        body: { amount, from_account_id, to_account_id },
       })
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: piggyBankKeys.all })
+      queryClient.invalidateQueries({ queryKey: transactionKeys.all })
     },
   })
 }
@@ -112,14 +120,21 @@ export function useRemoveMoney() {
   const queryClient = useQueryClient()
 
   return useMutation({
-    mutationFn: async ({ id, amount }: { id: string; amount: number }) => {
+    mutationFn: async (params: {
+      id: string
+      amount: number
+      from_account_id: string
+      to_account_id: string
+    }) => {
+      const { id, amount, from_account_id, to_account_id } = params
       return customFetch<PiggyBankCreateResponse>(`/piggy-banks/${id}/remove`, {
         method: 'POST',
-        body: { amount },
+        body: { amount, from_account_id, to_account_id },
       })
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: piggyBankKeys.all })
+      queryClient.invalidateQueries({ queryKey: transactionKeys.all })
     },
   })
 }

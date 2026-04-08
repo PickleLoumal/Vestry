@@ -8,9 +8,13 @@
 import type { PiggyBankMoneyRequestAmount } from './piggyBankMoneyRequestAmount'
 
 /**
- * Request schema for adding/removing money from a piggy bank.
+ * Body for goal deposit/withdraw: always books a ledger transfer.
  */
 export interface PiggyBankMoneyRequest {
   /** Amount to add/remove (positive) */
   amount: PiggyBankMoneyRequestAmount
+  /** Transfer source asset account id */
+  from_account_id: string
+  /** Transfer destination asset account id */
+  to_account_id: string
 }

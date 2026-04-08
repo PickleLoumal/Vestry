@@ -26,6 +26,8 @@ export function registerPiggyCommands(yargs: Argv): Argv {
         .option("notes", { type: "string" })
         .option("group-title", { type: "string" })
         .option("amount", { type: "number" })
+        .option("from-account-id", { type: "string", describe: "Transfer source asset account UUID" })
+        .option("to-account-id", { type: "string", describe: "Transfer destination asset account UUID" })
         .option("yes", { type: "boolean", default: false }),
     async (argv) => {
       const api = createApiFromArgv(argv);
@@ -91,10 +93,18 @@ export function registerPiggyCommands(yargs: Argv): Argv {
           if (!Number.isFinite(amount) || amount <= 0) {
             throw new Error("Amount must be greater than 0.");
           }
+          const fromAccountId = requireValue(
+            argv.fromAccountId as string | undefined,
+            "Missing required option: --from-account-id."
+          );
+          const toAccountId = requireValue(
+            argv.toAccountId as string | undefined,
+            "Missing required option: --to-account-id."
+          );
           const res = await api.post("/piggy-banks/{piggy_bank_id}/add", {
             path: { piggy_bank_id: piggyBankId },
             query: { ledger_id: argv.ledgerId },
-            body: { amount }
+            body: { amount, from_account_id: fromAccountId, to_account_id: toAccountId }
           });
           output(argv, res);
           return;
@@ -109,10 +119,18 @@ export function registerPiggyCommands(yargs: Argv): Argv {
           if (!Number.isFinite(amount) || amount <= 0) {
             throw new Error("Amount must be greater than 0.");
           }
+          const fromAccountId = requireValue(
+            argv.fromAccountId as string | undefined,
+            "Missing required option: --from-account-id."
+          );
+          const toAccountId = requireValue(
+            argv.toAccountId as string | undefined,
+            "Missing required option: --to-account-id."
+          );
           const res = await api.post("/piggy-banks/{piggy_bank_id}/remove", {
             path: { piggy_bank_id: piggyBankId },
             query: { ledger_id: argv.ledgerId },
-            body: { amount }
+            body: { amount, from_account_id: fromAccountId, to_account_id: toAccountId }
           });
           output(argv, res);
           return;

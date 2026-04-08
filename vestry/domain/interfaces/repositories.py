@@ -202,16 +202,18 @@ class IPiggyBankRepository(Protocol):
         self,
         piggy_bank_id: str,
         amount: Decimal,
+        *,
+        from_account_id: str,
+        to_account_id: str,
     ) -> PiggyBank | None:
         """
-        Add money to a piggy bank.
-
-        This is a virtual operation - it doesn't create a transaction,
-        just increases the earmarked amount.
+        Deposit: posts a ledger transfer into a linked account; increases virtual balance.
 
         Args:
             piggy_bank_id: ID of the piggy bank.
             amount: Amount to add (positive number).
+            from_account_id: Asset account debited on the ledger.
+            to_account_id: Must be one of the goal's linked asset accounts.
 
         Returns:
             Updated PiggyBank entity or None if failed.
@@ -223,16 +225,19 @@ class IPiggyBankRepository(Protocol):
         self,
         piggy_bank_id: str,
         amount: Decimal,
+        *,
+        from_account_id: str,
+        to_account_id: str,
     ) -> PiggyBank | None:
         """
-        Remove money from a piggy bank.
-
-        This is a virtual operation - it doesn't create a transaction,
-        just decreases the earmarked amount.
+        Remove money: transfer from a linked account to another asset account;
+        decreases virtual balance (cannot exceed current virtual allocation).
 
         Args:
             piggy_bank_id: ID of the piggy bank.
             amount: Amount to remove (positive number).
+            from_account_id: Must be one of the goal's linked accounts.
+            to_account_id: Destination asset account.
 
         Returns:
             Updated PiggyBank entity or None if failed.

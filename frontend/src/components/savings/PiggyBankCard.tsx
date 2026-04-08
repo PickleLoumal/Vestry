@@ -1,9 +1,17 @@
+import { useAccountsForType } from '@/components/transactions/api'
 import { Button } from '@/components/ui/Button'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/Select'
 import { Spinner } from '@/components/ui/spinner'
 import { cn } from '@/lib/utils'
 import { AnimatePresence, motion } from 'framer-motion'
 import { Minus, Plus, Target } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useAddMoney, useRemoveMoney } from './api'
 import { piggyFundingAccountsLabel, type PiggyBank } from './types'
 
@@ -16,25 +24,75 @@ export function PiggyBankCard({ piggyBank, onClick }: PiggyBankCardProps) {
   const [isHovered, setIsHovered] = useState(false)
   const [actionMode, setActionMode] = useState<'add' | 'remove' | null>(null)
   const [amount, setAmount] = useState('')
+  const [addFromId, setAddFromId] = useState('')
+  const [addToId, setAddToId] = useState('')
+  const [removeFromId, setRemoveFromId] = useState('')
+  const [removeToId, setRemoveToId] = useState('')
 
+  const { data: accountsData, isLoading: accountsLoading } = useAccountsForType('transfer')
   const addMoney = useAddMoney()
   const removeMoney = useRemoveMoney()
 
+  const linkedAccounts = useMemo(() => {
+    if (piggyBank.linked_accounts?.length) return piggyBank.linked_accounts
+    if (piggyBank.account_id) {
+      return [{ id: piggyBank.account_id, name: piggyBank.account_name }]
+    }
+    return []
+  }, [piggyBank])
+
+  const sameCurrencyAssets = useMemo(() => {
+    const src = accountsData?.source_accounts ?? []
+    return src.filter((a) => a.currency_code === piggyBank.currency_code)
+  }, [accountsData, piggyBank.currency_code])
+
+  useEffect(() => {
+    if (!actionMode) return
+    if (linkedAccounts.length === 0 || sameCurrencyAssets.length === 0) return
+    if (actionMode === 'add') {
+      const to = linkedAccounts[0].id
+      setAddToId(to)
+      setAddFromId(sameCurrencyAssets.find((a) => a.id !== to)?.id ?? '')
+    } else {
+      const from = linkedAccounts[0].id
+      setRemoveFromId(from)
+      setRemoveToId(sameCurrencyAssets.find((a) => a.id !== from)?.id ?? '')
+    }
+  }, [actionMode, piggyBank.id, linkedAccounts, sameCurrencyAssets])
+
   const percentage = piggyBank.percentage || 0
   const isComplete = percentage >= 100
+
+  const transferReady = sameCurrencyAssets.length > 0 && linkedAccounts.length > 0
+  const addValid =
+    Boolean(addFromId && addToId && addFromId !== addToId && transferReady)
+  const removeValid =
+    Boolean(removeFromId && removeToId && removeFromId !== removeToId && transferReady)
 
   const handleAction = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!amount) return
 
     const val = Number.parseFloat(amount)
-    if (isNaN(val) || val <= 0) return
+    if (Number.isNaN(val) || val <= 0) return
 
     try {
       if (actionMode === 'add') {
-        await addMoney.mutateAsync({ id: piggyBank.id, amount: val })
-      } else {
-        await removeMoney.mutateAsync({ id: piggyBank.id, amount: val })
+        if (!addValid) return
+        await addMoney.mutateAsync({
+          id: piggyBank.id,
+          amount: val,
+          from_account_id: addFromId,
+          to_account_id: addToId,
+        })
+      } else if (actionMode === 'remove') {
+        if (!removeValid) return
+        await removeMoney.mutateAsync({
+          id: piggyBank.id,
+          amount: val,
+          from_account_id: removeFromId,
+          to_account_id: removeToId,
+        })
       }
       setActionMode(null)
       setAmount('')
@@ -44,10 +102,11 @@ export function PiggyBankCard({ piggyBank, onClick }: PiggyBankCardProps) {
   }
 
   const handleCardClick = (e: React.MouseEvent) => {
-    // Don't trigger if clicking on action buttons or form
     if ((e.target as HTMLElement).closest('button, form, input')) return
     onClick?.()
   }
+
+  const picksDisabled = accountsLoading || !transferReady
 
   return (
     <motion.div
@@ -61,20 +120,14 @@ export function PiggyBankCard({ piggyBank, onClick }: PiggyBankCardProps) {
       onClick={handleCardClick}
       onMouseEnter={() => setIsHovered(true)}
       onMouseMove={() => !isHovered && setIsHovered(true)}
-      onMouseLeave={() => {
-        setIsHovered(false)
-        if (!amount) setActionMode(null)
-      }}
+      onMouseLeave={() => setIsHovered(false)}
     >
-      {/* Background Progress Fill (Subtle) */}
       <div
         className="absolute bottom-0 left-0 h-1 bg-zinc-900 transition-all duration-1000 ease-out z-0"
         style={{ width: `${Math.min(percentage, 100)}%` }}
       />
 
-      {/* Main Content Section */}
       <div className="p-8 pb-6 relative z-10 bg-white">
-        {/* Header */}
         <div>
           <div className="flex justify-between items-start mb-2">
             <h3 className="text-xl font-light tracking-tight text-zinc-900 leading-tight">
@@ -92,7 +145,6 @@ export function PiggyBankCard({ piggyBank, onClick }: PiggyBankCardProps) {
           </div>
         </div>
 
-        {/* Center: Amount Display or Action Form */}
         <div className="py-6 min-h-[120px] flex items-center">
           <AnimatePresence mode="wait">
             {actionMode ? (
@@ -104,6 +156,127 @@ export function PiggyBankCard({ piggyBank, onClick }: PiggyBankCardProps) {
                 onSubmit={handleAction}
                 className="w-full space-y-4"
               >
+                {!transferReady && !accountsLoading && (
+                  <p className="text-xs text-zinc-500">
+                    Link at least one account (same currency as the goal) to move funds.
+                  </p>
+                )}
+                {actionMode === 'add' && (
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <div className="space-y-1">
+                      <label htmlFor={`add-from-${piggyBank.id}`} className="text-xs text-zinc-500">
+                        From
+                      </label>
+                      <Select
+                        value={addFromId || undefined}
+                        onValueChange={(v) => {
+                          setAddFromId(v)
+                          if (addToId === v) {
+                            setAddToId(linkedAccounts.find((l) => l.id !== v)?.id ?? addToId)
+                          }
+                        }}
+                        disabled={picksDisabled}
+                      >
+                        <SelectTrigger id={`add-from-${piggyBank.id}`} className="w-full">
+                          <SelectValue placeholder="Source account" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {sameCurrencyAssets.map((a) => (
+                            <SelectItem key={a.id} value={a.id}>
+                              {a.name}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    <div className="space-y-1">
+                      <label htmlFor={`add-to-${piggyBank.id}`} className="text-xs text-zinc-500">
+                        Into goal account
+                      </label>
+                      <Select
+                        value={addToId || undefined}
+                        onValueChange={(v) => {
+                          setAddToId(v)
+                          if (addFromId === v) {
+                            setAddFromId(
+                              sameCurrencyAssets.find((a) => a.id !== v)?.id ?? addFromId
+                            )
+                          }
+                        }}
+                        disabled={picksDisabled}
+                      >
+                        <SelectTrigger id={`add-to-${piggyBank.id}`} className="w-full">
+                          <SelectValue placeholder="Linked account" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {linkedAccounts.map((a) => (
+                            <SelectItem key={a.id} value={a.id}>
+                              {a.name}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  </div>
+                )}
+                {actionMode === 'remove' && (
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <div className="space-y-1">
+                      <label htmlFor={`rm-from-${piggyBank.id}`} className="text-xs text-zinc-500">
+                        From goal account
+                      </label>
+                      <Select
+                        value={removeFromId || undefined}
+                        onValueChange={(v) => {
+                          setRemoveFromId(v)
+                          if (removeToId === v) {
+                            setRemoveToId(
+                              sameCurrencyAssets.find((a) => a.id !== v)?.id ?? removeToId
+                            )
+                          }
+                        }}
+                        disabled={picksDisabled}
+                      >
+                        <SelectTrigger id={`rm-from-${piggyBank.id}`} className="w-full">
+                          <SelectValue placeholder="Linked account" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {linkedAccounts.map((a) => (
+                            <SelectItem key={a.id} value={a.id}>
+                              {a.name}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    <div className="space-y-1">
+                      <label htmlFor={`rm-to-${piggyBank.id}`} className="text-xs text-zinc-500">
+                        To
+                      </label>
+                      <Select
+                        value={removeToId || undefined}
+                        onValueChange={(v) => {
+                          setRemoveToId(v)
+                          if (removeFromId === v) {
+                            setRemoveFromId(linkedAccounts.find((l) => l.id !== v)?.id ?? removeFromId)
+                          }
+                        }}
+                        disabled={picksDisabled}
+                      >
+                        <SelectTrigger id={`rm-to-${piggyBank.id}`} className="w-full">
+                          <SelectValue placeholder="Destination" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {sameCurrencyAssets.map((a) => (
+                            <SelectItem key={a.id} value={a.id}>
+                              {a.name}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  </div>
+                )}
                 <div className="relative">
                   <span className="absolute left-0 top-1/2 -translate-y-1/2 text-xl font-light text-zinc-400">
                     {piggyBank.currency_code === 'HKD' ? 'HK$' : piggyBank.currency_code}
@@ -122,7 +295,11 @@ export function PiggyBankCard({ piggyBank, onClick }: PiggyBankCardProps) {
                   <Button
                     type="submit"
                     className="w-full bg-zinc-900 text-white hover:bg-black"
-                    disabled={addMoney.isPending || removeMoney.isPending}
+                    disabled={
+                      addMoney.isPending ||
+                      removeMoney.isPending ||
+                      (actionMode === 'add' ? !addValid : !removeValid)
+                    }
                     aria-busy={addMoney.isPending || removeMoney.isPending}
                   >
                     {addMoney.isPending || removeMoney.isPending ? (
@@ -156,7 +333,7 @@ export function PiggyBankCard({ piggyBank, onClick }: PiggyBankCardProps) {
                   <span className="text-[10px] font-mono text-zinc-400 tracking-tight translate-y-[-8px]">
                     {piggyBank.currency_code === 'HKD' ? 'HK$' : piggyBank.currency_code}
                   </span>
-                  <span className="text-4xl font-light tracking-tighter text-zinc-900">
+                  <span className="text-4xl font-light tracking-tighter text-zinc-900 tabular-nums">
                     {piggyBank.current_amount.toLocaleString()}
                   </span>
                 </div>
@@ -165,7 +342,7 @@ export function PiggyBankCard({ piggyBank, onClick }: PiggyBankCardProps) {
                     <Target className="w-3 h-3" />
                     <span>Goal: {piggyBank.target_amount.toLocaleString()}</span>
                     <span className="w-px h-3 bg-zinc-200" />
-                    <span>{percentage.toFixed(1)}%</span>
+                    <span className="tabular-nums">{percentage.toFixed(1)}%</span>
                   </div>
                 )}
               </motion.div>
@@ -174,7 +351,6 @@ export function PiggyBankCard({ piggyBank, onClick }: PiggyBankCardProps) {
         </div>
       </div>
 
-      {/* Drawer Actions - Slides down on hover */}
       <motion.div
         initial={{ height: 0, opacity: 0 }}
         animate={{

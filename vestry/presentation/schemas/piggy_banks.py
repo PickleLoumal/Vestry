@@ -30,7 +30,10 @@ class PiggyBankCreateRequest(BaseModel):
     ]
     account_ids: list[str] | None = Field(
         default=None,
-        description="One or more asset account IDs (must share the same currency)",
+        description=(
+            "One or more asset account IDs (must share the same currency). "
+            "Each account may be linked to at most one savings goal."
+        ),
     )
     account_id: str | None = Field(
         default=None,
@@ -142,13 +145,21 @@ class PiggyBankUpdateRequest(BaseModel):
 
 
 class PiggyBankMoneyRequest(BaseModel):
-    """Request schema for adding/removing money from a piggy bank."""
+    """Body for goal deposit/withdraw: always books a ledger transfer."""
 
     model_config = ConfigDict(strict=False)
 
     amount: Annotated[
         Decimal,
         Field(gt=0, description="Amount to add/remove (positive)"),
+    ]
+    from_account_id: Annotated[
+        str,
+        Field(min_length=1, description="Transfer source asset account id"),
+    ]
+    to_account_id: Annotated[
+        str,
+        Field(min_length=1, description="Transfer destination asset account id"),
     ]
 
 

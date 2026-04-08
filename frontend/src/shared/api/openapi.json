@@ -2206,7 +2206,7 @@
           "Piggy Banks"
         ],
         "summary": "Add Money To Piggy Bank",
-        "description": "Add money to a piggy bank.\n\nThis is a virtual operation - it doesn't create a real transaction,\njust increases the earmarked amount within the linked account.",
+        "description": "Deposit into a savings goal: books a ledger transfer from from_account_id to to_account_id. The destination must be one of the goal's linked asset accounts.",
         "operationId": "add_money_to_piggy_bank_piggy_banks__piggy_bank_id__add_post",
         "parameters": [
           {
@@ -2270,7 +2270,7 @@
           "Piggy Banks"
         ],
         "summary": "Remove Money From Piggy Bank",
-        "description": "Remove money from a piggy bank.\n\nThis is a virtual operation - it doesn't create a real transaction,\njust decreases the earmarked amount.",
+        "description": "Withdraw from a goal: books a transfer from a linked account (from_account_id) to to_account_id and reduces the goal virtual balance.",
         "operationId": "remove_money_from_piggy_bank_piggy_banks__piggy_bank_id__remove_post",
         "parameters": [
           {
@@ -8728,14 +8728,28 @@
             ],
             "title": "Amount",
             "description": "Amount to add/remove (positive)"
+          },
+          "from_account_id": {
+            "type": "string",
+            "minLength": 1,
+            "title": "From Account Id",
+            "description": "Transfer source asset account id"
+          },
+          "to_account_id": {
+            "type": "string",
+            "minLength": 1,
+            "title": "To Account Id",
+            "description": "Transfer destination asset account id"
           }
         },
         "type": "object",
         "required": [
-          "amount"
+          "amount",
+          "from_account_id",
+          "to_account_id"
         ],
         "title": "PiggyBankMoneyRequest",
-        "description": "Request schema for adding/removing money from a piggy bank."
+        "description": "Body for goal deposit/withdraw: always books a ledger transfer."
       },
       "PiggyBankResponse": {
         "properties": {

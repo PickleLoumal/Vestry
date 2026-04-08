@@ -324,15 +324,23 @@ def create_default_proposal_service() -> ProposalService:
     async def _savings_transfer(payload: dict[str, Any]) -> dict[str, Any]:
         repo = LedgerPiggyBankRepository()
         direction = str(payload.get("direction") or "add").lower()
+        from_id = str(payload.get("from_account_id") or "").strip()
+        to_id = str(payload.get("to_account_id") or "").strip()
+        if not from_id or not to_id:
+            raise ValueError("from_account_id and to_account_id are required")
         if direction == "remove":
             result = await repo.remove_money(
                 piggy_bank_id=str(payload["piggy_bank_id"]),
                 amount=Decimal(str(payload["amount"])),
+                from_account_id=from_id,
+                to_account_id=to_id,
             )
         else:
             result = await repo.add_money(
                 piggy_bank_id=str(payload["piggy_bank_id"]),
                 amount=Decimal(str(payload["amount"])),
+                from_account_id=from_id,
+                to_account_id=to_id,
             )
         if result is None:
             raise ValueError("Piggy bank transfer failed")
@@ -475,15 +483,22 @@ def create_ledger_proposal_tools(
         ),
         _function_tool(
             name="propose_savings_transfer",
-            description="Prepare a piggy bank add/remove proposal that requires explicit user approval before execution.",
+            description=(
+                "Prepare a savings goal deposit/withdrawal proposal. Always books a ledger "
+                "transfer: for add, from_account_id is debited and to_account_id must be a "
+                "goal-linked account; for remove, from_account_id must be linked and to_account_id "
+                "receives funds."
+            ),
             parameters={
                 "type": "object",
                 "properties": {
                     "piggy_bank_id": {"type": "string"},
                     "amount": {"type": "number"},
                     "direction": {"type": "string", "enum": ["add", "remove"], "default": "add"},
+                    "from_account_id": {"type": "string"},
+                    "to_account_id": {"type": "string"},
                 },
-                "required": ["piggy_bank_id", "amount"],
+                "required": ["piggy_bank_id", "amount", "from_account_id", "to_account_id"],
                 "additionalProperties": False,
             },
         ),
@@ -629,7 +644,13 @@ def create_ledger_proposal_tools(
         )
         if float(arguments.get("amount", 0)) <= 0:
             raise ValueError("amount must be positive")
+        if not str(arguments.get("from_account_id") or "").strip():
+            raise ValueError("from_account_id is required")
+        if not str(arguments.get("to_account_id") or "").strip():
+            raise ValueError("to_account_id is required")
         await _assert_piggy_bank_exists(str(arguments.get("piggy_bank_id") or ""))
+        await _assert_account_exists(str(arguments.get("from_account_id") or ""))
+        await _assert_account_exists(str(arguments.get("to_account_id") or ""))
         record = await proposal_service.create_proposal(
             session_id=context.session_id,
             actor=context.actor,

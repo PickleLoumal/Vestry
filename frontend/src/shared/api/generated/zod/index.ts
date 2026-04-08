@@ -2433,10 +2433,7 @@ export const createPiggyBankPiggyBanksPostResponse = zod
   .describe('Response schema for piggy bank creation.')
 
 /**
- * Add money to a piggy bank.
-
-This is a virtual operation - it doesn't create a real transaction,
-just increases the earmarked amount within the linked account.
+ * Deposit into a savings goal: books a ledger transfer from from_account_id to to_account_id. The destination must be one of the goal's linked asset accounts.
  * @summary Add Money To Piggy Bank
  */
 export const addMoneyToPiggyBankPiggyBanksPiggyBankIdAddPostParams = zod.object({
@@ -2459,8 +2456,10 @@ export const addMoneyToPiggyBankPiggyBanksPiggyBankIdAddPostBody = zod
         zod.string().regex(addMoneyToPiggyBankPiggyBanksPiggyBankIdAddPostBodyAmountRegExpTwo),
       ])
       .describe('Amount to add/remove (positive)'),
+    from_account_id: zod.string().min(1).describe('Transfer source asset account id'),
+    to_account_id: zod.string().min(1).describe('Transfer destination asset account id'),
   })
-  .describe('Request schema for adding/removing money from a piggy bank.')
+  .describe('Body for goal deposit/withdraw: always books a ledger transfer.')
 
 export const addMoneyToPiggyBankPiggyBanksPiggyBankIdAddPostResponsePiggyBankActiveDefault = true
 export const addMoneyToPiggyBankPiggyBanksPiggyBankIdAddPostResponsePiggyBankOrderDefault = 0
@@ -2507,10 +2506,7 @@ export const addMoneyToPiggyBankPiggyBanksPiggyBankIdAddPostResponse = zod
   .describe('Response schema for piggy bank creation.')
 
 /**
- * Remove money from a piggy bank.
-
-This is a virtual operation - it doesn't create a real transaction,
-just decreases the earmarked amount.
+ * Withdraw from a goal: books a transfer from a linked account (from_account_id) to to_account_id and reduces the goal virtual balance.
  * @summary Remove Money From Piggy Bank
  */
 export const removeMoneyFromPiggyBankPiggyBanksPiggyBankIdRemovePostParams = zod.object({
@@ -2534,8 +2530,10 @@ export const removeMoneyFromPiggyBankPiggyBanksPiggyBankIdRemovePostBody = zod
           .regex(removeMoneyFromPiggyBankPiggyBanksPiggyBankIdRemovePostBodyAmountRegExpTwo),
       ])
       .describe('Amount to add/remove (positive)'),
+    from_account_id: zod.string().min(1).describe('Transfer source asset account id'),
+    to_account_id: zod.string().min(1).describe('Transfer destination asset account id'),
   })
-  .describe('Request schema for adding/removing money from a piggy bank.')
+  .describe('Body for goal deposit/withdraw: always books a ledger transfer.')
 
 export const removeMoneyFromPiggyBankPiggyBanksPiggyBankIdRemovePostResponsePiggyBankActiveDefault = true
 export const removeMoneyFromPiggyBankPiggyBanksPiggyBankIdRemovePostResponsePiggyBankOrderDefault = 0
