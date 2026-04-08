@@ -10,6 +10,7 @@ Verifies:
 
 from __future__ import annotations
 
+import json
 import uuid
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock
@@ -26,11 +27,13 @@ from vestry.runtime import (
     RunOutput,
     AnswerPayload,
     EvidencePayload,
+    ToolPermissionRequestEvent,
     ToolCallEvent,
     ToolResultEvent,
 )
 from vestry.runtime.chat_service import (
     LangGraphChatService,
+    _tool_permissions_from_events,
     _reasoning_text_from_events,
 )
 
@@ -104,6 +107,50 @@ def test_reasoning_text_from_events_multi_turn_concatenates_all_deltas() -> None
     ]
     result = _reasoning_text_from_events(events)
     assert result == "Turn 1 Turn 2"
+
+
+def test_tool_permissions_from_events_thaws_nested_arguments_for_json_storage() -> None:
+    run_id = _make_run_id()
+    events = [
+        ToolPermissionRequestEvent(
+            run_id=run_id,
+            sequence=0,
+            call_id="call-ask-1",
+            tool_name="propose_transactions",
+            arguments={
+                "items": [
+                    {
+                        "amount": 88.2,
+                        "memo": "Team lunch",
+                    }
+                ]
+            },
+            reason="Approval required.",
+            matched_rule="requires-user-interaction",
+        )
+    ]
+
+    result = _tool_permissions_from_events(events)
+
+    assert result == [
+        {
+            "call_id": "call-ask-1",
+            "tool_name": "propose_transactions",
+            "arguments": {
+                "items": [
+                    {
+                        "amount": 88.2,
+                        "memo": "Team lunch",
+                    }
+                ]
+            },
+            "decision": "ask",
+            "status": "pending",
+            "reason": "Approval required.",
+            "matched_rule": "requires-user-interaction",
+        }
+    ]
+    assert json.dumps(result)
 
 
 # ---------------------------------------------------------------------------

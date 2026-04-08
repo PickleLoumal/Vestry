@@ -182,7 +182,104 @@ def _match_category_reference(
     return None
 
 
-async def _resolve_transaction_references(arguments: dict[str, Any]) -> dict[str, Any]:
+def _account_display_name(account_id: str, accounts: list[dict[str, Any]]) -> str:
+    aid = str(account_id).strip()
+    if not aid:
+        return ""
+    for row in accounts:
+        if str(row.get("id")) == aid:
+            name = row.get("name")
+            return str(name).strip() if name else aid
+    return aid
+
+
+def _category_display_name(category_id: str, categories: list[dict[str, Any]]) -> str:
+    cid = str(category_id).strip()
+    if not cid:
+        return ""
+    for row in categories:
+        if str(row.get("id")) == cid:
+            path = row.get("full_path")
+            if path:
+                return str(path).strip()
+            name = row.get("name")
+            return str(name).strip() if name else cid
+    return cid
+
+
+def _transaction_type_display(txn_type: str | None) -> str:
+    t = (txn_type or "").strip().lower()
+    if t == "expense":
+        return "Expense"
+    if t == "income":
+        return "Income"
+    if t == "transfer":
+        return "Transfer"
+    return t.title() if t else "—"
+
+
+def _format_tags_line(tags: object) -> str:
+    if not isinstance(tags, list):
+        return ""
+    parts = [str(x).strip() for x in tags if str(x).strip()]
+    return ", ".join(parts)
+
+
+def _build_transaction_display_details(
+    resolved: dict[str, Any],
+    *,
+    accounts: list[dict[str, Any]],
+    categories: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """Human-readable row metadata for chat proposal tables (revision.details)."""
+    txn_type = str(resolved.get("type") or "").strip().lower()
+    source_id = str(resolved.get("source_account_id") or "").strip()
+    dest_id = str(resolved.get("destination_account_id") or "").strip()
+    category_id = str(resolved.get("category_id") or "").strip()
+
+    src_name = _account_display_name(source_id, accounts) if source_id else ""
+    dst_name = _account_display_name(dest_id, accounts) if dest_id else ""
+
+    if txn_type == "transfer":
+        if source_id and dest_id:
+            accounts_line = f"{src_name or source_id} → {dst_name or dest_id}"
+        elif source_id:
+            accounts_line = src_name or source_id
+        elif dest_id:
+            accounts_line = dst_name or dest_id
+        else:
+            accounts_line = "—"
+    else:
+        parts: list[str] = []
+        if source_id or src_name:
+            parts.append(f"From: {src_name or source_id}")
+        if dest_id or dst_name:
+            parts.append(f"To: {dst_name or dest_id}")
+        accounts_line = " · ".join(parts) if parts else "—"
+
+    category_line = "—"
+    if category_id:
+        cat = _category_display_name(category_id, categories)
+        category_line = cat if cat else category_id
+
+    tags_line = _format_tags_line(resolved.get("tags"))
+    date_raw = resolved.get("date") or resolved.get("transaction_date")
+    date_line = str(date_raw).strip() if date_raw else ""
+
+    return {
+        "description": str(resolved.get("description") or ""),
+        "currency": str(resolved.get("currency") or "HKD"),
+        "type_display": _transaction_type_display(txn_type),
+        "accounts_display": accounts_line,
+        "category_display": category_line,
+        "tags_display": tags_line,
+        "posting_date_display": date_line,
+    }
+
+
+async def _resolve_transaction_references(
+    arguments: dict[str, Any],
+) -> tuple[dict[str, Any], list[dict[str, Any]], list[dict[str, Any]]]:
     resolved_arguments = dict(arguments)
     repo = LedgerTransactionRepository()
     accounts = await repo.get_all_accounts()
@@ -218,7 +315,7 @@ async def _resolve_transaction_references(arguments: dict[str, Any]) -> dict[str
         if matched_category is not None and matched_category.get("id"):
             resolved_arguments["category_id"] = str(matched_category["id"])
 
-    return resolved_arguments
+    return resolved_arguments, accounts, categories
 
 
 def _proposal_output(record, *, summary: str) -> dict[str, Any]:
@@ -552,7 +649,9 @@ def create_ledger_proposal_tools(
     async def _validate_and_build_transaction_entry(
         txn_arguments: dict[str, Any],
     ) -> dict[str, Any]:
-        resolved_arguments = await _resolve_transaction_references(txn_arguments)
+        resolved_arguments, accounts, categories = await _resolve_transaction_references(
+            txn_arguments
+        )
         if float(resolved_arguments.get("amount", 0)) <= 0:
             raise ValueError("amount must be positive")
         account_id = str(resolved_arguments.get("source_account_id") or "")
@@ -566,15 +665,17 @@ def create_ledger_proposal_tools(
         date.fromisoformat(
             str(resolved_arguments.get("date") or resolved_arguments.get("transaction_date"))
         )
+        display_details = _build_transaction_display_details(
+            resolved_arguments,
+            accounts=accounts,
+            categories=categories,
+        )
         return {
             "action_type": "create_transaction",
             "payload": dict(resolved_arguments),
             "impact_snapshot": {},
             "summary": str(resolved_arguments.get("description") or "").strip() or "Transaction",
-            "details": {
-                "description": str(resolved_arguments.get("description") or ""),
-                "currency": str(resolved_arguments.get("currency") or "HKD"),
-            },
+            "details": display_details,
         }
 
     async def propose_transactions(

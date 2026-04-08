@@ -575,7 +575,7 @@ def _tool_permissions_from_events(
             snapshot = {
                 "call_id": event.call_id,
                 "tool_name": event.tool_name,
-                "arguments": dict(event.arguments or {}),
+                "arguments": thaw_json_object(event.arguments),
                 "decision": "ask",
                 "status": "pending",
                 "reason": event.reason,
@@ -586,7 +586,11 @@ def _tool_permissions_from_events(
             snapshot = {
                 "call_id": event.call_id,
                 "tool_name": event.tool_name,
-                "arguments": dict(previous.get("arguments", {})) if previous else {},
+                "arguments": (
+                    thaw_json_object(previous.get("arguments", {}))
+                    if previous and isinstance(previous.get("arguments"), Mapping)
+                    else {}
+                ),
                 "decision": event.decision,
                 "status": _tool_permission_status(event.decision),
                 "reason": event.reason,

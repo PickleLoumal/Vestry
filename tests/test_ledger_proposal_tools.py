@@ -88,8 +88,10 @@ async def test_propose_transactions_batch_creates_one_group(monkeypatch) -> None
     async def _noop(*_args, **_kwargs) -> None:
         return None
 
-    async def _passthrough(args: dict[str, Any]) -> dict[str, Any]:
-        return dict(args)
+    async def _passthrough(
+        args: dict[str, Any],
+    ) -> tuple[dict[str, Any], list[dict[str, Any]], list[dict[str, Any]]]:
+        return dict(args), [], []
 
     monkeypatch.setattr(ledger_tools, "_resolve_transaction_references", _passthrough)
     monkeypatch.setattr(ledger_tools, "_assert_account_exists", _noop)

@@ -407,7 +407,7 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
         </div>
 
         {/* Page Content Container (Card-like) */}
-        <main className="relative flex-1 overflow-y-auto rounded-[10px] border border-zinc-200/50 bg-white">
+        <main className="relative flex min-h-0 flex-1 flex-col overflow-y-auto rounded-[10px] border border-zinc-200/50 bg-white">
           <Outlet />
         </main>
       </div>

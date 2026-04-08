@@ -41,7 +41,7 @@ export default function ChatPage() {
   } = useChatPageController()
 
   return (
-    <div className="h-screen bg-white text-zinc-900 font-sans text-[16px] font-normal tracking-[-0.01em] selection:bg-zinc-900 selection:text-white overflow-hidden flex flex-col pt-[54px]">
+    <div className="flex h-full min-h-0 flex-col overflow-hidden bg-white font-sans text-[16px] font-normal tracking-[-0.01em] text-zinc-900 selection:bg-zinc-900 selection:text-white">
       {/* TRIPTYCH LAYOUT - Three independent scrolling columns */}
       <div className="flex flex-1 min-h-0">
         {/* LEFT COLUMN: Sessions - Independent scroll */}

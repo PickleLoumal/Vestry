@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import { useState } from 'react'
 
+import { proposalRowDisplayMeta } from './proposalTableDisplay'
 import type { ProposalGroupView, ProposalItemView } from './types'
 
 export interface ProposalTableCardProps {
@@ -160,6 +161,18 @@ function proposalRowActionCell(props: BatchRowProps): ReactNode {
   return <span className="text-zinc-400">—</span>
 }
 
+function CellWithTitle({ text, className }: { text: string; className?: string }) {
+  const display = text.trim() || '—'
+  return (
+    <td
+      className={className}
+      title={display !== '—' ? display : undefined}
+    >
+      <span className="line-clamp-2 break-words">{display}</span>
+    </td>
+  )
+}
+
 function ProposalBatchTableRow(props: BatchRowProps) {
   const {
     it,
@@ -180,11 +193,13 @@ function ProposalBatchTableRow(props: BatchRowProps) {
   const amtLabel =
     typeof amount === 'number' ? `${amount.toFixed(2)} ${currency}`.trim() : '—'
 
+  const meta = proposalRowDisplayMeta(it)
   const actions = proposalRowActionCell(props)
+  const metaCell = 'px-3 py-2 text-[11px] text-zinc-600 max-w-[min(220px,28vw)]'
 
   return (
     <tr className="border-b border-zinc-100 last:border-0 align-top">
-      <td className="px-3 py-2 text-zinc-900">
+      <td className="px-3 py-2 text-zinc-900 max-w-[min(200px,24vw)]">
         {isEditing ? (
           <input
             type="text"
@@ -194,10 +209,17 @@ function ProposalBatchTableRow(props: BatchRowProps) {
             disabled={savingEdit}
           />
         ) : (
-          desc
+          <span className="line-clamp-2 break-words" title={desc}>
+            {desc}
+          </span>
         )}
       </td>
-      <td className="px-3 py-2 tabular-nums text-zinc-800">
+      <CellWithTitle text={meta.dateDisplay} className={metaCell} />
+      <td className={`${metaCell} text-zinc-800 whitespace-nowrap`}>{meta.typeDisplay}</td>
+      <CellWithTitle text={meta.categoryDisplay} className={metaCell} />
+      <CellWithTitle text={meta.accountsDisplay} className={metaCell} />
+      <CellWithTitle text={meta.tagsDisplay} className={metaCell} />
+      <td className="px-3 py-2 tabular-nums text-zinc-800 whitespace-nowrap">
         {isEditing ? (
           <div className="flex flex-wrap items-center gap-1">
             <input
@@ -221,8 +243,8 @@ function ProposalBatchTableRow(props: BatchRowProps) {
           amtLabel
         )}
       </td>
-      <td className="px-3 py-2 text-zinc-600">{rowStatusLabel(it.status)}</td>
-      <td className="px-3 py-2">{actions}</td>
+      <td className="px-3 py-2 text-zinc-600 whitespace-nowrap">{rowStatusLabel(it.status)}</td>
+      <td className="px-3 py-2 w-[200px]">{actions}</td>
     </tr>
   )
 }
@@ -321,6 +343,11 @@ export const ProposalTableCard = ({
           <thead>
             <tr className="border-b border-zinc-200 bg-zinc-50/80 text-zinc-500">
               <th className="px-3 py-2 font-medium">Description</th>
+              <th className="px-3 py-2 font-medium whitespace-nowrap">Date</th>
+              <th className="px-3 py-2 font-medium whitespace-nowrap">Type</th>
+              <th className="px-3 py-2 font-medium">Category</th>
+              <th className="px-3 py-2 font-medium">Accounts</th>
+              <th className="px-3 py-2 font-medium">Tags</th>
               <th className="px-3 py-2 font-medium tabular-nums">Amount</th>
               <th className="px-3 py-2 font-medium">Status</th>
               <th className="px-3 py-2 font-medium w-[200px]">Actions</th>

@@ -1372,8 +1372,32 @@ const failedHistoryContent = (item: SessionHistoryItem): string => {
   return 'Error: Analysis failed.'
 }
 
+/** True when this history row is a tool-permission continuation (persisted or legacy shape). */
+export const isToolPermissionHistoryRow = (item: SessionHistoryItem): boolean => {
+  if (item.interaction_kind === 'tool_permission_decision') {
+    return true
+  }
+  const metadata = item.interaction_metadata
+  if (!metadata || typeof metadata !== 'object' || Array.isArray(metadata)) {
+    return false
+  }
+  const callId = metadata.call_id
+  const toolName = metadata.tool_name
+  if (typeof callId !== 'string' || !callId.trim() || typeof toolName !== 'string' || !toolName.trim()) {
+    return false
+  }
+  const decision = metadata.decision
+  const approved = metadata.approved
+  return (
+    decision === 'allow' ||
+    decision === 'deny' ||
+    approved === true ||
+    approved === false
+  )
+}
+
 const toolPermissionHistoryContent = (item: SessionHistoryItem): string | null => {
-  if (item.interaction_kind !== 'tool_permission_decision') {
+  if (!isToolPermissionHistoryRow(item)) {
     return null
   }
 
