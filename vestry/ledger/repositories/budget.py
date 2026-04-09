@@ -826,6 +826,23 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
         if normalized_type == "year":
             year = int(period_value)
             return date(year, 1, 1), date(year, 12, 31)
+        if normalized_type == "quarter":
+            raw = period_value.strip().upper()
+            if "-Q" not in raw:
+                raise ValueError(
+                    f"quarter period_value must be like 2026-Q1; got {period_value!r}"
+                )
+            year_part, q_part = raw.split("-Q", 1)
+            year = int(year_part)
+            quarter = int(q_part)
+            if quarter < 1 or quarter > 4:
+                raise ValueError(
+                    f"quarter must be 1-4 in period_value; got {period_value!r}"
+                )
+            start_month = 3 * (quarter - 1) + 1
+            end_month = start_month + 2
+            end_day = calendar.monthrange(year, end_month)[1]
+            return date(year, start_month, 1), date(year, end_month, end_day)
         msg = f"Unsupported period_type: {period_type}"
         raise ValueError(msg)
 

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from decimal import Decimal
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -12,6 +12,16 @@ import pytest
 from vestry.ledger.models import BudgetModel, LedgerModel
 from vestry.ledger.repositories.budget import LedgerBudgetRepository
 from vestry.presentation.routers.budgets import budget_comparison, upsert_budget
+
+
+def test_period_bounds_quarter_normalizes_case() -> None:
+    repo = LedgerBudgetRepository()
+    start, end = repo._period_bounds(period_type="quarter", period_value="2026-Q1")
+    assert start == date(2026, 1, 1)
+    assert end == date(2026, 3, 31)
+    start4, end4 = repo._period_bounds(period_type="quarter", period_value="2026-q4")
+    assert start4 == date(2026, 10, 1)
+    assert end4 == date(2026, 12, 31)
 from vestry.presentation.schemas.budgets import BudgetUpsertRequest
 
 
@@ -732,6 +742,76 @@ async def test_budget_vs_spending_derives_year_budget_from_monthly_budgets(
     assert result["items"][0]["amount"] == 350.0
     assert result["total_budget"] == 350.0
     assert result["total_remaining"] == 350.0
+
+
+@pytest.mark.asyncio
+async def test_budget_vs_spending_derives_quarter_from_template_month(
+    monkeypatch,
+) -> None:
+    """Quarter tab repeats one template month across the 3 months in that quarter."""
+    ledger_id = uuid4()
+
+    class _Result:
+        def __init__(self, rows):
+            self._rows = rows
+
+        def scalars(self):
+            return self
+
+        def all(self):
+            return self._rows
+
+    class _DummySession:
+        async def get(self, model, _key):
+            if model is LedgerModel:
+                return LedgerModel(id=ledger_id, name="Primary", base_currency="HKD")
+            return None
+
+        async def execute(self, _stmt):
+            return _Result(
+                [
+                    BudgetModel(
+                        id=uuid4(),
+                        ledger_id=ledger_id,
+                        period_type="month",
+                        period_value="2026-04",
+                        scope_type="tag",
+                        scope_value="固定",
+                        amount=Decimal("1500"),
+                        currency="HKD",
+                        budget_amount_original=Decimal("1500"),
+                        budget_currency_original="HKD",
+                        comparison_amount_base=Decimal("1500"),
+                        comparison_currency="HKD",
+                        comparison_policy="fixed_at_create",
+                        created_at=datetime.now(timezone.utc),
+                    ),
+                ]
+            )
+
+    @asynccontextmanager
+    async def _fake_session_scope():
+        yield _DummySession()
+
+    repo = LedgerBudgetRepository()
+    monkeypatch.setattr(
+        "vestry.ledger.repositories.budget.session_scope",
+        _fake_session_scope,
+    )
+    monkeypatch.setattr(repo, "_resolve_ledger_id", AsyncMock(return_value=ledger_id))
+    monkeypatch.setattr(
+        "vestry.ledger.repositories.budget.LedgerAnalyticsRepository._flow_rows",
+        AsyncMock(return_value=[]),
+    )
+
+    result = await repo.get_budget_vs_spending(
+        period_type="quarter",
+        period_value="2026-Q2",
+        template_period_value="2026-04",
+    )
+
+    assert result["items"][0]["amount"] == 4500.0
+    assert result["total_budget"] == 4500.0
 
 
 @pytest.mark.asyncio

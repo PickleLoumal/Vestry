@@ -72,10 +72,10 @@ async def upsert_budget(request: BudgetUpsertRequest) -> BudgetResponse:
     dependencies=[Depends(verify_bearer_token)],
 )
 async def budget_comparison(
-    period_type: str = Query(..., description="week|month|day|year"),
+    period_type: str = Query(..., description="week|month|day|year|quarter"),
     period_value: str = Query(
         ...,
-        description="2026-W07 | 2026-02 | 2026-02-14 | 2026",
+        description="2026-W07 | 2026-02 | 2026-02-14 | 2026 | 2026-Q1",
     ),
     template_period_value: str | None = Query(
         None,

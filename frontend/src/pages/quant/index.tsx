@@ -6,15 +6,12 @@ import {
   useTransactionBusinessTags,
 } from '@/components/transactions/useTransactionBusinessTags'
 import { Separator } from '@/components/ui/separator'
-import { useBudgetComparisonBudgetsComparisonGet } from '@/shared/api/generated/endpoints/budgets/budgets'
 import { BUSINESS_TAG_FALLBACK } from '@/shared/businessTags'
 import { useMemo, useState } from 'react'
 import { OverviewKpiRow } from './OverviewKpiRow'
 import { OverviewSidebar } from './OverviewSidebar'
 import { RecentTransactionsCard } from './RecentTransactionsCard'
 import { OVERVIEW_CASHFLOW_MONTHS, SpendingSummaryCard } from './SpendingSummaryCard'
-import { getCurrentBudgetMonthValue } from './overviewBudgetPeriod'
-
 /** Quant spending card default filter: 日常开支 + expense + W are set in `SpendingSummaryCard`. */
 const DEFAULT_QUANT_SPEND_TAG = BUSINESS_TAG_FALLBACK[1]
 
@@ -36,13 +33,6 @@ export function QuantPage() {
   const spendLoading = quantLoading || (Boolean(spendTag) && spendTaggedLoading)
 
   const { data: piggyData, isLoading: piggyLoading } = usePiggyBanks()
-  const budgetMonth = getCurrentBudgetMonthValue()
-  const { data: tagBudgetData, isLoading: tagBudgetLoading } =
-    useBudgetComparisonBudgetsComparisonGet({
-      period_type: 'month',
-      period_value: budgetMonth,
-      scope_family: 'tag',
-    })
 
   const cashFlow = spendReport?.metrics?.cash_flow
   const expenseOverview1m = spendReport?.metrics?.expense_overview_1m
@@ -61,9 +51,8 @@ export function QuantPage() {
         >
           <OverviewKpiRow
             report={quantReport}
-            isLoading={quantLoading || piggyLoading || tagBudgetLoading}
+            isLoading={quantLoading || piggyLoading}
             piggyBanks={piggyData?.piggy_banks}
-            tagBudgetComparison={tagBudgetData}
           />
 
           <Separator className="bg-zinc-200/70" decorative />

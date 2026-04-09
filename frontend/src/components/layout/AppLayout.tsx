@@ -243,7 +243,7 @@ function AppLayoutTopBar({
   return (
     <header
       className={cn(
-        'relative flex h-10 w-full min-w-0 select-none items-center justify-between rounded-[10px] border border-zinc-200/50 bg-white/80 pl-4 pr-4 backdrop-blur-md md:pr-6'
+        'relative flex h-10 w-full min-w-0 select-none items-center justify-between rounded-[10px] border border-zinc-200/50 bg-white/80 pl-4 pr-4 backdrop-blur-md'
       )}
     >
       <div className="relative z-10 flex min-w-0 flex-1 items-center gap-4">
@@ -505,7 +505,7 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
             </Button>
           ) : null}
           <div className="mb-3.5 flex w-full min-w-0 flex-row items-center gap-2">
-            <div className="min-w-0 flex-1 max-w-3xl">
+            <div className="min-w-0 flex-1 max-w-[479px]">
               <AppLayoutTopBar
                 currentDate={currentDate}
                 env={env}
