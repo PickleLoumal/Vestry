@@ -27,13 +27,6 @@ function toolbarCurrencyFormat(currency: string): Format {
   }
 }
 
-const TOOLBAR_MOM_PERCENT_FORMAT: Format = {
-  style: 'percent',
-  maximumFractionDigits: 2,
-  minimumFractionDigits: 0,
-  signDisplay: 'always',
-}
-
 const TOOLBAR_MOM_FLAT_PERCENT_FORMAT: Format = {
   style: 'percent',
   maximumFractionDigits: 2,
@@ -142,23 +135,36 @@ function KpiPctParts({ pct, sign, className }: { pct: string; sign?: string; cla
   )
 }
 
-/** Month-over-month display: Radix vertical arrows; arrow + % share emerald / red. */
+/**
+ * Month-over-month display: arrow follows **actual change direction**; color follows **sentiment**
+ * (emerald = favorable, red = unfavorable). Inverted series (e.g. expenses) flip only sentiment.
+ * Percent magnitude is always positive; sign is not repeated in the digits.
+ */
 export type MomDisplay =
   | { mode: 'dash' }
   | { mode: 'flat'; pct: string }
-  | { mode: 'trend'; sentiment: 'up' | 'down'; sign: string; pct: string }
+  | { mode: 'trend'; direction: 'up' | 'down'; sentiment: 'up' | 'down'; pct: string }
 
 function momCompare(cur: number, prev: number | undefined, invertTrend = false): MomDisplay {
   if (prev == null || !Number.isFinite(prev) || Math.abs(prev) < 1e-9) {
     return { mode: 'dash' }
   }
   const raw = ((cur - prev) / Math.abs(prev)) * 100
-  const up = raw >= 0
+  const direction: 'up' | 'down' = raw >= 0 ? 'up' : 'down'
   if (Math.abs(raw) < 0.05) {
     return { mode: 'flat', pct: raw.toFixed(2) }
   }
-  const sentiment: 'up' | 'down' = invertTrend ? (up ? 'down' : 'up') : up ? 'up' : 'down'
-  return { mode: 'trend', sentiment, sign: up ? '+' : '', pct: raw.toFixed(2) }
+  const sentiment: 'up' | 'down' = invertTrend
+    ? direction === 'up'
+      ? 'down'
+      : 'up'
+    : direction
+  return {
+    mode: 'trend',
+    direction,
+    sentiment,
+    pct: Math.abs(raw).toFixed(2),
+  }
 }
 
 function KpiMomRow({
@@ -195,7 +201,7 @@ function KpiMomRow({
       </>
     )
   }
-  const Icon = mom.sentiment === 'up' ? ArrowUpIcon : ArrowDownIcon
+  const Icon = mom.direction === 'up' ? ArrowUpIcon : ArrowDownIcon
   const trendCls = mom.sentiment === 'up' ? 'text-emerald-600' : KPI_LIABILITY_TEXT
   const trendRatio = Number.parseFloat(mom.pct) / 100
   return (
@@ -205,11 +211,11 @@ function KpiMomRow({
         <NumberFlow
           value={trendRatio}
           locales={TOOLBAR_NUMBER_LOCALES}
-          format={TOOLBAR_MOM_PERCENT_FORMAT}
+          format={TOOLBAR_MOM_FLAT_PERCENT_FORMAT}
           className={cn('tabular-nums', trendCls)}
         />
       ) : (
-        <KpiPctParts pct={mom.pct} sign={mom.sign} className={trendCls} />
+        <KpiPctParts pct={mom.pct} className={trendCls} />
       )}
       <span className="text-muted-foreground">{suffix}</span>
     </>
@@ -451,7 +457,17 @@ export function buildExpenseKpiBlock(
   const exp6 = cf.slice(-6).map((c) => c.expense)
   const expense = last?.expense ?? metrics?.avg_monthly_expense ?? 0
   const prevExpense = prev?.expense
-  const momExpense = momCompare(expense, prevExpense, true)
+  const mtd = metrics?.expense_mtd_month
+  const curMtd = mtd?.current_mtd_expense
+  const priMtd = mtd?.prior_mtd_expense
+  /** Prefer ledger MTD vs same calendar span last month (Quant SQL). `cash_flow` pairs latest period (partial month) with prior period (often full month) — not comparable for MoM %. */
+  const momExpense =
+    typeof curMtd === 'number' &&
+    typeof priMtd === 'number' &&
+    Number.isFinite(curMtd) &&
+    Number.isFinite(priMtd)
+      ? momCompare(curMtd, priMtd, true)
+      : momCompare(expense, prevExpense, true)
   const baseCurrency = nw?.base_currency ?? 'HKD'
   const maxExp = exp6.length ? Math.max(...exp6, 1e-9) : 1
   const gaugeRatio = expense / maxExp
