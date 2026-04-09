@@ -22,7 +22,7 @@ vi.mock('framer-motion', () => {
 
   return {
     motion,
-    ['AnimatePresence']: ({ children }: { children?: ReactNode }) => <>{children}</>,
+    ['AnimatePresence']: ({ children }: { children: ReactNode }) => <>{children}</>,
   }
 })
 
@@ -92,7 +92,16 @@ vi.mock('../useChatPageController', async () => {
   }
 })
 
+vi.mock('../suggestedTasks', async (importOriginal) => {
+  const mod = await importOriginal<typeof import('../suggestedTasks')>()
+  return {
+    ...mod,
+    pickRandomSuggestedTasks: vi.fn(mod.pickRandomSuggestedTasks),
+  }
+})
+
 import ChatPage from '../ChatPage'
+import { ALL_SUGGESTED_TASKS, pickRandomSuggestedTasks } from '../suggestedTasks'
 
 let storage: Record<string, string> = {}
 
@@ -118,6 +127,15 @@ describe('ChatPage Suggested Queries', () => {
         return Object.keys(storage).length
       },
     } as Storage)
+
+    let pickCall = 0
+    const firstBatch = ALL_SUGGESTED_TASKS.slice(0, 5)
+    const secondBatch = ALL_SUGGESTED_TASKS.slice(5, 10)
+    vi.mocked(pickRandomSuggestedTasks).mockImplementation(() => {
+      pickCall += 1
+      const batch = pickCall % 2 === 1 ? firstBatch : secondBatch
+      return batch.map((t) => ({ ...t }))
+    })
   })
 
   afterEach(() => {
@@ -127,38 +145,46 @@ describe('ChatPage Suggested Queries', () => {
   it('injects the full analyst prompt when a suggested task is clicked', () => {
     render(<ChatPage />)
 
-    fireEvent.click(screen.getByText('Can I Afford a Tokyo Trip?'))
+    fireEvent.click(screen.getByText('Could I realistically afford a Tokyo trip next month?'))
 
     const input = screen.getByLabelText('chat-input') as HTMLInputElement
     expect(input.value).toContain('Model a one-off HKD 30,000 Tokyo trip next month.')
-    expect(input.value).not.toBe('Can I Afford a Tokyo Trip?')
+    expect(input.value).not.toBe('Could I realistically afford a Tokyo trip next month?')
   })
 
-  it('rotates to the next suggested task group on remount', () => {
+  it('shows another random batch on remount', () => {
     const { unmount } = render(<ChatPage />)
 
-    expect(screen.getByText('Can I Afford a Tokyo Trip?')).toBeInTheDocument()
-    expect(screen.getByText('Which Accounts Need Attention?')).toBeInTheDocument()
-    expect(screen.getByText('Where Did Money Go Last Month?')).toBeInTheDocument()
+    expect(
+      screen.getByText('Could I realistically afford a Tokyo trip next month?')
+    ).toBeInTheDocument()
 
     unmount()
 
     render(<ChatPage />)
 
-    expect(screen.getByText('What Is My Runway Right Now?')).toBeInTheDocument()
-    expect(screen.getByText('Any Abnormal Expenses This Month?')).toBeInTheDocument()
-    expect(screen.getByText('How Is My Portfolio This Week?')).toBeInTheDocument()
-    expect(screen.queryByText('Can I Afford a Tokyo Trip?')).not.toBeInTheDocument()
+    expect(
+      screen.getByText('Give me a plain-language read on how my portfolio did this week.')
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByText('Could I realistically afford a Tokyo trip next month?')
+    ).not.toBeInTheDocument()
   })
 
-  it('rotates to the next suggested task group when the refresh control is clicked', () => {
+  it('draws a fresh random batch when the refresh control is clicked', () => {
     render(<ChatPage />)
 
-    expect(screen.getByText('Can I Afford a Tokyo Trip?')).toBeInTheDocument()
+    expect(
+      screen.getByText('Could I realistically afford a Tokyo trip next month?')
+    ).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: 'Show next suggested queries' }))
 
-    expect(screen.getByText('What Is My Runway Right Now?')).toBeInTheDocument()
-    expect(screen.queryByText('Can I Afford a Tokyo Trip?')).not.toBeInTheDocument()
+    expect(
+      screen.getByText('Give me a plain-language read on how my portfolio did this week.')
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByText('Could I realistically afford a Tokyo trip next month?')
+    ).not.toBeInTheDocument()
   })
 })

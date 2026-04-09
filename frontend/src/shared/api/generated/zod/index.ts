@@ -3067,8 +3067,8 @@ export const upsertBudgetBudgetsPutResponse = zod
  * @summary Budget Comparison
  */
 export const budgetComparisonBudgetsComparisonGetQueryParams = zod.object({
-  period_type: zod.string().describe('week|month|day|year'),
-  period_value: zod.string().describe('2026-W07 | 2026-02 | 2026-02-14 | 2026'),
+  period_type: zod.string().describe('week|month|day|year|quarter'),
+  period_value: zod.string().describe('2026-W07 | 2026-02 | 2026-02-14 | 2026 | 2026-Q1'),
   template_period_value: zod
     .union([zod.string(), zod.null()])
     .optional()
@@ -4455,6 +4455,37 @@ export const quantDeepscanQuantDeepscanPostResponse = zod
                           )
                           .optional()
                           .describe('Breakdown by category for this day, largest amounts first'),
+                        prior_by_category: zod
+                          .array(
+                            zod
+                              .object({
+                                category_path: zod
+                                  .string()
+                                  .describe(
+                                    'Ledger category path; used client-side for icon / label'
+                                  ),
+                                amount: zod.number().describe('Amount in base currency that day'),
+                                category_id: zod
+                                  .union([zod.string(), zod.null()])
+                                  .optional()
+                                  .describe(
+                                    'Ledger category UUID when known; aligns breakdown with transaction rows'
+                                  ),
+                                icon_key: zod
+                                  .union([zod.string(), zod.null()])
+                                  .optional()
+                                  .describe(
+                                    'Persisted Lucide icon name from Category row; matches transaction list'
+                                  ),
+                              })
+                              .describe(
+                                'Per-category expense for a single day (overview breakdown).'
+                              )
+                          )
+                          .optional()
+                          .describe(
+                            'Category breakdown for the comparison calendar day (30 days earlier)'
+                          ),
                       })
                       .describe(
                         'One day in the rolling 30-day expense overview (ledger base currency).'
@@ -4524,6 +4555,37 @@ export const quantDeepscanQuantDeepscanPostResponse = zod
                           )
                           .optional()
                           .describe('Breakdown by category for this day, largest amounts first'),
+                        prior_by_category: zod
+                          .array(
+                            zod
+                              .object({
+                                category_path: zod
+                                  .string()
+                                  .describe(
+                                    'Ledger category path; used client-side for icon / label'
+                                  ),
+                                amount: zod.number().describe('Amount in base currency that day'),
+                                category_id: zod
+                                  .union([zod.string(), zod.null()])
+                                  .optional()
+                                  .describe(
+                                    'Ledger category UUID when known; aligns breakdown with transaction rows'
+                                  ),
+                                icon_key: zod
+                                  .union([zod.string(), zod.null()])
+                                  .optional()
+                                  .describe(
+                                    'Persisted Lucide icon name from Category row; matches transaction list'
+                                  ),
+                              })
+                              .describe(
+                                'Per-category expense for a single day (overview breakdown).'
+                              )
+                          )
+                          .optional()
+                          .describe(
+                            'Category breakdown for the comparison calendar day (30 days earlier)'
+                          ),
                       })
                       .describe(
                         'One day in the rolling 30-day income overview (ledger base currency).'

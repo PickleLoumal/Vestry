@@ -1313,7 +1313,7 @@ const ToolStepRow = ({ step }: { step: LogChunk }) => {
   )
 
   return (
-    <div className="py-2.5">
+    <div className="py-0">
       {hasMetadata ? (
         <button
           type="button"

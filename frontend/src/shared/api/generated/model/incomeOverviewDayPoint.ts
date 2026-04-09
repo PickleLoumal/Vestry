@@ -19,6 +19,6 @@ export interface IncomeOverviewDayPoint {
   prior_period_income: number
   /** Breakdown by category for this day, largest amounts first */
   by_category?: ExpenseOverviewDayCategory[]
-  /** Category breakdown for the comparison day (30 calendar days earlier) */
+  /** Category breakdown for the comparison calendar day (30 days earlier) */
   prior_by_category?: ExpenseOverviewDayCategory[]
 }

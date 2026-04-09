@@ -6,11 +6,7 @@ import { List, RotateCw } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import { useOutletContext } from 'react-router-dom'
 import { ChatInput } from './ChatInput'
-import {
-  consumeInitialSuggestedGroupIndex,
-  persistNextSuggestedGroupCursor,
-  SUGGESTED_TASK_GROUPS,
-} from './suggestedTasks'
+import { pickRandomSuggestedTasks } from './suggestedTasks'
 import { StructuredStrategistRow } from './StructuredStrategistRow'
 import { TranscriptRow } from './TranscriptRow'
 import { useChatPageController } from './useChatPageController'
@@ -32,17 +28,10 @@ function getGreeting() {
 
 export default function ChatPage() {
   const { setChatSessionApi } = useOutletContext<AppLayoutChatOutletContext>()
-  const [suggestedGroupIndex, setSuggestedGroupIndex] = useState(consumeInitialSuggestedGroupIndex)
-  const suggestedTasks = SUGGESTED_TASK_GROUPS[suggestedGroupIndex] ?? []
+  const [suggestedTasks, setSuggestedTasks] = useState(() => pickRandomSuggestedTasks())
 
   const showNextSuggestedGroup = useCallback(() => {
-    setSuggestedGroupIndex((prev) => {
-      const n = SUGGESTED_TASK_GROUPS.length
-      if (n === 0) return prev
-      const next = (prev + 1) % n
-      persistNextSuggestedGroupCursor(next)
-      return next
-    })
+    setSuggestedTasks(pickRandomSuggestedTasks())
   }, [])
     // summaryText handled by ChatPageSummary component
   const {
@@ -119,7 +108,7 @@ export default function ChatPage() {
                       <div className="flex items-center justify-between gap-2 px-2.5 py-2.5">
                         <div className="flex min-w-0 items-center gap-2">
                           <List className="size-4 shrink-0 text-zinc-500" />
-                          <span className="text-[13px] font-medium text-zinc-500">Suggested Queries</span>
+                          <span className="text-[13px] font-medium text-zinc-500">Try asking something like…</span>
                         </div>
                         <button
                           type="button"

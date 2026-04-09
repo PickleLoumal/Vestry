@@ -505,7 +505,7 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
             </Button>
           ) : null}
           <div className="mb-3.5 flex w-full min-w-0 flex-row items-center gap-2">
-            <div className="min-w-0 flex-1 max-w-[479px]">
+            <div className="min-w-0 w-full max-w-[479px] shrink-0">
               <AppLayoutTopBar
                 currentDate={currentDate}
                 env={env}
@@ -515,7 +515,7 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
                 onOpenMobileMenu={toggleMobileMenu}
               />
             </div>
-            <AppLayoutSpendToolbar className="hidden min-w-0 shrink-0 md:ml-auto md:flex" />
+            <AppLayoutSpendToolbar className="ml-auto hidden w-auto min-w-0 shrink-0 md:flex" />
           </div>
         </div>
 

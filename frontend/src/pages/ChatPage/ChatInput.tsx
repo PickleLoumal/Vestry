@@ -1,7 +1,7 @@
 import {
   ArrowUp,
   ChevronDown,
-  MessageCircle,
+  Infinity as InfinityIcon,
   Paperclip,
   ReceiptText,
   Square,
@@ -109,8 +109,8 @@ function isThinking(id: string) {
 // ── Chat modes (Cursor-style single selector; one active at a time) ──
 const STANDARD_MODE = {
   id: null as const,
-  label: 'Chat',
-  icon: MessageCircle,
+  label: 'Agent',
+  icon: InfinityIcon,
   prompt: null as string | null,
 }
 

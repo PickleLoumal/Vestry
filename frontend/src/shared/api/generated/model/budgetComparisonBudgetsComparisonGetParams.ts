@@ -8,11 +8,11 @@
 
 export type BudgetComparisonBudgetsComparisonGetParams = {
   /**
-   * week|month|day|year
+   * week|month|day|year|quarter
    */
   period_type: string
   /**
-   * 2026-W07 | 2026-02 | 2026-02-14 | 2026
+   * 2026-W07 | 2026-02 | 2026-02-14 | 2026 | 2026-Q1
    */
   period_value: string
   /**
