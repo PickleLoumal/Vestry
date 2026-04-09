@@ -684,6 +684,125 @@ export const useApproveAllProposalGroupAgentsProposalGroupsGroupIdApproveAllPost
   return useMutation(mutationOptions, queryClient)
 }
 /**
+ * @summary Reject All Proposal Group
+ */
+export type rejectAllProposalGroupAgentsProposalGroupsGroupIdRejectAllPostResponse200 = {
+  data: ProposalGroupResponse
+  status: 200
+}
+
+export type rejectAllProposalGroupAgentsProposalGroupsGroupIdRejectAllPostResponse422 = {
+  data: HTTPValidationError
+  status: 422
+}
+
+export type rejectAllProposalGroupAgentsProposalGroupsGroupIdRejectAllPostResponseSuccess =
+  rejectAllProposalGroupAgentsProposalGroupsGroupIdRejectAllPostResponse200 & {
+    headers: Headers
+  }
+export type rejectAllProposalGroupAgentsProposalGroupsGroupIdRejectAllPostResponseError =
+  rejectAllProposalGroupAgentsProposalGroupsGroupIdRejectAllPostResponse422 & {
+    headers: Headers
+  }
+
+export type rejectAllProposalGroupAgentsProposalGroupsGroupIdRejectAllPostResponse =
+  | rejectAllProposalGroupAgentsProposalGroupsGroupIdRejectAllPostResponseSuccess
+  | rejectAllProposalGroupAgentsProposalGroupsGroupIdRejectAllPostResponseError
+
+export const getRejectAllProposalGroupAgentsProposalGroupsGroupIdRejectAllPostUrl = (
+  groupId: string
+) => {
+  return `/agents/proposal-groups/${groupId}/reject-all`
+}
+
+export const rejectAllProposalGroupAgentsProposalGroupsGroupIdRejectAllPost = async (
+  groupId: string,
+  proposalApproveAllRequest: ProposalApproveAllRequest,
+  options?: RequestInit
+): Promise<rejectAllProposalGroupAgentsProposalGroupsGroupIdRejectAllPostResponse> => {
+  return customFetch<rejectAllProposalGroupAgentsProposalGroupsGroupIdRejectAllPostResponse>(
+    getRejectAllProposalGroupAgentsProposalGroupsGroupIdRejectAllPostUrl(groupId),
+    {
+      ...options,
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...options?.headers },
+      body: JSON.stringify(proposalApproveAllRequest),
+    }
+  )
+}
+
+export const getRejectAllProposalGroupAgentsProposalGroupsGroupIdRejectAllPostMutationOptions = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof rejectAllProposalGroupAgentsProposalGroupsGroupIdRejectAllPost>>,
+    TError,
+    { groupId: string; data: ProposalApproveAllRequest },
+    TContext
+  >
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof rejectAllProposalGroupAgentsProposalGroupsGroupIdRejectAllPost>>,
+  TError,
+  { groupId: string; data: ProposalApproveAllRequest },
+  TContext
+> => {
+  const mutationKey = ['rejectAllProposalGroupAgentsProposalGroupsGroupIdRejectAllPost']
+  const { mutation: mutationOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey } }
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof rejectAllProposalGroupAgentsProposalGroupsGroupIdRejectAllPost>>,
+    { groupId: string; data: ProposalApproveAllRequest }
+  > = (props) => {
+    const { groupId, data } = props ?? {}
+
+    return rejectAllProposalGroupAgentsProposalGroupsGroupIdRejectAllPost(groupId, data)
+  }
+
+  return { mutationFn, ...mutationOptions }
+}
+
+export type RejectAllProposalGroupAgentsProposalGroupsGroupIdRejectAllPostMutationResult =
+  NonNullable<
+    Awaited<ReturnType<typeof rejectAllProposalGroupAgentsProposalGroupsGroupIdRejectAllPost>>
+  >
+export type RejectAllProposalGroupAgentsProposalGroupsGroupIdRejectAllPostMutationBody =
+  ProposalApproveAllRequest
+export type RejectAllProposalGroupAgentsProposalGroupsGroupIdRejectAllPostMutationError =
+  HTTPValidationError
+
+/**
+ * @summary Reject All Proposal Group
+ */
+export const useRejectAllProposalGroupAgentsProposalGroupsGroupIdRejectAllPost = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof rejectAllProposalGroupAgentsProposalGroupsGroupIdRejectAllPost>>,
+      TError,
+      { groupId: string; data: ProposalApproveAllRequest },
+      TContext
+    >
+  },
+  queryClient?: QueryClient
+): UseMutationResult<
+  Awaited<ReturnType<typeof rejectAllProposalGroupAgentsProposalGroupsGroupIdRejectAllPost>>,
+  TError,
+  { groupId: string; data: ProposalApproveAllRequest },
+  TContext
+> => {
+  const mutationOptions =
+    getRejectAllProposalGroupAgentsProposalGroupsGroupIdRejectAllPostMutationOptions(options)
+
+  return useMutation(mutationOptions, queryClient)
+}
+/**
  * @summary Edit Proposal Group Item
  */
 export type editProposalGroupItemAgentsProposalGroupsGroupIdItemsItemIdPatchResponse200 = {

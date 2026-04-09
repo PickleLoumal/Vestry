@@ -6,7 +6,6 @@ import { cn, formatCurrency } from '@/lib/utils'
 import type { SubscriptionResponse } from '@/shared/api/generated/model'
 import { format, parseISO } from 'date-fns'
 import { useMemo } from 'react'
-import { MonthlyBudgetUsageCard } from './MonthlyBudgetUsageCard'
 
 function upcomingSubscriptions(items: SubscriptionResponse[]) {
   return [...items]
@@ -26,8 +25,6 @@ export function OverviewSidebar({ className }: OverviewSidebarProps) {
 
   return (
     <div className={cn('flex flex-col gap-6', className)}>
-      <MonthlyBudgetUsageCard />
-
       <Card>
         <CardHeader className="flex flex-col gap-1.5">
           <CardTitle>Upcoming payments</CardTitle>

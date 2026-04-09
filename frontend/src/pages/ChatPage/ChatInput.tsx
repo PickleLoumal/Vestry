@@ -1,7 +1,15 @@
-import { ArrowUp, ChevronDown, Mic, Paperclip, Plus, ReceiptText, Wrench, X, Box } from 'lucide-react'
+import {
+  ArrowUp,
+  ChevronDown,
+  MessageCircle,
+  Paperclip,
+  ReceiptText,
+  Square,
+} from 'lucide-react'
 import { type ReactNode, useEffect, useRef, useState } from 'react'
 
 import geminiIconUrl from '@/assets/icons/gemini.svg'
+import { cn } from '@/lib/utils'
 
 // ── Brand icons ──
 
@@ -98,18 +106,28 @@ function isThinking(id: string) {
   return id === p.thinkingId
 }
 
-// ── Tool definitions ──
-const TOOLS = [
-  { id: 'smart-log', label: 'Smart Log', icon: ReceiptText, prompt: '帮我记一笔账：' },
+// ── Chat modes (Cursor-style single selector; one active at a time) ──
+const STANDARD_MODE = {
+  id: null as const,
+  label: 'Chat',
+  icon: MessageCircle,
+  prompt: null as string | null,
+}
+
+const MODES = [
+  STANDARD_MODE,
+  { id: 'smart-log' as const, label: 'Smart Log', icon: ReceiptText, prompt: '帮我记一笔账：' },
 ] as const
 
-type ToolId = (typeof TOOLS)[number]['id']
+type ModeId = (typeof MODES)[number]['id']
 
 interface ChatInputProps {
   input: string
   setInput: (value: string) => void
   isProcessing: boolean
   handleSend: () => void
+  /** When set, shows a stop control while `isProcessing` to abort the active SSE stream. */
+  onStopGeneration?: () => void
   model: string
   onModelChange: (model: string) => void
   dropUp?: boolean
@@ -120,16 +138,17 @@ export const ChatInput = ({
   setInput,
   isProcessing,
   handleSend,
+  onStopGeneration,
   model,
   onModelChange,
   dropUp = false,
 }: ChatInputProps) => {
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const [showModelMenu, setShowModelMenu] = useState(false)
-  const [showToolMenu, setShowToolMenu] = useState(false)
-  const [activeTools, setActiveTools] = useState<Set<ToolId>>(new Set())
+  const [showModeMenu, setShowModeMenu] = useState(false)
+  const [activeMode, setActiveMode] = useState<ModeId>(null)
   const modelMenuRef = useRef<HTMLDivElement>(null)
-  const toolMenuRef = useRef<HTMLDivElement>(null)
+  const modeMenuRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     if (textareaRef.current) {
@@ -141,7 +160,7 @@ export const ChatInput = ({
 
   // Close menus on outside click
   useEffect(() => {
-    if (!showModelMenu && !showToolMenu) return
+    if (!showModelMenu && !showModeMenu) return
     const handler = (e: MouseEvent) => {
       if (
         showModelMenu &&
@@ -150,13 +169,13 @@ export const ChatInput = ({
       ) {
         setShowModelMenu(false)
       }
-      if (showToolMenu && toolMenuRef.current && !toolMenuRef.current.contains(e.target as Node)) {
-        setShowToolMenu(false)
+      if (showModeMenu && modeMenuRef.current && !modeMenuRef.current.contains(e.target as Node)) {
+        setShowModeMenu(false)
       }
     }
     document.addEventListener('mousedown', handler)
     return () => document.removeEventListener('mousedown', handler)
-  }, [showModelMenu, showToolMenu])
+  }, [showModelMenu, showModeMenu])
 
   const onKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === 'Enter' && !e.shiftKey) {
@@ -169,31 +188,20 @@ export const ChatInput = ({
     if (input.trim() && !isProcessing) handleSend()
   }
 
-  const toggleTool = (toolId: ToolId) => {
-    setActiveTools((prev) => {
-      const next = new Set(prev)
-      if (next.has(toolId)) {
-        next.delete(toolId)
-      } else {
-        next.add(toolId)
-        // Prefill prompt when activating
-        const tool = TOOLS.find((t) => t.id === toolId)
-        if (tool && !input.includes(tool.prompt)) {
-          setInput(input ? input + '\n' + tool.prompt : tool.prompt)
-        }
+  const selectMode = (mode: ModeId) => {
+    if (mode !== null && mode !== activeMode) {
+      const def = MODES.find((m) => m.id === mode)
+      const p = def?.prompt
+      if (p && !input.includes(p)) {
+        setInput(input ? `${input}\n${p}` : p)
       }
-      return next
-    })
-    setShowToolMenu(false)
+    }
+    setActiveMode(mode)
+    setShowModeMenu(false)
   }
 
-  const removeTool = (toolId: ToolId) => {
-    setActiveTools((prev) => {
-      const next = new Set(prev)
-      next.delete(toolId)
-      return next
-    })
-  }
+  const activeModeDef = MODES.find((m) => m.id === activeMode) ?? STANDARD_MODE
+  const ModeIcon = activeModeDef.icon
 
   const currentProvider = providerForId(model)
   const thinking = isThinking(model)
@@ -205,13 +213,13 @@ export const ChatInput = ({
           className={`
           relative flex flex-col p-1.5
           bg-zinc-100/80
-          rounded-[20px]
+          rounded-[10px]
           border border-zinc-200/50
           transition-all duration-200
           ${isProcessing ? 'opacity-70' : ''}
         `}
         >
-          <div className="bg-white rounded-[14px] shadow-sm border border-zinc-200/50 pt-[6px] pb-[2px] pl-4 pr-2">
+          <div className="bg-white rounded-[10px] shadow-sm border border-zinc-200/50 pt-[6px] pb-[2px] pl-4 pr-2">
             <textarea
               ref={textareaRef}
               rows={1}
@@ -233,49 +241,75 @@ export const ChatInput = ({
             />
           </div>
 
-          {/* Bottom row */}
-          <div className="flex items-center justify-between px-2 pt-1.5 pb-0.5">
-            {/* Left: Tools menu (Skills) & Model selector */}
+          {/* Bottom row: pl-0 lines up with white card edge; Mode uses pl-4 to match textarea inset */}
+          <div className="flex items-center justify-between pl-0 pr-2 pt-1.5 pb-0.5">
+            {/* Left: Mode switcher (same chrome as former Skills control) & Model selector */}
             <div className="flex items-center gap-1">
-              <div className="relative" ref={toolMenuRef}>
+              <div className="relative" ref={modeMenuRef}>
                 <button
                   type="button"
-                  onClick={() => setShowToolMenu((prev) => !prev)}
-                  className="flex items-center gap-1.5 px-2 py-1.5 rounded-md text-zinc-600 hover:bg-zinc-200/50 transition-colors font-normal text-[13px]"
-                  aria-label="Skills"
+                  onClick={() => setShowModeMenu((prev) => !prev)}
+                  className="group flex items-center gap-1.5 py-1.5 pl-4 pr-2 rounded-md text-zinc-600 hover:bg-zinc-200/50 transition-colors font-normal text-[13px]"
+                  aria-label={`Mode: ${activeModeDef.label}`}
+                  aria-haspopup="menu"
+                  aria-expanded={showModeMenu}
                 >
-                  <Box size={16} strokeWidth={2} className="text-zinc-500" />
-                  Skills
-                  <ChevronDown size={14} strokeWidth={2} className="text-zinc-400 ml-0.5" />
+                  <ModeIcon
+                    size={14}
+                    strokeWidth={2}
+                    className="shrink-0 text-zinc-600 opacity-50 transition-opacity group-hover:opacity-100"
+                  />
+                  {activeModeDef.label}
+                  <ChevronDown
+                    size={12}
+                    strokeWidth={2}
+                    className={cn(
+                      'ml-0.5 shrink-0 text-zinc-600 opacity-50 transition-opacity transition-transform duration-150 group-hover:opacity-100',
+                      showModeMenu && 'rotate-180'
+                    )}
+                  />
                 </button>
 
-                {showToolMenu && (
+                {showModeMenu && (
                   <div
-                    className={`absolute left-0 w-48 bg-white rounded-xl shadow-[0_8px_30px_rgba(0,0,0,0.12),0_0_1px_rgba(0,0,0,0.1)] py-1.5 z-50 ${dropUp ? 'bottom-full mb-2' : 'top-full mt-2'}`}
+                    className={cn(
+                      'absolute left-0 w-40 min-w-0 z-50 rounded-xl bg-white p-1',
+                      'shadow-[0_12px_40px_-12px_rgba(24,24,27,0.14),0_4px_14px_-6px_rgba(24,24,27,0.07)]',
+                      dropUp ? 'bottom-full mb-2' : 'top-full mt-2'
+                    )}
+                    role="menu"
                   >
-                    <div className="px-3 py-2 text-[11px] font-normal text-zinc-400">tools</div>
-                    {TOOLS.map((t) => {
-                      const Icon = t.icon
-                      const isActive = activeTools.has(t.id)
+                    {MODES.map((m) => {
+                      const Icon = m.icon
+                      const isActive = activeMode === m.id
                       return (
                         <button
-                          key={t.id}
+                          key={m.id ?? 'chat'}
                           type="button"
-                          onClick={() => toggleTool(t.id)}
-                          className={`
-                            w-full flex items-center gap-2.5 px-3 py-2.5 text-left text-[13px]
-                            transition-colors
-                            ${
-                              isActive
-                                ? 'text-zinc-900 bg-zinc-50'
-                                : 'text-zinc-600 hover:bg-zinc-50'
-                            }
-                          `}
+                          role="menuitemradio"
+                          aria-checked={isActive}
+                          onClick={() => selectMode(m.id)}
+                          className={cn(
+                            'group flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[13px]',
+                            'transition-[background-color,box-shadow] duration-150 ease-out',
+                            isActive
+                              ? 'text-zinc-900 bg-zinc-100/90'
+                              : [
+                                  'text-zinc-600',
+                                  'hover:bg-zinc-50/95',
+                                  'hover:shadow-[0_2px_8px_-2px_rgba(24,24,27,0.08),0_1px_2px_-1px_rgba(24,24,27,0.04)]',
+                                ]
+                          )}
                         >
-                          <span className="text-zinc-400">
+                          <span
+                            className={cn(
+                              'text-zinc-400 transition-colors duration-150',
+                              !isActive && 'group-hover:text-zinc-500'
+                            )}
+                          >
                             <Icon size={16} strokeWidth={2} />
                           </span>
-                          {t.label}
+                          {m.label}
                         </button>
                       )
                     })}
@@ -283,36 +317,13 @@ export const ChatInput = ({
                 )}
               </div>
 
-              {/* Active tool pills */}
-              {TOOLS.filter((t) => activeTools.has(t.id)).map((t) => {
-                const Icon = t.icon
-                return (
-                  <button
-                    key={t.id}
-                    type="button"
-                    onClick={() => removeTool(t.id)}
-                    className="flex items-center gap-1 pl-2 pr-1.5 py-1 rounded-full bg-zinc-100 text-zinc-600 hover:bg-zinc-200 transition-colors group"
-                  >
-                    <span className="text-zinc-400">
-                      <Icon size={14} strokeWidth={2} />
-                    </span>
-                    <span className="text-[12px]">{t.label}</span>
-                    <X
-                      size={12}
-                      strokeWidth={2}
-                      className="text-zinc-400 group-hover:text-zinc-600"
-                    />
-                  </button>
-                )
-              })}
-
               {/* Model selector */}
-              <div className="relative ml-1" ref={modelMenuRef}>
+              <div className="relative" ref={modelMenuRef}>
                 <button
                   type="button"
                   onClick={() => setShowModelMenu((prev) => !prev)}
                   className="
-                    flex items-center gap-1.5 px-2 py-1.5
+                    group flex items-center gap-1.5 px-2 py-1.5
                     rounded-md hover:bg-zinc-200/50
                     transition-colors select-none
                     text-zinc-500 font-normal text-[13px]
@@ -326,17 +337,24 @@ export const ChatInput = ({
                     <span className="text-[13px] font-normal text-zinc-400">Thinking</span>
                   )}
                   <ChevronDown
-                    size={14}
+                    size={12}
                     strokeWidth={2}
-                    className={`text-zinc-400 ml-0.5 transition-transform duration-150 ${showModelMenu ? 'rotate-180' : ''}`}
+                    className={cn(
+                      'ml-0.5 shrink-0 text-zinc-600 opacity-50 transition-opacity transition-transform duration-150 group-hover:opacity-100',
+                      showModelMenu && 'rotate-180'
+                    )}
                   />
                 </button>
 
                 {showModelMenu && (
                   <div
-                    className={`absolute left-0 w-60 bg-white rounded-xl shadow-[0_8px_30px_rgba(0,0,0,0.12),0_0_1px_rgba(0,0,0,0.1)] py-1.5 z-50 ${dropUp ? 'bottom-full mb-2' : 'top-full mt-2'}`}
+                    className={cn(
+                      'absolute left-0 w-52 min-w-0 z-50 rounded-xl bg-white p-1 pt-1.5',
+                      'shadow-[0_12px_40px_-12px_rgba(24,24,27,0.14),0_4px_14px_-6px_rgba(24,24,27,0.07)]',
+                      dropUp ? 'bottom-full mb-2' : 'top-full mt-2'
+                    )}
                   >
-                    <div className="px-3 py-2 text-[11px] font-normal text-zinc-400">model</div>
+                    <div className="px-2.5 pb-1 pt-0.5 text-[11px] font-normal text-zinc-400">model</div>
                     {PROVIDERS.map((p) => {
                       const isSelected = currentProvider.provider === p.provider
                       const providerThinking = isSelected && thinking
@@ -348,14 +366,20 @@ export const ChatInput = ({
                               onModelChange(providerThinking ? p.thinkingId : p.fastId)
                               setShowModelMenu(false)
                             }}
-                            className={`
-                              w-full flex items-center gap-2.5 px-3 py-2.5 text-left text-[13px]
-                              transition-colors
-                              ${isSelected ? 'text-zinc-900 bg-zinc-50' : 'text-zinc-600 hover:bg-zinc-50'}
-                            `}
+                            className={cn(
+                              'group flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[13px]',
+                              'transition-[background-color,box-shadow] duration-150 ease-out',
+                              isSelected
+                                ? 'text-zinc-900 bg-zinc-100/90'
+                                : [
+                                    'text-zinc-600',
+                                    'hover:bg-zinc-50/95',
+                                    'hover:shadow-[0_2px_8px_-2px_rgba(24,24,27,0.08),0_1px_2px_-1px_rgba(24,24,27,0.04)]',
+                                  ]
+                            )}
                           >
                             <span className="shrink-0">{p.icon(16)}</span>
-                            <span className="flex-1">{p.label}</span>
+                            <span className="min-w-0 flex-1 truncate">{p.label}</span>
                             {isSelected && (
                               <svg
                                 width={16}
@@ -413,30 +437,50 @@ export const ChatInput = ({
               {/* Add files / Paperclip */}
               <button
                 type="button"
-                className="flex items-center justify-center w-8 h-8 rounded-full text-zinc-500 hover:text-zinc-800 hover:bg-zinc-200/50 transition-colors"
+                className="group flex items-center justify-center size-7 rounded-full text-zinc-600 hover:text-zinc-800 hover:bg-zinc-200/50 transition-colors"
                 aria-label="Add files"
               >
-                <Paperclip size={16} strokeWidth={2} />
+                <Paperclip
+                  size={14}
+                  strokeWidth={2}
+                  className="opacity-50 transition-opacity group-hover:opacity-100"
+                />
               </button>
 
-              {/* Send */}
-              <button
-                onClick={handleSendClick}
-                disabled={!input.trim() || isProcessing}
-                className={`
-                  flex items-center justify-center
-                  w-8 h-8 rounded-full border
-                  transition-colors duration-150 ml-1
-                  ${
+              {/* Send or stop generation */}
+              {isProcessing && onStopGeneration ? (
+                <button
+                  type="button"
+                  onClick={() => onStopGeneration()}
+                  className="group flex items-center justify-center size-7 rounded-full border transition-colors duration-150 ml-1 border-zinc-300 bg-white text-zinc-900 hover:bg-zinc-50"
+                  aria-label="Stop generation"
+                >
+                  <Square size={12} strokeWidth={2.5} className="opacity-80 group-hover:opacity-100" />
+                </button>
+              ) : (
+                <button
+                  onClick={handleSendClick}
+                  disabled={!input.trim() || isProcessing}
+                  className={cn(
+                    'group flex items-center justify-center size-7 rounded-full border transition-colors duration-150 ml-1',
                     input.trim() && !isProcessing
                       ? 'border-zinc-300 bg-white text-zinc-900 hover:bg-zinc-50'
                       : 'border-zinc-200/50 bg-white/50 text-zinc-400 cursor-not-allowed'
-                  }
-                `}
-                aria-label="Send message"
-              >
-                <ArrowUp size={16} strokeWidth={2} />
-              </button>
+                  )}
+                  aria-label="Send message"
+                >
+                  <ArrowUp
+                    size={14}
+                    strokeWidth={2}
+                    className={cn(
+                      'transition-opacity',
+                      input.trim() && !isProcessing
+                        ? 'opacity-50 group-hover:opacity-100'
+                        : 'opacity-50'
+                    )}
+                  />
+                </button>
+              )}
             </div>
           </div>
         </div>

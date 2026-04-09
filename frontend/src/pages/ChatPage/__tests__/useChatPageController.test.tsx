@@ -82,25 +82,6 @@ const buildFact = (
   ...overrides,
 })
 
-const buildApproval = (
-  overrides: Partial<{
-    proposal_id: string
-    action_type: string
-    summary: string
-    details: Record<string, unknown>
-    impact?: Record<string, unknown>
-    status?: 'pending' | 'approved' | 'rejected'
-  }> = {}
-) => ({
-  proposal_id: 'proposal-1',
-  action_type: 'create_transaction',
-  summary: 'Record runway adjustment',
-  details: { amount: 42 },
-  impact: { cash_delta: -42 },
-  status: 'pending' as const,
-  ...overrides,
-})
-
 const buildHistoryItem = (
   overrides: Partial<{
     id: string
@@ -108,7 +89,6 @@ const buildHistoryItem = (
     response_summary: string
     parts: Array<Record<string, unknown>>
     facts: Array<ReturnType<typeof buildFact>>
-    approvals: Array<ReturnType<typeof buildApproval>>
   }> = {}
 ) => ({
   id: 'hist-1',
@@ -123,7 +103,6 @@ const buildHistoryItem = (
     { type: 'ref', fact_id: 'fact-1' },
   ],
   facts: [buildFact()],
-  approvals: [],
   formula_fact_ids: {},
   ...overrides,
 })
@@ -484,7 +463,6 @@ describe('useChatPageController', () => {
           parts: [],
           facts: [],
           sources: [],
-          approvals: [],
           usage: null,
           durationMs: null,
           formulaFactIds: {},
@@ -516,26 +494,11 @@ describe('useChatPageController', () => {
     ])
   })
 
-  it('swallows approval submission failures and leaves the local approval state unchanged', async () => {
-    storage[SESSION_STORAGE_KEY] = 'stored-session'
-
+  it('does not expose the legacy single-proposal approval handler', async () => {
     controllerMocks.customFetch.mockImplementation((url: string) => {
       if (url === '/quant/deepscan') {
         return Promise.resolve({})
       }
-
-      if (url === '/agents/sessions/stored-session/history') {
-        return Promise.resolve([
-          buildHistoryItem({
-            approvals: [buildApproval()],
-          }),
-        ])
-      }
-
-      if (url === '/agents/approve') {
-        return Promise.reject(new Error('Approval failed'))
-      }
-
       return Promise.resolve([])
     })
 
@@ -545,16 +508,9 @@ describe('useChatPageController', () => {
     })
 
     await waitFor(() => {
-      expect(result.current.chatHistory).toHaveLength(2)
+      expect(streamHookCalls.length).toBeGreaterThan(0)
     })
 
-    const strategistMessage = result.current.chatHistory[1]
-    expect(strategistMessage?.approvals?.[0]?.status).toBe('pending')
-
-    await expect(
-      result.current.handleApprovalDecision(strategistMessage.id, 'proposal-1', true)
-    ).resolves.toBeUndefined()
-
-    expect(result.current.chatHistory[1]?.approvals?.[0]?.status).toBe('pending')
+    expect(result.current).not.toHaveProperty('handleApprovalDecision')
   })
 })

@@ -4,7 +4,6 @@ import {
   SESSION_STORAGE_KEY,
   analysisPartsFromMarkdown,
   appendAnalysisPart,
-  approvalRequestFromProposalToolOutput,
   createBatchedThrottle,
   deriveMarkdownFromParts,
   deriveSourceUrlsFromFacts,
@@ -17,7 +16,6 @@ import {
   isAbortError,
   metadataForToolEnd,
   normalizeStoredAnalysisParts,
-  normalizeStoredApprovals,
   normalizeThinkingTimeline,
   setStorageItem,
   sourceRowsFromRuntimeProvenance,
@@ -495,68 +493,6 @@ describe('normalizeThinkingTimeline', () => {
   })
 })
 
-describe('normalizeStoredApprovals', () => {
-  it('returns [] for non-array', () => {
-    expect(normalizeStoredApprovals(null)).toEqual([])
-  })
-
-  it('normalizes valid approval rows', () => {
-    const rows = normalizeStoredApprovals([
-      {
-        proposal_id: 'p1',
-        summary: 's',
-        action_type: 'ledger',
-        status: 'approved',
-        details: { a: 1 },
-        impact: { b: 2 },
-        executionResult: { ok: true },
-      },
-    ])
-    expect(rows).toHaveLength(1)
-    expect(rows[0].proposal_id).toBe('p1')
-    expect(rows[0].status).toBe('approved')
-    expect(rows[0].details).toEqual({ a: 1 })
-    expect(rows[0].impact).toEqual({ b: 2 })
-    expect(rows[0].executionResult).toEqual({ ok: true })
-  })
-
-  it('defaults invalid status to pending', () => {
-    const rows = normalizeStoredApprovals([{ proposal_id: 'p1', summary: 's', status: 'unknown' }])
-    expect(rows[0].status).toBe('pending')
-  })
-})
-
-describe('approvalRequestFromProposalToolOutput', () => {
-  it('maps propose_transaction tool output', () => {
-    const row = approvalRequestFromProposalToolOutput('propose_transaction', {
-      summary: 'Create transaction proposal',
-      proposal: {
-        proposal_id: 'prop_abc',
-        action_type: 'create_transaction',
-        summary: 'Create transaction proposal',
-        details: { description: 'Golflab' },
-        impact_snapshot: {},
-      },
-    })
-    expect(row).toMatchObject({
-      proposal_id: 'prop_abc',
-      action_type: 'create_transaction',
-      summary: 'Create transaction proposal',
-      status: 'pending',
-    })
-  })
-
-  it('returns null for non-propose tools and references', () => {
-    expect(approvalRequestFromProposalToolOutput('quant_get_balance', {})).toBeNull()
-    expect(
-      approvalRequestFromProposalToolOutput('propose_transaction', {
-        kind: 'tool_result_reference',
-        reference_id: 'ref1',
-      })
-    ).toBeNull()
-  })
-})
-
 describe('createBatchedThrottle', () => {
   beforeEach(() => {
     vi.useFakeTimers()
@@ -595,6 +531,14 @@ describe('createBatchedThrottle', () => {
 })
 
 describe('remaining extracted stream helpers', () => {
+  it('does not expose legacy approval helpers', async () => {
+    const chatStreamUtils = await import('../chatStreamUtils')
+
+    expect(chatStreamUtils).not.toHaveProperty('normalizeStoredApprovals')
+    expect(chatStreamUtils).not.toHaveProperty('approvalRequestFromProposalToolOutput')
+    expect(chatStreamUtils).not.toHaveProperty('upsertApprovalRequests')
+  })
+
   it('appends thinking steps while preserving the first entry and newest tail', async () => {
     const { appendThinkingSteps } = (await import('../chatStreamUtils')) as unknown as {
       appendThinkingSteps: (
@@ -633,70 +577,6 @@ describe('remaining extracted stream helpers', () => {
         url: 'https://a.test',
         title: 'New',
         source_type: 'filing',
-      },
-    ])
-  })
-
-  it('upserts approvals by proposal id', async () => {
-    const { upsertApprovalRequests } = (await import('../chatStreamUtils')) as unknown as {
-      upsertApprovalRequests: (
-        existing:
-          | {
-              proposal_id: string
-              action_type: string
-              summary: string
-              details: Record<string, unknown>
-              status?: 'pending' | 'approved' | 'rejected'
-              executionResult?: Record<string, unknown> | null
-            }[]
-          | undefined,
-        next: {
-          proposal_id: string
-          action_type: string
-          summary: string
-          details: Record<string, unknown>
-          status?: 'pending' | 'approved' | 'rejected'
-          executionResult?: Record<string, unknown> | null
-        }
-      ) => {
-        proposal_id: string
-        action_type: string
-        summary: string
-        details: Record<string, unknown>
-        status?: 'pending' | 'approved' | 'rejected'
-        executionResult?: Record<string, unknown> | null
-      }[]
-    }
-
-    expect(
-      upsertApprovalRequests(
-        [
-          {
-            proposal_id: 'proposal-1',
-            action_type: 'proposal',
-            summary: 'Old summary',
-            details: {},
-            status: 'pending',
-            executionResult: null,
-          },
-        ],
-        {
-          proposal_id: 'proposal-1',
-          action_type: 'proposal',
-          summary: 'New summary',
-          details: { amount: 42 },
-          status: 'approved',
-          executionResult: { ok: true },
-        }
-      )
-    ).toEqual([
-      {
-        proposal_id: 'proposal-1',
-        action_type: 'proposal',
-        summary: 'New summary',
-        details: { amount: 42 },
-        status: 'approved',
-        executionResult: { ok: true },
       },
     ])
   })
@@ -748,7 +628,6 @@ describe('remaining extracted stream helpers', () => {
         content: string
         ref?: string
         sourceUrls?: string[]
-        approvals?: Record<string, unknown>[]
         formulas?: Record<string, string>
         thinkingSteps?: Record<string, unknown>[]
         thinkingStartTime?: number
@@ -810,15 +689,7 @@ describe('remaining extracted stream helpers', () => {
       thinkingStartTime: 123,
     })
     expect(messages[1].thinkingSteps).toMatchObject([{ type: 'log', action: 'Calling quant_scan' }])
-    expect(messages[1].approvals).toMatchObject([
-      {
-        proposal_id: 'proposal-1',
-        action_type: 'proposal',
-        summary: 'Approve transfer',
-        status: 'pending',
-        details: {},
-      },
-    ])
+    expect(messages[1]).not.toHaveProperty('approvals')
   })
 
   it('replays stored tool permission continuations and patches the original permission card status', async () => {
@@ -840,9 +711,15 @@ describe('remaining extracted stream helpers', () => {
           id: 'hist-ask-1',
           query: 'Please record this transaction.',
           created_at: '2026-03-31T12:00:00Z',
-          response_summary: 'Approval required before continuing.',
-          markdown: 'Approval required before continuing.',
-          parts: [{ type: 'text', text: 'Approval required before continuing.' }],
+          response_summary:
+            'Please review and approve the pending request before we continue.',
+          markdown: 'Please review and approve the pending request before we continue.',
+          parts: [
+            {
+              type: 'text',
+              text: 'Please review and approve the pending request before we continue.',
+            },
+          ],
           facts: [],
           tool_permissions: [
             {
@@ -890,7 +767,7 @@ describe('remaining extracted stream helpers', () => {
     expect(messages).toHaveLength(4)
     expect(messages[1]).toMatchObject({
       role: 'strategist',
-      content: 'Approval required before continuing.',
+      content: 'Please review and approve the pending request before we continue.',
       toolPermissions: [
         {
           callId: 'call-ask-1',

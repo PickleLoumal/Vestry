@@ -19,6 +19,9 @@ from vestry.agents.quant.models import (
     ExpenseOverviewDayCategory,
     ExpenseOverviewDayPoint,
     ExpenseOverviewOneMonth,
+    IncomeMtdMonthComparison,
+    IncomeOverviewDayPoint,
+    IncomeOverviewOneMonth,
     FinancialStructure,
     MonteCarloResult,
     MonthlySnapshot,
@@ -70,6 +73,8 @@ def build_report(
     account_activity: AccountActivitySeries | None = None,
     expense_overview_1m: dict[str, Any] | None = None,
     expense_mtd_month: dict[str, Any] | None = None,
+    income_overview_1m: dict[str, Any] | None = None,
+    income_mtd_month: dict[str, Any] | None = None,
 ) -> QuantReport:
     """Assemble a structured report for Strategist consumption."""
 
@@ -223,6 +228,10 @@ def build_report(
                         ExpenseOverviewDayCategory(**c)
                         for c in d.get("by_category") or []
                     ],
+                    prior_by_category=[
+                        ExpenseOverviewDayCategory(**c)
+                        for c in d.get("prior_by_category") or []
+                    ],
                 )
                 for d in expense_overview_1m["days"]
             ],
@@ -251,6 +260,47 @@ def build_report(
             ),
         )
 
+    income_overview_model: IncomeOverviewOneMonth | None = None
+    if income_overview_1m and income_overview_1m.get("days"):
+        income_overview_model = IncomeOverviewOneMonth(
+            days=[
+                IncomeOverviewDayPoint(
+                    date=d["date"],
+                    income=float(d["income"]),
+                    prior_period_income=float(d["prior_period_income"]),
+                    by_category=[
+                        ExpenseOverviewDayCategory(**c)
+                        for c in d.get("by_category") or []
+                    ],
+                    prior_by_category=[
+                        ExpenseOverviewDayCategory(**c)
+                        for c in d.get("prior_by_category") or []
+                    ],
+                )
+                for d in income_overview_1m["days"]
+            ],
+            daily_average_income=float(
+                income_overview_1m.get("daily_average_income", 0.0)
+            ),
+            current_window_total_income=float(
+                income_overview_1m.get("current_window_total_income", 0.0)
+            ),
+            prior_window_total_income=float(
+                income_overview_1m.get("prior_window_total_income", 0.0)
+            ),
+        )
+
+    income_mtd_model: IncomeMtdMonthComparison | None = None
+    if income_mtd_month is not None:
+        income_mtd_model = IncomeMtdMonthComparison(
+            current_mtd_income=float(
+                income_mtd_month.get("current_mtd_income", 0.0)
+            ),
+            prior_mtd_income=float(
+                income_mtd_month.get("prior_mtd_income", 0.0)
+            ),
+        )
+
     metrics = QuantMetrics(
         burn_rate=burn_rate_model,
         survival_runway=runway_model,
@@ -270,8 +320,10 @@ def build_report(
         monthly_snapshots=monthly_snapshots,
         account_activity=account_activity,
         expense_overview_1m=expense_overview_model,
+        income_overview_1m=income_overview_model,
         expense_chart_averages=expense_chart_avgs,
         expense_mtd_month=expense_mtd_model,
+        income_mtd_month=income_mtd_model,
     )
 
     return QuantReport(metrics=metrics, meta={"transactions_analyzed": tx_count})

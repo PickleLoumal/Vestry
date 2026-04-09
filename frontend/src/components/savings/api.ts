@@ -1,4 +1,4 @@
-import { transactionKeys } from '@/components/transactions/api'
+import { invalidateLedgerDerivedQueries } from '@/components/transactions/api'
 import { customFetch } from '@/shared/api/fetcher'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type {
@@ -111,7 +111,7 @@ export function useAddMoney() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: piggyBankKeys.all })
-      queryClient.invalidateQueries({ queryKey: transactionKeys.all })
+      void invalidateLedgerDerivedQueries(queryClient)
     },
   })
 }
@@ -134,7 +134,7 @@ export function useRemoveMoney() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: piggyBankKeys.all })
-      queryClient.invalidateQueries({ queryKey: transactionKeys.all })
+      void invalidateLedgerDerivedQueries(queryClient)
     },
   })
 }

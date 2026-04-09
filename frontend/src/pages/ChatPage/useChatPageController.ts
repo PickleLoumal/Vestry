@@ -1,6 +1,7 @@
-import { transactionKeys } from '@/components/transactions/api'
+import { invalidateLedgerDerivedQueries } from '@/components/transactions/api'
 import { ApiError, customFetch } from '@/shared/api'
 import { useQueryClient } from '@tanstack/react-query'
+import { toast } from 'sonner'
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { chatPageActions, chatPageReducer } from './chatPageReducer'
@@ -230,20 +231,59 @@ export function useChatPageController() {
           }
         )
         applyProposalGroupFromApi(messageId, response.proposal_group)
-        void queryClient.invalidateQueries({ queryKey: transactionKeys.all })
-        void queryClient.invalidateQueries({ queryKey: ['quant'] })
+        void invalidateLedgerDerivedQueries(queryClient)
+        toast.success('Approved', { description: 'The proposal has been posted to the ledger.' })
       } catch (error) {
         if (error instanceof ApiError && error.status === 409 && error.body && typeof error.body === 'object') {
           const body = error.body as { proposal_group?: unknown }
           if (body.proposal_group) {
             applyProposalGroupFromApi(messageId, body.proposal_group)
+            toast.info('Proposal synced', {
+              description: 'Your view was updated to match the latest version on the server.',
+            })
             return
           }
         }
         console.error('Failed to approve proposal group:', error)
+        toast.error(error instanceof Error ? error.message : 'Could not approve. Please try again.')
       }
     },
     [applyProposalGroupFromApi, queryClient]
+  )
+
+  const handleRejectProposalGroup = useCallback(
+    async (messageId: number, groupId: string, version: number) => {
+      try {
+        const response = await customFetch<{ proposal_group: Record<string, unknown> }>(
+          `/agents/proposal-groups/${encodeURIComponent(groupId)}/reject-all`,
+          {
+            method: 'POST',
+            body: { expected_version: version },
+          }
+        )
+        applyProposalGroupFromApi(messageId, response.proposal_group)
+        toast.info('Rejected', { description: 'Nothing was posted to the ledger.' })
+      } catch (error) {
+        if (
+          error instanceof ApiError &&
+          error.status === 409 &&
+          error.body &&
+          typeof error.body === 'object'
+        ) {
+          const body = error.body as { proposal_group?: unknown }
+          if (body.proposal_group) {
+            applyProposalGroupFromApi(messageId, body.proposal_group)
+            toast.info('Proposal synced', {
+              description: 'Your view was updated to match the latest version on the server.',
+            })
+            return
+          }
+        }
+        console.error('Failed to reject proposal group:', error)
+        toast.error(error instanceof Error ? error.message : 'Could not reject. Please try again.')
+      }
+    },
+    [applyProposalGroupFromApi]
   )
 
   const handleEditProposalGroupItem = useCallback(
@@ -277,43 +317,6 @@ export function useChatPageController() {
     [applyProposalGroupFromApi]
   )
 
-  const handleApprovalDecision = useCallback(
-    async (messageId: number, proposalId: string, approved: boolean) => {
-      try {
-        const response = await customFetch<{
-          proposal: {
-            proposal_id: string
-            status: 'approved' | 'rejected' | 'pending'
-            execution_result?: Record<string, unknown> | null
-          }
-        }>('/agents/approve', {
-          method: 'POST',
-          body: {
-            proposal_id: proposalId,
-            approved,
-          },
-        })
-
-        dispatchChatHistory(
-          chatPageActions.applyApprovalDecision({
-            messageId,
-            proposalId,
-            status: response.proposal.status,
-            executionResult: response.proposal.execution_result ?? null,
-          })
-        )
-
-        if (approved && response.proposal.status === 'approved') {
-          void queryClient.invalidateQueries({ queryKey: transactionKeys.all })
-          void queryClient.invalidateQueries({ queryKey: ['quant'] })
-        }
-      } catch (error) {
-        console.error('Failed to apply approval decision:', error)
-      }
-    },
-    [queryClient]
-  )
-
   const isEmptySession =
     chatHistory.length === 0 ||
     (chatHistory.length === 1 &&
@@ -330,14 +333,15 @@ export function useChatPageController() {
     chatHistory,
     isProcessing,
     isEmptySession,
+    abortActiveStream,
     handleSend,
     handleScroll,
     handleSessionSelect,
     handleNewSession,
     handleSessionDeleted,
     handleFactSelect,
-    handleApprovalDecision,
     handleApproveProposalGroup,
+    handleRejectProposalGroup,
     handleEditProposalGroupItem,
     handleToolPermissionDecision,
     messagesEndRef,

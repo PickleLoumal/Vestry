@@ -1,10 +1,11 @@
-import { render, screen } from '@testing-library/react'
+import { render } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const dataMocks = vi.hoisted(() => ({
   useQuantDeepscan: vi.fn(),
   useTransactionSummary: vi.fn(),
+  useTransactionCategoryBreakdown: vi.fn(),
   useBudgetComparison: vi.fn(),
 }))
 
@@ -28,7 +29,7 @@ vi.mock('framer-motion', () => {
 
   return {
     motion,
-    AnimatePresence: ({ children }: { children?: ReactNode }) => <>{children}</>,
+    ['AnimatePresence']: ({ children }: { children?: ReactNode }) => <>{children}</>,
   }
 })
 
@@ -39,6 +40,7 @@ vi.mock('@/components/ui/GradualBlur', () => ({
 vi.mock('@/components/transactions/api', () => ({
   useQuantDeepscan: dataMocks.useQuantDeepscan,
   useTransactionSummary: dataMocks.useTransactionSummary,
+  useTransactionCategoryBreakdown: dataMocks.useTransactionCategoryBreakdown,
 }))
 
 vi.mock('@/shared/api/generated/endpoints/budgets/budgets', () => ({
@@ -46,15 +48,15 @@ vi.mock('@/shared/api/generated/endpoints/budgets/budgets', () => ({
 }))
 
 vi.mock('../TranscriptRow', () => ({
-  TranscriptRow: () => null,
+  ['TranscriptRow']: () => null,
 }))
 
 vi.mock('../StructuredStrategistRow', () => ({
-  StructuredStrategistRow: () => null,
+  ['StructuredStrategistRow']: () => null,
 }))
 
 vi.mock('../ChatInput', () => ({
-  ChatInput: ({
+  ['ChatInput']: ({
     input,
     setInput,
   }: {
@@ -92,8 +94,8 @@ vi.mock('../useChatPageController', async () => {
         handleNewSession: vi.fn(),
         handleSessionDeleted: vi.fn(),
         handleFactSelect: vi.fn(),
-        handleApprovalDecision: vi.fn(),
         handleApproveProposalGroup: vi.fn(),
+        handleRejectProposalGroup: vi.fn(),
         handleEditProposalGroupItem: vi.fn(),
         handleToolPermissionDecision: vi.fn(),
         messagesEndRef: { current: null },
@@ -113,20 +115,20 @@ describe('ChatPage summary', () => {
     dataMocks.useQuantDeepscan.mockReturnValue({
       data: {
         metrics: {
-          survival_runway: {
+          ['survival_runway']: {
             months: 7.5,
             status: 'Safe',
           },
-          net_worth: {
-            total_assets: 156500.23,
-            total_liabilities: 32000,
-            net_worth: 124500.23,
-            base_currency: 'HKD',
-            assets_breakdown: [],
+          ['net_worth']: {
+            ['total_assets']: 156500.23,
+            ['total_liabilities']: 32000,
+            ['net_worth']: 124500.23,
+            ['base_currency']: 'HKD',
+            ['assets_breakdown']: [],
           },
-          expense_mtd_month: {
-            current_mtd_expense: 3456.78,
-            prior_mtd_expense: 2890.65,
+          ['expense_mtd_month']: {
+            ['current_mtd_expense']: 3456.78,
+            ['prior_mtd_expense']: 2890.65,
           },
         },
       },
@@ -145,16 +147,21 @@ describe('ChatPage summary', () => {
       isLoading: false,
       isError: false,
     })
+    dataMocks.useTransactionCategoryBreakdown.mockReturnValue({
+      data: [],
+      isLoading: false,
+      isError: false,
+    })
 
     dataMocks.useBudgetComparison.mockReturnValue({
       data: {
-        period_type: 'month',
-        period_value: '2026-04',
+        ['period_type']: 'month',
+        ['period_value']: '2026-04',
         items: [],
-        total_budget: 10000,
-        total_spent: 4321.5,
-        total_remaining: 5678.5,
-        total_utilization_pct: 43.215,
+        ['total_budget']: 10000,
+        ['total_spent']: 4321.5,
+        ['total_remaining']: 5678.5,
+        ['total_utilization_pct']: 43.215,
       },
       isLoading: false,
       isError: false,
@@ -176,13 +183,13 @@ describe('ChatPage summary', () => {
   it('omits the budget clause when there is no usable monthly budget total', () => {
     dataMocks.useBudgetComparison.mockReturnValue({
       data: {
-        period_type: 'month',
-        period_value: '2026-04',
+        ['period_type']: 'month',
+        ['period_value']: '2026-04',
         items: [],
-        total_budget: 0,
-        total_spent: 0,
-        total_remaining: 0,
-        total_utilization_pct: 0,
+        ['total_budget']: 0,
+        ['total_spent']: 0,
+        ['total_remaining']: 0,
+        ['total_utilization_pct']: 0,
       },
       isLoading: false,
       isError: false,

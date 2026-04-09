@@ -17,7 +17,7 @@ import { resolveCardNetwork } from '@/components/accounts/CreditCardVisual'
 import { MonthlyDayPickerField } from '@/components/accounts/MonthlyDayPickerField'
 import { AccountTransactionEditForm } from '@/components/transactions/AccountTransactionEditForm'
 import {
-  transactionKeys,
+  invalidateLedgerDerivedQueries,
   useQuantDeepscan,
   useTransactionsList,
 } from '@/components/transactions/api'
@@ -662,7 +662,7 @@ export function AccountDetailPage() {
         }
       )
       await queryClient.invalidateQueries({ queryKey: getListAccountsAccountsGetQueryKey() })
-      await queryClient.invalidateQueries({ queryKey: transactionKeys.all })
+      await invalidateLedgerDerivedQueries(queryClient)
       await queryClient.invalidateQueries({ queryKey: ['accounts', account.id, 'reconciliations'] })
       setReconcileFlash('Balance reconciled.')
       setBalanceEditOpen(false)
@@ -672,7 +672,7 @@ export function AccountDetailPage() {
         const body = e.body as { detail?: { error?: string; current_balance?: number } }
         const cur = body?.detail?.current_balance
         await queryClient.invalidateQueries({ queryKey: getListAccountsAccountsGetQueryKey() })
-        await queryClient.invalidateQueries({ queryKey: transactionKeys.all })
+        await invalidateLedgerDerivedQueries(queryClient)
         setReconcileError(
           typeof cur === 'number'
             ? `Balance changed underneath you (now ${formatMoney(cur, account.currency_code)}). Refreshed — adjust and try again.`

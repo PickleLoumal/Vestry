@@ -14,7 +14,6 @@ import {
   EMPTY_PARTS,
   THROTTLE_INTERVAL_MS,
   analysisPartsFromMarkdown,
-  approvalRequestFromProposalToolOutput,
   createBatchedThrottle,
   factRowsFromRuntimeEvidence,
   factRowsFromRuntimeRecords,
@@ -26,13 +25,11 @@ import {
   toolPermissionFromRuntimeRequest,
   toolPermissionFromRuntimeResolved,
   proposalGroupFromToolOutput,
-  upsertApprovalRequests,
   upsertFactRows,
   upsertProposalGroups,
   upsertSourceRows,
 } from './chatStreamUtils'
 import type {
-  ApprovalRequest,
   ChatMessage,
   ProposalGroupView,
   ThinkingTimelineEvent,
@@ -92,7 +89,6 @@ const buildLoadingMessage = (messageId: number, thinkingStartTime: number): Chat
   parts: EMPTY_PARTS,
   facts: [],
   sources: [],
-  approvals: [],
   proposalGroups: [],
   toolPermissions: [],
   usage: null,
@@ -140,6 +136,8 @@ const resolvedToolPermissionState = (
     matchedRule: permission.matchedRule ?? 'user-decision',
   }
 }
+
+const isProposalTool = (toolName: string): boolean => toolName.startsWith('propose_')
 
 export function useAgentAnalyzeStream({
   input,
@@ -221,7 +219,6 @@ export function useAgentAnalyzeStream({
       let collectedFacts: FactRow[] = []
       let collectedVerifiedClaims: VerifiedClaim[] = []
       let collectedSources: SourceRow[] = []
-      let collectedApprovals: ApprovalRequest[] = []
       let collectedProposalGroups: ProposalGroupView[] = []
       // Track reasoning display state per provider turn.
       // A new model turn only begins after tool results are fed back into the loop.
@@ -319,7 +316,6 @@ export function useAgentAnalyzeStream({
             parts: canonicalParts,
             facts: collectedFacts,
             sources: committedSources,
-            approvals: [...collectedApprovals],
             proposalGroups: [...collectedProposalGroups],
             usage: payload.output.usage ?? null,
             durationMs: payload.output.duration_ms ?? null,
@@ -354,6 +350,9 @@ export function useAgentAnalyzeStream({
           },
           onToolPermissionRequest: (payload) => {
             addRuntimeEvent(payload)
+            if (isProposalTool(payload.tool_name)) {
+              return
+            }
             dispatchChatHistory(
               chatPageActions.upsertToolPermission(
                 loadingMessageId,
@@ -363,6 +362,9 @@ export function useAgentAnalyzeStream({
           },
           onToolPermissionResolved: (payload) => {
             addRuntimeEvent(payload)
+            if (isProposalTool(payload.tool_name)) {
+              return
+            }
             dispatchChatHistory(
               chatPageActions.upsertToolPermission(
                 loadingMessageId,
@@ -371,14 +373,6 @@ export function useAgentAnalyzeStream({
             )
           },
           onToolResult: (payload) => {
-            const approval = approvalRequestFromProposalToolOutput(
-              payload.tool_name,
-              payload.output
-            )
-            if (approval) {
-              collectedApprovals = upsertApprovalRequests(collectedApprovals, approval)
-              dispatchChatHistory(chatPageActions.upsertApproval(loadingMessageId, approval))
-            }
             const proposalGroup = proposalGroupFromToolOutput(payload.tool_name, payload.output)
             if (proposalGroup) {
               collectedProposalGroups = upsertProposalGroups(

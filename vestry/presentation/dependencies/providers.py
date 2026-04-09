@@ -312,11 +312,13 @@ def get_langgraph_provider_registry():
 def get_bookkeeping_schema_provider():
     async def _provider() -> list[str]:
         from vestry.ledger.repositories.transaction import LedgerTransactionRepository
+        from vestry.ledger.tag_query import bookkeeping_tag_schema_lines
 
         repo = LedgerTransactionRepository()
         accounts = await repo.get_all_accounts()
         categories = await repo.get_categories()
 
+        tag_lines = bookkeeping_tag_schema_lines()
         account_lines = [
             f"Account: {name}"
             for account in accounts
@@ -329,7 +331,11 @@ def get_bookkeeping_schema_provider():
             and path.strip()
             and isinstance((category_type := category.get("type") or "unknown"), str)
         ]
-        return [*account_lines[:40], *category_lines[:120]]
+        # Prompt keeps first 120 lines; emit tags before accounts/categories.
+        budget = 120 - len(tag_lines)
+        ac_cap = min(40, max(0, budget // 2))
+        cat_cap = max(0, budget - ac_cap)
+        return [*tag_lines, *account_lines[:ac_cap], *category_lines[:cat_cap]]
 
     return _provider
 

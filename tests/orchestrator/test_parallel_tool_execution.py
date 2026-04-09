@@ -375,7 +375,7 @@ async def test_responses_agent_loop_does_not_execute_calls_after_permission_paus
         matched_rule="requires-user-interaction",
     )
     assert non_reasoning_events[3] == RuntimeTextDelta(
-        text="Approval required before continuing with approval_tool."
+        text="Please review and approve the pending request before we continue."
     )
     assert non_reasoning_events[4] == RuntimeCompleted(
         response_id="resp_1",

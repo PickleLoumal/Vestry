@@ -565,7 +565,9 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                 "base_currency": base_currency,
             }
 
-    async def get_monthly_cashflow(self, months: int = 12) -> list[dict[str, Any]]:
+    async def get_monthly_cashflow(
+        self, months: int = 12, *, tag: str | None = None
+    ) -> list[dict[str, Any]]:
         months_safe = max(1, months)
         start_date = self._start_of_month(
             self._shift_months(date.today(), months_safe - 1)
@@ -582,6 +584,7 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                 end_bound=None,
                 tx_type=None,
                 respect_ei_exclusion=True,
+                tag=tag,
             )
 
             period_totals: dict[str, dict[str, float]] = defaultdict(
@@ -605,20 +608,25 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                 )
             return result
 
-    async def get_expense_daily_windows_1m(self) -> dict[str, Any]:
+    async def _flow_daily_rolling_windows_30d(
+        self,
+        *,
+        tx_type: str,
+        tag: str | None = None,
+    ) -> dict[str, Any]:
         """
-        Rolling 30-day daily expense (base currency) with prior-window comparison.
+        Rolling 30-day daily totals (base currency) with prior-window comparison.
 
-        Current window: ``today - 29`` … ``today`` (inclusive). Prior window: the 30 days
-        immediately before that, aligned so each current day maps to the expense on the
-        day 30 calendar days earlier (same semantics as the overview "vs prior 30 days").
-        Uses ``_flow_rows`` with ``tx_type='expense'`` and ``respect_ei_exclusion=True``,
-        matching monthly cash-flow expense logic.
+        ``tx_type`` is ``expense`` or ``income``. Response keys use ``expense`` / ``income``
+        field names respectively, matching ``ExpenseOverviewOneMonth`` / ``IncomeOverviewOneMonth``.
         """
         end_d = date.today()
         start_current = end_d - timedelta(days=29)
         start_prior = end_d - timedelta(days=59)
         end_prior = end_d - timedelta(days=30)
+        is_expense = tx_type == "expense"
+        cur_field = "expense" if is_expense else "income"
+        prior_field = "prior_period_expense" if is_expense else "prior_period_income"
 
         async with session_scope() as session:
             ledger_id = await self._analytics_ledger_id(session)
@@ -629,13 +637,13 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                 base_currency=base_currency,
                 start_bound=start_prior,
                 end_bound=end_d,
-                tx_type="expense",
+                tx_type=tx_type,
                 respect_ei_exclusion=True,
+                tag=tag,
             )
 
         by_date_current: dict[str, float] = defaultdict(float)
         by_date_prior: dict[str, float] = defaultdict(float)
-        # date -> bucket_key -> {amount, category_path, category_id, icon_key}
         by_date_category: dict[str, dict[str, dict[str, Any]]] = defaultdict(dict)
         for row in flow_rows:
             d: date = row["transaction_date"]
@@ -666,6 +674,27 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                         b["icon_key"] = icon_key
             elif start_prior <= d <= end_prior:
                 by_date_prior[ds] += amt
+                if amt > 0:
+                    path = (
+                        (row.get("category_path") or row.get("category") or "Uncategorized")
+                        .strip()
+                        or "Uncategorized"
+                    )
+                    cid = row.get("category_id")
+                    icon_key = row.get("category_icon_key")
+                    bucket_key = str(cid) if cid else f"path:{path}"
+                    day_buckets = by_date_category[ds]
+                    if bucket_key not in day_buckets:
+                        day_buckets[bucket_key] = {
+                            "amount": 0.0,
+                            "category_path": path,
+                            "category_id": str(cid) if cid else None,
+                            "icon_key": icon_key,
+                        }
+                    b = day_buckets[bucket_key]
+                    b["amount"] = float(b["amount"]) + amt
+                    if b.get("icon_key") is None and icon_key:
+                        b["icon_key"] = icon_key
 
         days_out: list[dict[str, Any]] = []
         for i in range(30):
@@ -685,36 +714,75 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                 for b in top_buckets
                 if float(b["amount"]) > 1e-9
             ]
+            prior_raw = list(by_date_category.get(prior_ds, {}).values())
+            prior_top = sorted(prior_raw, key=lambda x: -float(x["amount"]))[:8]
+            prior_by_category = [
+                {
+                    "category_path": str(b["category_path"]),
+                    "amount": round(float(b["amount"]), 2),
+                    "category_id": b.get("category_id"),
+                    "icon_key": b.get("icon_key"),
+                }
+                for b in prior_top
+                if float(b["amount"]) > 1e-9
+            ]
             days_out.append(
                 {
                     "date": ds,
-                    "expense": round(by_date_current.get(ds, 0.0), 2),
-                    "prior_period_expense": round(by_date_prior.get(prior_ds, 0.0), 2),
+                    cur_field: round(by_date_current.get(ds, 0.0), 2),
+                    prior_field: round(by_date_prior.get(prior_ds, 0.0), 2),
                     "by_category": by_category,
+                    "prior_by_category": prior_by_category,
                 }
             )
 
-        daily_vals = [float(x["expense"]) for x in days_out]
+        daily_vals = [float(x[cur_field]) for x in days_out]
         daily_avg = round(sum(daily_vals) / 30.0, 2) if daily_vals else 0.0
         cur_total = round(sum(daily_vals), 2)
         prior_total = round(sum(by_date_prior.values()), 2)
 
+        if is_expense:
+            return {
+                "days": days_out,
+                "daily_average_expense": daily_avg,
+                "current_window_total_expense": cur_total,
+                "prior_window_total_expense": prior_total,
+            }
         return {
             "days": days_out,
-            "daily_average_expense": daily_avg,
-            "current_window_total_expense": cur_total,
-            "prior_window_total_expense": prior_total,
+            "daily_average_income": daily_avg,
+            "current_window_total_income": cur_total,
+            "prior_window_total_income": prior_total,
         }
 
-    async def get_expense_mtd_vs_prior_mtd(self) -> dict[str, Any]:
+    async def get_expense_daily_windows_1m(
+        self, tag: str | None = None
+    ) -> dict[str, Any]:
         """
-        Calendar month-to-date expense vs the same calendar-day span last month.
+        Rolling 30-day daily expense (base currency) with prior-window comparison.
 
-        Current window: first day of this month … ``today``. Prior window: first day of
-        the previous calendar month … the same day-of-month as today, clamped to that
-        month's last day (e.g. Mar 31 → Feb 28/29). Same ``_flow_rows`` semantics as
-        monthly cash-flow expense (``expense`` + ``respect_ei_exclusion``).
+        Current window: ``today - 29`` … ``today`` (inclusive). Prior window: the 30 days
+        immediately before that, aligned so each current day maps to the expense on the
+        day 30 calendar days earlier (same semantics as the overview "vs prior 30 days").
+        Uses ``_flow_rows`` with ``tx_type='expense'`` and ``respect_ei_exclusion=True``,
+        matching monthly cash-flow expense logic.
         """
+        return await self._flow_daily_rolling_windows_30d(
+            tx_type="expense", tag=tag
+        )
+
+    async def get_income_daily_windows_1m(
+        self, tag: str | None = None
+    ) -> dict[str, Any]:
+        """Rolling 30-day daily income; same windowing semantics as expense overview."""
+        return await self._flow_daily_rolling_windows_30d(tx_type="income", tag=tag)
+
+    async def _flow_mtd_vs_prior_calendar_month(
+        self,
+        *,
+        tx_type: str,
+        tag: str | None = None,
+    ) -> dict[str, float]:
         today = date.today()
         start_current = date(today.year, today.month, 1)
         if today.month == 1:
@@ -736,8 +804,9 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                 base_currency=base_currency,
                 start_bound=range_start,
                 end_bound=today,
-                tx_type="expense",
+                tx_type=tx_type,
                 respect_ei_exclusion=True,
+                tag=tag,
             )
 
         cur_total = 0.0
@@ -750,10 +819,36 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
             if start_prior <= d <= end_prior:
                 prior_total += amt
 
+        if tx_type == "expense":
+            return {
+                "current_mtd_expense": round(cur_total, 2),
+                "prior_mtd_expense": round(prior_total, 2),
+            }
         return {
-            "current_mtd_expense": round(cur_total, 2),
-            "prior_mtd_expense": round(prior_total, 2),
+            "current_mtd_income": round(cur_total, 2),
+            "prior_mtd_income": round(prior_total, 2),
         }
+
+    async def get_expense_mtd_vs_prior_mtd(
+        self, tag: str | None = None
+    ) -> dict[str, Any]:
+        """
+        Calendar month-to-date expense vs the same calendar-day span last month.
+
+        Current window: first day of this month … ``today``. Prior window: first day of
+        the previous calendar month … the same day-of-month as today, clamped to that
+        month's last day (e.g. Mar 31 → Feb 28/29). Same ``_flow_rows`` semantics as
+        monthly cash-flow expense (``expense`` + ``respect_ei_exclusion``).
+        """
+        return await self._flow_mtd_vs_prior_calendar_month(
+            tx_type="expense", tag=tag
+        )
+
+    async def get_income_mtd_vs_prior_mtd(
+        self, tag: str | None = None
+    ) -> dict[str, Any]:
+        """Month-to-date income vs same span in the prior calendar month."""
+        return await self._flow_mtd_vs_prior_calendar_month(tx_type="income", tag=tag)
 
     @staticmethod
     def _legacy_account_gross_native(
@@ -953,7 +1048,9 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
             }
 
     async def get_category_breakdown(
-        self, account_type: str = "Expense"
+        self,
+        account_type: str = "Expense",
+        tag: str | None = None,
     ) -> list[tuple[str, str]]:
         tx_type = "income" if account_type.lower().startswith("rev") else "expense"
         async with session_scope() as session:
@@ -965,6 +1062,7 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                 base_currency=currency,
                 tx_type=tx_type,
                 respect_ei_exclusion=True,
+                tag=tag,
             )
 
             grouped: dict[str, float] = defaultdict(float)

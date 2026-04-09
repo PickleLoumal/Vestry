@@ -1061,6 +1061,7 @@ class QuantAgent:
         use_sql: bool = True,
         account_id: str | None = None,
         account_activity_days: int = 30,
+        tag: str | None = None,
     ) -> QuantReport:
         """
         Execute a full scan with currency normalization.
@@ -1085,11 +1086,20 @@ class QuantAgent:
 
                 # Execute queries in parallel (net_worth needs avg_expense, so fetch cash_flow first)
                 query_start = time.time()
-                cash_flow_task = repo.get_monthly_cashflow(cash_flow_months)
-                expenses_task = repo.get_category_breakdown("Expense")
-                incomes_task = repo.get_category_breakdown("Revenue")
-                expense_1m_task = repo.get_expense_daily_windows_1m()
-                expense_mtd_task = repo.get_expense_mtd_vs_prior_mtd()
+                tag_norm = (tag or "").strip() or None
+                cash_flow_task = repo.get_monthly_cashflow(
+                    cash_flow_months, tag=tag_norm
+                )
+                expenses_task = repo.get_category_breakdown(
+                    "Expense", tag=tag_norm
+                )
+                incomes_task = repo.get_category_breakdown(
+                    "Revenue", tag=tag_norm
+                )
+                expense_1m_task = repo.get_expense_daily_windows_1m(tag_norm)
+                expense_mtd_task = repo.get_expense_mtd_vs_prior_mtd(tag_norm)
+                income_1m_task = repo.get_income_daily_windows_1m(tag_norm)
+                income_mtd_task = repo.get_income_mtd_vs_prior_mtd(tag_norm)
 
                 (
                     cash_flow,
@@ -1097,12 +1107,16 @@ class QuantAgent:
                     incomes,
                     expense_1m_raw,
                     expense_mtd_raw,
+                    income_1m_raw,
+                    income_mtd_raw,
                 ) = await asyncio.gather(
                     cash_flow_task,
                     expenses_task,
                     incomes_task,
                     expense_1m_task,
                     expense_mtd_task,
+                    income_1m_task,
+                    income_mtd_task,
                 )
 
                 # Calculate avg_expense for net_worth calculation
@@ -1340,6 +1354,8 @@ class QuantAgent:
                     account_activity=account_activity_model,
                     expense_overview_1m=expense_1m_raw,
                     expense_mtd_month=expense_mtd_raw,
+                    income_overview_1m=income_1m_raw,
+                    income_mtd_month=income_mtd_raw,
                 )
 
             except Exception as e:

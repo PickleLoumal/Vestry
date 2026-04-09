@@ -1,7 +1,8 @@
+import NumberFlow, { type Format, NumberFlowGroup } from '@number-flow/react'
 import type { PiggyBank } from '@/components/savings'
 import { Card, CardContent } from '@/components/ui/Card'
 import { Skeleton } from '@/components/ui/skeleton'
-import { cn } from '@/lib/utils'
+import { cn, formatCurrency } from '@/lib/utils'
 import type { BudgetComparisonItem } from '@/shared/api/generated/model/budgetComparisonItem'
 import type { BudgetComparisonResponse } from '@/shared/api/generated/model/budgetComparisonResponse'
 import type { QuantReport } from '@/shared/api/types'
@@ -14,6 +15,32 @@ const KPI_TICKS = 40
 /** All KPI currency figures: always two decimal places (Quant display SSOT). */
 const KPI_MONEY_FMT = { minimumFractionDigits: 2, maximumFractionDigits: 2 } as const
 
+/** Matches `TransactionList` summary NumberFlow (en-HK + 2dp currency). */
+const TOOLBAR_NUMBER_LOCALES = 'en-HK'
+
+function toolbarCurrencyFormat(currency: string): Format {
+  return {
+    style: 'currency',
+    currency,
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }
+}
+
+const TOOLBAR_MOM_PERCENT_FORMAT: Format = {
+  style: 'percent',
+  maximumFractionDigits: 2,
+  minimumFractionDigits: 0,
+  signDisplay: 'always',
+}
+
+const TOOLBAR_MOM_FLAT_PERCENT_FORMAT: Format = {
+  style: 'percent',
+  maximumFractionDigits: 2,
+  minimumFractionDigits: 0,
+  signDisplay: 'never',
+}
+
 /** Liability / negative trend: same red-600 family as text + symmetric to emerald-600 ticks. */
 const KPI_LIABILITY_BAR = 'bg-red-600'
 const KPI_LIABILITY_TEXT = 'text-red-600'
@@ -22,6 +49,27 @@ function normalizeKpiMoneyValue(value: number, maximumFractionDigits: number): n
   if (Object.is(value, -0) || value === 0) return 0
   const zeroDisplayThreshold = 0.5 / 10 ** maximumFractionDigits
   return Math.abs(value) < zeroDisplayThreshold ? 0 : value
+}
+
+function ToolbarMoneyFlow({
+  amount,
+  currency,
+  className,
+}: {
+  amount: number
+  currency: string
+  className?: string
+}) {
+  const maxFD = KPI_MONEY_FMT.maximumFractionDigits
+  const normalized = normalizeKpiMoneyValue(amount, maxFD)
+  return (
+    <NumberFlow
+      value={normalized}
+      locales={TOOLBAR_NUMBER_LOCALES}
+      format={toolbarCurrencyFormat(currency)}
+      className={cn('tabular-nums', className)}
+    />
+  )
 }
 
 /** Currency: two decimal places; optional hero line fades decimal + cents to 50% opacity. */
@@ -95,7 +143,7 @@ function KpiPctParts({ pct, sign, className }: { pct: string; sign?: string; cla
 }
 
 /** Month-over-month display: Radix vertical arrows; arrow + % share emerald / red. */
-type MomDisplay =
+export type MomDisplay =
   | { mode: 'dash' }
   | { mode: 'flat'; pct: string }
   | { mode: 'trend'; sentiment: 'up' | 'down'; sign: string; pct: string }
@@ -113,26 +161,57 @@ function momCompare(cur: number, prev: number | undefined, invertTrend = false):
   return { mode: 'trend', sentiment, sign: up ? '+' : '', pct: raw.toFixed(2) }
 }
 
-function KpiMomRow({ mom }: { mom: MomDisplay }) {
+function KpiMomRow({
+  mom,
+  compact = false,
+  animatePct = false,
+}: {
+  mom: MomDisplay
+  compact?: boolean
+  /** When true (toolbar), match `TransactionList` NumberFlow digit transitions. */
+  animatePct?: boolean
+}) {
+  const iconCls = compact ? 'h-2.5 w-2.5' : 'h-3 w-3'
+  const suffix = compact ? ' MoM' : ' vs last month'
   if (mom.mode === 'dash') {
-    return <span className="text-muted-foreground">— vs last month</span>
+    return <span className="text-muted-foreground">{compact ? '— MoM' : '— vs last month'}</span>
   }
   if (mom.mode === 'flat') {
+    const flatRatio = Number.parseFloat(mom.pct) / 100
     return (
       <>
         <span className="text-muted-foreground">— </span>
-        <KpiPctParts pct={mom.pct} className="text-foreground" />
-        <span className="text-muted-foreground"> vs last month</span>
+        {animatePct && Number.isFinite(flatRatio) ? (
+          <NumberFlow
+            value={flatRatio}
+            locales={TOOLBAR_NUMBER_LOCALES}
+            format={TOOLBAR_MOM_FLAT_PERCENT_FORMAT}
+            className="tabular-nums text-foreground"
+          />
+        ) : (
+          <KpiPctParts pct={mom.pct} className="text-foreground" />
+        )}
+        <span className="text-muted-foreground">{suffix}</span>
       </>
     )
   }
   const Icon = mom.sentiment === 'up' ? ArrowUpIcon : ArrowDownIcon
   const trendCls = mom.sentiment === 'up' ? 'text-emerald-600' : KPI_LIABILITY_TEXT
+  const trendRatio = Number.parseFloat(mom.pct) / 100
   return (
     <>
-      <Icon className={cn('h-3 w-3 shrink-0', trendCls)} aria-hidden />
-      <KpiPctParts pct={mom.pct} sign={mom.sign} className={trendCls} />
-      <span className="text-muted-foreground"> vs last month</span>
+      <Icon className={cn(iconCls, 'shrink-0', trendCls)} aria-hidden />
+      {animatePct && Number.isFinite(trendRatio) ? (
+        <NumberFlow
+          value={trendRatio}
+          locales={TOOLBAR_NUMBER_LOCALES}
+          format={TOOLBAR_MOM_PERCENT_FORMAT}
+          className={cn('tabular-nums', trendCls)}
+        />
+      ) : (
+        <KpiPctParts pct={mom.pct} sign={mom.sign} className={trendCls} />
+      )}
+      <span className="text-muted-foreground">{suffix}</span>
     </>
   )
 }
@@ -174,23 +253,23 @@ function KpiBalanceALStrip({ assets, liabilities }: { assets: number; liabilitie
   )
 }
 
-/** Horizontal tick-strip (discrete progress); taller marker on last filled segment. */
-function KpiTickStrip({ ratio }: { ratio: number }) {
+/** Horizontal tick-strip (discrete progress); optional `flat` = uniform segment height (no needle bump). */
+function KpiTickStrip({ ratio, flat = false }: { ratio: number; flat?: boolean }) {
   const r = Number.isFinite(ratio) ? Math.min(1, Math.max(0, ratio)) : 0
   const filled = Math.round(r * KPI_TICKS)
   const needleIdx = filled <= 0 ? 0 : Math.min(KPI_TICKS - 1, filled - 1)
   return (
     <div
-      className="flex w-full flex-nowrap gap-[2px] py-1"
+      className={cn('flex w-full flex-nowrap gap-[2px]', flat ? 'items-center py-0' : 'items-end py-1')}
       role="img"
-      aria-label={`About ${(r * 100).toFixed(0)} percent; ${filled} filled segments, marker on segment ${needleIdx + 1}`}
+      aria-label={`About ${(r * 100).toFixed(0)} percent; ${filled} filled segments${flat ? '' : `, marker on segment ${needleIdx + 1}`}`}
     >
       {Array.from({ length: KPI_TICKS }, (_, i) => (
         <span
           key={`kpi-tick-${i}`}
           className={cn(
-            'shrink-0 self-end rounded-full w-[2px]',
-            i === needleIdx ? 'h-3.5' : 'h-2',
+            'shrink-0 rounded-full w-[2px]',
+            flat || i !== needleIdx ? 'h-2' : 'h-3.5 self-end',
             i < filled ? tickFillClass(i, filled) : 'bg-zinc-200/70'
           )}
         />
@@ -237,9 +316,11 @@ const EXPENSE_TAG_TICK_COLORS = ['bg-yellow-500', 'bg-emerald-600', 'bg-red-600'
 function KpiExpenseTagTickStrip({
   utilizationRatio,
   tagSpents,
+  flat = false,
 }: {
   utilizationRatio: number
   tagSpents: readonly [number, number, number]
+  flat?: boolean
 }) {
   const r = Number.isFinite(utilizationRatio) ? Math.min(1, Math.max(0, utilizationRatio)) : 0
   const filled = Math.round(r * KPI_TICKS)
@@ -266,7 +347,11 @@ function KpiExpenseTagTickStrip({
       : `About ${(r * 100).toFixed(0)} percent used; ${filled} filled segments`
 
   return (
-    <div className="flex w-full flex-nowrap gap-[2px] py-1" role="img" aria-label={ariaLabel}>
+    <div
+      className={cn('flex w-full flex-nowrap gap-[2px]', flat ? 'items-center py-0' : 'items-end py-1')}
+      role="img"
+      aria-label={ariaLabel}
+    >
       {Array.from({ length: KPI_TICKS }, (_, i) => {
         const fillCls =
           i >= filled
@@ -278,8 +363,8 @@ function KpiExpenseTagTickStrip({
           <span
             key={`kpi-exp-tag-${i}`}
             className={cn(
-              'shrink-0 self-end rounded-full w-[2px]',
-              i === needleIdx ? 'h-3.5' : 'h-2',
+              'shrink-0 rounded-full w-[2px]',
+              flat || i !== needleIdx ? 'h-2' : 'h-3.5 self-end',
               fillCls
             )}
           />
@@ -344,6 +429,247 @@ function expenseBudgetStrip(
   }
 }
 
+/** Shared model for the Overview “Monthly expenses” KPI and the AppLayout spend strip. */
+export type ExpenseKpiBlock = {
+  currency: string
+  amount: number
+  momExpense: MomDisplay
+  tickExpense: number
+  expenseBudgetLine: { spent: number; budget: number; currency: string } | undefined
+  expenseTagSpents: readonly [number, number, number] | null
+}
+
+export function buildExpenseKpiBlock(
+  report: QuantReport | null | undefined,
+  tagBudgetComparison: BudgetComparisonResponse | null | undefined
+): ExpenseKpiBlock {
+  const metrics = report?.metrics
+  const nw = metrics?.net_worth
+  const cf = [...(metrics?.cash_flow ?? [])].sort((a, b) => a.period.localeCompare(b.period))
+  const last = cf[cf.length - 1]
+  const prev = cf[cf.length - 2]
+  const exp6 = cf.slice(-6).map((c) => c.expense)
+  const expense = last?.expense ?? metrics?.avg_monthly_expense ?? 0
+  const prevExpense = prev?.expense
+  const momExpense = momCompare(expense, prevExpense, true)
+  const baseCurrency = nw?.base_currency ?? 'HKD'
+  const maxExp = exp6.length ? Math.max(...exp6, 1e-9) : 1
+  const gaugeRatio = expense / maxExp
+  const expenseHi = exp6.length ? Math.max(...exp6, expense, 1e-9) : Math.max(expense, 1e-9)
+  const expenseBarRatio = expenseHi > 0 ? expense / expenseHi : 0
+  const { tickExpense, expenseBudgetLine } = expenseBudgetStrip(
+    tagBudgetComparison,
+    baseCurrency,
+    gaugeRatio,
+    expenseBarRatio
+  )
+  const expenseTagSpents =
+    tagBudgetComparison && (tagBudgetComparison.total_budget ?? 0) > 0
+      ? tagSpentTripleFromItems(tagBudgetComparison.items ?? [])
+      : null
+  return {
+    currency: baseCurrency,
+    amount: expense,
+    momExpense,
+    tickExpense,
+    expenseBudgetLine,
+    expenseTagSpents,
+  }
+}
+
+function daysInCurrentMonth(): number {
+  const d = new Date()
+  return new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate()
+}
+
+/** One calendar day’s even share of the monthly tag budget (daily budget pace). */
+function toolbarDailyBudgetFromMonth(monthBudget: number): number {
+  if (!(monthBudget > 0)) return 0
+  const dim = daysInCurrentMonth()
+  if (dim <= 0) return 0
+  return monthBudget / dim
+}
+
+function toolbarTodayVsDailyBudgetRatio(
+  todaySpent: number | null | undefined,
+  monthBudget: number
+): number {
+  if (!(monthBudget > 0) || todaySpent == null || !Number.isFinite(todaySpent)) {
+    return 0
+  }
+  const daily = toolbarDailyBudgetFromMonth(monthBudget)
+  if (!(daily > 0)) return 0
+  return Math.min(1, Math.max(0, todaySpent / daily))
+}
+
+/**
+ * Donut ring: **today spent** vs **daily budget pace** (monthly tag budget ÷ days in month). Swiss gray arc on zinc track.
+ */
+function ToolbarDailyBudgetRing({
+  ratio,
+  currency,
+  dailyBudgetAmount,
+  todaySpent,
+}: {
+  ratio: number
+  currency: string
+  dailyBudgetAmount: number
+  todaySpent: number | null | undefined
+}) {
+  const r = Math.min(1, Math.max(0, ratio))
+  /** Smaller footprint, heavier stroke for legibility in the top bar. */
+  const size = 13
+  const stroke = 3
+  const cx = size / 2
+  const radius = cx - stroke / 2
+  const circ = 2 * Math.PI * radius
+  const offset = circ * (1 - r)
+
+  const spentLabel =
+    todaySpent != null && Number.isFinite(todaySpent)
+      ? formatCurrency(todaySpent, currency, KPI_MONEY_FMT)
+      : '—'
+  const dailyLabel =
+    dailyBudgetAmount > 0
+      ? formatCurrency(dailyBudgetAmount, currency, KPI_MONEY_FMT)
+      : '—'
+
+  const ariaLabel =
+    dailyBudgetAmount > 0
+      ? `Daily budget pace ${dailyLabel}, spent ${spentLabel}, ${(r * 100).toFixed(0)} percent of daily pace`
+      : 'No monthly tag budget; daily pace unavailable'
+
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox={`0 0 ${size} ${size}`}
+      className="shrink-0"
+      role="img"
+      aria-label={ariaLabel}
+    >
+      <title>{ariaLabel}</title>
+      <circle
+        cx={cx}
+        cy={cx}
+        r={radius}
+        fill="none"
+        className="text-zinc-200"
+        stroke="currentColor"
+        strokeWidth={stroke}
+      />
+      <circle
+        cx={cx}
+        cy={cx}
+        r={radius}
+        fill="none"
+        className="text-zinc-600"
+        stroke="currentColor"
+        strokeWidth={stroke}
+        strokeLinecap="round"
+        strokeDasharray={circ}
+        strokeDashoffset={offset}
+        transform={`rotate(-90 ${cx} ${cx})`}
+      />
+    </svg>
+  )
+}
+
+/**
+ * One-row shell: **Today** (label → amount → **daily-budget ring**) and **Monthly** (label → spent/limit → flat strip), then MoM.
+ */
+export function ExpenseKpiToolbarPanel({
+  block,
+  todaySpent,
+  todayCurrency,
+  todayLabel = 'Today',
+  monthlyLabel = 'Monthly',
+  className,
+}: {
+  block: ExpenseKpiBlock
+  todaySpent: number | null | undefined
+  /** Falls back to budget/ledger currency when omitted. */
+  todayCurrency?: string
+  todayLabel?: string
+  monthlyLabel?: string
+  className?: string
+}) {
+  const budgetCurr = block.expenseBudgetLine?.currency ?? block.currency
+  const spendDayCurr = todayCurrency ?? budgetCurr
+  const monthBudget = block.expenseBudgetLine?.budget ?? 0
+  const dailyBudgetAmount = toolbarDailyBudgetFromMonth(monthBudget)
+  const todayRingRatio = toolbarTodayVsDailyBudgetRatio(todaySpent, monthBudget)
+
+  return (
+    <NumberFlowGroup>
+      <div
+        className={cn(
+          'flex h-10 max-w-full items-center gap-3 overflow-hidden font-sans text-[13px] font-normal tracking-[-0.01em]',
+          className
+        )}
+      >
+        <div className="flex min-w-0 shrink-0 items-center gap-2">
+          <span className="shrink-0 text-[11px] leading-none text-muted-foreground">{todayLabel}</span>
+          <span className="shrink-0 text-foreground">
+            {todaySpent != null && Number.isFinite(todaySpent) ? (
+              <ToolbarMoneyFlow amount={todaySpent} currency={spendDayCurr} />
+            ) : (
+              <span className="text-muted-foreground">—</span>
+            )}
+          </span>
+          <ToolbarDailyBudgetRing
+            ratio={todayRingRatio}
+            currency={spendDayCurr}
+            dailyBudgetAmount={dailyBudgetAmount}
+            todaySpent={todaySpent}
+          />
+        </div>
+
+        <div className="h-4 w-px shrink-0 bg-zinc-200/70" aria-hidden />
+
+        <div className="flex min-w-0 flex-1 items-center gap-2">
+          <span className="shrink-0 text-[11px] leading-none text-muted-foreground">{monthlyLabel}</span>
+          {block.expenseBudgetLine ? (
+            <p className="flex shrink-0 flex-nowrap items-baseline gap-x-1 text-[13px] text-foreground">
+              <span className="shrink-0">
+                <ToolbarMoneyFlow
+                  amount={block.expenseBudgetLine.spent}
+                  currency={block.expenseBudgetLine.currency}
+                />
+              </span>
+              <span className="shrink-0 text-muted-foreground">/</span>
+              <ToolbarMoneyFlow
+                amount={block.expenseBudgetLine.budget}
+                currency={block.expenseBudgetLine.currency}
+                className="text-muted-foreground"
+              />
+            </p>
+          ) : (
+            <span className="shrink-0 text-[11px] text-muted-foreground">—</span>
+          )}
+          <div className="min-w-0 flex-1">
+            {block.expenseTagSpents ? (
+              <KpiExpenseTagTickStrip
+                utilizationRatio={block.tickExpense}
+                tagSpents={block.expenseTagSpents}
+                flat
+              />
+            ) : (
+              <KpiTickStrip ratio={block.tickExpense} flat />
+            )}
+          </div>
+        </div>
+
+        <div className="h-4 w-px shrink-0 bg-zinc-200/70" aria-hidden />
+
+        <div className="flex shrink-0 flex-nowrap items-center gap-x-1 text-[11px]">
+          <KpiMomRow mom={block.momExpense} compact animatePct />
+        </div>
+      </div>
+    </NumberFlowGroup>
+  )
+}
+
 export function OverviewKpiRow({
   report,
   isLoading,
@@ -367,43 +693,23 @@ export function OverviewKpiRow({
     const last = cf[cf.length - 1]
     const prev = cf[cf.length - 2]
     const inc6 = cf.slice(-6).map((c) => c.income)
-    const exp6 = cf.slice(-6).map((c) => c.expense)
     const { savingsTotal, savingsTargetTotal, tickPiggy } = aggregatePiggyKpi(piggyBanks)
 
     const balance = nw?.net_worth ?? 0
     const income = last?.income ?? metrics?.avg_monthly_income ?? 0
-    const expense = last?.expense ?? metrics?.avg_monthly_expense ?? 0
 
     const prevIncome = prev?.income
-    const prevExpense = prev?.expense
     const prevSnap = snaps[snaps.length - 2]?.net_worth
 
     const momBalance = momCompare(balance, prevSnap, false)
     const momIncome = momCompare(income, prevIncome, false)
-    const momExpense = momCompare(expense, prevExpense, true)
     const momSavings: MomDisplay = { mode: 'dash' }
-
-    const maxExp = exp6.length ? Math.max(...exp6, 1e-9) : 1
-    const gaugeRatio = expense / maxExp
 
     const incomeHi = inc6.length ? Math.max(...inc6, income, 1e-9) : Math.max(income, 1e-9)
     const incomeRatio = incomeHi > 0 ? income / incomeHi : 0
 
-    const expenseHi = exp6.length ? Math.max(...exp6, expense, 1e-9) : Math.max(expense, 1e-9)
-    const expenseBarRatio = expenseHi > 0 ? expense / expenseHi : 0
-
     const baseCurrency = nw?.base_currency ?? 'HKD'
-    const { tickExpense, expenseBudgetLine } = expenseBudgetStrip(
-      tagBudgetComparison,
-      baseCurrency,
-      gaugeRatio,
-      expenseBarRatio
-    )
-
-    const expenseTagSpents =
-      tagBudgetComparison && (tagBudgetComparison.total_budget ?? 0) > 0
-        ? tagSpentTripleFromItems(tagBudgetComparison.items ?? [])
-        : null
+    const expenseKpi = buildExpenseKpiBlock(report, tagBudgetComparison)
 
     const totalAssets = nw?.total_assets ?? 0
     const totalLiabilities = nw?.total_liabilities ?? 0
@@ -412,12 +718,12 @@ export function OverviewKpiRow({
       currency: baseCurrency,
       balance,
       income,
-      expense,
+      expense: expenseKpi.amount,
       savings: savingsTotal,
       savingsTargetTotal,
       momBalance,
       momIncome,
-      momExpense,
+      momExpense: expenseKpi.momExpense,
       momSavings,
       balanceALStrip: { assets: totalAssets, liabilities: totalLiabilities },
       tickIncome: clamp01(incomeRatio),
@@ -425,9 +731,9 @@ export function OverviewKpiRow({
         savingsTargetTotal > 0
           ? clamp01(savingsTotal / savingsTargetTotal)
           : clamp01(tickPiggy),
-      tickExpense,
-      expenseBudgetLine,
-      expenseTagSpents,
+      tickExpense: expenseKpi.tickExpense,
+      expenseBudgetLine: expenseKpi.expenseBudgetLine,
+      expenseTagSpents: expenseKpi.expenseTagSpents,
     }
   }, [report, piggyBanks, tagBudgetComparison])
 

@@ -13,8 +13,12 @@ from datetime import date
 from decimal import Decimal
 from typing import Any
 
+from vestry.application.services.habit import HabitService
 from vestry.application.services.proposal_models import grouped_tool_result
-from vestry.application.services.proposals import ProposalService
+from vestry.application.services.proposals import (
+    ProposalRevisionContent,
+    ProposalService,
+)
 from vestry.application.services.proposals_store import InMemoryProposalStore
 from vestry.application.services.transaction_write import TransactionWriteService
 from vestry.config import settings
@@ -270,11 +274,64 @@ def _build_transaction_display_details(
         "description": str(resolved.get("description") or ""),
         "currency": str(resolved.get("currency") or "HKD"),
         "type_display": _transaction_type_display(txn_type),
+        "source_account_display": src_name or source_id,
+        "destination_account_display": dst_name or dest_id,
         "accounts_display": accounts_line,
         "category_display": category_line,
         "tags_display": tags_line,
         "posting_date_display": date_line,
     }
+
+
+async def _apply_habit_default_references(
+    resolved_arguments: dict[str, Any],
+    *,
+    accounts: list[dict[str, Any]],
+    categories: list[dict[str, Any]],
+    transaction_type: str | None,
+    repo: LedgerTransactionRepository,
+) -> None:
+    """Fill missing account/category/tags from habit match; never overrides AI-set fields."""
+    desc = str(resolved_arguments.get("description") or "").strip()
+    amount_raw = resolved_arguments.get("amount")
+    tags_raw = resolved_arguments.get("tags")
+    tag_list: list[str] | None = None
+    if isinstance(tags_raw, list):
+        tag_list = [str(x) for x in tags_raw if x is not None and str(x).strip()]
+        if not tag_list:
+            tag_list = None
+
+    if not desc and amount_raw is None and not tag_list:
+        return
+
+    lid = getattr(repo, "_ledger_id", None)
+    habit_ledger: str | None = None if lid in (None, "", "all") else str(lid)
+
+    habits = await HabitService().get_defaults(
+        desc,
+        ledger_id=habit_ledger,
+        amount=amount_raw,
+        tags=tag_list,
+    )
+
+    src = str(resolved_arguments.get("source_account_id") or "").strip()
+    if not src and habits.account_name:
+        matched = _match_account_reference(str(habits.account_name), accounts)
+        if matched is not None and matched.get("id"):
+            resolved_arguments["source_account_id"] = str(matched["id"])
+
+    cat = str(resolved_arguments.get("category_id") or "").strip()
+    if transaction_type != "transfer" and not cat and habits.category_name:
+        matched_cat = _match_category_reference(
+            str(habits.category_name),
+            categories,
+            transaction_type=transaction_type,
+        )
+        if matched_cat is not None and matched_cat.get("id"):
+            resolved_arguments["category_id"] = str(matched_cat["id"])
+
+    if not tag_list and habits.tags:
+        resolved_arguments["tags"] = list(habits.tags)
 
 
 async def _resolve_transaction_references(
@@ -285,6 +342,14 @@ async def _resolve_transaction_references(
     accounts = await repo.get_all_accounts()
     categories = await repo.get_categories()
     transaction_type = str(arguments.get("type") or "").strip().lower() or None
+
+    await _apply_habit_default_references(
+        resolved_arguments,
+        accounts=accounts,
+        categories=categories,
+        transaction_type=transaction_type,
+        repo=repo,
+    )
 
     source_account_reference = str(arguments.get("source_account_id") or "").strip()
     if source_account_reference and not _is_uuid_reference(source_account_reference):
@@ -324,6 +389,233 @@ def _proposal_output(record, *, summary: str) -> dict[str, Any]:
         "summary": summary,
         "proposal": payload,
     }
+
+
+TRANSACTION_EDITABLE_FIELDS: tuple[str, ...] = (
+    "description",
+    "amount",
+    "currency",
+    "category_id",
+    "source_account_id",
+    "destination_account_id",
+    "date",
+    "transaction_date",
+    "type",
+    "tags",
+)
+
+PROPOSAL_EDITABLE_FIELDS: dict[str, tuple[str, ...]] = {
+    "create_transaction": TRANSACTION_EDITABLE_FIELDS,
+    "create_budget": (
+        "period_type",
+        "period_value",
+        "amount",
+        "currency",
+        "comparison_amount_base",
+        "comparison_currency",
+        "comparison_policy",
+        "category_id",
+    ),
+    "create_subscription": (
+        "name",
+        "amount",
+        "currency",
+        "frequency",
+        "next_billing_date",
+        "category_id",
+        "account_id",
+        "auto_post",
+        "active",
+    ),
+    "create_installment": (
+        "name",
+        "total_amount",
+        "currency",
+        "frequency",
+        "installments_total",
+        "installment_amount",
+        "start_date",
+        "next_due_date",
+        "account_id",
+        "category_id",
+        "original_amount",
+        "fee_total",
+        "fee_per_period",
+        "source_transaction_id",
+        "auto_post",
+        "exclude_from_budget",
+        "exclude_from_ei",
+        "notes",
+    ),
+    "savings_transfer": (
+        "piggy_bank_id",
+        "amount",
+        "direction",
+        "from_account_id",
+        "to_account_id",
+    ),
+}
+
+
+async def _transaction_revision_content(
+    payload: dict[str, Any],
+    previous_revision,
+) -> ProposalRevisionContent:
+    repo = LedgerTransactionRepository()
+    accounts = await repo.get_all_accounts()
+    categories = await repo.get_categories()
+    details = _build_transaction_display_details(
+        payload,
+        accounts=accounts,
+        categories=categories,
+    )
+    summary = str(payload.get("description") or previous_revision.summary or "Transaction").strip()
+    return ProposalRevisionContent(
+        summary=summary or "Transaction",
+        details=details,
+        impact_snapshot=dict(previous_revision.impact_snapshot),
+    )
+
+
+async def _budget_revision_content(
+    payload: dict[str, Any],
+    previous_revision,
+) -> ProposalRevisionContent:
+    period_type = str(payload.get("period_type") or "")
+    period_value = str(payload.get("period_value") or "")
+    currency = str(payload.get("currency") or "HKD")
+    summary = f"{period_type} budget".strip() or previous_revision.summary or "Budget"
+    return ProposalRevisionContent(
+        summary=summary,
+        details={
+            "period_type": period_type,
+            "period_value": period_value,
+            "currency": currency,
+            "category_id": str(payload.get("category_id") or ""),
+        },
+        impact_snapshot={"budget_amount": payload.get("amount")},
+    )
+
+
+async def _subscription_revision_content(
+    payload: dict[str, Any],
+    previous_revision,
+) -> ProposalRevisionContent:
+    summary = str(payload.get("name") or previous_revision.summary or "Subscription").strip()
+    return ProposalRevisionContent(
+        summary=summary or "Subscription",
+        details={
+            "name": str(payload.get("name") or ""),
+            "currency": str(payload.get("currency") or "HKD"),
+            "frequency": str(payload.get("frequency") or "monthly"),
+            "next_billing_date": str(payload.get("next_billing_date") or ""),
+            "account_id": str(payload.get("account_id") or ""),
+            "category_id": str(payload.get("category_id") or ""),
+        },
+        impact_snapshot={"monthly_commitment": payload.get("amount")},
+    )
+
+
+async def _installment_revision_content(
+    payload: dict[str, Any],
+    previous_revision,
+) -> ProposalRevisionContent:
+    summary = str(payload.get("name") or previous_revision.summary or "Installment").strip()
+    return ProposalRevisionContent(
+        summary=summary or "Installment",
+        details={
+            "name": str(payload.get("name") or ""),
+            "currency": str(payload.get("currency") or "HKD"),
+            "frequency": str(payload.get("frequency") or "monthly"),
+            "start_date": str(payload.get("start_date") or ""),
+            "next_due_date": str(payload.get("next_due_date") or ""),
+            "account_id": str(payload.get("account_id") or ""),
+            "category_id": str(payload.get("category_id") or ""),
+        },
+        impact_snapshot={"total_amount": payload.get("total_amount")},
+    )
+
+
+async def _savings_transfer_revision_content(
+    payload: dict[str, Any],
+    previous_revision,
+) -> ProposalRevisionContent:
+    direction = str(payload.get("direction") or "add")
+    summary = f"{direction} savings transfer".strip() or previous_revision.summary
+    return ProposalRevisionContent(
+        summary=summary or "Savings transfer",
+        details={
+            "piggy_bank_id": str(payload.get("piggy_bank_id") or ""),
+            "direction": direction,
+            "from_account_id": str(payload.get("from_account_id") or ""),
+            "to_account_id": str(payload.get("to_account_id") or ""),
+        },
+        impact_snapshot={
+            "direction": direction,
+            "amount": payload.get("amount"),
+        },
+    )
+
+
+async def _normalize_transaction_payload(payload: dict[str, Any]) -> dict[str, Any]:
+    resolved_arguments, _accounts, _categories = await _resolve_transaction_references(payload)
+    if float(resolved_arguments.get("amount", 0)) <= 0:
+        raise ValueError("amount must be positive")
+    account_id = str(resolved_arguments.get("source_account_id") or "")
+    if not account_id:
+        raise ValueError("source_account_id is required")
+    await _assert_account_exists(account_id)
+    if resolved_arguments.get("destination_account_id"):
+        await _assert_account_exists(str(resolved_arguments["destination_account_id"]))
+    if resolved_arguments.get("category_id"):
+        await _assert_category_exists(str(resolved_arguments["category_id"]))
+    date.fromisoformat(
+        str(resolved_arguments.get("date") or resolved_arguments.get("transaction_date"))
+    )
+    return dict(resolved_arguments)
+
+
+async def _normalize_budget_payload(payload: dict[str, Any]) -> dict[str, Any]:
+    if float(payload.get("amount", 0)) <= 0:
+        raise ValueError("amount must be positive")
+    if payload.get("category_id"):
+        await _assert_category_exists(str(payload["category_id"]))
+    return dict(payload)
+
+
+async def _normalize_subscription_payload(payload: dict[str, Any]) -> dict[str, Any]:
+    if float(payload.get("amount", 0)) <= 0:
+        raise ValueError("amount must be positive")
+    await _assert_account_exists(str(payload.get("account_id") or ""))
+    if payload.get("category_id"):
+        await _assert_category_exists(str(payload["category_id"]))
+    date.fromisoformat(str(payload["next_billing_date"]))
+    return dict(payload)
+
+
+async def _normalize_installment_payload(payload: dict[str, Any]) -> dict[str, Any]:
+    if float(payload.get("total_amount", 0)) <= 0:
+        raise ValueError("total_amount must be positive")
+    await _assert_account_exists(str(payload.get("account_id") or ""))
+    if payload.get("category_id"):
+        await _assert_category_exists(str(payload["category_id"]))
+    date.fromisoformat(str(payload["start_date"]))
+    if payload.get("next_due_date"):
+        date.fromisoformat(str(payload["next_due_date"]))
+    return dict(payload)
+
+
+async def _normalize_savings_transfer_payload(payload: dict[str, Any]) -> dict[str, Any]:
+    if float(payload.get("amount", 0)) <= 0:
+        raise ValueError("amount must be positive")
+    if not str(payload.get("from_account_id") or "").strip():
+        raise ValueError("from_account_id is required")
+    if not str(payload.get("to_account_id") or "").strip():
+        raise ValueError("to_account_id is required")
+    await _assert_piggy_bank_exists(str(payload.get("piggy_bank_id") or ""))
+    await _assert_account_exists(str(payload.get("from_account_id") or ""))
+    await _assert_account_exists(str(payload.get("to_account_id") or ""))
+    return dict(payload)
 
 
 def create_default_proposal_service() -> ProposalService:
@@ -460,7 +752,38 @@ def create_default_proposal_service() -> ProposalService:
             "create_installment": _create_installment,
             "savings_transfer": _savings_transfer,
         },
+        revision_builders={
+            "create_transaction": _transaction_revision_content,
+            "create_budget": _budget_revision_content,
+            "create_subscription": _subscription_revision_content,
+            "create_installment": _installment_revision_content,
+            "savings_transfer": _savings_transfer_revision_content,
+        },
+        payload_normalizers={
+            "create_transaction": _normalize_transaction_payload,
+            "create_budget": _normalize_budget_payload,
+            "create_subscription": _normalize_subscription_payload,
+            "create_installment": _normalize_installment_payload,
+            "savings_transfer": _normalize_savings_transfer_payload,
+        },
+        editable_fields=PROPOSAL_EDITABLE_FIELDS,
     )
+
+
+_PROPOSAL_GROUP_MEMO_MAX_LEN = 4000
+
+
+def _proposal_group_memo_from_arguments(arguments: dict[str, Any]) -> str:
+    """Group-level memo persisted as proposal `summary`; empty hides Memo in the client."""
+    raw = arguments.get("memo")
+    if raw is None:
+        return ""
+    text = str(raw).strip()
+    if not text:
+        return ""
+    if len(text) > _PROPOSAL_GROUP_MEMO_MAX_LEN:
+        return text[:_PROPOSAL_GROUP_MEMO_MAX_LEN]
+    return text
 
 
 def create_ledger_proposal_tools(
@@ -471,11 +794,21 @@ def create_ledger_proposal_tools(
             name="propose_transactions",
             description=(
                 "Prepare one or more transaction write proposals in a single batch. "
-                "Requires one user approval gate to commit all rows atomically."
+                "Requires one user approval gate to commit all rows atomically. "
+                "After success, do not narrate each row in the assistant message—the UI shows the table; "
+                "give only a one-line pointer to review/approve below."
             ),
             parameters={
                 "type": "object",
                 "properties": {
+                    "memo": {
+                        "type": "string",
+                        "description": (
+                            "1–3 short English sentences for the proposal card Memo (CFO-style): "
+                            "what this batch does, assumptions, budget-tag rationale, or what to verify. "
+                            "Do not repeat the line-item table; the UI shows rows separately."
+                        ),
+                    },
                     "items": {
                         "type": "array",
                         "minItems": 1,
@@ -493,7 +826,14 @@ def create_ledger_proposal_tools(
                                 "source_account_id": {"type": "string"},
                                 "destination_account_id": {"type": "string"},
                                 "category_id": {"type": "string"},
-                                "tags": {"type": "array", "items": {"type": "string"}},
+                                "tags": {
+                                    "type": "array",
+                                    "items": {"type": "string"},
+                                    "description": (
+                                        "Optional. At most one budget tag: 日常开支, 固定支出, or 意外支出 "
+                                        "(synonyms: 日常, 固定, 意外). Extra strings are allowed as free-form labels."
+                                    ),
+                                },
                             },
                             "required": ["type", "amount", "description", "date", "source_account_id"],
                             "additionalProperties": True,
@@ -506,7 +846,10 @@ def create_ledger_proposal_tools(
         ),
         _function_tool(
             name="propose_transaction",
-            description="Prepare a transaction write proposal that requires explicit user approval before execution.",
+            description=(
+                "Prepare a transaction write proposal that requires explicit user approval before execution. "
+                "After success, do not repeat row details in prose—one short line directing the user to the proposal UI is enough."
+            ),
             parameters={
                 "type": "object",
                 "properties": {
@@ -536,7 +879,22 @@ def create_ledger_proposal_tools(
                             "shown in the bookkeeping schema."
                         ),
                     },
-                    "tags": {"type": "array", "items": {"type": "string"}},
+                    "tags": {
+                        "type": "array",
+                        "items": {"type": "string"},
+                        "description": (
+                            "Optional. At most one budget tag: 日常开支, 固定支出, or 意外支出 "
+                            "(synonyms: 日常, 固定, 意外). Extra strings are allowed as free-form labels."
+                        ),
+                    },
+                    "memo": {
+                        "type": "string",
+                        "description": (
+                            "1–3 short English sentences for the proposal card Memo (CFO-style): "
+                            "what this entry does, assumptions, budget-tag rationale, or what to verify. "
+                            "Do not repeat the line-item table."
+                        ),
+                    },
                 },
                 "required": ["type", "amount", "description", "date", "source_account_id"],
                 "additionalProperties": True,
@@ -678,6 +1036,38 @@ def create_ledger_proposal_tools(
             "details": display_details,
         }
 
+    async def _grouped_single_item_result(
+        *,
+        context: ProposalRuntimeContext,
+        action_type: str,
+        kind: str,
+        title: str,
+        group_summary: str,
+        item_summary: str,
+        tool_summary: str,
+        payload: dict[str, Any],
+        details: dict[str, Any],
+        impact_snapshot: dict[str, Any],
+    ) -> dict[str, Any]:
+        doc = await proposal_service.create_single_item_group(
+            session_id=context.session_id,
+            actor=context.actor,
+            action_type=action_type,
+            kind=kind,
+            title=title,
+            summary=group_summary,
+            item_summary=item_summary,
+            payload=payload,
+            details=details,
+            impact_snapshot=impact_snapshot,
+            assign_legacy_id=True,
+        )
+        return grouped_tool_result(
+            document=doc,
+            summary=tool_summary,
+            include_legacy_single_proposal=True,
+        )
+
     async def propose_transactions(
         arguments: dict[str, Any],
         *,
@@ -702,7 +1092,7 @@ def create_ledger_proposal_tools(
             session_id=context.session_id,
             actor=context.actor,
             title=title,
-            summary="Review and approve the transactions below.",
+            summary=_proposal_group_memo_from_arguments(arguments),
             entries=entries,
             assign_legacy_ids_for_single_item=False,
         )
@@ -723,12 +1113,13 @@ def create_ledger_proposal_tools(
             session_id=session_id or _current_runtime_context().session_id,
             actor=actor or _current_runtime_context().actor,
         )
-        entry = await _validate_and_build_transaction_entry(arguments)
+        txn_args = {k: v for k, v in arguments.items() if k != "memo"}
+        entry = await _validate_and_build_transaction_entry(txn_args)
         doc = await proposal_service.create_group_transaction_batch(
             session_id=context.session_id,
             actor=context.actor,
             title="1 transaction ready",
-            summary="Review and approve the transactions below.",
+            summary=_proposal_group_memo_from_arguments(arguments),
             entries=[entry],
             assign_legacy_ids_for_single_item=True,
         )
@@ -752,19 +1143,23 @@ def create_ledger_proposal_tools(
             raise ValueError("amount must be positive")
         if arguments.get("category_id"):
             await _assert_category_exists(str(arguments["category_id"]))
-        record = await proposal_service.create_proposal(
-            session_id=context.session_id,
-            actor=context.actor,
+        return await _grouped_single_item_result(
+            context=context,
             action_type="create_budget",
+            kind="create_budget",
+            title="1 budget ready",
+            group_summary="Review and approve the budget below.",
+            item_summary="Budget",
+            tool_summary="Create budget proposal",
             payload=dict(arguments),
-            impact_snapshot={"budget_amount": arguments.get("amount")},
-            summary="Create budget proposal",
             details={
                 "period_type": str(arguments.get("period_type") or ""),
                 "period_value": str(arguments.get("period_value") or ""),
+                "currency": str(arguments.get("currency") or "HKD"),
+                "category_id": str(arguments.get("category_id") or ""),
             },
+            impact_snapshot={"budget_amount": arguments.get("amount")},
         )
-        return _proposal_output(record, summary="Create budget proposal")
 
     async def propose_subscription(
         arguments: dict[str, Any],
@@ -782,19 +1177,25 @@ def create_ledger_proposal_tools(
         if arguments.get("category_id"):
             await _assert_category_exists(str(arguments["category_id"]))
         date.fromisoformat(str(arguments["next_billing_date"]))
-        record = await proposal_service.create_proposal(
-            session_id=context.session_id,
-            actor=context.actor,
+        return await _grouped_single_item_result(
+            context=context,
             action_type="create_subscription",
+            kind="create_subscription",
+            title="1 subscription ready",
+            group_summary="Review and approve the subscription below.",
+            item_summary=str(arguments.get("name") or "Subscription").strip() or "Subscription",
+            tool_summary="Create subscription proposal",
             payload=dict(arguments),
-            impact_snapshot={"monthly_commitment": arguments.get("amount")},
-            summary="Create subscription proposal",
             details={
                 "name": str(arguments.get("name") or ""),
                 "currency": str(arguments.get("currency") or "HKD"),
+                "frequency": str(arguments.get("frequency") or "monthly"),
+                "next_billing_date": str(arguments.get("next_billing_date") or ""),
+                "account_id": str(arguments.get("account_id") or ""),
+                "category_id": str(arguments.get("category_id") or ""),
             },
+            impact_snapshot={"monthly_commitment": arguments.get("amount")},
         )
-        return _proposal_output(record, summary="Create subscription proposal")
 
     async def propose_installment(
         arguments: dict[str, Any],
@@ -814,19 +1215,26 @@ def create_ledger_proposal_tools(
         date.fromisoformat(str(arguments["start_date"]))
         if arguments.get("next_due_date"):
             date.fromisoformat(str(arguments["next_due_date"]))
-        record = await proposal_service.create_proposal(
-            session_id=context.session_id,
-            actor=context.actor,
+        return await _grouped_single_item_result(
+            context=context,
             action_type="create_installment",
+            kind="create_installment",
+            title="1 installment ready",
+            group_summary="Review and approve the installment below.",
+            item_summary=str(arguments.get("name") or "Installment").strip() or "Installment",
+            tool_summary="Create installment proposal",
             payload=dict(arguments),
-            impact_snapshot={"total_amount": arguments.get("total_amount")},
-            summary="Create installment proposal",
             details={
                 "name": str(arguments.get("name") or ""),
                 "currency": str(arguments.get("currency") or "HKD"),
+                "frequency": str(arguments.get("frequency") or "monthly"),
+                "start_date": str(arguments.get("start_date") or ""),
+                "next_due_date": str(arguments.get("next_due_date") or ""),
+                "account_id": str(arguments.get("account_id") or ""),
+                "category_id": str(arguments.get("category_id") or ""),
             },
+            impact_snapshot={"total_amount": arguments.get("total_amount")},
         )
-        return _proposal_output(record, summary="Create installment proposal")
 
     async def propose_savings_transfer(
         arguments: dict[str, Any],
@@ -847,21 +1255,26 @@ def create_ledger_proposal_tools(
         await _assert_piggy_bank_exists(str(arguments.get("piggy_bank_id") or ""))
         await _assert_account_exists(str(arguments.get("from_account_id") or ""))
         await _assert_account_exists(str(arguments.get("to_account_id") or ""))
-        record = await proposal_service.create_proposal(
-            session_id=context.session_id,
-            actor=context.actor,
+        return await _grouped_single_item_result(
+            context=context,
             action_type="savings_transfer",
+            kind="savings_transfer",
+            title="1 savings transfer ready",
+            group_summary="Review and approve the savings transfer below.",
+            item_summary="Savings transfer",
+            tool_summary="Create savings transfer proposal",
             payload=dict(arguments),
+            details={
+                "piggy_bank_id": str(arguments.get("piggy_bank_id") or ""),
+                "direction": str(arguments.get("direction") or "add"),
+                "from_account_id": str(arguments.get("from_account_id") or ""),
+                "to_account_id": str(arguments.get("to_account_id") or ""),
+            },
             impact_snapshot={
                 "direction": str(arguments.get("direction") or "add"),
                 "amount": arguments.get("amount"),
             },
-            summary="Create savings transfer proposal",
-            details={
-                "piggy_bank_id": str(arguments.get("piggy_bank_id") or ""),
-            },
         )
-        return _proposal_output(record, summary="Create savings transfer proposal")
 
     return tools, {
         "propose_transactions": propose_transactions,

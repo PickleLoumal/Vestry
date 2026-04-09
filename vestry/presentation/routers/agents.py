@@ -306,6 +306,42 @@ async def approve_all_proposal_group(
     return ProposalGroupResponse(proposal_group=document_to_proposal_group_api(doc))
 
 
+@router.post(
+    "/proposal-groups/{group_id}/reject-all",
+    dependencies=[Depends(verify_bearer_token)],
+    response_model=ProposalGroupResponse,
+)
+async def reject_all_proposal_group(
+    group_id: str,
+    body: ProposalApproveAllRequest,
+    actor: Annotated[str, Depends(verify_bearer_token)],
+    proposal_service: Annotated[object, Depends(get_proposal_service)],
+) -> ProposalGroupResponse:
+    reject_all = getattr(proposal_service, "reject_all", None)
+    if not callable(reject_all):
+        raise HTTPException(status_code=503, detail="Proposal groups are not available")
+    try:
+        doc = await reject_all(  # type: ignore[misc]
+            group_id,
+            actor=actor,
+            expected_version=body.expected_version,
+        )
+    except ProposalVersionConflictError as exc:
+        return JSONResponse(
+            status_code=409,
+            content={
+                "detail": "version_conflict",
+                "proposal_group": document_to_proposal_group_api(exc.document),
+            },
+        )  # type: ignore[return-value]
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+    return ProposalGroupResponse(proposal_group=document_to_proposal_group_api(doc))
+
+
 @router.patch(
     "/proposal-groups/{group_id}/items/{item_id}",
     dependencies=[Depends(verify_bearer_token)],

@@ -18,39 +18,57 @@ vi.mock('../ThinkingBlock', () => ({
   ),
 }))
 
-vi.mock('../ApprovalCard', () => ({
-  ApprovalCard: ({
-    approval,
-    onDecision,
-  }: {
-    approval: { proposal_id: string; summary: string }
-    onDecision?: (proposalId: string, approved: boolean) => Promise<void> | void
-  }) => (
-    <div data-testid={`approval-${approval.proposal_id}`}>
-      <span>{approval.summary}</span>
-      <button
-        type="button"
-        onClick={() => {
-          void onDecision?.(approval.proposal_id, true)
-        }}
-      >
-        approve {approval.proposal_id}
-      </button>
-    </div>
-  ),
-}))
-
 vi.mock('../ToolPermissionCard', () => ({
   ToolPermissionCard: ({
     permission,
+    proposalGroup,
     onDecision,
+    onApproveProposalGroup,
+    onRejectProposalGroup,
   }: {
-    permission: { callId: string; toolName: string; status: string }
+    permission?: { callId: string; toolName: string; status: string }
+    proposalGroup?: { group_id: string; status: string }
     onDecision?: (callId: string, approved: boolean) => Promise<void> | void
+    onApproveProposalGroup?: (
+      messageId: number,
+      groupId: string,
+      version: number
+    ) => Promise<void> | void
+    onRejectProposalGroup?: (
+      messageId: number,
+      groupId: string,
+      version: number
+    ) => Promise<void> | void
   }) => (
-    <div data-testid={`tool-permission-${permission.callId}`}>
-      {permission.toolName}:{permission.status}
-      {onDecision ? (
+    <div
+      data-testid={
+        proposalGroup
+          ? `proposal-group-${proposalGroup.group_id}`
+          : `tool-permission-${permission?.callId ?? 'unknown'}`
+      }
+    >
+      {proposalGroup ? `group:${proposalGroup.status}` : `${permission?.toolName}:${permission?.status}`}
+      {proposalGroup && onApproveProposalGroup ? (
+        <button
+          type="button"
+          onClick={() => {
+            void onApproveProposalGroup(42, proposalGroup.group_id, 3)
+          }}
+        >
+          approve group {proposalGroup.group_id}
+        </button>
+      ) : null}
+      {proposalGroup && onRejectProposalGroup ? (
+        <button
+          type="button"
+          onClick={() => {
+            void onRejectProposalGroup(42, proposalGroup.group_id, 3)
+          }}
+        >
+          reject group {proposalGroup.group_id}
+        </button>
+      ) : null}
+      {permission && onDecision ? (
         <button
           type="button"
           onClick={() => {
@@ -177,21 +195,38 @@ const buildMessage = (overrides: Partial<ChatMessage> = {}): ChatMessage => ({
       source_type: 'web',
     },
   ],
-  approvals: [
+  proposalGroups: [
     {
-      proposal_id: 'proposal-1',
-      action_type: 'create_transaction',
-      summary: 'Record runway adjustment',
-      details: { amount: 42 },
-      impact: { cash_delta: -42 },
+      group_id: 'group-1',
+      kind: 'transaction_batch',
       status: 'pending',
-      executionResult: null,
+      title: '1 transaction ready',
+      summary: 'Review and approve the transaction below.',
+      version: 3,
+      items: [
+        {
+          item_id: 'item-1',
+          display_order: 1,
+          action_type: 'create_transaction',
+          status: 'pending',
+          execution_result: null,
+          legacy_proposal_id: 'proposal-1',
+          current_revision: {
+            revision_id: 'rev-1',
+            summary: 'Record runway adjustment',
+            details: { amount: 42 },
+            impact_snapshot: { cash_delta: -42 },
+            payload: { description: 'Record runway adjustment', amount: 42, currency: 'HKD' },
+            status: 'pending',
+          },
+        },
+      ],
     },
   ],
   toolPermissions: [
     {
       callId: 'call-1',
-      toolName: 'propose_transaction',
+      toolName: 'delete_transaction',
       arguments: { amount: 42 },
       decision: 'ask',
       status: 'pending',
@@ -217,14 +252,16 @@ describe('StructuredStrategistRow', () => {
   it('renders structured strategist surfaces and delegates callbacks', async () => {
     const { StructuredStrategistRow } = await import('../StructuredStrategistRow')
     const onFactSelect = vi.fn()
-    const onApprovalDecision = vi.fn()
+    const onApproveProposalGroup = vi.fn()
+    const onRejectProposalGroup = vi.fn()
     const onToolPermissionDecision = vi.fn()
 
     render(
       <StructuredStrategistRow
         msg={buildMessage()}
         onFactSelect={onFactSelect}
-        onApprovalDecision={onApprovalDecision}
+        onApproveProposalGroup={onApproveProposalGroup}
+        onRejectProposalGroup={onRejectProposalGroup}
         onToolPermissionDecision={onToolPermissionDecision}
       />
     )
@@ -238,8 +275,9 @@ describe('StructuredStrategistRow', () => {
       'scope:message-42|selected:none|facts:fact-1'
     )
     expect(screen.getByTestId('tool-permission-call-1')).toHaveTextContent(
-      'propose_transaction:pending'
+      'delete_transaction:pending'
     )
+    expect(screen.getByTestId('proposal-group-group-1')).toHaveTextContent('group:pending')
     expect(screen.getByText('1 source')).toBeInTheDocument()
     expect(screen.getByTitle('example.com')).toHaveAttribute(
       'href',
@@ -249,8 +287,11 @@ describe('StructuredStrategistRow', () => {
     fireEvent.click(screen.getByRole('button', { name: 'select fact' }))
     expect(onFactSelect).toHaveBeenCalledWith(42, 'fact-1')
 
-    fireEvent.click(screen.getByRole('button', { name: 'approve proposal-1' }))
-    expect(onApprovalDecision).toHaveBeenCalledWith(42, 'proposal-1', true)
+    fireEvent.click(screen.getByRole('button', { name: 'approve group group-1' }))
+    expect(onApproveProposalGroup).toHaveBeenCalledWith(42, 'group-1', 3)
+
+    fireEvent.click(screen.getByRole('button', { name: 'reject group group-1' }))
+    expect(onRejectProposalGroup).toHaveBeenCalledWith(42, 'group-1', 3)
 
     fireEvent.click(screen.getByRole('button', { name: 'allow call-1' }))
     expect(onToolPermissionDecision).toHaveBeenCalledWith(
@@ -268,10 +309,8 @@ describe('StructuredStrategistRow', () => {
         msg={buildMessage({
           isLoading: true,
           sseComplete: false,
-          approvals: [],
         })}
         onFactSelect={vi.fn()}
-        onApprovalDecision={vi.fn()}
         onToolPermissionDecision={vi.fn()}
       />
     )
@@ -293,12 +332,10 @@ describe('StructuredStrategistRow', () => {
           content: 'Analysis complete.',
           parts: [],
           facts: [],
-          approvals: [],
           formulas: {},
           sources: [],
         })}
         onFactSelect={vi.fn()}
-        onApprovalDecision={vi.fn()}
         onToolPermissionDecision={vi.fn()}
       />
     )
@@ -309,7 +346,7 @@ describe('StructuredStrategistRow', () => {
     )
   })
 
-  it('does not expose tool permission actions for history-replayed pending cards', async () => {
+  it('exposes tool permission actions after history hydrate (sseComplete omitted)', async () => {
     const { StructuredStrategistRow } = await import('../StructuredStrategistRow')
 
     render(
@@ -319,7 +356,7 @@ describe('StructuredStrategistRow', () => {
           toolPermissions: [
             {
               callId: '2',
-              toolName: 'propose_transaction',
+              toolName: 'delete_transaction',
               arguments: { amount: 88.2 },
               decision: 'ask',
               status: 'pending',
@@ -329,12 +366,63 @@ describe('StructuredStrategistRow', () => {
           ],
         })}
         onFactSelect={vi.fn()}
-        onApprovalDecision={vi.fn()}
         onToolPermissionDecision={vi.fn()}
       />
     )
 
     expect(screen.getByTestId('tool-permission-2')).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'allow 2' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'allow 2' })).toBeInTheDocument()
+  })
+
+  it('hides resolved tool permission echo with empty arguments on follow-up assistant turn', async () => {
+    const { StructuredStrategistRow } = await import('../StructuredStrategistRow')
+
+    render(
+      <StructuredStrategistRow
+        msg={buildMessage({
+          toolPermissions: [
+            {
+              callId: 'call-echo',
+              toolName: 'delete_transaction',
+              arguments: {},
+              decision: 'allow',
+              status: 'allowed',
+              reason: 'User approved the action.',
+              matchedRule: 'user-decision',
+            },
+          ],
+        })}
+        onFactSelect={vi.fn()}
+        onToolPermissionDecision={vi.fn()}
+      />
+    )
+
+    expect(screen.queryByTestId('tool-permission-call-echo')).not.toBeInTheDocument()
+  })
+
+  it('still shows resolved tool permission when arguments were preserved', async () => {
+    const { StructuredStrategistRow } = await import('../StructuredStrategistRow')
+
+    render(
+      <StructuredStrategistRow
+        msg={buildMessage({
+          toolPermissions: [
+            {
+              callId: 'call-kept',
+              toolName: 'delete_transaction',
+              arguments: { amount: 12 },
+              decision: 'allow',
+              status: 'allowed',
+              reason: 'User approved the action.',
+              matchedRule: 'user-decision',
+            },
+          ],
+        })}
+        onFactSelect={vi.fn()}
+        onToolPermissionDecision={vi.fn()}
+      />
+    )
+
+    expect(screen.getByTestId('tool-permission-call-kept')).toBeInTheDocument()
   })
 })

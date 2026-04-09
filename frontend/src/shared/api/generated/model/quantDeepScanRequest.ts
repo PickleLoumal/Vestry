@@ -7,6 +7,7 @@
  */
 import type { QuantDeepScanRequestFxRates } from './quantDeepScanRequestFxRates'
 import type { QuantDeepScanRequestAccountId } from './quantDeepScanRequestAccountId'
+import type { QuantDeepScanRequestTag } from './quantDeepScanRequestTag'
 
 /**
  * Request parameters for Quant deep scan.
@@ -52,4 +53,6 @@ export interface QuantDeepScanRequest {
    * @maximum 365
    */
   account_activity_days?: number
+  /** Optional business tag filter (matches stored transaction tags / aliases); omit for all activity. */
+  tag?: QuantDeepScanRequestTag
 }

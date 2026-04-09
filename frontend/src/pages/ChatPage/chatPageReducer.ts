@@ -13,14 +13,12 @@ import {
   deriveMarkdownFromParts,
   ensureAnalysisParts,
   formatReasoningTokenSummary,
-  upsertApprovalRequests,
   upsertFactRows,
   upsertProposalGroups,
   upsertSourceRows,
   upsertToolPermissions,
 } from './chatStreamUtils'
 import type {
-  ApprovalRequest,
   ChatMessage,
   ProposalGroupView,
   ThinkingTimelineEvent,
@@ -35,7 +33,6 @@ export interface CommitAssistantDonePayload {
   facts: FactRow[]
   verifiedClaims: VerifiedClaim[]
   sources: SourceRow[]
-  approvals: ApprovalRequest[]
   proposalGroups: ProposalGroupView[]
   usage: UsageSummary | null
   durationMs: number | null
@@ -43,13 +40,6 @@ export interface CommitAssistantDonePayload {
   formulaFactIds: ChatMessage['formulaFactIds']
   timestamp: string
   ref: string
-}
-
-export interface ApplyApprovalDecisionPayload {
-  messageId: number
-  proposalId: string
-  status: 'approved' | 'rejected' | 'pending'
-  executionResult: Record<string, unknown> | null
 }
 
 export type ChatPageAction =
@@ -63,7 +53,6 @@ export type ChatPageAction =
   | { type: 'append_reasoning_text'; messageId: number; text: string }
   | { type: 'upsert_fact'; messageId: number; fact: FactRow }
   | { type: 'upsert_source'; messageId: number; source: SourceRow }
-  | { type: 'upsert_approval'; messageId: number; approval: ApprovalRequest }
   | { type: 'upsert_proposal_group'; messageId: number; group: ProposalGroupView }
   | { type: 'upsert_tool_permission'; messageId: number; permission: ToolPermissionState }
   | { type: 'append_text_part'; messageId: number; text: string }
@@ -71,7 +60,6 @@ export type ChatPageAction =
   | { type: 'commit_assistant_done'; payload: CommitAssistantDonePayload }
   | { type: 'commit_assistant_error'; messageId: number; errorMessage: string }
   | { type: 'mark_sse_complete'; messageId: number }
-  | { type: 'apply_approval_decision'; payload: ApplyApprovalDecisionPayload }
 
 const appendMessage = (state: ChatHistoryState, message: ChatMessage): ChatHistoryState => [
   ...state,
@@ -128,7 +116,6 @@ const commitAssistantDone = (
     facts: nextFacts,
     verifiedClaims: payload.verifiedClaims ?? [],
     sources: payload.sources ?? [],
-    approvals: payload.approvals ?? [],
     proposalGroups: payload.proposalGroups ?? message.proposalGroups ?? [],
     usage: payload.usage ?? null,
     durationMs: payload.durationMs ?? null,
@@ -186,11 +173,6 @@ export const chatPageActions = {
     messageId,
     source,
   }),
-  upsertApproval: (messageId: number, approval: ApprovalRequest): ChatPageAction => ({
-    type: 'upsert_approval',
-    messageId,
-    approval,
-  }),
   upsertProposalGroup: (messageId: number, group: ProposalGroupView): ChatPageAction => ({
     type: 'upsert_proposal_group',
     messageId,
@@ -223,10 +205,6 @@ export const chatPageActions = {
   markSseComplete: (messageId: number): ChatPageAction => ({
     type: 'mark_sse_complete',
     messageId,
-  }),
-  applyApprovalDecision: (payload: ApplyApprovalDecisionPayload): ChatPageAction => ({
-    type: 'apply_approval_decision',
-    payload,
   }),
 }
 
@@ -278,12 +256,6 @@ export const chatPageReducer = (
         sources: upsertSourceRows(message.sources, action.source),
       }))
 
-    case 'upsert_approval':
-      return updateMessageById(state, action.messageId, (message) => ({
-        ...message,
-        approvals: upsertApprovalRequests(message.approvals, action.approval),
-      }))
-
     case 'upsert_proposal_group':
       return updateMessageById(state, action.messageId, (message) => ({
         ...message,
@@ -325,7 +297,6 @@ export const chatPageReducer = (
         parts: EMPTY_PARTS,
         facts: [],
         sources: [],
-        approvals: [],
         proposalGroups: [],
         usage: null,
         durationMs: null,
@@ -335,39 +306,8 @@ export const chatPageReducer = (
       return updateMessageById(state, action.messageId, (message) => ({
         ...message,
         sseComplete: true,
+        isLoading: false,
       }))
-
-    case 'apply_approval_decision':
-      return updateMessageById(state, action.payload.messageId, (message) => {
-        const nextApprovals = (message.approvals ?? []).map((approval) =>
-          approval.proposal_id === action.payload.proposalId
-            ? {
-                ...approval,
-                status: action.payload.status,
-                executionResult: action.payload.executionResult,
-              }
-            : approval
-        )
-        const itemStatus =
-          action.payload.status === 'approved'
-            ? 'approved'
-            : action.payload.status === 'rejected'
-              ? 'rejected'
-              : 'pending'
-        const nextGroups = (message.proposalGroups ?? []).map((g) => ({
-          ...g,
-          items: g.items.map((it) =>
-            it.legacy_proposal_id === action.payload.proposalId
-              ? {
-                  ...it,
-                  status: itemStatus,
-                  execution_result: action.payload.executionResult,
-                }
-              : it
-          ),
-        }))
-        return { ...message, approvals: nextApprovals, proposalGroups: nextGroups }
-      })
 
     default:
       return state

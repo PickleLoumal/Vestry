@@ -4063,6 +4063,12 @@ export const quantDeepscanQuantDeepscanPostBody = zod
       .max(quantDeepscanQuantDeepscanPostBodyAccountActivityDaysMax)
       .default(quantDeepscanQuantDeepscanPostBodyAccountActivityDaysDefault)
       .describe('Calendar days of daily account_activity when account_id is set'),
+    tag: zod
+      .union([zod.string(), zod.null()])
+      .optional()
+      .describe(
+        'Optional business tag filter (matches stored transaction tags / aliases); omit for all activity.'
+      ),
   })
   .describe('Request parameters for Quant deep scan.')
 
@@ -4085,6 +4091,9 @@ export const quantDeepscanQuantDeepscanPostResponseMetricsAccountActivityDaysIte
 export const quantDeepscanQuantDeepscanPostResponseMetricsExpenseOverview1mDailyAverageExpenseDefault = 0
 export const quantDeepscanQuantDeepscanPostResponseMetricsExpenseOverview1mCurrentWindowTotalExpenseDefault = 0
 export const quantDeepscanQuantDeepscanPostResponseMetricsExpenseOverview1mPriorWindowTotalExpenseDefault = 0
+export const quantDeepscanQuantDeepscanPostResponseMetricsIncomeOverview1mDailyAverageIncomeDefault = 0
+export const quantDeepscanQuantDeepscanPostResponseMetricsIncomeOverview1mCurrentWindowTotalIncomeDefault = 0
+export const quantDeepscanQuantDeepscanPostResponseMetricsIncomeOverview1mPriorWindowTotalIncomeDefault = 0
 export const quantDeepscanQuantDeepscanPostResponseMetricsExpenseChartAveragesOneMonthDailyDefault = 0
 export const quantDeepscanQuantDeepscanPostResponseMetricsExpenseChartAveragesThreeMonthDefault = 0
 export const quantDeepscanQuantDeepscanPostResponseMetricsExpenseChartAveragesSixMonthDefault = 0
@@ -4092,6 +4101,8 @@ export const quantDeepscanQuantDeepscanPostResponseMetricsExpenseChartAveragesOn
 export const quantDeepscanQuantDeepscanPostResponseMetricsExpenseChartAveragesAllMonthsDefault = 0
 export const quantDeepscanQuantDeepscanPostResponseMetricsExpenseMtdMonthCurrentMtdExpenseDefault = 0
 export const quantDeepscanQuantDeepscanPostResponseMetricsExpenseMtdMonthPriorMtdExpenseDefault = 0
+export const quantDeepscanQuantDeepscanPostResponseMetricsIncomeMtdMonthCurrentMtdIncomeDefault = 0
+export const quantDeepscanQuantDeepscanPostResponseMetricsIncomeMtdMonthPriorMtdIncomeDefault = 0
 
 export const quantDeepscanQuantDeepscanPostResponse = zod
   .object({
@@ -4469,6 +4480,75 @@ export const quantDeepscanQuantDeepscanPostResponse = zod
             zod.null(),
           ])
           .optional(),
+        income_overview_1m: zod
+          .union([
+            zod
+              .object({
+                days: zod
+                  .array(
+                    zod
+                      .object({
+                        date: zod.string().describe('ISO date YYYY-MM-DD'),
+                        income: zod.number().describe('Income on this calendar day'),
+                        prior_period_income: zod
+                          .number()
+                          .describe(
+                            'Income on the day 30 calendar days earlier (prior rolling window)'
+                          ),
+                        by_category: zod
+                          .array(
+                            zod
+                              .object({
+                                category_path: zod
+                                  .string()
+                                  .describe(
+                                    'Ledger category path; used client-side for icon / label'
+                                  ),
+                                amount: zod.number().describe('Amount in base currency that day'),
+                                category_id: zod
+                                  .union([zod.string(), zod.null()])
+                                  .optional()
+                                  .describe(
+                                    'Ledger category UUID when known; aligns breakdown with transaction rows'
+                                  ),
+                                icon_key: zod
+                                  .union([zod.string(), zod.null()])
+                                  .optional()
+                                  .describe(
+                                    'Persisted Lucide icon name from Category row; matches transaction list'
+                                  ),
+                              })
+                              .describe(
+                                'Per-category expense for a single day (overview breakdown).'
+                              )
+                          )
+                          .optional()
+                          .describe('Breakdown by category for this day, largest amounts first'),
+                      })
+                      .describe(
+                        'One day in the rolling 30-day income overview (ledger base currency).'
+                      )
+                  )
+                  .optional(),
+                daily_average_income: zod
+                  .number()
+                  .optional()
+                  .describe('Mean daily income across the 30-day window'),
+                current_window_total_income: zod
+                  .number()
+                  .optional()
+                  .describe('Sum of daily income in the current 30-day window'),
+                prior_window_total_income: zod
+                  .number()
+                  .optional()
+                  .describe('Sum of daily income in the immediately preceding 30-day window'),
+              })
+              .describe(
+                'Daily income series for the overview 1M tab (mirror of expense overview).'
+              ),
+            zod.null(),
+          ])
+          .optional(),
         expense_chart_averages: zod
           .union([
             zod
@@ -4517,6 +4597,27 @@ export const quantDeepscanQuantDeepscanPostResponse = zod
               })
               .describe(
                 'Current calendar month-to-date expense vs same day-range in the previous month.'
+              ),
+            zod.null(),
+          ])
+          .optional(),
+        income_mtd_month: zod
+          .union([
+            zod
+              .object({
+                current_mtd_income: zod
+                  .number()
+                  .optional()
+                  .describe('Sum of income from month-start through today (base currency)'),
+                prior_mtd_income: zod
+                  .number()
+                  .optional()
+                  .describe(
+                    "Sum of income from prior month 1st through the matching calendar day (clamped to that month's length)"
+                  ),
+              })
+              .describe(
+                'Current calendar month-to-date income vs same day-range in the previous month.'
               ),
             zod.null(),
           ])
@@ -4656,6 +4757,29 @@ export const approveAllProposalGroupAgentsProposalGroupsGroupIdApproveAllPostBod
   .describe('Request body for batch-approving all pending rows in a proposal group.')
 
 export const approveAllProposalGroupAgentsProposalGroupsGroupIdApproveAllPostResponse = zod
+  .object({
+    proposal_group: zod.record(zod.string(), zod.unknown()),
+  })
+  .describe('API projection of grouped proposal state.')
+
+/**
+ * @summary Reject All Proposal Group
+ */
+export const rejectAllProposalGroupAgentsProposalGroupsGroupIdRejectAllPostParams = zod.object({
+  group_id: zod.string(),
+})
+
+export const rejectAllProposalGroupAgentsProposalGroupsGroupIdRejectAllPostHeader = zod.object({
+  authorization: zod.string().describe('Bearer token for authentication'),
+})
+
+export const rejectAllProposalGroupAgentsProposalGroupsGroupIdRejectAllPostBody = zod
+  .object({
+    expected_version: zod.number(),
+  })
+  .describe('Request body for batch-approving all pending rows in a proposal group.')
+
+export const rejectAllProposalGroupAgentsProposalGroupsGroupIdRejectAllPostResponse = zod
   .object({
     proposal_group: zod.record(zod.string(), zod.unknown()),
   })

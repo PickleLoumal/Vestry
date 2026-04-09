@@ -1,4 +1,5 @@
 import {
+  BarElement,
   CategoryScale,
   Chart as ChartJS,
   Filler,
@@ -10,12 +11,13 @@ import {
 } from 'chart.js'
 import { spendingCrosshairPlugin } from './spendingCrosshairPlugin'
 
-/** Register once for all Line charts via react-chartjs-2. Safe to import from multiple modules. */
+/** Register once for Line/Bar charts via react-chartjs-2. Safe to import from multiple modules. */
 ChartJS.register(
   CategoryScale,
   LinearScale,
   PointElement,
   LineElement,
+  BarElement,
   Tooltip,
   Legend,
   Filler,

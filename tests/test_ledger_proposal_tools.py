@@ -6,13 +6,15 @@ import pytest
 
 
 @pytest.mark.asyncio
-async def test_create_all_tools_registers_proposal_tools_and_creates_transaction_proposal(monkeypatch) -> None:
+async def test_all_tools_register_proposal_transaction_flow(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     from vestry.agents.ledger import tools as ledger_tools
     from vestry.application.services.proposals import ProposalService
     from vestry.application.services.proposals_store import InMemoryProposalStore
     from vestry.orchestrator.tools import create_all_tools
 
-    async def _tx(payload: dict[str, object]) -> dict[str, object]:
+    async def _tx(_payload: dict[str, object]) -> dict[str, object]:
         return {"transaction_id": "tx_123", "success": True}
 
     proposal_service = ProposalService(
@@ -31,7 +33,11 @@ async def test_create_all_tools_registers_proposal_tools_and_creates_transaction
         proposal_service=proposal_service,
     )
 
-    tool_names = {tool["name"] for tool in registry.tools if tool.get("type") == "function"}
+    tool_names = {
+        tool["name"]
+        for tool in registry.tools
+        if tool.get("type") == "function"
+    }
     assert {
         "propose_transactions",
         "propose_transaction",
@@ -77,7 +83,7 @@ async def test_propose_transactions_batch_creates_one_group(monkeypatch) -> None
     from vestry.application.services.proposals_store import InMemoryProposalStore
     from vestry.orchestrator.tools import create_all_tools
 
-    async def _tx(payload: dict[str, object]) -> dict[str, object]:
+    async def _tx(_payload: dict[str, object]) -> dict[str, object]:
         return {"ok": True}
 
     proposal_service = ProposalService(
@@ -127,3 +133,102 @@ async def test_propose_transactions_batch_creates_one_group(monkeypatch) -> None
     assert "proposal" not in result
     pg = result["proposal_group"]
     assert len(pg["items"]) == 2
+
+
+@pytest.mark.asyncio
+async def test_habit_fills_empty_account_and_category(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from vestry.agents.ledger import tools as ledger_tools
+    from vestry.application.services.habit import HabitDefaults, HabitService
+
+    acc_id = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+    cat_id = "bbbbbbbb-cccc-dddd-eeee-ffffffffffff"
+
+    class FakeRepo:
+        _ledger_id: str | None = None
+
+        async def get_all_accounts(self) -> list[dict[str, str]]:
+            return [{"id": acc_id, "name": "HSBC"}]
+
+        async def get_categories(self) -> list[dict[str, str]]:
+            return [{"id": cat_id, "name": "Dining", "type": "expense"}]
+
+    def _fake_repo() -> FakeRepo:
+        return FakeRepo()
+
+    monkeypatch.setattr(ledger_tools, "LedgerTransactionRepository", _fake_repo)
+
+    async def fake_get_defaults(
+        _self: HabitService,
+        description: str,
+        ledger_id: str | None = None,
+        **_kwargs: object,
+    ) -> HabitDefaults:
+        _ = description, ledger_id, _kwargs
+        return HabitDefaults(
+            account_name="HSBC",
+            category_name="Dining",
+            tags=["from-habit"],
+        )
+
+    monkeypatch.setattr(HabitService, "get_defaults", fake_get_defaults)
+
+    resolved, _acc, _cat = await ledger_tools._resolve_transaction_references(
+        {
+            "type": "expense",
+            "amount": 50,
+            "description": "coffee shop",
+        },
+    )
+
+    assert resolved["source_account_id"] == acc_id
+    assert resolved["category_id"] == cat_id
+    assert resolved.get("tags") == ["from-habit"]
+
+
+@pytest.mark.asyncio
+async def test_habit_does_not_override_ai_account_hint(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from vestry.agents.ledger import tools as ledger_tools
+    from vestry.application.services.habit import HabitDefaults, HabitService
+
+    acc_id = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+
+    class FakeRepo:
+        _ledger_id: str | None = None
+
+        async def get_all_accounts(self) -> list[dict[str, str]]:
+            return [{"id": acc_id, "name": "HSBC"}]
+
+        async def get_categories(self) -> list[dict[str, str]]:
+            return [{"id": "cat-1", "name": "Dining", "type": "expense"}]
+
+    def _fake_repo() -> FakeRepo:
+        return FakeRepo()
+
+    monkeypatch.setattr(ledger_tools, "LedgerTransactionRepository", _fake_repo)
+
+    async def fake_get_defaults(
+        _self: HabitService,
+        description: str,
+        ledger_id: str | None = None,
+        **_kwargs: object,
+    ) -> HabitDefaults:
+        _ = description, ledger_id, _kwargs
+        return HabitDefaults(account_name="HSBC", category_name="Dining")
+
+    monkeypatch.setattr(HabitService, "get_defaults", fake_get_defaults)
+
+    resolved, _a, _c = await ledger_tools._resolve_transaction_references(
+        {
+            "type": "expense",
+            "amount": 50,
+            "description": "coffee",
+            "source_account_id": "Citi",
+        },
+    )
+
+    # Habit must not stomp AI hint; name resolution still uses original arguments.
+    assert resolved["source_account_id"] == "Citi"

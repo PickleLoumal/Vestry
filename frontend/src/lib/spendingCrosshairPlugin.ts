@@ -16,11 +16,12 @@ export function setSpendingChartHoverIndex(chart: Chart, index: number | null): 
 
 const LINE = '#EAB308'
 
-export const spendingCrosshairPlugin: Plugin<'line'> = {
+export const spendingCrosshairPlugin: Plugin<'line' | 'bar'> = {
   id: 'spendingCrosshair',
   afterInit(chart) {
     const onLeave = () => {
       hoverIndexByChart.set(chart, null)
+      chart.canvas.style.cursor = 'default'
       const raw = chart.options.plugins as Record<string, unknown> | undefined
       const opts = raw?.spendingCrosshair as SpendingCrosshairPluginOptions | undefined
       opts?.onLeave?.()

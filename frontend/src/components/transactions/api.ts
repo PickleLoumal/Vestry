@@ -7,7 +7,13 @@
 
 import { customFetch } from '@/shared/api/fetcher'
 import type { QuantDeepScanRequest, QuantReport } from '@/shared/api/types'
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import {
+  keepPreviousData,
+  type QueryClient,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query'
 import type {
   AccountsForTypeResponse,
   TransactionCategoryBreakdownResponse,
@@ -37,11 +43,24 @@ export const transactionKeys = {
   accounts: (type: TransactionType) => ['accounts', 'forType', type] as const,
 }
 
+/**
+ * Chat sidebar calendar (`useTransactionsList`) + `AppLayoutSpendToolbar`
+ * (summary, quant deepscan, budget comparison) all refresh when these keys invalidate.
+ */
+export async function invalidateLedgerDerivedQueries(queryClient: QueryClient) {
+  await Promise.all([
+    queryClient.invalidateQueries({ queryKey: transactionKeys.all }),
+    queryClient.invalidateQueries({ queryKey: ['quant'] }),
+    queryClient.invalidateQueries({ queryKey: ['/budgets/comparison'] }),
+  ])
+}
+
 export const quantKeys = {
   deepscan: (params: {
     cashFlowMonths: number
     accountId?: string | null
     accountActivityDays?: number
+    tag?: string | null
   }) =>
     [
       'quant',
@@ -49,6 +68,7 @@ export const quantKeys = {
       params.cashFlowMonths,
       params.accountId ?? null,
       params.accountActivityDays ?? null,
+      params.tag ?? null,
     ] as const,
 }
 
@@ -148,19 +168,22 @@ export type UseQuantDeepscanOptions = {
   cashFlowMonths?: number
   accountId?: string | null
   accountActivityDays?: number
+  /** Business tag filter forwarded to `/quant/deepscan` (ledger SQL). */
+  tag?: string | null
   enabled?: boolean
 }
 
 function normalizeQuantDeepscanArgs(
   cashFlowMonthsOrOptions: number | UseQuantDeepscanOptions | undefined
 ): Required<Pick<UseQuantDeepscanOptions, 'cashFlowMonths' | 'accountActivityDays' | 'enabled'>> &
-  Pick<UseQuantDeepscanOptions, 'accountId'> {
+  Pick<UseQuantDeepscanOptions, 'accountId' | 'tag'> {
   if (typeof cashFlowMonthsOrOptions === 'number') {
     return {
       cashFlowMonths: cashFlowMonthsOrOptions,
       accountId: undefined,
       accountActivityDays: 30,
       enabled: true,
+      tag: undefined,
     }
   }
   const o = cashFlowMonthsOrOptions ?? {}
@@ -169,6 +192,7 @@ function normalizeQuantDeepscanArgs(
     accountId: o.accountId,
     accountActivityDays: o.accountActivityDays ?? 30,
     enabled: o.enabled ?? true,
+    tag: o.tag,
   }
 }
 
@@ -177,11 +201,17 @@ function normalizeQuantDeepscanArgs(
  * Pass `accountId` (+ optional `accountActivityDays`) to include `metrics.account_activity`.
  */
 export function useQuantDeepscan(cashFlowMonthsOrOptions: number | UseQuantDeepscanOptions = 3) {
-  const { cashFlowMonths, accountId, accountActivityDays, enabled } =
+  const { cashFlowMonths, accountId, accountActivityDays, enabled, tag } =
     normalizeQuantDeepscanArgs(cashFlowMonthsOrOptions)
+  const tagNorm = tag != null && String(tag).trim() !== '' ? String(tag).trim() : undefined
 
   return useQuery({
-    queryKey: quantKeys.deepscan({ cashFlowMonths, accountId, accountActivityDays }),
+    queryKey: quantKeys.deepscan({
+      cashFlowMonths,
+      accountId,
+      accountActivityDays,
+      tag: tagNorm ?? null,
+    }),
     queryFn: async () => {
       const body: QuantDeepScanRequest = {
         limit: 500,
@@ -193,6 +223,9 @@ export function useQuantDeepscan(cashFlowMonthsOrOptions: number | UseQuantDeeps
       if (accountId) {
         body.account_id = accountId
         body.account_activity_days = accountActivityDays
+      }
+      if (tagNorm) {
+        body.tag = tagNorm
       }
       return customFetch<QuantReport>('/quant/deepscan', {
         method: 'POST',
@@ -207,9 +240,13 @@ export function useQuantDeepscan(cashFlowMonthsOrOptions: number | UseQuantDeeps
 /**
  * Fetch accounts suitable for a transaction type.
  */
-export function useAccountsForType(type: TransactionType) {
+export function useAccountsForType(
+  type: TransactionType,
+  options?: { enabled?: boolean }
+) {
   return useQuery({
     queryKey: transactionKeys.accounts(type),
+    enabled: options?.enabled ?? true,
     queryFn: async () => {
       return customFetch<AccountsForTypeResponse>(
         `/transactions/accounts/for-type?transaction_type=${type}`,
@@ -233,10 +270,7 @@ export function useCreateTransaction() {
         body: request,
       }),
     onSuccess: () => {
-      // Invalidate transactions list to refetch
-      queryClient.invalidateQueries({ queryKey: transactionKeys.all })
-      // Also invalidate quant data since totals changed
-      queryClient.invalidateQueries({ queryKey: ['quant'] })
+      void invalidateLedgerDerivedQueries(queryClient)
     },
   })
 }
@@ -254,8 +288,7 @@ export function useUpdateTransaction() {
         body: request,
       }),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: transactionKeys.all })
-      queryClient.invalidateQueries({ queryKey: ['quant'] })
+      void invalidateLedgerDerivedQueries(queryClient)
     },
   })
 }
@@ -284,8 +317,7 @@ export function useDeleteTransaction() {
       return customFetch<TransactionDeleteResponse>(`/transactions/${id}`, { method: 'DELETE' })
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: transactionKeys.all })
-      queryClient.invalidateQueries({ queryKey: ['quant'] })
+      void invalidateLedgerDerivedQueries(queryClient)
     },
   })
 }

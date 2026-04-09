@@ -1,3 +1,4 @@
+import { invalidateLedgerDerivedQueries } from '@/components/transactions/api'
 import { customFetch } from '@/shared/api/fetcher'
 import type {
   SubscriptionAutoPostResponse,
@@ -86,7 +87,7 @@ export function useRunAutoPost() {
       }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: subscriptionKeys.all })
-      queryClient.invalidateQueries({ queryKey: ['transactions'] })
+      void invalidateLedgerDerivedQueries(queryClient)
     },
   })
 }

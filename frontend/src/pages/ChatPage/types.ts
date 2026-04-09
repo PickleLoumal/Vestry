@@ -6,7 +6,6 @@ import type { ChatResponse } from '@/shared/api'
 // Import streaming types for thinking chain + verification
 import type {
   AnalysisPart,
-  ApprovalRow,
   DataReference,
   FactRow,
   FormulaFactIds,
@@ -29,11 +28,6 @@ export type ReasoningDeltaEvent = {
 }
 
 export type ThinkingTimelineEvent = LogChunk | ReasoningDeltaEvent
-
-export type ApprovalRequest = ApprovalRow & {
-  status?: 'pending' | 'approved' | 'rejected'
-  executionResult?: Record<string, unknown> | null
-}
 
 /** Grouped transaction proposals from tool output or session history (snake_case, API-aligned). */
 export type ProposalRevisionView = {
@@ -114,8 +108,6 @@ export interface ChatMessage {
   verifiedClaims?: VerifiedClaim[]
   /** Structured external sources emitted by native tools */
   sources?: SourceRow[]
-  /** Approval cards for pending ledger mutations */
-  approvals?: ApprovalRequest[]
   /** Grouped bookkeeping proposals (batch transaction table) */
   proposalGroups?: ProposalGroupView[]
   /** Permission cards for tool calls gated by runtime policy */

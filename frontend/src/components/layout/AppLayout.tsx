@@ -1,3 +1,4 @@
+import NumberFlow from '@number-flow/react'
 import { Button } from '@/components/ui/Button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/Card'
 import { cn } from '@/lib/utils'
@@ -25,6 +26,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import '@/components/ui/GlobalNav.css'
 import type { AppLayoutChatOutletContext, ChatSessionPanelApi } from '@/components/layout/appLayoutChatOutletContext'
+import { AppLayoutSpendToolbar } from '@/components/layout/AppLayoutSpendToolbar'
 
 type RadixIcon = any
 
@@ -167,10 +169,11 @@ function getFormattedDate() {
   })
 }
 
-const formatChange = (change: number | null) => {
-  if (change === null) return '—'
-  const sign = change >= 0 ? '+' : ''
-  return `${sign}${change.toFixed(2)}%`
+const TOPBAR_TICK_PERCENT_FORMAT = {
+  style: 'percent' as const,
+  maximumFractionDigits: 2,
+  minimumFractionDigits: 2,
+  signDisplay: 'never' as const,
 }
 
 const TICKER_ROTATE_INTERVAL = 5000 // 5 seconds
@@ -240,7 +243,7 @@ function AppLayoutTopBar({
   return (
     <header
       className={cn(
-        'relative mb-3.5 flex h-10 w-full min-w-0 select-none items-center justify-between rounded-[10px] border border-zinc-200/50 bg-white/80 pl-4 pr-[30px] backdrop-blur-md'
+        'relative flex h-10 w-full min-w-0 select-none items-center justify-between rounded-[10px] border border-zinc-200/50 bg-white/80 pl-4 pr-4 backdrop-blur-md md:pr-6'
       )}
     >
       <div className="relative z-10 flex min-w-0 flex-1 items-center gap-4">
@@ -264,8 +267,14 @@ function AppLayoutTopBar({
                   {env.city && <span className="opacity-40">·</span>}
                   <span className="inline-flex items-center gap-1">
                     <WeatherIcon code={env.weatherCode} />
-                    <span className="tabular-nums leading-none">
-                      {env.temperature}°
+                    <span className="inline-flex items-baseline gap-0 leading-none">
+                      <NumberFlow
+                        value={env.temperature ?? 0}
+                        locales="en-HK"
+                        format={{ maximumFractionDigits: 0, minimumFractionDigits: 0 }}
+                        className="tabular-nums"
+                      />
+                      <span>°</span>
                     </span>
                   </span>
                 </>
@@ -283,12 +292,24 @@ function AppLayoutTopBar({
             <span className="text-zinc-600">{row.label}</span>
             <span
               className={cn(
-                'font-medium tabular-nums',
+                'inline-flex items-baseline gap-0 font-medium',
                 row.trend === 'up' ? 'text-emerald-600' : 'text-red-600'
               )}
             >
-              {formatChange(row.change ?? null)}
-              {row.trend === 'up' ? ' ↑' : ' ↓'}
+              {row.change == null || !Number.isFinite(row.change) ? (
+                <span className="tabular-nums">—</span>
+              ) : (
+                <>
+                  <span className="tabular-nums">{row.change >= 0 ? '+' : '−'}</span>
+                  <NumberFlow
+                    value={Math.abs(row.change) / 100}
+                    locales="en-HK"
+                    format={TOPBAR_TICK_PERCENT_FORMAT}
+                    className="tabular-nums"
+                  />
+                  <span aria-hidden>{row.trend === 'up' ? ' ↑' : ' ↓'}</span>
+                </>
+              )}
             </span>
           </div>
         ) : null}
@@ -483,14 +504,19 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
               <History className="size-4" strokeWidth={1.8} />
             </Button>
           ) : null}
-          <AppLayoutTopBar
-            currentDate={currentDate}
-            env={env}
-            marketLoading={marketLoading}
-            allTickerItems={allTickerItems}
-            safeIndex={safeIndex}
-            onOpenMobileMenu={toggleMobileMenu}
-          />
+          <div className="mb-3.5 flex w-full min-w-0 flex-row items-center gap-2">
+            <div className="min-w-0 flex-1 max-w-3xl">
+              <AppLayoutTopBar
+                currentDate={currentDate}
+                env={env}
+                marketLoading={marketLoading}
+                allTickerItems={allTickerItems}
+                safeIndex={safeIndex}
+                onOpenMobileMenu={toggleMobileMenu}
+              />
+            </div>
+            <AppLayoutSpendToolbar className="hidden min-w-0 shrink-0 md:ml-auto md:flex" />
+          </div>
         </div>
 
         <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">

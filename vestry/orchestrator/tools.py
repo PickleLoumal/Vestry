@@ -68,6 +68,7 @@ from vestry.orchestrator.tool_contract import (
     ToolDef,
     ToolDisplaySpec,
     ToolFactSpec,
+    ToolPermissionSpec,
     ToolResultSpec,
     ToolSemanticsSpec,
 )
@@ -1084,9 +1085,10 @@ def _proposal_tool_def(
         description_builder=description,
         semantics=ToolSemanticsSpec(
             is_read_only=lambda _request: False,
-            requires_user_interaction=True,
+            requires_user_interaction=False,
             is_concurrent_safe=lambda _ctx: False,
         ),
+        permissions=ToolPermissionSpec(check_permissions=lambda _ctx: "allow"),
         display=ToolDisplaySpec(
             user_facing_name=_tool_display_name(name),
             group="proposal",

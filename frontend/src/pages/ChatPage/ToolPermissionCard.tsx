@@ -1,41 +1,736 @@
-import { useState } from 'react'
-import type { ToolPermissionState } from './types'
+import { Fragment, useEffect, useMemo, useState } from 'react'
 
-interface ToolPermissionCardProps {
-  permission: ToolPermissionState
-  onDecision?: (callId: string, approved: boolean) => Promise<void> | void
+import { Pencil } from 'lucide-react'
+
+import { useAccountsForType } from '@/components/transactions/api'
+import { buildCategoryTree } from '@/components/transactions/categoryUi'
+import type {
+  AccountsForTypeResponse,
+  CategoryOption,
+  TransactionType,
+} from '@/components/transactions/types'
+import {
+  resolveBusinessTagOptions,
+  useTransactionBusinessTags,
+} from '@/components/transactions/useTransactionBusinessTags'
+import { Button } from '@/components/ui/Button'
+import { Card, CardContent, CardFooter, CardHeader, CardTitle } from '@/components/ui/Card'
+import { Badge } from '@/components/ui/badge'
+import {
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
+import { Separator } from '@/components/ui/separator'
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table'
+import { cn } from '@/lib/utils'
+import { useListCategoriesCategoriesGet } from '@/shared/api'
+
+import { proposalRowDisplayMeta } from './proposalTableDisplay'
+import type { ProposalGroupView, ProposalItemView, ToolPermissionState } from './types'
+
+type DraftValue = boolean | string
+type ProposalFieldKind = 'boolean' | 'date' | 'number' | 'select' | 'tags' | 'text'
+type ProposalFieldConfig = {
+  key: string
+  label: string
+  kind: ProposalFieldKind
+  options?: readonly string[]
+}
+type ProposalFieldRow = ProposalFieldConfig & {
+  value: string
 }
 
-const statusLabel = (status: ToolPermissionState['status']): string => {
+type PermissionCardProps = {
+  permission: ToolPermissionState
+  onDecision?: (callId: string, approved: boolean) => Promise<void> | void
+  proposalGroup?: never
+}
+
+type ProposalCardProps = {
+  proposalGroup: ProposalGroupView
+  messageId: number
+  canAct: boolean
+  onApproveProposalGroup?: (
+    messageId: number,
+    groupId: string,
+    version: number
+  ) => Promise<void> | void
+  onRejectProposalGroup?: (
+    messageId: number,
+    groupId: string,
+    version: number
+  ) => Promise<void> | void
+  onEditProposalGroupItem?: (
+    messageId: number,
+    groupId: string,
+    itemId: string,
+    version: number,
+    patch: Record<string, unknown>
+  ) => Promise<void> | void
+  permission?: never
+  onDecision?: never
+}
+
+export type ToolPermissionCardProps = PermissionCardProps | ProposalCardProps
+
+const PERMISSION_FIELD_ORDER = [
+  'type',
+  'amount',
+  'currency',
+  'description',
+  'date',
+  'source_account_id',
+  'destination_account_id',
+  'category_id',
+  'tags',
+] as const
+
+const TRANSACTION_FIELDS: readonly ProposalFieldConfig[] = [
+  { key: 'description', label: 'Description', kind: 'text' },
+  { key: 'type', label: 'Type', kind: 'select', options: ['expense', 'income', 'transfer'] },
+  { key: 'amount', label: 'Amount', kind: 'number' },
+  { key: 'currency', label: 'Currency', kind: 'text' },
+  { key: 'date', label: 'Date', kind: 'date' },
+  { key: 'source_account_id', label: 'Source Account', kind: 'text' },
+  { key: 'destination_account_id', label: 'Destination Account', kind: 'text' },
+  { key: 'category_id', label: 'Category', kind: 'text' },
+  { key: 'tags', label: 'Tags', kind: 'tags' },
+]
+
+const EDITABLE_FIELDS_BY_ACTION: Record<string, readonly ProposalFieldConfig[]> = {
+  create_transaction: TRANSACTION_FIELDS,
+  create_budget: [
+    { key: 'period_type', label: 'Period Type', kind: 'select', options: ['week', 'month', 'year'] },
+    { key: 'period_value', label: 'Period Value', kind: 'text' },
+    { key: 'amount', label: 'Amount', kind: 'number' },
+    { key: 'currency', label: 'Currency', kind: 'text' },
+    { key: 'comparison_amount_base', label: 'Comparison Amount', kind: 'number' },
+    { key: 'comparison_currency', label: 'Comparison Currency', kind: 'text' },
+    { key: 'comparison_policy', label: 'Comparison Policy', kind: 'text' },
+    { key: 'category_id', label: 'Category', kind: 'text' },
+  ],
+  create_subscription: [
+    { key: 'name', label: 'Name', kind: 'text' },
+    { key: 'amount', label: 'Amount', kind: 'number' },
+    { key: 'currency', label: 'Currency', kind: 'text' },
+    {
+      key: 'frequency',
+      label: 'Frequency',
+      kind: 'select',
+      options: ['weekly', 'monthly', 'quarterly', 'yearly'],
+    },
+    { key: 'next_billing_date', label: 'Next Billing Date', kind: 'date' },
+    { key: 'category_id', label: 'Category', kind: 'text' },
+    { key: 'account_id', label: 'Account', kind: 'text' },
+    { key: 'auto_post', label: 'Auto Post', kind: 'boolean' },
+    { key: 'active', label: 'Active', kind: 'boolean' },
+  ],
+  create_installment: [
+    { key: 'name', label: 'Name', kind: 'text' },
+    { key: 'total_amount', label: 'Total Amount', kind: 'number' },
+    { key: 'currency', label: 'Currency', kind: 'text' },
+    {
+      key: 'frequency',
+      label: 'Frequency',
+      kind: 'select',
+      options: ['weekly', 'monthly', 'quarterly', 'yearly'],
+    },
+    { key: 'installments_total', label: 'Installments', kind: 'number' },
+    { key: 'installment_amount', label: 'Installment Amount', kind: 'number' },
+    { key: 'start_date', label: 'Start Date', kind: 'date' },
+    { key: 'next_due_date', label: 'Next Due Date', kind: 'date' },
+    { key: 'account_id', label: 'Account', kind: 'text' },
+    { key: 'category_id', label: 'Category', kind: 'text' },
+    { key: 'original_amount', label: 'Original Amount', kind: 'number' },
+    { key: 'fee_total', label: 'Fee Total', kind: 'number' },
+    { key: 'fee_per_period', label: 'Fee Per Period', kind: 'number' },
+    { key: 'source_transaction_id', label: 'Source Transaction', kind: 'text' },
+    { key: 'auto_post', label: 'Auto Post', kind: 'boolean' },
+    { key: 'exclude_from_budget', label: 'Exclude From Budget', kind: 'boolean' },
+    { key: 'exclude_from_ei', label: 'Exclude From EI', kind: 'boolean' },
+    { key: 'notes', label: 'Notes', kind: 'text' },
+  ],
+  savings_transfer: [
+    { key: 'piggy_bank_id', label: 'Goal', kind: 'text' },
+    { key: 'amount', label: 'Amount', kind: 'number' },
+    { key: 'direction', label: 'Direction', kind: 'select', options: ['add', 'remove'] },
+    { key: 'from_account_id', label: 'From Account', kind: 'text' },
+    { key: 'to_account_id', label: 'To Account', kind: 'text' },
+  ],
+}
+
+const humanizeKey = (key: string): string =>
+  key
+    .split('_')
+    .filter(Boolean)
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1).toLowerCase())
+    .join(' ')
+
+const sortArgumentEntries = (entries: [string, unknown][]): [string, unknown][] => {
+  const weight = new Map<string, number>(PERMISSION_FIELD_ORDER.map((key, index) => [key, index]))
+  return [...entries].sort((a, b) => {
+    const wa = weight.get(a[0]) ?? PERMISSION_FIELD_ORDER.length
+    const wb = weight.get(b[0]) ?? PERMISSION_FIELD_ORDER.length
+    if (wa !== wb) {
+      return wa - wb
+    }
+    return a[0].localeCompare(b[0])
+  })
+}
+
+const formatCellValue = (key: string, value: unknown): string => {
+  if (value === null || value === undefined || value === '') {
+    return '—'
+  }
+  if (typeof value === 'boolean') {
+    return value ? 'Yes' : 'No'
+  }
+  if (Array.isArray(value)) {
+    const parts = value.map((item) => String(item).trim()).filter(Boolean)
+    return parts.length > 0 ? parts.join(', ') : '—'
+  }
+  if (typeof value === 'number') {
+    if (key === 'amount' || key.endsWith('_amount') || key.endsWith('_total')) {
+      return value.toLocaleString(undefined, {
+        minimumFractionDigits: 0,
+        maximumFractionDigits: 2,
+      })
+    }
+    return String(value)
+  }
+  return String(value)
+}
+
+const displayArgumentEntries = (permission: ToolPermissionState): [string, unknown][] => {
+  const raw = permission.arguments ?? {}
+  let merged: Record<string, unknown> = { ...raw }
+  if (
+    permission.toolName === 'propose_transaction' &&
+    !Object.prototype.hasOwnProperty.call(merged, 'tags')
+  ) {
+    merged = { ...merged, tags: null }
+  }
+  return sortArgumentEntries(Object.entries(merged))
+}
+
+const permissionStatusLabel = (status: ToolPermissionState['status']): string => {
   switch (status) {
     case 'pending':
-      return 'Pending'
+      return 'Pending approval'
     case 'denied':
       return 'Denied'
     case 'passthrough':
       return 'Bypassed'
     case 'allowed':
-      return 'Allowed'
+      return 'Authorized'
   }
 }
 
-const statusTone = (status: ToolPermissionState['status']): string => {
+const permissionStatusBadgeClass = (status: ToolPermissionState['status']): string => {
   switch (status) {
     case 'pending':
-      return 'bg-amber-50 text-amber-700 border-amber-200'
+      /** Light surface only — chat shell is always white; avoid OS `dark:` flipping pills. */
+      return 'border-zinc-200/80 bg-zinc-50 text-zinc-800'
     case 'denied':
-      return 'bg-rose-50 text-rose-700 border-rose-200'
+      return 'border-border bg-muted/60 text-muted-foreground'
     case 'passthrough':
-      return 'bg-zinc-100 text-zinc-700 border-zinc-200'
+      return 'border-transparent bg-muted text-muted-foreground'
     case 'allowed':
-      return 'bg-emerald-50 text-emerald-700 border-emerald-200'
+      return 'border-transparent bg-secondary text-secondary-foreground'
   }
 }
 
-export const ToolPermissionCard = ({ permission, onDecision }: ToolPermissionCardProps) => {
-  const argumentEntries = Object.entries(permission.arguments ?? {})
+const proposalStatusLabel = (status: string): string => {
+  if (status === 'approved') return 'Approved'
+  if (status === 'rejected') return 'Rejected'
+  if (status === 'failed') return 'Failed'
+  if (status === 'partially_approved') return 'Partially approved'
+  if (status === 'expired') return 'Expired'
+  return 'Pending review'
+}
+
+const proposalStatusBadgeClass = (status: string): string => {
+  if (status === 'approved') return 'border-transparent bg-secondary text-secondary-foreground'
+  if (status === 'rejected' || status === 'failed' || status === 'expired') {
+    return 'border-border bg-muted/60 text-muted-foreground'
+  }
+  if (status === 'partially_approved') {
+    return 'border-border bg-muted text-foreground'
+  }
+  /** Pending / other — keep amber tint on white cards only (no `dark:` taupe pill). */
+  return 'border-amber-200/80 bg-amber-50 text-amber-950'
+}
+
+const proposalKindLabel = (group: ProposalGroupView): string => {
+  if (group.kind === 'transaction_batch') {
+    return group.items.length > 1 ? 'Transaction batch' : 'Transaction proposal'
+  }
+  if (group.kind === 'create_budget') return 'Budget proposal'
+  if (group.kind === 'create_subscription') return 'Subscription proposal'
+  if (group.kind === 'create_installment') return 'Installment proposal'
+  if (group.kind === 'savings_transfer') return 'Savings transfer proposal'
+  return humanizeKey(group.kind)
+}
+
+/** Visible subtitle under the fixed "Proposal" title on proposal cards. */
+const proposalCardReadySubtitle = (group: ProposalGroupView, itemCount: number): string => {
+  if (group.kind === 'transaction_batch') {
+    return `${itemCount} transaction${itemCount === 1 ? '' : 's'} ready`
+  }
+  return `${itemCount} line item${itemCount === 1 ? '' : 's'} ready`
+}
+
+/** Same bucket rules as `buildCategoryTree` (transfer → expense categories in UI). */
+const transactionCategoryBucket = (txnType: string): 'income' | 'expense' =>
+  String(txnType ?? '').trim().toLowerCase() === 'income' ? 'income' : 'expense'
+
+const editableFieldsForItem = (item: ProposalItemView): readonly ProposalFieldConfig[] =>
+  EDITABLE_FIELDS_BY_ACTION[item.action_type] ?? []
+
+const itemPrimarySummary = (item: ProposalItemView): string => {
+  const payload = item.current_revision.payload
+  const named = payload.description ?? payload.name ?? item.current_revision.summary
+  return typeof named === 'string' && named.trim().length > 0
+    ? named.trim()
+    : item.current_revision.summary || humanizeKey(item.action_type)
+}
+
+const itemAmountSummary = (item: ProposalItemView): string | null => {
+  const payload = item.current_revision.payload
+  const amountKeys = ['amount', 'total_amount', 'installment_amount'] as const
+  for (const key of amountKeys) {
+    const value = payload[key]
+    if (typeof value === 'number') {
+      const currency = typeof payload.currency === 'string' ? payload.currency.trim() : ''
+      return `${formatCellValue(key, value)}${currency ? ` ${currency}` : ''}`
+    }
+  }
+  return null
+}
+
+type InvoiceLineMeta = {
+  description: string
+  descriptionNote?: string
+  typeLabel: string
+  dateLabel: string
+  amountDisplay: string
+  amountNumeric: number | null
+  currency: string | null
+}
+
+const buildInvoiceLineMeta = (item: ProposalItemView): InvoiceLineMeta => {
+  const payload = item.current_revision.payload as Record<string, unknown>
+  if (item.action_type === 'create_transaction') {
+    const meta = proposalRowDisplayMeta(item)
+    const amt = typeof payload.amount === 'number' ? payload.amount : null
+    const cur =
+      typeof payload.currency === 'string' && payload.currency.trim().length > 0
+        ? payload.currency.trim()
+        : 'HKD'
+    const noteParts = [meta.categoryDisplay, meta.accountsDisplay].filter((x) => x && x !== '—')
+    return {
+      description: itemPrimarySummary(item),
+      descriptionNote: noteParts.length > 0 ? noteParts.join(' · ') : undefined,
+      typeLabel: meta.typeDisplay,
+      dateLabel: meta.dateDisplay,
+      amountDisplay:
+        amt !== null ? `${formatCellValue('amount', amt)} ${cur}` : '—',
+      amountNumeric: amt,
+      currency: cur,
+    }
+  }
+  const fallback = itemAmountSummary(item)
+  return {
+    description: itemPrimarySummary(item),
+    typeLabel: '—',
+    dateLabel: '—',
+    amountDisplay: fallback ?? '—',
+    amountNumeric: null,
+    currency: null,
+  }
+}
+
+const initialDraftValueForField = (
+  item: ProposalItemView,
+  field: ProposalFieldConfig
+): DraftValue => {
+  const payload = item.current_revision.payload
+  const details = item.current_revision.details
+  if (field.kind === 'boolean') {
+    return Boolean(payload[field.key])
+  }
+  if (field.kind === 'tags') {
+    return Array.isArray(payload.tags)
+      ? payload.tags.map((entry) => String(entry).trim()).filter(Boolean).join(', ')
+      : ''
+  }
+  if (item.action_type === 'create_transaction') {
+    if (field.key === 'source_account_id') {
+      const id = payload.source_account_id
+      if (id != null && String(id).trim() !== '') {
+        return String(id)
+      }
+      const display = details.source_account_display
+      return typeof display === 'string' ? display : ''
+    }
+    if (field.key === 'destination_account_id') {
+      const id = payload.destination_account_id
+      if (id != null && String(id).trim() !== '') {
+        return String(id)
+      }
+      const display = details.destination_account_display
+      return typeof display === 'string' ? display : ''
+    }
+    if (field.key === 'category_id') {
+      const id = payload.category_id
+      if (id != null && String(id).trim() !== '') {
+        return String(id)
+      }
+      const display = details.category_display
+      return typeof display === 'string' && display !== '—' ? display : ''
+    }
+  }
+  const value = payload[field.key]
+  if (typeof value === 'number') {
+    return String(value)
+  }
+  return value === null || value === undefined ? '' : String(value)
+}
+
+const comparableDraftValue = (field: ProposalFieldConfig, value: DraftValue | undefined): string => {
+  if (field.kind === 'boolean') {
+    return value ? 'true' : 'false'
+  }
+  return String(value ?? '').trim()
+}
+
+const parseDraftValue = (field: ProposalFieldConfig, value: DraftValue | undefined): unknown => {
+  if (field.kind === 'boolean') {
+    return Boolean(value)
+  }
+  const text = String(value ?? '').trim()
+  if (field.kind === 'number') {
+    if (text === '') return null
+    const parsed = Number.parseFloat(text.replace(/,/g, ''))
+    return Number.isNaN(parsed) ? null : parsed
+  }
+  if (field.kind === 'tags') {
+    return text
+      .split(',')
+      .map((part) => part.trim())
+      .filter(Boolean)
+  }
+  return text
+}
+
+const buildEditPatch = (
+  item: ProposalItemView,
+  draftValues: Record<string, DraftValue>,
+  initialDraftValues: Record<string, DraftValue>
+): Record<string, unknown> | null => {
+  const patch: Record<string, unknown> = {}
+  for (const field of editableFieldsForItem(item)) {
+    const draftValue = comparableDraftValue(field, draftValues[field.key])
+    const initialValue = comparableDraftValue(field, initialDraftValues[field.key])
+    if (draftValue === initialValue) {
+      continue
+    }
+    patch[field.key] = parseDraftValue(field, draftValues[field.key])
+  }
+  return Object.keys(patch).length > 0 ? patch : null
+}
+
+const buildDisplayRows = (item: ProposalItemView): ProposalFieldRow[] => {
+  const payload = item.current_revision.payload
+  if (item.action_type === 'create_transaction') {
+    const meta = proposalRowDisplayMeta(item)
+    return [
+      {
+        key: 'description',
+        label: 'Description',
+        kind: 'text',
+        value:
+          typeof payload.description === 'string' && payload.description.trim().length > 0
+            ? payload.description
+            : item.current_revision.summary,
+      },
+      { key: 'type', label: 'Type', kind: 'select', value: meta.typeDisplay },
+      { key: 'amount', label: 'Amount', kind: 'number', value: formatCellValue('amount', payload.amount) },
+      {
+        key: 'currency',
+        label: 'Currency',
+        kind: 'text',
+        value:
+          typeof payload.currency === 'string' && payload.currency.trim().length > 0
+            ? payload.currency
+            : 'HKD',
+      },
+      { key: 'date', label: 'Date', kind: 'date', value: meta.dateDisplay },
+      {
+        key: 'source_account_id',
+        label: 'Source Account',
+        kind: 'text',
+        value:
+          typeof item.current_revision.details.source_account_display === 'string' &&
+          item.current_revision.details.source_account_display.trim().length > 0
+            ? item.current_revision.details.source_account_display
+            : formatCellValue('source_account_id', payload.source_account_id),
+      },
+      {
+        key: 'destination_account_id',
+        label: 'Destination Account',
+        kind: 'text',
+        value:
+          typeof item.current_revision.details.destination_account_display === 'string' &&
+          item.current_revision.details.destination_account_display.trim().length > 0
+            ? item.current_revision.details.destination_account_display
+            : formatCellValue('destination_account_id', payload.destination_account_id),
+      },
+      {
+        key: 'category_id',
+        label: 'Category',
+        kind: 'text',
+        value: meta.categoryDisplay,
+      },
+      { key: 'tags', label: 'Tags', kind: 'tags', value: meta.tagsDisplay },
+    ]
+  }
+
+  return editableFieldsForItem(item).map((field) => ({
+    ...field,
+    value: formatCellValue(field.key, payload[field.key]),
+  }))
+}
+
+const renderDraftInput = (
+  field: ProposalFieldConfig,
+  value: DraftValue,
+  onChange: (next: DraftValue) => void,
+  disabled: boolean
+) => {
+  if (field.kind === 'boolean') {
+    return (
+      <label className="inline-flex items-center gap-2 text-sm text-foreground">
+        <input
+          type="checkbox"
+          className="h-4 w-4 rounded border-zinc-300"
+          checked={Boolean(value)}
+          onChange={(event) => onChange(event.target.checked)}
+          disabled={disabled}
+        />
+        {Boolean(value) ? 'Enabled' : 'Disabled'}
+      </label>
+    )
+  }
+
+  if (field.kind === 'select') {
+    return (
+      <ProposalDraftSelect
+        value={String(value)}
+        onChange={(v) => onChange(v)}
+        disabled={disabled}
+        allowEmpty
+        options={(field.options ?? []).map((option) => ({ value: option, label: option }))}
+      />
+    )
+  }
+
+  return (
+    <input
+      type={field.kind === 'date' ? 'date' : 'text'}
+      inputMode={field.kind === 'number' ? 'decimal' : undefined}
+      className={cn(
+        'w-full rounded-md border border-zinc-300 bg-background px-3 py-2 text-sm text-foreground',
+        field.kind === 'number' && 'tabular-nums'
+      )}
+      value={String(value)}
+      onChange={(event) => onChange(event.target.value)}
+      disabled={disabled}
+      placeholder={field.kind === 'tags' ? 'comma,separated,tags' : undefined}
+    />
+  )
+}
+
+const draftControlClass =
+  'w-full rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground'
+
+/** Radix Select forbids empty string as item value — use sentinel for “no selection”. */
+const PROPOSAL_SELECT_EMPTY = '__vestry_proposal_select_none__'
+
+type ProposalDraftSelectOption = { value: string; label: string }
+
+function ProposalDraftSelect(props: {
+  value: string
+  onChange: (next: string) => void
+  disabled?: boolean
+  allowEmpty?: boolean
+  placeholder?: string
+  options: readonly ProposalDraftSelectOption[]
+}) {
+  const { value, onChange, disabled, allowEmpty = true, placeholder = '—', options } = props
+  const trimmed = String(value ?? '').trim()
+  const orphan =
+    trimmed !== '' && !options.some((o) => o.value === trimmed)
+      ? [{ value: trimmed, label: 'Current value' as const }]
+      : []
+  const merged = [...options, ...orphan]
+
+  const selectedValue =
+    trimmed === '' ? (allowEmpty ? PROPOSAL_SELECT_EMPTY : (merged[0]?.value ?? PROPOSAL_SELECT_EMPTY)) : trimmed
+
+  return (
+    <Select
+      value={selectedValue}
+      onValueChange={(v) => onChange(v === PROPOSAL_SELECT_EMPTY ? '' : v)}
+      disabled={disabled}
+    >
+      <SelectTrigger className="w-full">
+        <SelectValue placeholder={placeholder} />
+      </SelectTrigger>
+      <SelectContent position="popper">
+        <SelectGroup>
+          {allowEmpty ? (
+            <SelectItem value={PROPOSAL_SELECT_EMPTY}>—</SelectItem>
+          ) : null}
+          {merged.map((o) => (
+            <SelectItem key={o.value} value={o.value}>
+              {o.label}
+            </SelectItem>
+          ))}
+        </SelectGroup>
+      </SelectContent>
+    </Select>
+  )
+}
+
+type ProposalLedgerDraftCtx = {
+  transactionType: TransactionType
+  accountsData: AccountsForTypeResponse | undefined
+  categoryOptions: CategoryOption[]
+  tagOptions: string[]
+}
+
+/** Ledger-backed selects for transaction proposal edits (accounts / categories / tags). */
+function renderCreateTransactionDraftControl(
+  field: ProposalFieldConfig,
+  value: DraftValue,
+  onChange: (next: DraftValue) => void,
+  disabled: boolean,
+  ledger: ProposalLedgerDraftCtx
+) {
+  if (field.kind === 'select' && field.key === 'type') {
+    const opts = (field.options ?? []).map((opt) => ({ value: opt, label: opt }))
+    return (
+      <ProposalDraftSelect
+        value={String(value ?? '')}
+        onChange={(v) => onChange(v)}
+        disabled={disabled}
+        allowEmpty
+        options={opts}
+      />
+    )
+  }
+
+  if (field.key === 'source_account_id') {
+    const opts = ledger.accountsData?.source_accounts ?? []
+    const v = String(value ?? '')
+    return (
+      <ProposalDraftSelect
+        value={v}
+        onChange={onChange}
+        disabled={disabled}
+        options={opts.map((a) => ({
+          value: a.id,
+          label: `${a.name} (${a.currency_code})`,
+        }))}
+      />
+    )
+  }
+
+  if (field.key === 'destination_account_id') {
+    if (ledger.transactionType !== 'transfer') {
+      return (
+        <input
+          type="text"
+          className={draftControlClass}
+          value=""
+          disabled
+          readOnly
+          aria-label="Not used for this transaction type"
+        />
+      )
+    }
+    const opts = ledger.accountsData?.destination_accounts ?? []
+    const v = String(value ?? '')
+    return (
+      <ProposalDraftSelect
+        value={v}
+        onChange={onChange}
+        disabled={disabled}
+        options={opts.map((a) => ({
+          value: a.id,
+          label: `${a.name} (${a.currency_code})`,
+        }))}
+      />
+    )
+  }
+
+  if (field.key === 'category_id') {
+    const opts = ledger.categoryOptions
+    const v = String(value ?? '')
+    return (
+      <ProposalDraftSelect
+        value={v}
+        onChange={onChange}
+        disabled={disabled}
+        options={opts.map((c) => ({
+          value: c.id,
+          label: c.full_path ?? c.name,
+        }))}
+      />
+    )
+  }
+
+  if (field.key === 'tags') {
+    const opts = ledger.tagOptions
+    const raw = String(value ?? '').trim()
+    const primary = raw.split(',').map((s) => s.trim()).filter(Boolean)[0] ?? ''
+    return (
+      <ProposalDraftSelect
+        value={primary}
+        onChange={onChange}
+        disabled={disabled}
+        options={opts.map((t) => ({ value: t, label: t }))}
+      />
+    )
+  }
+
+  return renderDraftInput(field, value, onChange, disabled)
+}
+
+const PermissionRequestCard = ({ permission, onDecision }: PermissionCardProps) => {
+  const argumentEntries = displayArgumentEntries(permission)
   const [pendingAction, setPendingAction] = useState<'approve' | 'reject' | null>(null)
   const isPending = permission.status === 'pending'
+
+  const args = permission.arguments ?? {}
+  const amountRaw = args.amount
+  const currencyRaw = args.currency
+  const hasTotal =
+    typeof amountRaw === 'number' &&
+    typeof currencyRaw === 'string' &&
+    currencyRaw.trim().length > 0
 
   const handleDecision = async (approved: boolean) => {
     if (!onDecision) {
@@ -50,62 +745,642 @@ export const ToolPermissionCard = ({ permission, onDecision }: ToolPermissionCar
   }
 
   return (
-    <div className="rounded-2xl border border-zinc-200 bg-white px-4 py-3">
-      <div className="flex items-start justify-between gap-3">
-        <div>
-          <div className="text-[12px] text-zinc-500">Tool permission</div>
-          <div className="mt-1 text-[14px] font-medium text-zinc-900">{permission.toolName}</div>
+    <Card className="overflow-hidden rounded-xl border-border shadow-sm">
+      <CardHeader className="flex flex-col gap-3 space-y-0 border-b border-border bg-muted/25 p-5 sm:flex-row sm:items-start sm:justify-between">
+        <div className="flex min-w-0 flex-col gap-1">
+          <CardTitle className="text-base font-semibold leading-snug tracking-tight text-foreground">
+            Authorization request
+          </CardTitle>
         </div>
-        <span
-          className={`inline-flex rounded-full border px-2 py-0.5 text-[11px] font-medium ${statusTone(permission.status)}`}
+        <Badge
+          variant="outline"
+          className={cn(
+            'shrink-0 text-[11px] font-medium',
+            permissionStatusBadgeClass(permission.status)
+          )}
         >
-          {statusLabel(permission.status)}
-        </span>
-      </div>
+          {permissionStatusLabel(permission.status)}
+        </Badge>
+      </CardHeader>
 
-      {permission.reason ? (
-        <p className="mt-3 text-[13px] leading-6 text-zinc-600">{permission.reason}</p>
-      ) : null}
+      <CardContent className="p-0">
+        {permission.reason ? (
+          <div className="border-b border-border px-5 py-4">
+            <p className="text-[11px] font-medium text-muted-foreground">Notes</p>
+            <p className="mt-1 text-sm leading-relaxed text-foreground">{permission.reason}</p>
+          </div>
+        ) : null}
 
-      {argumentEntries.length > 0 ? (
-        <div className="mt-3 space-y-1 text-[12px] text-zinc-500">
-          {argumentEntries.map(([key, value]) => (
-            <div key={key} className="flex items-start gap-2">
-              <span className="min-w-0 shrink-0 font-medium text-zinc-500">{key}</span>
-              <span className="min-w-0 break-all text-zinc-700">{String(value)}</span>
-            </div>
-          ))}
-        </div>
-      ) : null}
+        <Table>
+          <TableHeader>
+            <TableRow className="border-border hover:bg-transparent">
+              <TableHead className="h-9 w-[38%] px-5 py-2 text-xs font-medium text-muted-foreground">
+                Field
+              </TableHead>
+              <TableHead className="h-9 px-5 py-2 text-xs font-medium text-muted-foreground">
+                Value
+              </TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {argumentEntries.length === 0 ? (
+              <TableRow className="border-border hover:bg-transparent">
+                <TableCell colSpan={2} className="px-5 py-6 text-center text-sm text-muted-foreground">
+                  No parameters on this request.
+                </TableCell>
+              </TableRow>
+            ) : (
+              argumentEntries.map(([key, value]) => (
+                <TableRow key={key} className="border-border">
+                  <TableCell className="px-5 py-2.5 align-top text-xs font-medium text-muted-foreground">
+                    {humanizeKey(key)}
+                  </TableCell>
+                  <TableCell
+                    className={cn(
+                      'max-w-[min(28rem,55vw)] px-5 py-2.5 text-sm break-words text-foreground',
+                      (key === 'amount' || key.endsWith('_amount')) && 'tabular-nums'
+                    )}
+                  >
+                    {formatCellValue(key, value)}
+                  </TableCell>
+                </TableRow>
+              ))
+            )}
+          </TableBody>
+          {hasTotal ? (
+            <tfoot>
+              <TableRow className="border-t-2 border-border bg-muted/20 hover:bg-muted/20">
+                <TableHead
+                  scope="row"
+                  className="h-11 px-5 py-3 text-left text-xs font-semibold text-foreground"
+                >
+                  Total
+                </TableHead>
+                <TableCell className="px-5 py-3 text-sm font-semibold tabular-nums text-foreground">
+                  {formatCellValue('amount', amountRaw)} {String(currencyRaw).trim()}
+                </TableCell>
+              </TableRow>
+            </tfoot>
+          ) : null}
+        </Table>
 
-      {permission.matchedRule ? (
-        <div className="mt-3 text-[11px] text-zinc-400">Rule: {permission.matchedRule}</div>
-      ) : null}
+        {permission.matchedRule ? (
+          <>
+            <Separator />
+            <p className="px-5 py-3 text-[11px] leading-relaxed text-muted-foreground">
+              Policy match · {permission.matchedRule}
+            </p>
+          </>
+        ) : null}
+      </CardContent>
 
       {isPending && onDecision ? (
-        <div className="mt-4 flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => {
-              void handleDecision(true)
-            }}
-            disabled={pendingAction !== null}
-            className="rounded-full border border-zinc-200 px-3 py-1.5 text-[12px] text-zinc-900 disabled:cursor-not-allowed disabled:opacity-60"
-          >
-            {pendingAction === 'approve' ? 'Allowing...' : 'Allow'}
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              void handleDecision(false)
-            }}
-            disabled={pendingAction !== null}
-            className="rounded-full border border-zinc-200 px-3 py-1.5 text-[12px] text-zinc-600 disabled:cursor-not-allowed disabled:opacity-60"
-          >
-            {pendingAction === 'reject' ? 'Denying...' : 'Deny'}
-          </button>
-        </div>
+        <CardFooter className="flex flex-col gap-3 border-t border-border bg-muted/10 p-5 sm:flex-row sm:items-center sm:justify-end">
+          <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:justify-end">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="w-full sm:w-auto"
+              disabled={pendingAction !== null}
+              aria-busy={pendingAction === 'reject'}
+              onClick={() => {
+                void handleDecision(false)
+              }}
+            >
+              {pendingAction === 'reject' ? 'Declining…' : 'Decline'}
+            </Button>
+            <Button
+              type="button"
+              variant="default"
+              size="sm"
+              className="w-full sm:w-auto"
+              disabled={pendingAction !== null}
+              aria-busy={pendingAction === 'approve'}
+              onClick={() => {
+                void handleDecision(true)
+              }}
+            >
+              {pendingAction === 'approve' ? 'Authorizing…' : 'Authorize'}
+            </Button>
+          </div>
+        </CardFooter>
       ) : null}
-    </div>
+    </Card>
   )
+}
+
+const ProposalGroupCard = ({
+  proposalGroup,
+  messageId,
+  canAct,
+  onApproveProposalGroup,
+  onRejectProposalGroup,
+  onEditProposalGroupItem,
+}: ProposalCardProps) => {
+  const [pendingAction, setPendingAction] = useState<'approve' | 'reject' | null>(null)
+  const [editingItemId, setEditingItemId] = useState<string | null>(null)
+  const [draftValues, setDraftValues] = useState<Record<string, DraftValue>>({})
+  const [initialDraftValues, setInitialDraftValues] = useState<Record<string, DraftValue>>({})
+  const [savingEdit, setSavingEdit] = useState(false)
+
+  const items = useMemo(
+    () => [...proposalGroup.items].sort((a, b) => a.display_order - b.display_order),
+    [proposalGroup.items]
+  )
+  const isPendingGroup = proposalGroup.status === 'pending'
+  const hasPendingItems = items.some((item) => item.status === 'pending')
+  const canEdit = canAct && isPendingGroup && !!onEditProposalGroupItem
+  const groupApproveLabel = items.length > 1 ? 'Approve all' : 'Approve'
+  const groupRejectLabel = items.length > 1 ? 'Reject all' : 'Reject'
+
+  const startEdit = (item: ProposalItemView) => {
+    const nextDraftEntries = editableFieldsForItem(item).map((field) => [
+      field.key,
+      initialDraftValueForField(item, field),
+    ] as const)
+    const nextDraft = Object.fromEntries(nextDraftEntries)
+    setEditingItemId(item.item_id)
+    setDraftValues(nextDraft)
+    setInitialDraftValues(nextDraft)
+  }
+
+  const cancelEdit = () => {
+    setEditingItemId(null)
+    setDraftValues({})
+    setInitialDraftValues({})
+  }
+
+  const saveEdit = async (item: ProposalItemView) => {
+    if (!onEditProposalGroupItem || savingEdit) {
+      return
+    }
+    const patch = buildEditPatch(item, draftValues, initialDraftValues)
+    if (!patch) {
+      cancelEdit()
+      return
+    }
+
+    setSavingEdit(true)
+    try {
+      await onEditProposalGroupItem(
+        messageId,
+        proposalGroup.group_id,
+        item.item_id,
+        proposalGroup.version,
+        patch
+      )
+      cancelEdit()
+    } finally {
+      setSavingEdit(false)
+    }
+  }
+
+  const handleGroupDecision = async (approved: boolean) => {
+    if (!canAct || pendingAction !== null || savingEdit) {
+      return
+    }
+    const handler = approved ? onApproveProposalGroup : onRejectProposalGroup
+    if (!handler) {
+      return
+    }
+
+    setPendingAction(approved ? 'approve' : 'reject')
+    try {
+      await handler(messageId, proposalGroup.group_id, proposalGroup.version)
+    } finally {
+      setPendingAction(null)
+    }
+  }
+
+  const invoiceDate =
+    typeof proposalGroup.created_at === 'string' && proposalGroup.created_at.trim().length > 0
+      ? new Date(proposalGroup.created_at).toLocaleDateString(undefined, { dateStyle: 'medium' })
+      : null
+  const refLabel =
+    proposalGroup.group_id.length > 14
+      ? `${proposalGroup.group_id.slice(0, 10)}…`
+      : proposalGroup.group_id
+
+  const invoiceSubtotal = useMemo(() => {
+    if (items.length < 2) {
+      return null
+    }
+    let sum = 0
+    let currency: string | null = null
+    for (const item of items) {
+      const line = buildInvoiceLineMeta(item)
+      if (line.amountNumeric === null || line.currency === null) {
+        return null
+      }
+      if (currency === null) {
+        currency = line.currency
+      } else if (currency !== line.currency) {
+        return null
+      }
+      sum += line.amountNumeric
+    }
+    return { sum, currency }
+  }, [items])
+
+  const editingItem = useMemo(
+    () => (editingItemId ? items.find((i) => i.item_id === editingItemId) ?? null : null),
+    [items, editingItemId]
+  )
+
+  const ledgerEditActive =
+    Boolean(editingItemId) && editingItem?.action_type === 'create_transaction'
+
+  const draftTxnType = useMemo((): TransactionType => {
+    if (!ledgerEditActive || !editingItem) {
+      return 'expense'
+    }
+    const fromDraft = String(draftValues.type ?? '').trim().toLowerCase()
+    if (fromDraft === 'income' || fromDraft === 'transfer' || fromDraft === 'expense') {
+      return fromDraft
+    }
+    const payload = editingItem.current_revision.payload as Record<string, unknown>
+    const fromPayload = String(payload.type ?? 'expense').trim().toLowerCase()
+    if (fromPayload === 'income' || fromPayload === 'transfer') {
+      return fromPayload
+    }
+    return 'expense'
+  }, [ledgerEditActive, editingItem, draftValues.type])
+
+  const { data: accountsData } = useAccountsForType(draftTxnType, { enabled: ledgerEditActive })
+  const { data: categoriesRes } = useListCategoriesCategoriesGet({
+    query: { enabled: ledgerEditActive },
+  })
+  const { data: businessTagsData } = useTransactionBusinessTags()
+
+  const categories = useMemo((): CategoryOption[] => {
+    if (
+      categoriesRes &&
+      'items' in categoriesRes &&
+      Array.isArray((categoriesRes as { items: unknown }).items)
+    ) {
+      return (categoriesRes as { items: CategoryOption[] }).items
+    }
+    return []
+  }, [categoriesRes])
+
+  const categoryOptions = useMemo(() => {
+    if (!ledgerEditActive) {
+      return []
+    }
+    const { categoryById } = buildCategoryTree(categories, draftTxnType)
+    return Array.from(categoryById.values()).sort((a, b) =>
+      (a.full_path ?? a.name).localeCompare(b.full_path ?? b.name, 'zh-Hans')
+    )
+  }, [ledgerEditActive, categories, draftTxnType])
+
+  const tagOptions = useMemo(
+    () => resolveBusinessTagOptions(businessTagsData),
+    [businessTagsData]
+  )
+
+  const proposalLedgerDraftCtx = useMemo(
+    (): ProposalLedgerDraftCtx => ({
+      transactionType: draftTxnType,
+      accountsData,
+      categoryOptions,
+      tagOptions,
+    }),
+    [draftTxnType, accountsData, categoryOptions, tagOptions]
+  )
+
+  // Drop account IDs that are invalid for the loaded `/accounts/for-type?transaction_type=` payload.
+  useEffect(() => {
+    if (!ledgerEditActive || !accountsData) {
+      return
+    }
+    setDraftValues((current) => {
+      let changed = false
+      const next = { ...current }
+      const src = String(next.source_account_id ?? '').trim()
+      if (src !== '' && !accountsData.source_accounts.some((a) => a.id === src)) {
+        next.source_account_id = ''
+        changed = true
+      }
+      if (draftTxnType === 'transfer') {
+        const dest = String(next.destination_account_id ?? '').trim()
+        if (dest !== '' && !accountsData.destination_accounts.some((a) => a.id === dest)) {
+          next.destination_account_id = ''
+          changed = true
+        }
+      }
+      return changed ? next : current
+    })
+  }, [ledgerEditActive, draftTxnType, accountsData])
+
+  // When the category tree changes (e.g. income ↔ expense), clear orphan category_id so the
+  // select is not stuck on the synthetic "Current value" row.
+  useEffect(() => {
+    if (!ledgerEditActive) {
+      return
+    }
+    if (categoryOptions.length === 0) {
+      return
+    }
+    setDraftValues((current) => {
+      const cat = String(current.category_id ?? '').trim()
+      if (cat === '' || categoryOptions.some((c) => c.id === cat)) {
+        return current
+      }
+      return { ...current, category_id: '' }
+    })
+  }, [ledgerEditActive, categoryOptions])
+
+  return (
+    <Card className="overflow-hidden rounded-lg border-border bg-card shadow-none">
+      <CardHeader className="flex flex-col gap-0 border-b border-border p-0">
+        <div className="flex items-start justify-between gap-4 px-6 pt-6">
+          <div className="flex min-w-0 flex-col gap-1">
+            <CardTitle className="text-lg font-semibold leading-snug tracking-tight text-foreground">
+              Proposal
+            </CardTitle>
+            <p className="text-sm text-muted-foreground">
+              {proposalCardReadySubtitle(proposalGroup, items.length)}
+            </p>
+          </div>
+          <Badge
+            variant="outline"
+            className={cn(
+              'shrink-0 text-[11px] font-medium',
+              proposalStatusBadgeClass(proposalGroup.status)
+            )}
+          >
+            {proposalStatusLabel(proposalGroup.status)}
+          </Badge>
+        </div>
+        <div className="mt-5 flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1 border-t border-border px-6 py-3">
+          <p className="text-[11px] text-muted-foreground">
+            <span className="font-medium text-foreground">Date: </span>
+            {invoiceDate ?? '—'}
+          </p>
+          <p className="text-[11px] font-semibold uppercase tracking-wide text-foreground">
+            Invoice no: {refLabel}
+          </p>
+        </div>
+      </CardHeader>
+
+      <CardContent className="flex flex-col gap-0 p-0">
+        {proposalGroup.summary ? (
+          <div className="border-b border-border px-6 py-4">
+            <p className="text-[11px] font-medium text-muted-foreground">Memo</p>
+            <p className="mt-1 text-sm leading-relaxed text-foreground">{proposalGroup.summary}</p>
+          </div>
+        ) : null}
+
+        <div className="overflow-x-auto px-6 py-5">
+          <table className="w-full min-w-[36rem] border-separate border-spacing-0 text-sm">
+            <caption className="sr-only">
+              {proposalKindLabel(proposalGroup)} line items
+            </caption>
+            <thead>
+              <tr className="border-b border-border/60">
+                <th
+                  scope="col"
+                  className="pb-3 pt-0 text-left text-[11px] font-normal text-muted-foreground"
+                >
+                  No
+                </th>
+                <th
+                  scope="col"
+                  className="pb-3 pt-0 text-left text-[11px] font-normal text-muted-foreground"
+                >
+                  Item description
+                </th>
+                <th
+                  scope="col"
+                  className="whitespace-nowrap pb-3 pt-0 text-left text-[11px] font-normal text-muted-foreground"
+                >
+                  Type
+                </th>
+                <th
+                  scope="col"
+                  className="whitespace-nowrap pb-3 pt-0 text-left text-[11px] font-normal text-muted-foreground"
+                >
+                  Date
+                </th>
+                <th
+                  scope="col"
+                  className="whitespace-nowrap pb-3 pt-0 text-right text-[11px] font-normal text-muted-foreground"
+                >
+                  Total
+                </th>
+                <th scope="col" className="w-[1%] pb-3 pt-0 whitespace-nowrap text-right">
+                  <span className="sr-only">Actions</span>
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {items.map((item) => {
+                const rows = buildDisplayRows(item)
+                const isEditing = editingItemId === item.item_id
+                const line = buildInvoiceLineMeta(item)
+                const editableFields = editableFieldsForItem(item)
+                return (
+                  <Fragment key={item.item_id}>
+                    <tr className="border-b border-border/60 align-top">
+                      <td className="py-3.5 pr-3 tabular-nums text-muted-foreground">{item.display_order}</td>
+                      <td className="min-w-[10rem] py-3.5 pr-3">
+                        <div className="font-medium leading-snug text-foreground">{line.description}</div>
+                        {line.descriptionNote ? (
+                          <div className="mt-1 text-xs leading-snug text-muted-foreground">
+                            {line.descriptionNote}
+                          </div>
+                        ) : null}
+                      </td>
+                      <td className="py-3.5 pr-3 text-muted-foreground">{line.typeLabel}</td>
+                      <td className="whitespace-nowrap py-3.5 pr-3 tabular-nums text-muted-foreground">
+                        {line.dateLabel}
+                      </td>
+                      <td className="py-3.5 pr-0 text-right tabular-nums font-normal text-foreground">
+                        {line.amountDisplay}
+                      </td>
+                      <td className="py-3.5 pr-0 pl-2 text-right align-top">
+                        <div className="flex items-start justify-end">
+                          {item.status === 'pending' && canEdit && editableFields.length > 0 && !isEditing ? (
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon-xs"
+                              className="size-5 shrink-0 rounded-md text-muted-foreground hover:text-foreground [&_svg]:size-2.5"
+                              aria-label="Edit line item"
+                              onClick={() => startEdit(item)}
+                            >
+                              <Pencil />
+                            </Button>
+                          ) : null}
+                        </div>
+                      </td>
+                    </tr>
+                    {isEditing ? (
+                      <tr>
+                        <td colSpan={6} className="border-b border-border/60 bg-muted/10 px-4 py-4">
+                          <div className="flex flex-col gap-4">
+                            <dl className="grid grid-cols-[minmax(0,9rem)_minmax(0,1fr)] gap-x-4 gap-y-3 text-left">
+                              {rows.map((row) => {
+                                const isEditableRow =
+                                  isEditing &&
+                                  editableFields.some((field) => field.key === row.key)
+                                const draftValue = draftValues[row.key]
+                                return (
+                                  <Fragment key={row.key}>
+                                    <dt className="py-1 text-xs font-medium text-muted-foreground">
+                                      {row.label}
+                                    </dt>
+                                    <dd
+                                      className={cn(
+                                        'min-w-0 break-words py-1 text-sm text-foreground',
+                                        (row.key === 'amount' || row.key.endsWith('_amount')) &&
+                                          'tabular-nums'
+                                      )}
+                                    >
+                                      {isEditableRow
+                                        ? item.action_type === 'create_transaction'
+                                          ? renderCreateTransactionDraftControl(
+                                              row,
+                                              draftValue ?? initialDraftValueForField(item, row),
+                                              (next) => {
+                                                if (row.key === 'type') {
+                                                  setDraftValues((current) => {
+                                                    const prevType = String(current.type ?? '').trim().toLowerCase()
+                                                    const nextType = String(next).trim().toLowerCase()
+                                                    const patch: Record<string, DraftValue> = {
+                                                      ...current,
+                                                      type: next,
+                                                    }
+                                                    if (nextType !== 'transfer') {
+                                                      patch.destination_account_id = ''
+                                                    }
+                                                    if (
+                                                      transactionCategoryBucket(prevType) !==
+                                                      transactionCategoryBucket(nextType)
+                                                    ) {
+                                                      patch.category_id = ''
+                                                    }
+                                                    return patch
+                                                  })
+                                                } else {
+                                                  setDraftValues((current) => ({
+                                                    ...current,
+                                                    [row.key]: next,
+                                                  }))
+                                                }
+                                              },
+                                              savingEdit,
+                                              proposalLedgerDraftCtx
+                                            )
+                                          : renderDraftInput(
+                                              row,
+                                              draftValue ?? initialDraftValueForField(item, row),
+                                              (next) =>
+                                                setDraftValues((current) => ({
+                                                  ...current,
+                                                  [row.key]: next,
+                                                })),
+                                              savingEdit
+                                            )
+                                        : row.value}
+                                    </dd>
+                                  </Fragment>
+                                )
+                              })}
+                            </dl>
+                            <div className="flex flex-wrap justify-end gap-2 pt-2">
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                disabled={savingEdit}
+                                onClick={cancelEdit}
+                              >
+                                Cancel
+                              </Button>
+                              <Button
+                                type="button"
+                                size="sm"
+                                disabled={savingEdit}
+                                aria-busy={savingEdit}
+                                onClick={() => {
+                                  void saveEdit(item)
+                                }}
+                              >
+                                {savingEdit ? 'Saving…' : 'Save'}
+                              </Button>
+                            </div>
+                          </div>
+                        </td>
+                      </tr>
+                    ) : null}
+                  </Fragment>
+                )
+              })}
+            </tbody>
+            {invoiceSubtotal ? (
+              <tfoot>
+                <tr>
+                  <td colSpan={4} className="border-t border-border/60 pt-4" />
+                  <td
+                    colSpan={2}
+                    className="border-t border-border/60 pt-4 text-right align-baseline"
+                  >
+                    <span className="text-[11px] font-normal text-muted-foreground">Subtotal: </span>
+                    <span className="tabular-nums text-base font-normal text-foreground">
+                      {formatCellValue('amount', invoiceSubtotal.sum)} {invoiceSubtotal.currency}
+                    </span>
+                  </td>
+                </tr>
+              </tfoot>
+            ) : null}
+          </table>
+        </div>
+      </CardContent>
+
+      <CardFooter className="flex flex-col gap-3 border-t border-border bg-background px-6 py-5 sm:flex-row sm:items-center sm:justify-between">
+        <span className="text-[11px] tabular-nums text-muted-foreground">
+          Version {proposalGroup.version}
+        </span>
+
+        {isPendingGroup && hasPendingItems ? (
+          <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:justify-end">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="w-full sm:w-auto"
+              disabled={!canAct || pendingAction !== null || savingEdit || !onRejectProposalGroup}
+              aria-busy={pendingAction === 'reject'}
+              onClick={() => {
+                void handleGroupDecision(false)
+              }}
+            >
+              {pendingAction === 'reject' ? 'Rejecting…' : groupRejectLabel}
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              className="w-full sm:w-auto"
+              disabled={!canAct || pendingAction !== null || savingEdit || !onApproveProposalGroup}
+              aria-busy={pendingAction === 'approve'}
+              onClick={() => {
+                void handleGroupDecision(true)
+              }}
+            >
+              {pendingAction === 'approve' ? 'Approving…' : groupApproveLabel}
+            </Button>
+          </div>
+        ) : null}
+      </CardFooter>
+    </Card>
+  )
+}
+
+export const ToolPermissionCard = (props: ToolPermissionCardProps) => {
+  if ('proposalGroup' in props) {
+    return <ProposalGroupCard {...props} />
+  }
+  return <PermissionRequestCard {...props} />
 }

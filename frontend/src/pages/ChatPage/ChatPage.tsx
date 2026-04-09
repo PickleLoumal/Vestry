@@ -55,14 +55,15 @@ export default function ChatPage() {
     chatHistory,
     isProcessing,
     isEmptySession,
+    abortActiveStream,
     handleSend,
     handleScroll,
     handleSessionSelect,
     handleNewSession,
     handleSessionDeleted,
     handleFactSelect,
-    handleApprovalDecision,
     handleApproveProposalGroup,
+    handleRejectProposalGroup,
     handleEditProposalGroupItem,
     handleToolPermissionDecision,
     messagesEndRef,
@@ -147,13 +148,14 @@ export default function ChatPage() {
               </div>
 
               {/* FLOATING INPUT - Absolute positioned with gradient fade */}
-              <div className="absolute bottom-0 left-0 right-0 z-20 pointer-events-none px-8 md:px-16 pb-10 pt-32 bg-gradient-to-t from-white via-white/95 to-transparent flex justify-center">
+              <div className="absolute bottom-0 left-0 right-0 z-20 pointer-events-none px-8 md:px-16 pb-10 pt-20 bg-gradient-to-t from-white via-white/95 to-transparent flex justify-center">
                 <div className="w-full max-w-3xl pointer-events-auto">
                   <ChatInput
                     input={input}
                     setInput={setInput}
                     isProcessing={isProcessing}
                     handleSend={handleSend}
+                    onStopGeneration={abortActiveStream}
                     model={modelPreference}
                     onModelChange={setModelPreference}
                     dropUp
@@ -201,8 +203,8 @@ export default function ChatPage() {
                             <StructuredStrategistRow
                               msg={msg}
                               onFactSelect={handleFactSelect}
-                              onApprovalDecision={handleApprovalDecision}
                               onApproveProposalGroup={handleApproveProposalGroup}
+                              onRejectProposalGroup={handleRejectProposalGroup}
                               onEditProposalGroupItem={handleEditProposalGroupItem}
                               onToolPermissionDecision={handleToolPermissionDecision}
                             />
@@ -219,13 +221,14 @@ export default function ChatPage() {
               </div>
 
               {/* FLOATING INPUT - Absolute positioned with gradient fade */}
-              <div className="absolute bottom-0 left-0 right-0 z-20 pointer-events-none px-8 md:px-16 pb-10 pt-32 bg-gradient-to-t from-white via-white/95 to-transparent flex justify-center">
+              <div className="absolute bottom-0 left-0 right-0 z-20 pointer-events-none px-8 md:px-16 pb-10 pt-20 bg-gradient-to-t from-white via-white/95 to-transparent flex justify-center">
                 <div className="w-full max-w-3xl">
                   <ChatInput
                     input={input}
                     setInput={setInput}
                     isProcessing={isProcessing}
                     handleSend={handleSend}
+                    onStopGeneration={abortActiveStream}
                     model={modelPreference}
                     onModelChange={setModelPreference}
                     dropUp

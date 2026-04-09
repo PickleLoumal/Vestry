@@ -22,7 +22,7 @@ vi.mock('framer-motion', () => {
 
   return {
     motion,
-    AnimatePresence: ({ children }: { children?: ReactNode }) => <>{children}</>,
+    ['AnimatePresence']: ({ children }: { children?: ReactNode }) => <>{children}</>,
   }
 })
 
@@ -31,15 +31,15 @@ vi.mock('@/components/ui/GradualBlur', () => ({
 }))
 
 vi.mock('../TranscriptRow', () => ({
-  TranscriptRow: () => null,
+  ['TranscriptRow']: () => null,
 }))
 
 vi.mock('../StructuredStrategistRow', () => ({
-  StructuredStrategistRow: () => null,
+  ['StructuredStrategistRow']: () => null,
 }))
 
 vi.mock('../ChatInput', () => ({
-  ChatInput: ({
+  ['ChatInput']: ({
     input,
     setInput,
   }: {
@@ -55,7 +55,7 @@ vi.mock('../ChatInput', () => ({
 }))
 
 vi.mock('../ChatPageSummary', () => ({
-  ChatPageSummary: () => null,
+  ['ChatPageSummary']: () => null,
 }))
 
 vi.mock('../useChatPageController', async () => {
@@ -81,8 +81,8 @@ vi.mock('../useChatPageController', async () => {
         handleNewSession: vi.fn(),
         handleSessionDeleted: vi.fn(),
         handleFactSelect: vi.fn(),
-        handleApprovalDecision: vi.fn(),
         handleApproveProposalGroup: vi.fn(),
+        handleRejectProposalGroup: vi.fn(),
         handleEditProposalGroupItem: vi.fn(),
         handleToolPermissionDecision: vi.fn(),
         messagesEndRef: { current: null },

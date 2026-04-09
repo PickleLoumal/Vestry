@@ -173,16 +173,16 @@ def _permission_output(
     return payload
 
 
+_TOOL_PERMISSION_WAIT_MESSAGE = (
+    "Please review and approve the pending request before we continue."
+)
+
+
 def _permission_placeholder_text(
-    pending_permissions: list[dict[str, Any]],
+    _pending_permissions: list[dict[str, Any]],
 ) -> str:
-    if not pending_permissions:
-        return "Approval required before continuing."
-    first = pending_permissions[0]
-    tool_name = first.get("tool_name")
-    if isinstance(tool_name, str) and tool_name.strip():
-        return f"Approval required before continuing with {tool_name}."
-    return "Approval required before continuing."
+    """User-facing line while execution pauses for policy approval (no raw tool names)."""
+    return _TOOL_PERMISSION_WAIT_MESSAGE
 
 
 class ResponsesAgentLoop:

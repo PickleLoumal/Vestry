@@ -1,6 +1,15 @@
-import { useQuantDeepscan, useTransactionSummary } from '@/components/transactions/api'
+import {
+  useQuantDeepscan,
+  useTransactionCategoryBreakdown,
+  useTransactionSummary,
+} from '@/components/transactions/api'
+import { resolveCategoryIcon } from '@/components/transactions/categoryResolve'
+import { CATEGORY_ICON_DISPLAY, splitCategoryPath } from '@/components/transactions/categoryUi'
+import { Avatar, AvatarFallback } from '@/components/ui/avatar'
+import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/popover'
 import { cn, formatCurrency } from '@/lib/utils'
 import { useBudgetComparisonBudgetsComparisonGet } from '@/shared/api/generated/endpoints/budgets/budgets'
+import type { TransactionCategoryBreakdownItem } from '@/shared/api/generated/model/transactionCategoryBreakdownItem'
 import {
   ArrowDownIcon,
   ArrowUpIcon,
@@ -9,7 +18,7 @@ import {
   TokensIcon,
 } from '@radix-ui/react-icons'
 import { PlaneTakeoff, Receipt, Wallet } from 'lucide-react'
-import { useMemo } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 
 /** Matches greeting `<h1>` on ChatPage — serif for narrative only. */
 const SUMMARY_SERIF_STYLE = {
@@ -26,6 +35,7 @@ function ProseSpan({ children, className }: { children: React.ReactNode; classNa
 
 type ChatPageSummaryInputs = {
   todaySpent: number | null
+  todayCategoryItems: TransactionCategoryBreakdownItem[] | null
   currentMtdExpense: number | null
   priorMtdExpense: number | null
   budgetUtilizationPct: number | null
@@ -42,6 +52,12 @@ function getLocalIsoDate(date = new Date()): string {
   const month = String(date.getMonth() + 1).padStart(2, '0')
   const day = String(date.getDate()).padStart(2, '0')
   return `${year}-${month}-${day}`
+}
+
+function formatLocalDateShort(iso: string): string {
+  const d = new Date(`${iso}T12:00:00`)
+  if (Number.isNaN(d.getTime())) return iso
+  return d.toLocaleDateString('en-HK', { day: 'numeric', month: 'short', year: 'numeric' })
 }
 
 function getLocalMonthValue(date = new Date()): string {
@@ -68,6 +84,187 @@ function formatMonths(months: number): string {
 
 function formatPct(pct: number): string {
   return `${Math.abs(pct).toFixed(1)}%`
+}
+
+const TODAY_CATEGORY_AVATAR_CAP = 8
+
+function iconLabelFromCategoryPath(path: string): string {
+  const sp = splitCategoryPath(path)
+  if (!sp) return path.trim() || 'Category'
+  return sp.child ?? sp.parent
+}
+
+function iconLabelFromBreakdownItem(item: TransactionCategoryBreakdownItem): string {
+  const path = item.category_path
+  if (path) {
+    return iconLabelFromCategoryPath(path)
+  }
+  return item.category_name?.trim() || item.category || 'Category'
+}
+
+/** Overlapping category avatars — matches `SpendingSummaryCard` “Categories for this day”. */
+function TodayCategoryAvatarStack({
+  items,
+  currency,
+}: {
+  items: TransactionCategoryBreakdownItem[]
+  currency: string
+}) {
+  const slice = items.slice(0, TODAY_CATEGORY_AVATAR_CAP)
+  if (slice.length === 0) return null
+
+  return (
+    <div
+      className="inline-flex max-w-[160px] flex-row flex-nowrap items-center"
+      aria-label="Categories for this day"
+    >
+      {slice.map((item, i) => {
+        const label = iconLabelFromBreakdownItem(item)
+        const Icon = resolveCategoryIcon({
+          iconKey: item.category_icon_key,
+          label,
+        })
+        return (
+          <Avatar
+            key={`${item.category_path ?? item.category}-${i}`}
+            className={cn(
+              'relative size-4 shrink-0 border border-border bg-background ring-1 ring-background',
+              i > 0 && '-ml-1'
+            )}
+            style={{ zIndex: slice.length - i }}
+            title={`${label} · ${formatMoney(item.amount, currency)}`}
+          >
+            <AvatarFallback className="rounded-full bg-muted text-muted-foreground">
+              <Icon {...CATEGORY_ICON_DISPLAY} size={9} aria-hidden className="block" />
+            </AvatarFallback>
+          </Avatar>
+        )
+      })}
+    </div>
+  )
+}
+
+/** Hover / tap (keyboard: Enter or Space) to see today’s category expense rows. */
+function TodaySpentBreakdownAnchor({
+  todaySpent,
+  currency,
+  todayCategoryItems,
+}: {
+  todaySpent: number
+  currency: string
+  todayCategoryItems: TransactionCategoryBreakdownItem[]
+}) {
+  const [open, setOpen] = useState(false)
+  const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  const clearCloseTimer = () => {
+    if (closeTimerRef.current != null) {
+      clearTimeout(closeTimerRef.current)
+      closeTimerRef.current = null
+    }
+  }
+
+  const openPanel = () => {
+    clearCloseTimer()
+    setOpen(true)
+  }
+
+  /** `0` ms: close on next task so `PopoverContent` `pointerenter` can cancel when crossing the anchor↔panel gap. */
+  const scheduleClose = () => {
+    clearCloseTimer()
+    closeTimerRef.current = setTimeout(() => setOpen(false), 0)
+  }
+
+  useEffect(() => {
+    return () => {
+      if (closeTimerRef.current != null) {
+        clearTimeout(closeTimerRef.current)
+      }
+    }
+  }, [])
+
+  const rows = todayCategoryItems.filter((row) => row.amount > 1e-9)
+
+  const metric = (
+    <MetricSpan
+      className="px-0"
+      leading={<TodayCategoryAvatarStack items={todayCategoryItems} currency={currency} />}
+    >
+      {formatMoney(todaySpent, currency)}
+    </MetricSpan>
+  )
+
+  if (rows.length === 0) {
+    return metric
+  }
+
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverAnchor asChild>
+        <button
+          type="button"
+          className={cn(
+            'inline-flex cursor-pointer rounded-sm border-0 bg-transparent px-1 py-0',
+            'font-inherit text-inherit transition-colors',
+            'text-zinc-600 hover:bg-zinc-200/30 hover:text-zinc-900',
+            open && 'bg-zinc-200/30 text-zinc-900'
+          )}
+          onPointerEnter={openPanel}
+          onPointerLeave={scheduleClose}
+          onClick={() => setOpen((v) => !v)}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') setOpen(false)
+          }}
+          aria-haspopup="dialog"
+          aria-expanded={open}
+          aria-label="Today’s spending by category"
+        >
+          {metric}
+        </button>
+      </PopoverAnchor>
+      <PopoverContent
+        align="start"
+        side="top"
+        sideOffset={6}
+        className={cn(
+          'w-64 max-h-56 overflow-y-auto border-zinc-200/50 bg-white p-0 text-zinc-900 shadow-none',
+          'rounded-md ring-1 ring-black/[0.03]',
+          'data-[state=closed]:zoom-out-100 data-[state=open]:zoom-in-100',
+          'data-[state=open]:duration-100 data-[state=closed]:duration-0'
+        )}
+        onPointerEnter={clearCloseTimer}
+        onPointerLeave={scheduleClose}
+      >
+        <div className="flex flex-col px-3 py-2.5">
+          <div className="flex flex-row items-baseline justify-between gap-3 border-b border-zinc-200 pb-2">
+            <span className="text-[11px] font-medium text-zinc-500">Today</span>
+            <span className="text-[11px] tabular-nums text-zinc-500">
+              {formatLocalDateShort(getLocalIsoDate())}
+            </span>
+          </div>
+          <ul className="flex flex-col py-1.5">
+            {rows.map((item, i) => {
+              const label = iconLabelFromBreakdownItem(item)
+              return (
+                <li key={`${item.category_path ?? item.category}-${i}`}>
+                  <div className="flex flex-row items-baseline justify-between gap-3 py-1 text-[12px]">
+                    <span className="min-w-0 flex-1 pr-2 text-zinc-700">{label}</span>
+                    <span className="shrink-0 tabular-nums text-zinc-600">
+                      {formatMoney(item.amount, currency)}
+                    </span>
+                  </div>
+                </li>
+              )
+            })}
+          </ul>
+          <div className="flex flex-row items-baseline justify-between gap-3 border-t border-zinc-200 pt-2 text-[12px] font-medium text-zinc-900">
+            <span>Total</span>
+            <span className="tabular-nums">{formatMoney(todaySpent, currency)}</span>
+          </div>
+        </div>
+      </PopoverContent>
+    </Popover>
+  )
 }
 
 type MtdComparison =
@@ -108,9 +305,12 @@ function BudgetUtilRing({ utilizationPct }: { utilizationPct: number }) {
   const circumference = 2 * Math.PI * r
   const safe = Number.isFinite(utilizationPct) ? utilizationPct : 0
   const overBudget = safe > 100
-  const arcLength = overBudget ? circumference : (Math.min(Math.max(safe, 0), 100) / 100) * circumference
+  const arcLength = overBudget
+    ? circumference
+    : (Math.min(Math.max(safe, 0), 100) / 100) * circumference
 
   return (
+    // biome-ignore lint/a11y/noSvgWithoutTitle: decorative utilization ring; figure is in adjoining text
     <svg
       width={size}
       height={size}
@@ -118,14 +318,7 @@ function BudgetUtilRing({ utilizationPct }: { utilizationPct: number }) {
       className="shrink-0 text-zinc-200"
       aria-hidden
     >
-      <circle
-        cx={cx}
-        cy={cy}
-        r={r}
-        fill="none"
-        className="stroke-current"
-        strokeWidth={stroke}
-      />
+      <circle cx={cx} cy={cy} r={r} fill="none" className="stroke-current" strokeWidth={stroke} />
       <circle
         cx={cx}
         cy={cy}
@@ -148,7 +341,7 @@ function MetricSpan({
   className,
   iconClassName,
 }: {
-  icon?: React.ElementType
+  icon?: React.ComponentType<{ className?: string }>
   leading?: React.ReactNode
   children: React.ReactNode
   className?: string
@@ -177,6 +370,7 @@ function MetricSpan({
 
 export function buildChatPageSummary({
   todaySpent,
+  todayCategoryItems,
   currentMtdExpense,
   priorMtdExpense,
   budgetUtilizationPct,
@@ -236,25 +430,39 @@ export function buildChatPageSummary({
   if (hasBudgetClause) {
     mtdSentenceParts.push(
       <ProseSpan key="budget-1">, with </ProseSpan>,
-      <MetricSpan key="budget-pct" leading={<BudgetUtilRing utilizationPct={budgetUtilizationPct} />}>
+      <MetricSpan
+        key="budget-pct"
+        leading={<BudgetUtilRing utilizationPct={budgetUtilizationPct} />}
+      >
         {budgetUtilizationPct.toFixed(1)}%
       </MetricSpan>,
       <ProseSpan key="budget-2"> of this month's budget used and </ProseSpan>,
       <MetricSpan key="budget-rem" icon={Crosshair2Icon}>
         {formatMoney(Math.abs(budgetRemaining), currency)}
       </MetricSpan>,
-      <ProseSpan key="budget-3">
-        {budgetRemaining >= 0 ? ' remaining.' : ' over budget.'}
-      </ProseSpan>
+      <ProseSpan key="budget-3">{budgetRemaining >= 0 ? ' remaining.' : ' over budget.'}</ProseSpan>
     )
   } else {
     mtdSentenceParts.push(<ProseSpan key="mtd-end">.</ProseSpan>)
   }
 
+  const hasTodayCategories =
+    todayCategoryItems != null &&
+    todayCategoryItems.length > 0 &&
+    todayCategoryItems.some((row) => row.amount > 1e-9)
+
   return (
     <>
       <ProseSpan>Today you've spent </ProseSpan>
-      <MetricSpan icon={Wallet}>{formatMoney(todaySpent, currency)}</MetricSpan>
+      {hasTodayCategories ? (
+        <TodaySpentBreakdownAnchor
+          todaySpent={todaySpent}
+          currency={currency}
+          todayCategoryItems={todayCategoryItems}
+        />
+      ) : (
+        <MetricSpan icon={Wallet}>{formatMoney(todaySpent, currency)}</MetricSpan>
+      )}
       <ProseSpan>. </ProseSpan>
       {mtdSentenceParts}
       <ProseSpan>Runway stands at </ProseSpan>
@@ -277,6 +485,10 @@ export function ChatPageSummary() {
     startDate: today,
     endDate: today,
   })
+  const { data: todayCategoryBreakdown } = useTransactionCategoryBreakdown({
+    startDate: today,
+    endDate: today,
+  })
   const { data: tagBudgetComparison } = useBudgetComparisonBudgetsComparisonGet({
     period_type: 'month',
     period_value: budgetMonth,
@@ -295,6 +507,7 @@ export function ChatPageSummary() {
 
     return buildChatPageSummary({
       todaySpent: todaySummary?.expense ?? null,
+      todayCategoryItems: todayCategoryBreakdown?.items ?? null,
       currentMtdExpense: expenseMtdMonth?.current_mtd_expense ?? null,
       priorMtdExpense: expenseMtdMonth?.prior_mtd_expense ?? null,
       budgetUtilizationPct: tagBudgetComparison?.total_utilization_pct ?? null,
@@ -305,7 +518,7 @@ export function ChatPageSummary() {
       liabilities: netWorth?.total_liabilities ?? null,
       currency,
     })
-  }, [quantReport, tagBudgetComparison, todaySummary])
+  }, [quantReport, tagBudgetComparison, todayCategoryBreakdown, todaySummary])
 
   if (!content) return null
 

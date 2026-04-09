@@ -1,11 +1,6 @@
 import type { AnalysisPart, FactRow, SourceRow, UsageSummary } from '@/shared/api/streaming'
 import { describe, expect, it } from 'vitest'
-import type {
-  ApprovalRequest,
-  ChatMessage,
-  ThinkingTimelineEvent,
-  ToolPermissionState,
-} from '../types'
+import type { ChatMessage, ThinkingTimelineEvent, ToolPermissionState } from '../types'
 
 type ReducerModule = {
   chatPageReducer: (state: ChatMessage[], action: unknown) => ChatMessage[]
@@ -20,7 +15,6 @@ type ReducerModule = {
     appendReasoningText: (messageId: number, text: string) => unknown
     upsertFact: (messageId: number, fact: FactRow) => unknown
     upsertSource: (messageId: number, source: SourceRow) => unknown
-    upsertApproval: (messageId: number, approval: ApprovalRequest) => unknown
     upsertToolPermission: (messageId: number, permission: ToolPermissionState) => unknown
     appendTextPart: (messageId: number, text: string) => unknown
     appendRefPart: (messageId: number, factId: string) => unknown
@@ -29,7 +23,6 @@ type ReducerModule = {
       parts: AnalysisPart[]
       facts: FactRow[]
       sources: SourceRow[]
-      approvals: ApprovalRequest[]
       usage: UsageSummary | null
       durationMs: number | null
       formulas: Record<string, string>
@@ -39,12 +32,6 @@ type ReducerModule = {
     }) => unknown
     commitAssistantError: (messageId: number, errorMessage: string) => unknown
     markSseComplete: (messageId: number) => unknown
-    applyApprovalDecision: (payload: {
-      messageId: number
-      proposalId: string
-      status: 'approved' | 'rejected' | 'pending'
-      executionResult: Record<string, unknown> | null
-    }) => unknown
   }
 }
 
@@ -71,7 +58,6 @@ const buildLoadingMessage = (overrides: Partial<ChatMessage> = {}): ChatMessage 
   parts: [],
   facts: [],
   sources: [],
-  approvals: [],
   usage: null,
   durationMs: null,
   formulaFactIds: {},
@@ -94,17 +80,6 @@ const buildSource = (overrides: Partial<SourceRow> = {}): SourceRow => ({
   url: 'https://example.com/runway',
   title: 'Runway report',
   source_type: 'web',
-  ...overrides,
-})
-
-const buildApproval = (overrides: Partial<ApprovalRequest> = {}): ApprovalRequest => ({
-  proposal_id: 'prop-1',
-  action_type: 'create_transaction',
-  summary: 'Record runway adjustment',
-  details: { amount: 10 },
-  impact: { cash_delta: -10 },
-  status: 'pending',
-  executionResult: null,
   ...overrides,
 })
 
@@ -171,7 +146,6 @@ describe('chatPageReducer', () => {
     })
     const fact = buildFact()
     const source = buildSource()
-    const approval = buildApproval()
     const permission = buildToolPermission()
     const chunks: ThinkingTimelineEvent[] = [
       { type: 'log', agent: 'quant', action: 'Scanned ledger' },
@@ -188,7 +162,6 @@ describe('chatPageReducer', () => {
     )
     state = chatPageReducer(state, chatPageActions.upsertFact(loadingMessage.id, fact))
     state = chatPageReducer(state, chatPageActions.upsertSource(loadingMessage.id, source))
-    state = chatPageReducer(state, chatPageActions.upsertApproval(loadingMessage.id, approval))
     state = chatPageReducer(
       state,
       chatPageActions.upsertToolPermission(loadingMessage.id, permission)
@@ -205,7 +178,6 @@ describe('chatPageReducer', () => {
       reasoningText: 'thinking...',
       facts: [fact],
       sources: [source],
-      approvals: [approval],
       toolPermissions: [permission],
       parts: [
         { type: 'text', text: 'Runway is ' },
@@ -241,7 +213,6 @@ describe('chatPageReducer', () => {
     const { chatPageReducer, chatPageActions } = await loadReducerModule()
     const fact = buildFact()
     const source = buildSource()
-    const approval = buildApproval()
     const parts: AnalysisPart[] = [
       { type: 'text', text: 'Runway: ' },
       { type: 'ref', fact_id: fact.id },
@@ -259,7 +230,6 @@ describe('chatPageReducer', () => {
         parts,
         facts: [fact],
         sources: [source],
-        approvals: [approval],
         proposalGroups: [],
         usage: buildUsage(),
         durationMs: 1500,
@@ -276,7 +246,6 @@ describe('chatPageReducer', () => {
       parts,
       facts: [fact],
       sources: [source],
-      approvals: [approval],
       usage: buildUsage(),
       durationMs: 1500,
       formulas: { runway_formula: '100-20' },
@@ -286,6 +255,7 @@ describe('chatPageReducer', () => {
       timestamp: '10:00:02',
       ref: 'REC-321',
     })
+    expect(state[0]).not.toHaveProperty('approvals')
   })
 
   it('falls back to reasoning token summary and clears stale fact selection on completion', async () => {
@@ -299,7 +269,6 @@ describe('chatPageReducer', () => {
         parts: [{ type: 'ref', fact_id: fact.id }],
         facts: [fact],
         sources: [],
-        approvals: [],
         proposalGroups: [],
         usage: buildUsage({ reasoning_tokens: 99 }),
         durationMs: 900,
@@ -323,7 +292,6 @@ describe('chatPageReducer', () => {
       parts: [{ type: 'text', text: 'draft' }],
       facts: [buildFact()],
       sources: [buildSource()],
-      approvals: [buildApproval()],
       usage: buildUsage(),
       durationMs: 800,
     })
@@ -342,47 +310,28 @@ describe('chatPageReducer', () => {
       parts: [],
       facts: [],
       sources: [],
-      approvals: [],
       usage: null,
       durationMs: null,
     })
+    expect(state[0]).not.toHaveProperty('approvals')
   })
 
-  it('selects facts and applies approval decisions to existing strategist messages', async () => {
+  it('does not expose legacy approval actions', async () => {
     const { chatPageReducer, chatPageActions } = await loadReducerModule()
     const fact = buildFact()
-    const approval = buildApproval()
 
-    let state = chatPageReducer(
+    const state = chatPageReducer(
       [
         buildLoadingMessage({
           isLoading: false,
           facts: [fact],
-          approvals: [approval],
         }),
       ],
       chatPageActions.selectFact(2, fact.id)
     )
 
-    state = chatPageReducer(
-      state,
-      chatPageActions.applyApprovalDecision({
-        messageId: 2,
-        proposalId: approval.proposal_id,
-        status: 'approved',
-        executionResult: { transaction_id: 'tx-1' },
-      })
-    )
-
-    expect(state[0]).toMatchObject({
-      selectedFactId: fact.id,
-      approvals: [
-        {
-          ...approval,
-          status: 'approved',
-          executionResult: { transaction_id: 'tx-1' },
-        },
-      ],
-    })
+    expect(state[0]).toMatchObject({ selectedFactId: fact.id })
+    expect(chatPageActions).not.toHaveProperty('upsertApproval')
+    expect(chatPageActions).not.toHaveProperty('applyApprovalDecision')
   })
 })

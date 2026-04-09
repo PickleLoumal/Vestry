@@ -422,3 +422,10 @@ class QuantDeepScanRequest(BaseModel):
         le=365,
         description="Calendar days of daily account_activity when account_id is set",
     )
+    tag: str | None = Field(
+        default=None,
+        description=(
+            "Optional business tag filter (matches stored transaction tags / aliases); "
+            "omit for all activity."
+        ),
+    )

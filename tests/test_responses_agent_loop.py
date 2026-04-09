@@ -311,7 +311,7 @@ async def test_responses_agent_loop_emits_permission_request_and_stores_pending_
         matched_rule="requires-user-interaction",
     )
     assert non_reasoning_events[1] == RuntimeTextDelta(
-        text="Approval required before continuing with propose_transaction."
+        text="Please review and approve the pending request before we continue."
     )
     assert non_reasoning_events[2] == RuntimeCompleted(
         response_id="resp_ask_1",

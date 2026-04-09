@@ -79,6 +79,10 @@ class ExpenseOverviewDayPoint(BaseModel):
         default_factory=list,
         description="Breakdown by category for this day, largest amounts first",
     )
+    prior_by_category: list[ExpenseOverviewDayCategory] = Field(
+        default_factory=list,
+        description="Category breakdown for the comparison calendar day (30 days earlier)",
+    )
 
 
 class ExpenseOverviewOneMonth(BaseModel):
@@ -99,6 +103,43 @@ class ExpenseOverviewOneMonth(BaseModel):
     )
 
 
+class IncomeOverviewDayPoint(BaseModel):
+    """One day in the rolling 30-day income overview (ledger base currency)."""
+
+    date: str = Field(..., description="ISO date YYYY-MM-DD")
+    income: float = Field(..., description="Income on this calendar day")
+    prior_period_income: float = Field(
+        ...,
+        description="Income on the day 30 calendar days earlier (prior rolling window)",
+    )
+    by_category: list[ExpenseOverviewDayCategory] = Field(
+        default_factory=list,
+        description="Breakdown by category for this day, largest amounts first",
+    )
+    prior_by_category: list[ExpenseOverviewDayCategory] = Field(
+        default_factory=list,
+        description="Category breakdown for the comparison calendar day (30 days earlier)",
+    )
+
+
+class IncomeOverviewOneMonth(BaseModel):
+    """Daily income series for the overview 1M tab (mirror of expense overview)."""
+
+    days: list[IncomeOverviewDayPoint] = Field(default_factory=list)
+    daily_average_income: float = Field(
+        default=0.0,
+        description="Mean daily income across the 30-day window",
+    )
+    current_window_total_income: float = Field(
+        default=0.0,
+        description="Sum of daily income in the current 30-day window",
+    )
+    prior_window_total_income: float = Field(
+        default=0.0,
+        description="Sum of daily income in the immediately preceding 30-day window",
+    )
+
+
 class ExpenseMtdMonthComparison(BaseModel):
     """Current calendar month-to-date expense vs same day-range in the previous month."""
 
@@ -110,6 +151,22 @@ class ExpenseMtdMonthComparison(BaseModel):
         default=0.0,
         description=(
             "Sum of expenses from prior month 1st through the matching calendar day "
+            "(clamped to that month's length)"
+        ),
+    )
+
+
+class IncomeMtdMonthComparison(BaseModel):
+    """Current calendar month-to-date income vs same day-range in the previous month."""
+
+    current_mtd_income: float = Field(
+        default=0.0,
+        description="Sum of income from month-start through today (base currency)",
+    )
+    prior_mtd_income: float = Field(
+        default=0.0,
+        description=(
+            "Sum of income from prior month 1st through the matching calendar day "
             "(clamped to that month's length)"
         ),
     )
@@ -348,8 +405,10 @@ class QuantMetrics(BaseModel):
 
     # Overview expense chart (1M daily from ledger SQL; multi-month means from cash_flow)
     expense_overview_1m: ExpenseOverviewOneMonth | None = None
+    income_overview_1m: IncomeOverviewOneMonth | None = None
     expense_chart_averages: ExpenseChartAverages | None = None
     expense_mtd_month: ExpenseMtdMonthComparison | None = None
+    income_mtd_month: IncomeMtdMonthComparison | None = None
 
 
 class QuantReport(BaseModel):

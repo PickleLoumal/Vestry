@@ -509,7 +509,7 @@ describe('useAgentAnalyzeStream', () => {
         sequence: 4,
         node: 'tool_execution',
         call_id: 'call-2',
-        tool_name: 'propose_transaction',
+        tool_name: 'delete_transaction',
         arguments: { amount: 88.2 },
         reason: 'Approval required.',
         matched_rule: 'requires-user-interaction',
@@ -520,7 +520,7 @@ describe('useAgentAnalyzeStream', () => {
         sequence: 5,
         node: 'tool_execution',
         call_id: 'call-2',
-        tool_name: 'propose_transaction',
+        tool_name: 'delete_transaction',
         decision: 'deny',
         reason: 'Policy denied the request.',
         matched_rule: 'deny-ledger-write',
@@ -592,11 +592,10 @@ describe('useAgentAnalyzeStream', () => {
       isLoading: false,
       sseComplete: true,
       content: '## Runway\n\nHealthy.',
-      approvals: [],
       toolPermissions: [
         {
           callId: 'call-2',
-          toolName: 'propose_transaction',
+          toolName: 'delete_transaction',
           decision: 'deny',
           status: 'denied',
           reason: 'Policy denied the request.',
@@ -619,17 +618,18 @@ describe('useAgentAnalyzeStream', () => {
         }),
       ],
     })
+    expect(result.current.chatHistory[1]).not.toHaveProperty('approvals')
     expect(result.current.chatHistory[1]?.thinkingSteps).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ type: 'log', action: 'Starting analysis pipeline' }),
         expect.objectContaining({ type: 'log', action: 'Calling context_preflight' }),
         expect.objectContaining({
           type: 'log',
-          action: 'Permission required for propose_transaction',
+          action: 'Permission required for delete_transaction',
         }),
         expect.objectContaining({
           type: 'log',
-          action: 'Permission denied for propose_transaction',
+          action: 'Permission denied for delete_transaction',
         }),
         expect.objectContaining({ type: 'log', action: 'Completed context_preflight' }),
         expect.objectContaining({ type: 'log', action: 'Response ready' }),
@@ -671,7 +671,7 @@ describe('useAgentAnalyzeStream', () => {
         sequence: 1,
         node: 'tool_execution',
         call_id: 'call-ask-1',
-        tool_name: 'propose_transaction',
+        tool_name: 'delete_transaction',
         arguments: { amount: 88.2 },
         reason: 'Approval required.',
         matched_rule: 'requires-user-interaction',
@@ -682,10 +682,10 @@ describe('useAgentAnalyzeStream', () => {
         sequence: 2,
         node: 'synthesis',
         format: 'markdown',
-        delta: 'Approval required before continuing.',
+        delta: 'Please review and approve the pending request before we continue.',
       })
       streamCalls[0].onRunCompleted?.(
-        buildRunCompleted('Approval required before continuing.', {
+        buildRunCompleted('Please review and approve the pending request before we continue.', {
           sequence: 3,
         })
       )
@@ -733,7 +733,7 @@ describe('useAgentAnalyzeStream', () => {
         sequence: 1,
         node: 'tool_execution',
         call_id: 'call-ask-1',
-        tool_name: 'propose_transaction',
+        tool_name: 'delete_transaction',
         decision: 'allow',
         reason: 'User approved the action.',
         matched_rule: 'requires-user-interaction',
@@ -820,7 +820,7 @@ describe('useAgentAnalyzeStream', () => {
     expect(result.current.chatHistory[1]).toMatchObject({
       id: loadingMessageId,
       role: 'strategist',
-      isLoading: true,
+      isLoading: false,
       sseComplete: true,
       content: '',
       parts: [],
@@ -917,8 +917,8 @@ describe('useAgentAnalyzeStream', () => {
       parts: [],
       facts: [],
       sources: [],
-      approvals: [],
     })
+    expect(result.current.chatHistory[1]).not.toHaveProperty('approvals')
     expect(result.current.actions.map((action) => action.type)).toEqual(
       expect.arrayContaining(['commit_assistant_error', 'mark_sse_complete'])
     )
@@ -956,8 +956,8 @@ describe('useAgentAnalyzeStream', () => {
       parts: [],
       facts: [],
       sources: [],
-      approvals: [],
     })
+    expect(result.current.chatHistory[1]).not.toHaveProperty('approvals')
   })
 
   it('dispatches reasoning_delta events to thinkingSteps and accumulates reasoningText', async () => {

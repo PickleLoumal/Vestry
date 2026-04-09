@@ -45,6 +45,25 @@ _BUSINESS_TAG_LONG_KEY: dict[str, str] = {
 }
 
 
+def bookkeeping_tag_schema_lines() -> list[str]:
+    """Bookkeeping-context lines for Strategist (tags for propose_* tools)."""
+    long_joined = ", ".join(CANONICAL_LEDGER_TAGS)
+    synonyms = ", ".join(
+        f"{short}→{long_business_tag_label(short)}" for short in CANONICAL_BUSINESS_TAGS
+    )
+    return [
+        (
+            "Budget tags (optional `tags` on transaction proposals): "
+            f"at most one of [{long_joined}]."
+        ),
+        f"Accepted synonyms: {synonyms}.",
+        (
+            "Extra strings in `tags` are allowed as free-form user labels "
+            "(see tool schema)."
+        ),
+    ]
+
+
 def long_business_tag_label(tag: str) -> str:
     """Normalize a business tag to the long ledger label (长标签)."""
     return _BUSINESS_TAG_LONG_KEY.get(tag, tag)

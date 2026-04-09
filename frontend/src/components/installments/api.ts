@@ -1,3 +1,4 @@
+import { invalidateLedgerDerivedQueries } from '@/components/transactions/api'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { customFetch } from '@/shared/api/fetcher'
@@ -54,8 +55,7 @@ export function useSettleInstallment() {
       }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: installmentKeys.all })
-      queryClient.invalidateQueries({ queryKey: ['transactions'] })
-      queryClient.invalidateQueries({ queryKey: ['quant'] })
+      void invalidateLedgerDerivedQueries(queryClient)
     },
   })
 }
@@ -70,8 +70,7 @@ export function useRunInstallmentAutoPost() {
       }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: installmentKeys.all })
-      queryClient.invalidateQueries({ queryKey: ['transactions'] })
-      queryClient.invalidateQueries({ queryKey: ['quant'] })
+      void invalidateLedgerDerivedQueries(queryClient)
     },
   })
 }

@@ -13,7 +13,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-GroupKind = Literal["transaction_batch"]
+GroupKind = str
 GroupStatus = Literal[
     "pending",
     "approved",
@@ -96,10 +96,11 @@ def new_revision_id() -> str:
     return f"rev_{uuid.uuid4().hex[:12]}"
 
 
-def build_transaction_batch_document(
+def build_proposal_group_document(
     *,
     session_id: str,
     actor: str,
+    kind: GroupKind = "proposal_group",
     title: str,
     summary: str,
     created_at: datetime | None = None,
@@ -159,7 +160,7 @@ def build_transaction_batch_document(
         group_id=group_id,
         session_id=session_id,
         actor=actor,
-        kind="transaction_batch",
+        kind=kind,
         status="pending",
         title=title,
         summary=summary,
@@ -170,6 +171,28 @@ def build_transaction_batch_document(
         expires_at=expires_at,
         items=sorted(items, key=lambda i: i.display_order),
         revisions=revisions,
+    )
+
+
+def build_transaction_batch_document(
+    *,
+    session_id: str,
+    actor: str,
+    title: str,
+    summary: str,
+    created_at: datetime | None = None,
+    expires_at: datetime | None = None,
+    entries: list[dict[str, Any]],
+) -> ProposalGroupDocument:
+    return build_proposal_group_document(
+        session_id=session_id,
+        actor=actor,
+        kind="transaction_batch",
+        title=title,
+        summary=summary,
+        created_at=created_at,
+        expires_at=expires_at,
+        entries=entries,
     )
 
 
@@ -208,8 +231,12 @@ def document_to_proposal_group_api(document: ProposalGroupDocument) -> dict[str,
         "summary": document.summary,
         "version": document.version,
         "created_at": document.created_at.isoformat(),
-        "approved_at": document.approved_at.isoformat() if document.approved_at else None,
-        "executed_at": document.executed_at.isoformat() if document.executed_at else None,
+        "approved_at": (
+            document.approved_at.isoformat() if document.approved_at else None
+        ),
+        "executed_at": (
+            document.executed_at.isoformat() if document.executed_at else None
+        ),
         "expires_at": document.expires_at.isoformat() if document.expires_at else None,
         "items": items_out,
     }
@@ -244,8 +271,12 @@ def grouped_tool_result(
                 "payload": rev.payload,
                 "status": item.status if item.status != "superseded" else rev.status,
                 "created_at": document.created_at.isoformat(),
-                "approved_at": document.approved_at.isoformat() if document.approved_at else None,
-                "executed_at": document.executed_at.isoformat() if document.executed_at else None,
+                "approved_at": (
+                    document.approved_at.isoformat() if document.approved_at else None
+                ),
+                "executed_at": (
+                    document.executed_at.isoformat() if document.executed_at else None
+                ),
                 "execution_result": item.execution_result,
             }
     return out

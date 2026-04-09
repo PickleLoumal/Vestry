@@ -20,7 +20,6 @@ import {
 } from '@/shared/api/streaming'
 import type { ReasoningDeltaEvent, ReasoningEvent } from '@/shared/api/sse'
 import type {
-  ApprovalRequest,
   ChatMessage,
   ProposalGroupView,
   ReasoningDeltaEvent as InternalReasoningDeltaEvent,
@@ -52,7 +51,6 @@ export interface SessionHistoryItem {
   reasoning_text?: string | null
   source_urls?: string[] | null
   sources?: SourceRow[] | null
-  approvals?: unknown
   proposal_groups?: unknown
   tool_permissions?: unknown
   usage?: UsageSummary | null
@@ -1008,101 +1006,6 @@ export const normalizeThinkingTimeline = (value: unknown): ThinkingTimelineEvent
   })
 }
 
-export const normalizeStoredApprovals = (value: unknown): ApprovalRequest[] => {
-  if (!Array.isArray(value)) {
-    return []
-  }
-
-  return value.flatMap((entry) => {
-    if (!entry || typeof entry !== 'object') {
-      return []
-    }
-
-    const candidate = entry as Record<string, unknown>
-    if (typeof candidate.proposal_id !== 'string' || typeof candidate.summary !== 'string') {
-      return []
-    }
-
-    return [
-      {
-        proposal_id: candidate.proposal_id,
-        action_type: typeof candidate.action_type === 'string' ? candidate.action_type : 'proposal',
-        summary: candidate.summary,
-        details:
-          candidate.details && typeof candidate.details === 'object'
-            ? (candidate.details as Record<string, unknown>)
-            : {},
-        impact:
-          candidate.impact && typeof candidate.impact === 'object'
-            ? (candidate.impact as Record<string, unknown>)
-            : undefined,
-        status:
-          candidate.status === 'approved' ||
-          candidate.status === 'rejected' ||
-          candidate.status === 'pending'
-            ? candidate.status
-            : 'pending',
-        executionResult:
-          candidate.executionResult && typeof candidate.executionResult === 'object'
-            ? (candidate.executionResult as Record<string, unknown>)
-            : null,
-      },
-    ]
-  })
-}
-
-/** Map `propose_*` tool_result.output (full or inline) to an approval card row. */
-export function approvalRequestFromProposalToolOutput(
-  toolName: string,
-  output: unknown
-): ApprovalRequest | null {
-  if (!toolName.startsWith('propose_')) {
-    return null
-  }
-  if (!output || typeof output !== 'object' || Array.isArray(output)) {
-    return null
-  }
-  const root = output as Record<string, unknown>
-  if (root.kind === 'tool_result_reference') {
-    return null
-  }
-  const proposal = root.proposal
-  if (!proposal || typeof proposal !== 'object' || Array.isArray(proposal)) {
-    return null
-  }
-  const p = proposal as Record<string, unknown>
-  const proposalId = p.proposal_id
-  const actionType = p.action_type
-  if (typeof proposalId !== 'string' || typeof actionType !== 'string') {
-    return null
-  }
-  const summaryOuter = root.summary
-  const summaryInner = p.summary
-  const summary =
-    typeof summaryOuter === 'string' && summaryOuter.trim().length > 0
-      ? summaryOuter.trim()
-      : typeof summaryInner === 'string' && summaryInner.trim().length > 0
-        ? summaryInner.trim()
-        : 'Ledger proposal'
-  const details =
-    p.details && typeof p.details === 'object' && !Array.isArray(p.details)
-      ? (p.details as Record<string, unknown>)
-      : {}
-  const impact =
-    p.impact_snapshot && typeof p.impact_snapshot === 'object' && !Array.isArray(p.impact_snapshot)
-      ? (p.impact_snapshot as Record<string, unknown>)
-      : undefined
-  return {
-    proposal_id: proposalId,
-    action_type: actionType,
-    summary,
-    details,
-    impact,
-    status: 'pending',
-    executionResult: null,
-  }
-}
-
 function proposalGroupPayloadToView(g: ProposalGroupPayload): ProposalGroupView {
   return {
     group_id: g.group_id,
@@ -1568,22 +1471,6 @@ export const upsertSourceRows = (
   return current.map((source, index) => (index === nextIndex ? nextSource : source))
 }
 
-export const upsertApprovalRequests = (
-  existing: ApprovalRequest[] | undefined,
-  nextApproval: ApprovalRequest
-): ApprovalRequest[] => {
-  const current = existing ?? []
-  const nextIndex = current.findIndex(
-    (approval) => approval.proposal_id === nextApproval.proposal_id
-  )
-
-  if (nextIndex < 0) {
-    return [...current, nextApproval]
-  }
-
-  return current.map((approval, index) => (index === nextIndex ? nextApproval : approval))
-}
-
 export const upsertToolPermissions = (
   existing: ToolPermissionState[] | undefined,
   nextPermission: ToolPermissionState
@@ -1702,7 +1589,6 @@ export const buildChatHistoryFromHistory = (
 
     const sourceUrls = succeeded && Array.isArray(item.source_urls) ? item.source_urls : []
     const sources = succeeded && Array.isArray(item.sources) ? item.sources : []
-    const approvals = succeeded ? normalizeStoredApprovals(item.approvals) : []
     const proposalGroups = succeeded
       ? normalizeStoredProposalGroups(item.proposal_groups)
       : []
@@ -1732,7 +1618,6 @@ export const buildChatHistoryFromHistory = (
       content,
       sourceUrls,
       sources,
-      approvals,
       proposalGroups,
       toolPermissions,
       usage: succeeded ? (item.usage ?? null) : null,

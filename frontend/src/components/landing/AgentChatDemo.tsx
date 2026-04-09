@@ -1981,7 +1981,7 @@ export function AgentChatDemo() {
                 </div>
               </div>
 
-              <div className="absolute bottom-0 left-0 right-0 z-20 pointer-events-none px-8 pb-10 pt-32 bg-gradient-to-t from-white via-white/95 to-transparent flex justify-center">
+              <div className="absolute bottom-0 left-0 right-0 z-20 pointer-events-none px-8 pb-10 pt-20 bg-gradient-to-t from-white via-white/95 to-transparent flex justify-center">
                 <motion.div
                   layoutId="chat-input-container-demo"
                   className="w-full max-w-2xl pointer-events-auto"
