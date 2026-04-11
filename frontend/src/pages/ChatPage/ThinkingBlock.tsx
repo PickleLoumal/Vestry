@@ -1395,15 +1395,11 @@ const tightenAfterBoldHeadings = (text: string): string =>
 const collapseBlankLinesBeforeBoldHeadings = (text: string): string =>
   text.replace(/(?:\r?\n){2,}\s*(?=\*\*)/g, '\n')
 
-const renderReasoningInline = (
-  text: string,
-  { finalize = true }: { finalize?: boolean } = {}
-): ReactNode[] => {
-  let cleaned = finalize ? tightenAfterBoldHeadings(text) : text
-  if (finalize) {
-    cleaned = collapseBlankLinesBeforeBoldHeadings(cleaned)
-    cleaned = cleaned.replace(/(?:\r?\n|\u00a0)+$/g, '').trimEnd()
-  }
+/** Normalize bold-heading newlines for `whitespace-pre-wrap` (same rules in stream and after complete). */
+const renderReasoningInline = (text: string): ReactNode[] => {
+  let cleaned = tightenAfterBoldHeadings(text)
+  cleaned = collapseBlankLinesBeforeBoldHeadings(cleaned)
+  cleaned = cleaned.replace(/(?:\r?\n|\u00a0)+$/g, '').trimEnd()
   const parts: ReactNode[] = []
   let lastIndex = 0
   let boldOrdinal = 0
@@ -1528,6 +1524,7 @@ const ThinkingBlockComponent = ({
         seg.text = stripRetrievalContextNotices(seg.text)
       }
     }
+
     return segments
   }, [steps, reasoningText])
 
@@ -1567,13 +1564,6 @@ const ThinkingBlockComponent = ({
     maximumFractionDigits: 1,
   })
 
-  const lastReasoningIdx = (() => {
-    for (let i = interleaved.length - 1; i >= 0; i--) {
-      if (interleaved[i].kind === 'reasoning') return i
-    }
-    return -1
-  })()
-
   const timelineFadeTransition = shouldReduceMotion
     ? { duration: 0 }
     : { duration: THINKING_TIMELINE_FADE_SEC, ease: THINKING_TIMELINE_EASE }
@@ -1583,7 +1573,6 @@ const ThinkingBlockComponent = ({
       <AnimatePresence mode="popLayout">
         {interleaved.map((seg, i) => {
           if (seg.kind === 'reasoning') {
-            const isLastReasoning = i === lastReasoningIdx
             return (
               <motion.div
                 key={`r-${i}`}
@@ -1594,9 +1583,7 @@ const ThinkingBlockComponent = ({
                 transition={{ opacity: timelineFadeTransition }}
                 className="text-[13px] leading-[1.6] text-zinc-500 whitespace-pre-wrap py-0"
               >
-                {renderReasoningInline(seg.text, {
-                  finalize: isComplete || !isLastReasoning,
-                })}
+                {renderReasoningInline(seg.text)}
               </motion.div>
             )
           }

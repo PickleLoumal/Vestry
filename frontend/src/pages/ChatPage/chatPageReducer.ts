@@ -271,7 +271,9 @@ export const chatPageReducer = (
     case 'append_text_part':
       return updateMessageById(state, action.messageId, (message) => ({
         ...message,
-        parts: analysisPartsFromMarkdown(tokenizedMarkdownFromParts(message.parts) + action.text),
+        parts: analysisPartsFromMarkdown(
+          tokenizedMarkdownFromParts(message.parts) + action.text
+        ),
       }))
 
     case 'append_ref_part':
