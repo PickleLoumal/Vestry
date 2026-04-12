@@ -102,7 +102,8 @@ def _transaction_matches_description_signal(
         return True
     kw_ok = any(kw in desc_lower for kw in keywords) if has_kw else True
     tx_nums = _extract_numeric_tokens(tx.description or "")
-    num_ok = bool(tx_nums & num_tokens) if has_num else True
+    amount_ok = tx.amount in num_tokens if has_num and tx.amount is not None else False
+    num_ok = bool(tx_nums & num_tokens) or amount_ok if has_num else True
     if has_kw and has_num:
         return kw_ok and num_ok
     if has_kw:

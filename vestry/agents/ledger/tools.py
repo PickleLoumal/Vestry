@@ -13,6 +13,7 @@ from datetime import date
 from decimal import Decimal
 from typing import Any
 
+from vestry.application.services.bookkeeping_defaults import BookkeepingDefaultsService
 from vestry.application.services.habit import HabitService
 from vestry.application.services.proposal_models import grouped_tool_result
 from vestry.application.services.proposals import (
@@ -791,6 +792,44 @@ def create_ledger_proposal_tools(
 ) -> tuple[list[dict[str, Any]], dict[str, ProposalToolHandler]]:
     tools = [
         _function_tool(
+            name="bookkeeping_suggest_defaults",
+            description=(
+                "Read-only: infer likely source account, category, and tags from the last ~200 "
+                "ledger rows that resemble the user's bookkeeping text. Call this before "
+                "`propose_transaction` when the user did not name a payment account or category. "
+                "Use returned `top_account.id` / `top_category.id` in the proposal when "
+                "confidence is high or medium. Does not write to the ledger."
+            ),
+            parameters={
+                "type": "object",
+                "properties": {
+                    "query": {
+                        "type": "string",
+                        "description": (
+                            "Raw user message for this booking, e.g. \u8bb0\u8d26:\u665a\u991358\u9ea6\u5f53\u52b3 "
+                            "(include amounts and merchant text as written)."
+                        ),
+                    },
+                    "amount": {
+                        "type": "number",
+                        "description": "Optional. Parsed amount to narrow matches when present.",
+                    },
+                    "tags": {
+                        "type": "array",
+                        "items": {"type": "string"},
+                        "description": "Optional tag hints to narrow matches.",
+                    },
+                    "type": {
+                        "type": "string",
+                        "enum": ["expense", "income", "transfer"],
+                        "description": "Transaction kind filter; default is no filter beyond history.",
+                    },
+                },
+                "required": ["query"],
+                "additionalProperties": False,
+            },
+        ),
+        _function_tool(
             name="propose_transactions",
             description=(
                 "Prepare one or more transaction write proposals in a single batch. "
@@ -1003,6 +1042,36 @@ def create_ledger_proposal_tools(
             },
         ),
     ]
+
+    async def bookkeeping_suggest_defaults(
+        arguments: dict[str, Any],
+        *,
+        session_id: str | None = None,
+        actor: str | None = None,
+    ) -> dict[str, Any]:
+        _ = session_id, actor
+        query = str(arguments.get("query") or "").strip()
+        if not query:
+            raise ValueError("query is required")
+        raw_tags = arguments.get("tags")
+        tag_list: list[str] | None = None
+        if isinstance(raw_tags, list):
+            tag_list = [str(x).strip() for x in raw_tags if x is not None and str(x).strip()]
+            if not tag_list:
+                tag_list = None
+        raw_type = arguments.get("type")
+        txn_type: str | None = None
+        if isinstance(raw_type, str) and raw_type.strip():
+            txn_type = raw_type.strip().lower()
+            if txn_type not in ("expense", "income", "transfer"):
+                txn_type = None
+        svc = BookkeepingDefaultsService()
+        return await svc.suggest(
+            query=query,
+            amount=arguments.get("amount"),
+            tags=tag_list,
+            transaction_type=txn_type,
+        )
 
     async def _validate_and_build_transaction_entry(
         txn_arguments: dict[str, Any],
@@ -1277,6 +1346,7 @@ def create_ledger_proposal_tools(
         )
 
     return tools, {
+        "bookkeeping_suggest_defaults": bookkeeping_suggest_defaults,
         "propose_transactions": propose_transactions,
         "propose_transaction": propose_transaction,
         "propose_budget": propose_budget,

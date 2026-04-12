@@ -39,6 +39,7 @@ async def test_all_tools_register_proposal_transaction_flow(
         if tool.get("type") == "function"
     }
     assert {
+        "bookkeeping_suggest_defaults",
         "propose_transactions",
         "propose_transaction",
         "propose_budget",

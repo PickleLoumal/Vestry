@@ -1,0 +1,191 @@
+"""Tests for ``BookkeepingDefaultsService`` (chat bookkeeping suggestions)."""
+
+from __future__ import annotations
+
+from datetime import date, datetime, timezone
+from decimal import Decimal
+from types import SimpleNamespace
+
+import pytest
+
+from vestry.domain.entities.transaction import Transaction, TransactionType
+
+
+def _tx(
+    *,
+    tid: str,
+    description: str,
+    amount: str,
+    source_id: str,
+    source_name: str,
+    category_id: str,
+    category_path: str,
+    category_name: str = "Dining",
+) -> Transaction:
+    return Transaction(
+        id=tid,
+        amount=Decimal(amount),
+        currency="HKD",
+        transaction_type=TransactionType.EXPENSE,
+        date=date(2026, 3, 1),
+        description=description,
+        source_account_id=source_id,
+        source_account=source_name,
+        category_id=category_id,
+        category_path=category_path,
+        category_name=category_name,
+        tags=[],
+        created_at=datetime(2026, 3, 1, 12, 0, tzinfo=timezone.utc),
+    )
+
+
+@pytest.mark.asyncio
+async def test_suggest_prefers_hsbc_for_mcdonalds_and_amount(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import vestry.application.services.bookkeeping_defaults as bd_mod
+    from vestry.application.services.bookkeeping_defaults import (
+        BookkeepingDefaultsService,
+    )
+
+    hsbc_id = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+    cat_id = "bbbbbbbb-cccc-dddd-eeee-ffffffffffff"
+    txs = [
+        _tx(
+            tid="1",
+            description="晚餐麦当劳",
+            amount="58",
+            source_id=hsbc_id,
+            source_name="汇丰One(3197)",
+            category_id=cat_id,
+            category_path="餐饮 / 外出就餐",
+        ),
+        _tx(
+            tid="2",
+            description="麦当劳早餐35",
+            amount="35",
+            source_id=hsbc_id,
+            source_name="汇丰One(3197)",
+            category_id=cat_id,
+            category_path="餐饮 / 外出就餐",
+        ),
+        _tx(
+            tid="3",
+            description="现金咖啡40",
+            amount="40",
+            source_id="cccccccc-dddd-eeee-ffff-000000000001",
+            source_name="现金",
+            category_id=cat_id,
+            category_path="餐饮 / 外出就餐",
+        ),
+    ]
+
+    async def fake_get_all(_self: object, *_a: object, **_k: object):
+        return txs
+
+    monkeypatch.setattr(
+        bd_mod.LedgerTransactionRepository,
+        "get_all",
+        fake_get_all,
+    )
+
+    out = await BookkeepingDefaultsService().suggest(
+        query="\u8bb0\u8d26:\u665a\u991358\u9ea6\u5f53\u52b3",
+        amount=58,
+        transaction_type="expense",
+    )
+    assert out["top_account"] is not None
+    assert out["top_account"]["id"] == hsbc_id
+    assert out["top_account"]["name"] == "汇丰One(3197)"
+    assert out["top_category"] is not None
+    assert out["top_category"]["id"] == cat_id
+    assert out["match_count"] >= 1
+    assert "summary" in out and "Ledger habit:" in out["summary"]
+
+
+@pytest.mark.asyncio
+async def test_suggest_empty_when_no_keyword_signal(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import vestry.application.services.bookkeeping_defaults as bd_mod
+    from vestry.application.services.bookkeeping_defaults import (
+        BookkeepingDefaultsService,
+    )
+
+    async def fake_get_all(_self: object, *_a: object, **_k: object):
+        return []
+
+    monkeypatch.setattr(bd_mod.LedgerTransactionRepository, "get_all", fake_get_all)
+
+    out = await BookkeepingDefaultsService().suggest(query="   ")
+    assert out["confidence"] == "none"
+    assert out["match_count"] == 0
+
+
+@pytest.mark.asyncio
+async def test_bookkeeping_suggest_defaults_tool_handler(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from vestry.agents.ledger import tools as ledger_tools
+    from vestry.application.services.proposals import ProposalService
+    from vestry.application.services.proposals_store import InMemoryProposalStore
+    from vestry.orchestrator.tools import create_all_tools
+
+    proposal_service = ProposalService(
+        store=InMemoryProposalStore(),
+        executors={"create_transaction": lambda _p: {"ok": True}},
+    )
+    registry = create_all_tools(
+        quant_agent=SimpleNamespace(),
+        scout_agent=SimpleNamespace(),
+        proposal_service=proposal_service,
+    )
+    assert "bookkeeping_suggest_defaults" in registry.custom_tool_handlers
+
+    async def fake_suggest(_self, **kwargs: object):
+        _ = kwargs
+        return {
+            "summary": "Ledger habit: test.",
+            "confidence": "high",
+            "match_count": 2,
+            "top_account": {"id": "a", "name": "Acc", "count": 2},
+            "top_category": None,
+            "top_accounts": [],
+            "top_categories": [],
+            "suggested_tags": [],
+            "recent_matches": [],
+            "description_signal": "",
+        }
+
+    monkeypatch.setattr(
+        ledger_tools.BookkeepingDefaultsService,
+        "suggest",
+        fake_suggest,
+    )
+
+    out = await registry.custom_tool_handlers["bookkeeping_suggest_defaults"](
+        {"query": "\u8bb0\u8d26:x", "amount": 10.0, "type": "expense"},
+    )
+    assert out["summary"] == "Ledger habit: test."
+    assert out["confidence"] == "high"
+
+
+@pytest.mark.asyncio
+async def test_bookkeeping_suggest_defaults_requires_query() -> None:
+    from vestry.application.services.proposals import ProposalService
+    from vestry.application.services.proposals_store import InMemoryProposalStore
+    from vestry.orchestrator.tools import create_all_tools
+
+    proposal_service = ProposalService(
+        store=InMemoryProposalStore(),
+        executors={"create_transaction": lambda _p: {"ok": True}},
+    )
+    registry = create_all_tools(
+        quant_agent=SimpleNamespace(),
+        scout_agent=SimpleNamespace(),
+        proposal_service=proposal_service,
+    )
+    with pytest.raises(ValueError, match="query"):
+        await registry.custom_tool_handlers["bookkeeping_suggest_defaults"](
+            {"query": ""},
+        )

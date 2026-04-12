@@ -72,6 +72,7 @@ from vestry.orchestrator.tool_contract import (
     ToolResultSpec,
     ToolSemanticsSpec,
 )
+from vestry.orchestrator.tool_policy import PermissionDecision
 from vestry.orchestrator.tool_pool import (
     RequestScopedToolPool,
     ToolPoolRequest,
@@ -1071,6 +1072,36 @@ def _custom_tool_def(
     )
 
 
+def _bookkeeping_suggest_tool_def(
+    tool_schema: dict[str, Any],
+    *,
+    handler: ToolHandler,
+) -> ToolDef:
+    name = str(tool_schema["name"])
+    description = str(tool_schema.get("description") or "")
+    return ToolDef(
+        name=name,
+        input_schema=dict(tool_schema.get("parameters") or {}),
+        handler=handler,
+        description_builder=description,
+        semantics=ToolSemanticsSpec(
+            is_read_only=lambda _request: True,
+            is_concurrent_safe=lambda _ctx: True,
+        ),
+        permissions=ToolPermissionSpec(
+            check_permissions=lambda _ctx: PermissionDecision.allow(),
+        ),
+        results=ToolResultSpec(never_persist=True),
+        display=ToolDisplaySpec(
+            user_facing_name=_tool_display_name(name),
+            group="proposal",
+            search_hint=description,
+            result_kind="text",
+        ),
+        facts=_fact_spec_for_tool(name),
+    )
+
+
 def _proposal_tool_def(
     tool_schema: dict[str, Any],
     *,
@@ -1446,12 +1477,20 @@ def create_tool_registry(
 
     for tool_schema in proposal_tools:
         name = str(tool_schema["name"])
-        tool_defs.append(
-            _proposal_tool_def(
-                tool_schema,
-                handler=proposal_handlers[name],
+        if name == "bookkeeping_suggest_defaults":
+            tool_defs.append(
+                _bookkeeping_suggest_tool_def(
+                    tool_schema,
+                    handler=proposal_handlers[name],
+                )
             )
-        )
+        else:
+            tool_defs.append(
+                _proposal_tool_def(
+                    tool_schema,
+                    handler=proposal_handlers[name],
+                )
+            )
 
     deferred_tool_defs = apply_deferred_tool_semantics(tool_defs)
     base_registry = ToolRegistry(tool_defs=deferred_tool_defs)

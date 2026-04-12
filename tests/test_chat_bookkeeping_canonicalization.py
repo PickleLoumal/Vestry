@@ -37,7 +37,7 @@ def _graph_context():
 
     request = GraphRunRequest(
         run_id="run_bookkeeping_schema",
-        query="帮我记一笔账：四月二号 Golflab",
+        query="帮我记一笔账: 四月二号 Golflab",
         provider=ProviderName.XAI,
     )
     return GraphNodeContext(
@@ -70,7 +70,14 @@ async def test_synthesis_node_service_injects_bookkeeping_schema_into_prompt(
     captured_prompt_kwargs: dict[str, object] = {}
 
     class _FakeResponsesAgentLoop:
-        def __init__(self, *, client, custom_tool_handlers, tool_registry=None, **kwargs):
+        def __init__(
+            self,
+            *,
+            client,
+            custom_tool_handlers,
+            tool_registry=None,
+            **kwargs,
+        ):
             del client, custom_tool_handlers, tool_registry, kwargs
 
         async def run(self, **kwargs):
@@ -101,8 +108,8 @@ async def test_synthesis_node_service_injects_bookkeeping_schema_into_prompt(
     )
 
     class _ToolRegistry:
-        tools: list[dict[str, object]] = []
-        custom_tool_handlers: dict[str, object] = {}
+        tools: ClassVar[list[dict[str, object]]] = []
+        custom_tool_handlers: ClassVar[dict[str, object]] = {}
 
         def get_tool_def(self, _name: str):
             return None
@@ -119,6 +126,13 @@ async def test_synthesis_node_service_injects_bookkeeping_schema_into_prompt(
         "Account: 汇丰One(3197)",
         "Category: 身体 / 运动与健身",
     ]
+
+
+def test_unified_prompt_instructs_bookkeeping_suggest_before_propose() -> None:
+    from vestry.orchestrator.prompts.system import UNIFIED_AGENT_SYSTEM_PROMPT
+
+    assert "bookkeeping_suggest_defaults" in UNIFIED_AGENT_SYSTEM_PROMPT
+    assert "propose_transaction" in UNIFIED_AGENT_SYSTEM_PROMPT
 
 
 @pytest.mark.asyncio
