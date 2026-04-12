@@ -92,6 +92,10 @@ export interface TransactionSummaryResponse {
 
 export interface TransactionCategoryBreakdownItem {
   category: string
+  category_id?: string | null
+  category_name?: string | null
+  category_path?: string | null
+  category_icon_key?: string | null
   amount: number
   entries: number
 }
@@ -99,6 +103,7 @@ export interface TransactionCategoryBreakdownItem {
 export interface TransactionCategoryBreakdownResponse {
   items: TransactionCategoryBreakdownItem[]
   total: number
+  currency?: string
 }
 
 export interface AccountsForTypeResponse {

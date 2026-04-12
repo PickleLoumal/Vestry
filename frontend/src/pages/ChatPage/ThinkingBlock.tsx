@@ -1,4 +1,5 @@
 import { ChevronRightIcon } from '@/components/ui/Icons'
+import { Shimmer } from '@/components/ai-elements/shimmer'
 import type { LogChunk } from '@/shared/api/streaming'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import { memo, useEffect, useId, useMemo, useState } from 'react'
@@ -1608,7 +1609,9 @@ const ThinkingBlockComponent = ({
   if (!hasContent && !isComplete) {
     return (
       <div className="my-4">
-        <span className="thinking-shimmer-text text-sm">Thinking</span>
+        <Shimmer as="span" className="text-sm">
+          Thinking
+        </Shimmer>
       </div>
     )
   }
@@ -1671,11 +1674,11 @@ const ThinkingBlockComponent = ({
                     transition={shouldReduceMotion ? { duration: 0 } : { duration: 0.15 }}
                     className="inline-flex items-baseline"
                   >
-                    <span className="thinking-shimmer-text">{currentStageLabel}</span>
+                    <Shimmer as="span">{currentStageLabel}</Shimmer>
                   </motion.span>
                 ) : (
                   <span key="_thinking" className="inline-flex items-baseline">
-                    <span className="thinking-shimmer-text">Thinking</span>
+                    <Shimmer as="span">Thinking</Shimmer>
                   </span>
                 )}
               </AnimatePresence>

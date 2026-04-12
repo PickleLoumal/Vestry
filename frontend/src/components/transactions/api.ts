@@ -142,12 +142,14 @@ export function useTransactionCategoryBreakdown(
     startDate?: string
     endDate?: string
     tag?: string
+    enabled?: boolean
   } = {}
 ) {
-  const { startDate, endDate, tag } = params
+  const { startDate, endDate, tag, enabled = true } = params
 
   return useQuery({
-    queryKey: transactionKeys.categoryBreakdown(params),
+    queryKey: transactionKeys.categoryBreakdown({ startDate, endDate, tag }),
+    enabled,
     queryFn: async () => {
       const searchParams = new URLSearchParams()
       if (startDate) searchParams.set('start_date', startDate)

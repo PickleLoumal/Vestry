@@ -1,6 +1,8 @@
 import '@/lib/chartjsLineRegister'
+import { useTransactionCategoryBreakdown } from '@/components/transactions/api'
 import { resolveCategoryIcon } from '@/components/transactions/categoryResolve'
 import { CATEGORY_ICON_DISPLAY, splitCategoryPath } from '@/components/transactions/categoryUi'
+import type { TransactionCategoryBreakdownItem } from '@/components/transactions/types'
 import { Card, CardContent } from '@/components/ui/Card'
 import {
   Select,
@@ -15,7 +17,14 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/u
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { ledgerPeriodToUtcMs } from '@/lib/livelineTime'
 import { setSpendingChartHoverIndex } from '@/lib/spendingCrosshairPlugin'
-import { cn, formatCurrency } from '@/lib/utils'
+import { cn, formatCurrency, type FormatCurrencyOptions } from '@/lib/utils'
+
+/** Expense summary card: always show cents for ledger-aligned readability. */
+const SPEND_SUMMARY_CURRENCY: FormatCurrencyOptions = {
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+}
+import { getLocalIsoDate } from '@/pages/quant/overviewBudgetPeriod'
 import type { ExpenseOverviewDayCategory } from '@/shared/api/generated/model/expenseOverviewDayCategory'
 import type { ExpenseOverviewOneMonth } from '@/shared/api/generated/model/expenseOverviewOneMonth'
 import type { IncomeOverviewOneMonth } from '@/shared/api/generated/model/incomeOverviewOneMonth'
@@ -165,11 +174,79 @@ function topCategoriesFromQuantTuples(
     .slice(0, TOP_CATEGORY_COUNT)
 }
 
+function topCategoriesFromBreakdownItems(
+  items: TransactionCategoryBreakdownItem[] | null | undefined
+): SpendSummaryTopCategory[] {
+  if (!items?.length) return []
+  const map = new Map<string, SpendSummaryTopCategory>()
+  for (const item of items) {
+    const fullPath =
+      item.category_path?.trim() || item.category_name?.trim() || item.category?.trim() || 'Uncategorized'
+    const parent = expenseTopLevelPathFromLedger(fullPath)
+    const key = `breakdown:${parent}`
+    const add = item.amount ?? 0
+    const iconKeyForRow = item.category_icon_key ?? null
+    const prev = map.get(key)
+    if (prev) {
+      prev.amount += add
+      if (!prev.iconKey && iconKeyForRow) prev.iconKey = iconKeyForRow
+      continue
+    }
+    map.set(key, {
+      key,
+      categoryPath: parent,
+      amount: add,
+      iconKey: iconKeyForRow,
+    })
+  }
+  return [...map.values()]
+    .filter((row) => row.amount > 1e-9)
+    .sort((a, b) => b.amount - a.amount)
+    .slice(0, TOP_CATEGORY_COUNT)
+}
+
+type SpendWindowRange = {
+  startDate: string
+  endDate: string
+}
+
+function monthPeriodEndIso(period: string, todayIso: string): string {
+  if (period === todayIso.slice(0, 7)) return todayIso
+  const [yearStr, monthStr] = period.split('-')
+  const year = Number(yearStr)
+  const month = Number(monthStr)
+  const dim = new Date(Date.UTC(year, month, 0)).getUTCDate()
+  return `${yearStr}-${monthStr}-${String(dim).padStart(2, '0')}`
+}
+
+function buildCurrentWindowRange(
+  period: TrendPeriod,
+  dailyRows: DailyRowBundle | null,
+  monthlyRows: { period: string; flow: number }[],
+  todayIso: string
+): SpendWindowRange | null {
+  if (period === '1w' || period === '1m') {
+    const rows = dailyRows?.rows ?? []
+    if (rows.length === 0) return null
+    return {
+      startDate: rows[0]!.period,
+      endDate: rows[rows.length - 1]!.period,
+    }
+  }
+  if (monthlyRows.length === 0) return null
+  const first = monthlyRows[0]!.period
+  const last = monthlyRows[monthlyRows.length - 1]!.period
+  return {
+    startDate: `${first}-01`,
+    endDate: monthPeriodEndIso(last, todayIso),
+  }
+}
+
 const SPENDING_PERIOD_TABS: TrendPeriod[] = ['1w', '1m', '3m', '6m', '1y', 'all']
 
 const PERIOD_LABELS: Record<TrendPeriod, string> = {
   '1w': 'W',
-  '1m': '1M',
+  '1m': 'This month',
   '3m': '3M',
   '6m': '6M',
   '1y': '1Y',
@@ -185,9 +262,13 @@ function SpendSummaryChartHeadlineReserve() {
     <div className="pointer-events-none shrink-0 select-none" aria-hidden>
       <div className="invisible flex flex-row flex-wrap items-start justify-between gap-3 sm:flex-nowrap">
         <div className="min-w-0 shrink">
-          <p className="text-3xl font-light tabular-nums tracking-tight text-foreground">HK$0</p>
+          <p className="text-3xl font-light tabular-nums tracking-tight text-foreground">
+            {formatCurrency(0, 'HKD', SPEND_SUMMARY_CURRENCY)}
+          </p>
           <p className="mt-1.5 flex flex-wrap items-baseline gap-x-2 text-sm leading-5 tabular-nums">
-            <span className="text-emerald-600">+HK$0</span>
+            <span className="text-emerald-600">
+              +{formatCurrency(0, 'HKD', SPEND_SUMMARY_CURRENCY)}
+            </span>
             <span className="text-muted-foreground">(0.0%) vs prior period</span>
           </p>
         </div>
@@ -195,7 +276,7 @@ function SpendSummaryChartHeadlineReserve() {
           <div className="flex min-w-0 max-w-[220px] flex-col items-end text-right">
             <span className="mb-1 text-xs font-normal text-muted-foreground">Mon, 1 Jan</span>
             <p className="text-xl font-light tabular-nums leading-none tracking-tight text-foreground">
-              HK$0
+              {formatCurrency(0, 'HKD', SPEND_SUMMARY_CURRENCY)}
             </p>
             <div className="mt-2 flex min-h-8 w-full max-w-[220px] flex-row flex-nowrap justify-end">
               <div className="size-6 shrink-0 rounded-full border border-zinc-200/80 bg-zinc-50 ring-1 ring-white" />
@@ -204,7 +285,7 @@ function SpendSummaryChartHeadlineReserve() {
           <div className="flex min-w-0 max-w-[220px] flex-col items-end text-right">
             <span className="mb-1 text-xs font-normal text-muted-foreground">Mon, 1 Jan</span>
             <p className="text-xl font-light tabular-nums leading-none tracking-tight text-foreground">
-              HK$0
+              {formatCurrency(0, 'HKD', SPEND_SUMMARY_CURRENCY)}
             </p>
             <div className="mt-2 flex min-h-8 w-full max-w-[220px] flex-row flex-nowrap justify-end">
               <div className="size-6 shrink-0 rounded-full border border-zinc-200/90 bg-zinc-100 ring-1 ring-white" />
@@ -260,10 +341,22 @@ function iconLabelFromCategoryPath(path: string): string {
   return sp.child ?? sp.parent
 }
 
+/** Same calendar day in the previous month (DOM clamped), matching overview daily `prior_*` semantics. */
 function priorComparisonIso(currentYmd: string): string {
-  const d = new Date(`${currentYmd}T00:00:00Z`)
-  d.setUTCDate(d.getUTCDate() - 30)
-  return d.toISOString().slice(0, 10)
+  const [yStr, mStr, dStr] = currentYmd.split('-')
+  const y = Number(yStr)
+  const m = Number(mStr)
+  const dom = Number(dStr)
+  const monthIndex = m - 1
+  let py = y
+  let pmi = monthIndex - 1
+  if (pmi < 0) {
+    pmi = 11
+    py -= 1
+  }
+  const dim = new Date(Date.UTC(py, pmi + 1, 0)).getUTCDate()
+  const day = Math.min(dom, dim)
+  return `${py}-${String(pmi + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`
 }
 
 function formatOverviewDayLabel(period: TrendPeriod, ymd: string): string {
@@ -399,7 +492,7 @@ function SpendHoverColumn({
           isPrior ? 'text-zinc-500 dark:text-zinc-400' : 'text-foreground'
         )}
       >
-        {formatCurrency(amount)}
+        {formatCurrency(amount, 'HKD', SPEND_SUMMARY_CURRENCY)}
       </p>
       <div
         className="mt-2 flex min-h-8 w-full max-w-[220px] flex-row flex-nowrap items-center justify-end"
@@ -420,7 +513,7 @@ function SpendHoverColumn({
               overlapPrev={i > 0}
               stackIndex={i}
               stackSize={categories.length}
-              title={`${label} · ${formatCurrency(c.amount)}`}
+              title={`${label} · ${formatCurrency(c.amount ?? 0, 'HKD', SPEND_SUMMARY_CURRENCY)}`}
             />
           )
         })}
@@ -462,7 +555,7 @@ function SpendBarDetailBody({
           isPrior ? 'text-zinc-500 dark:text-zinc-400' : 'text-foreground'
         )}
       >
-        {formatCurrency(amount)}
+        {formatCurrency(amount, 'HKD', SPEND_SUMMARY_CURRENCY)}
       </p>
       {categories.length > 0 ? (
         <ul className="flex max-h-[40vh] flex-col gap-2 overflow-y-auto border-t border-border pt-3">
@@ -478,7 +571,7 @@ function SpendBarDetailBody({
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-xs text-foreground">{label}</p>
                   <p className="text-xs tabular-nums text-muted-foreground">
-                    {formatCurrency(c.amount ?? 0)}
+                    {formatCurrency(c.amount ?? 0, 'HKD', SPEND_SUMMARY_CURRENCY)}
                   </p>
                 </div>
               </li>
@@ -496,7 +589,7 @@ type DailyRowBundle = {
   rows: { period: string; flow: number; prior: number }[]
   currentTotal: number
   priorTotal: number
-  compareLabel: 'vs prior 30 days' | 'vs prior week'
+  compareLabel: 'vs prior month (MTD)' | 'vs prior week'
 }
 
 function buildDailyRowBundle(
@@ -526,7 +619,7 @@ function buildDailyRowBundle(
       rows,
       currentTotal,
       priorTotal,
-      compareLabel: 'vs prior 30 days',
+      compareLabel: 'vs prior month (MTD)',
     }
   }
   const slice = rows.slice(-7)
@@ -573,6 +666,7 @@ export function SpendingSummaryCard({
   const [barDetailOpen, setBarDetailOpen] = useState(false)
   const [barDetailIndex, setBarDetailIndex] = useState<number | null>(null)
   const barChartWrapRef = useRef<HTMLDivElement>(null)
+  const todayIso = useMemo(() => getLocalIsoDate(), [])
 
   const chartTheme = flowMode === 'expense' ? CHART_EXPENSE : CHART_INCOME
 
@@ -608,6 +702,18 @@ export function SpendingSummaryCard({
       flow: flowMode === 'expense' ? row.expense : row.income,
     }))
   }, [cashFlow, period, flowMode])
+
+  const currentWindowRange = useMemo(
+    () => buildCurrentWindowRange(period, dailyRows, monthlyRows, todayIso),
+    [period, dailyRows, monthlyRows, todayIso]
+  )
+
+  const { data: currentWindowCategoryBreakdown } = useTransactionCategoryBreakdown({
+    startDate: currentWindowRange?.startDate,
+    endDate: currentWindowRange?.endDate,
+    tag: spendTag,
+    enabled: flowMode === 'expense' && currentWindowRange != null,
+  })
 
   // biome-ignore lint/complexity/noExcessiveCognitiveComplexity: daily vs monthly branches
   const { chartPoints, headline, hasFlowSignal } = useMemo(() => {
@@ -756,17 +862,30 @@ export function SpendingSummaryCard({
   }, [period, dailyRows, sortedOverviewDays, resolvedFocusIndex])
 
   const topCategoryList = useMemo((): SpendSummaryTopCategory[] => {
-    if (period === '1w' || period === '1m') {
-      if (!dailyRows?.rows.length || !sortedOverviewDays?.length) return []
-      const dates = new Set(dailyRows.rows.map((r) => r.period))
-      return aggregateCategoriesFromDayRange(sortedOverviewDays, dates)
+    if (flowMode === 'expense') {
+      const breakdownRows = topCategoriesFromBreakdownItems(currentWindowCategoryBreakdown?.items)
+      if (breakdownRows.length > 0) return breakdownRows
+      if (period === '1w' || period === '1m') {
+        if (!dailyRows?.rows.length || !sortedOverviewDays?.length) return []
+        const dates = new Set(dailyRows.rows.map((r) => r.period))
+        return aggregateCategoriesFromDayRange(sortedOverviewDays, dates)
+      }
+      return topCategoriesFromQuantTuples(topExpenses)
     }
-    return topCategoriesFromQuantTuples(flowMode === 'expense' ? topExpenses : incomeSummary)
-  }, [period, dailyRows, sortedOverviewDays, topExpenses, incomeSummary, flowMode])
+    return topCategoriesFromQuantTuples(incomeSummary)
+  }, [
+    flowMode,
+    currentWindowCategoryBreakdown,
+    period,
+    dailyRows,
+    sortedOverviewDays,
+    topExpenses,
+    incomeSummary,
+  ])
 
   const topCategoryCaption = useMemo(() => {
     if (period === '1w') return 'This week'
-    if (period === '1m') return 'This 30-day window'
+    if (period === '1m') return 'This month'
     return flowMode === 'expense' ? 'All recorded expenses' : 'All recorded income'
   }, [period, flowMode])
 
@@ -869,7 +988,8 @@ export function SpendingSummaryCard({
         ticks: {
           color: '#a1a1aa',
           font: { size: 10, family: 'ui-monospace, "SF Mono", monospace' },
-          callback: (value: string | number) => formatCurrency(Number(value)),
+          callback: (value: string | number) =>
+            formatCurrency(Number(value), 'HKD', SPEND_SUMMARY_CURRENCY),
         },
       },
     }),
@@ -1095,7 +1215,7 @@ export function SpendingSummaryCard({
                       <div className="flex flex-row flex-wrap items-start justify-between gap-3 sm:flex-nowrap">
                         <div className="min-w-0 shrink">
                           <p className="text-3xl font-light tabular-nums tracking-tight text-foreground">
-                            {formatCurrency(headline.lastV)}
+                            {formatCurrency(headline.lastV, 'HKD', SPEND_SUMMARY_CURRENCY)}
                           </p>
                           <p
                             className="mt-1.5 flex flex-wrap items-baseline gap-x-2 text-sm leading-5 tabular-nums"
@@ -1115,7 +1235,7 @@ export function SpendingSummaryCard({
                                   {headline.delta != null ? (
                                     <>
                                       {headline.delta >= 0 ? '+' : ''}
-                                      {formatCurrency(headline.delta)}
+                                      {formatCurrency(headline.delta, 'HKD', SPEND_SUMMARY_CURRENCY)}
                                     </>
                                   ) : null}
                                   {headline.pct != null ? (
@@ -1131,7 +1251,7 @@ export function SpendingSummaryCard({
                               <span className="text-muted-foreground">{headline.label}</span>
                             ) : (
                               <span className="invisible inline-flex items-baseline gap-x-2">
-                                +{formatCurrency(0)}
+                                +{formatCurrency(0, 'HKD', SPEND_SUMMARY_CURRENCY)}
                                 <span className="text-muted-foreground">
                                   (0.0%) {headline.label}
                                 </span>
@@ -1154,7 +1274,7 @@ export function SpendingSummaryCard({
                                 categories={focusPriorDayCategories}
                                 iconsAriaLabel={
                                   focusPriorDayCategories.length > 0
-                                    ? 'Categories for the comparison day (30 days earlier)'
+                                    ? 'Categories for the same calendar day in the prior month'
                                     : undefined
                                 }
                               />
@@ -1280,7 +1400,7 @@ export function SpendingSummaryCard({
                               const money =
                                 row.amountDisplay != null
                                   ? row.amountDisplay
-                                  : formatCurrency(row.amount)
+                                  : formatCurrency(row.amount, 'HKD', SPEND_SUMMARY_CURRENCY)
                               return (
                                 <li key={row.key}>
                                   <div className="flex items-center gap-2.5">

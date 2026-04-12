@@ -291,60 +291,6 @@ input[type="number"] {
   display: none;
 }
 
-/* Thinking label — zinc sweep; tile-based repeat + 1-axis scroll avoids reversed motion
-   at a midpoint keyframe (read as “一半后掉头”) and iteration seams on background-clip:text. */
-@keyframes text-shimmer {
-  to {
-    background-position: 88px center;
-  }
-}
-
-.thinking-shimmer-text {
-  --text-shimmer-tile: 88px;
-  display: inline-block;
-  background-image: repeating-linear-gradient(
-    105deg,
-    #a1a1aa 0px,
-    #a1a1aa 28px,
-    #27272a 44px,
-    #27272a 48px,
-    #a1a1aa 64px,
-    #a1a1aa 88px
-  );
-  background-size: var(--text-shimmer-tile) 100%;
-  background-position: 0 center;
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-  -webkit-text-fill-color: transparent;
-  animation: text-shimmer 1.85s linear infinite;
-}
-
-.thought-shimmer-wrapper {
-  display: inline-block;
-}
-
-.thought-shimmer-wrapper span {
-  --text-shimmer-tile: 88px;
-  display: inline-block;
-  background-image: repeating-linear-gradient(
-    105deg,
-    #a1a1aa 0px,
-    #a1a1aa 28px,
-    #27272a 44px,
-    #27272a 48px,
-    #a1a1aa 64px,
-    #a1a1aa 88px
-  );
-  background-size: var(--text-shimmer-tile) 100%;
-  background-position: 0 center;
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-  -webkit-text-fill-color: transparent;
-  animation: text-shimmer 1.85s linear infinite;
-}
-
 /* Agent Subtle Color Bars */
 .line-system {
   background-color: #e6e6e6;
@@ -530,18 +476,9 @@ input[type="number"] {
   .animate-ticker,
   .status-ready,
   .status-processing,
-  .thinking-shimmer-text,
-  .thought-shimmer-wrapper span,
   .liquid-glass-dot,
   .liquid-glass-dot.active {
     animation: none !important;
-  }
-
-  .thinking-shimmer-text,
-  .thought-shimmer-wrapper span {
-    background: none !important;
-    color: #3f3f46 !important;
-    -webkit-text-fill-color: #3f3f46 !important;
   }
 
   /* Keep essential visibility without animation */

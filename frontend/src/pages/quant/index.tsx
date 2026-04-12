@@ -6,17 +6,15 @@ import {
   useTransactionBusinessTags,
 } from '@/components/transactions/useTransactionBusinessTags'
 import { Separator } from '@/components/ui/separator'
-import { BUSINESS_TAG_FALLBACK } from '@/shared/businessTags'
 import { useMemo, useState } from 'react'
 import { OverviewKpiRow } from './OverviewKpiRow'
 import { OverviewSidebar } from './OverviewSidebar'
 import { RecentTransactionsCard } from './RecentTransactionsCard'
 import { OVERVIEW_CASHFLOW_MONTHS, SpendingSummaryCard } from './SpendingSummaryCard'
-/** Quant spending card default filter: 日常开支 + expense + W are set in `SpendingSummaryCard`. */
-const DEFAULT_QUANT_SPEND_TAG = BUSINESS_TAG_FALLBACK[1]
 
 export function QuantPage() {
-  const [spendTag, setSpendTag] = useState<string | undefined>(DEFAULT_QUANT_SPEND_TAG)
+  /** Overview summary defaults to the unfiltered ledger view; user can opt into a business tag. */
+  const [spendTag, setSpendTag] = useState<string | undefined>(undefined)
   const { data: businessTagsData } = useTransactionBusinessTags()
   const spendTagOptions = useMemo(
     () => resolveBusinessTagOptions(businessTagsData),
