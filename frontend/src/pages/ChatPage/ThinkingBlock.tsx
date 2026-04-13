@@ -6,36 +6,6 @@ import { memo, useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import type { ReasoningDeltaEvent, ThinkingTimelineEvent } from './types'
 
-// #region agent log
-const _DEBUG_INGEST = 'http://127.0.0.1:7778/ingest/23adafe9-4793-48b0-8ec0-f7b79db948ed'
-const _DEBUG_SESSION = 'e71a6f'
-
-function _thinkingDebugLog(
-  hypothesisId: string,
-  location: string,
-  message: string,
-  data: Record<string, unknown>,
-  runId = 'thinking-shimmer',
-): void {
-  fetch(_DEBUG_INGEST, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'X-Debug-Session-Id': _DEBUG_SESSION,
-    },
-    body: JSON.stringify({
-      sessionId: _DEBUG_SESSION,
-      runId,
-      hypothesisId,
-      location,
-      message,
-      data,
-      timestamp: Date.now(),
-    }),
-  }).catch(() => {})
-}
-// #endregion
-
 type MetadataValue = Record<string, unknown>
 
 type TickerValueItem = {
@@ -1687,94 +1657,6 @@ const ThinkingBlockComponent = ({
 
   const hasContent = interleaved.length > 0
 
-  // #region agent log
-  const _prevThinkingSnap = useRef<{
-    hasContent: boolean
-    stepsLen: number
-    label: string | null
-  } | null>(null)
-  useEffect(() => {
-    if (isComplete) {
-      _prevThinkingSnap.current = null
-      return
-    }
-    const snap = {
-      hasContent,
-      stepsLen: steps.length,
-      label: currentStageLabel,
-    }
-    const prev = _prevThinkingSnap.current
-    if (
-      !prev ||
-      prev.hasContent !== snap.hasContent ||
-      prev.stepsLen !== snap.stepsLen ||
-      prev.label !== snap.label
-    ) {
-      _thinkingDebugLog('H2', 'ThinkingBlock.tsx:snapshot', 'thinking ui state change', {
-        hasContent: snap.hasContent,
-        interleavedLen: interleaved.length,
-        stepsLen: snap.stepsLen,
-        currentStageLabel: snap.label,
-        isComplete,
-        shouldReduceMotion,
-      })
-    }
-    _prevThinkingSnap.current = snap
-  }, [
-    hasContent,
-    interleaved.length,
-    steps.length,
-    currentStageLabel,
-    isComplete,
-    shouldReduceMotion,
-  ])
-
-  useEffect(() => {
-    if (isComplete) return
-    let raf = 0
-    let last = performance.now()
-    let lastLog = 0
-    const tick = (t: number) => {
-      const dt = t - last
-      last = t
-      const now = performance.now()
-      if (dt > 150 && now - lastLog > 2000) {
-        lastLog = now
-        _thinkingDebugLog('H1', 'ThinkingBlock.tsx:raf', 'main thread rAF gap ms', {
-          gapMs: Math.round(dt),
-        })
-      }
-      raf = requestAnimationFrame(tick)
-    }
-    raf = requestAnimationFrame(tick)
-    return () => cancelAnimationFrame(raf)
-  }, [isComplete])
-
-  useEffect(() => {
-    if (isComplete) return
-    if (typeof PerformanceObserver === 'undefined') return
-    let obs: PerformanceObserver | undefined
-    try {
-      obs = new PerformanceObserver((list) => {
-        for (const e of list.getEntries()) {
-          const dur = 'duration' in e && typeof e.duration === 'number' ? e.duration : 0
-          if (dur > 120) {
-            _thinkingDebugLog('H3', 'ThinkingBlock.tsx:longtask', 'longtask ms', {
-              durationMs: Math.round(dur),
-              name: e.name,
-            })
-          }
-        }
-      })
-      obs.observe({ type: 'longtask', buffered: false } as PerformanceObserverInit)
-    } catch {
-      obs?.disconnect()
-      return
-    }
-    return () => obs?.disconnect()
-  }, [isComplete])
-  // #endregion
-
   const elapsedSeconds = formatNumber(elapsed / 1000, {
     minimumFractionDigits: 1,
     maximumFractionDigits: 1,
@@ -1880,7 +1762,7 @@ const ThinkingBlockComponent = ({
   if (!hasContent && !isComplete) {
     return (
       <div className="my-4">
-        <Shimmer as="span" className="text-sm" debugId="thinking-empty">
+        <Shimmer as="span" className="text-sm">
           Thinking
         </Shimmer>
       </div>
@@ -1932,15 +1814,11 @@ const ThinkingBlockComponent = ({
                     transition={shouldReduceMotion ? { duration: 0 } : { duration: 0.15 }}
                     className="inline-flex items-baseline"
                   >
-                    <Shimmer as="span" debugId="thinking-live">
-                      {currentStageLabel}
-                    </Shimmer>
+                    <Shimmer as="span">{currentStageLabel}</Shimmer>
                   </motion.span>
                 ) : (
                   <span key="_thinking" className="inline-flex items-baseline">
-                    <Shimmer as="span" debugId="thinking-live-fallback">
-                      Thinking
-                    </Shimmer>
+                    <Shimmer as="span">Thinking</Shimmer>
                   </span>
                 )}
               </AnimatePresence>
