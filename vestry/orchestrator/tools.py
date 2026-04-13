@@ -1077,6 +1077,35 @@ def _bookkeeping_suggest_tool_def(
     *,
     handler: ToolHandler,
 ) -> ToolDef:
+    def _activity_description(_context: dict[str, Any]) -> str:
+        return "Checking recent transaction patterns"
+
+    def _result_summary(context: dict[str, Any]) -> str:
+        output = context.get("output")
+        if not isinstance(output, dict):
+            return "Reviewed recent transaction patterns"
+        top_account = output.get("top_account")
+        top_category = output.get("top_category")
+        match_count = output.get("match_count")
+        if isinstance(top_account, dict) or isinstance(top_category, dict):
+            account_name = (
+                str(top_account.get("name") or "").strip()
+                if isinstance(top_account, dict)
+                else ""
+            )
+            category_label = ""
+            if isinstance(top_category, dict):
+                category_label = str(
+                    top_category.get("path") or top_category.get("name") or ""
+                ).strip()
+            if account_name:
+                return f"Found a strong recent match on {account_name}"
+            if category_label:
+                return f"Found a strong recent {category_label} match"
+        if isinstance(match_count, int) and match_count > 0:
+            return f"Found {match_count} recent transaction matches"
+        return "No recent transaction match found"
+
     name = str(tool_schema["name"])
     description = str(tool_schema.get("description") or "")
     return ToolDef(
@@ -1093,10 +1122,13 @@ def _bookkeeping_suggest_tool_def(
         ),
         results=ToolResultSpec(never_persist=True),
         display=ToolDisplaySpec(
-            user_facing_name=_tool_display_name(name),
+            user_facing_name="Transaction Match",
             group="proposal",
             search_hint=description,
             result_kind="text",
+            activity_description=_activity_description,
+            tool_use_summary=_activity_description,
+            result_summary=_result_summary,
         ),
         facts=_fact_spec_for_tool(name),
     )

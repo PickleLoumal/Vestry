@@ -104,6 +104,61 @@ async def test_suggest_prefers_hsbc_for_mcdonalds_and_amount(
 
 
 @pytest.mark.asyncio
+async def test_suggest_falls_back_to_amount_for_generic_meal_wording(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import vestry.application.services.bookkeeping_defaults as bd_mod
+    from vestry.application.services.bookkeeping_defaults import (
+        BookkeepingDefaultsService,
+    )
+
+    hsbc_id = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+    cat_id = "bbbbbbbb-cccc-dddd-eeee-ffffffffffff"
+    txs = [
+        _tx(
+            tid="1",
+            description="吃饭",
+            amount="106.90",
+            source_id=hsbc_id,
+            source_name="汇丰One(3197)",
+            category_id=cat_id,
+            category_path="餐饮",
+            category_name="餐饮",
+        ),
+        _tx(
+            tid="2",
+            description="今天早餐",
+            amount="71.30",
+            source_id=hsbc_id,
+            source_name="汇丰One(3197)",
+            category_id=cat_id,
+            category_path="餐饮",
+            category_name="餐饮",
+        ),
+    ]
+
+    async def fake_get_all(_self: object, *_a: object, **_k: object):
+        return txs
+
+    monkeypatch.setattr(
+        bd_mod.LedgerTransactionRepository,
+        "get_all",
+        fake_get_all,
+    )
+
+    out = await BookkeepingDefaultsService().suggest(
+        query="午餐106.9",
+        amount=106.9,
+        transaction_type="expense",
+    )
+    assert out["top_account"] is not None
+    assert out["top_account"]["id"] == hsbc_id
+    assert out["top_category"] is not None
+    assert out["top_category"]["id"] == cat_id
+    assert out["match_count"] == 1
+
+
+@pytest.mark.asyncio
 async def test_suggest_empty_when_no_keyword_signal(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

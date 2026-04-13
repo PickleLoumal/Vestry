@@ -148,6 +148,8 @@ class HabitService:
                     num_tokens=num_tokens,
                 )
             ]
+            if not matches and amount_dec is not None:
+                matches = [tx for tx in recent if tx.amount == amount_dec]
             if not matches:
                 return HabitDefaults(ledger_id=ledger_id)
         else:

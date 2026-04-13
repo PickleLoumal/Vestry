@@ -11,7 +11,7 @@ const controllerMocks = vi.hoisted(() => ({
   handleSend: vi.fn(),
   abortActiveStream: vi.fn(),
   handleScroll: vi.fn(),
-  requestScrollToUserMessage: vi.fn(),
+  requestScrollToActiveMessage: vi.fn(),
   scrollTranscriptToTop: vi.fn(),
 }))
 
@@ -40,9 +40,10 @@ vi.mock('../useChatScroll', () => ({
 
     return {
       messagesEndRef: { current: null },
+      activeMessageRef: { current: null },
       scrollContainerRef: { current: null },
       handleScroll: controllerMocks.handleScroll,
-      requestScrollToUserMessage: controllerMocks.requestScrollToUserMessage,
+      requestScrollToActiveMessage: controllerMocks.requestScrollToActiveMessage,
       scrollTranscriptToTop: controllerMocks.scrollTranscriptToTop,
     }
   },
@@ -148,7 +149,7 @@ describe('useChatPageController', () => {
     controllerMocks.handleSend.mockReset()
     controllerMocks.abortActiveStream.mockReset()
     controllerMocks.handleScroll.mockReset()
-    controllerMocks.requestScrollToUserMessage.mockReset()
+    controllerMocks.requestScrollToActiveMessage.mockReset()
     controllerMocks.scrollTranscriptToTop.mockReset()
     vi.spyOn(console, 'log').mockImplementation(() => {})
     vi.spyOn(console, 'warn').mockImplementation(() => {})
@@ -240,7 +241,7 @@ describe('useChatPageController', () => {
       latestCall?.onRequestStarted?.()
     })
 
-    expect(controllerMocks.requestScrollToUserMessage).toHaveBeenCalledTimes(1)
+    expect(controllerMocks.requestScrollToActiveMessage).toHaveBeenCalledTimes(1)
   })
 
   it('starts a new session by aborting the current stream and clearing restored history', async () => {

@@ -635,6 +635,25 @@ export const metadataForRuntimeToolResult = (event: ToolResultEvent): Record<str
     meta.display = display
   }
 
+  const output = isPlainRecord(event.output) ? event.output : null
+  if (event.tool_name === 'bookkeeping_suggest_defaults' && output) {
+    if (typeof output.confidence === 'string' && output.confidence.trim()) {
+      meta.bookkeeping_confidence = output.confidence.trim()
+    }
+    if (typeof output.match_count === 'number') {
+      meta.bookkeeping_match_count = output.match_count
+    }
+    if (Array.isArray(output.recent_matches)) {
+      meta.bookkeeping_recent_matches = output.recent_matches
+    }
+    if (Array.isArray(output.top_accounts)) {
+      meta.bookkeeping_top_accounts = output.top_accounts
+    }
+    if (Array.isArray(output.top_categories)) {
+      meta.bookkeeping_top_categories = output.top_categories
+    }
+  }
+
   return withRuntimeSourceMetadata(meta, sourceRowsFromRuntimeProvenance(provenance))
 }
 

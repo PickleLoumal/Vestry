@@ -516,12 +516,12 @@ export function useAgentAnalyzeStream({
     dispatchChatHistory(chatPageActions.appendUserMessage(buildUserMessage(userMessageId, query)))
     setInput('')
     setIsProcessing(true)
-    onRequestStarted?.()
 
     const thinkingStartTime = Date.now()
     dispatchChatHistory(
       chatPageActions.appendLoadingMessage(buildLoadingMessage(loadingMessageId, thinkingStartTime))
     )
+    onRequestStarted?.()
 
     const selectedModel = getModelById(modelPreference)
     await runStrategistStream({
@@ -570,7 +570,6 @@ export function useAgentAnalyzeStream({
       }
 
       setIsProcessing(true)
-      onRequestStarted?.()
 
       const thinkingStartTime = Date.now()
       dispatchChatHistory(
@@ -578,6 +577,7 @@ export function useAgentAnalyzeStream({
           buildLoadingMessage(loadingMessageId, thinkingStartTime)
         )
       )
+      onRequestStarted?.()
 
       await runStrategistStream({
         endpoint: '/agents/tool-permissions/resolve/sse',

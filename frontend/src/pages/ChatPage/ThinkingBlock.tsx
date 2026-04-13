@@ -2,9 +2,39 @@ import { ChevronRightIcon } from '@/components/ui/Icons'
 import { Shimmer } from '@/components/ai-elements/shimmer'
 import type { LogChunk } from '@/shared/api/streaming'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
-import { memo, useEffect, useId, useMemo, useState } from 'react'
+import { memo, useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import type { ReasoningDeltaEvent, ThinkingTimelineEvent } from './types'
+
+// #region agent log
+const _DEBUG_INGEST = 'http://127.0.0.1:7778/ingest/23adafe9-4793-48b0-8ec0-f7b79db948ed'
+const _DEBUG_SESSION = 'e71a6f'
+
+function _thinkingDebugLog(
+  hypothesisId: string,
+  location: string,
+  message: string,
+  data: Record<string, unknown>,
+  runId = 'thinking-shimmer',
+): void {
+  fetch(_DEBUG_INGEST, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Debug-Session-Id': _DEBUG_SESSION,
+    },
+    body: JSON.stringify({
+      sessionId: _DEBUG_SESSION,
+      runId,
+      hypothesisId,
+      location,
+      message,
+      data,
+      timestamp: Date.now(),
+    }),
+  }).catch(() => {})
+}
+// #endregion
 
 type MetadataValue = Record<string, unknown>
 
@@ -322,8 +352,48 @@ type ToolDisplayData = {
   reasoning: string | null
 }
 
+type BookkeepingMatchItem = {
+  description: string
+  amount: string
+  currency: string
+  date: string
+  sourceAccount?: string | null
+  categoryPath?: string | null
+}
+
 const asRecord = (v: unknown): Record<string, unknown> | null =>
   v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : null
+
+const toBookkeepingMatchItems = (value: unknown): BookkeepingMatchItem[] => {
+  if (!Array.isArray(value)) {
+    return []
+  }
+  return value
+    .map((item) => {
+      const record = asRecord(item)
+      if (!record) {
+        return null
+      }
+      const description = typeof record.description === 'string' ? record.description.trim() : ''
+      const amount = typeof record.amount === 'string' ? record.amount.trim() : ''
+      const currency = typeof record.currency === 'string' ? record.currency.trim() : ''
+      const date = typeof record.date === 'string' ? record.date.trim() : ''
+      if (!description && !amount && !currency && !date) {
+        return null
+      }
+      return {
+        description,
+        amount,
+        currency,
+        date,
+        sourceAccount:
+          typeof record.source_account === 'string' ? record.source_account.trim() : null,
+        categoryPath:
+          typeof record.category_path === 'string' ? record.category_path.trim() : null,
+      } satisfies BookkeepingMatchItem
+    })
+    .filter((item): item is BookkeepingMatchItem => item !== null)
+}
 
 const extractToolDisplayData = (toolName: string | null, meta: MetadataValue): ToolDisplayData => {
   const out: ToolDisplayData = { indicatorValues: [], tickerValues: [], reasoning: null }
@@ -1142,6 +1212,15 @@ const ToolStepRow = ({ step }: { step: LogChunk }) => {
   const durationMs = toNumberValue(metadata.duration_ms)
   const reasoning = toStringValue(metadata.reasoning) ?? toolDisplay.reasoning
   const artifactRef = display?.artifact_ref ?? null
+  const bookkeepingMatches = toBookkeepingMatchItems(metadata.bookkeeping_recent_matches)
+  const bookkeepingConfidence = toStringValue(metadata.bookkeeping_confidence)
+  const bookkeepingMatchCount = toNumberValue(metadata.bookkeeping_match_count)
+  const bookkeepingTopAccounts = Array.isArray(metadata.bookkeeping_top_accounts)
+    ? metadata.bookkeeping_top_accounts
+    : []
+  const bookkeepingTopCategories = Array.isArray(metadata.bookkeeping_top_categories)
+    ? metadata.bookkeeping_top_categories
+    : []
   const shockProfile = toStringValue(metadata.shock_profile)
   const shockIncomeDropPct = toNumberValue(metadata.shock_income_drop_pct)
   const shockExpenseIncreasePct = toNumberValue(metadata.shock_expense_increase_pct)
@@ -1181,6 +1260,11 @@ const ToolStepRow = ({ step }: { step: LogChunk }) => {
       indicatorValues.length ||
       artifactRef ||
       reasoning ||
+      bookkeepingMatches.length > 0 ||
+      bookkeepingTopAccounts.length > 0 ||
+      bookkeepingTopCategories.length > 0 ||
+      bookkeepingConfidence != null ||
+      bookkeepingMatchCount != null ||
       hasShockParams
   )
   useEffect(() => {
@@ -1280,6 +1364,45 @@ const ToolStepRow = ({ step }: { step: LogChunk }) => {
             {artifactRef.fetch_tool_name ? (
               <span className="text-zinc-400 text-[11px]">{artifactRef.fetch_tool_name}</span>
             ) : null}
+          </div>
+        )}
+      {(bookkeepingConfidence != null || bookkeepingMatchCount != null) &&
+        renderMetaRow(
+          'Match',
+          <div className="flex flex-wrap gap-x-4 gap-y-1">
+            {bookkeepingConfidence != null ? (
+              <span>
+                <span className="text-zinc-500">Confidence</span>
+                <span className="ml-2 text-zinc-700">{bookkeepingConfidence}</span>
+              </span>
+            ) : null}
+            {bookkeepingMatchCount != null ? (
+              <span>
+                <span className="text-zinc-500">Rows</span>
+                <span className="ml-2 text-zinc-700 tabular-nums">{bookkeepingMatchCount}</span>
+              </span>
+            ) : null}
+          </div>
+        )}
+      {bookkeepingMatches.length > 0 &&
+        renderMetaRow(
+          'Matches',
+          <div className="space-y-2">
+            {bookkeepingMatches.map((item, i) => (
+              <div key={`${item.date}-${item.description}-${i}`} className="text-[12px] text-zinc-600">
+                <div className="text-zinc-700">
+                  {item.description || 'Recent transaction'}
+                  {item.amount ? (
+                    <span className="ml-2 tabular-nums">
+                      {item.amount} {item.currency}
+                    </span>
+                  ) : null}
+                </div>
+                <div className="text-zinc-500">
+                  {[item.date, item.sourceAccount, item.categoryPath].filter(Boolean).join(' · ')}
+                </div>
+              </div>
+            ))}
           </div>
         )}
       {hasShockParams &&
@@ -1446,21 +1569,25 @@ interface ThinkingBlockProps {
   reasoningText?: string
 }
 
+const THINKING_PREVIEW_HEIGHT_CLASS = 'max-h-[140px]'
+const THINKING_PREVIEW_SCROLL_EPSILON_PX = 12
+
 const ThinkingBlockComponent = ({
   steps,
   startTime,
   isComplete,
   reasoningText,
 }: ThinkingBlockProps) => {
-  const [isExpanded, setIsExpanded] = useState(!isComplete)
+  const [isExpanded, setIsExpanded] = useState(true)
   const [elapsed, setElapsed] = useState(0)
   const panelId = useId()
   const shouldReduceMotion = useReducedMotion()
+  const previewScrollRef = useRef<HTMLDivElement | null>(null)
+  const shouldStickPreviewToBottomRef = useRef(true)
   useEffect(() => {
     if (!isComplete) {
       return
     }
-    setIsExpanded(false)
     const lastStep = steps[steps.length - 1]
     const lastElapsed = lastStep && 'elapsed_ms' in lastStep ? lastStep.elapsed_ms : undefined
     if (lastElapsed) {
@@ -1560,17 +1687,130 @@ const ThinkingBlockComponent = ({
 
   const hasContent = interleaved.length > 0
 
+  // #region agent log
+  const _prevThinkingSnap = useRef<{
+    hasContent: boolean
+    stepsLen: number
+    label: string | null
+  } | null>(null)
+  useEffect(() => {
+    if (isComplete) {
+      _prevThinkingSnap.current = null
+      return
+    }
+    const snap = {
+      hasContent,
+      stepsLen: steps.length,
+      label: currentStageLabel,
+    }
+    const prev = _prevThinkingSnap.current
+    if (
+      !prev ||
+      prev.hasContent !== snap.hasContent ||
+      prev.stepsLen !== snap.stepsLen ||
+      prev.label !== snap.label
+    ) {
+      _thinkingDebugLog('H2', 'ThinkingBlock.tsx:snapshot', 'thinking ui state change', {
+        hasContent: snap.hasContent,
+        interleavedLen: interleaved.length,
+        stepsLen: snap.stepsLen,
+        currentStageLabel: snap.label,
+        isComplete,
+        shouldReduceMotion,
+      })
+    }
+    _prevThinkingSnap.current = snap
+  }, [
+    hasContent,
+    interleaved.length,
+    steps.length,
+    currentStageLabel,
+    isComplete,
+    shouldReduceMotion,
+  ])
+
+  useEffect(() => {
+    if (isComplete) return
+    let raf = 0
+    let last = performance.now()
+    let lastLog = 0
+    const tick = (t: number) => {
+      const dt = t - last
+      last = t
+      const now = performance.now()
+      if (dt > 150 && now - lastLog > 2000) {
+        lastLog = now
+        _thinkingDebugLog('H1', 'ThinkingBlock.tsx:raf', 'main thread rAF gap ms', {
+          gapMs: Math.round(dt),
+        })
+      }
+      raf = requestAnimationFrame(tick)
+    }
+    raf = requestAnimationFrame(tick)
+    return () => cancelAnimationFrame(raf)
+  }, [isComplete])
+
+  useEffect(() => {
+    if (isComplete) return
+    if (typeof PerformanceObserver === 'undefined') return
+    let obs: PerformanceObserver | undefined
+    try {
+      obs = new PerformanceObserver((list) => {
+        for (const e of list.getEntries()) {
+          const dur = 'duration' in e && typeof e.duration === 'number' ? e.duration : 0
+          if (dur > 120) {
+            _thinkingDebugLog('H3', 'ThinkingBlock.tsx:longtask', 'longtask ms', {
+              durationMs: Math.round(dur),
+              name: e.name,
+            })
+          }
+        }
+      })
+      obs.observe({ type: 'longtask', buffered: false } as PerformanceObserverInit)
+    } catch {
+      obs?.disconnect()
+      return
+    }
+    return () => obs?.disconnect()
+  }, [isComplete])
+  // #endregion
+
   const elapsedSeconds = formatNumber(elapsed / 1000, {
     minimumFractionDigits: 1,
     maximumFractionDigits: 1,
   })
+
+  useEffect(() => {
+    if (!isExpanded) {
+      return
+    }
+    const frame = requestAnimationFrame(() => {
+      const node = previewScrollRef.current
+      if (!node) {
+        return
+      }
+      if (!isComplete && shouldStickPreviewToBottomRef.current) {
+        node.scrollTop = node.scrollHeight
+      }
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [isExpanded, isComplete, steps.length, currentStageLabel])
+
+  const handlePreviewScroll = () => {
+    const node = previewScrollRef.current
+    if (!node) {
+      return
+    }
+    shouldStickPreviewToBottomRef.current =
+      node.scrollTop + node.clientHeight >= node.scrollHeight - THINKING_PREVIEW_SCROLL_EPSILON_PX
+  }
 
   const timelineFadeTransition = shouldReduceMotion
     ? { duration: 0 }
     : { duration: THINKING_TIMELINE_FADE_SEC, ease: THINKING_TIMELINE_EASE }
 
   const timeline = (
-    <div className="pt-4 space-y-3">
+    <div className="space-y-3 py-0.5">
       <AnimatePresence mode="popLayout">
         {interleaved.map((seg, i) => {
           if (seg.kind === 'reasoning') {
@@ -1606,10 +1846,41 @@ const ThinkingBlockComponent = ({
     </div>
   )
 
+  const previewWindow = (
+    <AnimatePresence initial={false}>
+      {isExpanded && (
+        <motion.div
+          id={panelId}
+          initial={shouldReduceMotion ? false : { opacity: 0, height: 0 }}
+          animate={{ opacity: 1, height: 'auto' }}
+          exit={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, height: 0 }}
+          transition={
+            shouldReduceMotion ? { duration: 0 } : { duration: 0.2, ease: [0.23, 1, 0.32, 1] }
+          }
+          className="relative mt-3 overflow-hidden"
+        >
+          <div
+            ref={previewScrollRef}
+            role="region"
+            aria-label="Thinking timeline"
+            onScroll={handlePreviewScroll}
+            className={`${THINKING_PREVIEW_HEIGHT_CLASS} overflow-y-auto scrollbar-hide pr-1`}
+          >
+            {timeline}
+          </div>
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-0 top-0 h-12 bg-gradient-to-b from-white/94 via-white/72 to-transparent"
+          />
+        </motion.div>
+      )}
+    </AnimatePresence>
+  )
+
   if (!hasContent && !isComplete) {
     return (
       <div className="my-4">
-        <Shimmer as="span" className="text-sm">
+        <Shimmer as="span" className="text-sm" debugId="thinking-empty">
           Thinking
         </Shimmer>
       </div>
@@ -1627,7 +1898,7 @@ const ThinkingBlockComponent = ({
             aria-controls={panelId}
             className="group flex items-center gap-2 text-left transition-colors focus-visible:outline-none cursor-pointer"
           >
-            <span className="text-sm text-zinc-500 group-hover:text-zinc-800 transition-colors">
+            <span className="py-0 text-sm text-zinc-500 group-hover:text-zinc-800 transition-colors">
               Thought for {elapsedSeconds}s
             </span>
             <motion.span
@@ -1639,46 +1910,37 @@ const ThinkingBlockComponent = ({
               <ChevronRightIcon className="h-3.5 w-3.5" strokeWidth={1.5} />
             </motion.span>
           </button>
-          <AnimatePresence initial={false}>
-            {isExpanded && (
-              <motion.div
-                id={panelId}
-                initial={shouldReduceMotion ? false : { opacity: 0, height: 0 }}
-                animate={{ opacity: 1, height: 'auto' }}
-                exit={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, height: 0 }}
-                transition={
-                  shouldReduceMotion ? { duration: 0 } : { duration: 0.2, ease: [0.23, 1, 0.32, 1] }
-                }
-                className="overflow-hidden"
-              >
-                {timeline}
-              </motion.div>
-            )}
-          </AnimatePresence>
+          {previewWindow}
         </>
       ) : (
         <>
           <button
             type="button"
             onClick={() => setIsExpanded((v) => !v)}
+            aria-expanded={isExpanded}
+            aria-controls={panelId}
             className="group flex items-center gap-2 text-left transition-colors focus-visible:outline-none cursor-pointer"
           >
             <span className="text-sm text-zinc-800 inline-flex items-baseline gap-1">
               <AnimatePresence mode="wait" initial={false}>
                 {currentStageLabel ? (
                   <motion.span
-                    key={currentStageLabel}
+                    key="_live"
                     initial={shouldReduceMotion ? false : { opacity: 0 }}
                     animate={{ opacity: 1 }}
                     exit={{ opacity: 0 }}
                     transition={shouldReduceMotion ? { duration: 0 } : { duration: 0.15 }}
                     className="inline-flex items-baseline"
                   >
-                    <Shimmer as="span">{currentStageLabel}</Shimmer>
+                    <Shimmer as="span" debugId="thinking-live">
+                      {currentStageLabel}
+                    </Shimmer>
                   </motion.span>
                 ) : (
                   <span key="_thinking" className="inline-flex items-baseline">
-                    <Shimmer as="span">Thinking</Shimmer>
+                    <Shimmer as="span" debugId="thinking-live-fallback">
+                      Thinking
+                    </Shimmer>
                   </span>
                 )}
               </AnimatePresence>
@@ -1692,21 +1954,7 @@ const ThinkingBlockComponent = ({
               <ChevronRightIcon className="h-3.5 w-3.5" strokeWidth={1.5} />
             </motion.span>
           </button>
-          <AnimatePresence initial={false}>
-            {isExpanded && (
-              <motion.div
-                initial={shouldReduceMotion ? false : { opacity: 0, height: 0 }}
-                animate={{ opacity: 1, height: 'auto' }}
-                exit={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, height: 0 }}
-                transition={
-                  shouldReduceMotion ? { duration: 0 } : { duration: 0.2, ease: [0.23, 1, 0.32, 1] }
-                }
-                className="overflow-hidden"
-              >
-                {timeline}
-              </motion.div>
-            )}
-          </AnimatePresence>
+          {previewWindow}
         </>
       )}
     </div>

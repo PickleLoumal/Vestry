@@ -34,6 +34,7 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { cn } from '@/lib/utils'
+import { ledgerBusinessTagCoveredByOptions } from '@/shared/businessTags'
 import { useListCategoriesCategoriesGet } from '@/shared/api'
 
 import { proposalRowDisplayMeta } from './proposalTableDisplay'
@@ -322,6 +323,9 @@ const itemAmountSummary = (item: ProposalItemView): string | null => {
 type InvoiceLineMeta = {
   description: string
   descriptionNote?: string
+  /** Budget / ledger tags shown in the line-item column (expense & income only). */
+  tagLabels: string[]
+  tagsApplicable: boolean
   typeLabel: string
   dateLabel: string
   amountDisplay: string
@@ -339,9 +343,20 @@ const buildInvoiceLineMeta = (item: ProposalItemView): InvoiceLineMeta => {
         ? payload.currency.trim()
         : 'HKD'
     const noteParts = [meta.categoryDisplay, meta.accountsDisplay].filter((x) => x && x !== '—')
+    const txnType = String(payload.type ?? 'expense').trim().toLowerCase()
+    const tagsApplicable = txnType !== 'transfer'
+    let tagLabels: string[] = []
+    if (tagsApplicable && meta.tagsDisplay.trim() && meta.tagsDisplay !== '—') {
+      tagLabels = meta.tagsDisplay
+        .split(',')
+        .map((part) => part.trim())
+        .filter(Boolean)
+    }
     return {
       description: itemPrimarySummary(item),
       descriptionNote: noteParts.length > 0 ? noteParts.join(' · ') : undefined,
+      tagLabels,
+      tagsApplicable,
       typeLabel: meta.typeDisplay,
       dateLabel: meta.dateDisplay,
       amountDisplay:
@@ -353,6 +368,8 @@ const buildInvoiceLineMeta = (item: ProposalItemView): InvoiceLineMeta => {
   const fallback = itemAmountSummary(item)
   return {
     description: itemPrimarySummary(item),
+    tagLabels: [],
+    tagsApplicable: false,
     typeLabel: '—',
     dateLabel: '—',
     amountDisplay: fallback ?? '—',
@@ -371,9 +388,10 @@ const initialDraftValueForField = (
     return Boolean(payload[field.key])
   }
   if (field.kind === 'tags') {
-    return Array.isArray(payload.tags)
+    const tagDraft = Array.isArray(payload.tags)
       ? payload.tags.map((entry) => String(entry).trim()).filter(Boolean).join(', ')
       : ''
+    return tagDraft
   }
   if (item.action_type === 'create_transaction') {
     if (field.key === 'source_account_id') {
@@ -449,6 +467,32 @@ const buildEditPatch = (
     patch[field.key] = parseDraftValue(field, draftValues[field.key])
   }
   return Object.keys(patch).length > 0 ? patch : null
+}
+
+const normalizedTagValues = (value: unknown): string[] => {
+  if (Array.isArray(value)) {
+    return value.map((entry) => String(entry).trim()).filter(Boolean)
+  }
+  if (typeof value === 'string') {
+    return value
+      .split(',')
+      .map((entry) => entry.trim())
+      .filter(Boolean)
+  }
+  return []
+}
+
+const itemRequiresBudgetTag = (item: ProposalItemView, tagOptions: string[]): boolean => {
+  if (item.action_type !== 'create_transaction' || item.status !== 'pending') {
+    return false
+  }
+  const type = String(item.current_revision.payload.type ?? '').trim().toLowerCase()
+  if (type === 'transfer') {
+    return false
+  }
+  return !normalizedTagValues(item.current_revision.payload.tags).some((tag) =>
+    ledgerBusinessTagCoveredByOptions(tag, tagOptions)
+  )
 }
 
 const buildDisplayRows = (item: ProposalItemView): ProposalFieldRow[] => {
@@ -576,9 +620,18 @@ function ProposalDraftSelect(props: {
   disabled?: boolean
   allowEmpty?: boolean
   placeholder?: string
+  emptyLabel?: string
   options: readonly ProposalDraftSelectOption[]
 }) {
-  const { value, onChange, disabled, allowEmpty = true, placeholder = '—', options } = props
+  const {
+    value,
+    onChange,
+    disabled,
+    allowEmpty = true,
+    placeholder = '—',
+    emptyLabel = '—',
+    options,
+  } = props
   const trimmed = String(value ?? '').trim()
   const orphan =
     trimmed !== '' && !options.some((o) => o.value === trimmed)
@@ -601,7 +654,7 @@ function ProposalDraftSelect(props: {
       <SelectContent position="popper">
         <SelectGroup>
           {allowEmpty ? (
-            <SelectItem value={PROPOSAL_SELECT_EMPTY}>—</SelectItem>
+            <SelectItem value={PROPOSAL_SELECT_EMPTY}>{emptyLabel}</SelectItem>
           ) : null}
           {merged.map((o) => (
             <SelectItem key={o.value} value={o.value}>
@@ -711,6 +764,8 @@ function renderCreateTransactionDraftControl(
         value={primary}
         onChange={onChange}
         disabled={disabled}
+        placeholder="Select tag"
+        emptyLabel="Select tag"
         options={opts.map((t) => ({ value: t, label: t }))}
       />
     )
@@ -915,6 +970,9 @@ const ProposalGroupCard = ({
     if (!onEditProposalGroupItem || savingEdit) {
       return
     }
+    if (item.item_id === editingItemId && editingItemMissingRequiredTag) {
+      return
+    }
     const patch = buildEditPatch(item, draftValues, initialDraftValues)
     if (!patch) {
       cancelEdit()
@@ -938,6 +996,9 @@ const ProposalGroupCard = ({
 
   const handleGroupDecision = async (approved: boolean) => {
     if (!canAct || pendingAction !== null || savingEdit) {
+      return
+    }
+    if (approved && hasMissingRequiredTags) {
       return
     }
     const handler = approved ? onApproveProposalGroup : onRejectProposalGroup
@@ -1038,6 +1099,26 @@ const ProposalGroupCard = ({
     () => resolveBusinessTagOptions(businessTagsData),
     [businessTagsData]
   )
+  const missingRequiredTagItems = useMemo(
+    () => items.filter((item) => itemRequiresBudgetTag(item, tagOptions)),
+    [items, tagOptions]
+  )
+  const hasMissingRequiredTags = missingRequiredTagItems.length > 0
+  const editingItemMissingRequiredTag = useMemo(() => {
+    if (!ledgerEditActive || !editingItem || draftTxnType === 'transfer') {
+      return false
+    }
+    return !normalizedTagValues(draftValues.tags ?? initialDraftValues.tags ?? '').some((tag) =>
+      ledgerBusinessTagCoveredByOptions(tag, tagOptions)
+    )
+  }, [
+    draftTxnType,
+    draftValues.tags,
+    editingItem,
+    initialDraftValues.tags,
+    ledgerEditActive,
+    tagOptions,
+  ])
 
   const proposalLedgerDraftCtx = useMemo(
     (): ProposalLedgerDraftCtx => ({
@@ -1185,7 +1266,26 @@ const ProposalGroupCard = ({
                     <tr className="border-b border-border/60 align-top">
                       <td className="py-3.5 pr-3 tabular-nums text-muted-foreground">{item.display_order}</td>
                       <td className="min-w-[10rem] py-3.5 pr-3">
-                        <div className="font-medium leading-snug text-foreground">{line.description}</div>
+                        <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+                          <span className="min-w-0 font-medium leading-snug text-foreground">
+                            {line.description}
+                          </span>
+                          {line.tagsApplicable ? (
+                            line.tagLabels.length > 0 ? (
+                              line.tagLabels.map((tag) => (
+                                <Badge
+                                  key={tag}
+                                  variant="outline"
+                                  className="shrink-0 rounded-md border-border px-2 py-0 text-[11px] font-normal text-muted-foreground"
+                                >
+                                  {tag}
+                                </Badge>
+                              ))
+                            ) : (
+                              <span className="shrink-0 text-[11px] text-muted-foreground">Not tagged</span>
+                            )
+                          ) : null}
+                        </div>
                         {line.descriptionNote ? (
                           <div className="mt-1 text-xs leading-snug text-muted-foreground">
                             {line.descriptionNote}
@@ -1289,6 +1389,11 @@ const ProposalGroupCard = ({
                                 )
                               })}
                             </dl>
+                            {editingItemMissingRequiredTag ? (
+                              <p className="text-xs text-muted-foreground">
+                                Select a tag before saving this transaction.
+                              </p>
+                            ) : null}
                             <div className="flex flex-wrap justify-end gap-2 pt-2">
                               <Button
                                 type="button"
@@ -1302,7 +1407,7 @@ const ProposalGroupCard = ({
                               <Button
                                 type="button"
                                 size="sm"
-                                disabled={savingEdit}
+                                disabled={savingEdit || editingItemMissingRequiredTag}
                                 aria-busy={savingEdit}
                                 onClick={() => {
                                   void saveEdit(item)
@@ -1340,9 +1445,16 @@ const ProposalGroupCard = ({
       </CardContent>
 
       <CardFooter className="flex flex-col gap-3 border-t border-border bg-background px-6 py-5 sm:flex-row sm:items-center sm:justify-between">
-        <span className="text-[11px] tabular-nums text-muted-foreground">
-          Version {proposalGroup.version}
-        </span>
+        <div className="flex flex-col gap-1">
+          <span className="text-[11px] tabular-nums text-muted-foreground">
+            Version {proposalGroup.version}
+          </span>
+          {hasMissingRequiredTags ? (
+            <span className="text-[11px] text-muted-foreground">
+              Select a tag for each transaction before approving.
+            </span>
+          ) : null}
+        </div>
 
         {isPendingGroup && hasPendingItems ? (
           <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:justify-end">
@@ -1363,7 +1475,13 @@ const ProposalGroupCard = ({
               type="button"
               size="sm"
               className="w-full sm:w-auto"
-              disabled={!canAct || pendingAction !== null || savingEdit || !onApproveProposalGroup}
+              disabled={
+                !canAct ||
+                pendingAction !== null ||
+                savingEdit ||
+                hasMissingRequiredTags ||
+                !onApproveProposalGroup
+              }
               aria-busy={pendingAction === 'approve'}
               onClick={() => {
                 void handleGroupDecision(true)

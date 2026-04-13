@@ -93,10 +93,11 @@ export function useChatPageController() {
     })
 
   const {
+    activeMessageRef,
     messagesEndRef,
     scrollContainerRef,
     handleScroll,
-    requestScrollToUserMessage,
+    requestScrollToActiveMessage,
     scrollTranscriptToTop,
   } = useChatScroll({
     chatHistory,
@@ -104,8 +105,8 @@ export function useChatPageController() {
   })
 
   useEffect(() => {
-    requestStartedHandlerRef.current = requestScrollToUserMessage
-  }, [requestScrollToUserMessage])
+    requestStartedHandlerRef.current = requestScrollToActiveMessage
+  }, [requestScrollToActiveMessage])
 
   const handleFactSelect = useCallback((messageId: number, factId: string) => {
     dispatchChatHistory(chatPageActions.selectFact(messageId, factId))
@@ -344,6 +345,7 @@ export function useChatPageController() {
     handleRejectProposalGroup,
     handleEditProposalGroupItem,
     handleToolPermissionDecision,
+    activeMessageRef,
     messagesEndRef,
     scrollContainerRef,
   }

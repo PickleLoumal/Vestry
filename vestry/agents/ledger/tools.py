@@ -314,7 +314,6 @@ async def _apply_habit_default_references(
         amount=amount_raw,
         tags=tag_list,
     )
-
     src = str(resolved_arguments.get("source_account_id") or "").strip()
     if not src and habits.account_name:
         matched = _match_account_reference(str(habits.account_name), accounts)
@@ -869,8 +868,9 @@ def create_ledger_proposal_tools(
                                     "type": "array",
                                     "items": {"type": "string"},
                                     "description": (
-                                        "Optional. At most one budget tag: 日常开支, 固定支出, or 意外支出 "
-                                        "(synonyms: 日常, 固定, 意外). Extra strings are allowed as free-form labels."
+                                        "Required for expense or income rows. Include exactly one budget tag: "
+                                        "日常开支, 固定支出, or 意外支出 (synonyms: 日常, 固定, 意外). "
+                                        "Extra strings are allowed as free-form labels."
                                     ),
                                 },
                             },
@@ -922,8 +922,9 @@ def create_ledger_proposal_tools(
                         "type": "array",
                         "items": {"type": "string"},
                         "description": (
-                            "Optional. At most one budget tag: 日常开支, 固定支出, or 意外支出 "
-                            "(synonyms: 日常, 固定, 意外). Extra strings are allowed as free-form labels."
+                            "Required for expense or income proposals. Include exactly one budget tag: "
+                            "日常开支, 固定支出, or 意外支出 (synonyms: 日常, 固定, 意外). "
+                            "Extra strings are allowed as free-form labels."
                         ),
                     },
                     "memo": {

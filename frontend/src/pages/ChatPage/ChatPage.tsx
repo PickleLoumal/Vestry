@@ -55,6 +55,7 @@ export default function ChatPage() {
     handleRejectProposalGroup,
     handleEditProposalGroupItem,
     handleToolPermissionDecision,
+    activeMessageRef,
     messagesEndRef,
     scrollContainerRef,
   } = useChatPageController()
@@ -188,18 +189,20 @@ export default function ChatPage() {
                             delay: index === chatHistory.length - 1 ? 0 : 0.1,
                           }}
                         >
-                          {msg.role === 'strategist' ? (
-                            <StructuredStrategistRow
-                              msg={msg}
-                              onFactSelect={handleFactSelect}
-                              onApproveProposalGroup={handleApproveProposalGroup}
-                              onRejectProposalGroup={handleRejectProposalGroup}
-                              onEditProposalGroupItem={handleEditProposalGroupItem}
-                              onToolPermissionDecision={handleToolPermissionDecision}
-                            />
-                          ) : (
-                            <TranscriptRow msg={msg} />
-                          )}
+                          <div ref={msg.role === 'strategist' && msg.isLoading ? activeMessageRef : undefined}>
+                            {msg.role === 'strategist' ? (
+                              <StructuredStrategistRow
+                                msg={msg}
+                                onFactSelect={handleFactSelect}
+                                onApproveProposalGroup={handleApproveProposalGroup}
+                                onRejectProposalGroup={handleRejectProposalGroup}
+                                onEditProposalGroupItem={handleEditProposalGroupItem}
+                                onToolPermissionDecision={handleToolPermissionDecision}
+                              />
+                            ) : (
+                              <TranscriptRow msg={msg} />
+                            )}
+                          </div>
                         </motion.div>
                       ))}
                     </AnimatePresence>

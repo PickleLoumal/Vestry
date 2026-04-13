@@ -31,11 +31,21 @@ const setScrollMetrics = (
 }
 
 describe('useChatScroll', () => {
-  it('smooth-scrolls to the bottom anchor on the next transcript update after a user send', () => {
-    const scrollIntoView = vi.fn()
-    const messagesEnd = document.createElement('div')
-    ;(messagesEnd as HTMLDivElement & { scrollIntoView: typeof scrollIntoView }).scrollIntoView =
-      scrollIntoView
+  it('smooth-scrolls the active assistant row near the top on the next transcript update after a user send', () => {
+    const scrollTo = vi.fn()
+    const container = document.createElement('div')
+    ;(container as HTMLDivElement & { scrollTo: typeof scrollTo }).scrollTo = scrollTo
+    setScrollMetrics(container, {
+      scrollHeight: 1600,
+      scrollTop: 0,
+      clientHeight: 600,
+    })
+
+    const activeMessage = document.createElement('div')
+    Object.defineProperty(activeMessage, 'offsetTop', {
+      configurable: true,
+      value: 420,
+    })
 
     const { result, rerender } = renderHook(
       ({ chatHistory, isProcessing }) => useChatScroll({ chatHistory, isProcessing }),
@@ -47,23 +57,85 @@ describe('useChatScroll', () => {
       }
     )
 
-    assignRef(result.current.messagesEndRef, messagesEnd)
-    result.current.requestScrollToUserMessage()
+    assignRef(result.current.scrollContainerRef, container)
+    assignRef(result.current.activeMessageRef, activeMessage)
+    result.current.requestScrollToActiveMessage()
 
     rerender({
       chatHistory: [{ id: 1 }],
       isProcessing: true,
     })
 
-    expect(scrollIntoView).toHaveBeenCalledTimes(1)
-    expect(scrollIntoView).toHaveBeenCalledWith({ behavior: 'smooth' })
+    expect(scrollTo).toHaveBeenCalledTimes(1)
+    expect(scrollTo).toHaveBeenCalledWith({ top: 372, behavior: 'smooth' })
 
     rerender({
       chatHistory: [{ id: 1 }, { id: 2 }],
       isProcessing: false,
     })
 
-    expect(scrollIntoView).toHaveBeenCalledTimes(1)
+    expect(scrollTo).toHaveBeenCalledTimes(1)
+  })
+
+  it('retries the active-row scroll when the anchor ref is attached a frame later', () => {
+    const scrollTo = vi.fn()
+    const container = document.createElement('div')
+    ;(container as HTMLDivElement & { scrollTo: typeof scrollTo }).scrollTo = scrollTo
+    setScrollMetrics(container, {
+      scrollHeight: 1600,
+      scrollTop: 0,
+      clientHeight: 600,
+    })
+
+    const activeMessage = document.createElement('div')
+    Object.defineProperty(activeMessage, 'offsetTop', {
+      configurable: true,
+      value: 300,
+    })
+
+    const rafCallbacks: FrameRequestCallback[] = []
+    const rafSpy = vi
+      .spyOn(window, 'requestAnimationFrame')
+      .mockImplementation((callback: FrameRequestCallback) => {
+        rafCallbacks.push(callback)
+        return rafCallbacks.length
+      })
+    const cancelSpy = vi
+      .spyOn(window, 'cancelAnimationFrame')
+      .mockImplementation(() => {})
+
+    const { result, rerender } = renderHook(
+      ({ chatHistory, isProcessing }) => useChatScroll({ chatHistory, isProcessing }),
+      {
+        initialProps: {
+          chatHistory: [],
+          isProcessing: false,
+        },
+      }
+    )
+
+    assignRef(result.current.scrollContainerRef, container)
+    result.current.requestScrollToActiveMessage()
+
+    rerender({
+      chatHistory: [{ id: 1 }],
+      isProcessing: true,
+    })
+
+    expect(scrollTo).not.toHaveBeenCalled()
+    expect(rafCallbacks.length).toBeGreaterThan(0)
+
+    assignRef(result.current.activeMessageRef, activeMessage)
+    act(() => {
+      const callback = rafCallbacks.shift()
+      callback?.(16)
+    })
+
+    expect(scrollTo).toHaveBeenCalledTimes(1)
+    expect(scrollTo).toHaveBeenCalledWith({ top: 252, behavior: 'smooth' })
+
+    rafSpy.mockRestore()
+    cancelSpy.mockRestore()
   })
 
   it('instant-scrolls the container while streaming if the user is near the bottom', () => {

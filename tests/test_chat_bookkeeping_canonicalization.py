@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 from types import SimpleNamespace
+from typing import ClassVar
 
 import pytest
 
@@ -133,6 +134,9 @@ def test_unified_prompt_instructs_bookkeeping_suggest_before_propose() -> None:
 
     assert "bookkeeping_suggest_defaults" in UNIFIED_AGENT_SYSTEM_PROMPT
     assert "propose_transaction" in UNIFIED_AGENT_SYSTEM_PROMPT
+    assert "ask a brief clarifying question" in UNIFIED_AGENT_SYSTEM_PROMPT
+    assert "must include exactly one budget tag" in UNIFIED_AGENT_SYSTEM_PROMPT
+    assert "instead of creating a tagless transaction proposal" in UNIFIED_AGENT_SYSTEM_PROMPT
 
 
 @pytest.mark.asyncio

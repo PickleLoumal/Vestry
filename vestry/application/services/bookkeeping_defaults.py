@@ -64,17 +64,17 @@ def _build_reasoning_summary(
     if match_count <= 0:
         return (
             "No similar recent transactions in the last 200 rows; "
-            "pick source_account_id from the bookkeeping schema."
+            "ask the user which account paid before proposing."
         )
     if confidence == "none" and not top_account and not top_category:
         return (
             f"Found {match_count} loosely matched rows but no account/category "
-            "metadata; use the bookkeeping schema."
+            "metadata; ask the user to confirm the account/category."
         )
     if confidence == "none":
         return (
-            "No strong ledger habit signal; pick source_account_id from the "
-            "bookkeeping schema."
+            "No strong ledger habit signal; ask the user to confirm the "
+            "account/category instead of guessing."
         )
     parts: list[str] = []
     if top_account:
@@ -139,6 +139,8 @@ class BookkeepingDefaultsService:
                     num_tokens=num_tokens,
                 )
             ]
+            if not matches and amount_dec is not None:
+                matches = [tx for tx in recent if tx.amount == amount_dec]
             if not matches:
                 return self._empty_result()
         else:
@@ -231,7 +233,7 @@ class BookkeepingDefaultsService:
             return {
                 "summary": (
                     f"Found {match_count} loosely matched rows but no account/category "
-                    "metadata; use the bookkeeping schema."
+                    "metadata; ask the user to confirm the account/category."
                 ),
                 "confidence": "none",
                 "match_count": match_count,
@@ -308,7 +310,7 @@ class BookkeepingDefaultsService:
     def _empty_result() -> dict[str, Any]:
         summary = (
             "No similar recent transactions in the last 200 rows; "
-            "pick source_account_id from the bookkeeping schema."
+            "ask the user which account paid before proposing."
         )
         return {
             "summary": summary,
