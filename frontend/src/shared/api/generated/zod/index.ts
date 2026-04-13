@@ -4742,6 +4742,12 @@ export const resolveToolPermissionSseAgentsToolPermissionsResolveSsePostBody = z
     session_id: zod.string().min(1),
     call_id: zod.string().min(1),
     approved: zod.boolean(),
+    answers: zod
+      .union([zod.record(zod.string(), zod.string()), zod.null()])
+      .optional()
+      .describe(
+        'For ask_user_question only: map of question text -> selected answer (multi-select: comma-separated labels). Ignored for other tools.'
+      ),
   })
   .describe('Request schema for POST /agents/tool-permissions/resolve/sse.')
 

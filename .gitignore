@@ -14,7 +14,6 @@ docs/
 .agent/
 .agents/
 .claude/
-.claude_code_leaked/
 data/
 .venv/
 .cursorignore

@@ -1,0 +1,176 @@
+"""Unit tests for ask_user_question tool argument normalization and merge."""
+
+from __future__ import annotations
+
+import pytest
+
+from vestry.orchestrator.ask_user_question import (
+    ask_user_question_handler,
+    merge_user_answers_into_arguments,
+    normalize_ask_user_question_arguments,
+)
+
+
+def _sample_questions_arg() -> dict:
+    return {
+        "questions": [
+            {
+                "header": "Account",
+                "question": "Which account?",
+                "multiSelect": False,
+                "options": [
+                    {"label": "A", "description": "First"},
+                    {"label": "B", "description": "Second"},
+                ],
+            }
+        ]
+    }
+
+
+def test_normalize_strips_and_requires_shape() -> None:
+    normalized = normalize_ask_user_question_arguments(_sample_questions_arg())
+    assert normalized["questions"][0]["question"] == "Which account?"
+    assert "answers" not in normalized
+
+    with pytest.raises(ValueError, match="non-empty questions array"):
+        normalize_ask_user_question_arguments({"questions": []})
+
+
+def test_merge_requires_all_questions_and_valid_options() -> None:
+    base = _sample_questions_arg()
+    with pytest.raises(ValueError, match="answers are required"):
+        merge_user_answers_into_arguments(base, {})
+
+    with pytest.raises(ValueError, match="Empty answer"):
+        merge_user_answers_into_arguments(base, {"Which account?": ""})
+
+    with pytest.raises(ValueError, match="Unknown question"):
+        merge_user_answers_into_arguments(base, {"Which account?": "A", "Other?": "x"})
+
+    merged = merge_user_answers_into_arguments(base, {"Which account?": "A"})
+    assert merged["answers"] == {"Which account?": "A"}
+
+
+def test_merge_allows_free_text_for_single_select_other() -> None:
+    base = _sample_questions_arg()
+    merged = merge_user_answers_into_arguments(base, {"Which account?": "Custom corp card"})
+    assert merged["answers"]["Which account?"] == "Custom corp card"
+
+
+def test_normalize_rejects_compound_question_text() -> None:
+    with pytest.raises(ValueError, match="exactly one decision"):
+        normalize_ask_user_question_arguments(
+            {
+                "questions": [
+                    {
+                        "header": "Txn 1",
+                        "question": (
+                            "吃饭105用了哪个账户支付？类别建议用「餐饮」合适吗？"
+                        ),
+                        "multiSelect": False,
+                        "options": [
+                            {"label": "汇财金卡(7486)", "description": "之前类似金额"},
+                            {"label": "汇丰One(3197)", "description": "常用信用卡"},
+                        ],
+                    }
+                ]
+            }
+        )
+
+
+def test_normalize_rejects_bundled_multi_transaction_question() -> None:
+    with pytest.raises(ValueError, match="at most one transaction"):
+        normalize_ask_user_question_arguments(
+            {
+                "questions": [
+                    {
+                        "header": "支付账户",
+                        "question": (
+                            "这些消费（吃饭105、下午茶120、中环喝酒300）主要是用哪个账户支付的？"
+                        ),
+                        "multiSelect": False,
+                        "options": [
+                            {"label": "汇丰One(3197)", "description": "常用信用卡"},
+                            {"label": "现金 / 港纸", "description": "现金支付"},
+                        ],
+                    }
+                ]
+            }
+        )
+
+
+def test_normalize_rejects_comma_separated_amount_bundles() -> None:
+    with pytest.raises(ValueError, match="at most one transaction"):
+        normalize_ask_user_question_arguments(
+            {
+                "questions": [
+                    {
+                        "header": "支付账户",
+                        "question": "These charges (105, 120, 300) were paid from which account?",
+                        "multiSelect": False,
+                        "options": [
+                            {"label": "Checking", "description": "Main"},
+                            {"label": "Cash", "description": "Cash"},
+                        ],
+                    }
+                ]
+            }
+        )
+
+
+def test_normalize_allows_pairwise_amount_question() -> None:
+    normalized = normalize_ask_user_question_arguments(
+        {
+            "questions": [
+                {
+                    "header": "金额",
+                    "question": "这笔消费更像是 HKD 105 还是 HKD 120？",
+                    "multiSelect": False,
+                    "options": [
+                        {"label": "HKD 105", "description": "较低金额"},
+                        {"label": "HKD 120", "description": "较高金额"},
+                    ],
+                }
+            ]
+        }
+    )
+    assert normalized["questions"][0]["question"].startswith("这笔消费更像是")
+
+
+def test_merge_multi_select_comma_separated_labels() -> None:
+    arg = {
+        "questions": [
+            {
+                "header": "Tags",
+                "question": "Pick tags",
+                "multiSelect": True,
+                "options": [
+                    {"label": "food", "description": ""},
+                    {"label": "travel", "description": ""},
+                ],
+            }
+        ]
+    }
+    merged = merge_user_answers_into_arguments(arg, {"Pick tags": "food, travel"})
+    assert merged["answers"] == {"Pick tags": "food, travel"}
+
+    with pytest.raises(ValueError, match="Invalid option"):
+        merge_user_answers_into_arguments(arg, {"Pick tags": "food, bogus"})
+
+
+@pytest.mark.asyncio
+async def test_handler_requires_answers() -> None:
+    with pytest.raises(ValueError, match="without answers"):
+        await ask_user_question_handler(_sample_questions_arg())
+
+
+@pytest.mark.asyncio
+async def test_handler_returns_summary() -> None:
+    args = merge_user_answers_into_arguments(
+        _sample_questions_arg(),
+        {"Which account?": "B"},
+    )
+    out = await ask_user_question_handler(args)
+    assert out["kind"] == "ask_user_question_result"
+    assert out["answers"] == {"Which account?": "B"}
+    assert out["summary"] == "Processing User's answer"

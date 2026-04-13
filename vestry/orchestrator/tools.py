@@ -63,6 +63,10 @@ from vestry.agents.quant.tools import (
 )
 from vestry.agents.scout.facts import extract_scout_facts
 from vestry.agents.scout.tools import scout_market_snapshot_impl
+from vestry.orchestrator.ask_user_question import (
+    ASK_USER_QUESTION_TOOL_NAME,
+    ask_user_question_handler,
+)
 from vestry.orchestrator.tool_contract import (
     NativeToolAdapter,
     ToolDef,
@@ -258,6 +262,127 @@ def _function_tool(
         "parameters": parameters,
         "strict": False,
     }
+
+
+_ASK_USER_QUESTION_TOOL: dict[str, Any] = _function_tool(
+    name=ASK_USER_QUESTION_TOOL_NAME,
+    description=(
+        "Ask the user one or more multiple-choice questions and wait for their picks "
+        "before continuing. Use for finite clarifications (e.g. which account, which "
+        "category) instead of asking them to type free-form replies only. "
+        "For bookkeeping requests with multiple independent transactions, ask each "
+        "transaction separately by default unless the user already made the field "
+        "shared across the full batch. "
+        "Each `question` string must scope to a single transaction/line item: do not "
+        "enumerate multiple user-mentioned spends or amounts inside one question "
+        "(use separate questions, or a true pairwise A-vs-B clarification only). "
+        "Do not add an 'Other' option in `options`; the UI offers custom input. "
+        "End each `question` with a question mark. Put the recommended choice first "
+        "and append (Recommended) to its label when applicable."
+    ),
+    parameters={
+        "type": "object",
+        "additionalProperties": False,
+        "required": ["questions"],
+        "properties": {
+            "questions": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 4,
+                "description": (
+                    "Questions to present (1-4). Question strings must be unique. "
+                    "Each question must ask exactly one decision only; split account, "
+                    "category, amount, date, or similar ambiguities into separate questions. "
+                    "Never bundle multiple transactions or multiple user-mentioned amounts "
+                    "into one question text."
+                ),
+                "items": {
+                    "type": "object",
+                    "additionalProperties": False,
+                    "required": ["question", "header", "options"],
+                    "properties": {
+                        "question": {
+                            "type": "string",
+                            "description": (
+                                "Full question text; used as key for answers. Ask exactly "
+                                "one thing per question. Never combine account + category "
+                                "or any other two decisions in the same question. "
+                                "Scope each question to a single transaction/line item; "
+                                "do not list multiple spends/amounts in one prompt unless "
+                                "it is a pairwise A-vs-B choice."
+                            ),
+                        },
+                        "header": {
+                            "type": "string",
+                            "description": "Short chip label (e.g. Account, Category).",
+                        },
+                        "multiSelect": {
+                            "type": "boolean",
+                            "default": False,
+                            "description": (
+                                "Allow multiple options; answers are comma-separated labels."
+                            ),
+                        },
+                        "options": {
+                            "type": "array",
+                            "minItems": 2,
+                            "maxItems": 4,
+                            "items": {
+                                "type": "object",
+                                "additionalProperties": False,
+                                "required": ["label", "description"],
+                                "properties": {
+                                    "label": {
+                                        "type": "string",
+                                        "description": "Short label on the button (1-5 words).",
+                                    },
+                                    "description": {
+                                        "type": "string",
+                                        "description": "Longer hint for the choice.",
+                                    },
+                                    "preview": {
+                                        "type": "string",
+                                        "description": (
+                                            "Optional preview content for the option."
+                                        ),
+                                    },
+                                },
+                            },
+                        },
+                    },
+                },
+            },
+            "answers": {
+                "type": "object",
+                "additionalProperties": {"type": "string"},
+                "description": "Filled by the app after the user selects; omit on the initial call.",
+            },
+            "annotations": {
+                "type": "object",
+                "additionalProperties": {
+                    "type": "object",
+                    "additionalProperties": False,
+                    "properties": {
+                        "preview": {"type": "string"},
+                        "notes": {"type": "string"},
+                    },
+                },
+                "description": "Optional per-question user annotations keyed by question text.",
+            },
+            "metadata": {
+                "type": "object",
+                "additionalProperties": False,
+                "properties": {
+                    "source": {
+                        "type": "string",
+                        "description": "Optional analytics source identifier.",
+                    }
+                },
+                "description": "Optional metadata for tracking and analytics.",
+            },
+        },
+    },
+)
 
 
 def _attach_facts(
@@ -1087,6 +1212,8 @@ def _bookkeeping_suggest_tool_def(
         top_account = output.get("top_account")
         top_category = output.get("top_category")
         match_count = output.get("match_count")
+        confidence = str(output.get("confidence") or "").strip().lower()
+        match_basis = str(output.get("match_basis") or "").strip().lower()
         if isinstance(top_account, dict) or isinstance(top_category, dict):
             account_name = (
                 str(top_account.get("name") or "").strip()
@@ -1098,10 +1225,19 @@ def _bookkeeping_suggest_tool_def(
                 category_label = str(
                     top_category.get("path") or top_category.get("name") or ""
                 ).strip()
-            if account_name:
+            if match_basis == "amount_only_fallback":
+                if account_name:
+                    return f"Found same-amount history on {account_name}; category needs confirmation"
+                if category_label:
+                    return f"Found same-amount {category_label} history; confirm the category"
+            if confidence == "high" and account_name:
                 return f"Found a strong recent match on {account_name}"
-            if category_label:
+            if confidence == "high" and category_label:
                 return f"Found a strong recent {category_label} match"
+            if account_name:
+                return f"Found a possible recent match on {account_name}"
+            if category_label:
+                return f"Found a possible recent {category_label} match"
         if isinstance(match_count, int) and match_count > 0:
             return f"Found {match_count} recent transaction matches"
         return "No recent transaction match found"
@@ -1124,6 +1260,52 @@ def _bookkeeping_suggest_tool_def(
         display=ToolDisplaySpec(
             user_facing_name="Transaction Match",
             group="proposal",
+            search_hint=description,
+            result_kind="text",
+            activity_description=_activity_description,
+            tool_use_summary=_activity_description,
+            result_summary=_result_summary,
+        ),
+        facts=_fact_spec_for_tool(name),
+    )
+
+
+def _ask_user_question_tool_def(
+    tool_schema: dict[str, Any],
+    *,
+    handler: ToolHandler,
+) -> ToolDef:
+    name = str(tool_schema["name"])
+    description = str(tool_schema.get("description") or "")
+
+    def _activity_description(_context: dict[str, Any]) -> str:
+        return "Waiting for your selection"
+
+    def _result_summary(context: dict[str, Any]) -> str:
+        output = context.get("output")
+        if isinstance(output, dict) and isinstance(output.get("summary"), str):
+            text = output["summary"].strip()
+            if text:
+                return text
+        return "User answered the clarification prompt"
+
+    return ToolDef(
+        name=name,
+        input_schema=dict(tool_schema.get("parameters") or {}),
+        handler=handler,
+        description_builder=description,
+        semantics=ToolSemanticsSpec(
+            is_read_only=lambda _request: True,
+            is_concurrent_safe=lambda _ctx: True,
+            requires_user_interaction=True,
+            should_defer=True,
+            always_load=True,
+        ),
+        permissions=ToolPermissionSpec(),
+        results=ToolResultSpec(never_persist=True),
+        display=ToolDisplaySpec(
+            user_facing_name="Clarification",
+            group="chat",
             search_hint=description,
             result_kind="text",
             activity_description=_activity_description,
@@ -1483,6 +1665,7 @@ def create_tool_registry(
         "market_historical_returns": market_historical_returns,
         "scoring_anomaly_detection": scoring_anomaly_detection,
         "scoring_burn_stats": scoring_burn_stats,
+        ASK_USER_QUESTION_TOOL_NAME: ask_user_question_handler,
         **proposal_handlers,
     }
 
@@ -1523,6 +1706,13 @@ def create_tool_registry(
                     handler=proposal_handlers[name],
                 )
             )
+
+    tool_defs.append(
+        _ask_user_question_tool_def(
+            _ASK_USER_QUESTION_TOOL,
+            handler=ask_user_question_handler,
+        )
+    )
 
     deferred_tool_defs = apply_deferred_tool_semantics(tool_defs)
     base_registry = ToolRegistry(tool_defs=deferred_tool_defs)

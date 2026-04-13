@@ -1548,12 +1548,17 @@ const ThinkingBlockComponent = ({
   isComplete,
   reasoningText,
 }: ThinkingBlockProps) => {
-  const [isExpanded, setIsExpanded] = useState(true)
+  const [isExpanded, setIsExpanded] = useState(() => !isComplete)
   const [elapsed, setElapsed] = useState(0)
   const panelId = useId()
   const shouldReduceMotion = useReducedMotion()
   const previewScrollRef = useRef<HTMLDivElement | null>(null)
   const shouldStickPreviewToBottomRef = useRef(true)
+  useEffect(() => {
+    if (isComplete) {
+      setIsExpanded(false)
+    }
+  }, [isComplete])
   useEffect(() => {
     if (!isComplete) {
       return

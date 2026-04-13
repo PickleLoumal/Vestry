@@ -30,6 +30,8 @@ vi.mock('../useAgentAnalyzeStream', () => ({
       isProcessing: false,
       handleSend: controllerMocks.handleSend,
       abortActiveStream: controllerMocks.abortActiveStream,
+      handleToolPermissionDecision: vi.fn(),
+      handleAskUserQuestionSubmit: vi.fn(),
     }
   },
 }))

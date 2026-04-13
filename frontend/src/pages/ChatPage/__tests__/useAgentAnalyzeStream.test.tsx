@@ -775,6 +775,82 @@ describe('useAgentAnalyzeStream', () => {
     })
   })
 
+  it('submits ask_user_question answers through resolve SSE with answers payload', async () => {
+    const { result } = renderHook(() => useHarness())
+
+    await startRequest(result, 'which account for this spend?')
+
+    const questions = [
+      {
+        header: 'Account',
+        question: 'Which account?',
+        multiSelect: false,
+        options: [
+          { label: 'Checking', description: '' },
+          { label: 'Credit', description: '' },
+        ],
+      },
+    ]
+
+    act(() => {
+      streamCalls[0].onToolPermissionRequest?.({
+        event: 'tool_permission_request',
+        run_id: 'run-1',
+        sequence: 1,
+        node: 'tool_execution',
+        call_id: 'call-clarify-1',
+        tool_name: 'ask_user_question',
+        arguments: { questions },
+        reason: 'User must choose.',
+        matched_rule: 'requires-user-interaction',
+      })
+      streamCalls[0].onAnswerDelta?.({
+        event: 'answer_delta',
+        run_id: 'run-1',
+        sequence: 2,
+        node: 'synthesis',
+        format: 'markdown',
+        delta: 'Pick an account to continue.',
+      })
+      streamCalls[0].onRunCompleted?.(
+        buildRunCompleted('Pick an account to continue.', {
+          sequence: 3,
+        })
+      )
+    })
+
+    await act(async () => {
+      streamCalls[0].resolve?.()
+    })
+
+    await waitFor(() => {
+      expect(result.current.chatHistory[1]?.toolPermissions?.[0]?.status).toBe('pending')
+    })
+
+    const permissionMessage = result.current.chatHistory[1]
+    const permission = permissionMessage?.toolPermissions?.[0]
+    expect(permission?.toolName).toBe('ask_user_question')
+
+    const answers = { 'Which account?': 'Checking' }
+
+    act(() => {
+      void result.current.handleAskUserQuestionSubmit(permissionMessage!.id, permission!, answers)
+    })
+
+    await waitFor(() => {
+      expect(streamCalls).toHaveLength(2)
+    })
+
+    expect(streamCalls[1].endpoint).toBe('/agents/tool-permissions/resolve/sse')
+    expect(streamCalls[1].body).toMatchObject({
+      session_id: 'session-1',
+      call_id: 'call-clarify-1',
+      approved: true,
+      answers,
+    })
+    expect(result.current.chatHistory[1]?.toolPermissions?.[0]?.status).toBe('allowed')
+  })
+
   it('aborts the active request, ignores stale callbacks, and still marks the stream complete', async () => {
     const { result } = renderHook(() => useHarness())
 

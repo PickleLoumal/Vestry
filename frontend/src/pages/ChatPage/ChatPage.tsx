@@ -6,6 +6,7 @@ import { List, RotateCw } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import { useOutletContext } from 'react-router-dom'
 import { ChatInput } from './ChatInput'
+import { AskQuestionCard } from './AskQuestionCard'
 import { pickRandomSuggestedTasks } from './suggestedTasks'
 import { StructuredStrategistRow } from './StructuredStrategistRow'
 import { TranscriptRow } from './TranscriptRow'
@@ -55,10 +56,19 @@ export default function ChatPage() {
     handleRejectProposalGroup,
     handleEditProposalGroupItem,
     handleToolPermissionDecision,
+    handleAskUserQuestionSubmit,
     activeMessageRef,
     messagesEndRef,
     scrollContainerRef,
   } = useChatPageController()
+
+  const pendingAskQuestions = chatHistory
+    .filter((msg) => msg.role === 'strategist')
+    .flatMap((msg) =>
+      (msg.toolPermissions || [])
+        .filter((p) => p.toolName === 'ask_user_question' && p.status === 'pending')
+        .map((p) => ({ messageId: msg.id, permission: p, toolPermissions: msg.toolPermissions || [] }))
+    )
 
   useEffect(() => {
     setChatSessionApi({
@@ -137,19 +147,50 @@ export default function ChatPage() {
                 </div>
               </div>
 
-              {/* FLOATING INPUT - Absolute positioned with gradient fade */}
-              <div className="absolute bottom-0 left-0 right-0 z-20 pointer-events-none px-8 md:px-16 pb-10 pt-20 bg-gradient-to-t from-white via-white/95 to-transparent flex justify-center">
-                <div className="w-full max-w-3xl pointer-events-auto">
-                  <ChatInput
-                    input={input}
-                    setInput={setInput}
-                    isProcessing={isProcessing}
-                    handleSend={handleSend}
-                    onStopGeneration={abortActiveStream}
-                    model={modelPreference}
-                    onModelChange={setModelPreference}
-                    dropUp
-                  />
+              {/* FLOATING INPUT: isolate + high z so gradient never paints over the question card */}
+              <div className="pointer-events-none absolute bottom-0 left-0 right-0 z-[50] isolate flex flex-col items-center px-8 md:px-16 pb-10 pt-20">
+                <div
+                  className="pointer-events-none absolute inset-0 z-0 bg-gradient-to-t from-white via-white/95 to-transparent"
+                  aria-hidden
+                />
+                <div className="pointer-events-none relative z-[1] flex w-full max-w-3xl flex-col">
+                  {pendingAskQuestions.map(({ messageId, permission, toolPermissions }) => (
+                    <div
+                      key={permission.callId}
+                      className="pointer-events-auto relative z-[2] mx-auto w-full max-w-[min(45rem,96%)] shrink-0"
+                    >
+                      <AskQuestionCard
+                        permission={permission}
+                        disabled={!handleAskUserQuestionSubmit}
+                        className="w-full"
+                        onSubmit={async (answers) => {
+                          if (!handleAskUserQuestionSubmit) return
+                          const latest =
+                            toolPermissions.find((candidate) => candidate.callId === permission.callId) ??
+                            permission
+                          await handleAskUserQuestionSubmit(messageId, latest, answers)
+                        }}
+                        onCancel={async () => {
+                          const latest =
+                            toolPermissions.find((candidate) => candidate.callId === permission.callId) ??
+                            permission
+                          await handleToolPermissionDecision(messageId, latest, false)
+                        }}
+                      />
+                    </div>
+                  ))}
+                  <div className="pointer-events-auto relative z-[1] w-full">
+                    <ChatInput
+                      input={input}
+                      setInput={setInput}
+                      isProcessing={isProcessing}
+                      handleSend={handleSend}
+                      onStopGeneration={abortActiveStream}
+                      model={modelPreference}
+                      onModelChange={setModelPreference}
+                      dropUp
+                    />
+                  </div>
                 </div>
               </div>
             </div>
@@ -198,6 +239,7 @@ export default function ChatPage() {
                                 onRejectProposalGroup={handleRejectProposalGroup}
                                 onEditProposalGroupItem={handleEditProposalGroupItem}
                                 onToolPermissionDecision={handleToolPermissionDecision}
+                                onAskUserQuestionSubmit={handleAskUserQuestionSubmit}
                               />
                             ) : (
                               <TranscriptRow msg={msg} />
@@ -212,19 +254,50 @@ export default function ChatPage() {
                 </div>
               </div>
 
-              {/* FLOATING INPUT - Absolute positioned with gradient fade */}
-              <div className="absolute bottom-0 left-0 right-0 z-20 pointer-events-none px-8 md:px-16 pb-10 pt-20 bg-gradient-to-t from-white via-white/95 to-transparent flex justify-center">
-                <div className="w-full max-w-3xl">
-                  <ChatInput
-                    input={input}
-                    setInput={setInput}
-                    isProcessing={isProcessing}
-                    handleSend={handleSend}
-                    onStopGeneration={abortActiveStream}
-                    model={modelPreference}
-                    onModelChange={setModelPreference}
-                    dropUp
-                  />
+              {/* FLOATING INPUT: isolate + high z so gradient never paints over the question card */}
+              <div className="pointer-events-none absolute bottom-0 left-0 right-0 z-[50] isolate flex flex-col items-center px-8 md:px-16 pb-10 pt-20">
+                <div
+                  className="pointer-events-none absolute inset-0 z-0 bg-gradient-to-t from-white via-white/95 to-transparent"
+                  aria-hidden
+                />
+                <div className="pointer-events-none relative z-[1] flex w-full max-w-3xl flex-col">
+                  {pendingAskQuestions.map(({ messageId, permission, toolPermissions }) => (
+                    <div
+                      key={permission.callId}
+                      className="pointer-events-auto relative z-[2] mx-auto w-full max-w-[min(45rem,96%)] shrink-0"
+                    >
+                      <AskQuestionCard
+                        permission={permission}
+                        disabled={!handleAskUserQuestionSubmit}
+                        className="w-full"
+                        onSubmit={async (answers) => {
+                          if (!handleAskUserQuestionSubmit) return
+                          const latest =
+                            toolPermissions.find((candidate) => candidate.callId === permission.callId) ??
+                            permission
+                          await handleAskUserQuestionSubmit(messageId, latest, answers)
+                        }}
+                        onCancel={async () => {
+                          const latest =
+                            toolPermissions.find((candidate) => candidate.callId === permission.callId) ??
+                            permission
+                          await handleToolPermissionDecision(messageId, latest, false)
+                        }}
+                      />
+                    </div>
+                  ))}
+                  <div className="pointer-events-auto relative z-[1] w-full">
+                    <ChatInput
+                      input={input}
+                      setInput={setInput}
+                      isProcessing={isProcessing}
+                      handleSend={handleSend}
+                      onStopGeneration={abortActiveStream}
+                      model={modelPreference}
+                      onModelChange={setModelPreference}
+                      dropUp
+                    />
+                  </div>
                 </div>
               </div>
             </>

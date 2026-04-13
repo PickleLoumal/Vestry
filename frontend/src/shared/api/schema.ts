@@ -4002,6 +4002,13 @@ export interface components {
             call_id: string;
             /** Approved */
             approved: boolean;
+            /**
+             * Answers
+             * @description For ask_user_question only: question text to selected answer.
+             */
+            answers?: {
+                [key: string]: string;
+            } | null;
         };
         /**
          * TransactionCategoryBreakdownItem

@@ -12,6 +12,7 @@ from vestry.agents.ledger import proposal_runtime_context
 from vestry.application.services.facts import FactCollector
 from vestry.infrastructure.rag import Interaction, MemoryService
 from vestry.logging import get_logger
+from vestry.orchestrator.ask_user_question import merge_user_answers_into_arguments
 from vestry.orchestrator.langgraph.types import (
     GraphRunRequest,
     GraphRunResult,
@@ -596,6 +597,24 @@ def _tool_permissions_from_events(
                 "reason": event.reason,
                 "matched_rule": event.matched_rule,
             }
+        elif isinstance(event, ToolResultEvent):
+            if event.tool_name != "ask_user_question" or event.status != "success":
+                continue
+            out_raw = event.output
+            if out_raw is None:
+                continue
+            out_any = thaw_json_value(out_raw)
+            if not isinstance(out_any, dict):
+                continue
+            answers_any = out_any.get("answers")
+            if not isinstance(answers_any, dict):
+                continue
+            previous = snapshots.get(event.call_id)
+            if previous is None:
+                continue
+            args = dict(thaw_json_object(previous.get("arguments", {})))
+            args["answers"] = {str(k): str(v) for k, v in answers_any.items()}
+            snapshot = {**previous, "arguments": args}
         else:
             continue
 
@@ -905,6 +924,7 @@ class LangGraphChatService:
         call_id: str,
         approved: bool,
         actor: str,
+        answers: dict[str, str] | None = None,
     ) -> AsyncGenerator[RuntimeStreamEvent, None]:
         if (
             self._tool_permission_store is None
@@ -960,7 +980,17 @@ class LangGraphChatService:
                     handler = runtime_handlers.get(pending.tool_name)
                     if handler is None:
                         raise KeyError(f"No handler registered for tool {pending.tool_name!r}")
-                    tool_output = await handler(pending.arguments)
+                    exec_arguments = dict(pending.arguments)
+                    if pending.tool_name == "ask_user_question":
+                        exec_arguments = merge_user_answers_into_arguments(
+                            exec_arguments,
+                            answers or {},
+                        )
+                    elif answers:
+                        raise ValueError(
+                            "answers may only be set when resolving ask_user_question"
+                        )
+                    tool_output = await handler(exec_arguments)
                     prepared_output = prepare_tool_result(
                         call_id=pending.call_id,
                         tool_name=pending.tool_name,

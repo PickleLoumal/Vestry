@@ -119,6 +119,13 @@ class ToolPermissionDecisionRequest(BaseModel):
     session_id: str = Field(min_length=1)
     call_id: str = Field(min_length=1)
     approved: bool
+    answers: dict[str, str] | None = Field(
+        default=None,
+        description=(
+            "For ask_user_question only: map of question text -> selected answer "
+            "(multi-select: comma-separated labels). Ignored for other tools."
+        ),
+    )
 
 
 class ProposalResponse(BaseModel):

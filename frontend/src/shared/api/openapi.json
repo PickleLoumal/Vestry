@@ -10971,6 +10971,21 @@
           "approved": {
             "type": "boolean",
             "title": "Approved"
+          },
+          "answers": {
+            "anyOf": [
+              {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string"
+                }
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Answers",
+            "description": "For ask_user_question only: question text to selected answer."
           }
         },
         "additionalProperties": false,

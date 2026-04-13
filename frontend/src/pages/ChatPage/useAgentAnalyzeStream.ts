@@ -68,6 +68,11 @@ interface UseAgentAnalyzeStreamResult {
     permission: ToolPermissionState,
     approved: boolean
   ) => Promise<void>
+  handleAskUserQuestionSubmit: (
+    messageId: number,
+    permission: ToolPermissionState,
+    answers: Record<string, string>
+  ) => Promise<void>
 }
 
 const buildUserMessage = (messageId: number, query: string): ChatMessage => ({
@@ -197,7 +202,7 @@ export function useAgentAnalyzeStream({
       controller: AbortController
       loadingMessageId: number
       thinkingStartTime: number
-    }) => {
+    }): Promise<'success' | 'error' | 'aborted'> => {
       const isCurrentRequest = () => activeStreamRef.current?.requestId === requestId
 
       const updateThinkingSteps = (chunks: ThinkingTimelineEvent[]) => {
@@ -470,7 +475,7 @@ export function useAgentAnalyzeStream({
         }
       } catch (error) {
         if (isAbortError(error)) {
-          return
+          return 'aborted'
         }
 
         if (!isCurrentRequest()) {
@@ -481,6 +486,7 @@ export function useAgentAnalyzeStream({
         const errorMessage = error instanceof Error ? error.message : String(error)
 
         dispatchChatHistory(chatPageActions.commitAssistantError(loadingMessageId, errorMessage))
+        return 'error'
       } finally {
         flushThinkingSteps()
         dispatchChatHistory(chatPageActions.markSseComplete(loadingMessageId))
@@ -491,6 +497,8 @@ export function useAgentAnalyzeStream({
           onCurrentRequestSettled?.()
         }
       }
+
+      return 'success'
     },
     [dispatchChatHistory, onCurrentRequestSettled]
   )
@@ -579,12 +587,70 @@ export function useAgentAnalyzeStream({
       )
       onRequestStarted?.()
 
-      await runStrategistStream({
+      const outcome = await runStrategistStream({
         endpoint: '/agents/tool-permissions/resolve/sse',
         body: {
           session_id: sessionId,
           call_id: permission.callId,
           approved,
+        },
+        requestId,
+        controller,
+        loadingMessageId,
+        thinkingStartTime,
+      })
+      if (outcome === 'error') {
+        dispatchChatHistory(chatPageActions.upsertToolPermission(messageId, merged))
+      }
+    },
+    [
+      abortActiveStream,
+      dispatchChatHistory,
+      getNextMessageId,
+      onRequestStarted,
+      runStrategistStream,
+      sessionId,
+    ]
+  )
+
+  const handleAskUserQuestionSubmit = useCallback(
+    async (messageId: number, permission: ToolPermissionState, answers: Record<string, string>) => {
+      abortActiveStream({ clearProcessing: false, removeLoadingMessage: true })
+
+      const merged: ToolPermissionState = {
+        ...permission,
+        arguments: { ...permission.arguments, answers },
+      }
+      dispatchChatHistory(
+        chatPageActions.upsertToolPermission(messageId, resolvedToolPermissionState(merged, true))
+      )
+
+      const requestId = crypto.randomUUID()
+      const controller = new AbortController()
+      const loadingMessageId = getNextMessageId()
+      activeStreamRef.current = {
+        requestId,
+        controller,
+        loadingMessageId,
+      }
+
+      setIsProcessing(true)
+
+      const thinkingStartTime = Date.now()
+      dispatchChatHistory(
+        chatPageActions.appendLoadingMessage(
+          buildLoadingMessage(loadingMessageId, thinkingStartTime)
+        )
+      )
+      onRequestStarted?.()
+
+      await runStrategistStream({
+        endpoint: '/agents/tool-permissions/resolve/sse',
+        body: {
+          session_id: sessionId,
+          call_id: permission.callId,
+          approved: true,
+          answers,
         },
         requestId,
         controller,
@@ -607,5 +673,6 @@ export function useAgentAnalyzeStream({
     abortActiveStream,
     handleSend,
     handleToolPermissionDecision,
+    handleAskUserQuestionSubmit,
   }
 }

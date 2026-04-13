@@ -191,6 +191,7 @@ async def resolve_tool_permission_sse(
                 call_id=body.call_id,
                 approved=body.approved,
                 actor=actor,
+                answers=body.answers,
             ):
                 yield _runtime_event_to_sse(event)
         except Exception as exc:

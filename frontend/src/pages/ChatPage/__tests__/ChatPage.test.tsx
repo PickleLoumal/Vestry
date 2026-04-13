@@ -2,6 +2,14 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+vi.mock('react-router-dom', () => ({
+  useOutletContext: () => ({
+    chatHistoryOpen: false,
+    setChatHistoryOpen: vi.fn(),
+    setChatSessionApi: vi.fn(),
+  }),
+}))
+
 const apiMocks = vi.hoisted(() => ({
   customFetch: vi.fn(),
   streamAgentChat: vi.fn(),
@@ -183,6 +191,8 @@ type StreamCall = {
   onPhase?: (payload: Record<string, unknown>) => void
   onRetrieval?: (payload: Record<string, unknown>) => void
   onToolCall?: (payload: Record<string, unknown>) => void
+  onToolPermissionRequest?: (payload: Record<string, unknown>) => void
+  onToolPermissionResolved?: (payload: Record<string, unknown>) => void
   onToolResult?: (payload: Record<string, unknown>) => void
   onAnswerDelta?: (payload: Record<string, unknown>) => void
   onVerification?: (payload: Record<string, unknown>) => void
@@ -688,5 +698,48 @@ describe('ChatPage stream cancellation', () => {
     expect(apiMocks.customFetch.mock.calls.some((call) => call[0] === '/agents/approve')).toBe(
       false
     )
+  })
+
+  it('renders ask-user-question cards one width tier wider while keeping them centered', async () => {
+    render(<ChatPage />)
+
+    sendMessage('categorize this transaction')
+
+    await waitFor(() => {
+      expect(streamCalls).toHaveLength(1)
+    })
+
+    act(() => {
+      streamCalls[0].onToolPermissionRequest?.({
+        event: 'tool_permission_request',
+        run_id: 'run_ask_1',
+        sequence: 1,
+        node: 'tool_execution',
+        call_id: 'call-clarify-1',
+        tool_name: 'ask_user_question',
+        arguments: {
+          questions: [
+            {
+              header: 'Account',
+              question: 'Which account?',
+              multiSelect: false,
+              options: [
+                { label: 'Checking', description: 'Main' },
+                { label: 'Credit', description: 'Card' },
+              ],
+            },
+          ],
+        },
+        reason: 'User must choose.',
+        matched_rule: 'requires-user-interaction',
+      })
+    })
+
+    const questionCard = await screen.findByRole('region', { name: 'Questions' })
+    const wrapper = questionCard.parentElement
+
+    expect(wrapper).not.toBeNull()
+    expect(wrapper?.className).toContain('mx-auto')
+    expect(wrapper?.className).toContain('max-w-[min(36rem,88%)]')
   })
 })

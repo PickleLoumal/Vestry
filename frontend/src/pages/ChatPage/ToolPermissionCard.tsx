@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useMemo, useState } from 'react'
 
+import type { VariantProps } from 'class-variance-authority'
 import { Pencil } from 'lucide-react'
 
 import { useAccountsForType } from '@/components/transactions/api'
@@ -15,7 +16,7 @@ import {
 } from '@/components/transactions/useTransactionBusinessTags'
 import { Button } from '@/components/ui/Button'
 import { Card, CardContent, CardFooter, CardHeader, CardTitle } from '@/components/ui/Card'
-import { Badge } from '@/components/ui/badge'
+import { Badge, badgeVariants } from '@/components/ui/badge'
 import {
   Select,
   SelectContent,
@@ -261,16 +262,13 @@ const proposalStatusLabel = (status: string): string => {
   return 'Pending review'
 }
 
-const proposalStatusBadgeClass = (status: string): string => {
-  if (status === 'approved') return 'border-transparent bg-secondary text-secondary-foreground'
-  if (status === 'rejected' || status === 'failed' || status === 'expired') {
-    return 'border-border bg-muted/60 text-muted-foreground'
-  }
-  if (status === 'partially_approved') {
-    return 'border-border bg-muted text-foreground'
-  }
-  /** Pending / other — keep amber tint on white cards only (no `dark:` taupe pill). */
-  return 'border-amber-200/80 bg-amber-50 text-amber-950'
+type ProposalBadgeVariant = NonNullable<VariantProps<typeof badgeVariants>['variant']>
+
+const proposalStatusBadgeVariant = (status: string): ProposalBadgeVariant => {
+  if (status === 'approved') return 'secondary'
+  if (status === 'rejected' || status === 'failed' || status === 'expired') return 'muted'
+  if (status === 'partially_approved') return 'partial'
+  return 'warning'
 }
 
 const proposalKindLabel = (group: ProposalGroupView): string => {
@@ -282,14 +280,6 @@ const proposalKindLabel = (group: ProposalGroupView): string => {
   if (group.kind === 'create_installment') return 'Installment proposal'
   if (group.kind === 'savings_transfer') return 'Savings transfer proposal'
   return humanizeKey(group.kind)
-}
-
-/** Visible subtitle under the fixed "Proposal" title on proposal cards. */
-const proposalCardReadySubtitle = (group: ProposalGroupView, itemCount: number): string => {
-  if (group.kind === 'transaction_batch') {
-    return `${itemCount} transaction${itemCount === 1 ? '' : 's'} ready`
-  }
-  return `${itemCount} line item${itemCount === 1 ? '' : 's'} ready`
 }
 
 /** Same bucket rules as `buildCategoryTree` (transfer → expense categories in UI). */
@@ -1018,13 +1008,8 @@ const ProposalGroupCard = ({
     typeof proposalGroup.created_at === 'string' && proposalGroup.created_at.trim().length > 0
       ? new Date(proposalGroup.created_at).toLocaleDateString(undefined, { dateStyle: 'medium' })
       : null
-  const refLabel =
-    proposalGroup.group_id.length > 14
-      ? `${proposalGroup.group_id.slice(0, 10)}…`
-      : proposalGroup.group_id
-
   const invoiceSubtotal = useMemo(() => {
-    if (items.length < 2) {
+    if (items.length === 0) {
       return null
     }
     let sum = 0
@@ -1174,58 +1159,71 @@ const ProposalGroupCard = ({
 
   return (
     <Card className="overflow-hidden rounded-lg border-border bg-card shadow-none">
-      <CardHeader className="flex flex-col gap-0 border-b border-border p-0">
-        <div className="flex items-start justify-between gap-4 px-6 pt-6">
+      <CardHeader className="flex flex-col gap-0 p-0">
+        <div className="flex items-start justify-between gap-4 px-6 pb-[26px] pt-[26px]">
           <div className="flex min-w-0 flex-col gap-1">
             <CardTitle className="text-lg font-semibold leading-snug tracking-tight text-foreground">
               Proposal
             </CardTitle>
-            <p className="text-sm text-muted-foreground">
-              {proposalCardReadySubtitle(proposalGroup, items.length)}
-            </p>
           </div>
           <Badge
-            variant="outline"
-            className={cn(
-              'shrink-0 text-[11px] font-medium',
-              proposalStatusBadgeClass(proposalGroup.status)
-            )}
+            variant={proposalStatusBadgeVariant(proposalGroup.status)}
+            size="sm"
+            className="shrink-0"
           >
             {proposalStatusLabel(proposalGroup.status)}
           </Badge>
         </div>
-        <div className="mt-5 flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1 border-t border-border px-6 py-3">
-          <p className="text-[11px] text-muted-foreground">
-            <span className="font-medium text-foreground">Date: </span>
-            {invoiceDate ?? '—'}
-          </p>
-          <p className="text-[11px] font-semibold uppercase tracking-wide text-foreground">
-            Invoice no: {refLabel}
-          </p>
-        </div>
       </CardHeader>
 
-      <CardContent className="flex flex-col gap-0 p-0">
-        {proposalGroup.summary ? (
-          <div className="border-b border-border px-6 py-4">
-            <p className="text-[11px] font-medium text-muted-foreground">Memo</p>
-            <p className="mt-1 text-sm leading-relaxed text-foreground">{proposalGroup.summary}</p>
-          </div>
-        ) : null}
+      <CardFooter className="flex flex-col items-stretch gap-2 bg-background p-0 px-6 pt-0 pb-[22px] text-[11px] text-zinc-500">
+        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+          {proposalGroup.summary ? (
+            <>
+              <p className="text-[10px] font-medium text-zinc-500">Memo</p>
+              <p className="text-[11px] leading-snug text-zinc-500">{proposalGroup.summary}</p>
+            </>
+          ) : (
+            <span className="tabular-nums text-[10px] text-zinc-500">
+              Version {proposalGroup.version}
+            </span>
+          )}
+          {hasMissingRequiredTags ? (
+            <span className="text-[10px] text-zinc-500">
+              Select a tag for each transaction before approving.
+            </span>
+          ) : null}
+        </div>
+      </CardFooter>
 
-        <div className="overflow-x-auto px-6 py-5">
+      <CardContent className="flex flex-col gap-0 p-0">
+        <div className="overflow-x-auto px-6 pb-5">
           <table className="w-full min-w-[36rem] border-separate border-spacing-0 text-sm">
             <caption className="sr-only">
               {proposalKindLabel(proposalGroup)} line items
             </caption>
             <thead>
-              <tr className="border-b border-border/60">
-                <th
-                  scope="col"
-                  className="pb-3 pt-0 text-left text-[11px] font-normal text-muted-foreground"
-                >
-                  No
+              <tr>
+                <th colSpan={1} className="pb-[50px] pt-[19px] text-left align-top font-normal">
+                  <p className="text-[11px] text-zinc-500">No. of transactions</p>
+                  <p className="mt-0.5 text-[13px] tabular-nums leading-snug text-zinc-900">
+                    {items.length}
+                  </p>
                 </th>
+                <th colSpan={1} className="pb-[50px] pt-[19px] text-left align-top font-normal">
+                  <p className="text-[11px] text-zinc-500">Date</p>
+                  <p className="mt-0.5 text-[13px] tabular-nums leading-snug text-zinc-900">
+                    {invoiceDate ?? '—'}
+                  </p>
+                </th>
+                <th colSpan={3} className="pb-[50px] pt-[19px] text-left align-top font-normal">
+                  <p className="text-[11px] text-zinc-500">Invoice no.</p>
+                  <p className="mt-0.5 break-all font-mono text-[13px] leading-snug text-zinc-900">
+                    {proposalGroup.group_id}
+                  </p>
+                </th>
+              </tr>
+              <tr>
                 <th
                   scope="col"
                   className="pb-3 pt-0 text-left text-[11px] font-normal text-muted-foreground"
@@ -1254,6 +1252,11 @@ const ProposalGroupCard = ({
                   <span className="sr-only">Actions</span>
                 </th>
               </tr>
+              <tr aria-hidden="true">
+                <td colSpan={5} className="p-0 pt-1 pb-3 align-middle leading-none">
+                  <div className="h-px w-full bg-border/60" />
+                </td>
+              </tr>
             </thead>
             <tbody>
               {items.map((item) => {
@@ -1264,7 +1267,6 @@ const ProposalGroupCard = ({
                 return (
                   <Fragment key={item.item_id}>
                     <tr className="border-b border-border/60 align-top">
-                      <td className="py-3.5 pr-3 tabular-nums text-muted-foreground">{item.display_order}</td>
                       <td className="min-w-[10rem] py-3.5 pr-3">
                         <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
                           <span className="min-w-0 font-medium leading-snug text-foreground">
@@ -1318,7 +1320,7 @@ const ProposalGroupCard = ({
                     </tr>
                     {isEditing ? (
                       <tr>
-                        <td colSpan={6} className="border-b border-border/60 bg-muted/10 px-4 py-4">
+                        <td colSpan={5} className="border-b border-border/60 bg-muted/10 px-4 py-4">
                           <div className="flex flex-col gap-4">
                             <dl className="grid grid-cols-[minmax(0,9rem)_minmax(0,1fr)] gap-x-4 gap-y-3 text-left">
                               {rows.map((row) => {
@@ -1424,74 +1426,74 @@ const ProposalGroupCard = ({
                 )
               })}
             </tbody>
-            {invoiceSubtotal ? (
-              <tfoot>
-                <tr>
-                  <td colSpan={4} className="border-t border-border/60 pt-4" />
-                  <td
-                    colSpan={2}
-                    className="border-t border-border/60 pt-4 text-right align-baseline"
-                  >
-                    <span className="text-[11px] font-normal text-muted-foreground">Subtotal: </span>
-                    <span className="tabular-nums text-base font-normal text-foreground">
-                      {formatCellValue('amount', invoiceSubtotal.sum)} {invoiceSubtotal.currency}
-                    </span>
-                  </td>
-                </tr>
-              </tfoot>
-            ) : null}
+            <tfoot>
+              {invoiceSubtotal ? (
+                <>
+                  <tr aria-hidden="true">
+                    <td colSpan={5} className="p-0 pt-4 pb-3 align-middle leading-none">
+                      <div className="h-px w-full bg-border/60" />
+                    </td>
+                  </tr>
+                  <tr>
+                    <td colSpan={3} className="m-0 pt-0" />
+                    <td colSpan={2} className="m-0 pt-0 text-right align-baseline">
+                      <span className="text-[11px] font-normal text-muted-foreground">Subtotal: </span>
+                      <span className="tabular-nums text-base font-normal text-foreground">
+                        {formatCellValue('amount', invoiceSubtotal.sum)} {invoiceSubtotal.currency}
+                      </span>
+                    </td>
+                  </tr>
+                </>
+              ) : null}
+              <tr aria-hidden="true">
+                <td colSpan={5} className="p-0 align-top leading-none">
+                  <div
+                    data-invoice-footer-spacer
+                    className="min-h-[4.5rem] px-6 pt-8 pb-2"
+                    aria-hidden="true"
+                  />
+                </td>
+              </tr>
+            </tfoot>
           </table>
         </div>
       </CardContent>
 
-      <CardFooter className="flex flex-col gap-3 border-t border-border bg-background px-6 py-5 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex flex-col gap-1">
-          <span className="text-[11px] tabular-nums text-muted-foreground">
-            Version {proposalGroup.version}
-          </span>
-          {hasMissingRequiredTags ? (
-            <span className="text-[11px] text-muted-foreground">
-              Select a tag for each transaction before approving.
-            </span>
-          ) : null}
+      {isPendingGroup && hasPendingItems ? (
+        <div className="flex flex-wrap items-center justify-end gap-1.5 bg-background px-6 pb-[22px] pt-2">
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="h-7 gap-1.5 px-1.5 text-[12px] font-normal text-zinc-500 hover:text-zinc-800"
+            disabled={!canAct || pendingAction !== null || savingEdit || !onRejectProposalGroup}
+            aria-busy={pendingAction === 'reject'}
+            onClick={() => {
+              void handleGroupDecision(false)
+            }}
+          >
+            {pendingAction === 'reject' ? 'Rejecting…' : groupRejectLabel}
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            className="h-7 gap-1 rounded-md px-2.5 text-[12px] font-medium"
+            disabled={
+              !canAct ||
+              pendingAction !== null ||
+              savingEdit ||
+              hasMissingRequiredTags ||
+              !onApproveProposalGroup
+            }
+            aria-busy={pendingAction === 'approve'}
+            onClick={() => {
+              void handleGroupDecision(true)
+            }}
+          >
+            {pendingAction === 'approve' ? 'Approving…' : groupApproveLabel}
+          </Button>
         </div>
-
-        {isPendingGroup && hasPendingItems ? (
-          <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:justify-end">
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="w-full sm:w-auto"
-              disabled={!canAct || pendingAction !== null || savingEdit || !onRejectProposalGroup}
-              aria-busy={pendingAction === 'reject'}
-              onClick={() => {
-                void handleGroupDecision(false)
-              }}
-            >
-              {pendingAction === 'reject' ? 'Rejecting…' : groupRejectLabel}
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              className="w-full sm:w-auto"
-              disabled={
-                !canAct ||
-                pendingAction !== null ||
-                savingEdit ||
-                hasMissingRequiredTags ||
-                !onApproveProposalGroup
-              }
-              aria-busy={pendingAction === 'approve'}
-              onClick={() => {
-                void handleGroupDecision(true)
-              }}
-            >
-              {pendingAction === 'approve' ? 'Approving…' : groupApproveLabel}
-            </Button>
-          </div>
-        ) : null}
-      </CardFooter>
+      ) : null}
     </Card>
   )
 }

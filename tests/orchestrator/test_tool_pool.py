@@ -143,7 +143,7 @@ def test_create_all_tools_preserves_legacy_registry_shape() -> None:
 
 
 def test_create_all_tools_includes_tool_search_and_hides_deferred_tool_candidates() -> None:
-    from vestry.orchestrator.tools import create_all_tools
+    from vestry.orchestrator.tools import _ASK_USER_QUESTION_TOOL, create_all_tools
 
     registry = create_all_tools(
         quant_agent=SimpleNamespace(),
@@ -155,11 +155,18 @@ def test_create_all_tools_includes_tool_search_and_hides_deferred_tool_candidate
     function_names = {tool["name"] for tool in function_tools}
 
     assert "tool_search" in function_names
+    assert "ask_user_question" in function_names
     assert "risk_optimize_allocation" not in function_names
 
     deferred_tool = registry.get_tool_def("risk_optimize_allocation")
     assert deferred_tool is not None
     assert deferred_tool.semantics.should_defer is True
+
+    ask_tool = registry.get_tool_def("ask_user_question")
+    assert ask_tool is not None
+    assert ask_tool.semantics.should_defer is True
+    assert ask_tool.semantics.always_load is True
+    assert "ask each transaction separately" in _ASK_USER_QUESTION_TOOL["description"]
 
 
 def test_default_tool_pool_request_builders_encode_route_and_mode() -> None:

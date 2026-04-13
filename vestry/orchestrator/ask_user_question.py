@@ -1,0 +1,226 @@
+"""Structured multi-choice clarification tool (Claude-style AskUserQuestion pattern)."""
+
+from __future__ import annotations
+
+import re
+from typing import Any
+
+ASK_USER_QUESTION_TOOL_NAME = "ask_user_question"
+
+_QUESTION_MARK_RE = re.compile(r"[?？]")
+_AMOUNT_TOKEN_RE = re.compile(r"(?<![\d.])(?:\d+\.\d+|\d{2,6})(?![\d.])")
+_COMMA_SEPARATED_AMOUNTS_RE = re.compile(
+    r"(?<![\d.])(?:\d+\.\d+|\d{2,6})(?![\d.])\s*[,，]\s*(?<![\d.])(?:\d+\.\d+|\d{2,6})(?![\d.])",
+)
+_PAIRWISE_MARKER_RES: tuple[re.Pattern[str], ...] = (
+    re.compile(r"\bvs\b", re.IGNORECASE),
+    re.compile(r"\bversus\b", re.IGNORECASE),
+    re.compile(r"\bor\b", re.IGNORECASE),
+    re.compile(r"\beither\b", re.IGNORECASE),
+)
+_PAIRWISE_MARKER_SUBSTRINGS: tuple[str, ...] = ("还是", "或者", "亦或")
+_QUESTION_DIMENSIONS: dict[str, tuple[str, ...]] = {
+    "account": ("account", "accounts", "账户", "帐户", "bank account", "credit card"),
+    "category": ("category", "categories", "分类", "类别"),
+    "amount": ("amount", "金额", "数额"),
+    "date": ("date", "日期", "哪天", "何时", "什么时候"),
+    "merchant": ("merchant", "payee", "商户", "商家", "收款方"),
+    "tag": ("tag", "tags", "标签", "memo", "备注", "note"),
+}
+
+
+def _has_pairwise_marker(lowered: str) -> bool:
+    if any(marker in lowered for marker in _PAIRWISE_MARKER_SUBSTRINGS):
+        return True
+    return any(rx.search(lowered) for rx in _PAIRWISE_MARKER_RES)
+
+
+def _validate_atomic_question_text(qtext: str) -> None:
+    question_mark_count = len(_QUESTION_MARK_RE.findall(qtext))
+    if question_mark_count > 1:
+        raise ValueError(
+            "Each question must ask exactly one decision; split compound clarifications into separate questions",
+        )
+
+    lowered = qtext.casefold()
+    amount_hits = _AMOUNT_TOKEN_RE.findall(qtext)
+    if _COMMA_SEPARATED_AMOUNTS_RE.search(qtext) and not _has_pairwise_marker(lowered):
+        raise ValueError(
+            "Each question must clarify at most one transaction or line item; "
+            "split bundled clarifications into separate questions",
+        )
+    if len(amount_hits) >= 2:
+        if not _has_pairwise_marker(lowered):
+            raise ValueError(
+                "Each question must clarify at most one transaction or line item; "
+                "split bundled clarifications into separate questions",
+            )
+    if "、" in qtext and len(amount_hits) >= 2 and not _has_pairwise_marker(lowered):
+        raise ValueError(
+            "Each question must clarify at most one transaction or line item; "
+            "split bundled clarifications into separate questions",
+        )
+
+    matched_dimensions = {
+        dimension
+        for dimension, keywords in _QUESTION_DIMENSIONS.items()
+        if any(keyword in lowered for keyword in keywords)
+    }
+    if len(matched_dimensions) > 1:
+        raise ValueError(
+            "Each question must ask exactly one decision; split compound clarifications into separate questions",
+        )
+
+
+def _normalize_questions(raw: object) -> list[dict[str, Any]]:
+    if not isinstance(raw, list) or not raw:
+        raise ValueError("ask_user_question requires a non-empty questions array")
+    seen_q: set[str] = set()
+    out: list[dict[str, Any]] = []
+    for item in raw:
+        if not isinstance(item, dict):
+            raise ValueError("Each question must be an object")
+        qtext = str(item.get("question", "")).strip()
+        if not qtext:
+            raise ValueError("Each question must have non-empty question text")
+        _validate_atomic_question_text(qtext)
+        if qtext in seen_q:
+            raise ValueError("Question texts must be unique")
+        seen_q.add(qtext)
+        header = str(item.get("header", "")).strip()
+        if not header:
+            raise ValueError("Each question must have a non-empty header")
+        multi = bool(item.get("multiSelect", False))
+        opts_raw = item.get("options")
+        if not isinstance(opts_raw, list) or len(opts_raw) < 2:
+            raise ValueError("Each question needs at least 2 options")
+        labels: set[str] = set()
+        options: list[dict[str, str]] = []
+        for opt in opts_raw:
+            if not isinstance(opt, dict):
+                raise ValueError("Each option must be an object")
+            label = str(opt.get("label", "")).strip()
+            desc = str(opt.get("description", "")).strip()
+            preview = opt.get("preview")
+            if not label:
+                raise ValueError("Each option needs a non-empty label")
+            if label in labels:
+                raise ValueError("Option labels must be unique within a question")
+            labels.add(label)
+            option_payload: dict[str, str] = {"label": label, "description": desc}
+            if isinstance(preview, str):
+                option_payload["preview"] = preview
+            options.append(option_payload)
+        out.append(
+            {
+                "question": qtext,
+                "header": header,
+                "multiSelect": multi,
+                "options": options,
+            }
+        )
+    return out
+
+
+def _normalize_annotations(raw: object) -> dict[str, dict[str, str]] | None:
+    if not isinstance(raw, dict):
+        return None
+    out: dict[str, dict[str, str]] = {}
+    for key, value in raw.items():
+        if not isinstance(key, str) or not key.strip() or not isinstance(value, dict):
+            continue
+        preview = value.get("preview")
+        notes = value.get("notes")
+        payload = {
+            k: v
+            for k, v in {
+                "preview": preview if isinstance(preview, str) else None,
+                "notes": notes if isinstance(notes, str) else None,
+            }.items()
+            if isinstance(v, str)
+        }
+        if payload:
+            out[key.strip()] = payload
+    return out or None
+
+
+def _normalize_metadata(raw: object) -> dict[str, str] | None:
+    if not isinstance(raw, dict):
+        return None
+    source = raw.get("source")
+    if isinstance(source, str) and source.strip():
+        return {"source": source.strip()}
+    return None
+
+
+def normalize_ask_user_question_arguments(arguments: dict[str, Any]) -> dict[str, Any]:
+    """Validate and normalize tool arguments from the model (no user answers yet)."""
+    questions = _normalize_questions(arguments.get("questions"))
+    answers_in = arguments.get("answers")
+    answers: dict[str, str] = {}
+    if isinstance(answers_in, dict):
+        for key, val in answers_in.items():
+            if isinstance(key, str) and isinstance(val, str) and key.strip():
+                answers[key.strip()] = val.strip()
+    annotations = _normalize_annotations(arguments.get("annotations"))
+    metadata = _normalize_metadata(arguments.get("metadata"))
+    normalized: dict[str, Any] = {"questions": questions}
+    if answers:
+        normalized["answers"] = answers
+    if annotations:
+        normalized["annotations"] = annotations
+    if metadata:
+        normalized["metadata"] = metadata
+    return normalized
+
+
+def merge_user_answers_into_arguments(
+    arguments: dict[str, Any],
+    answers: dict[str, str],
+) -> dict[str, Any]:
+    """Merge UI answers into pending tool arguments; validates against questions."""
+    base = normalize_ask_user_question_arguments(arguments)
+    questions = base["questions"]
+    if not answers:
+        raise ValueError("answers are required to approve ask_user_question")
+    qtexts = {q["question"] for q in questions}
+    for key in answers:
+        if key not in qtexts:
+            raise ValueError(f"Unknown question key in answers: {key!r}")
+    for q in questions:
+        qtext = q["question"]
+        if qtext not in answers:
+            raise ValueError(f"Missing answer for question: {qtext!r}")
+        raw_answer = answers[qtext].strip()
+        if not raw_answer:
+            raise ValueError(f"Empty answer for question: {qtext!r}")
+        labels = {opt["label"] for opt in q["options"]}
+        if q["multiSelect"]:
+            parts = [p.strip() for p in raw_answer.split(",") if p.strip()]
+            if not parts:
+                raise ValueError(f"Multi-select answer empty for: {qtext!r}")
+            for part in parts:
+                if part not in labels:
+                    raise ValueError(f"Invalid option {part!r} for: {qtext!r}")
+        else:
+            if raw_answer not in labels and not raw_answer.strip():
+                raise ValueError(f"Empty or invalid answer for: {qtext!r}")
+            # If not a known label, treat as UI "Other" free-text (non-empty).
+    merged = {**base, "answers": {k: answers[k].strip() for k in qtexts}}
+    return merged
+
+
+async def ask_user_question_handler(arguments: dict[str, Any]) -> dict[str, Any]:
+    """Return structured Q&A for the model and UI; runs after user approval."""
+    normalized = normalize_ask_user_question_arguments(arguments)
+    answers = normalized.get("answers", {})
+    if not answers:
+        raise ValueError("ask_user_question executed without answers")
+    summary = "Processing User's answer"
+    return {
+        "kind": "ask_user_question_result",
+        "questions": normalized["questions"],
+        "answers": answers,
+        **({"annotations": normalized["annotations"]} if "annotations" in normalized else {}),
+        "summary": summary,
+    }

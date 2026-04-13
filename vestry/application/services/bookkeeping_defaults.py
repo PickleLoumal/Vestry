@@ -54,17 +54,51 @@ def _confidence_from_counts(counts: list[tuple[Any, int]], total: int) -> str:
     return "medium"
 
 
+_CONFIDENCE_ORDER = {
+    "none": 0,
+    "low": 1,
+    "medium": 2,
+    "high": 3,
+}
+
+
+def _cap_confidence(confidence: str, maximum: str) -> str:
+    current_rank = _CONFIDENCE_ORDER.get(confidence, 0)
+    max_rank = _CONFIDENCE_ORDER.get(maximum, 0)
+    if current_rank > max_rank:
+        return maximum
+    return confidence if confidence in _CONFIDENCE_ORDER else "none"
+
+
 def _build_reasoning_summary(
     *,
     match_count: int,
     top_account: dict[str, Any] | None,
     top_category: dict[str, Any] | None,
     confidence: str,
+    top_account_confidence: str,
+    top_category_confidence: str,
+    match_basis: str,
 ) -> str:
     if match_count <= 0:
         return (
             "No similar recent transactions in the last 200 rows; "
             "ask the user which account paid before proposing."
+        )
+    if match_basis == "amount_only_fallback":
+        account_name = top_account["name"] if top_account else "the account"
+        category_label = ""
+        if top_category:
+            category_label = top_category.get("path") or top_category.get("name") or ""
+        category_clause = (
+            f" category {category_label} is only a weak guess."
+            if category_label
+            else " category is still ambiguous."
+        )
+        return (
+            "Description keywords found no similar rows, so the match fell back to same-amount "
+            f"history. Account {account_name} is a soft default ({top_account_confidence});"
+            f"{category_clause} Ask the user to confirm before proposing."
         )
     if confidence == "none" and not top_account and not top_category:
         return (
@@ -83,7 +117,9 @@ def _build_reasoning_summary(
         parts.append(f"{cnt}/{match_count} similar rows used account {acct}")
     if top_category:
         label = top_category.get("path") or top_category.get("name") or ""
-        parts.append(f"category {label} ({top_category['count']} hits)")
+        parts.append(
+            f"category {label} ({top_category['count']} hits, {top_category_confidence})"
+        )
     if not parts:
         return (
             f"Found {match_count} loosely related rows; verify account and "
@@ -127,10 +163,11 @@ class BookkeepingDefaultsService:
         keywords = _extract_keywords(description)
         num_tokens = _extract_numeric_tokens(description)
         has_desc_signal = bool(keywords) or bool(num_tokens)
+        match_basis = "none"
 
         matches: list[Transaction]
         if has_desc_signal:
-            matches = [
+            description_matches = [
                 tx
                 for tx in recent
                 if _transaction_matches_description_signal(
@@ -139,8 +176,13 @@ class BookkeepingDefaultsService:
                     num_tokens=num_tokens,
                 )
             ]
+            matches = description_matches
+            if matches:
+                match_basis = "description"
             if not matches and amount_dec is not None:
                 matches = [tx for tx in recent if tx.amount == amount_dec]
+                if matches:
+                    match_basis = "amount_only_fallback"
             if not matches:
                 return self._empty_result()
         else:
@@ -149,17 +191,27 @@ class BookkeepingDefaultsService:
             matches = list(recent)
             if amount_dec is not None:
                 matches = [tx for tx in matches if tx.amount == amount_dec]
+                if matches:
+                    match_basis = "amount_only"
             if tags_set:
                 tag_hits = [tx for tx in matches if _tag_overlap(tx.tags, tags_set)]
                 if tag_hits:
                     matches = tag_hits
+                    if match_basis == "none":
+                        match_basis = "tags_only"
             if not matches:
                 return self._empty_result()
 
-        if has_desc_signal and amount_dec is not None:
+        if (
+            has_desc_signal
+            and amount_dec is not None
+            and match_basis != "amount_only_fallback"
+        ):
             exact_amt = [tx for tx in matches if tx.amount == amount_dec]
             if exact_amt:
                 matches = exact_amt
+                if match_basis == "description":
+                    match_basis = "description_and_amount"
 
         if tags_set:
             tag_hits = [tx for tx in matches if _tag_overlap(tx.tags, tags_set)]
@@ -236,7 +288,10 @@ class BookkeepingDefaultsService:
                     "metadata; ask the user to confirm the account/category."
                 ),
                 "confidence": "none",
+                "top_account_confidence": "none",
+                "top_category_confidence": "none",
                 "match_count": match_count,
+                "match_basis": match_basis,
                 "top_account": None,
                 "top_category": None,
                 "top_accounts": [],
@@ -250,7 +305,11 @@ class BookkeepingDefaultsService:
         cat_conf = (
             _confidence_from_counts(cat_ranked, match_count) if cat_ranked else "none"
         )
-        if acc_conf == "none" and cat_conf != "none":
+        if match_basis == "amount_only_fallback":
+            acc_conf = _cap_confidence(acc_conf, "medium")
+            cat_conf = _cap_confidence(cat_conf, "low")
+            confidence = "low" if top_account or top_category else "none"
+        elif acc_conf == "none" and cat_conf != "none":
             confidence = cat_conf
         elif cat_conf == "none" and acc_conf != "none":
             confidence = acc_conf
@@ -291,12 +350,18 @@ class BookkeepingDefaultsService:
             top_account=top_account,
             top_category=top_category,
             confidence=confidence,
+            top_account_confidence=acc_conf,
+            top_category_confidence=cat_conf,
+            match_basis=match_basis,
         )
 
         return {
             "summary": summary,
             "confidence": confidence,
+            "top_account_confidence": acc_conf,
+            "top_category_confidence": cat_conf,
             "match_count": match_count,
+            "match_basis": match_basis,
             "top_account": top_account,
             "top_category": top_category,
             "top_accounts": top_accounts,
@@ -315,7 +380,10 @@ class BookkeepingDefaultsService:
         return {
             "summary": summary,
             "confidence": "none",
+            "top_account_confidence": "none",
+            "top_category_confidence": "none",
             "match_count": 0,
+            "match_basis": "none",
             "top_account": None,
             "top_category": None,
             "top_accounts": [],

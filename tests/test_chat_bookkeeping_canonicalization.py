@@ -134,9 +134,21 @@ def test_unified_prompt_instructs_bookkeeping_suggest_before_propose() -> None:
 
     assert "bookkeeping_suggest_defaults" in UNIFIED_AGENT_SYSTEM_PROMPT
     assert "propose_transaction" in UNIFIED_AGENT_SYSTEM_PROMPT
-    assert "ask a brief clarifying question" in UNIFIED_AGENT_SYSTEM_PROMPT
+    assert "ask_user_question" in UNIFIED_AGENT_SYSTEM_PROMPT
+    assert "top_account_confidence" in UNIFIED_AGENT_SYSTEM_PROMPT
+    assert "top_category_confidence" in UNIFIED_AGENT_SYSTEM_PROMPT
+    assert "match_basis = amount_only_fallback" in UNIFIED_AGENT_SYSTEM_PROMPT
     assert "must include exactly one budget tag" in UNIFIED_AGENT_SYSTEM_PROMPT
     assert "instead of creating a tagless transaction proposal" in UNIFIED_AGENT_SYSTEM_PROMPT
+    assert "contains multiple independent transactions" in UNIFIED_AGENT_SYSTEM_PROMPT
+    assert "ask separate clarification questions for each transaction" in UNIFIED_AGENT_SYSTEM_PROMPT
+    assert "one question = one decision" in UNIFIED_AGENT_SYSTEM_PROMPT
+    assert "Never combine account + category" in UNIFIED_AGENT_SYSTEM_PROMPT
+    assert "one question = one transaction" in UNIFIED_AGENT_SYSTEM_PROMPT
+    assert "never bundle multiple user-mentioned spends" in UNIFIED_AGENT_SYSTEM_PROMPT
+    assert "once per candidate line" in UNIFIED_AGENT_SYSTEM_PROMPT
+    assert "recent_matches[].category_path" in UNIFIED_AGENT_SYSTEM_PROMPT
+    assert "all lines can use 餐饮" in UNIFIED_AGENT_SYSTEM_PROMPT
 
 
 @pytest.mark.asyncio
@@ -277,4 +289,5 @@ async def test_propose_transaction_resolves_labels_to_canonical_ids_before_stori
         "date": "2026-04-01",
         "source_account_id": "8a6d7f20-8f58-4fbd-9af8-46f6cf5ff111",
         "category_id": "0bd4fc37-16ae-4d37-b7d9-d54cd86cb222",
+        "tags": ["固定支出"],
     }

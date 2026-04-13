@@ -797,7 +797,11 @@ def create_ledger_proposal_tools(
                 "ledger rows that resemble the user's bookkeeping text. Call this before "
                 "`propose_transaction` when the user did not name a payment account or category. "
                 "Use returned `top_account.id` / `top_category.id` in the proposal when "
-                "confidence is high or medium. Does not write to the ledger."
+                "confidence is high or medium. Does not write to the ledger. "
+                "If the user lists several spends in one message (e.g. comma-separated clauses with "
+                "different amounts), call this **once per line**: pass only that segment as `query` "
+                "and that line's numeric `amount`—not the entire message—so category signals stay "
+                "accurate per row."
             ),
             parameters={
                 "type": "object",

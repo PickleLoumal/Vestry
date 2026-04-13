@@ -5,6 +5,7 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
+import type { ToolPermissionDecisionRequestAnswers } from './toolPermissionDecisionRequestAnswers'
 
 /**
  * Request schema for POST /agents/tool-permissions/resolve/sse.
@@ -15,4 +16,6 @@ export interface ToolPermissionDecisionRequest {
   /** @minLength 1 */
   call_id: string
   approved: boolean
+  /** For ask_user_question only: map of question text -> selected answer (multi-select: comma-separated labels). Ignored for other tools. */
+  answers?: ToolPermissionDecisionRequestAnswers
 }

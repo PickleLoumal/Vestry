@@ -143,4 +143,59 @@ describe('ToolPermissionCard proposal tag requirements', () => {
     expect(screen.getByText('固定支出')).toBeInTheDocument()
     expect(screen.queryByText('Not tagged')).not.toBeInTheDocument()
   })
+
+  it('stretches the memo footer content instead of centering it', () => {
+    render(
+      <ToolPermissionCard
+        proposalGroup={buildProposalGroup(['固定支出'])}
+        messageId={42}
+        canAct
+        onApproveProposalGroup={vi.fn()}
+        onRejectProposalGroup={vi.fn()}
+        onEditProposalGroupItem={vi.fn()}
+      />
+    )
+
+    const memoFooter = screen.getByText('Review and approve').parentElement?.parentElement
+    expect(memoFooter).not.toBeNull()
+    expect(memoFooter).toHaveClass('items-stretch')
+  })
+
+  it('shows subtotal even when the proposal has only one transaction', () => {
+    render(
+      <ToolPermissionCard
+        proposalGroup={buildProposalGroup(['固定支出'])}
+        messageId={42}
+        canAct
+        onApproveProposalGroup={vi.fn()}
+        onRejectProposalGroup={vi.fn()}
+        onEditProposalGroupItem={vi.fn()}
+      />
+    )
+
+    const subtotalLabel = screen.getByText('Subtotal:')
+    expect(subtotalLabel).toBeInTheDocument()
+    expect(subtotalLabel.parentElement).not.toBeNull()
+    expect(subtotalLabel.parentElement).toHaveTextContent(/Subtotal:\s*450(?:\.0+)?\s*CNY/)
+  })
+
+  it('keeps an invoice footer spacer without decorative thank-you copy', () => {
+    const { container } = render(
+      <ToolPermissionCard
+        proposalGroup={buildProposalGroup(['固定支出'])}
+        messageId={42}
+        canAct
+        onApproveProposalGroup={vi.fn()}
+        onRejectProposalGroup={vi.fn()}
+        onEditProposalGroupItem={vi.fn()}
+      />
+    )
+
+    expect(screen.queryByText('THANK YOU')).not.toBeInTheDocument()
+    expect(screen.queryByText('For choosing Vestry')).not.toBeInTheDocument()
+    expect(container.querySelector('[data-invoice-footer-spacer]')).not.toBeNull()
+    const spacerCell = container.querySelector('[data-invoice-footer-spacer]')?.closest('td')
+    expect(spacerCell).not.toBeNull()
+    expect(spacerCell).toHaveAttribute('colspan', '5')
+  })
 })

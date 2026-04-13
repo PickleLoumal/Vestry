@@ -45,7 +45,7 @@ vi.mock('@/components/ai-elements/shimmer', async () => {
 import { ThinkingBlock } from '../ThinkingBlock'
 
 describe('ThinkingBlock', () => {
-  it('shows completed thinking in the preview window by default and toggles it from the summary button', async () => {
+  it('collapses completed thinking by default and toggles the preview from the summary button', async () => {
     const user = userEvent.setup()
 
     render(
@@ -65,6 +65,10 @@ describe('ThinkingBlock', () => {
         reasoningText="**Facts** Runway [ref:q_001]"
       />
     )
+
+    expect(screen.queryByRole('region', { name: 'Thinking timeline' })).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: /Thought for 1\.0s/ }))
 
     expect(screen.getByRole('region', { name: 'Thinking timeline' })).toBeInTheDocument()
     expect(screen.getByText(/\[ref:q_001\]/)).toBeInTheDocument()

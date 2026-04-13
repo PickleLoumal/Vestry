@@ -4,6 +4,7 @@ import {
   ReferenceList,
   StructuredDocumentRenderer,
 } from '@/components/widgets'
+import { AskQuestionCard, ASK_USER_QUESTION_TOOL_NAME } from './AskQuestionCard'
 import { ThinkingBlock } from './ThinkingBlock'
 import { ToolPermissionCard } from './ToolPermissionCard'
 import { EMPTY_PARTS, deriveSourceUrlsFromFacts, hasAnalysisParts } from './chatStreamUtils'
@@ -41,6 +42,11 @@ export interface StructuredStrategistRowProps {
     messageId: number,
     permission: NonNullable<ChatMessage['toolPermissions']>[number],
     approved: boolean
+  ) => Promise<void> | void
+  onAskUserQuestionSubmit?: (
+    messageId: number,
+    permission: NonNullable<ChatMessage['toolPermissions']>[number],
+    answers: Record<string, string>
   ) => Promise<void> | void
 }
 
@@ -172,6 +178,7 @@ const ProposalGroupSection = ({
   )
 }
 
+
 const ToolPermissionSection = ({
   isLoading,
   visibleToolPermissions,
@@ -268,6 +275,7 @@ export const StructuredStrategistRow = ({
   onRejectProposalGroup,
   onEditProposalGroupItem,
   onToolPermissionDecision,
+  onAskUserQuestionSubmit,
 }: StructuredStrategistRowProps) => {
   const thinkingSteps = msg.thinkingSteps ?? []
   const parts = msg.parts ?? EMPTY_PARTS
@@ -276,7 +284,9 @@ export const StructuredStrategistRow = ({
   const toolPermissions = msg.toolPermissions ?? []
   const visibleToolPermissions = toolPermissions.filter(
     (permission) =>
-      !permission.toolName.startsWith('propose_') && shouldShowToolPermissionCard(permission)
+      permission.toolName !== ASK_USER_QUESTION_TOOL_NAME &&
+      !permission.toolName.startsWith('propose_') &&
+      shouldShowToolPermissionCard(permission)
   )
   const messageScopeId = `message-${msg.id}`
   const sourceUrls = deriveSourceUrlsFromFacts(facts, msg.sourceUrls, msg.sources)
@@ -305,6 +315,7 @@ export const StructuredStrategistRow = ({
         onRejectProposalGroup={onRejectProposalGroup}
         onEditProposalGroupItem={onEditProposalGroupItem}
       />
+
 
       <ToolPermissionSection
         isLoading={msg.isLoading}
