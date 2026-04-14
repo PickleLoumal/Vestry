@@ -140,4 +140,35 @@ describe('AskQuestionCard', () => {
     render(<AskQuestionCard permission={bad} onSubmit={vi.fn()} onCancel={vi.fn()} />)
     expect(screen.getByText(/Invalid clarification payload/i)).toBeInTheDocument()
   })
+
+  it('renders answered questions as a read-only summary after resolution', () => {
+    const answeredPermission: ToolPermissionState = {
+      ...basePermission(),
+      decision: 'allow',
+      status: 'allowed',
+      arguments: {
+        questions: [
+          {
+            header: 'Account',
+            question: 'Which account?',
+            multiSelect: false,
+            options: [
+              { label: 'Checking', description: 'Main' },
+              { label: 'Savings', description: 'Reserve' },
+            ],
+          },
+        ],
+        answers: {
+          'Which account?': 'Checking',
+        },
+      },
+    }
+
+    render(<AskQuestionCard permission={answeredPermission} />)
+
+    expect(screen.getByRole('region', { name: 'Answers' })).toBeInTheDocument()
+    expect(screen.getByText('Which account?')).toBeInTheDocument()
+    expect(screen.getByText('Checking')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Continue/i })).not.toBeInTheDocument()
+  })
 })

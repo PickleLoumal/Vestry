@@ -831,6 +831,116 @@ describe('remaining extracted stream helpers', () => {
     expect(messages[3]).toMatchObject({ role: 'strategist', content: 'Analysis complete.' })
   })
 
+  it('hides the synthetic ask-user-question approval row while keeping the follow-up strategist reply', async () => {
+    const { buildChatHistoryFromHistory } = (await import('../chatStreamUtils')) as unknown as {
+      buildChatHistoryFromHistory: (
+        history: Record<string, unknown>[],
+        startingMessageId?: number
+      ) => {
+        id: number
+        role: 'user' | 'strategist' | 'system'
+        content: string
+        toolPermissions?: Record<string, unknown>[]
+      }[]
+    }
+
+    const messages = buildChatHistoryFromHistory(
+      [
+        {
+          id: 'hist-ask-pending',
+          query: 'Please record this transaction.',
+          created_at: '2026-04-14T12:00:00Z',
+          response_summary: 'Please clarify.',
+          markdown: 'Please clarify.',
+          parts: [{ type: 'text', text: 'Please clarify.' }],
+          facts: [],
+          tool_permissions: [
+            {
+              call_id: 'call-ask-1',
+              tool_name: 'ask_user_question',
+              arguments: {
+                questions: [
+                  {
+                    header: 'Account',
+                    question: 'Which account?',
+                    multiSelect: false,
+                    options: [
+                      { label: 'Checking', description: 'Main' },
+                      { label: 'Credit', description: 'Card' },
+                    ],
+                  },
+                ],
+              },
+              decision: 'ask',
+              status: 'pending',
+              reason: 'User must choose.',
+              matched_rule: 'requires-user-interaction',
+            },
+          ],
+        },
+        {
+          id: 'hist-ask-resolved',
+          query: 'this synthetic query should not render',
+          created_at: '2026-04-14T12:00:10Z',
+          interaction_kind: 'tool_permission_decision',
+          interaction_metadata: {
+            call_id: 'call-ask-1',
+            tool_name: 'ask_user_question',
+            decision: 'allow',
+            approved: true,
+          },
+          response_summary: 'Thanks.',
+          markdown: 'Thanks.',
+          parts: [{ type: 'text', text: 'Thanks.' }],
+          facts: [],
+          tool_permissions: [
+            {
+              call_id: 'call-ask-1',
+              tool_name: 'ask_user_question',
+              arguments: {
+                answers: { 'Which account?': 'Checking' },
+              },
+              decision: 'allow',
+              status: 'allowed',
+              reason: 'User approved the action.',
+              matched_rule: 'user-decision',
+            },
+          ],
+        },
+      ],
+      1
+    )
+
+    expect(messages).toHaveLength(3)
+    expect(messages[1]).toMatchObject({
+      role: 'strategist',
+      content: 'Please clarify.',
+      toolPermissions: [
+        {
+          callId: 'call-ask-1',
+          toolName: 'ask_user_question',
+          status: 'allowed',
+          decision: 'allow',
+          arguments: {
+            questions: [
+              expect.objectContaining({
+                header: 'Account',
+                question: 'Which account?',
+              }),
+            ],
+            answers: {
+              'Which account?': 'Checking',
+            },
+          },
+        },
+      ],
+    })
+    expect(messages[2]).toMatchObject({
+      role: 'strategist',
+      content: 'Thanks.',
+    })
+  })
+
   it('prefers stored markdown for langgraph history replay when canonical parts are absent', async () => {
     const { buildChatHistoryFromHistory } = (await import('../chatStreamUtils')) as unknown as {
       buildChatHistoryFromHistory: (

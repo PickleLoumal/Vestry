@@ -1338,6 +1338,61 @@ const toolPermissionHistoryContent = (item: SessionHistoryItem): string | null =
 const historyUserContent = (item: SessionHistoryItem): string =>
   toolPermissionHistoryContent(item) ?? item.query
 
+const historyToolPermissionMetadata = (
+  item: SessionHistoryItem
+): { callId: string; toolName: string } | null => {
+  const metadata = item.interaction_metadata
+  if (!metadata || typeof metadata !== 'object' || Array.isArray(metadata)) {
+    return null
+  }
+  const callId =
+    typeof metadata.call_id === 'string' && metadata.call_id.trim().length > 0
+      ? metadata.call_id.trim()
+      : null
+  const toolName =
+    typeof metadata.tool_name === 'string' && metadata.tool_name.trim().length > 0
+      ? metadata.tool_name.trim()
+      : null
+  if (!callId || !toolName) {
+    return null
+  }
+  return { callId, toolName }
+}
+
+const isAskUserQuestionDecisionHistoryRow = (item: SessionHistoryItem): boolean => {
+  if (!isToolPermissionHistoryRow(item)) {
+    return false
+  }
+  return historyToolPermissionMetadata(item)?.toolName === 'ask_user_question'
+}
+
+const mergeAskUserQuestionDecisionIntoPreviousMessage = (
+  messages: ChatMessage[],
+  options: {
+    callId: string
+    strategistMessage: ChatMessage
+    toolPermissions: ToolPermissionState[]
+  }
+): boolean => {
+  const { callId, strategistMessage, toolPermissions } = options
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    const candidate = messages[index]
+    if (candidate.role !== 'strategist' || !candidate.toolPermissions?.length) {
+      continue
+    }
+    if (!candidate.toolPermissions.some((permission) => permission.callId === callId)) {
+      continue
+    }
+
+    for (const permission of toolPermissions) {
+      candidate.toolPermissions = upsertToolPermissions(candidate.toolPermissions, permission)
+    }
+    return true
+  }
+
+  return false
+}
+
 export const normalizeStoredAnalysisParts = (value: unknown): AnalysisPart[] => {
   if (!Array.isArray(value)) {
     return [...EMPTY_PARTS]
@@ -1502,12 +1557,13 @@ export const upsertToolPermissions = (
   }
 
   const previousPermission = current[nextIndex]
+  const nextArguments = nextPermission.arguments ?? {}
   const mergedPermission: ToolPermissionState = {
     ...previousPermission,
     ...nextPermission,
     arguments:
-      Object.keys(nextPermission.arguments ?? {}).length > 0
-        ? nextPermission.arguments
+      Object.keys(nextArguments).length > 0
+        ? { ...(previousPermission.arguments ?? {}), ...nextArguments }
         : previousPermission.arguments,
     reason: nextPermission.reason ?? previousPermission.reason ?? null,
     matchedRule: nextPermission.matchedRule ?? previousPermission.matchedRule ?? null,
@@ -1599,13 +1655,6 @@ export const buildChatHistoryFromHistory = (
         ? item.thinking_start_ms
         : (thinkingSteps[0]?.timestamp ?? new Date(item.created_at).getTime())
 
-    messages.push({
-      id: msgId++,
-      role: 'user',
-      content: historyUserContent(item),
-      timestamp,
-    })
-
     const sourceUrls = succeeded && Array.isArray(item.source_urls) ? item.source_urls : []
     const sources = succeeded && Array.isArray(item.sources) ? item.sources : []
     const proposalGroups = succeeded
@@ -1632,7 +1681,7 @@ export const buildChatHistoryFromHistory = (
       : failedHistoryContent(item)
 
     const strategistMessage: ChatMessage = {
-      id: msgId++,
+      id: msgId + 1,
       role: succeeded ? 'strategist' : 'system',
       content,
       sourceUrls,
@@ -1654,7 +1703,35 @@ export const buildChatHistoryFromHistory = (
       thinkingStartTime: hasThinkingSteps ? thinkingStartTime : undefined,
       reasoningText: typeof item.reasoning_text === 'string' ? item.reasoning_text : undefined,
     }
+
+    const askUserQuestionDecisionMeta = isAskUserQuestionDecisionHistoryRow(item)
+      ? historyToolPermissionMetadata(item)
+      : null
+
+    if (
+      askUserQuestionDecisionMeta &&
+      mergeAskUserQuestionDecisionIntoPreviousMessage(messages, {
+        callId: askUserQuestionDecisionMeta.callId,
+        strategistMessage,
+        toolPermissions,
+      })
+    ) {
+      messages.push({
+        ...strategistMessage,
+        id: msgId,
+      })
+      msgId += 1
+      continue
+    }
+
+    messages.push({
+      id: msgId,
+      role: 'user',
+      content: historyUserContent(item),
+      timestamp,
+    })
     messages.push(strategistMessage)
+    msgId += 2
 
     const resolvedToolPermissions = toolPermissions.filter(
       (permission) => permission.status !== 'pending'

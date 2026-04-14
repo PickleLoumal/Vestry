@@ -336,6 +336,367 @@ async def test_responses_agent_loop_emits_permission_request_and_stores_pending_
 
 
 @pytest.mark.asyncio
+async def test_responses_agent_loop_defers_proposal_calls_until_after_pending_ask_user_question() -> None:
+    from vestry.orchestrator.responses_loop import (
+        ResponsesAgentLoop,
+        RuntimeCompleted,
+        RuntimeTextDelta,
+        RuntimeToolPermissionRequest,
+    )
+    from vestry.orchestrator.tool_contract import ToolDef, ToolPermissionSpec, ToolSemanticsSpec
+    from vestry.orchestrator.tool_policy import InMemoryToolPermissionStore
+    from vestry.orchestrator.tool_pool import build_orchestrator_tool_pool_request
+    from vestry.orchestrator.tools import ResponseToolRegistry
+
+    client = _FakeResponsesClient(
+        streams=[
+            [
+                ResponseToolCall(
+                    call_id="call_proposal_1",
+                    tool_name="propose_transaction",
+                    arguments='{"amount":88.2}',
+                ),
+                ResponseToolCall(
+                    call_id="call_ask_2",
+                    tool_name="ask_user_question",
+                    arguments=json.dumps(
+                        {
+                            "questions": [
+                                {
+                                    "header": "Account",
+                                    "question": "Which account should record this?",
+                                    "multiSelect": False,
+                                    "options": [
+                                        {"label": "Checking", "description": ""},
+                                        {"label": "Credit", "description": ""},
+                                    ],
+                                }
+                            ]
+                        },
+                        separators=(",", ":"),
+                    ),
+                ),
+                ResponseCompleted(
+                    response_id="resp_defer_ask_1",
+                    usage={
+                        "input_tokens": 12,
+                        "output_tokens": 9,
+                        "reasoning_tokens": 0,
+                    },
+                    sources=[],
+                ),
+            ],
+        ]
+    )
+    permission_store = InMemoryToolPermissionStore()
+    proposal_handler_called = False
+
+    async def propose_transaction(arguments: dict[str, object]) -> dict[str, object]:
+        nonlocal proposal_handler_called
+        proposal_handler_called = True
+        return {"summary": "Prepared proposal", "arguments": arguments}
+
+    async def ask_user_question(arguments: dict[str, object]) -> dict[str, object]:
+        return {"summary": "Asked user", "arguments": arguments}
+
+    registry = ResponseToolRegistry(
+        tools=[
+            {
+                "type": "function",
+                "name": "propose_transaction",
+                "description": "Prepare a transaction proposal.",
+                "parameters": {"type": "object", "properties": {"amount": {"type": "number"}}},
+                "strict": False,
+            },
+            {
+                "type": "function",
+                "name": "ask_user_question",
+                "description": "Ask the user a follow-up question.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {"questions": {"type": "array"}},
+                },
+                "strict": False,
+            },
+        ],
+        custom_tool_handlers={
+            "propose_transaction": propose_transaction,
+            "ask_user_question": ask_user_question,
+        },
+        tool_defs=(
+            ToolDef(
+                name="propose_transaction",
+                input_schema={"type": "object", "properties": {"amount": {"type": "number"}}},
+                handler=propose_transaction,
+                description_builder="Prepare a transaction proposal.",
+                semantics=ToolSemanticsSpec(requires_user_interaction=False),
+                permissions=ToolPermissionSpec(check_permissions=lambda _ctx: "allow"),
+            ),
+            ToolDef(
+                name="ask_user_question",
+                input_schema={
+                    "type": "object",
+                    "properties": {"questions": {"type": "array"}},
+                },
+                handler=ask_user_question,
+                description_builder="Ask the user a follow-up question.",
+                semantics=ToolSemanticsSpec(
+                    is_read_only=lambda _request: True,
+                    is_concurrent_safe=lambda _ctx: True,
+                    requires_user_interaction=True,
+                    should_defer=True,
+                    always_load=True,
+                ),
+            ),
+        ),
+        request_ctx=build_orchestrator_tool_pool_request(provider="xai", model="grok-test"),
+    )
+
+    loop = ResponsesAgentLoop(
+        client=client,
+        tool_registry=registry,
+        tool_permission_store=permission_store,
+    )
+
+    events = [
+        event
+        async for event in loop.run(
+            model="grok-4.20-reasoning",
+            input=[{"role": "user", "content": "Record the spend, ask if account is unclear"}],
+            tools=registry.tools,
+            metadata={
+                "session_id": "sess-defer-ask-1",
+                "actor": "dev-token",
+                "provider": "xai",
+            },
+        )
+    ]
+    non_reasoning_events = [
+        event for event in events if type(event).__name__ != "RuntimeReasoning"
+    ]
+
+    assert proposal_handler_called is False
+    assert non_reasoning_events[0] == RuntimeToolPermissionRequest(
+        call_id="call_ask_2",
+        tool_name="ask_user_question",
+        arguments={
+            "questions": [
+                {
+                    "header": "Account",
+                    "question": "Which account should record this?",
+                    "multiSelect": False,
+                    "options": [
+                        {"label": "Checking", "description": ""},
+                        {"label": "Credit", "description": ""},
+                    ],
+                }
+            ]
+        },
+        reason="This tool requires explicit user interaction before it can run.",
+        matched_rule="requires-user-interaction",
+    )
+    assert non_reasoning_events[1] == RuntimeTextDelta(
+        text="Please review and approve the pending request before we continue."
+    )
+    assert non_reasoning_events[2] == RuntimeCompleted(
+        response_id="resp_defer_ask_1",
+        usage={
+            "input_tokens": 12,
+            "output_tokens": 9,
+            "reasoning_tokens": 0,
+        },
+    )
+    pending = permission_store.get(
+        session_id="sess-defer-ask-1",
+        call_id="call_ask_2",
+        actor="dev-token",
+    )
+    assert pending.tool_name == "ask_user_question"
+    assert pending.prepared_outputs == ()
+    with pytest.raises(KeyError):
+        permission_store.get(
+            session_id="sess-defer-ask-1",
+            call_id="call_proposal_1",
+            actor="dev-token",
+        )
+
+
+@pytest.mark.asyncio
+async def test_responses_agent_loop_turns_invalid_ask_user_question_into_tool_error() -> None:
+    from vestry.orchestrator.responses_loop import (
+        ResponsesAgentLoop,
+        RuntimeCompleted,
+        RuntimeTextDelta,
+        RuntimeToolEnd,
+        RuntimeToolStart,
+    )
+    from vestry.orchestrator.tool_contract import ToolDef, ToolSemanticsSpec
+    from vestry.orchestrator.tool_policy import InMemoryToolPermissionStore
+    from vestry.orchestrator.tool_pool import build_orchestrator_tool_pool_request
+    from vestry.orchestrator.tools import ResponseToolRegistry
+
+    client = _FakeResponsesClient(
+        streams=[
+            [
+                ResponseToolCall(
+                    call_id="call_ask_invalid_1",
+                    tool_name="ask_user_question",
+                    arguments=json.dumps(
+                        {
+                            "questions": [
+                                {
+                                    "header": "支付账户",
+                                    "question": "这些收入（16600、16200）都是汇丰 One 吗？",
+                                    "multiSelect": False,
+                                    "options": [
+                                        {
+                                            "label": "是，都是汇丰 One",
+                                            "description": "两笔都入账到同一账户",
+                                        },
+                                        {
+                                            "label": "不是，需要分别确认",
+                                            "description": "至少有一笔不同",
+                                        },
+                                    ],
+                                }
+                            ]
+                        },
+                        ensure_ascii=False,
+                        separators=(",", ":"),
+                    ),
+                ),
+                ResponseCompleted(
+                    response_id="resp_invalid_ask_1",
+                    usage={
+                        "input_tokens": 10,
+                        "output_tokens": 8,
+                        "reasoning_tokens": 0,
+                    },
+                    sources=[],
+                ),
+            ],
+            [
+                ResponseTextDelta(
+                    text="Need separate clarification questions for each transaction."
+                ),
+                ResponseCompleted(
+                    response_id="resp_invalid_ask_2",
+                    usage={
+                        "input_tokens": 5,
+                        "output_tokens": 7,
+                        "reasoning_tokens": 0,
+                    },
+                    sources=[],
+                ),
+            ],
+        ]
+    )
+    permission_store = InMemoryToolPermissionStore()
+
+    async def ask_user_question(arguments: dict[str, object]) -> dict[str, object]:
+        return {"arguments": arguments}
+
+    registry = ResponseToolRegistry(
+        tools=[
+            {
+                "type": "function",
+                "name": "ask_user_question",
+                "description": "Ask the user to clarify a bookkeeping ambiguity.",
+                "parameters": {"type": "object", "properties": {}},
+                "strict": False,
+            }
+        ],
+        custom_tool_handlers={"ask_user_question": ask_user_question},
+        tool_defs=(
+            ToolDef(
+                name="ask_user_question",
+                input_schema={"type": "object", "properties": {}},
+                handler=ask_user_question,
+                description_builder="Ask the user to clarify a bookkeeping ambiguity.",
+                semantics=ToolSemanticsSpec(requires_user_interaction=True),
+            ),
+        ),
+        request_ctx=build_orchestrator_tool_pool_request(provider="xai", model="grok-test"),
+    )
+
+    loop = ResponsesAgentLoop(
+        client=client,
+        tool_registry=registry,
+        tool_permission_store=permission_store,
+    )
+
+    events = [
+        event
+        async for event in loop.run(
+            model="grok-4.20-reasoning",
+            input=[{"role": "user", "content": "记账：3 月 31 日收入 16600，今天收入 16200"}],
+            tools=registry.tools,
+            metadata={
+                "session_id": "sess-1",
+                "actor": "dev-token",
+                "provider": "xai",
+            },
+        )
+    ]
+    non_reasoning_events = [
+        event for event in events if type(event).__name__ != "RuntimeReasoning"
+    ]
+
+    assert [type(event).__name__ for event in non_reasoning_events] == [
+        "RuntimeToolStart",
+        "RuntimeToolEnd",
+        "RuntimeTextDelta",
+        "RuntimeCompleted",
+    ]
+    assert non_reasoning_events[0] == RuntimeToolStart(
+        call_id="call_ask_invalid_1",
+        tool_name="ask_user_question",
+        is_native=False,
+        arguments={
+            "questions": [
+                {
+                    "header": "支付账户",
+                    "question": "这些收入（16600、16200）都是汇丰 One 吗？",
+                    "multiSelect": False,
+                    "options": [
+                        {
+                            "label": "是，都是汇丰 One",
+                            "description": "两笔都入账到同一账户",
+                        },
+                        {
+                            "label": "不是，需要分别确认",
+                            "description": "至少有一笔不同",
+                        },
+                    ],
+                }
+            ]
+        },
+    )
+    assert isinstance(non_reasoning_events[1], RuntimeToolEnd)
+    assert non_reasoning_events[1].tool_name == "ask_user_question"
+    assert non_reasoning_events[1].output["kind"] == "tool_error"
+    assert non_reasoning_events[1].output["error_code"] == "tool_execution_failed"
+    assert "at most one transaction or line item" in non_reasoning_events[1].output["summary"]
+    assert non_reasoning_events[2] == RuntimeTextDelta(
+        text="Need separate clarification questions for each transaction."
+    )
+    assert non_reasoning_events[3] == RuntimeCompleted(
+        response_id="resp_invalid_ask_2",
+        usage={
+            "input_tokens": 5,
+            "output_tokens": 7,
+            "reasoning_tokens": 0,
+        },
+    )
+    with pytest.raises(KeyError):
+        permission_store.get(
+            session_id="sess-1",
+            call_id="call_ask_invalid_1",
+            actor="dev-token",
+        )
+
+
+@pytest.mark.asyncio
 async def test_responses_agent_loop_replaces_large_tool_outputs_with_persisted_reference(
     tmp_path: Path,
 ) -> None:

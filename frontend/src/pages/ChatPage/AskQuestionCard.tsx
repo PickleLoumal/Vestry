@@ -117,8 +117,8 @@ export interface AskQuestionCardProps {
   permission: ToolPermissionState
   disabled?: boolean
   className?: string
-  onSubmit: (answers: Record<string, string>) => Promise<void> | void
-  onCancel: () => Promise<void> | void
+  onSubmit?: (answers: Record<string, string>) => Promise<void> | void
+  onCancel?: () => Promise<void> | void
 }
 
 export function AskQuestionCard({ permission, disabled, className, onSubmit, onCancel }: AskQuestionCardProps) {
@@ -190,6 +190,69 @@ export function AskQuestionCard({ permission, disabled, className, onSubmit, onC
         )}
       >
         Invalid clarification payload.
+      </div>
+    )
+  }
+
+  const hasResolvedAnswers = Object.values(initialAnswers).some(
+    (value) => typeof value === 'string' && value.trim().length > 0
+  )
+  const questionKeySet = new Set(questions.map((item) => item.question))
+  const answeredQuestions = [
+    ...questions.map((item, index) => ({
+      index,
+      header: item.header,
+      question: item.question,
+      answer: initialAnswers[item.question]?.trim() || '—',
+    })),
+    ...Object.entries(initialAnswers)
+      .filter(([question, answer]) => !questionKeySet.has(question) && answer.trim().length > 0)
+      .map(([question, answer], index) => ({
+        index: questions.length + index,
+        header: 'Answered',
+        question,
+        answer,
+      })),
+  ]
+
+  const shouldRenderAnsweredState =
+    permission.status === 'allowed' && hasResolvedAnswers
+
+  if (shouldRenderAnsweredState) {
+    return (
+      <div
+        role="region"
+        aria-label="Answers"
+        className={cn(
+          'rounded-[10px] border border-zinc-200/50 bg-white px-3 py-3',
+          className
+        )}
+      >
+        <div className="flex min-w-0 items-center gap-1.5 text-zinc-500">
+          <MessageCircleQuestion className="size-3.5 shrink-0" aria-hidden />
+          <span className="truncate text-[12px] font-medium text-zinc-600">Answers</span>
+        </div>
+
+        <div className="mt-3 space-y-3">
+          {answeredQuestions.map((item) => (
+            <div key={item.question} className="space-y-1">
+              <p className="m-0 text-[11px] font-medium text-zinc-500">{item.header}</p>
+              <div className="flex items-start gap-2.5">
+                <span className="flex h-6 w-6 shrink-0 items-center justify-start px-[7px]">
+                  <span className="block translate-y-px text-[13px] font-medium tabular-nums leading-none text-zinc-400">
+                    {item.index + 1}.
+                  </span>
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="m-0 text-[13px] font-medium leading-snug text-zinc-900">
+                    {item.question}
+                  </p>
+                  <p className="mt-1 text-[13px] leading-snug text-zinc-600">{item.answer}</p>
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
       </div>
     )
   }
@@ -280,7 +343,7 @@ export function AskQuestionCard({ permission, disabled, className, onSubmit, onC
 
   const handleSubmit = async () => {
     const answers = buildAnswers()
-    if (!answers) {
+    if (!answers || !onSubmit) {
       return
     }
     setBusy(true)
@@ -292,6 +355,9 @@ export function AskQuestionCard({ permission, disabled, className, onSubmit, onC
   }
 
   const handleCancel = async () => {
+    if (!onCancel) {
+      return
+    }
     setBusy(true)
     try {
       await onCancel()
@@ -300,7 +366,7 @@ export function AskQuestionCard({ permission, disabled, className, onSubmit, onC
     }
   }
 
-  const blocked = Boolean(disabled) || busy
+  const blocked = Boolean(disabled) || busy || !onSubmit || !onCancel
   const answersReady = Boolean(buildAnswers())
 
   const goPrev = () => setActiveIndex((i) => Math.max(0, i - 1))

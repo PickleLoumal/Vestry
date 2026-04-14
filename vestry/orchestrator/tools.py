@@ -1289,6 +1289,9 @@ def _ask_user_question_tool_def(
                 return text
         return "User answered the clarification prompt"
 
+    def _error_summary(_context: dict[str, Any]) -> str:
+        return "Double checking question"
+
     return ToolDef(
         name=name,
         input_schema=dict(tool_schema.get("parameters") or {}),
@@ -1311,6 +1314,7 @@ def _ask_user_question_tool_def(
             activity_description=_activity_description,
             tool_use_summary=_activity_description,
             result_summary=_result_summary,
+            error_summary=_error_summary,
         ),
         facts=_fact_spec_for_tool(name),
     )

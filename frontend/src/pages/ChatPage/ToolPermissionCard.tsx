@@ -321,6 +321,42 @@ type InvoiceLineMeta = {
   amountDisplay: string
   amountNumeric: number | null
   currency: string | null
+  transactionType: TransactionType | 'other'
+}
+
+type InvoiceSectionSubtotal = {
+  transactionType: 'income' | 'expense'
+  amount: number
+  currency: string
+}
+
+const invoiceTypeBadgeClass = (transactionType: InvoiceLineMeta['transactionType']): string => {
+  switch (transactionType) {
+    case 'income':
+      return 'border-emerald-200 bg-emerald-50 text-emerald-700'
+    case 'expense':
+      return 'border-rose-200 bg-rose-50 text-rose-700'
+    case 'transfer':
+      return 'border-zinc-200 bg-zinc-50 text-zinc-700'
+    default:
+      return 'border-border bg-background text-muted-foreground'
+  }
+}
+
+const invoiceAmountClass = (transactionType: InvoiceLineMeta['transactionType']): string => {
+  switch (transactionType) {
+    case 'income':
+      return 'text-emerald-600'
+    case 'expense':
+      return 'text-rose-600'
+    default:
+      return 'text-foreground'
+  }
+}
+
+const signedAmountDisplay = (amount: number, currency: string, transactionType: TransactionType): string => {
+  const sign = transactionType === 'income' ? '+' : transactionType === 'expense' ? '-' : ''
+  return `${sign}${formatCellValue('amount', amount)} ${currency}`
 }
 
 const buildInvoiceLineMeta = (item: ProposalItemView): InvoiceLineMeta => {
@@ -349,10 +385,11 @@ const buildInvoiceLineMeta = (item: ProposalItemView): InvoiceLineMeta => {
       tagsApplicable,
       typeLabel: meta.typeDisplay,
       dateLabel: meta.dateDisplay,
-      amountDisplay:
-        amt !== null ? `${formatCellValue('amount', amt)} ${cur}` : '—',
+      amountDisplay: amt !== null ? signedAmountDisplay(amt, cur, txnType as TransactionType) : '—',
       amountNumeric: amt,
       currency: cur,
+      transactionType:
+        txnType === 'income' || txnType === 'expense' || txnType === 'transfer' ? txnType : 'other',
     }
   }
   const fallback = itemAmountSummary(item)
@@ -365,6 +402,7 @@ const buildInvoiceLineMeta = (item: ProposalItemView): InvoiceLineMeta => {
     amountDisplay: fallback ?? '—',
     amountNumeric: null,
     currency: null,
+    transactionType: 'other',
   }
 }
 
@@ -933,6 +971,10 @@ const ProposalGroupCard = ({
     () => [...proposalGroup.items].sort((a, b) => a.display_order - b.display_order),
     [proposalGroup.items]
   )
+  const invoiceLines = useMemo(
+    () => items.map((item) => ({ item, line: buildInvoiceLineMeta(item) })),
+    [items]
+  )
   const isPendingGroup = proposalGroup.status === 'pending'
   const hasPendingItems = items.some((item) => item.status === 'pending')
   const canEdit = canAct && isPendingGroup && !!onEditProposalGroupItem
@@ -1008,12 +1050,15 @@ const ProposalGroupCard = ({
     typeof proposalGroup.created_at === 'string' && proposalGroup.created_at.trim().length > 0
       ? new Date(proposalGroup.created_at).toLocaleDateString(undefined, { dateStyle: 'medium' })
       : null
-  const invoiceSubtotal = useMemo(() => {
+  const invoiceTotals = useMemo(() => {
     if (items.length === 0) {
       return null
     }
     let sum = 0
+    let income = 0
+    let expense = 0
     let currency: string | null = null
+    let supportsDirectionalSummary = true
     for (const item of items) {
       const line = buildInvoiceLineMeta(item)
       if (line.amountNumeric === null || line.currency === null) {
@@ -1025,9 +1070,65 @@ const ProposalGroupCard = ({
         return null
       }
       sum += line.amountNumeric
+      if (line.transactionType === 'income') {
+        income += line.amountNumeric
+      } else if (line.transactionType === 'expense') {
+        expense += line.amountNumeric
+      } else {
+        supportsDirectionalSummary = false
+      }
     }
-    return { sum, currency }
+    return {
+      sum,
+      income,
+      expense,
+      net: income - expense,
+      currency,
+      showDirectionalSummary: supportsDirectionalSummary && income > 0 && expense > 0,
+    }
   }, [items])
+  const invoiceSectionSubtotals = useMemo(() => {
+    const subtotals = new Map<number, InvoiceSectionSubtotal>()
+    if (!invoiceTotals?.showDirectionalSummary || !invoiceTotals.currency) {
+      return subtotals
+    }
+
+    const lastIndexByType = new Map<'income' | 'expense', number>()
+    let income = 0
+    let expense = 0
+
+    invoiceLines.forEach(({ line }, index) => {
+      if (line.amountNumeric === null) {
+        return
+      }
+      if (line.transactionType === 'income') {
+        income += line.amountNumeric
+        lastIndexByType.set('income', index)
+      } else if (line.transactionType === 'expense') {
+        expense += line.amountNumeric
+        lastIndexByType.set('expense', index)
+      }
+    })
+
+    const incomeIndex = lastIndexByType.get('income')
+    if (incomeIndex !== undefined) {
+      subtotals.set(incomeIndex, {
+        transactionType: 'income',
+        amount: income,
+        currency: invoiceTotals.currency,
+      })
+    }
+    const expenseIndex = lastIndexByType.get('expense')
+    if (expenseIndex !== undefined) {
+      subtotals.set(expenseIndex, {
+        transactionType: 'expense',
+        amount: expense,
+        currency: invoiceTotals.currency,
+      })
+    }
+
+    return subtotals
+  }, [invoiceLines, invoiceTotals])
 
   const editingItem = useMemo(
     () => (editingItemId ? items.find((i) => i.item_id === editingItemId) ?? null : null),
@@ -1259,11 +1360,11 @@ const ProposalGroupCard = ({
               </tr>
             </thead>
             <tbody>
-              {items.map((item) => {
+              {invoiceLines.map(({ item, line }, index) => {
                 const rows = buildDisplayRows(item)
                 const isEditing = editingItemId === item.item_id
-                const line = buildInvoiceLineMeta(item)
                 const editableFields = editableFieldsForItem(item)
+                const sectionSubtotal = invoiceSectionSubtotals.get(index)
                 return (
                   <Fragment key={item.item_id}>
                     <tr className="border-b border-border/60 align-top">
@@ -1294,11 +1395,26 @@ const ProposalGroupCard = ({
                           </div>
                         ) : null}
                       </td>
-                      <td className="py-3.5 pr-3 text-muted-foreground">{line.typeLabel}</td>
+                      <td className="py-3.5 pr-3">
+                        <Badge
+                          variant="outline"
+                          className={cn(
+                            'rounded-md px-2 py-0 text-[11px] font-normal',
+                            invoiceTypeBadgeClass(line.transactionType)
+                          )}
+                        >
+                          {line.typeLabel}
+                        </Badge>
+                      </td>
                       <td className="whitespace-nowrap py-3.5 pr-3 tabular-nums text-muted-foreground">
                         {line.dateLabel}
                       </td>
-                      <td className="py-3.5 pr-0 text-right tabular-nums font-normal text-foreground">
+                      <td
+                        className={cn(
+                          'py-3.5 pr-0 text-right tabular-nums font-normal',
+                          invoiceAmountClass(line.transactionType)
+                        )}
+                      >
                         {line.amountDisplay}
                       </td>
                       <td className="py-3.5 pr-0 pl-2 text-right align-top">
@@ -1422,12 +1538,45 @@ const ProposalGroupCard = ({
                         </td>
                       </tr>
                     ) : null}
+                    {sectionSubtotal ? (
+                      <>
+                        <tr aria-hidden="true">
+                          <td colSpan={5} className="p-0 pt-4 pb-3 align-middle leading-none">
+                            <div className="h-px w-full bg-border/60" />
+                          </td>
+                        </tr>
+                        <tr>
+                          <td colSpan={3} className="m-0 pt-0" />
+                          <td colSpan={2} className="m-0 pt-0 text-right align-baseline">
+                            <span className="text-[11px] font-normal text-muted-foreground">
+                              Subtotal:{' '}
+                            </span>
+                            <span
+                              className={cn(
+                                'tabular-nums text-base font-normal',
+                                invoiceAmountClass(sectionSubtotal.transactionType)
+                              )}
+                            >
+                              {formatCellValue('amount', sectionSubtotal.amount)}{' '}
+                              {sectionSubtotal.currency}
+                            </span>
+                          </td>
+                        </tr>
+                        {index < invoiceLines.length - 1 ? (
+                          <tr aria-hidden="true">
+                            <td colSpan={5} className="p-0 align-middle leading-none">
+                              <div data-section-subtotal-gap className="min-h-[1.25rem]" />
+                            </td>
+                          </tr>
+                        ) : null}
+                      </>
+                    ) : null}
                   </Fragment>
                 )
               })}
             </tbody>
             <tfoot>
-              {invoiceSubtotal ? (
+              {invoiceTotals && !invoiceTotals.showDirectionalSummary ? (
                 <>
                   <tr aria-hidden="true">
                     <td colSpan={5} className="p-0 pt-4 pb-3 align-middle leading-none">
@@ -1439,7 +1588,7 @@ const ProposalGroupCard = ({
                     <td colSpan={2} className="m-0 pt-0 text-right align-baseline">
                       <span className="text-[11px] font-normal text-muted-foreground">Subtotal: </span>
                       <span className="tabular-nums text-base font-normal text-foreground">
-                        {formatCellValue('amount', invoiceSubtotal.sum)} {invoiceSubtotal.currency}
+                        {formatCellValue('amount', invoiceTotals.sum)} {invoiceTotals.currency}
                       </span>
                     </td>
                   </tr>

@@ -5,6 +5,12 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from vestry.ledger.tag_query import (
+    CANONICAL_BUSINESS_TAGS,
+    CANONICAL_LEDGER_TAGS,
+    long_business_tag_label,
+)
+
 ASK_USER_QUESTION_TOOL_NAME = "ask_user_question"
 
 _QUESTION_MARK_RE = re.compile(r"[?？]")
@@ -27,6 +33,8 @@ _QUESTION_DIMENSIONS: dict[str, tuple[str, ...]] = {
     "merchant": ("merchant", "payee", "商户", "商家", "收款方"),
     "tag": ("tag", "tags", "标签", "memo", "备注", "note"),
 }
+_RECOMMENDED_SUFFIX_RE = re.compile(r"\s*\(recommended\)\s*$", re.IGNORECASE)
+_ALL_BUSINESS_TAG_LABELS = frozenset(CANONICAL_BUSINESS_TAGS) | frozenset(CANONICAL_LEDGER_TAGS)
 
 
 def _has_pairwise_marker(lowered: str) -> bool:
@@ -72,6 +80,26 @@ def _validate_atomic_question_text(qtext: str) -> None:
         )
 
 
+def _is_category_question(header: str, question: str) -> bool:
+    lowered = f"{header} {question}".casefold()
+    return any(keyword in lowered for keyword in _QUESTION_DIMENSIONS["category"])
+
+
+def _base_option_label(label: str) -> str:
+    return _RECOMMENDED_SUFFIX_RE.sub("", label).strip()
+
+
+def _validate_option_semantics(*, header: str, question: str, label: str) -> None:
+    if not _is_category_question(header, question):
+        return
+    base_label = _base_option_label(label)
+    canonical_label = long_business_tag_label(base_label)
+    if base_label in _ALL_BUSINESS_TAG_LABELS or canonical_label in CANONICAL_LEDGER_TAGS:
+        raise ValueError(
+            "Category questions must not use budget tags as category options",
+        )
+
+
 def _normalize_questions(raw: object) -> list[dict[str, Any]]:
     if not isinstance(raw, list) or not raw:
         raise ValueError("ask_user_question requires a non-empty questions array")
@@ -104,6 +132,7 @@ def _normalize_questions(raw: object) -> list[dict[str, Any]]:
             preview = opt.get("preview")
             if not label:
                 raise ValueError("Each option needs a non-empty label")
+            _validate_option_semantics(header=header, question=qtext, label=label)
             if label in labels:
                 raise ValueError("Option labels must be unique within a question")
             labels.add(label)

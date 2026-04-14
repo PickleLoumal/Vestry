@@ -137,6 +137,25 @@ def test_normalize_allows_pairwise_amount_question() -> None:
     assert normalized["questions"][0]["question"].startswith("这笔消费更像是")
 
 
+def test_normalize_rejects_budget_tags_as_category_options() -> None:
+    with pytest.raises(ValueError, match="budget tags as category options"):
+        normalize_ask_user_question_arguments(
+            {
+                "questions": [
+                    {
+                        "header": "Category",
+                        "question": "洗衣服25这笔的类别是什么？",
+                        "multiSelect": False,
+                        "options": [
+                            {"label": "购物 / 生活 (Recommended)", "description": "洗衣等生活日常开支"},
+                            {"label": "固定支出", "description": "较固定的生活费用"},
+                        ],
+                    }
+                ]
+            }
+        )
+
+
 def test_merge_multi_select_comma_separated_labels() -> None:
     arg = {
         "questions": [

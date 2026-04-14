@@ -7,6 +7,7 @@ from vestry.orchestrator.tool_contract import (
     ToolDef,
     ToolSemanticsSpec,
 )
+from vestry.orchestrator.tool_display import build_tool_result_display
 from vestry.orchestrator.tool_pool import (
     ToolPoolRequest,
     ToolRegistry,
@@ -167,6 +168,38 @@ def test_create_all_tools_includes_tool_search_and_hides_deferred_tool_candidate
     assert ask_tool.semantics.should_defer is True
     assert ask_tool.semantics.always_load is True
     assert "ask each transaction separately" in _ASK_USER_QUESTION_TOOL["description"]
+
+
+def test_ask_user_question_error_display_uses_short_summary() -> None:
+    from vestry.orchestrator.tools import create_all_tools
+
+    registry = create_all_tools(
+        quant_agent=SimpleNamespace(),
+        scout_agent=SimpleNamespace(),
+        proposal_service=None,
+    )
+    ask_tool = registry.get_tool_def("ask_user_question")
+    assert ask_tool is not None
+
+    display = build_tool_result_display(
+        ask_tool,
+        tool_name="ask_user_question",
+        summary=(
+            "ask_user_question failed: ValueError: Each question must ask exactly one decision; "
+            "split compound clarifications into separate questions"
+        ),
+        output={
+            "kind": "tool_error",
+            "error_code": "tool_execution_failed",
+            "summary": (
+                "ask_user_question failed: ValueError: Each question must ask exactly one decision; "
+                "split compound clarifications into separate questions"
+            ),
+        },
+        status="error",
+    )
+
+    assert display["label"] == "Double checking question"
 
 
 def test_default_tool_pool_request_builders_encode_route_and_mode() -> None:

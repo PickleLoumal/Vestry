@@ -25,6 +25,12 @@ async def test_all_tools_register_proposal_transaction_flow(
     async def _noop(*_args, **_kwargs) -> None:
         return None
 
+    async def _passthrough(
+        args: dict[str, object],
+    ) -> tuple[dict[str, object], list[dict[str, object]], list[dict[str, object]]]:
+        return dict(args), [], []
+
+    monkeypatch.setattr(ledger_tools, "_resolve_transaction_references", _passthrough)
     monkeypatch.setattr(ledger_tools, "_assert_account_exists", _noop)
     monkeypatch.setattr(ledger_tools, "_assert_category_exists", _noop)
     registry = create_all_tools(
@@ -134,6 +140,54 @@ async def test_propose_transactions_batch_creates_one_group(monkeypatch) -> None
     assert "proposal" not in result
     pg = result["proposal_group"]
     assert len(pg["items"]) == 2
+
+
+@pytest.mark.asyncio
+async def test_propose_installment_creates_single_item_group(monkeypatch: pytest.MonkeyPatch) -> None:
+    from vestry.agents.ledger import tools as ledger_tools
+    from vestry.application.services.proposals import ProposalService
+    from vestry.application.services.proposals_store import InMemoryProposalStore
+    from vestry.orchestrator.tools import create_all_tools
+
+    proposal_service = ProposalService(
+        store=InMemoryProposalStore(),
+        executors={},
+    )
+
+    async def _noop(*_args, **_kwargs) -> None:
+        return None
+
+    monkeypatch.setattr(ledger_tools, "_assert_account_exists", _noop)
+    monkeypatch.setattr(ledger_tools, "_assert_category_exists", _noop)
+    registry = create_all_tools(
+        quant_agent=SimpleNamespace(),
+        scout_agent=SimpleNamespace(),
+        proposal_service=proposal_service,
+    )
+
+    result = await registry.custom_tool_handlers["propose_installment"](
+        {
+            "name": "MacBook installment",
+            "total_amount": 12000,
+            "currency": "HKD",
+            "installments_total": 12,
+            "installment_amount": 1000,
+            "start_date": "2026-04-15",
+            "account_id": "acct_card",
+            "category_id": "category-tech",
+        },
+        session_id="sess-1",
+        actor="dev-token",
+    )
+
+    assert "proposal_group" in result
+    assert result["summary"] == "Create installment proposal"
+    pg = result["proposal_group"]
+    assert pg["group_id"].startswith("grp_")
+    assert len(pg["items"]) == 1
+    assert pg["items"][0]["action_type"] == "create_installment"
+    assert pg["items"][0]["current_revision"]["payload"]["installments_total"] == 12
+    assert pg["items"][0]["current_revision"]["payload"]["account_id"] == "acct_card"
 
 
 @pytest.mark.asyncio

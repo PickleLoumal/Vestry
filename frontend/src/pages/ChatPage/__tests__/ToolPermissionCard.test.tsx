@@ -90,6 +90,87 @@ function buildProposalGroup(tags?: string[]): ProposalGroupView {
   }
 }
 
+function buildMixedProposalGroup(): ProposalGroupView {
+  return {
+    group_id: 'grp_mixed',
+    kind: 'transaction_batch',
+    status: 'pending',
+    title: '2 transactions ready',
+    summary: 'Review income and expense',
+    version: 1,
+    created_at: '2026-04-14T00:00:00Z',
+    approved_at: null,
+    executed_at: null,
+    expires_at: null,
+    items: [
+      {
+        item_id: 'itm_income',
+        display_order: 1,
+        action_type: 'create_transaction',
+        status: 'pending',
+        execution_result: null,
+        legacy_proposal_id: 'prop_income',
+        current_revision: {
+          revision_id: 'rev_income',
+          supersedes_revision_id: null,
+          summary: 'Salary',
+          details: {
+            type_display: 'Income',
+            category_display: '工资',
+            accounts_display: 'From: 汇丰One',
+            date_display: '2026-04-14',
+          },
+          impact_snapshot: {},
+          payload: {
+            type: 'income',
+            amount: 2000,
+            currency: 'HKD',
+            description: '四月工资',
+            date: '2026-04-14',
+            source_account_id: 'acct_income',
+            category_id: 'cat_income',
+            tags: ['固定支出'],
+          },
+          status: 'pending',
+          created_at: '2026-04-14T00:00:00Z',
+        },
+      },
+      {
+        item_id: 'itm_expense',
+        display_order: 2,
+        action_type: 'create_transaction',
+        status: 'pending',
+        execution_result: null,
+        legacy_proposal_id: 'prop_expense',
+        current_revision: {
+          revision_id: 'rev_expense',
+          supersedes_revision_id: null,
+          summary: 'Lunch',
+          details: {
+            type_display: 'Expense',
+            category_display: '餐饮',
+            accounts_display: 'From: 汇丰One',
+            date_display: '2026-04-14',
+          },
+          impact_snapshot: {},
+          payload: {
+            type: 'expense',
+            amount: 450,
+            currency: 'HKD',
+            description: '午餐',
+            date: '2026-04-14',
+            source_account_id: 'acct_expense',
+            category_id: 'cat_expense',
+            tags: ['日常开支'],
+          },
+          status: 'pending',
+          created_at: '2026-04-14T00:00:00Z',
+        },
+      },
+    ],
+  }
+}
+
 describe('ToolPermissionCard proposal tag requirements', () => {
   beforeEach(() => {
     transactionApiMocks.useAccountsForType.mockReturnValue({
@@ -197,5 +278,38 @@ describe('ToolPermissionCard proposal tag requirements', () => {
     const spacerCell = container.querySelector('[data-invoice-footer-spacer]')?.closest('td')
     expect(spacerCell).not.toBeNull()
     expect(spacerCell).toHaveAttribute('colspan', '5')
+  })
+
+  it('renders separate subtotals for income and expense sections in mixed batches', () => {
+    const { container } = render(
+      <ToolPermissionCard
+        proposalGroup={buildMixedProposalGroup()}
+        messageId={42}
+        canAct
+        onApproveProposalGroup={vi.fn()}
+        onRejectProposalGroup={vi.fn()}
+        onEditProposalGroupItem={vi.fn()}
+      />
+    )
+
+    expect(screen.getByText('+2,000 HKD')).toBeInTheDocument()
+    expect(screen.getByText('-450 HKD')).toBeInTheDocument()
+    expect(screen.getAllByText('Subtotal:')).toHaveLength(2)
+    expect(screen.queryByText('Income:')).not.toBeInTheDocument()
+    expect(screen.queryByText('Expense:')).not.toBeInTheDocument()
+    expect(screen.queryByText('Net:')).not.toBeInTheDocument()
+
+    const normalizedText = (container.textContent ?? '').replace(/\s+/g, ' ')
+    expect(normalizedText.indexOf('+2,000 HKD')).toBeGreaterThan(-1)
+    expect(normalizedText.indexOf('Subtotal: 2,000 HKD')).toBeGreaterThan(-1)
+    expect(normalizedText.indexOf('午餐')).toBeGreaterThan(-1)
+    expect(normalizedText.indexOf('-450 HKD')).toBeGreaterThan(-1)
+    expect(normalizedText.indexOf('Subtotal: 450 HKD')).toBeGreaterThan(-1)
+    expect(normalizedText.indexOf('+2,000 HKD')).toBeLessThan(
+      normalizedText.indexOf('Subtotal: 2,000 HKD')
+    )
+    expect(normalizedText.indexOf('Subtotal: 2,000 HKD')).toBeLessThan(normalizedText.indexOf('午餐'))
+    expect(normalizedText.indexOf('-450 HKD')).toBeLessThan(normalizedText.indexOf('Subtotal: 450 HKD'))
+    expect(container.querySelectorAll('[data-section-subtotal-gap]')).toHaveLength(1)
   })
 })

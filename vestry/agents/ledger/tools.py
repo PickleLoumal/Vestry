@@ -988,7 +988,15 @@ def create_ledger_proposal_tools(
         ),
         _function_tool(
             name="propose_installment",
-            description="Prepare an installment plan proposal that requires explicit user approval before execution.",
+            description=(
+                "Prepare an installment plan proposal (installment / 分期 / 分期付款; users may typo "
+                "this as installation in finance chat) that requires explicit user approval before "
+                "execution. Do not call until the required setup fields are known: `name`, "
+                "`total_amount`, `installments_total`, `installment_amount`, `start_date`, and "
+                "`account_id`. When details are missing, use `ask_user_question` only for finite "
+                "choices such as account/category/frequency, and ask plain-text follow-up questions "
+                "for free-form numeric or date fields."
+            ),
             parameters={
                 "type": "object",
                 "properties": {

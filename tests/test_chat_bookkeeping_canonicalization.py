@@ -149,6 +149,45 @@ def test_unified_prompt_instructs_bookkeeping_suggest_before_propose() -> None:
     assert "once per candidate line" in UNIFIED_AGENT_SYSTEM_PROMPT
     assert "recent_matches[].category_path" in UNIFIED_AGENT_SYSTEM_PROMPT
     assert "all lines can use 餐饮" in UNIFIED_AGENT_SYSTEM_PROMPT
+    assert "Budget tags are not categories" in UNIFIED_AGENT_SYSTEM_PROMPT
+    assert "never use 日常开支 / 固定支出 / 意外支出 as category options" in UNIFIED_AGENT_SYSTEM_PROMPT
+
+
+def test_unified_prompt_requires_summarized_transaction_descriptions() -> None:
+    from vestry.orchestrator.prompts.system import UNIFIED_AGENT_SYSTEM_PROMPT
+
+    assert "For `propose_transaction` / `propose_transactions`, always set `description`" in (
+        UNIFIED_AGENT_SYSTEM_PROMPT
+    )
+    assert "short summarized line-item title" in UNIFIED_AGENT_SYSTEM_PROMPT
+    assert "Lightly summarize the user's wording" in UNIFIED_AGENT_SYSTEM_PROMPT
+    assert "Do not include dates, times, amounts, currencies" in UNIFIED_AGENT_SYSTEM_PROMPT
+    assert "三月三十一号工资" in UNIFIED_AGENT_SYSTEM_PROMPT
+    assert "今天买牙膏78" in UNIFIED_AGENT_SYSTEM_PROMPT
+    assert "和朋友吃 Feather & Bone 午餐 438.9" in UNIFIED_AGENT_SYSTEM_PROMPT
+    assert "早餐麦当劳37.5" in UNIFIED_AGENT_SYSTEM_PROMPT
+    assert "洗衣服36" in UNIFIED_AGENT_SYSTEM_PROMPT
+    assert "早餐吃了麦当劳花了60" in UNIFIED_AGENT_SYSTEM_PROMPT
+    assert "`三月工资`" in UNIFIED_AGENT_SYSTEM_PROMPT
+    assert "`牙膏`" in UNIFIED_AGENT_SYSTEM_PROMPT
+    assert "`Feather & Bone 午餐`" in UNIFIED_AGENT_SYSTEM_PROMPT
+    assert "`早餐麦当劳`" in UNIFIED_AGENT_SYSTEM_PROMPT
+    assert "`洗衣`" in UNIFIED_AGENT_SYSTEM_PROMPT
+    assert "`早餐吃了麦当劳`" in UNIFIED_AGENT_SYSTEM_PROMPT
+
+
+def test_unified_prompt_instructs_professional_installment_intake() -> None:
+    from vestry.orchestrator.prompts.system import UNIFIED_AGENT_SYSTEM_PROMPT
+
+    assert "propose_installment" in UNIFIED_AGENT_SYSTEM_PROMPT
+    assert "installation" in UNIFIED_AGENT_SYSTEM_PROMPT
+    assert "installment plan" in UNIFIED_AGENT_SYSTEM_PROMPT
+    assert "Use **`ask_user_question` only for finite choices**" in UNIFIED_AGENT_SYSTEM_PROMPT
+    assert "plain-text follow-up" in UNIFIED_AGENT_SYSTEM_PROMPT
+    assert "total_amount" in UNIFIED_AGENT_SYSTEM_PROMPT
+    assert "installments_total" in UNIFIED_AGENT_SYSTEM_PROMPT
+    assert "installment_amount" in UNIFIED_AGENT_SYSTEM_PROMPT
+    assert "start_date" in UNIFIED_AGENT_SYSTEM_PROMPT
 
 
 @pytest.mark.asyncio

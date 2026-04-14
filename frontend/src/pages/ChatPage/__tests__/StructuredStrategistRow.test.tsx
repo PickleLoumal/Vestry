@@ -82,6 +82,23 @@ vi.mock('../ToolPermissionCard', () => ({
   ),
 }))
 
+vi.mock('../AskQuestionCard', () => ({
+  ASK_USER_QUESTION_TOOL_NAME: 'ask_user_question',
+  AskQuestionCard: ({
+    permission,
+  }: {
+    permission: {
+      callId: string
+      status: string
+      arguments?: { answers?: Record<string, string> }
+    }
+  }) => (
+    <div data-testid={`ask-question-${permission.callId}`}>
+      ask:{permission.status}|{JSON.stringify(permission.arguments?.answers ?? {})}
+    </div>
+  ),
+}))
+
 vi.mock('@/components/widgets', () => ({
   StructuredDocumentRenderer: ({
     parts,
@@ -424,5 +441,118 @@ describe('StructuredStrategistRow', () => {
     )
 
     expect(screen.getByTestId('tool-permission-call-kept')).toBeInTheDocument()
+  })
+
+  it('renders answered ask-user-question cards in the strategist history row', async () => {
+    const { StructuredStrategistRow } = await import('../StructuredStrategistRow')
+
+    render(
+      <StructuredStrategistRow
+        msg={buildMessage({
+          toolPermissions: [
+            {
+              callId: 'call-ask-1',
+              toolName: 'ask_user_question',
+              arguments: {
+                questions: [
+                  {
+                    header: 'Account',
+                    question: 'Which account?',
+                    multiSelect: false,
+                    options: [
+                      { label: 'Checking', description: 'Main' },
+                      { label: 'Credit', description: 'Card' },
+                    ],
+                  },
+                ],
+                answers: { 'Which account?': 'Checking' },
+              },
+              decision: 'allow',
+              status: 'allowed',
+              reason: 'User approved the action.',
+              matchedRule: 'user-decision',
+            },
+          ],
+        })}
+        onFactSelect={vi.fn()}
+        onToolPermissionDecision={vi.fn()}
+      />
+    )
+
+    expect(screen.getByTestId('ask-question-call-ask-1')).toHaveTextContent(
+      'ask:allowed|{"Which account?":"Checking"}'
+    )
+  })
+
+  it('renders answered ask-user-question cards before proposal groups', async () => {
+    const { StructuredStrategistRow } = await import('../StructuredStrategistRow')
+
+    render(
+      <StructuredStrategistRow
+        msg={buildMessage({
+          toolPermissions: [
+            {
+              callId: 'call-ask-1',
+              toolName: 'ask_user_question',
+              arguments: {
+                questions: [
+                  {
+                    header: 'Account',
+                    question: 'Which account?',
+                    multiSelect: false,
+                    options: [
+                      { label: 'Checking', description: 'Main' },
+                      { label: 'Credit', description: 'Card' },
+                    ],
+                  },
+                ],
+                answers: { 'Which account?': 'Checking' },
+              },
+              decision: 'allow',
+              status: 'allowed',
+              reason: 'User approved the action.',
+              matchedRule: 'user-decision',
+            },
+          ],
+        })}
+        onFactSelect={vi.fn()}
+        onToolPermissionDecision={vi.fn()}
+      />
+    )
+
+    const askQuestion = screen.getByTestId('ask-question-call-ask-1')
+    const proposalGroup = screen.getByTestId('proposal-group-group-1')
+
+    expect(
+      askQuestion.compareDocumentPosition(proposalGroup) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+  })
+
+  it('hides resolved ask-user-question echo rows when questions are absent', async () => {
+    const { StructuredStrategistRow } = await import('../StructuredStrategistRow')
+
+    render(
+      <StructuredStrategistRow
+        msg={buildMessage({
+          toolPermissions: [
+            {
+              callId: 'call-ask-echo',
+              toolName: 'ask_user_question',
+              arguments: {
+                answers: { 'Which account?': 'Checking' },
+              },
+              decision: 'allow',
+              status: 'allowed',
+              reason: 'User approved the action.',
+              matchedRule: 'user-decision',
+            },
+          ],
+        })}
+        onFactSelect={vi.fn()}
+        onToolPermissionDecision={vi.fn()}
+      />
+    )
+
+    expect(screen.queryByTestId('ask-question-call-ask-echo')).not.toBeInTheDocument()
   })
 })

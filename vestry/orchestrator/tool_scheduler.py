@@ -5,6 +5,10 @@ import time
 from dataclasses import dataclass
 from typing import Any, Callable, Literal
 
+from vestry.orchestrator.ask_user_question import (
+    ASK_USER_QUESTION_TOOL_NAME,
+    normalize_ask_user_question_arguments,
+)
 from vestry.orchestrator.tool_contract import ToolDef, ToolHandler
 from vestry.orchestrator.tool_policy import PermissionDecision
 from vestry.orchestrator.tool_result_store import FileToolResultStore, prepare_tool_result
@@ -113,6 +117,9 @@ class ToolSchedulerV2:
         index = 0
         while index < len(calls):
             call = calls[index]
+            if _should_defer_proposal_until_after_ask(call, calls[index + 1 :]):
+                index += 1
+                continue
             permission = call.permission
 
             if permission is not None and permission.decision == "deny":
@@ -139,10 +146,33 @@ class ToolSchedulerV2:
                 continue
 
             if permission is not None and permission.decision == "ask":
+                try:
+                    request_arguments = _normalize_permission_request_arguments(call)
+                except Exception as exc:
+                    ordered_events.append(
+                        SchedulerToolStart(
+                            call_id=call.call_id,
+                            tool_name=call.tool_name,
+                            arguments=dict(call.arguments),
+                        )
+                    )
+                    turn_result_chars = self._record_raw_result(
+                        _RawToolExecution(
+                            call=call,
+                            output=_execution_error_output(call.tool_name, exc),
+                            duration_ms=0,
+                        ),
+                        ordered_events=ordered_events,
+                        output_map=pending_output_map,
+                        session_id=session_id,
+                        current_turn_chars=turn_result_chars,
+                    )
+                    index += 1
+                    continue
                 request = {
                     "call_id": call.call_id,
                     "tool_name": call.tool_name,
-                    "arguments": call.arguments,
+                    "arguments": request_arguments,
                     "reason": permission.reason,
                     "matched_rule": permission.rule_id,
                 }
@@ -151,7 +181,7 @@ class ToolSchedulerV2:
                     SchedulerPermissionRequest(
                         call_id=call.call_id,
                         tool_name=call.tool_name,
-                        arguments=call.arguments,
+                        arguments=request_arguments,
                         reason=permission.reason,
                         matched_rule=permission.rule_id,
                     )
@@ -480,6 +510,30 @@ def _execution_error_output(tool_name: str, exc: Exception) -> dict[str, Any]:
         "tool_name": tool_name,
         "summary": f"{tool_name} failed: {exc.__class__.__name__}: {exc}",
     }
+
+
+def _normalize_permission_request_arguments(call: BufferedToolCall) -> dict[str, Any]:
+    if call.tool_name == ASK_USER_QUESTION_TOOL_NAME:
+        return normalize_ask_user_question_arguments(call.arguments)
+    return dict(call.arguments)
+
+
+def _should_defer_proposal_until_after_ask(
+    call: BufferedToolCall,
+    remaining_calls: tuple[BufferedToolCall, ...],
+) -> bool:
+    if not _is_proposal_call(call):
+        return False
+    return any(candidate.tool_name == ASK_USER_QUESTION_TOOL_NAME for candidate in remaining_calls)
+
+
+def _is_proposal_call(call: BufferedToolCall) -> bool:
+    if call.tool_def is not None:
+        if call.tool_def.display.group == "proposal":
+            return True
+        if call.tool_def.display.result_kind == "approval":
+            return True
+    return call.tool_name.startswith("propose_")
 
 
 def _is_concurrent_safe(call: BufferedToolCall) -> bool:
