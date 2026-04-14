@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from pydantic import ValidationError
+import pytest
 
 from vestry.presentation.routers import installments
 from vestry.presentation.schemas import installments as installment_schemas
@@ -41,7 +43,13 @@ def test_settle_request_schemas_include_frequency_and_dates():
     preview_fields = preview_request.model_fields
     settle_fields = settle_request.model_fields
 
-    for field_name in ("frequency", "settle_date", "first_due_date", "first_payment_date"):
+    for field_name in (
+        "frequency",
+        "settle_date",
+        "first_due_date",
+        "first_payment_date",
+        "conversion_context",
+    ):
         assert field_name in preview_fields
         assert field_name in settle_fields
 
@@ -58,11 +66,27 @@ def test_settle_response_schemas_include_timeline_and_confirmation():
     assert confirmation_response is not None
     assert "timeline" in preview_response.model_fields
     assert "confirmation" in settle_response.model_fields
+    assert "adjustment_transaction_id" in settle_response.model_fields
     assert "snapshot" in confirmation_response.model_fields
 
 
 def test_installment_response_schema_includes_frequency():
     assert "frequency" in installment_schemas.InstallmentResponse.model_fields
+
+
+def test_settle_request_rejects_non_preset_tenor_and_conflicting_fee_modes():
+    payload = _payload()
+    payload["installments_total"] = 5
+
+    with pytest.raises(ValidationError):
+        installment_schemas.InstallmentSettleRequest.model_validate(payload)
+
+    conflicting_payload = _payload()
+    conflicting_payload["fee_total"] = 120
+    conflicting_payload["fee_per_period"] = 20
+
+    with pytest.raises(ValidationError):
+        installment_schemas.InstallmentSettleRequest.model_validate(conflicting_payload)
 
 
 def test_settle_preview_returns_confirmation_payload(monkeypatch):
@@ -169,3 +193,59 @@ def test_settle_returns_installment_and_confirmation_snapshot(monkeypatch):
     assert body["installment"]["id"] == "inst-1"
     assert body["first_payment_transaction_id"] == "txn-1"
     assert body["confirmation"]["snapshot"]["timeline"][0]["sequence"] == 1
+
+
+def test_create_installment_passes_frequency_to_repository(monkeypatch):
+    captured: dict[str, object] = {}
+
+    class _Repo:
+        async def create(self, **kwargs):
+            captured.update(kwargs)
+            return {
+                "id": "inst-create-1",
+                "name": kwargs["name"],
+                "total_amount": float(kwargs["total_amount"]),
+                "original_amount": None,
+                "currency": kwargs["currency"],
+                "frequency": kwargs["frequency"],
+                "installments_total": kwargs["installments_total"],
+                "installments_paid": 0,
+                "installment_amount": float(kwargs["installment_amount"]),
+                "fee_total": 0.0,
+                "fee_per_period": 0.0,
+                "start_date": kwargs["start_date"].isoformat(),
+                "next_due_date": kwargs["next_due_date"].isoformat(),
+                "account_id": kwargs["account_id"],
+                "category_id": kwargs["category_id"],
+                "source_transaction_id": None,
+                "status": "active",
+                "auto_post": False,
+                "exclude_from_budget": False,
+                "exclude_from_ei": False,
+                "notes": None,
+            }
+
+    monkeypatch.delenv("VESTRY_API_TOKEN", raising=False)
+    monkeypatch.setattr(installments, "_repo", lambda: _Repo(), raising=False)
+    client = TestClient(_installments_app())
+
+    response = client.post(
+        "/installments",
+        json={
+            "name": "Manual installment",
+            "account_id": "account-1",
+            "category_id": "category-1",
+            "currency": "HKD",
+            "total_amount": 1200,
+            "installments_total": 12,
+            "installment_amount": 100,
+            "frequency": "yearly",
+            "start_date": "2026-04-15",
+            "next_due_date": "2026-05-15",
+            "auto_post": False,
+        },
+        headers={"Authorization": "Bearer dev-token"},
+    )
+
+    assert response.status_code == 200
+    assert captured["frequency"] == "yearly"

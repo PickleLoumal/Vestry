@@ -5,11 +5,37 @@ import { customFetch } from '@/shared/api/fetcher'
 import type {
   InstallmentAutoPostResponse,
   InstallmentListResponse,
-  InstallmentSettlePreviewRequest,
   InstallmentSettlePreviewResponse,
   InstallmentSettleRequest,
   InstallmentSettleResponse,
 } from '@/shared/api/generated/model'
+
+export type InstallmentConversionContextInput = {
+  statement_amount?: number
+  statement_period_start?: string
+  statement_period_end?: string
+  statement_note?: string
+}
+
+export type InstallmentSettleRequestInput = InstallmentSettleRequest & {
+  conversion_context?: InstallmentConversionContextInput
+  exclude_from_budget?: boolean
+  exclude_from_ei?: boolean
+}
+
+export type InstallmentSettlePreviewData = Omit<InstallmentSettlePreviewResponse, 'summary'> & {
+  summary: InstallmentSettlePreviewResponse['summary'] & {
+    fee_total?: number
+    fee_per_period?: number
+    conversion_context?: InstallmentConversionContextInput | null
+    exclude_from_budget?: boolean
+    exclude_from_ei?: boolean
+  }
+}
+
+export type InstallmentSettleResult = InstallmentSettleResponse & {
+  adjustment_transaction_id?: string | null
+}
 
 export const installmentKeys = {
   all: ['installments'] as const,
@@ -36,8 +62,8 @@ export function useInstallments(activeOnly = false) {
 
 export function usePreviewInstallmentSettle() {
   return useMutation({
-    mutationFn: (request: InstallmentSettlePreviewRequest) =>
-      customFetch<InstallmentSettlePreviewResponse>('/installments/settle/preview', {
+    mutationFn: (request: InstallmentSettleRequestInput) =>
+      customFetch<InstallmentSettlePreviewData>('/installments/settle/preview', {
         method: 'POST',
         body: request,
       }),
@@ -48,8 +74,8 @@ export function useSettleInstallment() {
   const queryClient = useQueryClient()
 
   return useMutation({
-    mutationFn: (request: InstallmentSettleRequest) =>
-      customFetch<InstallmentSettleResponse>('/installments/settle', {
+    mutationFn: (request: InstallmentSettleRequestInput) =>
+      customFetch<InstallmentSettleResult>('/installments/settle', {
         method: 'POST',
         body: request,
       }),

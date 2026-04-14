@@ -182,11 +182,26 @@ def test_unified_prompt_instructs_professional_installment_intake() -> None:
     assert "propose_installment" in UNIFIED_AGENT_SYSTEM_PROMPT
     assert "installation" in UNIFIED_AGENT_SYSTEM_PROMPT
     assert "installment plan" in UNIFIED_AGENT_SYSTEM_PROMPT
+    assert "statement-level conversion" in UNIFIED_AGENT_SYSTEM_PROMPT
+    assert "amount or date-range hints" in UNIFIED_AGENT_SYSTEM_PROMPT
+    assert "3 / 6 / 12 / 24" in UNIFIED_AGENT_SYSTEM_PROMPT
+    assert "manual plan creation" in UNIFIED_AGENT_SYSTEM_PROMPT
+    assert "conversion_context" in UNIFIED_AGENT_SYSTEM_PROMPT
     assert "Use **`ask_user_question` only for finite choices**" in UNIFIED_AGENT_SYSTEM_PROMPT
     assert "plain-text follow-up" in UNIFIED_AGENT_SYSTEM_PROMPT
+    assert "multiple rounds of **`ask_user_question`**" in UNIFIED_AGENT_SYSTEM_PROMPT
+    assert "carry forward every previously confirmed installment field" in UNIFIED_AGENT_SYSTEM_PROMPT
+    assert "Do not ask the user to reconfirm account/category/frequency" in UNIFIED_AGENT_SYSTEM_PROMPT
     assert "total_amount" in UNIFIED_AGENT_SYSTEM_PROMPT
     assert "installments_total" in UNIFIED_AGENT_SYSTEM_PROMPT
     assert "installment_amount" in UNIFIED_AGENT_SYSTEM_PROMPT
+
+
+def test_unified_prompt_forbids_fake_installment_recording_claims() -> None:
+    from vestry.orchestrator.prompts.system import UNIFIED_AGENT_SYSTEM_PROMPT
+
+    assert "do not summarize or restate the plan in chat first" in UNIFIED_AGENT_SYSTEM_PROMPT
+    assert "Never claim the installment was prepared or recorded unless `propose_installment` actually ran" in UNIFIED_AGENT_SYSTEM_PROMPT
     assert "start_date" in UNIFIED_AGENT_SYSTEM_PROMPT
 
 

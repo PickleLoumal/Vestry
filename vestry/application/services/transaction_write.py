@@ -28,6 +28,11 @@ from vestry.ledger.repositories.analytics import LedgerAnalyticsRepository
 from vestry.ledger.repositories.base import LedgerRepositoryBase
 from vestry.ledger.tag_query import normalize_transaction_tags_for_write
 
+WRITABLE_SYSTEM_ACCOUNT_PURPOSES = {
+    "reconciliation_contra",
+    "installment_adjustment_contra",
+}
+
 
 class TransactionWriteService(LedgerRepositoryBase):
     """Create/update/delete transactions through the journal write model."""
@@ -462,7 +467,7 @@ class TransactionWriteService(LedgerRepositoryBase):
         ).scalars().all()
         mapped = {row.id: row for row in rows}
         for row in rows:
-            if row.is_system and getattr(row, "system_purpose", None) != "reconciliation_contra":
+            if row.is_system and getattr(row, "system_purpose", None) not in WRITABLE_SYSTEM_ACCOUNT_PURPOSES:
                 raise ValueError("System accounts cannot be used in user transactions")
         missing = [account_id for account_id in account_ids if account_id not in mapped]
         if missing:

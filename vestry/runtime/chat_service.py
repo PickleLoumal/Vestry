@@ -69,6 +69,7 @@ from vestry.runtime import (
 from vestry.runtime.graph_service import GraphRuntimeService
 
 logger = get_logger(__name__)
+
 _FACT_TOKEN_RE = re.compile(r"\{\{FACT:([^}]+)\}\}")
 _FACT_SOURCE_VALUES = {"quant", "calc", "scout"}
 _FACT_KIND_VALUES = {"metric", "price", "ratio", "cashflow", "simulation", "derived"}

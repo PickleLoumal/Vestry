@@ -10,7 +10,17 @@ from datetime import date
 from decimal import Decimal
 from typing import Any
 
+from vestry.application.services.installment_policy import (
+    derive_fee_inputs,
+    normalize_frequency,
+    resolve_fee_amount_for_payment,
+    validate_installment_tenor,
+)
+from vestry.application.services.reconciliation import (
+    ensure_installment_adjustment_contra_account,
+)
 from vestry.application.services.recurring_journal import (
+    build_installment_adjustment_payload,
     build_installment_charge_payload,
 )
 from vestry.application.services.transaction_write import TransactionWriteService
@@ -44,6 +54,56 @@ class InstallmentSettlementPreview:
 
 
 @dataclass(frozen=True)
+class InstallmentConversionContext:
+    statement_amount: Decimal | None
+    statement_period_start: date | None
+    statement_period_end: date | None
+    statement_note: str | None
+
+    @classmethod
+    def from_mapping(
+        cls,
+        payload: dict[str, Any] | None,
+        *,
+        repo: LedgerRepositoryBase,
+    ) -> "InstallmentConversionContext | None":
+        if not payload:
+            return None
+        return cls(
+            statement_amount=(
+                repo._to_decimal(payload["statement_amount"])
+                if payload.get("statement_amount") is not None
+                else None
+            ),
+            statement_period_start=(
+                repo._to_date(payload["statement_period_start"])
+                if payload.get("statement_period_start") is not None
+                else None
+            ),
+            statement_period_end=(
+                repo._to_date(payload["statement_period_end"])
+                if payload.get("statement_period_end") is not None
+                else None
+            ),
+            statement_note=str(payload["statement_note"]).strip()
+            if payload.get("statement_note") is not None
+            else None,
+        )
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "statement_amount": float(self.statement_amount) if self.statement_amount is not None else None,
+            "statement_period_start": (
+                self.statement_period_start.isoformat() if self.statement_period_start is not None else None
+            ),
+            "statement_period_end": (
+                self.statement_period_end.isoformat() if self.statement_period_end is not None else None
+            ),
+            "statement_note": self.statement_note,
+        }
+
+
+@dataclass(frozen=True)
 class InstallmentSettlementCommand:
     name: str
     total_amount: Decimal
@@ -60,6 +120,7 @@ class InstallmentSettlementCommand:
     account_id: str
     category_id: str | None
     source_transaction_id: str | None
+    conversion_context: InstallmentConversionContext | None
     auto_post: bool
     exclude_from_budget: bool
     exclude_from_ei: bool
@@ -68,18 +129,9 @@ class InstallmentSettlementCommand:
     @classmethod
     def from_mapping(cls, payload: dict[str, Any]) -> InstallmentSettlementCommand:
         repo = LedgerRepositoryBase()
-        return cls(
-            name=str(payload["name"]).strip(),
-            total_amount=repo._to_decimal(payload["total_amount"]),
-            original_amount=(
-                repo._to_decimal(payload["original_amount"])
-                if payload.get("original_amount") is not None
-                else None
-            ),
-            currency=str(payload.get("currency") or "HKD").strip().upper(),
-            frequency=normalize_frequency(payload.get("frequency")),
-            installments_total=int(payload["installments_total"]),
-            installment_amount=repo._to_decimal(payload["installment_amount"]),
+        installments_total = validate_installment_tenor(int(payload["installments_total"]))
+        fee_total, fee_per_period = derive_fee_inputs(
+            installments_total=installments_total,
             fee_total=(
                 repo._to_decimal(payload["fee_total"])
                 if payload.get("fee_total") is not None
@@ -90,6 +142,21 @@ class InstallmentSettlementCommand:
                 if payload.get("fee_per_period") is not None
                 else None
             ),
+        )
+        return cls(
+            name=str(payload["name"]).strip(),
+            total_amount=repo._to_decimal(payload["total_amount"]),
+            original_amount=(
+                repo._to_decimal(payload["original_amount"])
+                if payload.get("original_amount") is not None
+                else None
+            ),
+            currency=str(payload.get("currency") or "HKD").strip().upper(),
+            frequency=normalize_frequency(payload.get("frequency")),
+            installments_total=installments_total,
+            installment_amount=repo._to_decimal(payload["installment_amount"]),
+            fee_total=fee_total,
+            fee_per_period=fee_per_period,
             settle_date=repo._to_date(payload.get("settle_date")),
             first_due_date=repo._to_date(payload.get("first_due_date")),
             first_payment_date=(
@@ -100,18 +167,15 @@ class InstallmentSettlementCommand:
             account_id=str(payload["account_id"]),
             category_id=payload.get("category_id"),
             source_transaction_id=payload.get("source_transaction_id"),
+            conversion_context=InstallmentConversionContext.from_mapping(
+                payload.get("conversion_context"),
+                repo=repo,
+            ),
             auto_post=bool(payload.get("auto_post", False)),
             exclude_from_budget=bool(payload.get("exclude_from_budget", False)),
             exclude_from_ei=bool(payload.get("exclude_from_ei", False)),
             notes=payload.get("notes"),
         )
-
-
-def normalize_frequency(frequency: str | None) -> str:
-    normalized = (frequency or "monthly").strip().lower()
-    if normalized in {"weekly", "monthly", "yearly"}:
-        return normalized
-    return "monthly"
 
 
 def add_months(current: date, months: int) -> date:
@@ -144,13 +208,15 @@ def build_preview(
     total_amount: Decimal | None = None,
     account_id: str = "",
     category_id: str | None = None,
+    fee_total: Decimal | None = None,
+    fee_per_period: Decimal | None = None,
+    conversion_context: InstallmentConversionContext | None = None,
     auto_post: bool = False,
     exclude_from_budget: bool = False,
     exclude_from_ei: bool = False,
     notes: str | None = None,
 ) -> InstallmentSettlementPreview:
-    if installments_total <= 0:
-        raise ValueError("installments_total must be positive")
+    validate_installment_tenor(installments_total)
     if installment_amount <= 0:
         raise ValueError("installment_amount must be positive")
 
@@ -190,12 +256,15 @@ def build_preview(
         "total_amount": float(total_amount if total_amount is not None else installment_amount * installments_total),
         "installments_total": installments_total,
         "installment_amount": float(installment_amount),
+        "fee_total": float(fee_total or Decimal("0")),
+        "fee_per_period": float(fee_per_period or Decimal("0")),
         "frequency": normalized_frequency,
         "settle_date": settle_date.isoformat(),
         "first_due_date": first_due_date.isoformat(),
         "first_payment_date": first_payment_date.isoformat() if first_payment_date else None,
         "record_first_payment": record_first_payment,
         "next_due_date": next_due_date.isoformat() if next_due_date else None,
+        "conversion_context": conversion_context.to_dict() if conversion_context is not None else None,
         "auto_post": auto_post,
         "exclude_from_budget": exclude_from_budget,
         "exclude_from_ei": exclude_from_ei,
@@ -226,6 +295,9 @@ class InstallmentSettlementService(LedgerRepositoryBase):
             total_amount=request.total_amount,
             account_id=request.account_id,
             category_id=request.category_id,
+            fee_total=request.fee_total,
+            fee_per_period=request.fee_per_period,
+            conversion_context=request.conversion_context,
             auto_post=request.auto_post,
             exclude_from_budget=request.exclude_from_budget,
             exclude_from_ei=request.exclude_from_ei,
@@ -246,6 +318,9 @@ class InstallmentSettlementService(LedgerRepositoryBase):
             total_amount=request.total_amount,
             account_id=request.account_id,
             category_id=request.category_id,
+            fee_total=request.fee_total,
+            fee_per_period=request.fee_per_period,
+            conversion_context=request.conversion_context,
             auto_post=request.auto_post,
             exclude_from_budget=request.exclude_from_budget,
             exclude_from_ei=request.exclude_from_ei,
@@ -254,8 +329,8 @@ class InstallmentSettlementService(LedgerRepositoryBase):
 
         async with session_scope() as session:
             ledger_id = await self._resolve_ledger_id(session)
-            fx_service = LedgerFxService(self._ledger_id)
-            write_service = TransactionWriteService(self._ledger_id)
+            fx_service = LedgerFxService(str(ledger_id))
+            write_service = TransactionWriteService(str(ledger_id))
             installment = InstallmentModel(
                 ledger_id=ledger_id,
                 name=request.name,
@@ -286,9 +361,34 @@ class InstallmentSettlementService(LedgerRepositoryBase):
             session.add(installment)
             await session.flush()
 
+            account = await session.get(AccountModel, installment.account_id)
+            adjustment_transaction = None
+            if request.conversion_context is not None and account is not None:
+                contra_account = await ensure_installment_adjustment_contra_account(
+                    session,
+                    user_account=account,
+                )
+                adjustment_payload = build_installment_adjustment_payload(
+                    installment_id=self._uuid_str(installment.id) or "",
+                    name=installment.name,
+                    total_amount=installment.total_amount,
+                    currency=installment.currency,
+                    card_account_id=self._uuid_str(account.id) or request.account_id,
+                    contra_account_id=self._uuid_str(contra_account.id) or "",
+                    posted_date=request.settle_date,
+                )
+                result = await write_service.create_transaction(
+                    adjustment_payload,
+                    session=session,
+                    ledger_id=ledger_id,
+                )
+                adjustment_transaction = {
+                    "id": result["transaction"]["id"],
+                    "journal_entry_id": result["transaction"].get("journal_entry_id"),
+                }
+
             first_payment_transaction = None
             if preview.record_first_payment and request.first_payment_date is not None:
-                account = await session.get(AccountModel, installment.account_id)
                 if account is not None:
                     settled_amount = None
                     executed_fx_rate = None
@@ -309,6 +409,12 @@ class InstallmentSettlementService(LedgerRepositoryBase):
                             ledger_id=ledger_id,
                         )
 
+                    fee_amount = resolve_fee_amount_for_payment(
+                        installments_total=installment.installments_total,
+                        payment_number=1,
+                        fee_total=installment.fee_total,
+                        fee_per_period=installment.fee_per_period,
+                    )
                     payload = build_installment_charge_payload(
                         installment_id=self._uuid_str(installment.id) or "",
                         name=installment.name,
@@ -322,8 +428,8 @@ class InstallmentSettlementService(LedgerRepositoryBase):
                         category_id=self._uuid_str(installment.category_id),
                         settled_amount=settled_amount,
                         executed_fx_rate=executed_fx_rate,
-                        fx_fee_amount=installment.fee_per_period if installment.fee_per_period else None,
-                        fx_fee_currency=account.currency if installment.fee_per_period else None,
+                        fx_fee_amount=fee_amount if fee_amount else None,
+                        fx_fee_currency=account.currency if fee_amount else None,
                         fx_rate_source="fx_rates" if executed_fx_rate is not None else None,
                         tags=[],
                         exclude_from_budget=installment.exclude_from_budget,
@@ -359,6 +465,9 @@ class InstallmentSettlementService(LedgerRepositoryBase):
             return {
                 "installment": installment_payload,
                 "record_first_payment": preview.record_first_payment,
+                "adjustment_transaction_id": adjustment_transaction["id"]
+                if adjustment_transaction is not None
+                else None,
                 "first_payment_transaction_id": first_payment_transaction["id"]
                 if first_payment_transaction is not None
                 else None,

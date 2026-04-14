@@ -11,10 +11,9 @@ import {
 } from '@/components/ui/dialog'
 import { Separator } from '@/components/ui/separator'
 import { Spinner } from '@/components/ui/spinner'
-import type {
-  InstallmentSettlePreviewResponse,
-  InstallmentSettleRequest,
-} from '@/shared/api/generated/model'
+
+import type { InstallmentSettlePreviewData, InstallmentSettleRequestInput } from './api'
+import { deriveFeeAllocationPreview } from './installmentPolicy'
 
 function formatMoney(amount: number, currency: string): string {
   const symbol =
@@ -68,8 +67,8 @@ function SummaryRow({
 
 interface InstallmentConfirmationSheetProps {
   open: boolean
-  preview: InstallmentSettlePreviewResponse | null
-  draft: InstallmentSettleRequest | null
+  preview: InstallmentSettlePreviewData | null
+  draft: InstallmentSettleRequestInput | null
   accountLabel?: string
   categoryLabel?: string
   submitError?: string | null
@@ -94,6 +93,14 @@ export function InstallmentConfirmationSheet({
   if (!preview || !draft) return null
 
   const summary = preview.summary
+  const feeMode =
+    draft.fee_total != null ? 'fee_total' : draft.fee_per_period != null ? 'fee_per_period' : 'none'
+  const feePreview = deriveFeeAllocationPreview({
+    feeMode,
+    installmentsTotal: summary.installments_total,
+    feeTotal: String(summary.fee_total ?? ''),
+    feePerPeriod: String(summary.fee_per_period ?? ''),
+  })
   const headlineTone = preview.record_first_payment
     ? 'The first period will be posted immediately at settle.'
     : 'This action only creates the installment setup. The first charge stays pending.'
@@ -114,8 +121,8 @@ export function InstallmentConfirmationSheet({
                   Confirmation Sheet
                 </CardTitle>
                 <p className="text-sm text-zinc-500">
-                  Review the exact posting decision and timeline before persisting the installment
-                  setup.
+                  Review the exact posting decision, fee treatment, and exclusion policy before
+                  persisting the installment setup.
                 </p>
               </div>
 
@@ -148,6 +155,14 @@ export function InstallmentConfirmationSheet({
             <Alert className="border-zinc-200 bg-zinc-50 text-zinc-900">
               <AlertTitle className="text-zinc-900">Settlement decision</AlertTitle>
               <AlertDescription className="text-zinc-600">{headlineTone}</AlertDescription>
+            </Alert>
+
+            <Alert className="border-zinc-200 bg-white text-zinc-900">
+              <AlertTitle className="text-zinc-900">Analytics policy</AlertTitle>
+              <AlertDescription className="text-zinc-600">
+                Original purchases remain counted. The balance-restoring adjustment and future
+                installment charges are excluded from budget and EI.
+              </AlertDescription>
             </Alert>
 
             <div className="grid gap-4 md:grid-cols-4">
@@ -198,6 +213,7 @@ export function InstallmentConfirmationSheet({
                   <SummaryRow label="Account" value={accountLabel ?? summary.account_id} />
                   <SummaryRow label="Category" value={categoryLabel ?? 'Uncategorized'} />
                   <SummaryRow label="Frequency" value={formatFrequencyLabel(summary.frequency)} />
+                  <SummaryRow label="Tenor" value={`${summary.installments_total} periods`} />
                   <SummaryRow label="Settle date" value={formatDateLabel(summary.settle_date)} />
                   <SummaryRow
                     label="First due date"
@@ -212,8 +228,51 @@ export function InstallmentConfirmationSheet({
                     value={summary.auto_post ? 'Enabled' : 'Disabled'}
                   />
                   <SummaryRow
+                    label="Fee mode"
+                    value={
+                      feeMode === 'fee_total'
+                        ? 'Total fee input'
+                        : feeMode === 'fee_per_period'
+                          ? 'Per-period fee input'
+                          : 'No fee'
+                    }
+                  />
+                  <SummaryRow
+                    label="Derived fee per period"
+                    value={formatMoney(feePreview.derivedFeePerPeriod, summary.currency)}
+                  />
+                  <SummaryRow
+                    label="Last period fee"
+                    value={formatMoney(feePreview.lastPeriodFee, summary.currency)}
+                  />
+                  <SummaryRow
+                    label="Future charges excluded"
+                    value={summary.exclude_from_budget || summary.exclude_from_ei ? 'Yes' : 'No'}
+                  />
+                  <SummaryRow
                     label="Source transaction"
                     value={draft.source_transaction_id ?? '—'}
+                  />
+                  <SummaryRow
+                    label="Statement amount"
+                    value={
+                      summary.conversion_context?.statement_amount != null
+                        ? formatMoney(summary.conversion_context.statement_amount, summary.currency)
+                        : '—'
+                    }
+                  />
+                  <SummaryRow
+                    label="Statement period"
+                    value={
+                      summary.conversion_context?.statement_period_start ||
+                      summary.conversion_context?.statement_period_end
+                        ? `${formatDateLabel(summary.conversion_context?.statement_period_start)} to ${formatDateLabel(summary.conversion_context?.statement_period_end)}`
+                        : '—'
+                    }
+                  />
+                  <SummaryRow
+                    label="Statement note"
+                    value={summary.conversion_context?.statement_note ?? '—'}
                   />
                   <SummaryRow label="Notes" value={summary.notes ?? '—'} />
                 </div>
@@ -223,7 +282,8 @@ export function InstallmentConfirmationSheet({
                 <div className="space-y-1">
                   <h3 className="text-lg font-semibold tracking-tight text-zinc-900">Timeline</h3>
                   <p className="text-sm text-zinc-500">
-                    Preview of the installment cadence the backend will create.
+                    Preview of the installment cadence and the fee-bearing charge schedule the
+                    backend will create.
                   </p>
                 </div>
 

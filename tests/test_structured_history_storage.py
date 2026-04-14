@@ -484,7 +484,7 @@ async def test_retrieve_similar_round_trips_structured_fields(memory_service: Me
 
 
 @pytest.mark.asyncio
-async def test_retrieve_context_excludes_tool_permission_decisions_from_memory_context(
+async def test_retrieve_context_keeps_answered_ask_user_question_decisions_in_memory_context(
     memory_service: MemoryService,
 ):
     dim = get_settings().rag_embedding_dim
@@ -512,11 +512,55 @@ async def test_retrieve_context_excludes_tool_permission_decisions_from_memory_c
         Interaction(
             interaction_id=str(uuid.uuid4()),
             session_id=session_id,
+            query="Approved tool permission for ask_user_question.",
+            response_summary="Confirmed Huabei and shopping category for the installment.",
+            tools_used=["ask_user_question"],
+            interaction_kind="tool_permission_decision",
+            interaction_metadata={
+                "call_id": "call-ask-1",
+                "tool_name": "ask_user_question",
+                "decision": "allow",
+                "approved": True,
+            },
+            tool_permissions=[
+                {
+                    "call_id": "call-ask-1",
+                    "tool_name": "ask_user_question",
+                    "decision": "allow",
+                    "status": "allowed",
+                    "arguments": {
+                        "questions": [
+                            {
+                                "header": "账户",
+                                "question": "扣款账户是花呗吗？",
+                                "multiSelect": False,
+                                "options": [
+                                    {"label": "花呗", "description": ""},
+                                    {"label": "招商信用卡", "description": ""},
+                                ],
+                            }
+                        ],
+                        "answers": {"扣款账户是花呗吗？": "花呗"},
+                    },
+                }
+            ],
+            created_at=created_at,
+        )
+    )
+    await memory_service.store_interaction(
+        Interaction(
+            interaction_id=str(uuid.uuid4()),
+            session_id=session_id,
             query="Approved tool permission for propose_transaction.",
             response_summary="Transaction recorded.",
             tools_used=["propose_transaction"],
             interaction_kind="tool_permission_decision",
-            interaction_metadata={"call_id": "call-ask-1"},
+            interaction_metadata={
+                "call_id": "call-proposal-1",
+                "tool_name": "propose_transaction",
+                "decision": "allow",
+                "approved": True,
+            },
             created_at=created_at,
         )
     )
@@ -552,10 +596,17 @@ async def test_retrieve_context_excludes_tool_permission_decisions_from_memory_c
         similarity_threshold=0.0,
     )
 
-    assert [interaction.interaction_kind for interaction in context.session_interactions] == [
-        "chat_turn"
-    ]
-    assert [interaction.query for interaction in context.session_interactions] == [shared_query]
+    assert {
+        interaction.interaction_kind for interaction in context.session_interactions
+    } == {"chat_turn", "tool_permission_decision"}
+    assert {interaction.query for interaction in context.session_interactions} == {
+        shared_query,
+        "Approved tool permission for ask_user_question.",
+    }
+    assert {interaction.response_summary for interaction in context.session_interactions} == {
+        "Runway is healthy.",
+        "Confirmed Huabei and shopping category for the installment.",
+    }
     assert all(
         interaction.interaction_kind in {None, "chat_turn"}
         for interaction in context.similar_interactions
@@ -608,6 +659,83 @@ async def test_tiered_short_memory_counts_and_retrieves_only_chat_turns(
     assert [interaction.query for interaction in short_interactions] == [
         "How is my runway now?"
     ]
+
+    await tiered_memory_service.delete_session(session_id)
+
+
+@pytest.mark.asyncio
+async def test_tiered_retrieve_context_keeps_answered_ask_user_question_decisions(
+    tiered_memory_service: MemoryService,
+):
+    session_id = f"short-tiered-context-{uuid.uuid4().hex[:8]}"
+    created_at = datetime.now(timezone.utc)
+
+    await tiered_memory_service.store_interaction(
+        Interaction(
+            interaction_id=str(uuid.uuid4()),
+            session_id=session_id,
+            query="Create an installment for my Huabei account.",
+            response_summary="Need more installment details.",
+            tools_used=[],
+            interaction_kind="chat_turn",
+            created_at=created_at,
+        )
+    )
+    await tiered_memory_service.store_interaction(
+        Interaction(
+            interaction_id=str(uuid.uuid4()),
+            session_id=session_id,
+            query="Approved tool permission for ask_user_question.",
+            response_summary="Confirmed Huabei as the account.",
+            tools_used=["ask_user_question"],
+            interaction_kind="tool_permission_decision",
+            interaction_metadata={
+                "call_id": "call-ask-ctx-1",
+                "tool_name": "ask_user_question",
+                "decision": "allow",
+                "approved": True,
+            },
+            tool_permissions=[
+                {
+                    "call_id": "call-ask-ctx-1",
+                    "tool_name": "ask_user_question",
+                    "decision": "allow",
+                    "status": "allowed",
+                    "arguments": {
+                        "questions": [
+                            {
+                                "header": "账户",
+                                "question": "扣款账户是花呗吗？",
+                                "multiSelect": False,
+                                "options": [
+                                    {"label": "花呗", "description": ""},
+                                    {"label": "招商信用卡", "description": ""},
+                                ],
+                            }
+                        ],
+                        "answers": {"扣款账户是花呗吗？": "花呗"},
+                    },
+                }
+            ],
+            created_at=created_at,
+        )
+    )
+
+    context = await tiered_memory_service.retrieve_context(
+        session_id=session_id,
+        query="索尼相机分期，总额 3068.06",
+        session_limit=10,
+        similar_limit=0,
+        similarity_threshold=0.0,
+    )
+
+    assert {
+        interaction.interaction_kind for interaction in context.session_interactions
+    } == {"chat_turn", "tool_permission_decision"}
+    assert {interaction.query for interaction in context.session_interactions} == {
+        "Create an installment for my Huabei account.",
+        "Approved tool permission for ask_user_question.",
+    }
 
     await tiered_memory_service.delete_session(session_id)
 

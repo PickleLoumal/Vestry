@@ -95,6 +95,7 @@ async def create_installment(request: InstallmentCreateRequest) -> InstallmentRe
         total_amount=request.total_amount,
         original_amount=request.original_amount,
         currency=request.currency,
+        frequency=request.frequency,
         installments_total=request.installments_total,
         installment_amount=request.installment_amount,
         fee_total=request.fee_total,

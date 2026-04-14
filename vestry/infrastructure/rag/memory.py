@@ -43,6 +43,55 @@ def _filter_chat_turn_interactions(
     ]
 
 
+def _is_answered_ask_user_question_interaction(interaction: Interaction) -> bool:
+    if interaction.interaction_kind != "tool_permission_decision":
+        return False
+
+    metadata = interaction.interaction_metadata
+    if not isinstance(metadata, dict):
+        return False
+    if metadata.get("tool_name") != "ask_user_question":
+        return False
+
+    decision = metadata.get("decision")
+    approved = metadata.get("approved")
+    if decision not in {None, "", "allow"} and approved is not True:
+        return False
+
+    tool_permissions = interaction.tool_permissions
+    if not isinstance(tool_permissions, list):
+        return True
+
+    for permission in tool_permissions:
+        if not isinstance(permission, dict):
+            continue
+        if permission.get("tool_name") != "ask_user_question":
+            continue
+        arguments = permission.get("arguments")
+        if not isinstance(arguments, dict):
+            continue
+        questions = arguments.get("questions")
+        answers = arguments.get("answers")
+        if not isinstance(questions, list) or not questions:
+            continue
+        if not isinstance(answers, dict):
+            continue
+        if any(isinstance(value, str) and value.strip() for value in answers.values()):
+            return True
+    return False
+
+
+def _filter_session_context_interactions(
+    interactions: list[Interaction],
+) -> list[Interaction]:
+    return [
+        interaction
+        for interaction in interactions
+        if _is_chat_turn_kind(interaction.interaction_kind)
+        or _is_answered_ask_user_question_interaction(interaction)
+    ]
+
+
 class MemoryService:
     """
     Conversation memory backed by rag_conversations table.
@@ -1362,7 +1411,7 @@ class MemoryService:
             session_id,
             limit=session_limit,
         )
-        session_history = _filter_chat_turn_interactions(session_history)
+        session_history = _filter_session_context_interactions(session_history)
 
         similar_across_sessions = await self.retrieve_similar(
             query,
@@ -1690,14 +1739,17 @@ class MemoryService:
         """
         # 1. Current session from short-term store
         session_history = await self.retrieve_session_from_short(
-            session_id, limit=session_limit
+            session_id,
+            limit=session_limit,
+            include_non_chat_turns=True,
         )
+        session_history = _filter_session_context_interactions(session_history)
         # Fallback to rag_conversations if short-term is empty
         if not session_history:
             session_history = await self.retrieve_session_history(
                 session_id, limit=session_limit
             )
-            session_history = _filter_chat_turn_interactions(session_history)
+            session_history = _filter_session_context_interactions(session_history)
 
         # 2. Past session digests (time-decayed)
         digests = await self.retrieve_digests(

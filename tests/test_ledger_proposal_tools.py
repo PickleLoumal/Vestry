@@ -149,6 +149,9 @@ async def test_propose_installment_creates_single_item_group(monkeypatch: pytest
     from vestry.application.services.proposals_store import InMemoryProposalStore
     from vestry.orchestrator.tools import create_all_tools
 
+    account_id = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+    category_id = "bbbbbbbb-cccc-dddd-eeee-ffffffffffff"
+
     proposal_service = ProposalService(
         store=InMemoryProposalStore(),
         executors={},
@@ -173,8 +176,8 @@ async def test_propose_installment_creates_single_item_group(monkeypatch: pytest
             "installments_total": 12,
             "installment_amount": 1000,
             "start_date": "2026-04-15",
-            "account_id": "acct_card",
-            "category_id": "category-tech",
+            "account_id": account_id,
+            "category_id": category_id,
         },
         session_id="sess-1",
         actor="dev-token",
@@ -187,7 +190,132 @@ async def test_propose_installment_creates_single_item_group(monkeypatch: pytest
     assert len(pg["items"]) == 1
     assert pg["items"][0]["action_type"] == "create_installment"
     assert pg["items"][0]["current_revision"]["payload"]["installments_total"] == 12
-    assert pg["items"][0]["current_revision"]["payload"]["account_id"] == "acct_card"
+    assert pg["items"][0]["current_revision"]["payload"]["account_id"] == account_id
+
+
+@pytest.mark.asyncio
+async def test_propose_installment_statement_conversion_uses_settle_action(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from vestry.agents.ledger import tools as ledger_tools
+    from vestry.application.services.proposals import ProposalService
+    from vestry.application.services.proposals_store import InMemoryProposalStore
+    from vestry.orchestrator.tools import create_all_tools
+
+    account_id = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+
+    proposal_service = ProposalService(
+        store=InMemoryProposalStore(),
+        executors={},
+    )
+
+    async def _noop(*_args, **_kwargs) -> None:
+        return None
+
+    monkeypatch.setattr(ledger_tools, "_assert_account_exists", _noop)
+    monkeypatch.setattr(ledger_tools, "_assert_category_exists", _noop)
+    registry = create_all_tools(
+        quant_agent=SimpleNamespace(),
+        scout_agent=SimpleNamespace(),
+        proposal_service=proposal_service,
+    )
+
+    result = await registry.custom_tool_handlers["propose_installment"](
+        {
+            "name": "March statement installment",
+            "total_amount": 3099,
+            "currency": "HKD",
+            "installments_total": 3,
+            "installment_amount": 1033,
+            "account_id": account_id,
+            "settle_date": "2026-04-14",
+            "first_due_date": "2026-04-10",
+            "first_payment_date": "2026-04-14",
+            "conversion_context": {
+                "statement_amount": 3000,
+                "statement_period_start": "2026-03-01",
+                "statement_period_end": "2026-03-31",
+                "statement_note": "March card statement",
+            },
+        },
+        session_id="sess-1",
+        actor="dev-token",
+    )
+
+    pg = result["proposal_group"]
+    assert pg["items"][0]["action_type"] == "settle_installment"
+    assert pg["items"][0]["current_revision"]["payload"]["conversion_context"]["statement_note"] == (
+        "March card statement"
+    )
+
+
+@pytest.mark.asyncio
+async def test_propose_installment_resolves_account_and_category_labels(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from vestry.agents.ledger import tools as ledger_tools
+    from vestry.application.services.proposals import ProposalService
+    from vestry.application.services.proposals_store import InMemoryProposalStore
+    from vestry.orchestrator.tools import create_all_tools
+
+    account_id = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+    category_id = "bbbbbbbb-cccc-dddd-eeee-ffffffffffff"
+
+    class FakeRepo:
+        async def get_all_accounts(self) -> list[dict[str, str]]:
+            return [{"id": account_id, "name": "花呗"}]
+
+        async def get_categories(self) -> list[dict[str, str]]:
+            return [
+                {
+                    "id": category_id,
+                    "name": "学习",
+                    "full_path": "购物 / 学习",
+                    "type": "expense",
+                }
+            ]
+
+    def _fake_repo() -> FakeRepo:
+        return FakeRepo()
+
+    proposal_service = ProposalService(
+        store=InMemoryProposalStore(),
+        executors={},
+    )
+
+    async def _noop(*_args, **_kwargs) -> None:
+        return None
+
+    monkeypatch.setattr(ledger_tools, "LedgerTransactionRepository", _fake_repo)
+    monkeypatch.setattr(ledger_tools, "_assert_account_exists", _noop)
+    monkeypatch.setattr(ledger_tools, "_assert_category_exists", _noop)
+    registry = create_all_tools(
+        quant_agent=SimpleNamespace(),
+        scout_agent=SimpleNamespace(),
+        proposal_service=proposal_service,
+    )
+
+    result = await registry.custom_tool_handlers["propose_installment"](
+        {
+            "name": "索尼相机分期",
+            "total_amount": 3068.06,
+            "currency": "HKD",
+            "installments_total": 12,
+            "installment_amount": 255.67,
+            "start_date": "2026-04-08",
+            "account_id": "花呗",
+            "category_id": "购物 / 学习",
+        },
+        session_id="sess-1",
+        actor="dev-token",
+    )
+
+    payload = result["proposal_group"]["items"][0]["current_revision"]["payload"]
+    details = result["proposal_group"]["items"][0]["current_revision"]["details"]
+    assert payload["account_id"] == account_id
+    assert payload["category_id"] == category_id
+    assert details["account_display"] == "花呗"
+    assert details["category_display"] == "购物 / 学习"
 
 
 @pytest.mark.asyncio

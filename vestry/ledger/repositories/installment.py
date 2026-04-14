@@ -11,6 +11,12 @@ from typing import Any
 
 from sqlalchemy import select
 
+from vestry.application.services.installment_policy import (
+    derive_fee_inputs,
+    normalize_frequency,
+    resolve_fee_amount_for_payment,
+    validate_installment_tenor,
+)
 from vestry.application.services.recurring_journal import (
     build_installment_charge_payload,
 )
@@ -81,18 +87,25 @@ class LedgerInstallmentRepository(LedgerRepositoryBase):
     ) -> dict[str, Any]:
         async with session_scope() as session:
             ledger_id = await self._resolve_ledger_id(session)
+            validated_tenor = validate_installment_tenor(installments_total)
+            normalized_frequency = normalize_frequency(frequency)
+            derived_fee_total, derived_fee_per_period = derive_fee_inputs(
+                installments_total=validated_tenor,
+                fee_total=fee_total,
+                fee_per_period=fee_per_period,
+            )
             row = InstallmentModel(
                 ledger_id=ledger_id,
                 name=name,
                 total_amount=total_amount,
                 original_amount=original_amount,
                 currency=currency.upper(),
-                frequency=self._normalize_frequency(frequency),
-                installments_total=installments_total,
+                frequency=normalized_frequency,
+                installments_total=validated_tenor,
                 installments_paid=0,
                 installment_amount=installment_amount,
-                fee_total=fee_total or Decimal("0"),
-                fee_per_period=fee_per_period or Decimal("0"),
+                fee_total=derived_fee_total,
+                fee_per_period=derived_fee_per_period,
                 start_date=start_date,
                 next_due_date=next_due_date,
                 account_id=self._coerce_uuid(account_id),
@@ -136,19 +149,30 @@ class LedgerInstallmentRepository(LedgerRepositoryBase):
                     if key == "currency":
                         setattr(row, key, str(value).upper())
                     elif key == "frequency":
-                        setattr(row, key, self._normalize_frequency(value))
+                        setattr(row, key, normalize_frequency(value))
                     else:
                         setattr(row, key, value)
                 elif key in allowed_decimal and value is not None:
                     setattr(row, key, Decimal(str(value)))
                 elif key in allowed_int and value is not None:
-                    setattr(row, key, int(value))
+                    setattr(row, key, validate_installment_tenor(int(value)))
                 elif key in allowed_bool and value is not None:
                     setattr(row, key, bool(value))
                 elif key in allowed_date:
                     setattr(row, key, value)
                 elif key in allowed_uuid:
                     setattr(row, key, self._coerce_uuid(value))
+
+            if "fee_total" in changes or "fee_per_period" in changes or "installments_total" in changes:
+                derived_fee_total, derived_fee_per_period = derive_fee_inputs(
+                    installments_total=row.installments_total,
+                    fee_total=row.fee_total,
+                    fee_per_period=(
+                        None if "fee_total" in changes and changes.get("fee_total") is not None else row.fee_per_period
+                    ),
+                )
+                row.fee_total = derived_fee_total
+                row.fee_per_period = derived_fee_per_period
 
             await session.flush()
             return self._to_dict(row)
@@ -206,8 +230,14 @@ class LedgerInstallmentRepository(LedgerRepositoryBase):
                 category_id=self._uuid_str(row.category_id),
                 settled_amount=settled_amount,
                 executed_fx_rate=executed_fx_rate,
-                fx_fee_amount=row.fee_per_period if row.fee_per_period else None,
-                fx_fee_currency=account.currency if row.fee_per_period else None,
+                fx_fee_amount=resolve_fee_amount_for_payment(
+                    installments_total=row.installments_total,
+                    payment_number=next_payment_number,
+                    fee_total=row.fee_total,
+                    fee_per_period=row.fee_per_period,
+                )
+                or None,
+                fx_fee_currency=account.currency if row.fee_total else None,
                 fx_rate_source="fx_rates" if executed_fx_rate is not None else None,
                 tags=[],
                 exclude_from_budget=row.exclude_from_budget,
@@ -304,8 +334,14 @@ class LedgerInstallmentRepository(LedgerRepositoryBase):
                     category_id=self._uuid_str(row.category_id),
                     settled_amount=settled_amount,
                     executed_fx_rate=executed_fx_rate,
-                    fx_fee_amount=row.fee_per_period if row.fee_per_period else None,
-                    fx_fee_currency=account.currency if row.fee_per_period else None,
+                    fx_fee_amount=resolve_fee_amount_for_payment(
+                        installments_total=row.installments_total,
+                        payment_number=next_payment_number,
+                        fee_total=row.fee_total,
+                        fee_per_period=row.fee_per_period,
+                    )
+                    or None,
+                    fx_fee_currency=account.currency if row.fee_total else None,
                     fx_rate_source="fx_rates" if executed_fx_rate is not None else None,
                     tags=[],
                     exclude_from_budget=row.exclude_from_budget,
@@ -385,10 +421,7 @@ class LedgerInstallmentRepository(LedgerRepositoryBase):
         return self._add_months(current, 1)
 
     def _normalize_frequency(self, frequency: str | None) -> str:
-        normalized = (frequency or "monthly").strip().lower()
-        if normalized in {"weekly", "monthly", "yearly"}:
-            return normalized
-        return "monthly"
+        return normalize_frequency(frequency)
 
     def _add_months(self, current: date, months: int) -> date:
         month_index = current.month - 1 + months

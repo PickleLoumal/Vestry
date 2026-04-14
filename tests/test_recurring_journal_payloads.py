@@ -4,6 +4,7 @@ from datetime import date
 from decimal import Decimal
 
 from vestry.application.services.recurring_journal import (
+    build_installment_adjustment_payload,
     build_installment_charge_payload,
     build_subscription_charge_payload,
 )
@@ -85,3 +86,25 @@ def test_installment_payload_keeps_payment_number_and_fee() -> None:
     assert payload["fx_fee_currency"] == "HKD"
     assert payload["category_id"] == "category-hardware"
     assert "category_name" not in payload
+
+
+def test_installment_adjustment_payload_restores_card_balance_and_is_excluded() -> None:
+    payload = build_installment_adjustment_payload(
+        installment_id="inst-1",
+        name="March statement conversion",
+        total_amount=Decimal("3000"),
+        currency="HKD",
+        card_account_id="account-card",
+        contra_account_id="contra-installment",
+        posted_date=date(2026, 4, 14),
+    )
+
+    assert payload["type"] == "transfer"
+    assert payload["entry_kind"] == "installment_adjustment"
+    assert payload["source_account_id"] == "contra-installment"
+    assert payload["destination_account_id"] == "account-card"
+    assert payload["amount"] == Decimal("3000")
+    assert payload["currency"] == "HKD"
+    assert payload["exclude_from_budget"] is True
+    assert payload["exclude_from_ei"] is True
+    assert payload["description"] == "Installment adjustment: March statement conversion"

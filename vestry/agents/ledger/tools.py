@@ -4,6 +4,7 @@ Proposal-based ledger write tools for the unified Responses agent.
 
 from __future__ import annotations
 
+import json
 import re
 from collections.abc import Awaitable, Callable
 from contextlib import contextmanager
@@ -15,6 +16,11 @@ from typing import Any
 
 from vestry.application.services.bookkeeping_defaults import BookkeepingDefaultsService
 from vestry.application.services.habit import HabitService
+from vestry.application.services.installment_policy import validate_installment_tenor
+from vestry.application.services.installments import (
+    InstallmentSettlementCommand,
+    InstallmentSettlementService,
+)
 from vestry.application.services.proposal_models import grouped_tool_result
 from vestry.application.services.proposals import (
     ProposalRevisionContent,
@@ -85,15 +91,23 @@ def _function_tool(
 
 
 async def _assert_account_exists(account_id: str) -> None:
+    try:
+        account_uuid = TransactionWriteService()._coerce_uuid(account_id)
+    except ValueError:
+        raise
     async with session_scope() as session:
-        row = await session.get(AccountModel, TransactionWriteService()._coerce_uuid(account_id))
+        row = await session.get(AccountModel, account_uuid)
         if row is None:
             raise ValueError("Account not found")
 
 
 async def _assert_category_exists(category_id: str) -> None:
+    try:
+        category_uuid = TransactionWriteService()._coerce_uuid(category_id)
+    except ValueError:
+        raise
     async with session_scope() as session:
-        row = await session.get(CategoryModel, TransactionWriteService()._coerce_uuid(category_id))
+        row = await session.get(CategoryModel, category_uuid)
         if row is None:
             raise ValueError("Category not found")
 
@@ -383,6 +397,43 @@ async def _resolve_transaction_references(
     return resolved_arguments, accounts, categories
 
 
+async def _resolve_installment_references(
+    arguments: dict[str, Any],
+) -> tuple[dict[str, Any], list[dict[str, Any]], list[dict[str, Any]]]:
+    resolved_arguments = dict(arguments)
+    repo = LedgerTransactionRepository()
+    accounts: list[dict[str, Any]] = []
+    categories: list[dict[str, Any]] = []
+
+    async def _load_reference_rows() -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+        nonlocal accounts, categories
+        if not accounts:
+            accounts = await repo.get_all_accounts()
+        if not categories:
+            categories = await repo.get_categories()
+        return accounts, categories
+
+    account_reference = str(arguments.get("account_id") or "").strip()
+    if account_reference and not _is_uuid_reference(account_reference):
+        accounts, categories = await _load_reference_rows()
+        matched_account = _match_account_reference(account_reference, accounts)
+        if matched_account is not None and matched_account.get("id"):
+            resolved_arguments["account_id"] = str(matched_account["id"])
+
+    category_reference = str(arguments.get("category_id") or "").strip()
+    if category_reference and not _is_uuid_reference(category_reference):
+        accounts, categories = await _load_reference_rows()
+        matched_category = _match_category_reference(
+            category_reference,
+            categories,
+            transaction_type="expense",
+        )
+        if matched_category is not None and matched_category.get("id"):
+            resolved_arguments["category_id"] = str(matched_category["id"])
+
+    return resolved_arguments, accounts, categories
+
+
 def _proposal_output(record, *, summary: str) -> dict[str, Any]:
     payload = record.model_dump(mode="json")
     return {
@@ -442,6 +493,27 @@ PROPOSAL_EDITABLE_FIELDS: dict[str, tuple[str, ...]] = {
         "fee_total",
         "fee_per_period",
         "source_transaction_id",
+        "auto_post",
+        "exclude_from_budget",
+        "exclude_from_ei",
+        "notes",
+    ),
+    "settle_installment": (
+        "name",
+        "total_amount",
+        "currency",
+        "frequency",
+        "installments_total",
+        "installment_amount",
+        "fee_total",
+        "fee_per_period",
+        "settle_date",
+        "first_due_date",
+        "first_payment_date",
+        "account_id",
+        "category_id",
+        "source_transaction_id",
+        "conversion_context",
         "auto_post",
         "exclude_from_budget",
         "exclude_from_ei",
@@ -536,6 +608,29 @@ async def _installment_revision_content(
     )
 
 
+async def _installment_settlement_revision_content(
+    payload: dict[str, Any],
+    previous_revision,
+) -> ProposalRevisionContent:
+    summary = str(payload.get("name") or previous_revision.summary or "Installment conversion").strip()
+    conversion_context = payload.get("conversion_context") or {}
+    return ProposalRevisionContent(
+        summary=summary or "Installment conversion",
+        details={
+            "name": str(payload.get("name") or ""),
+            "currency": str(payload.get("currency") or "HKD"),
+            "frequency": str(payload.get("frequency") or "monthly"),
+            "settle_date": str(payload.get("settle_date") or ""),
+            "first_due_date": str(payload.get("first_due_date") or ""),
+            "first_payment_date": str(payload.get("first_payment_date") or ""),
+            "account_id": str(payload.get("account_id") or ""),
+            "category_id": str(payload.get("category_id") or ""),
+            "conversion_context": dict(conversion_context) if isinstance(conversion_context, dict) else {},
+        },
+        impact_snapshot={"total_amount": payload.get("total_amount")},
+    )
+
+
 async def _savings_transfer_revision_content(
     payload: dict[str, Any],
     previous_revision,
@@ -596,6 +691,7 @@ async def _normalize_subscription_payload(payload: dict[str, Any]) -> dict[str, 
 async def _normalize_installment_payload(payload: dict[str, Any]) -> dict[str, Any]:
     if float(payload.get("total_amount", 0)) <= 0:
         raise ValueError("total_amount must be positive")
+    validate_installment_tenor(int(payload["installments_total"]))
     await _assert_account_exists(str(payload.get("account_id") or ""))
     if payload.get("category_id"):
         await _assert_category_exists(str(payload["category_id"]))
@@ -603,6 +699,39 @@ async def _normalize_installment_payload(payload: dict[str, Any]) -> dict[str, A
     if payload.get("next_due_date"):
         date.fromisoformat(str(payload["next_due_date"]))
     return dict(payload)
+
+
+async def _normalize_settle_installment_payload(payload: dict[str, Any]) -> dict[str, Any]:
+    command = InstallmentSettlementCommand.from_mapping(payload)
+    await _assert_account_exists(command.account_id)
+    if command.category_id:
+        await _assert_category_exists(command.category_id)
+    return {
+        "name": command.name,
+        "total_amount": float(command.total_amount),
+        "original_amount": float(command.original_amount) if command.original_amount is not None else None,
+        "currency": command.currency,
+        "frequency": command.frequency,
+        "installments_total": command.installments_total,
+        "installment_amount": float(command.installment_amount),
+        "fee_total": float(command.fee_total) if command.fee_total is not None else None,
+        "fee_per_period": float(command.fee_per_period) if command.fee_per_period is not None else None,
+        "settle_date": command.settle_date.isoformat(),
+        "first_due_date": command.first_due_date.isoformat(),
+        "first_payment_date": (
+            command.first_payment_date.isoformat() if command.first_payment_date is not None else None
+        ),
+        "account_id": command.account_id,
+        "category_id": command.category_id,
+        "source_transaction_id": command.source_transaction_id,
+        "conversion_context": (
+            command.conversion_context.to_dict() if command.conversion_context is not None else None
+        ),
+        "auto_post": command.auto_post,
+        "exclude_from_budget": command.exclude_from_budget,
+        "exclude_from_ei": command.exclude_from_ei,
+        "notes": command.notes,
+    }
 
 
 async def _normalize_savings_transfer_payload(payload: dict[str, Any]) -> dict[str, Any]:
@@ -713,6 +842,10 @@ def create_default_proposal_service() -> ProposalService:
             notes=str(payload["notes"]) if payload.get("notes") is not None else None,
         )
 
+    async def _settle_installment(payload: dict[str, Any]) -> dict[str, Any]:
+        service = InstallmentSettlementService()
+        return await service.settle(InstallmentSettlementCommand.from_mapping(payload))
+
     async def _savings_transfer(payload: dict[str, Any]) -> dict[str, Any]:
         repo = LedgerPiggyBankRepository()
         direction = str(payload.get("direction") or "add").lower()
@@ -750,6 +883,7 @@ def create_default_proposal_service() -> ProposalService:
             "create_budget": _create_budget,
             "create_subscription": _create_subscription,
             "create_installment": _create_installment,
+            "settle_installment": _settle_installment,
             "savings_transfer": _savings_transfer,
         },
         revision_builders={
@@ -757,6 +891,7 @@ def create_default_proposal_service() -> ProposalService:
             "create_budget": _budget_revision_content,
             "create_subscription": _subscription_revision_content,
             "create_installment": _installment_revision_content,
+            "settle_installment": _installment_settlement_revision_content,
             "savings_transfer": _savings_transfer_revision_content,
         },
         payload_normalizers={
@@ -764,6 +899,7 @@ def create_default_proposal_service() -> ProposalService:
             "create_budget": _normalize_budget_payload,
             "create_subscription": _normalize_subscription_payload,
             "create_installment": _normalize_installment_payload,
+            "settle_installment": _normalize_settle_installment_payload,
             "savings_transfer": _normalize_savings_transfer_payload,
         },
         editable_fields=PROPOSAL_EDITABLE_FIELDS,
@@ -974,7 +1110,7 @@ def create_ledger_proposal_tools(
                     "currency": {"type": "string", "default": "HKD"},
                     "frequency": {
                         "type": "string",
-                        "enum": ["weekly", "monthly", "quarterly", "yearly"],
+                        "enum": ["weekly", "monthly", "yearly"],
                     },
                     "next_billing_date": {"type": "string"},
                     "category_id": {"type": "string"},
@@ -991,11 +1127,14 @@ def create_ledger_proposal_tools(
             description=(
                 "Prepare an installment plan proposal (installment / 分期 / 分期付款; users may typo "
                 "this as installation in finance chat) that requires explicit user approval before "
-                "execution. Do not call until the required setup fields are known: `name`, "
-                "`total_amount`, `installments_total`, `installment_amount`, `start_date`, and "
-                "`account_id`. When details are missing, use `ask_user_question` only for finite "
-                "choices such as account/category/frequency, and ask plain-text follow-up questions "
-                "for free-form numeric or date fields."
+                "execution. Support both manual plan creation and statement-level conversion. "
+                "Manual setup needs `name`, `total_amount`, `installments_total`, "
+                "`installment_amount`, `start_date`, and `account_id`. Statement conversion should "
+                "carry `conversion_context` plus `settle_date` and `first_due_date`; "
+                "`first_payment_date` is optional. Use bank-style preset tenors only: 3 / 6 / 12 / "
+                "24. When details are missing, use `ask_user_question` only for finite choices "
+                "such as account/category/frequency, and ask plain-text follow-up questions for "
+                "free-form numeric or date fields."
             ),
             parameters={
                 "type": "object",
@@ -1007,16 +1146,28 @@ def create_ledger_proposal_tools(
                         "type": "string",
                         "enum": ["weekly", "monthly", "quarterly", "yearly"],
                     },
-                    "installments_total": {"type": "integer"},
+                    "installments_total": {"type": "integer", "enum": [3, 6, 12, 24]},
                     "installment_amount": {"type": "number"},
                     "start_date": {"type": "string"},
                     "next_due_date": {"type": "string"},
+                    "settle_date": {"type": "string"},
+                    "first_due_date": {"type": "string"},
+                    "first_payment_date": {"type": "string"},
                     "account_id": {"type": "string"},
                     "category_id": {"type": "string"},
                     "original_amount": {"type": "number"},
                     "fee_total": {"type": "number"},
                     "fee_per_period": {"type": "number"},
                     "source_transaction_id": {"type": "string"},
+                    "conversion_context": {
+                        "type": "object",
+                        "properties": {
+                            "statement_amount": {"type": "number"},
+                            "statement_period_start": {"type": "string"},
+                            "statement_period_end": {"type": "string"},
+                            "statement_note": {"type": "string"},
+                        },
+                    },
                     "auto_post": {"type": "boolean", "default": False},
                     "exclude_from_budget": {"type": "boolean", "default": False},
                     "exclude_from_ei": {"type": "boolean", "default": False},
@@ -1289,33 +1440,81 @@ def create_ledger_proposal_tools(
             session_id=session_id or _current_runtime_context().session_id,
             actor=actor or _current_runtime_context().actor,
         )
-        if float(arguments.get("total_amount", 0)) <= 0:
+        resolved_arguments, _accounts, _categories = await _resolve_installment_references(
+            arguments
+        )
+        if float(resolved_arguments.get("total_amount", 0)) <= 0:
             raise ValueError("total_amount must be positive")
-        await _assert_account_exists(str(arguments.get("account_id") or ""))
-        if arguments.get("category_id"):
-            await _assert_category_exists(str(arguments["category_id"]))
-        date.fromisoformat(str(arguments["start_date"]))
-        if arguments.get("next_due_date"):
-            date.fromisoformat(str(arguments["next_due_date"]))
+        await _assert_account_exists(str(resolved_arguments.get("account_id") or ""))
+        if resolved_arguments.get("category_id"):
+            await _assert_category_exists(str(resolved_arguments["category_id"]))
+        is_statement_conversion = bool(resolved_arguments.get("conversion_context"))
+        if is_statement_conversion:
+            date.fromisoformat(str(resolved_arguments["settle_date"]))
+            date.fromisoformat(str(resolved_arguments["first_due_date"]))
+            if resolved_arguments.get("first_payment_date"):
+                date.fromisoformat(str(resolved_arguments["first_payment_date"]))
+            action_type = "settle_installment"
+            kind = "settle_installment"
+            title = "1 installment conversion ready"
+            group_summary = "Review and approve the installment conversion below."
+            tool_summary = "Create installment conversion proposal"
+            details = {
+                "name": str(resolved_arguments.get("name") or ""),
+                "currency": str(resolved_arguments.get("currency") or "HKD"),
+                "frequency": str(resolved_arguments.get("frequency") or "monthly"),
+                "settle_date": str(resolved_arguments.get("settle_date") or ""),
+                "first_due_date": str(resolved_arguments.get("first_due_date") or ""),
+                "first_payment_date": str(resolved_arguments.get("first_payment_date") or ""),
+                "account_id": str(resolved_arguments.get("account_id") or ""),
+                "account_display": _account_display_name(
+                    str(resolved_arguments.get("account_id") or ""),
+                    _accounts,
+                ),
+                "category_id": str(resolved_arguments.get("category_id") or ""),
+                "category_display": _category_display_name(
+                    str(resolved_arguments.get("category_id") or ""),
+                    _categories,
+                ),
+                "conversion_context": dict(resolved_arguments.get("conversion_context") or {}),
+            }
+        else:
+            date.fromisoformat(str(resolved_arguments["start_date"]))
+            if resolved_arguments.get("next_due_date"):
+                date.fromisoformat(str(resolved_arguments["next_due_date"]))
+            action_type = "create_installment"
+            kind = "create_installment"
+            title = "1 installment ready"
+            group_summary = "Review and approve the installment below."
+            tool_summary = "Create installment proposal"
+            details = {
+                "name": str(resolved_arguments.get("name") or ""),
+                "currency": str(resolved_arguments.get("currency") or "HKD"),
+                "frequency": str(resolved_arguments.get("frequency") or "monthly"),
+                "start_date": str(resolved_arguments.get("start_date") or ""),
+                "next_due_date": str(resolved_arguments.get("next_due_date") or ""),
+                "account_id": str(resolved_arguments.get("account_id") or ""),
+                "account_display": _account_display_name(
+                    str(resolved_arguments.get("account_id") or ""),
+                    _accounts,
+                ),
+                "category_id": str(resolved_arguments.get("category_id") or ""),
+                "category_display": _category_display_name(
+                    str(resolved_arguments.get("category_id") or ""),
+                    _categories,
+                ),
+            }
         return await _grouped_single_item_result(
             context=context,
-            action_type="create_installment",
-            kind="create_installment",
-            title="1 installment ready",
-            group_summary="Review and approve the installment below.",
-            item_summary=str(arguments.get("name") or "Installment").strip() or "Installment",
-            tool_summary="Create installment proposal",
-            payload=dict(arguments),
-            details={
-                "name": str(arguments.get("name") or ""),
-                "currency": str(arguments.get("currency") or "HKD"),
-                "frequency": str(arguments.get("frequency") or "monthly"),
-                "start_date": str(arguments.get("start_date") or ""),
-                "next_due_date": str(arguments.get("next_due_date") or ""),
-                "account_id": str(arguments.get("account_id") or ""),
-                "category_id": str(arguments.get("category_id") or ""),
-            },
-            impact_snapshot={"total_amount": arguments.get("total_amount")},
+            action_type=action_type,
+            kind=kind,
+            title=title,
+            group_summary=group_summary,
+            item_summary=str(resolved_arguments.get("name") or "Installment").strip() or "Installment",
+            tool_summary=tool_summary,
+            payload=dict(resolved_arguments),
+            details=details,
+            impact_snapshot={"total_amount": resolved_arguments.get("total_amount")},
         )
 
     async def propose_savings_transfer(

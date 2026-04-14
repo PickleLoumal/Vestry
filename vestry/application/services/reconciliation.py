@@ -21,6 +21,7 @@ from vestry.ledger.services.installment_exposure import (
 )
 
 RECONCILIATION_CONTRA = "reconciliation_contra"
+INSTALLMENT_ADJUSTMENT_CONTRA = "installment_adjustment_contra"
 
 
 class ReconciliationError(Exception):
@@ -61,22 +62,24 @@ def reconciliation_row_to_dict(row: AccountReconciliationModel) -> dict[str, Any
     }
 
 
-async def ensure_reconciliation_contra_account(
+async def ensure_linked_system_account(
     session,
     *,
     user_account: AccountModel,
+    system_purpose: str,
+    label_prefix: str,
 ) -> AccountModel:
     result = await session.execute(
         select(AccountModel).where(
             AccountModel.linked_account_id == user_account.id,
             AccountModel.is_system.is_(True),
-            AccountModel.system_purpose == RECONCILIATION_CONTRA,
+            AccountModel.system_purpose == system_purpose,
         )
     )
     existing = result.scalars().first()
     if existing is not None:
         return existing
-    label = f"Reconciliation · {user_account.name}"[:250]
+    label = f"{label_prefix} · {user_account.name}"[:250]
     row = AccountModel(
         ledger_id=user_account.ledger_id,
         name=label,
@@ -86,12 +89,38 @@ async def ensure_reconciliation_contra_account(
         include_in_net_worth=False,
         display_order=9_999_999,
         is_system=True,
-        system_purpose=RECONCILIATION_CONTRA,
+        system_purpose=system_purpose,
         linked_account_id=user_account.id,
     )
     session.add(row)
     await session.flush()
     return row
+
+
+async def ensure_reconciliation_contra_account(
+    session,
+    *,
+    user_account: AccountModel,
+) -> AccountModel:
+    return await ensure_linked_system_account(
+        session,
+        user_account=user_account,
+        system_purpose=RECONCILIATION_CONTRA,
+        label_prefix="Reconciliation",
+    )
+
+
+async def ensure_installment_adjustment_contra_account(
+    session,
+    *,
+    user_account: AccountModel,
+) -> AccountModel:
+    return await ensure_linked_system_account(
+        session,
+        user_account=user_account,
+        system_purpose=INSTALLMENT_ADJUSTMENT_CONTRA,
+        label_prefix="Installment Adjustment",
+    )
 
 
 class AccountReconciliationService(LedgerRepositoryBase):

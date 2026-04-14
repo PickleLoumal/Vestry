@@ -3,6 +3,8 @@ import { useMemo, useState } from 'react'
 import {
   InstallmentConfirmationSheet,
   InstallmentSettleForm,
+  type InstallmentSettlePreviewData,
+  type InstallmentSettleRequestInput,
   useInstallments,
   usePreviewInstallmentSettle,
   useRunInstallmentAutoPost,
@@ -16,13 +18,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
 import { useListAccountsAccountsGet } from '@/shared/api/generated/endpoints/accounts/accounts'
 import { useListCategoriesCategoriesGet } from '@/shared/api/generated/endpoints/categories/categories'
-import type {
-  AccountResponse,
-  CategoryResponse,
-  InstallmentResponse,
-  InstallmentSettlePreviewResponse,
-  InstallmentSettleRequest,
-} from '@/shared/api/generated/model'
+import type { AccountResponse, CategoryResponse, InstallmentResponse } from '@/shared/api/generated/model'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 
 function extractArray<T>(payload: unknown): T[] {
@@ -103,8 +99,8 @@ export function InstallmentsPage() {
   const [isFormOpen, setIsFormOpen] = useState(false)
   const [isSheetOpen, setIsSheetOpen] = useState(false)
   const [activeOnly, setActiveOnly] = useState(false)
-  const [draftRequest, setDraftRequest] = useState<InstallmentSettleRequest | null>(null)
-  const [previewData, setPreviewData] = useState<InstallmentSettlePreviewResponse | null>(null)
+  const [draftRequest, setDraftRequest] = useState<InstallmentSettleRequestInput | null>(null)
+  const [previewData, setPreviewData] = useState<InstallmentSettlePreviewData | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
   const [successMessage, setSuccessMessage] = useState<string | null>(null)
 
@@ -165,7 +161,7 @@ export function InstallmentsPage() {
     setPreviewData(null)
   }
 
-  const handlePreview = async (request: InstallmentSettleRequest) => {
+  const handlePreview = async (request: InstallmentSettleRequestInput) => {
     try {
       setActionError(null)
       setSuccessMessage(null)
@@ -188,8 +184,8 @@ export function InstallmentsPage() {
       closeFlow()
       setSuccessMessage(
         result.record_first_payment
-          ? `Installment settled for ${result.installment.name}. Setup and first payment were recorded.`
-          : `Installment settled for ${result.installment.name}. Setup created without recording the first payment yet.`
+          ? `Installment settled for ${result.installment.name}. Adjustment and first payment were recorded, while future charges stay excluded from analytics.`
+          : `Installment settled for ${result.installment.name}. Adjustment was created now, and the first charge stays pending until due.`
       )
     } catch {
       setActionError('Failed to confirm settlement. Please try again.')
@@ -214,7 +210,7 @@ export function InstallmentsPage() {
     ? accountsById.get(draftRequest.account_id)?.name
     : undefined
   const previewCategoryLabel =
-    draftRequest && draftRequest.category_id
+    draftRequest?.category_id
       ? categoriesById.get(draftRequest.category_id)?.name
       : undefined
 
@@ -234,8 +230,9 @@ export function InstallmentsPage() {
                   Installments
                 </h1>
                 <p className="text-base text-zinc-500">
-                  Settle a card purchase into an installment plan, preview the exact timeline, and
-                  persist the confirmation snapshot before anything is written.
+                  Convert a card statement balance into a bank-style installment plan, preview the
+                  fee allocation and exclusion policy, and persist the confirmation snapshot before
+                  anything is written.
                 </p>
               </div>
 
@@ -297,7 +294,7 @@ export function InstallmentsPage() {
               </Button>
 
               <Badge variant="outline" className="border-zinc-200 bg-white text-zinc-600">
-                Confirmation preview decides whether the first period posts immediately.
+                Statement conversions restore card balance first, then exclude future charges from analytics.
               </Badge>
             </div>
 
@@ -400,6 +397,14 @@ export function InstallmentsPage() {
                               className="border-zinc-900 bg-zinc-900 text-white"
                             >
                               Auto post
+                            </Badge>
+                          )}
+                          {(installment.exclude_from_budget || installment.exclude_from_ei) && (
+                            <Badge
+                              variant="outline"
+                              className="border-zinc-200 bg-zinc-50 text-zinc-600"
+                            >
+                              Analytics excluded
                             </Badge>
                           )}
                         </div>

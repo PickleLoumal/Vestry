@@ -171,6 +171,55 @@ function buildMixedProposalGroup(): ProposalGroupView {
   }
 }
 
+function buildInstallmentProposalGroup(): ProposalGroupView {
+  return {
+    group_id: 'grp_installment',
+    kind: 'create_installment',
+    status: 'pending',
+    title: '1 installment ready',
+    summary: 'Review and approve the installment below.',
+    version: 1,
+    created_at: '2026-04-14T00:00:00Z',
+    approved_at: null,
+    executed_at: null,
+    expires_at: null,
+    items: [
+      {
+        item_id: 'itm_installment',
+        display_order: 1,
+        action_type: 'create_installment',
+        status: 'pending',
+        execution_result: null,
+        legacy_proposal_id: 'prop_installment',
+        current_revision: {
+          revision_id: 'rev_installment',
+          supersedes_revision_id: null,
+          summary: 'Sony Camera Installment',
+          details: {
+            account_display: '花呗',
+            category_display: '购物 / 学习',
+            start_date: '2026-04-08',
+          },
+          impact_snapshot: {},
+          payload: {
+            name: '索尼相机分期',
+            total_amount: 3068.06,
+            currency: 'CNY',
+            installments_total: 12,
+            installment_amount: 255.67,
+            start_date: '2026-04-08',
+            account_id: 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee',
+            category_id: 'bbbbbbbb-cccc-dddd-eeee-ffffffffffff',
+            fee_total: 248.15,
+          },
+          status: 'pending',
+          created_at: '2026-04-14T00:00:00Z',
+        },
+      },
+    ],
+  }
+}
+
 describe('ToolPermissionCard proposal tag requirements', () => {
   beforeEach(() => {
     transactionApiMocks.useAccountsForType.mockReturnValue({
@@ -311,5 +360,32 @@ describe('ToolPermissionCard proposal tag requirements', () => {
     expect(normalizedText.indexOf('Subtotal: 2,000 HKD')).toBeLessThan(normalizedText.indexOf('午餐'))
     expect(normalizedText.indexOf('-450 HKD')).toBeLessThan(normalizedText.indexOf('Subtotal: 450 HKD'))
     expect(container.querySelectorAll('[data-section-subtotal-gap]')).toHaveLength(1)
+  })
+
+  it('renders installment proposals with display names and without source transaction fields', () => {
+    render(
+      <ToolPermissionCard
+        proposalGroup={buildInstallmentProposalGroup()}
+        messageId={42}
+        canAct
+        onApproveProposalGroup={vi.fn()}
+        onRejectProposalGroup={vi.fn()}
+        onEditProposalGroupItem={vi.fn()}
+      />
+    )
+
+    expect(screen.getByText('花呗')).toBeInTheDocument()
+    expect(screen.getByText('购物 / 学习')).toBeInTheDocument()
+    expect(
+      screen.queryByText('aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee')
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByText('bbbbbbbb-cccc-dddd-eeee-ffffffffffff')
+    ).not.toBeInTheDocument()
+    expect(screen.queryByText('Source Transaction')).not.toBeInTheDocument()
+    expect(screen.queryByText('Original Amount')).not.toBeInTheDocument()
+    expect(screen.getByText('Auto Post')).toBeInTheDocument()
+    expect(screen.getByText('Exclude from Budget')).toBeInTheDocument()
+    expect(screen.getByText('Exclude from EI')).toBeInTheDocument()
   })
 })

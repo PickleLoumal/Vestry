@@ -7,10 +7,43 @@ from __future__ import annotations
 from datetime import date
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+from vestry.application.services.installment_policy import (
+    derive_fee_inputs,
+    validate_installment_tenor,
+)
 
 InstallmentStatus = Literal["active", "completed", "cancelled"]
 InstallmentFrequency = Literal["weekly", "monthly", "yearly"]
+
+
+class InstallmentStatementConversionContextRequest(BaseModel):
+    """Optional metadata describing a statement-level conversion."""
+
+    model_config = ConfigDict(strict=False)
+
+    statement_amount: float | None = Field(default=None, gt=0)
+    statement_period_start: date | None = None
+    statement_period_end: date | None = None
+    statement_note: str | None = None
+
+    @model_validator(mode="after")
+    def validate_context(self) -> "InstallmentStatementConversionContextRequest":
+        if (
+            self.statement_amount is None
+            and self.statement_period_start is None
+            and self.statement_period_end is None
+            and not (self.statement_note or "").strip()
+        ):
+            raise ValueError("conversion_context must include at least one statement hint")
+        if (
+            self.statement_period_start is not None
+            and self.statement_period_end is not None
+            and self.statement_period_end < self.statement_period_start
+        ):
+            raise ValueError("statement_period_end must be on or after statement_period_start")
+        return self
 
 
 class InstallmentCreateRequest(BaseModel):
@@ -37,6 +70,16 @@ class InstallmentCreateRequest(BaseModel):
     exclude_from_ei: bool = Field(default=False)
     notes: str | None = None
 
+    @model_validator(mode="after")
+    def validate_policy(self) -> "InstallmentCreateRequest":
+        validate_installment_tenor(self.installments_total)
+        derive_fee_inputs(
+            installments_total=self.installments_total,
+            fee_total=self.fee_total,
+            fee_per_period=self.fee_per_period,
+        )
+        return self
+
 
 class InstallmentUpdateRequest(BaseModel):
     """Request payload for updating an installment plan."""
@@ -61,6 +104,14 @@ class InstallmentUpdateRequest(BaseModel):
     exclude_from_budget: bool | None = None
     exclude_from_ei: bool | None = None
     notes: str | None = None
+
+    @model_validator(mode="after")
+    def validate_policy(self) -> "InstallmentUpdateRequest":
+        if self.installments_total is not None:
+            validate_installment_tenor(self.installments_total)
+        if self.fee_total is not None and self.fee_per_period is not None:
+            raise ValueError("fee_total and fee_per_period are mutually exclusive")
+        return self
 
 
 class InstallmentPayRequest(BaseModel):
@@ -126,12 +177,15 @@ class InstallmentSettleSummary(BaseModel):
     total_amount: float
     installments_total: int
     installment_amount: float
+    fee_total: float = 0.0
+    fee_per_period: float = 0.0
     frequency: InstallmentFrequency
     settle_date: str
     first_due_date: str
     first_payment_date: str | None = None
     record_first_payment: bool
     next_due_date: str | None = None
+    conversion_context: dict[str, Any] | None = None
     auto_post: bool = False
     exclude_from_budget: bool = False
     exclude_from_ei: bool = False
@@ -158,10 +212,21 @@ class InstallmentSettleBaseRequest(BaseModel):
     account_id: str
     category_id: str | None = None
     source_transaction_id: str | None = None
+    conversion_context: InstallmentStatementConversionContextRequest | None = None
     auto_post: bool = Field(default=False)
     exclude_from_budget: bool = Field(default=False)
     exclude_from_ei: bool = Field(default=False)
     notes: str | None = None
+
+    @model_validator(mode="after")
+    def validate_policy(self) -> "InstallmentSettleBaseRequest":
+        validate_installment_tenor(self.installments_total)
+        derive_fee_inputs(
+            installments_total=self.installments_total,
+            fee_total=self.fee_total,
+            fee_per_period=self.fee_per_period,
+        )
+        return self
 
 
 class InstallmentSettlePreviewRequest(InstallmentSettleBaseRequest):
@@ -202,6 +267,7 @@ class InstallmentSettleResponse(BaseModel):
 
     installment: InstallmentResponse
     record_first_payment: bool
+    adjustment_transaction_id: str | None = None
     first_payment_transaction_id: str | None = None
     confirmation: InstallmentConfirmationSnapshotResponse
 

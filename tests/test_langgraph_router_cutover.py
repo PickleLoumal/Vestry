@@ -2131,6 +2131,7 @@ async def test_langgraph_chat_service_resolve_tool_permission_emits_follow_up_pe
         ),
         request_ctx=build_langgraph_tool_pool_request(provider="xai", model="grok-test"),
     )
+    client = _FakeResponsesClient()
     service = LangGraphChatService(
         runtime_service=_FakeRuntimeService(lambda _request: []),
         memory_service=SimpleNamespace(store_interaction=AsyncMock()),
@@ -2139,7 +2140,7 @@ async def test_langgraph_chat_service_resolve_tool_permission_emits_follow_up_pe
         provider_resolver=lambda *, provider, provider_model: ResolvedProvider(
             name=ProviderName.XAI,
             model=provider_model or "grok-test",
-            client=_FakeResponsesClient(),
+            client=client,
             capabilities=ProviderCapabilities(
                 supports_request_metadata=True,
                 supports_reasoning_encryption=True,
@@ -2171,6 +2172,187 @@ async def test_langgraph_chat_service_resolve_tool_permission_emits_follow_up_pe
         actor="dev-token",
     )
     assert follow_up_pending.tool_name == "propose_budget"
+
+
+@pytest.mark.asyncio
+async def test_langgraph_chat_service_resolve_ask_user_question_can_emit_follow_up_installment_proposal() -> None:
+    from vestry.infrastructure.clients.responses_types import (
+        ResponseCompleted,
+        ResponseToolCall,
+    )
+    from vestry.orchestrator.tool_contract import ToolDef, ToolSemanticsSpec
+    from vestry.orchestrator.tool_policy import InMemoryToolPermissionStore, PendingToolPermission
+    from vestry.orchestrator.tool_pool import build_langgraph_tool_pool_request
+    from vestry.orchestrator.tools import ResponseToolRegistry
+
+    class _FakeResponsesClient:
+        enabled = True
+
+        def __init__(self) -> None:
+            self.create_calls: list[dict[str, object]] = []
+
+        async def close(self) -> None:
+            return None
+
+        async def create(self, **kwargs: object):
+            self.create_calls.append(kwargs)
+
+            async def _gen():
+                yield ResponseToolCall(
+                    call_id="call_installment_follow_up_2",
+                    tool_name="propose_installment",
+                    arguments=json.dumps(
+                        {
+                            "name": "索尼相机分期",
+                            "total_amount": 3068.06,
+                            "currency": "CNY",
+                            "frequency": "monthly",
+                            "installments_total": 12,
+                            "installment_amount": 255.67,
+                            "start_date": "2026-04-08",
+                            "account_id": "acct_huabei",
+                            "category_id": "cat_shopping",
+                            "fee_total": 248.15,
+                        },
+                        ensure_ascii=False,
+                        separators=(",", ":"),
+                    ),
+                )
+                yield ResponseCompleted(
+                    response_id="resp_installment_follow_up_2",
+                    usage={
+                        "input_tokens": 8,
+                        "output_tokens": 6,
+                        "reasoning_tokens": 0,
+                    },
+                    sources=[],
+                )
+
+            return _gen()
+
+    permission_store = InMemoryToolPermissionStore()
+    permission_store.put(
+        PendingToolPermission(
+            session_id="sess-installment-follow-up-1",
+            actor="dev-token",
+            call_id="call_installment_ask_1",
+            tool_name="ask_user_question",
+            arguments={
+                "questions": [
+                    {
+                        "header": "账户",
+                        "question": "这个索尼相机分期计划应该关联到哪个账户？",
+                        "multiSelect": False,
+                        "options": [
+                            {"label": "花呗", "description": ""},
+                            {"label": "招商银行", "description": ""},
+                        ],
+                    }
+                ]
+            },
+            previous_response_id="resp_installment_pending_1",
+            provider="xai",
+            provider_model="grok-test",
+            prepared_outputs=(),
+        )
+    )
+
+    async def _ask_handler(arguments: dict[str, object]) -> dict[str, object]:
+        return {
+            "kind": "ask_user_question_result",
+            "questions": arguments["questions"],
+            "answers": arguments["answers"],
+            "summary": "Processed answer",
+        }
+
+    async def _proposal_handler(arguments: dict[str, object]) -> dict[str, object]:
+        return {"summary": "Installment proposal prepared.", "arguments": arguments}
+
+    registry = ResponseToolRegistry(
+        tools=[
+            {
+                "type": "function",
+                "name": "ask_user_question",
+                "description": "Ask the user a follow-up question.",
+                "parameters": {"type": "object", "properties": {"questions": {"type": "array"}}},
+                "strict": False,
+            },
+            {
+                "type": "function",
+                "name": "propose_installment",
+                "description": "Prepare an installment proposal.",
+                "parameters": {"type": "object", "properties": {"name": {"type": "string"}}},
+                "strict": False,
+            },
+        ],
+        custom_tool_handlers={
+            "ask_user_question": _ask_handler,
+            "propose_installment": _proposal_handler,
+        },
+        tool_defs=(
+            ToolDef(
+                name="ask_user_question",
+                input_schema={"type": "object", "properties": {"questions": {"type": "array"}}},
+                handler=_ask_handler,
+                description_builder="Ask the user a follow-up question.",
+                semantics=ToolSemanticsSpec(requires_user_interaction=True),
+            ),
+            ToolDef(
+                name="propose_installment",
+                input_schema={"type": "object", "properties": {"name": {"type": "string"}}},
+                handler=_proposal_handler,
+                description_builder="Prepare an installment proposal.",
+                semantics=ToolSemanticsSpec(requires_user_interaction=True),
+            ),
+        ),
+        request_ctx=build_langgraph_tool_pool_request(provider="xai", model="grok-test"),
+    )
+    client = _FakeResponsesClient()
+    service = LangGraphChatService(
+        runtime_service=_FakeRuntimeService(lambda _request: []),
+        memory_service=SimpleNamespace(store_interaction=AsyncMock()),
+        tool_permission_store=permission_store,
+        tool_registry_factory=lambda _request_ctx: registry,
+        provider_resolver=lambda *, provider, provider_model: ResolvedProvider(
+            name=ProviderName.XAI,
+            model=provider_model or "grok-test",
+            client=client,
+            capabilities=ProviderCapabilities(
+                supports_request_metadata=True,
+                supports_reasoning_encryption=True,
+                supports_non_streaming=True,
+                supports_tool_resumption=True,
+            ),
+        ),
+    )
+
+    events = [
+        event
+        async for event in service.resolve_tool_permission_stream(
+            session_id="sess-installment-follow-up-1",
+            call_id="call_installment_ask_1",
+            approved=True,
+            actor="dev-token",
+            answers={"这个索尼相机分期计划应该关联到哪个账户？": "花呗"},
+        )
+    ]
+
+    assert [event.event for event in events] == [
+        "tool_permission_resolved",
+        "tool_result",
+        "tool_permission_request",
+        "answer_delta",
+        "run_completed",
+    ]
+    follow_up_pending = permission_store.get(
+        session_id="sess-installment-follow-up-1",
+        call_id="call_installment_follow_up_2",
+        actor="dev-token",
+    )
+    assert follow_up_pending.tool_name == "propose_installment"
+    assert json.loads(client.create_calls[0]["input"][0]["output"])["answers"] == {
+        "这个索尼相机分期计划应该关联到哪个账户？": "花呗"
+    }
 
 
 def test_agents_analyze_sse_route_streams_run_failed_terminal_events() -> None:

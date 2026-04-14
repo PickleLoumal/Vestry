@@ -110,6 +110,22 @@ const TRANSACTION_FIELDS: readonly ProposalFieldConfig[] = [
   { key: 'tags', label: 'Tags', kind: 'tags' },
 ]
 
+const INSTALLMENT_DISPLAY_FIELDS: readonly ProposalFieldConfig[] = [
+  { key: 'start_date', label: 'Start Date', kind: 'date' },
+  { key: 'settle_date', label: 'Settle Date', kind: 'date' },
+  { key: 'first_due_date', label: 'First Due Date', kind: 'date' },
+  { key: 'first_payment_date', label: 'First Payment Date', kind: 'date' },
+  { key: 'next_due_date', label: 'Next Due Date', kind: 'date' },
+  { key: 'account_id', label: 'Account', kind: 'text' },
+  { key: 'category_id', label: 'Category', kind: 'text' },
+  { key: 'fee_total', label: 'Fee Total', kind: 'number' },
+  { key: 'fee_per_period', label: 'Fee Per Period', kind: 'number' },
+  { key: 'auto_post', label: 'Auto Post', kind: 'boolean' },
+  { key: 'exclude_from_budget', label: 'Exclude From Budget', kind: 'boolean' },
+  { key: 'exclude_from_ei', label: 'Exclude From EI', kind: 'boolean' },
+  { key: 'notes', label: 'Notes', kind: 'text' },
+]
+
 const EDITABLE_FIELDS_BY_ACTION: Record<string, readonly ProposalFieldConfig[]> = {
   create_transaction: TRANSACTION_FIELDS,
   create_budget: [
@@ -523,6 +539,210 @@ const itemRequiresBudgetTag = (item: ProposalItemView, tagOptions: string[]): bo
   )
 }
 
+const renderInstallmentCard = (
+  proposalGroup: ProposalGroupView,
+  item: ProposalItemView,
+  isEditing: boolean,
+  editableFields: readonly ProposalFieldConfig[],
+  draftValues: Record<string, DraftValue>,
+  setDraftValues: React.Dispatch<React.SetStateAction<Record<string, DraftValue>>>,
+  startEdit: (item: ProposalItemView) => void,
+  cancelEdit: () => void,
+  saveEdit: (item: ProposalItemView) => Promise<void>,
+  savingEdit: boolean,
+  canEdit: boolean
+) => {
+  const payload = item.current_revision.payload as Record<string, unknown>
+  const details = item.current_revision.details as Record<string, unknown>
+  const rows = isEditing ? buildDisplayRows(item) : buildInstallmentDisplayRows(item)
+
+  const name = typeof payload.name === 'string' ? payload.name : itemPrimarySummary(item)
+  const totalAmount = typeof payload.total_amount === 'number' ? payload.total_amount : null
+  const currency = typeof payload.currency === 'string' ? payload.currency : 'HKD'
+  const installmentsTotal = typeof payload.installments_total === 'number' ? payload.installments_total : null
+  const frequency = typeof payload.frequency === 'string' ? payload.frequency : 'monthly'
+  const installmentAmount = typeof payload.installment_amount === 'number' ? payload.installment_amount : null
+  const conversionContext = payload.conversion_context as Record<string, unknown> | undefined
+
+  const policyFields = [
+    { key: 'auto_post', label: 'Auto Post', tooltip: 'Future due charges post automatically' },
+    { key: 'exclude_from_budget', label: 'Exclude from Budget', tooltip: 'Future installment charges excluded from budget analytics' },
+    { key: 'exclude_from_ei', label: 'Exclude from EI', tooltip: 'Future installment charges excluded from EI analytics' },
+  ]
+
+  return (
+    <div className="flex flex-col gap-6 pt-2">
+      {/* Hero Section */}
+      <div className="flex flex-col gap-4">
+        <div className="flex items-start justify-between gap-4">
+          <div className="flex flex-col gap-1">
+            <h3 className="text-base font-medium leading-snug text-foreground">{name}</h3>
+            <div className="flex flex-wrap items-center gap-2">
+              {installmentsTotal && (
+                <Badge variant="secondary" className="rounded-full bg-zinc-100 text-zinc-700 px-2 py-0 text-[11px] font-normal">
+                  {installmentsTotal} periods
+                </Badge>
+              )}
+              {frequency && (
+                <Badge variant="secondary" className="rounded-full bg-zinc-100 text-zinc-700 px-2 py-0 text-[11px] font-normal capitalize">
+                  {frequency}
+                </Badge>
+              )}
+              {installmentAmount && (
+                <Badge variant="secondary" className="rounded-full bg-zinc-100 text-zinc-700 px-2 py-0 text-[11px] font-normal">
+                  {formatCellValue('amount', installmentAmount)} / period
+                </Badge>
+              )}
+            </div>
+          </div>
+          <div className="flex flex-col items-end gap-1">
+            <span className="tabular-nums text-base font-medium text-foreground">
+              {totalAmount ? formatCellValue('amount', totalAmount) : '—'} {currency}
+            </span>
+            {item.status === 'pending' && canEdit && editableFields.length > 0 && !isEditing ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-xs"
+                className="size-6 shrink-0 rounded-md text-muted-foreground hover:text-foreground [&_svg]:size-3"
+                aria-label="Edit installment"
+                onClick={() => startEdit(item)}
+              >
+                <Pencil />
+              </Button>
+            ) : null}
+          </div>
+        </div>
+      </div>
+
+      {/* Policy Pills */}
+      <div className="flex flex-wrap gap-2 mb-6">
+        {policyFields.map(pf => {
+          const isEditableRow = isEditing && editableFields.some(f => f.key === pf.key)
+          const val = isEditableRow ? draftValues[pf.key] : payload[pf.key]
+          const checked = Boolean(val)
+
+          return (
+            <label
+              key={pf.key}
+              title={pf.tooltip}
+              className={cn(
+                "inline-flex items-center gap-2 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors",
+                checked
+                  ? "border-zinc-200 bg-white text-zinc-900 shadow-sm"
+                  : "border-transparent bg-zinc-100 text-zinc-500",
+                isEditableRow ? "cursor-pointer hover:bg-zinc-50" : "cursor-default"
+              )}
+            >
+              <input
+                type="checkbox"
+                className={cn(
+                  "size-3.5 rounded-sm border-zinc-300 text-zinc-900 focus:ring-zinc-900 cursor-inherit",
+                  !isEditableRow && "opacity-70"
+                )}
+                checked={checked}
+                disabled={!isEditableRow}
+                onChange={(e) => {
+                  if (isEditableRow) {
+                    setDraftValues((current) => ({ ...current, [pf.key]: e.target.checked }))
+                  }
+                }}
+              />
+              {pf.label}
+            </label>
+          )
+        })}
+      </div>
+
+      {/* Details List (HSBC Style) */}
+      <div className={cn("flex flex-col", isEditing && "rounded-xl border border-zinc-200 bg-zinc-50/50 p-4")}>
+        <div className="flex flex-col divide-y divide-zinc-100">
+          {rows.map((row) => {
+            const isEditableRow = isEditing && editableFields.some((field) => field.key === row.key)
+            const draftValue = draftValues[row.key]
+            
+            // Hide fields already in hero or pills
+            if (!isEditing && ['name', 'total_amount', 'currency', 'installments_total', 'frequency', 'installment_amount', 'auto_post', 'exclude_from_budget', 'exclude_from_ei'].includes(row.key)) {
+              return null
+            }
+            // Even in editing, hide policy pills from the list because they are rendered above
+            if (isEditing && ['auto_post', 'exclude_from_budget', 'exclude_from_ei'].includes(row.key)) {
+              return null
+            }
+
+            let displayValue = row.value
+            if (!isEditing) {
+              if (row.key === 'account_id' && typeof details.account_display === 'string' && details.account_display) {
+                displayValue = details.account_display
+              } else if (row.key === 'category_id' && typeof details.category_display === 'string' && details.category_display) {
+                displayValue = details.category_display
+              }
+            }
+
+            return (
+              <div key={row.key} className={cn("flex items-center justify-between gap-4 py-3", isEditing && "py-2 border-none")}>
+                <span className="text-sm text-zinc-500 shrink-0">{row.label}</span>
+                <div className={cn("text-sm text-zinc-900 flex-1 text-right", (row.key === 'amount' || row.key.endsWith('_amount') || row.key.endsWith('_total')) && 'tabular-nums font-medium')}>
+                  {isEditableRow
+                    ? renderDraftInput(
+                        row,
+                        draftValue ?? initialDraftValueForField(item, row),
+                        (next) =>
+                          setDraftValues((current) => ({
+                            ...current,
+                            [row.key]: next,
+                          })),
+                        savingEdit
+                      )
+                    : displayValue}
+                </div>
+              </div>
+            )
+          })}
+        </div>
+        
+        {isEditing && (
+          <div className="flex flex-wrap justify-end gap-2 pt-4 mt-2 border-t border-zinc-200">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={savingEdit}
+              onClick={cancelEdit}
+              className="rounded-full"
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              disabled={savingEdit}
+              aria-busy={savingEdit}
+              onClick={() => {
+                void saveEdit(item)
+              }}
+              className="rounded-full"
+            >
+              {savingEdit ? 'Saving…' : 'Save'}
+            </Button>
+          </div>
+        )}
+      </div>
+
+      {/* Conversion Context */}
+      {!isEditing && conversionContext && (
+        <div className="border-t border-border/60 pt-4">
+          <p className="text-[11px] text-zinc-500">
+            Converted from statement
+            {typeof conversionContext.statement_note === 'string' ? ` (${conversionContext.statement_note})` : ''}
+            {typeof conversionContext.statement_amount === 'number' ? ` · ${formatCellValue('amount', conversionContext.statement_amount)}` : ''}
+          </p>
+        </div>
+      )}
+    </div>
+  )
+}
+
 const buildDisplayRows = (item: ProposalItemView): ProposalFieldRow[] => {
   const payload = item.current_revision.payload
   if (item.action_type === 'create_transaction') {
@@ -583,6 +803,30 @@ const buildDisplayRows = (item: ProposalItemView): ProposalFieldRow[] => {
     ...field,
     value: formatCellValue(field.key, payload[field.key]),
   }))
+}
+
+const buildInstallmentDisplayRows = (item: ProposalItemView): ProposalFieldRow[] => {
+  const payload = item.current_revision.payload as Record<string, unknown>
+  const details = item.current_revision.details as Record<string, unknown>
+
+  return INSTALLMENT_DISPLAY_FIELDS.map((field) => {
+    let value: unknown = payload[field.key]
+    if (field.key === 'account_id') {
+      value =
+        (typeof details.account_display === 'string' && details.account_display.trim()) ||
+        payload.account_id
+    } else if (field.key === 'category_id') {
+      value =
+        (typeof details.category_display === 'string' && details.category_display.trim()) ||
+        payload.category_id
+    } else if (field.kind === 'boolean') {
+      value = Boolean(value) ? 'Yes' : 'No'
+    }
+    return {
+      ...field,
+      value: typeof value === 'string' ? value : formatCellValue(field.key, value),
+    }
+  }).filter((row) => row.value !== '—')
 }
 
 const renderDraftInput = (
@@ -976,6 +1220,7 @@ const ProposalGroupCard = ({
     [items]
   )
   const isPendingGroup = proposalGroup.status === 'pending'
+  const isInstallmentGroup = proposalGroup.kind === 'create_installment' || proposalGroup.kind === 'settle_installment'
   const hasPendingItems = items.some((item) => item.status === 'pending')
   const canEdit = canAct && isPendingGroup && !!onEditProposalGroupItem
   const groupApproveLabel = items.length > 1 ? 'Approve all' : 'Approve'
@@ -1299,11 +1544,32 @@ const ProposalGroupCard = ({
 
       <CardContent className="flex flex-col gap-0 p-0">
         <div className="overflow-x-auto px-6 pb-5">
-          <table className="w-full min-w-[36rem] border-separate border-spacing-0 text-sm">
-            <caption className="sr-only">
-              {proposalKindLabel(proposalGroup)} line items
-            </caption>
-            <thead>
+          {isInstallmentGroup ? (
+            <div className="flex flex-col gap-4">
+              {items.map((item) => (
+                <Fragment key={item.item_id}>
+                  {renderInstallmentCard(
+                    proposalGroup,
+                    item,
+                    editingItemId === item.item_id,
+                    editableFieldsForItem(item),
+                    draftValues,
+                    setDraftValues,
+                    startEdit,
+                    cancelEdit,
+                    saveEdit,
+                    savingEdit,
+                    canEdit
+                  )}
+                </Fragment>
+              ))}
+            </div>
+          ) : (
+            <table className="w-full min-w-[36rem] border-separate border-spacing-0 text-sm">
+              <caption className="sr-only">
+                {proposalKindLabel(proposalGroup)} line items
+              </caption>
+              <thead>
               <tr>
                 <th colSpan={1} className="pb-[50px] pt-[19px] text-left align-top font-normal">
                   <p className="text-[11px] text-zinc-500">No. of transactions</p>
@@ -1605,6 +1871,7 @@ const ProposalGroupCard = ({
               </tr>
             </tfoot>
           </table>
+          )}
         </div>
       </CardContent>
 
