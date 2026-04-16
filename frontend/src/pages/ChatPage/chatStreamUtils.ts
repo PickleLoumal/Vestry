@@ -1385,6 +1385,9 @@ const mergeAskUserQuestionDecisionIntoPreviousMessage = (
     }
 
     for (const permission of toolPermissions) {
+      if (permission.callId !== callId) {
+        continue
+      }
       candidate.toolPermissions = upsertToolPermissions(candidate.toolPermissions, permission)
     }
     return true
@@ -1708,13 +1711,17 @@ export const buildChatHistoryFromHistory = (
       ? historyToolPermissionMetadata(item)
       : null
 
+    const mergedAskUserQuestionDecision = askUserQuestionDecisionMeta
+      ? mergeAskUserQuestionDecisionIntoPreviousMessage(messages, {
+          callId: askUserQuestionDecisionMeta.callId,
+          strategistMessage,
+          toolPermissions,
+        })
+      : false
+
     if (
       askUserQuestionDecisionMeta &&
-      mergeAskUserQuestionDecisionIntoPreviousMessage(messages, {
-        callId: askUserQuestionDecisionMeta.callId,
-        strategistMessage,
-        toolPermissions,
-      })
+      mergedAskUserQuestionDecision
     ) {
       messages.push({
         ...strategistMessage,

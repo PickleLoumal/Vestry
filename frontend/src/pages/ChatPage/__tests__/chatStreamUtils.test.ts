@@ -941,6 +941,192 @@ describe('remaining extracted stream helpers', () => {
     })
   })
 
+  it('does not leave stale pending ask-user-question cards on earlier strategist history rows', async () => {
+    const { buildChatHistoryFromHistory } = (await import('../chatStreamUtils')) as unknown as {
+      buildChatHistoryFromHistory: (
+        history: Record<string, unknown>[],
+        startingMessageId?: number
+      ) => {
+        id: number
+        role: 'user' | 'strategist' | 'system'
+        content: string
+        toolPermissions?: Record<string, unknown>[]
+      }[]
+    }
+
+    const messages = buildChatHistoryFromHistory(
+      [
+        {
+          id: 'hist-ask-1',
+          query: 'Please record this transaction.',
+          created_at: '2026-04-14T12:00:00Z',
+          response_summary: 'Please clarify the account.',
+          markdown: 'Please clarify the account.',
+          parts: [{ type: 'text', text: 'Please clarify the account.' }],
+          facts: [],
+          tool_permissions: [
+            {
+              call_id: 'call-ask-1',
+              tool_name: 'ask_user_question',
+              arguments: {
+                questions: [
+                  {
+                    header: 'Account',
+                    question: 'Which account?',
+                    multiSelect: false,
+                    options: [
+                      { label: 'Checking', description: 'Main' },
+                      { label: 'Credit', description: 'Card' },
+                    ],
+                  },
+                ],
+              },
+              decision: 'ask',
+              status: 'pending',
+              reason: 'User must choose.',
+              matched_rule: 'requires-user-interaction',
+            },
+          ],
+        },
+        {
+          id: 'hist-ask-2',
+          query: 'synthetic approval row one',
+          created_at: '2026-04-14T12:00:10Z',
+          interaction_kind: 'tool_permission_decision',
+          interaction_metadata: {
+            call_id: 'call-ask-1',
+            tool_name: 'ask_user_question',
+            decision: 'allow',
+            approved: true,
+          },
+          response_summary: 'One more detail.',
+          markdown: 'One more detail.',
+          parts: [{ type: 'text', text: 'One more detail.' }],
+          facts: [],
+          tool_permissions: [
+            {
+              call_id: 'call-ask-1',
+              tool_name: 'ask_user_question',
+              arguments: {
+                answers: { 'Which account?': 'Checking' },
+              },
+              decision: 'allow',
+              status: 'allowed',
+              reason: 'User approved the action.',
+              matched_rule: 'user-decision',
+            },
+            {
+              call_id: 'call-ask-2',
+              tool_name: 'ask_user_question',
+              arguments: {
+                questions: [
+                  {
+                    header: 'Category',
+                    question: 'Which category?',
+                    multiSelect: false,
+                    options: [
+                      { label: 'Dining', description: 'Meals' },
+                      { label: 'Transport', description: 'Travel' },
+                    ],
+                  },
+                ],
+              },
+              decision: 'ask',
+              status: 'pending',
+              reason: 'User must choose.',
+              matched_rule: 'requires-user-interaction',
+            },
+          ],
+        },
+        {
+          id: 'hist-ask-3',
+          query: 'synthetic approval row two',
+          created_at: '2026-04-14T12:00:20Z',
+          interaction_kind: 'tool_permission_decision',
+          interaction_metadata: {
+            call_id: 'call-ask-2',
+            tool_name: 'ask_user_question',
+            decision: 'allow',
+            approved: true,
+          },
+          response_summary: 'All set.',
+          markdown: 'All set.',
+          parts: [{ type: 'text', text: 'All set.' }],
+          facts: [],
+          tool_permissions: [
+            {
+              call_id: 'call-ask-2',
+              tool_name: 'ask_user_question',
+              arguments: {
+                answers: { 'Which category?': 'Dining' },
+              },
+              decision: 'allow',
+              status: 'allowed',
+              reason: 'User approved the action.',
+              matched_rule: 'user-decision',
+            },
+          ],
+        },
+      ],
+      1
+    )
+
+    const pendingAskQuestions = messages.flatMap((message) =>
+      (message.toolPermissions ?? []).filter(
+        (permission) =>
+          permission.toolName === 'ask_user_question' && permission.status === 'pending'
+      )
+    )
+
+    expect(messages).toHaveLength(4)
+    expect(messages[1]).toMatchObject({
+      role: 'strategist',
+      content: 'Please clarify the account.',
+      toolPermissions: [
+        expect.objectContaining({
+          callId: 'call-ask-1',
+          status: 'allowed',
+          decision: 'allow',
+          arguments: expect.objectContaining({
+            questions: [
+              expect.objectContaining({
+                question: 'Which account?',
+              }),
+            ],
+            answers: {
+              'Which account?': 'Checking',
+            },
+          }),
+        }),
+      ],
+    })
+    expect(messages[1]?.toolPermissions?.some((permission) => permission.callId === 'call-ask-2')).toBe(
+      false
+    )
+    expect(messages[2]).toMatchObject({
+      role: 'strategist',
+      content: 'One more detail.',
+      toolPermissions: expect.arrayContaining([
+        expect.objectContaining({
+          callId: 'call-ask-2',
+          status: 'allowed',
+          decision: 'allow',
+          arguments: expect.objectContaining({
+            questions: [
+              expect.objectContaining({
+                question: 'Which category?',
+              }),
+            ],
+            answers: {
+              'Which category?': 'Dining',
+            },
+          }),
+        }),
+      ]),
+    })
+    expect(pendingAskQuestions).toHaveLength(0)
+  })
+
   it('prefers stored markdown for langgraph history replay when canonical parts are absent', async () => {
     const { buildChatHistoryFromHistory } = (await import('../chatStreamUtils')) as unknown as {
       buildChatHistoryFromHistory: (
