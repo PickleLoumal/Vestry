@@ -362,6 +362,7 @@ def get_graph_runtime_service() -> GraphRuntimeService:
             tool_registry=tool_registry,
             system_prompt_builder=build_unified_system_prompt,
             bookkeeping_schema_provider=get_bookkeeping_schema_provider(),
+            memory_service=get_memory_service(),
             guardian_agent=guardian_agent,
             tool_permission_store=get_tool_permission_store(),
             tool_result_store=get_tool_result_store(),

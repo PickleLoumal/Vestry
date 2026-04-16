@@ -1,5 +1,8 @@
 """
 Responses-native orchestrator for unified planning + synthesis.
+
+Runtime **Skill** tools and catalog (Claude Code protocol) are **LangGraph-only**;
+this class does not register `Skill` or inject `skill_runtime_section`.
 """
 
 from __future__ import annotations
@@ -33,7 +36,7 @@ class Orchestrator:
 
     Responsibilities:
     - gather contextual prompt sections (memory, CFO knowledge, success cases)
-    - expose a Responses-native tool registry
+    - expose a Responses-native tool registry (quant/scout/proposals; no runtime `Skill`)
     - materialize stable evidence ids before tool results are returned to the model
     """
 
@@ -63,6 +66,7 @@ class Orchestrator:
             quant_agent=QuantAgent(),
             scout_agent=ScoutAgent(),
             request_ctx=self._tool_pool_request,
+            include_runtime_skill_tool=False,
         )
 
     def _build_runtime_handlers(

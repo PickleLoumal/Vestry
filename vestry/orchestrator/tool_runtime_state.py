@@ -123,6 +123,7 @@ class ContentReplacementRecord:
 class ToolRuntimeState:
     discovered_tool_names: set[str] = field(default_factory=set)
     permission_overrides: dict[str, str] = field(default_factory=dict)
+    invoked_skills: list[dict[str, Any]] = field(default_factory=list)
     _content_replacements: dict[str, ContentReplacementRecord] = field(
         default_factory=dict,
         init=False,
@@ -159,6 +160,7 @@ class ToolRuntimeState:
         return not (
             self.discovered_tool_names
             or self.permission_overrides
+            or self.invoked_skills
             or self._content_replacements
             or self._tool_result_refs
         )
@@ -168,9 +170,13 @@ class ToolRuntimeState:
         return bool(
             self.discovered_tool_names
             or self.permission_overrides
+            or self.invoked_skills
             or self._tool_result_refs
             or self._content_replacements
         )
+
+    def record_invoked_skill(self, record: dict[str, Any]) -> None:
+        self.invoked_skills.append(dict(record))
 
     def replacement_for_call(self, call_id: str) -> ContentReplacementRecord | None:
         return self._content_replacements.get(call_id)
@@ -237,6 +243,7 @@ class ToolRuntimeState:
         return {
             "discovered_tool_names": sorted(self.discovered_tool_names),
             "permission_overrides": dict(self.permission_overrides),
+            "invoked_skills": [dict(x) for x in self.invoked_skills],
             "content_replacements": [
                 record.to_dict() for record in self._content_replacements.values()
             ],
@@ -247,6 +254,11 @@ class ToolRuntimeState:
 
     @classmethod
     def from_dict(cls, payload: dict[str, Any] | None) -> "ToolRuntimeState":
+        invoked: list[dict[str, Any]] = []
+        if isinstance(payload, dict):
+            raw_iv = payload.get("invoked_skills")
+            if isinstance(raw_iv, list):
+                invoked = [dict(x) for x in raw_iv if isinstance(x, dict)]
         state = cls(
             discovered_tool_names=set(payload.get("discovered_tool_names") or [])
             if isinstance(payload, dict)
@@ -254,6 +266,7 @@ class ToolRuntimeState:
             permission_overrides=dict(payload.get("permission_overrides") or {})
             if isinstance(payload, dict)
             else {},
+            invoked_skills=invoked,
         )
         if not isinstance(payload, dict):
             return state
@@ -278,6 +291,7 @@ def merge_tool_runtime_state_payloads(
 ) -> dict[str, Any] | None:
     discovered_tool_names: set[str] = set()
     permission_overrides: dict[str, str] = {}
+    merged_invoked: list[dict[str, Any]] = []
     replacement_records: dict[str, ContentReplacementRecord] = {}
     references_by_id: dict[str, ToolResultRef] = {}
     found_state = False
@@ -293,6 +307,7 @@ def merge_tool_runtime_state_payloads(
         found_state = True
         discovered_tool_names.update(next_state.discovered_tool_names)
         permission_overrides.update(next_state.permission_overrides)
+        merged_invoked.extend(dict(x) for x in next_state.invoked_skills)
 
         for replacement in next_state.content_replacements:
             replacement_records.pop(replacement.call_id, None)
@@ -308,6 +323,7 @@ def merge_tool_runtime_state_payloads(
     merged_state = ToolRuntimeState(
         discovered_tool_names=discovered_tool_names,
         permission_overrides=permission_overrides,
+        invoked_skills=merged_invoked,
     )
     referenced_ids: set[str] = set()
 

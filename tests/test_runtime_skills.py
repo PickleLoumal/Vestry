@@ -1,0 +1,109 @@
+"""Tests for runtime Skill registry, catalog budgeting, tool handler, and prefs."""
+
+from __future__ import annotations
+
+import pytest
+
+from vestry.orchestrator.tool_runtime_context import (
+    reset_active_tool_runtime_state,
+    set_active_tool_runtime_state,
+)
+from vestry.orchestrator.tool_runtime_state import ToolRuntimeState
+from vestry.runtime.skills.catalog_formatter import format_skill_catalog_markdown
+from vestry.runtime.skills.context import skill_invocation_scope
+from vestry.runtime.skills.models import SkillManifest, UserSkillPreferences
+from vestry.runtime.skills.preferences import load_user_skill_preferences, save_user_skill_preferences
+from vestry.runtime.skills.registry import SkillRegistry
+from vestry.runtime.skills.skill_tool import skill_tool_handler
+
+
+def test_format_skill_catalog_respects_budget() -> None:
+    manifests = {
+        f"s{i}": SkillManifest(
+            id=f"s{i}",
+            display_name=f"S{i}",
+            description="x" * 400,
+            when_to_use="y" * 400,
+            priority=50 - i,
+        )
+        for i in range(30)
+    }
+    registry = SkillRegistry(manifests)
+    prefs = UserSkillPreferences()
+    out = format_skill_catalog_markdown(registry, prefs, context_window_tokens=None)
+    assert "…" in out or "(additional skills omitted" in out
+    assert len(out) <= 9000
+
+
+@pytest.mark.asyncio
+async def test_skill_tool_loads_fact_citation() -> None:
+    state = ToolRuntimeState()
+    token = set_active_tool_runtime_state(state)
+    try:
+        with skill_invocation_scope(actor="test-actor", memory_service=None):
+            result = await skill_tool_handler({"skill": "fact-citation", "args": ""})
+    finally:
+        reset_active_tool_runtime_state(token)
+    assert result.get("error") is not True
+    assert "protocol_markdown" in result
+    assert "[ref:" in result["protocol_markdown"]
+
+
+@pytest.mark.asyncio
+async def test_skill_tool_loads_travel_budget() -> None:
+    state = ToolRuntimeState()
+    token = set_active_tool_runtime_state(state)
+    try:
+        with skill_invocation_scope(actor="test-actor", memory_service=None):
+            result = await skill_tool_handler({"skill": "travel-budget", "args": ""})
+    finally:
+        reset_active_tool_runtime_state(token)
+    assert result.get("error") is not True
+    assert "protocol_markdown" in result
+    assert "travel" in result["protocol_markdown"].lower()
+    assert len(state.invoked_skills) == 1
+    assert state.invoked_skills[0].get("skill_id") == "travel-budget"
+
+
+@pytest.mark.asyncio
+async def test_skill_tool_disabled_by_preference() -> None:
+    class _Mem:
+        async def get_user_skill_preferences(self, actor: str) -> dict:
+            _ = actor
+            return {"disabled_ids": ["travel-budget"], "version": 1}
+
+    state = ToolRuntimeState()
+    token = set_active_tool_runtime_state(state)
+    try:
+        with skill_invocation_scope(actor="u1", memory_service=_Mem()):
+            result = await skill_tool_handler({"skill": "travel-budget"})
+    finally:
+        reset_active_tool_runtime_state(token)
+    assert result.get("error") is True
+    assert len(state.invoked_skills) == 0
+
+
+@pytest.mark.asyncio
+async def test_save_load_user_skill_preferences_fake_memory() -> None:
+    class FakeMem:
+        _store: dict | None = None
+
+        async def get_user_skill_preferences(self, actor: str) -> dict | None:
+            _ = actor
+            return self._store
+
+        async def upsert_user_skill_preferences(self, actor: str, payload: dict) -> None:
+            _ = actor
+            self._store = dict(payload)
+
+    mem = FakeMem()
+    p1 = await load_user_skill_preferences(mem, actor="a1")  # type: ignore[arg-type]
+    assert p1.disabled_ids == frozenset()
+
+    await save_user_skill_preferences(
+        mem,  # type: ignore[arg-type]
+        actor="a1",
+        prefs=UserSkillPreferences(disabled_ids=frozenset({"travel-budget"})),
+    )
+    p2 = await load_user_skill_preferences(mem, actor="a1")  # type: ignore[arg-type]
+    assert "travel-budget" in p2.disabled_ids

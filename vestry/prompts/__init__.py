@@ -14,8 +14,6 @@ Architecture:
     │   ├── json_output.py          # JSON response rules
     │   ├── citation.py             # Source citation requirements
     │   └── safety_rails.py         # Harmful content prevention
-    └── skills/                      # Reasoning templates
-        └── chain_of_thought.py     # Step-by-step reasoning
 
     strategist/                      # Strategist-specific prompts
     └── system.py                   # Runtime system prompt (v9.0)
@@ -53,7 +51,6 @@ Example:
             components=[
                 "shared/persona/vestry-core-v1",
                 "shared/rules/json-output-strict",
-                "shared/skills/chain-of-thought-v1",
             ],
             variables={
                 "user_query": "Should I sell my RSUs?",

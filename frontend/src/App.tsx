@@ -15,6 +15,7 @@ import {
   QuantPage,
   RuntimeInspectorPage,
   SavingsPage,
+  SkillsPage,
   SubscriptionsPage,
   TransactionsPage,
 } from './pages'
@@ -47,6 +48,7 @@ function AppContent() {
         <Route path="/accounts/:id" element={<AccountDetailPage />} />
         <Route path="/budgeting" element={<BudgetingPage />} />
         <Route path="/categories" element={<CategoriesPage />} />
+        <Route path="/skills" element={<SkillsPage />} />
         <Route path="/installments" element={<InstallmentsPage />} />
         <Route path="/subscriptions" element={<SubscriptionsPage />} />
       </Route>

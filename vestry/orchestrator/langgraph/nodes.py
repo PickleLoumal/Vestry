@@ -32,9 +32,16 @@ from vestry.orchestrator.tool_display import (
 )
 from vestry.orchestrator.tool_policy import InMemoryToolPermissionStore
 from vestry.orchestrator.tool_result_store import FileToolResultStore
+from vestry.infrastructure.rag.memory import MemoryService
 from vestry.orchestrator.tool_runtime_handlers import build_runtime_tool_handlers
 from vestry.orchestrator.tool_runtime_state import ToolRuntimeState
 from vestry.orchestrator.tools import ResponseToolRegistry
+from vestry.runtime.skills.catalog_formatter import (
+    format_skill_catalog_markdown,
+    skill_runtime_section as build_skill_runtime_section,
+)
+from vestry.runtime.skills.preferences import load_user_skill_preferences
+from vestry.runtime.skills.registry import get_skill_registry
 from vestry.runtime import (
     AnswerDeltaEvent,
     AnswerPayload,
@@ -332,6 +339,7 @@ class SynthesisNodeService:
         tool_registry: ResponseToolRegistry,
         system_prompt_builder: Any,
         bookkeeping_schema_provider: Callable[[], Awaitable[list[str]]] | None = None,
+        memory_service: MemoryService | None = None,
         tool_permission_store: InMemoryToolPermissionStore | None = None,
         tool_result_store: FileToolResultStore | None = None,
         temperature: float = 0.2,
@@ -341,6 +349,7 @@ class SynthesisNodeService:
         self._tool_registry = tool_registry
         self._system_prompt_builder = system_prompt_builder
         self._bookkeeping_schema_provider = bookkeeping_schema_provider
+        self._memory_service = memory_service
         self._tool_permission_store = tool_permission_store
         self._tool_result_store = tool_result_store
         self._temperature = temperature
@@ -356,7 +365,7 @@ class SynthesisNodeService:
         bookkeeping_schema: list[str] | None = None
         if self._bookkeeping_schema_provider is not None:
             bookkeeping_schema = await self._bookkeeping_schema_provider()
-        system_prompt = self._build_system_prompt(
+        system_prompt = await self._build_system_prompt(
             context,
             retrieved_context,
             account_schema=bookkeeping_schema,
@@ -716,7 +725,7 @@ class SynthesisNodeService:
             provenance=tuple(collected_provenance),
         )
 
-    def _build_system_prompt(
+    async def _build_system_prompt(
         self,
         context: GraphNodeContext,
         _retrieved_context: str,
@@ -746,11 +755,23 @@ class SynthesisNodeService:
                     else:
                         success_text += "\n\n" + item.content
 
+        request_meta = thaw_json_object(context.request.metadata)
+        actor_raw = request_meta.get("actor")
+        actor = str(actor_raw).strip() if isinstance(actor_raw, str) else ""
+        prefs = await load_user_skill_preferences(self._memory_service, actor=actor)
+        catalog_md = format_skill_catalog_markdown(
+            get_skill_registry(),
+            prefs,
+            context_window_tokens=None,
+        )
+        skill_block = build_skill_runtime_section(catalog_markdown=catalog_md)
+
         return self._system_prompt_builder(
             memory_context=memory_text,
             cfo_knowledge=cfo_text,
             success_case_section=success_text,
             account_schema=account_schema,
+            skill_runtime_section=skill_block,
         )
 
 class VerificationNodeService:
@@ -839,6 +860,7 @@ def build_production_node_services(
     tool_registry: ResponseToolRegistry,
     system_prompt_builder: Any,
     bookkeeping_schema_provider: Callable[[], Awaitable[list[str]]] | None = None,
+    memory_service: MemoryService | None = None,
     guardian_agent: Any,
     tool_permission_store: InMemoryToolPermissionStore | None = None,
     tool_result_store: FileToolResultStore | None = None,
@@ -852,6 +874,7 @@ def build_production_node_services(
             tool_registry=tool_registry,
             system_prompt_builder=system_prompt_builder,
             bookkeeping_schema_provider=bookkeeping_schema_provider,
+            memory_service=memory_service,
             tool_permission_store=tool_permission_store,
             tool_result_store=tool_result_store,
             parallel_tool_calls=parallel_tool_calls,

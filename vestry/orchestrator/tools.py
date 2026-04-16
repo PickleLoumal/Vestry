@@ -9,7 +9,7 @@ and uses the per-tool config for source attribution and fact extraction.
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any, Literal
 
 from vestry.agents.ledger.tools import (
@@ -87,6 +87,8 @@ from vestry.orchestrator.tool_search import (
     apply_deferred_tool_semantics,
     build_tool_search_handler,
 )
+from vestry.runtime.skills.constants import SKILL_TOOL_NAME
+from vestry.runtime.skills.skill_tool import skill_tool_handler
 
 if TYPE_CHECKING:
     from vestry.agents.quant import QuantAgent
@@ -246,6 +248,10 @@ TOOL_FACT_CONFIGS: dict[str, ToolFactConfig] = {
         summary="Burn rate statistics",
         fact_source_override="quant",
     ),
+    SKILL_TOOL_NAME: ToolFactConfig(
+        extractors=(extract_no_facts,),
+        summary="Loaded runtime skill",
+    ),
 }
 
 
@@ -379,6 +385,30 @@ _ASK_USER_QUESTION_TOOL: dict[str, Any] = _function_tool(
                     }
                 },
                 "description": "Optional metadata for tracking and analytics.",
+            },
+        },
+    },
+)
+
+_SKILL_TOOL: dict[str, Any] = _function_tool(
+    name=SKILL_TOOL_NAME,
+    description=(
+        "Load a Vestry runtime Skill protocol by id (same discovery/inline pattern as "
+        "Claude Code). Call this before applying a skill-specific workflow; full "
+        "instructions arrive in the tool result, not in the system discovery list."
+    ),
+    parameters={
+        "type": "object",
+        "additionalProperties": False,
+        "required": ["skill"],
+        "properties": {
+            "skill": {
+                "type": "string",
+                "description": "Skill id from the discovery list (e.g. travel-budget).",
+            },
+            "args": {
+                "type": "string",
+                "description": "Optional opaque args for the skill (often empty).",
             },
         },
     },
@@ -1494,6 +1524,8 @@ def create_tool_registry(
     quant_agent: "QuantAgent",
     scout_agent: "ScoutAgent",
     proposal_service: Any | None = None,
+    *,
+    include_runtime_skill_tool: bool = True,
 ) -> ToolRegistry:
     resolved_proposal_service = proposal_service or create_default_proposal_service()
 
@@ -1683,6 +1715,33 @@ def create_tool_registry(
     )
 
     tool_defs: list[ToolDef] = [*_native_tool_defs(), _tool_result_fetch_def()]
+    if include_runtime_skill_tool:
+
+        async def skill_tool(arguments: dict[str, Any]) -> dict[str, Any]:
+            result = await skill_tool_handler(arguments)
+            return _attach_facts(SKILL_TOOL_NAME, result)
+
+        custom_tool_handlers[SKILL_TOOL_NAME] = skill_tool
+        _skill_tool_base = _custom_tool_def(
+            _SKILL_TOOL,
+            handler=skill_tool,
+            group="skills",
+        )
+        tool_defs.append(
+            replace(
+                _skill_tool_base,
+                results=ToolResultSpec(
+                    max_result_chars=72_000,
+                    persist_above_chars=24_000,
+                ),
+                display=replace(
+                    _skill_tool_base.display,
+                    user_facing_name="Skill",
+                    collapse_kind="read",
+                    result_kind="document",
+                ),
+            )
+        )
     for group, tool_group in custom_tool_groups:
         for tool_schema in tool_group:
             name = str(tool_schema["name"])
@@ -1731,11 +1790,14 @@ def create_request_tool_pool(
     scout_agent: "ScoutAgent",
     proposal_service: Any | None = None,
     request_ctx: ToolPoolRequest | None = None,
+    *,
+    include_runtime_skill_tool: bool = True,
 ) -> RequestScopedToolPool:
     registry = create_tool_registry(
         quant_agent=quant_agent,
         scout_agent=scout_agent,
         proposal_service=proposal_service,
+        include_runtime_skill_tool=include_runtime_skill_tool,
     )
     return assemble_tool_pool(registry, request_ctx)
 
@@ -1745,11 +1807,14 @@ def create_all_tools(
     scout_agent: "ScoutAgent",
     proposal_service: Any | None = None,
     request_ctx: ToolPoolRequest | None = None,
+    *,
+    include_runtime_skill_tool: bool = True,
 ) -> ResponseToolRegistry:
     registry = create_tool_registry(
         quant_agent=quant_agent,
         scout_agent=scout_agent,
         proposal_service=proposal_service,
+        include_runtime_skill_tool=include_runtime_skill_tool,
     )
     tool_pool = assemble_tool_pool(registry, request_ctx)
     return ResponseToolRegistry(

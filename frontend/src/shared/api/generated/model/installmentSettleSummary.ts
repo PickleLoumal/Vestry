@@ -9,6 +9,7 @@ import type { InstallmentSettleSummaryCategoryId } from './installmentSettleSumm
 import type { InstallmentSettleSummaryFrequency } from './installmentSettleSummaryFrequency'
 import type { InstallmentSettleSummaryFirstPaymentDate } from './installmentSettleSummaryFirstPaymentDate'
 import type { InstallmentSettleSummaryNextDueDate } from './installmentSettleSummaryNextDueDate'
+import type { InstallmentSettleSummaryConversionContext } from './installmentSettleSummaryConversionContext'
 import type { InstallmentSettleSummaryNotes } from './installmentSettleSummaryNotes'
 
 /**
@@ -22,12 +23,15 @@ export interface InstallmentSettleSummary {
   total_amount: number
   installments_total: number
   installment_amount: number
+  fee_total?: number
+  fee_per_period?: number
   frequency: InstallmentSettleSummaryFrequency
   settle_date: string
   first_due_date: string
   first_payment_date?: InstallmentSettleSummaryFirstPaymentDate
   record_first_payment: boolean
   next_due_date?: InstallmentSettleSummaryNextDueDate
+  conversion_context?: InstallmentSettleSummaryConversionContext
   auto_post?: boolean
   exclude_from_budget?: boolean
   exclude_from_ei?: boolean

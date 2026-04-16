@@ -7,6 +7,7 @@ enabling both session-based and semantic retrieval of past interactions.
 
 from __future__ import annotations
 
+import json
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING, Any
@@ -291,6 +292,14 @@ class MemoryService:
             CREATE TABLE IF NOT EXISTS rag_session_meta (
                 session_id TEXT PRIMARY KEY,
                 title TEXT NOT NULL,
+                updated_at TIMESTAMPTZ DEFAULT NOW()
+            )
+        """)
+
+        await conn.execute("""
+            CREATE TABLE IF NOT EXISTS rag_user_skill_preferences (
+                actor TEXT PRIMARY KEY,
+                payload JSONB NOT NULL DEFAULT '{}'::jsonb,
                 updated_at TIMESTAMPTZ DEFAULT NOW()
             )
         """)
@@ -1788,6 +1797,47 @@ class MemoryService:
         )
 
         return context
+
+    async def get_user_skill_preferences(self, actor: str) -> dict[str, Any] | None:
+        """Return stored skill preference payload for actor, or None if unset."""
+        actor_key = actor.strip()
+        if not actor_key:
+            return None
+        async with self._connection() as conn:
+            row = await conn.fetchrow(
+                """
+                SELECT payload
+                FROM rag_user_skill_preferences
+                WHERE actor = $1
+                """,
+                actor_key,
+            )
+        if row is None:
+            return None
+        raw = self._parse_jsonb(row["payload"])
+        return raw if isinstance(raw, dict) else None
+
+    async def upsert_user_skill_preferences(
+        self,
+        actor: str,
+        payload: dict[str, Any],
+    ) -> None:
+        """Persist skill preferences JSON for actor (merge is caller's responsibility)."""
+        actor_key = actor.strip()
+        if not actor_key:
+            raise ValueError("actor is required for skill preferences")
+        async with self._connection() as conn:
+            await conn.execute(
+                """
+                INSERT INTO rag_user_skill_preferences (actor, payload, updated_at)
+                VALUES ($1, $2::jsonb, NOW())
+                ON CONFLICT (actor) DO UPDATE SET
+                    payload = EXCLUDED.payload,
+                    updated_at = NOW()
+                """,
+                actor_key,
+                json.dumps(payload),
+            )
 
     async def count_short_interactions(self, session_id: str) -> int:
         """Count active (non-expired) interactions in rag_memory_short for a session."""

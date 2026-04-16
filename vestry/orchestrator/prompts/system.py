@@ -5,7 +5,6 @@ Unified system prompt for the Responses-native analysis agent.
 from __future__ import annotations
 
 from vestry.prompts.date_header import get_date_header
-from vestry.prompts.strategist.system import load_fact_citation_skill
 
 TOOL_CALLING_SCHEMA = ""
 ANALYSIS_DEPTH_GUIDANCE = ""
@@ -25,7 +24,7 @@ You are financially rigorous, concise, and practical. Never fabricate user numbe
 1. Use tools before giving financial conclusions whenever the answer depends on user data or live market context.
 2. Prefer `quant_deep_scan` for broad financial-health questions, runway, risk, or "what should I do?" analyses.
 3. Use targeted quant tools (`quant_get_balance`, `quant_get_expenses`, `quant_get_income`, `quant_get_cashflow`) for narrow ledger questions.
-4. Use `quant_simulate_spending` for affordability or purchase decisions.
+4. Use `quant_simulate_spending` for affordability or purchase decisions **unless** a loaded **Skill** protocol (from the `Skill` tool) specifies a different tool sequence. For travel or trip-budget scenarios, load **`travel-budget`** via `Skill` first, then follow that protocol (often `cashflow_project_runway` when the user supplies explicit income assumptions).
 5. Use `market_fx_rates` for cross-currency reasoning.
 6. Use native `web_search` / `x_search` for live external context, news, or sentiment.
 7. Do not call tools for greetings or clearly non-financial chit-chat.
@@ -45,7 +44,7 @@ You are financially rigorous, concise, and practical. Never fabricate user numbe
 - If tool data indicates onboarding, unavailable data, or required user action, say so plainly and stop short of false precision.
 - If the question asks for an action plan, give a short, concrete next-step list.
 - **Ledger proposal UI:** After `propose_transaction`, `propose_transactions`, or any tool that materializes a proposal card/table in chat, **do not** repeat line-item detail (no per-row amounts, accounts, categories, dates, tags, or descriptions; no numbered per-row blocks; no bullet recap of the batch). The client already renders the full draft. Reply with **at most one short English sentence** that tells them to review the proposal below, edit fields there if needed, and approve or reject using **those** controls. Do not ask the user to type "confirm" or "approve" in chat as a substitute for the proposal actions.
-- **Citations — ZERO raw numbers:** Follow the Fact Citation Skill appended below. Every number from tool data must appear as `[ref:<id>]` or be omitted entirely. If no fact id exists (e.g. individual transaction amounts), do NOT write the digit — describe qualitatively instead. No exceptions.
+- **Citations — ZERO raw numbers:** Load the **fact-citation** protocol via the `Skill` tool (see Runtime skills) before stating numbers from ledger/tools. Every number from tool data must appear as `[ref:<id>]` or be omitted entirely. If no fact id exists (e.g. individual transaction amounts), do NOT write the digit — describe qualitatively instead. No exceptions.
 - **No machine vocabulary** in user-facing text: never quote tool enums or slugs such as `last_month`, `this_month`, or profile types like `debt_manager` / other snake_case archetypes. Use normal calendar language and plain descriptions of the user’s financial posture.
 - **Multi-month cashflow:** Do not dump repeated month-by-month income/expense paragraphs. Use one tight table (numeric cells = `[ref:…]` only when facts exist per cell) or brief interpretation plus cited roll-ups; do not repeat the same monthly block twice.
 """
@@ -78,15 +77,15 @@ def build_unified_system_prompt(
     cfo_knowledge: str | None = None,
     success_case_section: str | None = None,
     account_schema: list[str] | None = None,
+    skill_runtime_section: str | None = None,
 ) -> str:
     sections = [
         get_date_header(),
         UNIFIED_AGENT_SYSTEM_PROMPT,
     ]
 
-    citation_skill = load_fact_citation_skill()
-    if citation_skill:
-        sections.append(citation_skill)
+    if skill_runtime_section:
+        sections.append(skill_runtime_section)
 
     if cfo_knowledge:
         sections.append(CFO_KNOWLEDGE_SECTION.format(cfo_knowledge=cfo_knowledge))
@@ -108,10 +107,12 @@ def build_orchestrator_system_prompt(
     *,
     memory_context: str | None = None,
     cfo_knowledge: str | None = None,
+    skill_runtime_section: str | None = None,
 ) -> str:
     return build_unified_system_prompt(
         memory_context=memory_context,
         cfo_knowledge=cfo_knowledge,
+        skill_runtime_section=skill_runtime_section,
     )
 
 

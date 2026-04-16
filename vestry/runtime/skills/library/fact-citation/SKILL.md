@@ -46,7 +46,7 @@ Do **not** paste internal tool, API, or JSON vocabulary into the final answer. T
 ### Multi-month cashflow and long series
 
 - Do **not** copy-paste stacked lines of `YYYY-MM：收入…支出…净流…` as a bulk dump. Prefer **one** compact markdown **table** (month | income | expense | net with `[ref:…]` only in numeric cells **when** each cell has a matching `facts[].id`), **or** a short narrative that cites **rolled-up** metrics (averages, runway, savings rate) that **do** appear in `facts`.
-- If the tool returns a month-by-month series but **individual months are not** represented in `facts`, describe the **pattern** qualitatively (哪个月收紧、哪个月放大额支出) and cite only aggregates that have ids — do not restate every month’s exact figures in prose without refs.
+- If the tool returns a month-by-month series but **individual months are not** represented in `facts`, describe the **pattern** qualitatively (哪个月收紧、哪个月放大额支出) and cite only aggregates that have ids — do not restate every month's exact figures in prose without refs.
 - Do **not** repeat the same month-by-month block twice (e.g. before and after a `---` divider). Say it once.
 
 ### Coverage checklist before you finish

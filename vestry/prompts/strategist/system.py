@@ -2,20 +2,18 @@
 Strategist System Prompt Components.
 
 Local fallback is role-only (no output-format rules). LangFuse `strategist/system-v10`
-may override in production—keep remote prompt aligned if you rely on it.
+may override in production—keep remote prompt aligned if you rely on it. Runtime **Skill**
+blocking rules and the skill discovery list are injected separately via
+`build_unified_system_prompt(..., skill_runtime_section=...)` and are not replaced by
+that remote role stub; if you move Strategist instructions fully to LangFuse, mirror the
+Skill protocol there or accept degraded model compliance.
 """
 
 from __future__ import annotations
 
-from functools import lru_cache
-from pathlib import Path
-
 from vestry.infrastructure.rag.models import KnowledgeEntry
-from vestry.logging import get_logger
 
 from vestry.prompts.date_header import get_date_header
-
-logger = get_logger(__name__)
 
 # =============================================================================
 # Core Identity - Virtual CFO
@@ -24,10 +22,6 @@ logger = get_logger(__name__)
 STRATEGIST_IDENTITY = """You are Vestry Strategist, a Virtual CFO — the user's trusted financial advisor.
 
 You are a senior financial strategist specializing in wealth management, tax optimization, risk assessment, portfolio construction, and liquidity management."""
-
-_FACT_CITATION_SKILL_PATH = (
-    Path(__file__).resolve().parent / "skills" / "fact-citation" / "SKILL.md"
-)
 
 # =============================================================================
 # CFO Knowledge Section Builder
@@ -59,19 +53,6 @@ def build_cfo_knowledge_section(cfo_knowledge: list[KnowledgeEntry]) -> str:
     return section
 
 
-@lru_cache(maxsize=1)
-def load_fact_citation_skill() -> str:
-    try:
-        return _FACT_CITATION_SKILL_PATH.read_text(encoding="utf-8").strip()
-    except OSError as exc:
-        logger.warning(
-            "strategist_fact_citation_skill_missing",
-            path=str(_FACT_CITATION_SKILL_PATH),
-            error=str(exc),
-        )
-        return ""
-
-
 # =============================================================================
 # Full System Prompt Builder
 # =============================================================================
@@ -100,9 +81,6 @@ def build_system_prompt(cfo_knowledge: list[KnowledgeEntry] | None = None) -> st
         get_date_header(),
         base,
     ]
-
-    if fact_citation_skill := load_fact_citation_skill():
-        parts.append(fact_citation_skill)
 
     if cfo_knowledge:
         parts.append(build_cfo_knowledge_section(cfo_knowledge))

@@ -12,6 +12,7 @@ import {
   CalendarIcon,
   CardStackIcon,
   DashboardIcon,
+  FileTextIcon,
   HamburgerMenuIcon,
   LayersIcon,
   ListBulletIcon,
@@ -80,6 +81,7 @@ const SIDEBAR_SECTIONS: SidebarSection[] = [
       { text: 'Categories', href: '/categories', icon: LayersIcon },
       { text: 'Budgeting', href: '/budgeting', icon: ViewGridIcon },
       { text: 'Savings', href: '/savings', icon: ArchiveIcon },
+      { text: 'Skills', href: '/skills', icon: FileTextIcon },
     ],
   },
   {

@@ -21,10 +21,12 @@ from vestry.application.services.proposal_models import document_to_proposal_gro
 from vestry.application.services.proposals import ProposalVersionConflictError
 from vestry.application.services.analysis import AnalysisService
 from vestry.config import settings
+from vestry.infrastructure.rag.memory import MemoryService
 from vestry.logging import get_logger
 from vestry.presentation.dependencies import (
     get_analysis_service,
     get_langgraph_chat_service,
+    get_memory_service,
     get_proposal_service,
     verify_bearer_token,
 )
@@ -44,8 +46,17 @@ from vestry.presentation.schemas.agents import (
     SessionTitleUpdate,
     ToolPermissionDecisionRequest,
 )
+from vestry.presentation.schemas.skills import (
+    SkillCatalogItem,
+    SkillCatalogResponse,
+    UserSkillPreferencesResponse,
+    UserSkillPreferencesUpdate,
+)
 from vestry.runtime import RunError, RunFailedEvent, RuntimeStreamEvent
 from vestry.runtime.chat_service import LangGraphChatService
+from vestry.runtime.skills.models import UserSkillPreferences
+from vestry.runtime.skills.preferences import load_user_skill_preferences, save_user_skill_preferences
+from vestry.runtime.skills.registry import get_skill_registry
 
 logger = get_logger(__name__)
 router = APIRouter()
@@ -478,3 +489,78 @@ async def get_session_history(
         List of interactions (query + response_summary) ordered by time.
     """
     return await service.get_session_history(session_id=session_id, limit=limit)
+
+
+# =============================================================================
+# Runtime skills (catalog + preferences)
+# =============================================================================
+
+
+@router.get(
+    "/skills/catalog",
+    dependencies=[Depends(verify_bearer_token)],
+    response_model=SkillCatalogResponse,
+)
+async def get_skills_catalog(
+    actor: Annotated[str, Depends(verify_bearer_token)],
+    memory_service: Annotated[MemoryService | None, Depends(get_memory_service)],
+) -> SkillCatalogResponse:
+    """List built-in skills with effective enablement for this actor (no filesystem paths)."""
+    registry = get_skill_registry()
+    prefs = await load_user_skill_preferences(memory_service, actor=actor)
+    items: list[SkillCatalogItem] = []
+    for manifest in registry.manifests_in_listing_order():
+        items.append(
+            SkillCatalogItem(
+                id=manifest.id,
+                display_name=manifest.display_name,
+                description=manifest.description,
+                when_to_use=manifest.when_to_use,
+                allowed_tools=list(manifest.allowed_tools),
+                enabled_by_default=manifest.enabled_by_default,
+                user_enabled=prefs.is_enabled(manifest.id, manifest),
+            )
+        )
+    return SkillCatalogResponse(items=items)
+
+
+@router.get(
+    "/skills/preferences",
+    dependencies=[Depends(verify_bearer_token)],
+    response_model=UserSkillPreferencesResponse,
+)
+async def get_skills_preferences(
+    actor: Annotated[str, Depends(verify_bearer_token)],
+    memory_service: Annotated[MemoryService | None, Depends(get_memory_service)],
+) -> UserSkillPreferencesResponse:
+    prefs = await load_user_skill_preferences(memory_service, actor=actor)
+    return UserSkillPreferencesResponse(
+        disabled_ids=sorted(prefs.disabled_ids),
+        version=prefs.version,
+    )
+
+
+@router.put(
+    "/skills/preferences",
+    dependencies=[Depends(verify_bearer_token)],
+    response_model=UserSkillPreferencesResponse,
+)
+async def put_skills_preferences(
+    body: UserSkillPreferencesUpdate,
+    actor: Annotated[str, Depends(verify_bearer_token)],
+    memory_service: Annotated[MemoryService | None, Depends(get_memory_service)],
+) -> UserSkillPreferencesResponse:
+    if memory_service is None:
+        raise HTTPException(
+            status_code=503,
+            detail="Memory service is unavailable; cannot persist skill preferences.",
+        )
+    prefs = UserSkillPreferences(
+        disabled_ids=frozenset(body.disabled_ids),
+        version=1,
+    )
+    await save_user_skill_preferences(memory_service, actor=actor, prefs=prefs)
+    return UserSkillPreferencesResponse(
+        disabled_ids=sorted(prefs.disabled_ids),
+        version=prefs.version,
+    )

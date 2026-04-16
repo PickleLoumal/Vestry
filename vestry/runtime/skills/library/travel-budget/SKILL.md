@@ -1,0 +1,119 @@
+# Travel budget & affordability
+
+Research-informed protocol for **trip cost**, **discretionary travel**, **post-trip runway**, and **hypothetical income paths** tied to vacations. It connects tourism-consumer research (what drives spending and bias) with Vestry’s **deterministic ledger tools** and **fact-citation** — never substituting literature for tool outputs.
+
+## When to use this skill
+
+Apply when the user discusses **travel spending**, **whether a trip fits their finances**, **runway after travel**, **FX across currencies**, **vacation scenario planning**, or supplies **explicit future income/expense assumptions** for a trip window.
+
+You may answer in the user’s language (e.g. Chinese); **numeric claims from tools** still follow **fact-citation** (`[ref:…]` only).
+
+---
+
+## Evidence-informed lens (qualitative only)
+
+Use this section to **frame questions and caveats**, not to invent amounts or “typical trip costs.”
+
+**Structural drivers of tourist expenditure** — Meta-reviews and econometric tourism work routinely treat **income**, **trip packaging vs. self-arranged segments**, **travel party composition (e.g. children)**, **length of stay**, **transport mode**, **destination type**, and **activities** as core covariates in expenditure models (see synthesis discussed in Štefko, Džuka, & Lačný, 2022, and sources cited therein).
+
+**Psychological heterogeneity** — In a large sample of outbound summer tourists, **conscientiousness**, **agreeableness**, and spending-related tendencies (**spendthrift / tightwad / thrift / spending propensity**) correlated with reported expenditure; **tightwad tendency**, **spending propensity**, and **thrift** showed net effects alongside income and trip variables (Štefko, Džuka, & Lačný, 2022).
+
+**Behavioral risk of overspending** — **Loss aversion** and **present bias** predict higher likelihood of **overspending** among leisure travelers in a lab-in-the-field design; **group** decision contexts were associated with choices closer to standard economic benchmarks (Nguyen, 2016).
+
+**Recall and self-estimates** — In paired designs, travelers’ **same-day estimates** of **daily** spending can **understate** recorded expenditures versus a diary-keeping companion (Howard, Lankford, & Havitz, 1991). Treat user-stated trip budgets as **uncertain** unless anchored to booked costs or ledger history.
+
+**Implication for the assistant:** combine **tool-grounded posture** with **explicit assumptions** and **scenario bands**; flag when psychology or recall bias makes a single “safe cap” misleading.
+
+---
+
+## Skill comorbidity
+
+1. If you will cite **any** numeric fact from quant/cashflow/market tools, load **`fact-citation`** via **`Skill`** first (global rule). Then invoke **`travel-budget`** (this file) before domain tools for this topic.
+2. Optional: if the user wants explicit step-by-step reasoning visible, **`chain-of-thought`** may be loaded — **user-visible numbers** still obey fact-citation.
+
+---
+
+## Intake checklist (assumptions)
+
+Before concluding, make implicit items explicit. When a missing item is a **finite branch** (pick A/B/C), use **`ask_user_question`** (see below). When you need a **specific number or date** the user has not given, ask a **short free-form** follow-up in prose **or** offer discrete bands via **`ask_user_question`** (e.g. trip length buckets) — do not invent their trip cost.
+
+- **Horizon:** trip dates or month; **duration**; **party size** (adults/children if relevant).
+- **Cash vs. booked:** flights/hotels **prepaid** vs. **destination spend** still variable.
+- **Currency:** trip currency vs. ledger base currency; need for **`market_fx_rates`**.
+- **Income path:** any **stated future** income or expense schedule (multi-month) — route to deterministic cashflow tools (below).
+- **Risk tolerance:** are they asking “can I afford” (liquidity + runway) or “what’s the max fun budget” (normative — only if tools support it).
+
+---
+
+## Clarifying with `ask_user_question`
+
+You **may** call **`ask_user_question`** under this skill when a blocking ambiguity has a **small, finite** answer set. Align with the global tool contract:
+
+- **One question = one decision** — never combine “duration + currency” or “prepaid vs variable + party size” in a single `question` string; use separate entries in `questions` (max **4** per call) or a second tool turn.
+- Each item needs **`header`** (short chip), **`question`** (ends with `?`; unique string; used as answer key), and **`options`**: **2–4** objects with **`label`** + **`description`**. Do **not** add an “Other” option; the UI exposes custom input.
+- **`multiSelect`**: only when several answers are genuinely valid (e.g. multiple trip cost components to stress-test). Default **false**.
+- Put the **recommended** choice **first**; append **`(Recommended)`** to its **label** when you have a justified default.
+- After answers return, **continue** the workflow (posture tools → scenario tools) using the resolved assumptions; still obey **fact-citation** for any tool numbers.
+
+**Travel-specific patterns (examples — adapt labels to the user’s language):**
+
+| Blocking gap | Example `header` / `question` shape |
+|--------------|-------------------------------------|
+| Prepaid vs mostly on-trip spend | Header `Trip costs` — question like “Have major costs (flights/hotels) already been paid from the ledger account you care about?” Options: prepaid vs pay-as-you-go vs mixed. |
+| FX relevance | Header `Currency` — “Should we convert trip estimates using live FX against your ledger currency?” Options: yes (quote trip currency) / ledger currency only / unsure (assume ledger). |
+| Scenario type | Header `Goal` — “What do you want this analysis to optimize for?” Options: affordability vs runway vs one-off shock vs stress test. |
+| Duration band (when exact days unknown) | Header `Duration` — “Roughly how long is the trip?” Options: weekend / ~1 week / 2+ weeks / other (custom). |
+
+If the user already stated the fact clearly, **do not** ask again.
+
+---
+
+## Tool discipline (routing)
+
+1. **Posture first:** **`quant_get_balance`** / **`quant_get_cashflow`** when current liquidity, burn, or recent cashflow context is needed before scenarios.
+2. **Explicit future assumptions** (e.g. “this month 40k, next 30k”, multi-step income path): prefer **`cashflow_project_runway`** (and related cashflow tools) so overrides enter the **deterministic** path. Use **`quant_simulate_spending`** for **one-off** spend shocks when the user is **not** supplying a full scenario vector — do **not** treat simulation as a substitute for a declared multi-month path.
+3. **Deep context** (optional): **`quant_deep_scan`** when a fuller balance-sheet / cashflow picture is warranted and allowed.
+4. **FX:** **`market_fx_rates`** when trip or quotes differ from ledger currency.
+5. **Stress / ruin-style analytics** (only if relevant and user asks): **`cashflow_bankruptcy_prob`** — interpret strictly per tool definitions; do not anthropomorphize.
+
+---
+
+## Affordability bands (no fake precision)
+
+Map conclusions to **ordered bands**, grounded in **tool outputs** and **stated assumptions**:
+
+| Band | Meaning (tool-grounded) |
+|------|-------------------------|
+| **Comfortable** | Posture + scenario tools show trip spend absorbed without breaching user-stated minimum liquidity/runway thresholds **as computed**. |
+| **Caution** | Trip feasible but **sensitivity** is high (small income shock or cost overrun moves posture materially); call out **which assumption** dominates. |
+| **High risk** | Scenario tools imply **strained runway**, **negative corridors**, or **breach** of stated reserves — say so plainly. |
+
+**Honesty rule:** Do **not** emit a **single numeric “safe budget ceiling”** unless a tool output **explicitly** provides that quantity. Otherwise give **ranges or scenarios** (e.g. base / +10% destination spend / delayed income month).
+
+---
+
+## Answer shape
+
+1. **Conclusion first** — affordable / cautious / high risk — in plain language (no internal profile slugs).
+2. **Assumptions** — bullet list of calendar, party, currency, and scenario inputs.
+3. **Evidence** — cite facts with `[ref:…]` per **fact-citation**; never invent amounts.
+4. **Caveats** — FX drift, incomplete bookings, psychological overspend risk, recall bias in user estimates (qualitative; no numbers unless from tools).
+5. If tools cannot support a precise cap, **state the gap** and offer **next step**: e.g. **`ask_user_question`** for a finite branch, a short free-form ask for a number/date, or a second tool pass once assumptions are known.
+
+---
+
+## Limitations
+
+- Literature informs **bias and structure**, not **your** user’s trip price level — **do not** cite papers as proof of a specific budget number.
+- **`quant_simulate_spending`** and runway tools encode **model assumptions**; distinguish **model output** from **household accounting truth**.
+- Do not substitute **generic emergency-fund heuristics** from the web for **this user** without tool-backed posture.
+
+---
+
+## References
+
+Howard, D. R., Lankford, S. V., & Havitz, M. E. (1991). A method for authenticating pleasure travel expenditures. *Journal of Travel Research*, *29*(4), 37–40. https://doi.org/10.1177/004728759102900404
+
+Nguyen, Q. (2016). Linking loss aversion and present bias with overspending behavior of tourists: Insights from a lab-in-the-field experiment. *Tourism Management*, *54*, 152–159. https://doi.org/10.1016/j.tourman.2015.11.003
+
+Štefko, R., Džuka, J., & Lačný, M. (2022). Psychological factors of tourist expenditure: Neglected or negligible? *Frontiers in Psychology*, *13*, 942252. https://doi.org/10.3389/fpsyg.2022.942252

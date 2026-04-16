@@ -64,7 +64,6 @@ Setup Complete Checklist:
 [ ] shared/persona/skeptic-auditor-v1
 [ ] shared/rules/json-output-strict
 [ ] shared/rules/safety-rails-v1
-[ ] shared/skills/chain-of-thought-v1
 [ ] strategist/system-v10
 [ ] orchestrator/system-v1
 [ ] scout/planner-v1

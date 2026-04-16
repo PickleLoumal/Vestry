@@ -3563,6 +3563,19 @@ export const previewInstallmentSettleInstallmentsSettlePreviewPostBody = zod
     account_id: zod.string(),
     category_id: zod.union([zod.string(), zod.null()]).optional(),
     source_transaction_id: zod.union([zod.string(), zod.null()]).optional(),
+    conversion_context: zod
+      .union([
+        zod
+          .object({
+            statement_amount: zod.union([zod.number(), zod.null()]).optional(),
+            statement_period_start: zod.union([zod.string().date(), zod.null()]).optional(),
+            statement_period_end: zod.union([zod.string().date(), zod.null()]).optional(),
+            statement_note: zod.union([zod.string(), zod.null()]).optional(),
+          })
+          .describe('Optional metadata describing a statement-level conversion.'),
+        zod.null(),
+      ])
+      .optional(),
     auto_post: zod.boolean().optional(),
     exclude_from_budget: zod.boolean().optional(),
     exclude_from_ei: zod.boolean().optional(),
@@ -3570,6 +3583,8 @@ export const previewInstallmentSettleInstallmentsSettlePreviewPostBody = zod
   })
   .describe('Request payload for previewing an installment setup.')
 
+export const previewInstallmentSettleInstallmentsSettlePreviewPostResponseSummaryFeeTotalDefault = 0
+export const previewInstallmentSettleInstallmentsSettlePreviewPostResponseSummaryFeePerPeriodDefault = 0
 export const previewInstallmentSettleInstallmentsSettlePreviewPostResponseSummaryAutoPostDefault = false
 export const previewInstallmentSettleInstallmentsSettlePreviewPostResponseSummaryExcludeFromBudgetDefault = false
 export const previewInstallmentSettleInstallmentsSettlePreviewPostResponseSummaryExcludeFromEiDefault = false
@@ -3586,12 +3601,17 @@ export const previewInstallmentSettleInstallmentsSettlePreviewPostResponse = zod
         total_amount: zod.number(),
         installments_total: zod.number(),
         installment_amount: zod.number(),
+        fee_total: zod.number().optional(),
+        fee_per_period: zod.number().optional(),
         frequency: zod.enum(['weekly', 'monthly', 'yearly']),
         settle_date: zod.string(),
         first_due_date: zod.string(),
         first_payment_date: zod.union([zod.string(), zod.null()]).optional(),
         record_first_payment: zod.boolean(),
         next_due_date: zod.union([zod.string(), zod.null()]).optional(),
+        conversion_context: zod
+          .union([zod.record(zod.string(), zod.unknown()), zod.null()])
+          .optional(),
         auto_post: zod.boolean().optional(),
         exclude_from_budget: zod.boolean().optional(),
         exclude_from_ei: zod.boolean().optional(),
@@ -3674,6 +3694,19 @@ export const settleInstallmentInstallmentsSettlePostBody = zod
     account_id: zod.string(),
     category_id: zod.union([zod.string(), zod.null()]).optional(),
     source_transaction_id: zod.union([zod.string(), zod.null()]).optional(),
+    conversion_context: zod
+      .union([
+        zod
+          .object({
+            statement_amount: zod.union([zod.number(), zod.null()]).optional(),
+            statement_period_start: zod.union([zod.string().date(), zod.null()]).optional(),
+            statement_period_end: zod.union([zod.string().date(), zod.null()]).optional(),
+            statement_note: zod.union([zod.string(), zod.null()]).optional(),
+          })
+          .describe('Optional metadata describing a statement-level conversion.'),
+        zod.null(),
+      ])
+      .optional(),
     auto_post: zod.boolean().optional(),
     exclude_from_budget: zod.boolean().optional(),
     exclude_from_ei: zod.boolean().optional(),
@@ -3723,6 +3756,7 @@ export const settleInstallmentInstallmentsSettlePostResponse = zod
       })
       .describe('Installment response payload.'),
     record_first_payment: zod.boolean(),
+    adjustment_transaction_id: zod.union([zod.string(), zod.null()]).optional(),
     first_payment_transaction_id: zod.union([zod.string(), zod.null()]).optional(),
     confirmation: zod
       .object({

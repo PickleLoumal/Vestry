@@ -1,0 +1,10 @@
+{
+  "id": "chain-of-thought",
+  "display_name": "Structured reasoning checklist",
+  "version": "1",
+  "priority": 30,
+  "enabled_by_default": true,
+  "description": "Optional scaffold: data inventory, relevance, calculation, sanity check, conclusion.",
+  "when_to_use": "Complex multi-step analysis when an explicit step-by-step structure helps.",
+  "allowed_tools": []
+}

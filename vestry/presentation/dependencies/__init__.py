@@ -17,8 +17,8 @@ Agent Providers:
     get_scout_agent, get_quant_agent, get_guardian_agent:
         Individual agent factory functions.
 
-    get_orchestrator:
-        Returns Orchestrator for intent classification and routing.
+    LangGraph chat uses get_langgraph_chat_service / get_graph_runtime_service;
+    the legacy ``Orchestrator`` class is not wired as a FastAPI dependency.
 
 Type Aliases:
     For cleaner route handler signatures::

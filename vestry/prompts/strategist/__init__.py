@@ -7,7 +7,7 @@ Modules:
 Key Exports:
 - build_system_prompt: Main function for agent system prompt
 
-Note: Citation system removed in v8.0. Guardian handles post-hoc verification.
+Note: Fact-citation protocol is a runtime Skill (``vestry/runtime/skills/library/fact-citation/``), injected via LangGraph synthesis, not this module.
 Note: synthesis.py (LangFuse templates) removed in v9.0. Single source of truth.
 """
 

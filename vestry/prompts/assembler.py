@@ -55,8 +55,7 @@ class PromptAssembler:
     Naming Convention:
         - shared/persona/<name>      # Persona atoms
         - shared/rules/<name>        # Rule atoms
-        - shared/skills/<name>       # Skill atoms
-        - <agent>/<task>-v<version>  # Agent-specific prompts
+        - <agent>/<task>-v<version>  # Agent-specific prompts (Runtime Skill protocols: ``vestry/runtime/skills/library/``)
     """
 
     CACHE_TTL_SECONDS = 300

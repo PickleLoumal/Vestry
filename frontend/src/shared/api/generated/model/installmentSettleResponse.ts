@@ -6,6 +6,7 @@
  * OpenAPI spec version: 0.2.0
  */
 import type { InstallmentResponse } from './installmentResponse'
+import type { InstallmentSettleResponseAdjustmentTransactionId } from './installmentSettleResponseAdjustmentTransactionId'
 import type { InstallmentSettleResponseFirstPaymentTransactionId } from './installmentSettleResponseFirstPaymentTransactionId'
 import type { InstallmentConfirmationSnapshotResponse } from './installmentConfirmationSnapshotResponse'
 
@@ -15,6 +16,7 @@ import type { InstallmentConfirmationSnapshotResponse } from './installmentConfi
 export interface InstallmentSettleResponse {
   installment: InstallmentResponse
   record_first_payment: boolean
+  adjustment_transaction_id?: InstallmentSettleResponseAdjustmentTransactionId
   first_payment_transaction_id?: InstallmentSettleResponseFirstPaymentTransactionId
   confirmation: InstallmentConfirmationSnapshotResponse
 }

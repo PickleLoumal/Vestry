@@ -12,6 +12,10 @@ from vestry.orchestrator.ask_user_question import (
 from vestry.orchestrator.tool_contract import ToolDef, ToolHandler
 from vestry.orchestrator.tool_policy import PermissionDecision
 from vestry.orchestrator.tool_result_store import FileToolResultStore, prepare_tool_result
+from vestry.orchestrator.tool_runtime_context import (
+    reset_active_tool_runtime_state,
+    set_active_tool_runtime_state,
+)
 from vestry.orchestrator.tool_runtime_state import ToolRuntimeState
 
 
@@ -105,6 +109,18 @@ class ToolSchedulerV2:
         self._record_discovered_tool_names = record_discovered_tool_names
 
     async def execute_turn(
+        self,
+        calls: tuple[BufferedToolCall, ...],
+        *,
+        session_id: str | None,
+    ) -> ScheduledTurnResult:
+        cv_token = set_active_tool_runtime_state(self._tool_runtime_state)
+        try:
+            return await self._execute_turn_body(calls, session_id=session_id)
+        finally:
+            reset_active_tool_runtime_state(cv_token)
+
+    async def _execute_turn_body(
         self,
         calls: tuple[BufferedToolCall, ...],
         *,

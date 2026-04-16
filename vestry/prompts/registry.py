@@ -14,7 +14,6 @@ from __future__ import annotations
 # Import all prompt components
 from vestry.prompts.shared.persona import VESTRY_CORE_V1, SKEPTIC_AUDITOR_V1
 from vestry.prompts.shared.rules import JSON_OUTPUT_STRICT, SAFETY_RAILS_V1
-from vestry.prompts.shared.skills import CHAIN_OF_THOUGHT_V1
 from vestry.prompts.strategist import STRATEGIST_IDENTITY
 from vestry.prompts.scout import SCOUT_PLANNER, SCOUT_SYNTHESIZER
 from vestry.prompts.orchestrator.system import ORCHESTRATOR_SYSTEM_PROMPT
@@ -31,10 +30,7 @@ FALLBACK_REGISTRY: dict[str, str] = {
     # ===== Shared: Rules =====
     "shared/rules/json-output-strict": JSON_OUTPUT_STRICT,
     "shared/rules/safety-rails-v1": SAFETY_RAILS_V1,
-    
-    # ===== Shared: Skills =====
-    "shared/skills/chain-of-thought-v1": CHAIN_OF_THOUGHT_V1,
-    
+
     # ===== Strategist =====
     "strategist/system-v10": STRATEGIST_IDENTITY,
     
@@ -81,7 +77,6 @@ def get_prompts_by_category() -> dict[str, list[str]]:
     categories: dict[str, list[str]] = {
         "shared/persona": [],
         "shared/rules": [],
-        "shared/skills": [],
         "strategist": [],
         "orchestrator": [],
         "scout": [],

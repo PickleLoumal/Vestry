@@ -12,6 +12,7 @@ import type { InstallmentSettleRequestFeePerPeriod } from './installmentSettleRe
 import type { InstallmentSettleRequestFirstPaymentDate } from './installmentSettleRequestFirstPaymentDate'
 import type { InstallmentSettleRequestCategoryId } from './installmentSettleRequestCategoryId'
 import type { InstallmentSettleRequestSourceTransactionId } from './installmentSettleRequestSourceTransactionId'
+import type { InstallmentSettleRequestConversionContext } from './installmentSettleRequestConversionContext'
 import type { InstallmentSettleRequestNotes } from './installmentSettleRequestNotes'
 
 /**
@@ -46,6 +47,7 @@ export interface InstallmentSettleRequest {
   account_id: string
   category_id?: InstallmentSettleRequestCategoryId
   source_transaction_id?: InstallmentSettleRequestSourceTransactionId
+  conversion_context?: InstallmentSettleRequestConversionContext
   auto_post?: boolean
   exclude_from_budget?: boolean
   exclude_from_ei?: boolean
