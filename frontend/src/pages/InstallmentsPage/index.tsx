@@ -1,25 +1,49 @@
-import { useMemo, useState } from 'react'
-
+import { AccountsWorkspaceHeader } from '@/components/accounts/AccountsWorkspaceHeader'
 import {
+  FREQUENCY_LABEL,
+  FREQUENCY_ORDER,
   InstallmentConfirmationSheet,
+  InstallmentInsights,
   InstallmentSettleForm,
   type InstallmentSettlePreviewData,
   type InstallmentSettleRequestInput,
+  InstallmentStatRail,
+  InstallmentsTable,
+  classifyDue,
+  daysUntil,
+  formatMoney,
+  getFrequency,
+  normalizeMonthlyAmount,
   useInstallments,
   usePreviewInstallmentSettle,
   useRunInstallmentAutoPost,
   useSettleInstallment,
 } from '@/components/installments'
 import { Button } from '@/components/ui/Button'
+import { Card, CardContent } from '@/components/ui/Card'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
-import { Badge } from '@/components/ui/badge'
 import { Separator } from '@/components/ui/separator'
 import { Skeleton } from '@/components/ui/skeleton'
-import { Spinner } from '@/components/ui/spinner'
+import { cn } from '@/lib/utils'
 import { useListAccountsAccountsGet } from '@/shared/api/generated/endpoints/accounts/accounts'
 import { useListCategoriesCategoriesGet } from '@/shared/api/generated/endpoints/categories/categories'
-import type { AccountResponse, CategoryResponse, InstallmentResponse } from '@/shared/api/generated/model'
+import type {
+  AccountResponse,
+  CategoryResponse,
+  InstallmentResponse,
+} from '@/shared/api/generated/model'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
+import { Loader2, Plus, Zap } from 'lucide-react'
+import { useMemo, useState, useTransition } from 'react'
+
+type FilterMode = 'all' | 'active' | 'due-soon' | 'closed'
+
+const FILTERS: Array<{ value: FilterMode; label: string }> = [
+  { value: 'active', label: 'Active' },
+  { value: 'due-soon', label: 'Due ≤ 7d' },
+  { value: 'closed', label: 'Closed' },
+  { value: 'all', label: 'All' },
+]
 
 function extractArray<T>(payload: unknown): T[] {
   if (Array.isArray(payload)) return payload as T[]
@@ -32,79 +56,90 @@ function extractArray<T>(payload: unknown): T[] {
   return []
 }
 
-function formatMoney(amount: number, currency: string): string {
-  const symbol =
-    currency === 'HKD'
-      ? 'HK$'
-      : currency === 'USD'
-        ? 'US$'
-        : currency === 'CNY'
-          ? '¥'
-          : currency === 'EUR'
-            ? '€'
-            : currency === 'GBP'
-              ? '£'
-              : currency
-
-  return `${symbol} ${amount.toFixed(2)}`
+interface InstallmentGroup {
+  frequency: (typeof FREQUENCY_ORDER)[number] | 'closed'
+  label: string
+  items: InstallmentResponse[]
+  monthlySubtotal: number
+  isClosed: boolean
 }
 
-function formatDateLabel(value?: string | null): string {
-  if (!value) return '—'
-  const parsed = new Date(`${value}T00:00:00`)
-  if (Number.isNaN(parsed.getTime())) return value
+function groupInstallments(plans: InstallmentResponse[], filter: FilterMode): InstallmentGroup[] {
+  const today = new Date().setHours(0, 0, 0, 0)
 
-  return new Intl.DateTimeFormat('en-HK', {
-    year: 'numeric',
-    month: 'short',
-    day: 'numeric',
-  }).format(parsed)
-}
+  const filtered = plans.filter((plan) => {
+    const status = plan.status ?? 'active'
+    if (filter === 'active') return status === 'active'
+    if (filter === 'closed') return status !== 'active'
+    if (filter === 'due-soon') {
+      if (status !== 'active' || !plan.next_due_date) return false
+      const days = Math.round(
+        (new Date(`${plan.next_due_date}T00:00:00`).setHours(0, 0, 0, 0) - today) / 86_400_000
+      )
+      return days <= 7
+    }
+    return true
+  })
 
-function formatFrequencyLabel(value?: string | null): string {
-  if (value === 'weekly') return 'Weekly'
-  if (value === 'yearly') return 'Yearly'
-  return 'Monthly'
-}
+  const sortByDue = (a: InstallmentResponse, b: InstallmentResponse) => {
+    return daysUntil(a.next_due_date) - daysUntil(b.next_due_date)
+  }
 
-function normalizeMonthlyAmount(installment: InstallmentResponse): number {
-  const amount = installment.installment_amount
-  const frequency = installment.frequency ?? 'monthly'
+  const buckets = new Map<string, InstallmentResponse[]>()
+  const closed: InstallmentResponse[] = []
 
-  if (frequency === 'weekly') return amount * 4.33
-  if (frequency === 'yearly') return amount / 12
-  return amount
-}
+  for (const plan of filtered) {
+    const status = plan.status ?? 'active'
+    if (status !== 'active') {
+      closed.push(plan)
+      continue
+    }
+    const key = getFrequency(plan)
+    if (!buckets.has(key)) buckets.set(key, [])
+    buckets.get(key)?.push(plan)
+  }
 
-function getDueSoonCount(installments: InstallmentResponse[]): number {
-  const today = new Date()
-  today.setHours(0, 0, 0, 0)
-  const soon = new Date(today)
-  soon.setDate(today.getDate() + 7)
+  const groups: InstallmentGroup[] = []
 
-  return installments.filter((installment) => {
-    if (!installment.next_due_date) return false
-    const due = new Date(`${installment.next_due_date}T00:00:00`)
-    return !Number.isNaN(due.getTime()) && due >= today && due <= soon
-  }).length
-}
+  for (const freq of FREQUENCY_ORDER) {
+    const items = buckets.get(freq) ?? []
+    if (items.length === 0) continue
+    const sorted = [...items].sort(sortByDue)
+    const monthlySubtotal = sorted.reduce((sum, p) => sum + normalizeMonthlyAmount(p), 0)
+    groups.push({
+      frequency: freq,
+      label: FREQUENCY_LABEL[freq] ?? freq,
+      items: sorted,
+      monthlySubtotal,
+      isClosed: false,
+    })
+  }
 
-function getProgressPercent(installment: InstallmentResponse): number {
-  if (installment.installments_total <= 0) return 0
-  return Math.min(100, (installment.installments_paid / installment.installments_total) * 100)
+  if (closed.length > 0 && filter !== 'active' && filter !== 'due-soon') {
+    groups.push({
+      frequency: 'closed',
+      label: 'Closed',
+      items: [...closed].sort(sortByDue),
+      monthlySubtotal: 0,
+      isClosed: true,
+    })
+  }
+
+  return groups
 }
 
 export function InstallmentsPage() {
   const reduceMotion = useReducedMotion()
   const [isFormOpen, setIsFormOpen] = useState(false)
   const [isSheetOpen, setIsSheetOpen] = useState(false)
-  const [activeOnly, setActiveOnly] = useState(false)
+  const [filter, setFilter] = useState<FilterMode>('active')
   const [draftRequest, setDraftRequest] = useState<InstallmentSettleRequestInput | null>(null)
   const [previewData, setPreviewData] = useState<InstallmentSettlePreviewData | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
   const [successMessage, setSuccessMessage] = useState<string | null>(null)
+  const [, startTransition] = useTransition()
 
-  const { data, isLoading, isError } = useInstallments(activeOnly)
+  const { data, isLoading, isError } = useInstallments(false)
   const { data: accountsRes } = useListAccountsAccountsGet()
   const { data: categoriesRes } = useListCategoriesCategoriesGet()
   const previewInstallment = usePreviewInstallmentSettle()
@@ -118,6 +153,13 @@ export function InstallmentsPage() {
     () => new Map(accounts.map((account) => [account.id, account])),
     [accounts]
   )
+  const accountNameById = useMemo(() => {
+    const map = new Map<string, string>()
+    for (const account of accounts) {
+      map.set(account.id, account.name)
+    }
+    return map
+  }, [accounts])
   const categoriesById = useMemo(
     () => new Map(categories.map((category) => [category.id, category])),
     [categories]
@@ -132,18 +174,18 @@ export function InstallmentsPage() {
     })
   }, [data])
 
-  const activeInstallments = useMemo(
-    () => installments.filter((installment) => (installment.status ?? 'active') === 'active'),
-    [installments]
-  )
+  const groups = useMemo(() => groupInstallments(installments, filter), [installments, filter])
+  const totalShown = groups.reduce((sum, g) => sum + g.items.length, 0)
 
-  const monthlyEquivalent = useMemo(
-    () =>
-      activeInstallments.reduce((sum, installment) => sum + normalizeMonthlyAmount(installment), 0),
-    [activeInstallments]
-  )
+  const overdueCount = useMemo(() => {
+    return installments.filter((p) => {
+      if ((p.status ?? 'active') !== 'active') return false
+      if (!p.next_due_date) return false
+      return classifyDue(daysUntil(p.next_due_date)) === 'overdue'
+    }).length
+  }, [installments])
 
-  const dueSoonCount = useMemo(() => getDueSoonCount(activeInstallments), [activeInstallments])
+  const isEmpty = installments.length === 0
 
   const openCreate = () => {
     setActionError(null)
@@ -177,7 +219,6 @@ export function InstallmentsPage() {
 
   const handleConfirm = async () => {
     if (!draftRequest) return
-
     try {
       setActionError(null)
       const result = await settleInstallment.mutateAsync(draftRequest)
@@ -209,268 +250,280 @@ export function InstallmentsPage() {
   const previewAccountLabel = draftRequest
     ? accountsById.get(draftRequest.account_id)?.name
     : undefined
-  const previewCategoryLabel =
-    draftRequest?.category_id
-      ? categoriesById.get(draftRequest.category_id)?.name
-      : undefined
+  const previewCategoryLabel = draftRequest?.category_id
+    ? categoriesById.get(draftRequest.category_id)?.name
+    : undefined
+
+  const headerActions = (
+    <>
+      <Button
+        type="button"
+        variant="ghost"
+        size="sm"
+        onClick={handleAutoPost}
+        disabled={runAutoPost.isPending}
+        aria-busy={runAutoPost.isPending}
+        className="h-8 px-2.5 text-[13px] font-medium text-muted-foreground shadow-none hover:text-foreground"
+      >
+        {runAutoPost.isPending ? (
+          <>
+            <Loader2 data-icon="inline-start" className="animate-spin" />
+            Posting…
+          </>
+        ) : (
+          <>
+            <Zap data-icon="inline-start" className="size-3.5" />
+            Run auto-post
+          </>
+        )}
+      </Button>
+      <Button
+        type="button"
+        size="sm"
+        onClick={openCreate}
+        className="h-8 px-2.5 text-[13px] font-medium shadow-none"
+      >
+        <Plus data-icon="inline-start" className="size-3.5" />
+        Settle installment
+      </Button>
+    </>
+  )
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-white font-sans text-[16px] font-normal tracking-[-0.01em] text-zinc-900 selection:bg-zinc-900 selection:text-white">
-      <main className="px-8 pb-24 pt-12 lg:px-16 lg:pt-20">
-        <div className="mx-auto max-w-7xl space-y-20">
-          <motion.header
-            initial={reduceMotion ? undefined : { opacity: 0, y: 18 }}
-            animate={reduceMotion ? undefined : { opacity: 1, y: 0 }}
-            transition={reduceMotion ? { duration: 0 } : { duration: 0.45, ease: 'easeOut' }}
-            className="space-y-14"
-          >
-            <div className="flex flex-wrap items-start justify-between gap-6">
-              <div className="max-w-3xl space-y-4">
-                <h1 className="text-5xl font-semibold tracking-tight text-zinc-900 lg:text-7xl">
-                  Installments
-                </h1>
-                <p className="text-base text-zinc-500">
-                  Convert a card statement balance into a bank-style installment plan, preview the
-                  fee allocation and exclusion policy, and persist the confirmation snapshot before
-                  anything is written.
-                </p>
-              </div>
+    <div className="flex min-h-0 w-full flex-1 flex-col bg-white font-sans text-foreground">
+      <AccountsWorkspaceHeader breadcrumbs={[{ label: 'Installments' }]} actions={headerActions} />
 
-              <div className="flex flex-wrap items-center gap-2">
-                <Button
-                  type="button"
-                  variant="ghost"
-                  onClick={handleAutoPost}
-                  disabled={runAutoPost.isPending}
-                  aria-busy={runAutoPost.isPending}
-                  className="h-9 px-3 shadow-none"
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        <main
+          className="flex w-full flex-col gap-8 p-6 lg:p-8 select-none [&_input]:select-text [&_textarea]:select-text"
+          aria-label="Installments"
+        >
+          {/* ───────────── Banners ───────────── */}
+          {(actionError || isError) && (
+            <Alert variant="destructive" className="border-rose-200 bg-rose-50 text-rose-700">
+              <AlertTitle>Request failed</AlertTitle>
+              <AlertDescription>
+                {actionError ?? 'Failed to load installments. Please refresh and retry.'}
+              </AlertDescription>
+            </Alert>
+          )}
+
+          {!actionError && !isError && successMessage && (
+            <Alert className="border-emerald-200 bg-emerald-50/70 text-emerald-900">
+              <AlertTitle className="text-sm">Updated</AlertTitle>
+              <AlertDescription className="text-xs text-emerald-800/80">
+                {successMessage}
+              </AlertDescription>
+            </Alert>
+          )}
+
+          {!isError && overdueCount > 0 && (
+            <Alert className="border-amber-200 bg-amber-50/60 text-amber-900">
+              <AlertTitle className="flex items-center gap-2 text-sm">
+                <span className="inline-block h-1.5 w-1.5 rounded-full bg-amber-500" />
+                {overdueCount} overdue {overdueCount === 1 ? 'plan' : 'plans'}
+              </AlertTitle>
+              <AlertDescription className="text-xs text-amber-800/80">
+                Some installment periods are past due. Run auto-post or settle the next charge from
+                the row.
+              </AlertDescription>
+            </Alert>
+          )}
+
+          {/* ───────────── KPI rail ───────────── */}
+          {isLoading ? (
+            <div className="grid items-start gap-4 sm:grid-cols-2 xl:grid-cols-4">
+              {[0, 1, 2, 3].map((index) => (
+                <Card
+                  key={index}
+                  className="border-zinc-200/50 bg-[#F3F4F3] px-1.5 pb-1.5 pt-0 text-left shadow-none"
                 >
-                  {runAutoPost.isPending ? (
-                    <>
-                      <Spinner data-icon="inline-start" />
-                      Running...
-                    </>
-                  ) : (
-                    'Run Auto Post'
-                  )}
-                </Button>
-                <Button type="button" onClick={openCreate} className="h-9 px-3 shadow-none">
-                  Settle Installment
-                </Button>
-              </div>
-            </div>
-
-            <div className="grid gap-4 md:grid-cols-3">
-              <div className="rounded-2xl border border-zinc-100 p-5">
-                <p className="text-sm text-zinc-500">Active plans</p>
-                <p className="mt-3 text-4xl font-semibold tracking-tight text-zinc-900 tabular-nums">
-                  {activeInstallments.length}
-                </p>
-              </div>
-
-              <div className="rounded-2xl border border-zinc-100 p-5">
-                <p className="text-sm text-zinc-500">Monthly equivalent exposure</p>
-                <p className="mt-3 text-4xl font-semibold tracking-tight text-zinc-900 tabular-nums">
-                  HK$ {monthlyEquivalent.toFixed(0).replace(/\B(?=(\d{3})+(?!\d))/g, ',')}
-                </p>
-              </div>
-
-              <div className="rounded-2xl border border-zinc-100 p-5">
-                <p className="text-sm text-zinc-500">Due within 7 days</p>
-                <p className="mt-3 text-4xl font-semibold tracking-tight text-zinc-900 tabular-nums">
-                  {dueSoonCount}
-                </p>
-              </div>
-            </div>
-
-            <div className="flex flex-wrap items-center justify-between gap-4 pt-4">
-              <Button
-                type="button"
-                variant={activeOnly ? 'default' : 'ghost'}
-                onClick={() => setActiveOnly((value) => !value)}
-                className="h-9 px-3 shadow-none"
-              >
-                {activeOnly ? 'Active only' : 'All installments'}
-              </Button>
-
-              <Badge variant="outline" className="border-zinc-200 bg-white text-zinc-600">
-                Statement conversions restore card balance first, then exclude future charges from analytics.
-              </Badge>
-            </div>
-
-            <Separator className="bg-zinc-200" />
-
-            {(successMessage || actionError || isError) && (
-              <Alert
-                variant={actionError || isError ? 'destructive' : 'default'}
-                className={
-                  actionError || isError
-                    ? 'border-red-200 bg-red-50 text-red-700'
-                    : 'border-zinc-200 bg-zinc-50 text-zinc-900'
-                }
-              >
-                <AlertTitle>{actionError || isError ? 'Request failed' : 'Updated'}</AlertTitle>
-                <AlertDescription>
-                  {actionError ??
-                    (isError
-                      ? 'Failed to load installments. Please refresh and retry.'
-                      : successMessage)}
-                </AlertDescription>
-              </Alert>
-            )}
-          </motion.header>
-
-          <AnimatePresence mode="wait">
-            {isLoading ? (
-              <motion.div
-                key="loading"
-                initial={reduceMotion ? undefined : { opacity: 0 }}
-                animate={reduceMotion ? undefined : { opacity: 1 }}
-                exit={reduceMotion ? undefined : { opacity: 0 }}
-                className="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3"
-              >
-                {[1, 2, 3, 4, 5, 6].map((index) => (
-                  <div key={index} className="rounded-2xl bg-white p-7">
-                    <Skeleton className="mb-3 h-5 w-1/2 bg-zinc-100" />
-                    <Skeleton className="mb-5 h-10 w-2/3 bg-zinc-100" />
-                    <Skeleton className="h-4 w-full bg-zinc-100" />
+                  <div className="flex flex-col">
+                    <div className="flex h-[29px] items-center px-1">
+                      <Skeleton className="h-3 w-24 rounded-md bg-zinc-200/80" />
+                    </div>
+                    <Card className="border-zinc-200/80 bg-white shadow-sm">
+                      <CardContent className="flex h-[130px] flex-col justify-between p-4">
+                        <Skeleton className="h-9 w-32 rounded-lg" />
+                        <Skeleton className="h-3 w-40 rounded" />
+                      </CardContent>
+                    </Card>
                   </div>
-                ))}
-              </motion.div>
-            ) : installments.length > 0 ? (
-              <motion.div
-                key="list"
-                layout
-                initial={reduceMotion ? undefined : { opacity: 0, y: 12 }}
-                animate={reduceMotion ? undefined : { opacity: 1, y: 0 }}
-                exit={reduceMotion ? undefined : { opacity: 0, y: -8 }}
-                transition={reduceMotion ? { duration: 0 } : { duration: 0.28 }}
-                className="grid grid-cols-1 gap-6 md:grid-cols-2 xl:grid-cols-3"
-              >
-                {installments.map((installment) => {
-                  const account = accountsById.get(installment.account_id)
-                  const category = installment.category_id
-                    ? categoriesById.get(installment.category_id)
-                    : undefined
-                  const remainingPeriods = Math.max(
-                    installment.installments_total - installment.installments_paid,
-                    0
-                  )
-                  const progress = getProgressPercent(installment)
-                  const status = installment.status ?? 'active'
+                </Card>
+              ))}
+            </div>
+          ) : (
+            <InstallmentStatRail installments={installments} />
+          )}
 
-                  return (
-                    <motion.article
-                      key={installment.id}
-                      layout
-                      className="rounded-3xl border border-zinc-100 bg-white p-7"
-                    >
-                      <div className="flex items-start justify-between gap-4">
-                        <div className="space-y-2">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <h2 className="text-xl font-semibold tracking-tight text-zinc-900">
-                              {installment.name}
-                            </h2>
-                            <Badge
-                              variant="outline"
-                              className="border-zinc-200 bg-white text-zinc-600"
-                            >
-                              {status}
-                            </Badge>
-                          </div>
-                          <p className="text-sm text-zinc-500">
-                            {account?.name ?? installment.account_id}
-                            {category ? ` · ${category.name}` : ''}
-                          </p>
-                        </div>
+          <Separator className="bg-zinc-200/70" decorative />
 
-                        <div className="flex flex-col items-end gap-2">
-                          <Badge
-                            variant="outline"
-                            className="border-zinc-200 bg-zinc-50 text-zinc-600"
-                          >
-                            {formatFrequencyLabel(installment.frequency)}
-                          </Badge>
-                          {installment.auto_post && (
-                            <Badge
-                              variant="outline"
-                              className="border-zinc-900 bg-zinc-900 text-white"
-                            >
-                              Auto post
-                            </Badge>
+          {/* ───────────── Insights (cadence mix · payoff schedule) ───────────── */}
+          {!isLoading && !isEmpty && (
+            <InstallmentInsights installments={installments} baseCurrency="HKD" />
+          )}
+
+          {/* ───────────── Standing plans (gray shell + white inner) ───────────── */}
+          <Card className="border-zinc-200/50 bg-[#F3F4F3] px-1.5 pb-1.5 pt-0 text-left shadow-none">
+            <div className="flex min-w-0 flex-col">
+              <div className="flex h-[29px] w-full shrink-0 items-center justify-between px-1">
+                <span className="text-xs font-normal text-muted-foreground">Standing plans</span>
+                <span className="text-[11px] tabular-nums text-muted-foreground">
+                  {totalShown} of {installments.length} shown
+                </span>
+              </div>
+              <Card className="min-w-0 overflow-hidden border-zinc-200/80 bg-white shadow-sm">
+                <CardContent className="flex flex-col gap-5 p-4 lg:p-5">
+                  {/* Filter strip */}
+                  <div
+                    role="tablist"
+                    aria-label="Filter installments"
+                    className="inline-flex w-fit items-center gap-1 rounded-lg border border-zinc-200/70 bg-zinc-50/60 p-1"
+                  >
+                    {FILTERS.map((option) => {
+                      const isActive = filter === option.value
+                      return (
+                        <button
+                          key={option.value}
+                          role="tab"
+                          type="button"
+                          aria-selected={isActive}
+                          onClick={() => startTransition(() => setFilter(option.value))}
+                          className={cn(
+                            'relative h-7 rounded-md px-3 text-xs font-medium tracking-tight transition-colors',
+                            'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                            isActive
+                              ? 'text-foreground'
+                              : 'text-muted-foreground hover:text-foreground'
                           )}
-                          {(installment.exclude_from_budget || installment.exclude_from_ei) && (
-                            <Badge
-                              variant="outline"
-                              className="border-zinc-200 bg-zinc-50 text-zinc-600"
-                            >
-                              Analytics excluded
-                            </Badge>
+                        >
+                          {isActive && (
+                            <motion.span
+                              layoutId="installments-filter-pill"
+                              className="absolute inset-0 rounded-md bg-white shadow-sm ring-1 ring-zinc-200/70"
+                              transition={
+                                reduceMotion
+                                  ? { duration: 0 }
+                                  : { type: 'spring', stiffness: 320, damping: 28 }
+                              }
+                            />
                           )}
-                        </div>
-                      </div>
+                          <span className="relative">{option.label}</span>
+                        </button>
+                      )
+                    })}
+                  </div>
 
-                      <div className="mt-8 flex items-end justify-between gap-4">
-                        <div>
-                          <p className="text-sm text-zinc-500">Per period</p>
-                          <p className="mt-2 text-3xl font-semibold tracking-tight text-zinc-900 tabular-nums">
-                            {formatMoney(installment.installment_amount, installment.currency)}
-                          </p>
-                        </div>
-
-                        <div className="text-right">
-                          <p className="text-sm text-zinc-500">Next due</p>
-                          <p className="mt-2 text-base font-medium text-zinc-900">
-                            {formatDateLabel(installment.next_due_date)}
-                          </p>
-                        </div>
-                      </div>
-
-                      <div className="mt-8 space-y-3">
-                        <div className="flex items-center justify-between text-sm">
-                          <span className="text-zinc-500">
-                            Paid {installment.installments_paid} / {installment.installments_total}
-                          </span>
-                          <span className="text-zinc-900 tabular-nums">
-                            {remainingPeriods} remaining
-                          </span>
-                        </div>
-                        <div className="h-2 overflow-hidden rounded-full bg-zinc-100">
+                  {/* Body */}
+                  <AnimatePresence mode="wait">
+                    {isLoading ? (
+                      <motion.div
+                        key="loading"
+                        initial={reduceMotion ? undefined : { opacity: 0 }}
+                        animate={reduceMotion ? undefined : { opacity: 1 }}
+                        exit={reduceMotion ? undefined : { opacity: 0 }}
+                        className="flex flex-col gap-1"
+                      >
+                        {[1, 2, 3, 4, 5, 6].map((index) => (
                           <div
-                            className="h-full rounded-full bg-zinc-900 transition-[width]"
-                            style={{ width: `${progress}%` }}
-                          />
+                            key={index}
+                            className="flex items-center gap-3 border-b border-zinc-100 px-2 py-2.5"
+                          >
+                            <Skeleton className="h-7 w-7 rounded-md bg-zinc-100" />
+                            <Skeleton className="h-3 w-2/5 bg-zinc-100" />
+                            <Skeleton className="ml-auto h-3 w-16 bg-zinc-100" />
+                          </div>
+                        ))}
+                      </motion.div>
+                    ) : isEmpty ? (
+                      <motion.div
+                        key="empty"
+                        initial={reduceMotion ? undefined : { opacity: 0, y: 18 }}
+                        animate={reduceMotion ? undefined : { opacity: 1, y: 0 }}
+                        exit={reduceMotion ? undefined : { opacity: 0, y: -8 }}
+                        className="flex flex-col items-center gap-5 py-20 text-center"
+                      >
+                        <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-zinc-50 ring-1 ring-zinc-200/70">
+                          <Plus className="size-5 text-muted-foreground" />
                         </div>
-                      </div>
+                        <div className="flex max-w-md flex-col gap-1.5">
+                          <p className="text-base font-medium text-foreground">
+                            No installments yet
+                          </p>
+                          <p className="text-sm text-muted-foreground">
+                            Settle your first card installment to preview the confirmation sheet and
+                            create the setup in one flow.
+                          </p>
+                        </div>
+                        <Button
+                          type="button"
+                          size="sm"
+                          onClick={openCreate}
+                          className="h-8 px-2.5 text-[13px] shadow-none"
+                        >
+                          <Plus data-icon="inline-start" className="size-3.5" />
+                          Settle installment
+                        </Button>
+                      </motion.div>
+                    ) : groups.length === 0 ? (
+                      <motion.div
+                        key="filter-empty"
+                        initial={reduceMotion ? undefined : { opacity: 0 }}
+                        animate={reduceMotion ? undefined : { opacity: 1 }}
+                        exit={reduceMotion ? undefined : { opacity: 0 }}
+                        className="flex flex-col items-center gap-2 py-16 text-center"
+                      >
+                        <p className="text-sm font-medium text-foreground">
+                          Nothing matches this filter
+                        </p>
+                        <p className="max-w-md text-xs text-muted-foreground">
+                          Try a different filter or settle a new installment that fits.
+                        </p>
+                      </motion.div>
+                    ) : (
+                      <motion.div
+                        key="list"
+                        layout
+                        initial={reduceMotion ? undefined : { opacity: 0, y: 12 }}
+                        animate={reduceMotion ? undefined : { opacity: 1, y: 0 }}
+                        exit={reduceMotion ? undefined : { opacity: 0, y: -8 }}
+                        transition={reduceMotion ? { duration: 0 } : { duration: 0.28 }}
+                        className="flex flex-col gap-7"
+                      >
+                        {groups.map((group) => (
+                          <section key={group.frequency} aria-label={`${group.label} installments`}>
+                            <header className="mb-1 flex items-baseline justify-between gap-4 border-b border-zinc-200/70 pb-1.5">
+                              <div className="flex items-baseline gap-3">
+                                <h2 className="text-xs font-normal text-muted-foreground">
+                                  {group.label}
+                                </h2>
+                                <span className="text-[11px] tabular-nums text-muted-foreground/70">
+                                  {group.items.length} {group.items.length === 1 ? 'plan' : 'plans'}
+                                </span>
+                              </div>
+                              {!group.isClosed && group.monthlySubtotal > 0 && (
+                                <p className="text-[11px] tabular-nums text-muted-foreground">
+                                  {formatMoney(group.monthlySubtotal, 'HKD')}
+                                  <span className="ml-1 text-muted-foreground/70">/mo equiv.</span>
+                                </p>
+                              )}
+                            </header>
 
-                      {installment.notes && (
-                        <p className="mt-6 text-sm leading-6 text-zinc-500">{installment.notes}</p>
-                      )}
-                    </motion.article>
-                  )
-                })}
-              </motion.div>
-            ) : (
-              <motion.div
-                key="empty"
-                initial={reduceMotion ? undefined : { opacity: 0, y: 18 }}
-                animate={reduceMotion ? undefined : { opacity: 1, y: 0 }}
-                exit={reduceMotion ? undefined : { opacity: 0, y: -8 }}
-                className="flex flex-col items-center gap-4 rounded-2xl bg-white py-20 text-center"
-              >
-                <p className="text-xl font-medium text-zinc-800">No installments yet</p>
-                <p className="max-w-md text-sm text-zinc-500">
-                  Settle your first card installment to preview the confirmation sheet and create
-                  the setup in one flow.
-                </p>
-                <Button type="button" onClick={openCreate} className="shadow-none">
-                  Create first installment
-                </Button>
-              </motion.div>
-            )}
-          </AnimatePresence>
-        </div>
-      </main>
+                            <InstallmentsTable
+                              installments={group.items}
+                              accountNameById={accountNameById}
+                            />
+                          </section>
+                        ))}
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
+                </CardContent>
+              </Card>
+            </div>
+          </Card>
+        </main>
+      </div>
 
       <InstallmentSettleForm
         open={isFormOpen}

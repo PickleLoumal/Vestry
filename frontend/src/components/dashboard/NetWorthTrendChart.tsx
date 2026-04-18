@@ -11,6 +11,8 @@ export interface NetWorthTrendChartProps {
   period?: TrendPeriod
   onPeriodChange?: (period: TrendPeriod) => void
   showPeriodSelector?: boolean
+  /** Currency used by y-axis and tooltip formatting. */
+  baseCurrency?: string
 }
 
 const PERIOD_LABELS: Record<TrendPeriod, string> = {
@@ -27,11 +29,76 @@ const PERIOD_MONTHS: Record<TrendPeriod, number> = {
   all: Number.POSITIVE_INFINITY,
 }
 
+const MONTH_ABBR_TO_INDEX: Record<string, number> = {
+  jan: 0,
+  feb: 1,
+  mar: 2,
+  apr: 3,
+  may: 4,
+  jun: 5,
+  jul: 6,
+  aug: 7,
+  sep: 8,
+  oct: 9,
+  nov: 10,
+  dec: 11,
+}
+
+/**
+ * Backend currently emits snapshot months as display labels (e.g. `Jan '26`).
+ * We also accept ISO-like values to keep the chart resilient.
+ */
+function parseSnapshotMonth(rawMonth: string): Date | null {
+  const value = rawMonth.trim()
+  if (!value) return null
+
+  const ym = /^(\d{4})-(\d{2})$/.exec(value)
+  if (ym) {
+    const year = Number(ym[1])
+    const month = Number(ym[2])
+    if (month >= 1 && month <= 12) return new Date(Date.UTC(year, month - 1, 1))
+  }
+
+  const ymd = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value)
+  if (ymd) {
+    const year = Number(ymd[1])
+    const month = Number(ymd[2])
+    const day = Number(ymd[3])
+    if (month >= 1 && month <= 12 && day >= 1 && day <= 31) {
+      return new Date(Date.UTC(year, month - 1, day))
+    }
+  }
+
+  const normalized = value.replace(/\s+/g, ' ')
+  const monYear = /^([A-Za-z]{3})\s+'?(\d{2}|\d{4})$/.exec(normalized)
+  if (monYear) {
+    const monthIndex = MONTH_ABBR_TO_INDEX[monYear[1].toLowerCase()]
+    if (monthIndex != null) {
+      const yearRaw = monYear[2]
+      const year = yearRaw.length === 2 ? 2000 + Number(yearRaw) : Number(yearRaw)
+      return new Date(Date.UTC(year, monthIndex, 1))
+    }
+  }
+
+  const fallback = new Date(value)
+  if (!Number.isNaN(fallback.getTime())) {
+    return new Date(Date.UTC(fallback.getUTCFullYear(), fallback.getUTCMonth(), 1))
+  }
+  return null
+}
+
+function formatSnapshotMonth(rawMonth: string): string {
+  const parsed = parseSnapshotMonth(rawMonth)
+  if (!parsed) return rawMonth
+  return parsed.toLocaleDateString('en-HK', { month: 'short', year: 'numeric', timeZone: 'UTC' })
+}
+
 export function NetWorthTrendChart({
   data,
   period: externalPeriod,
   onPeriodChange,
   showPeriodSelector = true,
+  baseCurrency = 'HKD',
 }: NetWorthTrendChartProps) {
   const [internalPeriod, setInternalPeriod] = useState<TrendPeriod>('6m')
 
@@ -46,11 +113,16 @@ export function NetWorthTrendChart({
   }, [data, period])
 
   const chartPayload = useMemo(() => {
-    const sorted = [...filteredData].sort((a, b) => a.month.localeCompare(b.month))
-    const labels = sorted.map((r) => {
-      const d = new Date(`${r.month}-01T00:00:00Z`)
-      return d.toLocaleDateString('en-HK', { month: 'short', year: 'numeric' })
+    const sorted = [...filteredData].sort((a, b) => {
+      const aDate = parseSnapshotMonth(a.month)
+      const bDate = parseSnapshotMonth(b.month)
+      if (aDate && bDate) return aDate.getTime() - bDate.getTime()
+      if (aDate) return -1
+      if (bDate) return 1
+      return a.month.localeCompare(b.month)
     })
+
+    const labels = sorted.map((r) => formatSnapshotMonth(r.month))
     const values = sorted.map((r) => r.net_worth)
     return { labels, values }
   }, [filteredData])
@@ -120,7 +192,7 @@ export function NetWorthTrendChart({
                   tooltip: {
                     displayColors: false,
                     callbacks: {
-                      label: (ctx) => formatCurrency(Number(ctx.raw)),
+                      label: (ctx) => formatCurrency(Number(ctx.raw), baseCurrency),
                     },
                   },
                 },
@@ -131,6 +203,8 @@ export function NetWorthTrendChart({
                     ticks: {
                       color: '#a1a1aa',
                       font: { size: 10, family: '"Inter Variable", ui-sans-serif, system-ui' },
+                      autoSkip: true,
+                      maxTicksLimit: 7,
                       maxRotation: 0,
                     },
                   },
@@ -140,7 +214,7 @@ export function NetWorthTrendChart({
                     ticks: {
                       color: '#a1a1aa',
                       font: { size: 10, family: 'ui-monospace, "SF Mono", monospace' },
-                      callback: (value) => formatCurrency(Number(value)),
+                      callback: (value) => formatCurrency(Number(value), baseCurrency),
                     },
                   },
                 },

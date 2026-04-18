@@ -308,6 +308,7 @@ export function AccountsOverviewSection({ ledger, accounts }: AccountsOverviewSe
               data={monthlySnapshots}
               period={period}
               showPeriodSelector={false}
+              baseCurrency={m.baseCurrency}
             />
           </div>
         )}

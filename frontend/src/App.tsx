@@ -16,6 +16,7 @@ import {
   RuntimeInspectorPage,
   SavingsPage,
   SkillsPage,
+  SubscriptionDetailPage,
   SubscriptionsPage,
   TransactionsPage,
 } from './pages'
@@ -51,6 +52,7 @@ function AppContent() {
         <Route path="/skills" element={<SkillsPage />} />
         <Route path="/installments" element={<InstallmentsPage />} />
         <Route path="/subscriptions" element={<SubscriptionsPage />} />
+        <Route path="/subscriptions/:id" element={<SubscriptionDetailPage />} />
       </Route>
     </Routes>
   )

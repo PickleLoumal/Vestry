@@ -4740,6 +4740,10 @@ export const analyzeSseAgentsAnalyzeSsePostHeader = zod.object({
 
 export const analyzeSseAgentsAnalyzeSsePostBodyQueryMax = 4000
 
+export const analyzeSseAgentsAnalyzeSsePostBodyCurrentRouteMaxOne = 512
+
+export const analyzeSseAgentsAnalyzeSsePostBodyActiveLedgerIdMaxOne = 128
+
 export const analyzeSseAgentsAnalyzeSsePostBody = zod
   .object({
     query: zod
@@ -4760,6 +4764,18 @@ export const analyzeSseAgentsAnalyzeSsePostBody = zod
       .optional()
       .describe(
         'Optional provider-native model override. When omitted, the backend resolves the default model for the selected provider.'
+      ),
+    current_route: zod
+      .union([zod.string().max(analyzeSseAgentsAnalyzeSsePostBodyCurrentRouteMaxOne), zod.null()])
+      .optional()
+      .describe(
+        'Frontend route the user is on when this request was issued (e.g. `/budgets/2026-04`). Used by the runtime skill catalog to filter skills whose `paths` frontmatter does not match. Optional for backward compatibility.'
+      ),
+    active_ledger_id: zod
+      .union([zod.string().max(analyzeSseAgentsAnalyzeSsePostBodyActiveLedgerIdMaxOne), zod.null()])
+      .optional()
+      .describe(
+        'Identifier of the ledger the user is currently viewing. Used by the runtime skill catalog to gate skills whose `paths` frontmatter declares `ledger:<id>`. Optional.'
       ),
   })
   .describe('Request schema for SDUI chat streaming.')
