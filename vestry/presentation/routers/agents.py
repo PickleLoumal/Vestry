@@ -148,6 +148,8 @@ async def analyze_sse(
                     provider=resolved_selection.provider,
                     provider_model=resolved_selection.provider_model,
                     actor=actor,
+                    current_route=body.current_route,
+                    active_ledger_id=body.active_ledger_id,
                 ):
                     yield _runtime_event_to_sse(event)
         except Exception as exc:

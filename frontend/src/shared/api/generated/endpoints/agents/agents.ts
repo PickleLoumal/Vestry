@@ -40,7 +40,10 @@ import type {
   SessionTitleLookupRequest,
   SessionTitleLookupResponse,
   SessionTitleUpdate,
+  SkillCatalogResponse,
   ToolPermissionDecisionRequest,
+  UserSkillPreferencesResponse,
+  UserSkillPreferencesUpdate,
 } from '../../model'
 
 import { customFetch } from '../../../fetcher'
@@ -1755,4 +1758,457 @@ export function useGetSessionHistoryAgentsSessionsSessionIdHistoryGet<
   query.queryKey = queryOptions.queryKey
 
   return query
+}
+
+/**
+ * List built-in skills with effective enablement for this actor (no filesystem paths).
+ * @summary Get Skills Catalog
+ */
+export type getSkillsCatalogAgentsSkillsCatalogGetResponse200 = {
+  data: SkillCatalogResponse
+  status: 200
+}
+
+export type getSkillsCatalogAgentsSkillsCatalogGetResponse422 = {
+  data: HTTPValidationError
+  status: 422
+}
+
+export type getSkillsCatalogAgentsSkillsCatalogGetResponseSuccess =
+  getSkillsCatalogAgentsSkillsCatalogGetResponse200 & {
+    headers: Headers
+  }
+export type getSkillsCatalogAgentsSkillsCatalogGetResponseError =
+  getSkillsCatalogAgentsSkillsCatalogGetResponse422 & {
+    headers: Headers
+  }
+
+export type getSkillsCatalogAgentsSkillsCatalogGetResponse =
+  | getSkillsCatalogAgentsSkillsCatalogGetResponseSuccess
+  | getSkillsCatalogAgentsSkillsCatalogGetResponseError
+
+export const getGetSkillsCatalogAgentsSkillsCatalogGetUrl = () => {
+  return `/agents/skills/catalog`
+}
+
+export const getSkillsCatalogAgentsSkillsCatalogGet = async (
+  options?: RequestInit
+): Promise<getSkillsCatalogAgentsSkillsCatalogGetResponse> => {
+  return customFetch<getSkillsCatalogAgentsSkillsCatalogGetResponse>(
+    getGetSkillsCatalogAgentsSkillsCatalogGetUrl(),
+    {
+      ...options,
+      method: 'GET',
+    }
+  )
+}
+
+export const getGetSkillsCatalogAgentsSkillsCatalogGetQueryKey = () => {
+  return [`/agents/skills/catalog`] as const
+}
+
+export const getGetSkillsCatalogAgentsSkillsCatalogGetQueryOptions = <
+  TData = Awaited<ReturnType<typeof getSkillsCatalogAgentsSkillsCatalogGet>>,
+  TError = HTTPValidationError,
+>(options?: {
+  query?: Partial<
+    UseQueryOptions<
+      Awaited<ReturnType<typeof getSkillsCatalogAgentsSkillsCatalogGet>>,
+      TError,
+      TData
+    >
+  >
+}) => {
+  const { query: queryOptions } = options ?? {}
+
+  const queryKey = queryOptions?.queryKey ?? getGetSkillsCatalogAgentsSkillsCatalogGetQueryKey()
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof getSkillsCatalogAgentsSkillsCatalogGet>>
+  > = ({ signal }) => getSkillsCatalogAgentsSkillsCatalogGet(signal)
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof getSkillsCatalogAgentsSkillsCatalogGet>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData> }
+}
+
+export type GetSkillsCatalogAgentsSkillsCatalogGetQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getSkillsCatalogAgentsSkillsCatalogGet>>
+>
+export type GetSkillsCatalogAgentsSkillsCatalogGetQueryError = HTTPValidationError
+
+export function useGetSkillsCatalogAgentsSkillsCatalogGet<
+  TData = Awaited<ReturnType<typeof getSkillsCatalogAgentsSkillsCatalogGet>>,
+  TError = HTTPValidationError,
+>(
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getSkillsCatalogAgentsSkillsCatalogGet>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getSkillsCatalogAgentsSkillsCatalogGet>>,
+          TError,
+          Awaited<ReturnType<typeof getSkillsCatalogAgentsSkillsCatalogGet>>
+        >,
+        'initialData'
+      >
+  },
+  queryClient?: QueryClient
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
+export function useGetSkillsCatalogAgentsSkillsCatalogGet<
+  TData = Awaited<ReturnType<typeof getSkillsCatalogAgentsSkillsCatalogGet>>,
+  TError = HTTPValidationError,
+>(
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getSkillsCatalogAgentsSkillsCatalogGet>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getSkillsCatalogAgentsSkillsCatalogGet>>,
+          TError,
+          Awaited<ReturnType<typeof getSkillsCatalogAgentsSkillsCatalogGet>>
+        >,
+        'initialData'
+      >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
+export function useGetSkillsCatalogAgentsSkillsCatalogGet<
+  TData = Awaited<ReturnType<typeof getSkillsCatalogAgentsSkillsCatalogGet>>,
+  TError = HTTPValidationError,
+>(
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getSkillsCatalogAgentsSkillsCatalogGet>>,
+        TError,
+        TData
+      >
+    >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
+/**
+ * @summary Get Skills Catalog
+ */
+
+export function useGetSkillsCatalogAgentsSkillsCatalogGet<
+  TData = Awaited<ReturnType<typeof getSkillsCatalogAgentsSkillsCatalogGet>>,
+  TError = HTTPValidationError,
+>(
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getSkillsCatalogAgentsSkillsCatalogGet>>,
+        TError,
+        TData
+      >
+    >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> } {
+  const queryOptions = getGetSkillsCatalogAgentsSkillsCatalogGetQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData>
+  }
+
+  query.queryKey = queryOptions.queryKey
+
+  return query
+}
+
+/**
+ * @summary Get Skills Preferences
+ */
+export type getSkillsPreferencesAgentsSkillsPreferencesGetResponse200 = {
+  data: UserSkillPreferencesResponse
+  status: 200
+}
+
+export type getSkillsPreferencesAgentsSkillsPreferencesGetResponse422 = {
+  data: HTTPValidationError
+  status: 422
+}
+
+export type getSkillsPreferencesAgentsSkillsPreferencesGetResponseSuccess =
+  getSkillsPreferencesAgentsSkillsPreferencesGetResponse200 & {
+    headers: Headers
+  }
+export type getSkillsPreferencesAgentsSkillsPreferencesGetResponseError =
+  getSkillsPreferencesAgentsSkillsPreferencesGetResponse422 & {
+    headers: Headers
+  }
+
+export type getSkillsPreferencesAgentsSkillsPreferencesGetResponse =
+  | getSkillsPreferencesAgentsSkillsPreferencesGetResponseSuccess
+  | getSkillsPreferencesAgentsSkillsPreferencesGetResponseError
+
+export const getGetSkillsPreferencesAgentsSkillsPreferencesGetUrl = () => {
+  return `/agents/skills/preferences`
+}
+
+export const getSkillsPreferencesAgentsSkillsPreferencesGet = async (
+  options?: RequestInit
+): Promise<getSkillsPreferencesAgentsSkillsPreferencesGetResponse> => {
+  return customFetch<getSkillsPreferencesAgentsSkillsPreferencesGetResponse>(
+    getGetSkillsPreferencesAgentsSkillsPreferencesGetUrl(),
+    {
+      ...options,
+      method: 'GET',
+    }
+  )
+}
+
+export const getGetSkillsPreferencesAgentsSkillsPreferencesGetQueryKey = () => {
+  return [`/agents/skills/preferences`] as const
+}
+
+export const getGetSkillsPreferencesAgentsSkillsPreferencesGetQueryOptions = <
+  TData = Awaited<ReturnType<typeof getSkillsPreferencesAgentsSkillsPreferencesGet>>,
+  TError = HTTPValidationError,
+>(options?: {
+  query?: Partial<
+    UseQueryOptions<
+      Awaited<ReturnType<typeof getSkillsPreferencesAgentsSkillsPreferencesGet>>,
+      TError,
+      TData
+    >
+  >
+}) => {
+  const { query: queryOptions } = options ?? {}
+
+  const queryKey =
+    queryOptions?.queryKey ?? getGetSkillsPreferencesAgentsSkillsPreferencesGetQueryKey()
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof getSkillsPreferencesAgentsSkillsPreferencesGet>>
+  > = ({ signal }) => getSkillsPreferencesAgentsSkillsPreferencesGet(signal)
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof getSkillsPreferencesAgentsSkillsPreferencesGet>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData> }
+}
+
+export type GetSkillsPreferencesAgentsSkillsPreferencesGetQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getSkillsPreferencesAgentsSkillsPreferencesGet>>
+>
+export type GetSkillsPreferencesAgentsSkillsPreferencesGetQueryError = HTTPValidationError
+
+export function useGetSkillsPreferencesAgentsSkillsPreferencesGet<
+  TData = Awaited<ReturnType<typeof getSkillsPreferencesAgentsSkillsPreferencesGet>>,
+  TError = HTTPValidationError,
+>(
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getSkillsPreferencesAgentsSkillsPreferencesGet>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getSkillsPreferencesAgentsSkillsPreferencesGet>>,
+          TError,
+          Awaited<ReturnType<typeof getSkillsPreferencesAgentsSkillsPreferencesGet>>
+        >,
+        'initialData'
+      >
+  },
+  queryClient?: QueryClient
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
+export function useGetSkillsPreferencesAgentsSkillsPreferencesGet<
+  TData = Awaited<ReturnType<typeof getSkillsPreferencesAgentsSkillsPreferencesGet>>,
+  TError = HTTPValidationError,
+>(
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getSkillsPreferencesAgentsSkillsPreferencesGet>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getSkillsPreferencesAgentsSkillsPreferencesGet>>,
+          TError,
+          Awaited<ReturnType<typeof getSkillsPreferencesAgentsSkillsPreferencesGet>>
+        >,
+        'initialData'
+      >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
+export function useGetSkillsPreferencesAgentsSkillsPreferencesGet<
+  TData = Awaited<ReturnType<typeof getSkillsPreferencesAgentsSkillsPreferencesGet>>,
+  TError = HTTPValidationError,
+>(
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getSkillsPreferencesAgentsSkillsPreferencesGet>>,
+        TError,
+        TData
+      >
+    >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
+/**
+ * @summary Get Skills Preferences
+ */
+
+export function useGetSkillsPreferencesAgentsSkillsPreferencesGet<
+  TData = Awaited<ReturnType<typeof getSkillsPreferencesAgentsSkillsPreferencesGet>>,
+  TError = HTTPValidationError,
+>(
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getSkillsPreferencesAgentsSkillsPreferencesGet>>,
+        TError,
+        TData
+      >
+    >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> } {
+  const queryOptions = getGetSkillsPreferencesAgentsSkillsPreferencesGetQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData>
+  }
+
+  query.queryKey = queryOptions.queryKey
+
+  return query
+}
+
+/**
+ * @summary Put Skills Preferences
+ */
+export type putSkillsPreferencesAgentsSkillsPreferencesPutResponse200 = {
+  data: UserSkillPreferencesResponse
+  status: 200
+}
+
+export type putSkillsPreferencesAgentsSkillsPreferencesPutResponse422 = {
+  data: HTTPValidationError
+  status: 422
+}
+
+export type putSkillsPreferencesAgentsSkillsPreferencesPutResponseSuccess =
+  putSkillsPreferencesAgentsSkillsPreferencesPutResponse200 & {
+    headers: Headers
+  }
+export type putSkillsPreferencesAgentsSkillsPreferencesPutResponseError =
+  putSkillsPreferencesAgentsSkillsPreferencesPutResponse422 & {
+    headers: Headers
+  }
+
+export type putSkillsPreferencesAgentsSkillsPreferencesPutResponse =
+  | putSkillsPreferencesAgentsSkillsPreferencesPutResponseSuccess
+  | putSkillsPreferencesAgentsSkillsPreferencesPutResponseError
+
+export const getPutSkillsPreferencesAgentsSkillsPreferencesPutUrl = () => {
+  return `/agents/skills/preferences`
+}
+
+export const putSkillsPreferencesAgentsSkillsPreferencesPut = async (
+  userSkillPreferencesUpdate: UserSkillPreferencesUpdate,
+  options?: RequestInit
+): Promise<putSkillsPreferencesAgentsSkillsPreferencesPutResponse> => {
+  return customFetch<putSkillsPreferencesAgentsSkillsPreferencesPutResponse>(
+    getPutSkillsPreferencesAgentsSkillsPreferencesPutUrl(),
+    {
+      ...options,
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', ...options?.headers },
+      body: JSON.stringify(userSkillPreferencesUpdate),
+    }
+  )
+}
+
+export const getPutSkillsPreferencesAgentsSkillsPreferencesPutMutationOptions = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof putSkillsPreferencesAgentsSkillsPreferencesPut>>,
+    TError,
+    { data: UserSkillPreferencesUpdate },
+    TContext
+  >
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof putSkillsPreferencesAgentsSkillsPreferencesPut>>,
+  TError,
+  { data: UserSkillPreferencesUpdate },
+  TContext
+> => {
+  const mutationKey = ['putSkillsPreferencesAgentsSkillsPreferencesPut']
+  const { mutation: mutationOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey } }
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof putSkillsPreferencesAgentsSkillsPreferencesPut>>,
+    { data: UserSkillPreferencesUpdate }
+  > = (props) => {
+    const { data } = props ?? {}
+
+    return putSkillsPreferencesAgentsSkillsPreferencesPut(data)
+  }
+
+  return { mutationFn, ...mutationOptions }
+}
+
+export type PutSkillsPreferencesAgentsSkillsPreferencesPutMutationResult = NonNullable<
+  Awaited<ReturnType<typeof putSkillsPreferencesAgentsSkillsPreferencesPut>>
+>
+export type PutSkillsPreferencesAgentsSkillsPreferencesPutMutationBody = UserSkillPreferencesUpdate
+export type PutSkillsPreferencesAgentsSkillsPreferencesPutMutationError = HTTPValidationError
+
+/**
+ * @summary Put Skills Preferences
+ */
+export const usePutSkillsPreferencesAgentsSkillsPreferencesPut = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof putSkillsPreferencesAgentsSkillsPreferencesPut>>,
+      TError,
+      { data: UserSkillPreferencesUpdate },
+      TContext
+    >
+  },
+  queryClient?: QueryClient
+): UseMutationResult<
+  Awaited<ReturnType<typeof putSkillsPreferencesAgentsSkillsPreferencesPut>>,
+  TError,
+  { data: UserSkillPreferencesUpdate },
+  TContext
+> => {
+  const mutationOptions = getPutSkillsPreferencesAgentsSkillsPreferencesPutMutationOptions(options)
+
+  return useMutation(mutationOptions, queryClient)
 }

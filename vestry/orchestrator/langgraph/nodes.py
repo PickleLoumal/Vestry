@@ -759,10 +759,16 @@ class SynthesisNodeService:
         actor_raw = request_meta.get("actor")
         actor = str(actor_raw).strip() if isinstance(actor_raw, str) else ""
         prefs = await load_user_skill_preferences(self._memory_service, actor=actor)
+        activation_ctx = {
+            "current_route": request_meta.get("current_route"),
+            "active_ledger_id": request_meta.get("active_ledger_id"),
+            "actor_role": request_meta.get("actor_role"),
+        }
         catalog_md = format_skill_catalog_markdown(
             get_skill_registry(),
             prefs,
             context_window_tokens=None,
+            activation_ctx=activation_ctx,
         )
         skill_block = build_skill_runtime_section(catalog_markdown=catalog_md)
 

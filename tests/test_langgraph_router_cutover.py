@@ -902,6 +902,8 @@ def test_agents_analyze_sse_route_streams_runtime_events_from_chat_service() -> 
             provider: str | None,
             provider_model: str | None,
             actor: str,
+            current_route: str | None = None,
+            active_ledger_id: str | None = None,
         ):
             self.calls.append(
                 {
@@ -910,6 +912,8 @@ def test_agents_analyze_sse_route_streams_runtime_events_from_chat_service() -> 
                     "provider": provider,
                     "provider_model": provider_model,
                     "actor": actor,
+                    "current_route": current_route,
+                    "active_ledger_id": active_ledger_id,
                 }
             )
             yield RunStartedEvent(
@@ -970,8 +974,174 @@ def test_agents_analyze_sse_route_streams_runtime_events_from_chat_service() -> 
             "provider": "xai",
             "provider_model": "grok-4-mini",
             "actor": "dev-token",
+            "current_route": None,
+            "active_ledger_id": None,
         }
     ]
+
+
+def test_agents_analyze_sse_forwards_current_route_and_active_ledger_id() -> None:
+    class _FakeChatService:
+        def __init__(self) -> None:
+            self.calls: list[dict[str, object]] = []
+
+        async def stream(
+            self,
+            *,
+            query: str,
+            session_id: str,
+            provider: str | None,
+            provider_model: str | None,
+            actor: str,
+            current_route: str | None = None,
+            active_ledger_id: str | None = None,
+        ):
+            self.calls.append(
+                {
+                    "query": query,
+                    "session_id": session_id,
+                    "provider": provider,
+                    "provider_model": provider_model,
+                    "actor": actor,
+                    "current_route": current_route,
+                    "active_ledger_id": active_ledger_id,
+                }
+            )
+            yield RunStartedEvent(
+                run_id="run_route_with_ctx",
+                sequence=0,
+                graph="vestry_langgraph",
+                input=query,
+                thread_id=session_id,
+            )
+
+    chat_service = _FakeChatService()
+    app = _agents_app()
+    app.dependency_overrides[get_langgraph_chat_service] = lambda: chat_service
+    client = TestClient(app)
+
+    response = client.post(
+        "/agents/analyze/sse",
+        json={
+            "query": "Travel budget for May?",
+            "session_id": "sess-route-ctx",
+            "provider": "xai",
+            "provider_model": "grok-4-mini",
+            "current_route": "/budgets/2026-04",
+            "active_ledger_id": "demo",
+        },
+        headers={"Authorization": "Bearer dev-token"},
+    )
+
+    assert response.status_code == 200
+    assert chat_service.calls == [
+        {
+            "query": "Travel budget for May?",
+            "session_id": "sess-route-ctx",
+            "provider": "xai",
+            "provider_model": "grok-4-mini",
+            "actor": "dev-token",
+            "current_route": "/budgets/2026-04",
+            "active_ledger_id": "demo",
+        }
+    ]
+
+
+@pytest.mark.asyncio
+async def test_langgraph_chat_service_threads_route_and_ledger_into_request_metadata() -> None:
+    memory = SimpleNamespace(store_interaction=AsyncMock())
+    runtime = _FakeRuntimeService(
+        lambda request: [
+            GraphStreamUpdate(
+                events=(
+                    RunStartedEvent(
+                        run_id=request.run_id,
+                        sequence=0,
+                        graph="vestry_langgraph",
+                        input=request.query,
+                        thread_id=request.thread_id,
+                    ),
+                    RunCompletedEvent(
+                        run_id=request.run_id,
+                        sequence=1,
+                        output=RunOutput(
+                            answer=AnswerPayload(format="markdown", text="ok"),
+                            duration_ms=1,
+                        ),
+                    ),
+                ),
+                result=_completed_result(request, answer_text="ok"),
+            ),
+        ]
+    )
+    service = LangGraphChatService(runtime_service=runtime, memory_service=memory)
+
+    _ = [
+        event
+        async for event in service.stream(
+            query="Plan for vacation",
+            session_id="sess-ctx-1",
+            provider="xai",
+            provider_model="grok-test",
+            actor="dev-token",
+            current_route="/budgets/2026-04",
+            active_ledger_id="demo",
+        )
+    ]
+
+    assert runtime.requests, "runtime.stream was not invoked"
+    metadata = runtime.requests[0].metadata
+    assert metadata["current_route"] == "/budgets/2026-04"
+    assert metadata["active_ledger_id"] == "demo"
+    assert metadata["session_id"] == "sess-ctx-1"
+    assert metadata["actor"] == "dev-token"
+
+
+@pytest.mark.asyncio
+async def test_langgraph_chat_service_omits_route_metadata_when_blank() -> None:
+    memory = SimpleNamespace(store_interaction=AsyncMock())
+    runtime = _FakeRuntimeService(
+        lambda request: [
+            GraphStreamUpdate(
+                events=(
+                    RunStartedEvent(
+                        run_id=request.run_id,
+                        sequence=0,
+                        graph="vestry_langgraph",
+                        input=request.query,
+                        thread_id=request.thread_id,
+                    ),
+                    RunCompletedEvent(
+                        run_id=request.run_id,
+                        sequence=1,
+                        output=RunOutput(
+                            answer=AnswerPayload(format="markdown", text="ok"),
+                            duration_ms=1,
+                        ),
+                    ),
+                ),
+                result=_completed_result(request, answer_text="ok"),
+            ),
+        ]
+    )
+    service = LangGraphChatService(runtime_service=runtime, memory_service=memory)
+
+    _ = [
+        event
+        async for event in service.stream(
+            query="Generic question",
+            session_id="sess-ctx-blank",
+            provider="xai",
+            provider_model="grok-test",
+            actor="dev-token",
+            current_route="   ",
+            active_ledger_id=None,
+        )
+    ]
+
+    metadata = runtime.requests[0].metadata
+    assert "current_route" not in metadata
+    assert "active_ledger_id" not in metadata
 
 
 @pytest.mark.asyncio
@@ -2365,6 +2535,8 @@ def test_agents_analyze_sse_route_streams_run_failed_terminal_events() -> None:
             provider: str | None,
             provider_model: str | None,
             actor: str,
+            current_route: str | None = None,
+            active_ledger_id: str | None = None,
         ):
             yield RunStartedEvent(
                 run_id="run_route_fail_1",
@@ -2451,6 +2623,8 @@ def test_agents_analyze_sse_defaults_to_supported_xai_provider_when_missing(
             provider: str | None,
             provider_model: str | None,
             actor: str,
+            current_route: str | None = None,
+            active_ledger_id: str | None = None,
         ):
             self.calls.append(
                 {
@@ -2459,6 +2633,8 @@ def test_agents_analyze_sse_defaults_to_supported_xai_provider_when_missing(
                     "provider": provider,
                     "provider_model": provider_model,
                     "actor": actor,
+                    "current_route": current_route,
+                    "active_ledger_id": active_ledger_id,
                 }
             )
             yield RunStartedEvent(
@@ -2494,6 +2670,8 @@ def test_agents_analyze_sse_defaults_to_supported_xai_provider_when_missing(
             "provider": "xai",
             "provider_model": "grok-runtime-default",
             "actor": "dev-token",
+            "current_route": None,
+            "active_ledger_id": None,
         }
     ]
 
@@ -2511,6 +2689,8 @@ def test_agents_analyze_sse_treats_null_provider_as_xai_and_keeps_model_override
             provider: str | None,
             provider_model: str | None,
             actor: str,
+            current_route: str | None = None,
+            active_ledger_id: str | None = None,
         ):
             self.calls.append(
                 {
@@ -2519,6 +2699,8 @@ def test_agents_analyze_sse_treats_null_provider_as_xai_and_keeps_model_override
                     "provider": provider,
                     "provider_model": provider_model,
                     "actor": actor,
+                    "current_route": current_route,
+                    "active_ledger_id": active_ledger_id,
                 }
             )
             yield RunStartedEvent(
@@ -2553,6 +2735,8 @@ def test_agents_analyze_sse_treats_null_provider_as_xai_and_keeps_model_override
             "provider": "xai",
             "provider_model": "grok-explicit-override",
             "actor": "dev-token",
+            "current_route": None,
+            "active_ledger_id": None,
         }
     ]
 

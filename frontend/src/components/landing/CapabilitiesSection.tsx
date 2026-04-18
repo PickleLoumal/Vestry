@@ -8,18 +8,19 @@ export function CapabilitiesSection() {
         {/* Section label */}
         <ScrollReveal>
           <div className="flex items-center gap-4 mb-8">
-            <span className="text-[11px] text-zinc-400 tracking-tight">03</span>
+            <span className="text-[11px] text-zinc-400 tracking-tight">05</span>
             <div className="w-12 h-px bg-zinc-200/60" />
-            <span className="text-[11px] text-zinc-400 tracking-tight">live demo</span>
+            <span className="text-[11px] text-zinc-400 tracking-tight">watch it reason</span>
           </div>
         </ScrollReveal>
 
         <ScrollReveal delay={0.1} className="mb-20 max-w-2xl">
           <h2 className="text-4xl md:text-6xl font-sans tracking-tighter text-zinc-900 mb-5">
-            See it think.
+            See the audit.
           </h2>
-          <p className="text-zinc-400 text-lg font-light leading-relaxed">
-            Select a scenario. Watch four agents reason over your financial data in real time.
+          <p className="text-zinc-500 text-[16px] md:text-[17px] font-light leading-[1.7] tracking-tight">
+            Pick a scenario from a real high-stakes decision. Watch the generator write, then watch
+            the verifier challenge it — in your browser, no signup.
           </p>
         </ScrollReveal>
 

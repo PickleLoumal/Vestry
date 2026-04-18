@@ -1,0 +1,108 @@
+"""Alias resolution + catalog version-suffix tests."""
+
+from __future__ import annotations
+
+import logging
+
+# Trigger orchestrator import first so the skills package can finish loading
+# without hitting the known circular import path through `tools.py`.
+import vestry.orchestrator.tool_runtime_context  # noqa: F401
+from vestry.runtime.skills.catalog_formatter import format_skill_catalog_markdown
+from vestry.runtime.skills.models import SkillManifest, UserSkillPreferences
+from vestry.runtime.skills.registry import SkillRegistry
+
+
+def _registry_with(*manifests: SkillManifest) -> SkillRegistry:
+    return SkillRegistry({m.id: m for m in manifests})
+
+
+def test_alias_resolves_to_canonical() -> None:
+    travel = SkillManifest(
+        id="travel-budget",
+        display_name="Travel",
+        description="Travel skill",
+        when_to_use="Travel scenarios",
+        aliases=("travel", "vacation-budget"),
+    )
+    registry = _registry_with(travel)
+
+    assert registry.get("travel-budget") is travel
+    assert registry.get("travel") is travel
+    assert registry.get("vacation-budget") is travel
+    assert registry.get("missing-alias") is None
+    assert registry.resolve_alias("travel") == "travel-budget"
+    assert registry.resolve_alias("travel-budget") == "travel-budget"
+    assert registry.resolve_alias("missing") is None
+
+
+def test_alias_collision_keeps_first(caplog) -> None:
+    a = SkillManifest(
+        id="a",
+        display_name="A",
+        description="d",
+        when_to_use="w",
+        priority=90,
+        aliases=("shared",),
+    )
+    b = SkillManifest(
+        id="b",
+        display_name="B",
+        description="d",
+        when_to_use="w",
+        priority=50,
+        aliases=("shared",),
+    )
+    with caplog.at_level(logging.WARNING):
+        registry = _registry_with(a, b)
+    # Higher-priority `a` wins the alias.
+    assert registry.resolve_alias("shared") == "a"
+
+
+def test_alias_conflicts_with_canonical_id_dropped(caplog) -> None:
+    a = SkillManifest(id="a", display_name="A", description="d", when_to_use="w")
+    b = SkillManifest(
+        id="b",
+        display_name="B",
+        description="d",
+        when_to_use="w",
+        aliases=("a",),
+    )
+    with caplog.at_level(logging.WARNING):
+        registry = _registry_with(a, b)
+    # `a` resolves to itself, not to `b`.
+    assert registry.resolve_alias("a") == "a"
+
+
+def test_listing_line_includes_version_suffix() -> None:
+    skill = SkillManifest(
+        id="x",
+        display_name="X",
+        description="A short description.",
+        when_to_use="When asked.",
+        version="3",
+    )
+    line = skill.listing_line(max_chars=120)
+    assert line.endswith(" (v3)")
+
+
+def test_catalog_renders_version_for_each_skill() -> None:
+    s1 = SkillManifest(
+        id="s1",
+        display_name="S1",
+        description="d1",
+        when_to_use="w1",
+        version="2",
+        priority=10,
+    )
+    s2 = SkillManifest(
+        id="s2",
+        display_name="S2",
+        description="d2",
+        when_to_use="w2",
+        version="7",
+        priority=20,
+    )
+    registry = _registry_with(s1, s2)
+    out = format_skill_catalog_markdown(registry, UserSkillPreferences())
+    assert "(v2)" in out
+    assert "(v7)" in out

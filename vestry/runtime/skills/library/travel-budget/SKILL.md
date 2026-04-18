@@ -1,3 +1,23 @@
+---
+name: travel-budget
+display_name: Travel budget & affordability
+version: "3"
+priority: 80
+enabled_by_default: true
+description: Trip affordability, travel scenarios, FX, runway; tourism research lens + ledger tools + fact-citation.
+when_to_use: Travel cost, vacation affordability, post-trip runway, FX, or explicit multi-month income assumptions for a trip.
+allowed_tools:
+  - ask_user_question
+  - quant_get_balance
+  - quant_get_cashflow
+  - quant_simulate_spending
+  - cashflow_project_runway
+  - cashflow_bankruptcy_prob
+  - quant_deep_scan
+  - market_fx_rates
+context: inline
+---
+
 # Travel budget & affordability
 
 Research-informed protocol for **trip cost**, **discretionary travel**, **post-trip runway**, and **hypothetical income paths** tied to vacations. It connects tourism-consumer research (what drives spending and bias) with Vestry’s **deterministic ledger tools** and **fact-citation** — never substituting literature for tool outputs.

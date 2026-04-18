@@ -24,6 +24,7 @@ dependencies = [
     "alembic>=1.13.0",
     "pgvector>=0.3.0",
     "structlog>=24.1.0",
+    "pyyaml>=6.0",
     "langfuse>=2.0.0",
     "xai-sdk>=1.5.0", # x.ai Agent Tools SDK
     "voyageai>=0.3.7",

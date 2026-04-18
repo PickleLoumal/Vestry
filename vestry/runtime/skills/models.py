@@ -1,7 +1,15 @@
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field
-from typing import Any
+from types import MappingProxyType
+from typing import Any, Literal
+
+
+# Reserved execution modes for the `context` frontmatter field.
+# Currently only `inline` is honored; `fork` is parsed but the runtime falls back
+# to inline execution and emits a warning (see SkillHookEngine in the next plan).
+SkillContextMode = Literal["inline", "fork"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -16,14 +24,22 @@ class SkillManifest:
     enabled_by_default: bool = True
     allowed_tools: tuple[str, ...] = ()
     version: str = "1"
+    paths: tuple[str, ...] = ()
+    aliases: tuple[str, ...] = ()
+    context: SkillContextMode = "inline"
+    agent: str | None = None
+    hooks: Mapping[str, str] = field(default_factory=lambda: MappingProxyType({}))
 
     def listing_line(self, *, max_chars: int) -> str:
         desc = self.description.strip()
         wtu = self.when_to_use.strip()
         blob = f"{desc} - {wtu}" if wtu else desc
-        if len(blob) > max_chars:
-            return blob[: max_chars - 1] + "\u2026"
-        return blob
+        version = (self.version or "").strip()
+        suffix = f" (v{version})" if version else ""
+        budget = max(1, max_chars - len(suffix))
+        if len(blob) > budget:
+            blob = blob[: budget - 1] + "\u2026"
+        return blob + suffix
 
 
 @dataclass(slots=True)

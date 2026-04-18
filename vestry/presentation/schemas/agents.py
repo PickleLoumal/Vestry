@@ -55,9 +55,37 @@ class ChatStreamRequest(BaseModel):
         description="Optional provider-native model override. When omitted, the backend resolves the default model for the selected provider.",
     )
 
+    current_route: str | None = Field(
+        default=None,
+        description=(
+            "Frontend route the user is on when this request was issued "
+            "(e.g. `/budgets/2026-04`). Used by the runtime skill catalog to "
+            "filter skills whose `paths` frontmatter does not match. "
+            "Optional for backward compatibility."
+        ),
+        max_length=512,
+    )
+
+    active_ledger_id: str | None = Field(
+        default=None,
+        description=(
+            "Identifier of the ledger the user is currently viewing. Used by "
+            "the runtime skill catalog to gate skills whose `paths` "
+            "frontmatter declares `ledger:<id>`. Optional."
+        ),
+        max_length=128,
+    )
+
     @field_validator("provider_model", mode="before")
     @classmethod
     def _normalize_provider_model(cls, value: object) -> object:
+        if isinstance(value, str) and value.strip() == "":
+            return None
+        return value
+
+    @field_validator("current_route", "active_ledger_id", mode="before")
+    @classmethod
+    def _normalize_optional_route_field(cls, value: object) -> object:
         if isinstance(value, str) and value.strip() == "":
             return None
         return value

@@ -5061,6 +5061,73 @@ export const getSessionHistoryAgentsSessionsSessionIdHistoryGetResponse = zod.ar
 )
 
 /**
+ * List built-in skills with effective enablement for this actor (no filesystem paths).
+ * @summary Get Skills Catalog
+ */
+export const getSkillsCatalogAgentsSkillsCatalogGetHeader = zod.object({
+  authorization: zod.string().describe('Bearer token for authentication'),
+})
+
+export const getSkillsCatalogAgentsSkillsCatalogGetResponseItemsItemDescriptionDefault = ''
+export const getSkillsCatalogAgentsSkillsCatalogGetResponseItemsItemWhenToUseDefault = ''
+export const getSkillsCatalogAgentsSkillsCatalogGetResponseItemsItemEnabledByDefaultDefault = true
+export const getSkillsCatalogAgentsSkillsCatalogGetResponseItemsItemUserEnabledDefault = true
+
+export const getSkillsCatalogAgentsSkillsCatalogGetResponse = zod.object({
+  items: zod.array(
+    zod.object({
+      id: zod.string().min(1),
+      display_name: zod.string(),
+      description: zod.string().optional(),
+      when_to_use: zod.string().optional(),
+      allowed_tools: zod.array(zod.string()).optional(),
+      enabled_by_default: zod
+        .boolean()
+        .default(getSkillsCatalogAgentsSkillsCatalogGetResponseItemsItemEnabledByDefaultDefault),
+      user_enabled: zod
+        .boolean()
+        .default(getSkillsCatalogAgentsSkillsCatalogGetResponseItemsItemUserEnabledDefault),
+    })
+  ),
+})
+
+/**
+ * @summary Get Skills Preferences
+ */
+export const getSkillsPreferencesAgentsSkillsPreferencesGetHeader = zod.object({
+  authorization: zod.string().describe('Bearer token for authentication'),
+})
+
+export const getSkillsPreferencesAgentsSkillsPreferencesGetResponseVersionDefault = 1
+
+export const getSkillsPreferencesAgentsSkillsPreferencesGetResponse = zod.object({
+  disabled_ids: zod.array(zod.string()).optional(),
+  version: zod
+    .number()
+    .default(getSkillsPreferencesAgentsSkillsPreferencesGetResponseVersionDefault),
+})
+
+/**
+ * @summary Put Skills Preferences
+ */
+export const putSkillsPreferencesAgentsSkillsPreferencesPutHeader = zod.object({
+  authorization: zod.string().describe('Bearer token for authentication'),
+})
+
+export const putSkillsPreferencesAgentsSkillsPreferencesPutBody = zod.object({
+  disabled_ids: zod.array(zod.string()).optional(),
+})
+
+export const putSkillsPreferencesAgentsSkillsPreferencesPutResponseVersionDefault = 1
+
+export const putSkillsPreferencesAgentsSkillsPreferencesPutResponse = zod.object({
+  disabled_ids: zod.array(zod.string()).optional(),
+  version: zod
+    .number()
+    .default(putSkillsPreferencesAgentsSkillsPreferencesPutResponseVersionDefault),
+})
+
+/**
  * Get market data for the dashboard header.
 
 Returns real-time quotes for:

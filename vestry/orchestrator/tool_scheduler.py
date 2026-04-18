@@ -17,6 +17,7 @@ from vestry.orchestrator.tool_runtime_context import (
     set_active_tool_runtime_state,
 )
 from vestry.orchestrator.tool_runtime_state import ToolRuntimeState
+from vestry.runtime.skills.hooks import SkillHookEngine, get_skill_hook_engine
 
 
 @dataclass(frozen=True, slots=True)
@@ -101,12 +102,14 @@ class ToolSchedulerV2:
         aggregate_result_budget_chars: int | None = 60_000,
         max_concurrency: int = 4,
         record_discovered_tool_names: Callable[[Any], None] | None = None,
+        skill_hook_engine: SkillHookEngine | None = None,
     ) -> None:
         self._tool_runtime_state = tool_runtime_state
         self._tool_result_store = tool_result_store
         self._aggregate_result_budget_chars = aggregate_result_budget_chars
         self._max_concurrency = max(1, max_concurrency)
         self._record_discovered_tool_names = record_discovered_tool_names
+        self._skill_hook_engine = skill_hook_engine or get_skill_hook_engine()
 
     async def execute_turn(
         self,
@@ -399,8 +402,34 @@ class ToolSchedulerV2:
     ) -> _RawToolExecution:
         started_at = time.perf_counter()
 
+        decision = self._skill_hook_engine.pre_tool_call(
+            call.tool_name,
+            dict(call.arguments),
+            state=self._tool_runtime_state,
+        )
+        if not decision.allow:
+            duration_ms = int((time.perf_counter() - started_at) * 1000)
+            blocked_output = decision.error_output or _skill_block_output(
+                tool_name=call.tool_name,
+                reason=decision.reason,
+            )
+            return _RawToolExecution(
+                call=call,
+                output=self._skill_hook_engine.post_tool_call(
+                    call.tool_name,
+                    blocked_output,
+                    state=self._tool_runtime_state,
+                ),
+                duration_ms=duration_ms,
+            )
+        effective_arguments = (
+            decision.modified_args
+            if decision.modified_args is not None
+            else call.arguments
+        )
+
         if cancel_on_interrupt:
-            task = asyncio.create_task(call.handler(call.arguments))
+            task = asyncio.create_task(call.handler(effective_arguments))
             for _ in range(2):
                 await asyncio.sleep(0)
                 if task.done():
@@ -413,20 +442,32 @@ class ToolSchedulerV2:
                 duration_ms = int((time.perf_counter() - started_at) * 1000)
                 return _RawToolExecution(
                     call=call,
-                    output=_cancelled_output(call.tool_name),
+                    output=self._skill_hook_engine.post_tool_call(
+                        call.tool_name,
+                        _cancelled_output(call.tool_name),
+                        state=self._tool_runtime_state,
+                    ),
                     duration_ms=duration_ms,
                 )
             except Exception as exc:
                 duration_ms = int((time.perf_counter() - started_at) * 1000)
                 return _RawToolExecution(
                     call=call,
-                    output=_execution_error_output(call.tool_name, exc),
+                    output=self._skill_hook_engine.post_tool_call(
+                        call.tool_name,
+                        _execution_error_output(call.tool_name, exc),
+                        state=self._tool_runtime_state,
+                    ),
                     duration_ms=duration_ms,
                 )
             duration_ms = int((time.perf_counter() - started_at) * 1000)
             return _RawToolExecution(
                 call=call,
-                output=output,
+                output=self._skill_hook_engine.post_tool_call(
+                    call.tool_name,
+                    output,
+                    state=self._tool_runtime_state,
+                ),
                 duration_ms=duration_ms,
             )
 
@@ -434,18 +475,26 @@ class ToolSchedulerV2:
             deadline_seconds = _deadline_seconds(call)
             if deadline_seconds is not None:
                 output = await asyncio.wait_for(
-                    call.handler(call.arguments),
+                    call.handler(effective_arguments),
                     timeout=deadline_seconds,
                 )
             else:
-                output = await call.handler(call.arguments)
+                output = await call.handler(effective_arguments)
         except asyncio.TimeoutError:
             output = _timeout_output(call.tool_name, deadline_seconds)
         except Exception as exc:
             output = _execution_error_output(call.tool_name, exc)
 
         duration_ms = int((time.perf_counter() - started_at) * 1000)
-        return _RawToolExecution(call=call, output=output, duration_ms=duration_ms)
+        return _RawToolExecution(
+            call=call,
+            output=self._skill_hook_engine.post_tool_call(
+                call.tool_name,
+                output,
+                state=self._tool_runtime_state,
+            ),
+            duration_ms=duration_ms,
+        )
 def _tool_summary(tool_name: str, output: Any) -> str:
     if isinstance(output, dict):
         summary = output.get("summary")
@@ -525,6 +574,24 @@ def _execution_error_output(tool_name: str, exc: Exception) -> dict[str, Any]:
         "error_code": "tool_execution_failed",
         "tool_name": tool_name,
         "summary": f"{tool_name} failed: {exc.__class__.__name__}: {exc}",
+    }
+
+
+def _skill_block_output(*, tool_name: str, reason: str | None) -> dict[str, Any]:
+    summary = (
+        reason.strip()
+        if isinstance(reason, str) and reason.strip()
+        else (
+            f"`{tool_name}` was blocked by the active skill's "
+            "`allowed_tools` whitelist."
+        )
+    )
+    return {
+        "error": True,
+        "kind": "tool_error",
+        "error_code": "skill_tool_not_allowed",
+        "tool_name": tool_name,
+        "summary": summary,
     }
 
 

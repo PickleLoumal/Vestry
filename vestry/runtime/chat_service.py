@@ -786,12 +786,22 @@ class LangGraphChatService:
         provider: str | None,
         provider_model: str | None,
         actor: str,
+        current_route: str | None = None,
+        active_ledger_id: str | None = None,
     ) -> AsyncGenerator[RuntimeStreamEvent, None]:
         request_metadata: dict[str, object] = {
             "session_id": session_id,
             "actor": actor,
             "surface": "agents.analyze.sse",
         }
+        normalized_route = current_route.strip() if isinstance(current_route, str) else None
+        if normalized_route:
+            request_metadata["current_route"] = normalized_route
+        normalized_ledger = (
+            active_ledger_id.strip() if isinstance(active_ledger_id, str) else None
+        )
+        if normalized_ledger:
+            request_metadata["active_ledger_id"] = normalized_ledger
         restored_tool_runtime_state = await self._restore_tool_runtime_state(session_id)
         if restored_tool_runtime_state is not None:
             request_metadata["tool_runtime_state"] = restored_tool_runtime_state

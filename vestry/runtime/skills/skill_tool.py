@@ -8,6 +8,7 @@ from typing import Any
 from vestry.logging import get_logger
 from vestry.orchestrator.tool_runtime_context import get_active_tool_runtime_state
 from vestry.runtime.skills.context import get_skill_invocation_context
+from vestry.runtime.skills.hooks import get_skill_hook_engine
 from vestry.runtime.skills.preferences import load_user_skill_preferences
 from vestry.runtime.skills.registry import get_skill_registry
 
@@ -21,17 +22,24 @@ async def skill_tool_handler(arguments: dict[str, Any]) -> dict[str, Any]:
             "error": True,
             "summary": "Skill tool requires non-empty `skill` id.",
         }
-    skill_id = raw_name.strip()
+    requested_id = raw_name.strip()
     args = arguments.get("args")
     args_str = str(args).strip() if args is not None else ""
 
     registry = get_skill_registry()
-    manifest = registry.get(skill_id)
+    manifest = registry.get(requested_id)
     if manifest is None:
         return {
             "error": True,
-            "summary": f"Unknown skill `{skill_id}`.",
+            "summary": f"Unknown skill `{requested_id}`.",
         }
+    skill_id = manifest.id
+    if skill_id != requested_id:
+        logger.info(
+            "skill_alias_resolved",
+            requested=requested_id,
+            canonical=skill_id,
+        )
 
     ctx = get_skill_invocation_context()
     actor = ctx.actor if ctx is not None else "anonymous"
@@ -67,6 +75,9 @@ async def skill_tool_handler(arguments: dict[str, Any]) -> dict[str, Any]:
     if state is not None:
         state.record_invoked_skill(record)
 
+    hook_engine = get_skill_hook_engine()
+    hook_engine.on_load(manifest, state=state)
+
     logger.info(
         "skill_invoked",
         skill_id=skill_id,
@@ -74,9 +85,31 @@ async def skill_tool_handler(arguments: dict[str, Any]) -> dict[str, Any]:
         body_chars=len(body),
     )
 
+    summary_extras: list[str] = []
+    if manifest.context == "fork" or manifest.agent is not None:
+        marker = (
+            f"context={manifest.context}"
+            if manifest.context == "fork"
+            else f"agent={manifest.agent}"
+        )
+        summary_extras.append(
+            f"(NOTE: {marker} declared but not yet executed; running inline)"
+        )
+        logger.warning(
+            "skill_unsupported_execution_mode",
+            skill_id=skill_id,
+            context=manifest.context,
+            agent=manifest.agent,
+        )
+
+    summary = f"Loaded skill `{skill_id}`"
+    if summary_extras:
+        summary = summary + " " + " ".join(summary_extras)
+
     return {
-        "summary": f"Loaded skill `{skill_id}`",
+        "summary": summary,
         "skill_id": skill_id,
+        "active_skill_id": skill_id,
         "display_name": manifest.display_name,
         "allowed_tools": list(manifest.allowed_tools),
         "protocol_markdown": body,

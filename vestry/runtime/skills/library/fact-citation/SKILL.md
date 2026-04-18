@@ -1,3 +1,15 @@
+---
+name: fact-citation
+display_name: Fact citation & ref markers
+version: "1"
+priority: 100
+enabled_by_default: true
+description: "[ref:…] markers, zero raw numbers from ledger/tools, tables and multi-month series."
+when_to_use: Every turn where you will call quant/cashflow/market ledger tools and state numeric conclusions in the reply.
+allowed_tools: []
+context: inline
+---
+
 ## Fact Citation Skill
 
 Write natural prose normally. Whenever you reference a numeric fact from a tool output's `facts` array, cite it inline using the exact marker format `[ref:<fact_id>]`. Copy the `id` character-for-character from the tool JSON (same spelling, underscores, and zero-padding).

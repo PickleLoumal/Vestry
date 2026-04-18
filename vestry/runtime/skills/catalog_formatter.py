@@ -2,15 +2,26 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+from typing import Any
+
 from vestry.logging import get_logger
 from vestry.runtime.skills.constants import (
     DEFAULT_SKILL_LISTING_CHAR_BUDGET,
     MAX_LISTING_ENTRY_CHARS,
 )
 from vestry.runtime.skills.models import SkillManifest, UserSkillPreferences
+from vestry.runtime.skills.path_matcher import match_skill_paths
 from vestry.runtime.skills.registry import SkillRegistry
 
 logger = get_logger(__name__)
+
+
+def _coerce_optional_str(value: Any) -> str | None:
+    if not isinstance(value, str):
+        return None
+    stripped = value.strip()
+    return stripped or None
 
 
 def format_skill_catalog_markdown(
@@ -18,8 +29,15 @@ def format_skill_catalog_markdown(
     prefs: UserSkillPreferences,
     *,
     context_window_tokens: int | None = None,
+    activation_ctx: Mapping[str, Any] | None = None,
 ) -> str:
-    """Return markdown block: bullet list of `name: truncated desc` within char budget."""
+    """Return markdown block: bullet list of `name: truncated desc` within char budget.
+
+    ``activation_ctx`` may contain ``current_route``, ``active_ledger_id``, and
+    ``actor_role`` strings. Skills whose ``paths`` don't match the context are
+    filtered out before the budget pass. ``None`` (the default) disables
+    filtering, preserving the previous behavior.
+    """
     if context_window_tokens and context_window_tokens > 0:
         budget = max(
             2_000,
@@ -28,10 +46,39 @@ def format_skill_catalog_markdown(
     else:
         budget = DEFAULT_SKILL_LISTING_CHAR_BUDGET
 
+    apply_path_filter = activation_ctx is not None
+    if activation_ctx is None:
+        current_route = None
+        active_ledger_id = None
+        actor_role = None
+    else:
+        current_route = _coerce_optional_str(activation_ctx.get("current_route"))
+        active_ledger_id = _coerce_optional_str(activation_ctx.get("active_ledger_id"))
+        actor_role = _coerce_optional_str(activation_ctx.get("actor_role"))
+
     visible: list[SkillManifest] = []
+    filtered_by_path = 0
     for m in registry.manifests_in_listing_order():
-        if prefs.is_enabled(m.id, m):
-            visible.append(m)
+        if not prefs.is_enabled(m.id, m):
+            continue
+        if apply_path_filter and not match_skill_paths(
+            m.paths,
+            current_route=current_route,
+            active_ledger_id=active_ledger_id,
+            actor_role=actor_role,
+        ):
+            filtered_by_path += 1
+            continue
+        visible.append(m)
+
+    if filtered_by_path:
+        logger.debug(
+            "skill_catalog_path_filter_applied",
+            filtered=filtered_by_path,
+            current_route=current_route,
+            active_ledger_id=active_ledger_id,
+            actor_role=actor_role,
+        )
 
     if not visible:
         return "(No skills are enabled for your account.)"
