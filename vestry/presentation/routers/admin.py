@@ -12,6 +12,7 @@ from uuid import UUID
 
 from fastapi import (
     APIRouter,
+    Body,
     Depends,
     File,
     Form,
@@ -26,18 +27,36 @@ from vestry.application.admin.import_cookie import import_cookie_csv
 from vestry.application.admin.reset_ledger import reset_from_cookie_csv
 from vestry.config import settings as _settings
 from vestry.infrastructure.rag.dream import DreamRunner
+from vestry.infrastructure.rag.models import CuratedMemory
 from vestry.ledger.reconcile import reconcile_opening_balances
-from vestry.presentation.dependencies import verify_strict_bearer_token
+from vestry.logging import get_logger
+from vestry.presentation.dependencies.auth import (
+    AdminPrincipal,
+    require_csrf_header,
+    verify_admin_principal,
+)
 from vestry.presentation.schemas.admin import (
+    AuthMeResponse,  # noqa: F401  re-exported by router consumers via OpenAPI
+    CreateCuratedRequest,
+    CreateCuratedResponse,
+    CuratedMemoryItem,
+    CuratedMemoryListResponse,
+    CuratedMemoryUsersResponse,
+    CuratedUserSummary,
     DiagMonthResponse,
+    EditCuratedRequest,
+    EditCuratedResponse,
     ImportCookieResponse,
     ReconcileOpeningResponse,
     ResetLedgerResponse,
+    SupersedeChainResponse,
 )
+
+logger = get_logger(__name__)
 
 router = APIRouter(
     prefix="/admin",
-    dependencies=[Depends(verify_strict_bearer_token)],
+    dependencies=[Depends(verify_admin_principal)],
 )
 
 
@@ -56,6 +75,7 @@ def _persist_upload_to_temp(upload: UploadFile) -> Path:
 @router.post(
     "/accounts/reconcile-opening",
     response_model=ReconcileOpeningResponse,
+    dependencies=[Depends(require_csrf_header)],
 )
 async def admin_reconcile_opening() -> ReconcileOpeningResponse:
     payload = await reconcile_opening_balances()
@@ -65,6 +85,7 @@ async def admin_reconcile_opening() -> ReconcileOpeningResponse:
 @router.post(
     "/import/cookie",
     response_model=ImportCookieResponse,
+    dependencies=[Depends(require_csrf_header)],
 )
 async def admin_import_cookie(
     file: UploadFile = File(..., description="Cookie CSV file"),
@@ -86,6 +107,7 @@ async def admin_import_cookie(
 @router.post(
     "/reset/run",
     response_model=ResetLedgerResponse,
+    dependencies=[Depends(require_csrf_header)],
 )
 async def admin_reset_run(
     file: UploadFile = File(..., description="Cookie CSV file"),
@@ -132,12 +154,11 @@ async def admin_diag_month(
 
 
 # ---------------------------------------------------------------------------
-# Curated memory admin (PR4)
+# Curated memory admin (PR4 + Memory Manager UI / PR B)
 #
-# These routes are intentionally JSON-shaped (no Pydantic response models)
-# so the curated-memory layer can evolve without a parallel schema file
-# until the surface stabilizes. All three sit under the existing strict
-# bearer auth — there is no public read path for curated memories.
+# Pydantic-typed surface so orval can generate frontend hooks. All routes
+# sit under verify_admin_principal (cookie-or-bearer); writes additionally
+# require the X-Vestry-Admin CSRF header.
 # ---------------------------------------------------------------------------
 
 
@@ -162,28 +183,66 @@ def _resolve_user_id(user_id: str | None) -> str:
     return getattr(memory, "_default_user_id", "default")
 
 
-@router.get("/memory/curated")
+def _curated_to_item(memory: CuratedMemory) -> CuratedMemoryItem:
+    """One-shot adapter from the infra Pydantic model to the API schema.
+
+    They're nearly identical today, but kept separate so the API surface
+    can evolve (renames, omissions, redactions) without dragging the
+    storage model with it.
+    """
+    return CuratedMemoryItem(
+        id=memory.id,
+        user_id=memory.user_id,
+        memory_type=memory.memory_type,
+        title=memory.title,
+        body=memory.body,
+        source=memory.source,
+        source_session_id=memory.source_session_id,
+        confidence=memory.confidence,
+        superseded_by=memory.superseded_by,
+        last_referenced_at=memory.last_referenced_at,
+        created_at=memory.created_at,
+        updated_at=memory.updated_at,
+    )
+
+
+def _require_services():
+    """Resolve curated + memory services or raise 503.
+
+    Inlined to a helper because every curated route needs the same
+    guard, and provider lookups are imported inside function bodies to
+    avoid a module-import cycle (see admin tests + provider module).
+    """
+    from vestry.presentation.dependencies.providers import (
+        get_curated_memory_service,
+        get_memory_service,
+    )
+
+    curated = get_curated_memory_service()
+    memory = get_memory_service()
+    if curated is None or memory is None:
+        raise HTTPException(
+            status_code=503,
+            detail="curated memory or memory service unavailable",
+        )
+    return curated, memory
+
+
+@router.get(
+    "/memory/curated",
+    response_model=CuratedMemoryListResponse,
+)
 async def admin_list_curated_memory(
     user_id: str | None = Query(default=None),
     memory_type: str | None = Query(default=None),
     limit: int = Query(default=200, ge=1, le=500),
-) -> dict[str, Any]:
+) -> CuratedMemoryListResponse:
     """List active curated memories, optionally filtered by ``user_id``
     and ``memory_type``. Operator-only — surfaces every confidence /
     source / superseded_by field for audit so we deliberately do not
     expose this through the user-facing API."""
     _require_curated_enabled()
-
-    from vestry.presentation.dependencies.providers import (
-        get_curated_memory_service,
-    )
-
-    curated = get_curated_memory_service()
-    if curated is None:
-        raise HTTPException(
-            status_code=503, detail="curated memory service unavailable"
-        )
-
+    curated, _memory = _require_services()
     resolved_user = _resolve_user_id(user_id)
     try:
         memories = await curated.list_for_user(
@@ -193,62 +252,281 @@ async def admin_list_curated_memory(
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    except Exception as exc:  # noqa: BLE001
-        raise HTTPException(status_code=500, detail=str(exc)) from exc
 
-    return {
-        "user_id": resolved_user,
-        "memory_type": memory_type,
-        "count": len(memories),
-        "memories": [
-            {
-                "id": str(m.id),
-                "memory_type": m.memory_type,
-                "title": m.title,
-                "body": m.body,
-                "source": m.source,
-                "source_session_id": m.source_session_id,
-                "confidence": m.confidence,
-                "superseded_by": (
-                    str(m.superseded_by) if m.superseded_by else None
-                ),
-                "last_referenced_at": (
-                    m.last_referenced_at.isoformat()
-                    if m.last_referenced_at
-                    else None
-                ),
-                "created_at": (
-                    m.created_at.isoformat() if m.created_at else None
-                ),
-                "updated_at": (
-                    m.updated_at.isoformat() if m.updated_at else None
-                ),
-            }
-            for m in memories
-        ],
-    }
+    return CuratedMemoryListResponse(
+        user_id=resolved_user,
+        memory_type=memory_type,
+        count=len(memories),
+        memories=[_curated_to_item(m) for m in memories],
+    )
 
 
-@router.delete("/memory/curated/{memory_id}")
+@router.post(
+    "/memory/curated",
+    response_model=CreateCuratedResponse,
+    dependencies=[Depends(require_csrf_header)],
+)
+async def admin_create_curated_memory(
+    body: CreateCuratedRequest = Body(...),
+    user_id: str | None = Query(default=None),
+    principal: AdminPrincipal = Depends(verify_admin_principal),
+) -> CreateCuratedResponse:
+    """Manually create a curated memory.
+
+    ``financial_state`` is rejected unless ``force=true`` — financial
+    numbers should normally come from tools (see AI critic Rule F).
+    Operators occasionally need to seed one by hand; the force path
+    audit-logs the override.
+    """
+    _require_curated_enabled()
+    curated, _memory = _require_services()
+
+    if body.memory_type == "financial_state" and not body.force:
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                "refusing to create financial_state from UI without "
+                "force=true (financial numbers should come from tools)"
+            ),
+        )
+
+    resolved_user = _resolve_user_id(user_id)
+    try:
+        memory = await curated.write(
+            user_id=resolved_user,
+            memory_type=body.memory_type,
+            title=body.title,
+            body=body.body,
+            source="user_edit",
+            source_session_id=body.source_session_id,
+            confidence=body.confidence,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    if body.memory_type == "financial_state":
+        logger.warning(
+            "admin_create_financial_state_force",
+            user_id=resolved_user,
+            id=str(memory.id),
+            principal_via=principal.via,
+        )
+    logger.info(
+        "admin_curated_create",
+        user_id=resolved_user,
+        memory_type=body.memory_type,
+        id=str(memory.id),
+        principal_via=principal.via,
+    )
+    return CreateCuratedResponse(memory=_curated_to_item(memory))
+
+
+@router.patch(
+    "/memory/curated/{memory_id}",
+    response_model=EditCuratedResponse,
+    dependencies=[Depends(require_csrf_header)],
+)
+async def admin_edit_curated_memory(
+    memory_id: UUID,
+    body: EditCuratedRequest = Body(...),
+    user_id: str | None = Query(default=None),
+    principal: AdminPrincipal = Depends(verify_admin_principal),
+) -> EditCuratedResponse:
+    """Edit a curated memory by *superseding* it.
+
+    Inserts a new row and points ``old.superseded_by`` at it — never an
+    in-place UPDATE. Same audit semantics as agent edits.
+    """
+    _require_curated_enabled()
+    curated, _memory = _require_services()
+    resolved_user = _resolve_user_id(user_id)
+
+    matches = await curated.fetch_by_ids(
+        user_id=resolved_user, ids=[memory_id]
+    )
+    if not matches:
+        raise HTTPException(status_code=404, detail="memory not found")
+
+    confidence = (
+        body.confidence if body.confidence is not None else matches[0].confidence
+    )
+    try:
+        new_memory = await curated.supersede(
+            user_id=resolved_user,
+            old_id=memory_id,
+            new_title=body.new_title,
+            new_body=body.new_body,
+            source="user_edit",
+            confidence=confidence,
+        )
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    logger.info(
+        "admin_curated_edit",
+        user_id=resolved_user,
+        old_id=str(memory_id),
+        new_id=str(new_memory.id),
+        memory_type=new_memory.memory_type,
+        principal_via=principal.via,
+    )
+    return EditCuratedResponse(
+        old_id=memory_id,
+        new=_curated_to_item(new_memory),
+    )
+
+
+@router.get(
+    "/memory/users",
+    response_model=CuratedMemoryUsersResponse,
+)
+async def admin_list_curated_users() -> CuratedMemoryUsersResponse:
+    """List every user_id that has at least one active curated memory.
+
+    Joined with ``rag_memory_consolidation_log.last_consolidated_at`` so
+    the UI can hint when a user is overdue for a dream run. Implemented
+    inline against ``memory._connection()`` to avoid spinning up a new
+    service surface for a single query.
+    """
+    _require_curated_enabled()
+    _curated, memory = _require_services()
+
+    async with memory._connection() as conn:
+        rows = await conn.fetch(
+            """
+            SELECT
+              c.user_id,
+              COUNT(*)::INT AS count,
+              l.last_consolidated_at
+            FROM rag_memory_curated c
+            LEFT JOIN rag_memory_consolidation_log l
+              ON l.user_id = c.user_id
+            WHERE c.superseded_by IS NULL
+            GROUP BY c.user_id, l.last_consolidated_at
+            ORDER BY count DESC, c.user_id ASC
+            """
+        )
+
+    return CuratedMemoryUsersResponse(
+        users=[
+            CuratedUserSummary(
+                user_id=row["user_id"],
+                count=row["count"],
+                last_consolidated_at=row["last_consolidated_at"],
+            )
+            for row in rows
+        ]
+    )
+
+
+@router.get(
+    "/memory/curated/{memory_id}/history",
+    response_model=SupersedeChainResponse,
+)
+async def admin_curated_memory_history(
+    memory_id: UUID,
+    user_id: str | None = Query(default=None),
+) -> SupersedeChainResponse:
+    """Return the full supersede chain containing ``memory_id``.
+
+    Walks backward from ``memory_id`` (older versions) and forward via
+    ``superseded_by`` (newer versions), returning rows in chronological
+    order (oldest first).
+    """
+    _require_curated_enabled()
+    _curated, memory = _require_services()
+    resolved_user = _resolve_user_id(user_id)
+
+    async with memory._connection() as conn:
+        # Confirm the row exists for this user before exposing the chain.
+        anchor = await conn.fetchrow(
+            """
+            SELECT 1 FROM rag_memory_curated
+            WHERE id = $1 AND user_id = $2
+            """,
+            memory_id,
+            resolved_user,
+        )
+        if anchor is None:
+            raise HTTPException(status_code=404, detail="memory not found")
+
+        rows = await conn.fetch(
+            """
+            WITH RECURSIVE backward AS (
+                -- Anchor: rows that supersede TO our id (older versions).
+                SELECT id, user_id, memory_type, title, body, source,
+                       source_session_id, confidence, superseded_by,
+                       last_referenced_at, created_at, updated_at
+                FROM rag_memory_curated
+                WHERE superseded_by = $1 AND user_id = $2
+                UNION ALL
+                SELECT m.id, m.user_id, m.memory_type, m.title, m.body, m.source,
+                       m.source_session_id, m.confidence, m.superseded_by,
+                       m.last_referenced_at, m.created_at, m.updated_at
+                FROM rag_memory_curated m
+                JOIN backward b ON m.superseded_by = b.id
+                WHERE m.user_id = $2
+            ),
+            forward AS (
+                SELECT id, user_id, memory_type, title, body, source,
+                       source_session_id, confidence, superseded_by,
+                       last_referenced_at, created_at, updated_at
+                FROM rag_memory_curated
+                WHERE id = $1 AND user_id = $2
+                UNION ALL
+                SELECT m.id, m.user_id, m.memory_type, m.title, m.body, m.source,
+                       m.source_session_id, m.confidence, m.superseded_by,
+                       m.last_referenced_at, m.created_at, m.updated_at
+                FROM rag_memory_curated m
+                JOIN forward f ON f.superseded_by = m.id
+                WHERE m.user_id = $2
+            )
+            SELECT * FROM backward
+            UNION
+            SELECT * FROM forward
+            ORDER BY created_at ASC
+            """,
+            memory_id,
+            resolved_user,
+        )
+
+    chain = [
+        CuratedMemoryItem(
+            id=row["id"],
+            user_id=row["user_id"],
+            memory_type=row["memory_type"],
+            title=row["title"],
+            body=row["body"],
+            source=row["source"],
+            source_session_id=row["source_session_id"],
+            confidence=float(row["confidence"]),
+            superseded_by=row["superseded_by"],
+            last_referenced_at=row["last_referenced_at"],
+            created_at=row["created_at"],
+            updated_at=row["updated_at"],
+        )
+        for row in rows
+    ]
+    return SupersedeChainResponse(chain=chain)
+
+
+@router.delete(
+    "/memory/curated/{memory_id}",
+    dependencies=[Depends(require_csrf_header)],
+)
 async def admin_delete_curated_memory(
     memory_id: UUID,
     user_id: str | None = Query(default=None),
     force: bool = Query(default=False),
+    principal: AdminPrincipal = Depends(verify_admin_principal),
 ) -> dict[str, Any]:
     """Hard-delete a curated memory. Refuses ``user_profile`` rows
     unless ``force=true`` — same guardrail as the dream runner and the
     ``/forget`` slash command."""
     _require_curated_enabled()
-
-    from vestry.presentation.dependencies.providers import (
-        get_curated_memory_service,
-    )
-
-    curated = get_curated_memory_service()
-    if curated is None:
-        raise HTTPException(
-            status_code=503, detail="curated memory service unavailable"
-        )
+    curated, _memory = _require_services()
 
     resolved_user = _resolve_user_id(user_id)
     matches = await curated.fetch_by_ids(
@@ -269,6 +547,14 @@ async def admin_delete_curated_memory(
     deleted = await curated.delete(
         user_id=resolved_user, memory_id=memory_id
     )
+    logger.info(
+        "admin_curated_delete",
+        user_id=resolved_user,
+        id=str(memory_id),
+        memory_type=target.memory_type,
+        force=force,
+        principal_via=principal.via,
+    )
     return {
         "user_id": resolved_user,
         "id": str(memory_id),
@@ -277,7 +563,10 @@ async def admin_delete_curated_memory(
     }
 
 
-@router.post("/memory/dream")
+@router.post(
+    "/memory/dream",
+    dependencies=[Depends(require_csrf_header)],
+)
 async def admin_run_dream(
     user_id: str | None = Query(default=None),
     force: bool = Query(default=False),

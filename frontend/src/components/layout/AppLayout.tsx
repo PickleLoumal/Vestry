@@ -1,14 +1,16 @@
-import NumberFlow from '@number-flow/react'
 import { Button } from '@/components/ui/Button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/Card'
+import { useAdminAuth } from '@/contexts/AdminAuthContext'
 import { cn } from '@/lib/utils'
 import { ChatSessionSidebar } from '@/pages/ChatPage/ChatSessionSidebar'
 import { WeatherIcon } from '@/pages/ChatPage/ContextBar'
 import { useEnvironmentContext } from '@/pages/ChatPage/useEnvironmentContext'
 import type { MarketDataResponse } from '@/shared/api/generated/model'
+import NumberFlow from '@number-flow/react'
 import {
   ActivityLogIcon,
   ArchiveIcon,
+  BookmarkIcon,
   CalendarIcon,
   CardStackIcon,
   DashboardIcon,
@@ -26,8 +28,11 @@ import { History } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import '@/components/ui/GlobalNav.css'
-import type { AppLayoutChatOutletContext, ChatSessionPanelApi } from '@/components/layout/appLayoutChatOutletContext'
 import { AppLayoutSpendToolbar } from '@/components/layout/AppLayoutSpendToolbar'
+import type {
+  AppLayoutChatOutletContext,
+  ChatSessionPanelApi,
+} from '@/components/layout/appLayoutChatOutletContext'
 
 type RadixIcon = any
 
@@ -53,50 +58,57 @@ interface AppLayoutProps {
 }
 
 /** Ask Vestry (no section label); Core Ledger (Overview + ledger surfaces); config; quant */
-const SIDEBAR_SECTIONS: SidebarSection[] = [
-  {
-    items: [
-      {
-        text: 'Ask Vestry',
-        href: '/chat?new=1',
-        icon: Pencil2Icon,
-        activeChatRoot: true,
-      },
-      { text: 'Agent Reports', href: '/chat/reports', comingSoon: true, icon: ReaderIcon },
-    ],
-  },
-  {
-    title: 'Core Ledger',
-    items: [
-      { text: 'Overview', href: '/quant', icon: DashboardIcon },
-      { text: 'Transactions', href: '/transactions', icon: ListBulletIcon },
-      { text: 'Accounts', href: '/accounts', icon: TokensIcon },
-      { text: 'Subscriptions', href: '/subscriptions', icon: CalendarIcon },
-      { text: 'Installments', href: '/installments', icon: CardStackIcon },
-    ],
-  },
-  {
-    title: 'Configuration',
-    items: [
-      { text: 'Categories', href: '/categories', icon: LayersIcon },
-      { text: 'Budgeting', href: '/budgeting', icon: ViewGridIcon },
-      { text: 'Savings', href: '/savings', icon: ArchiveIcon },
-      { text: 'Skills', href: '/skills', icon: FileTextIcon },
-    ],
-  },
-  {
-    title: 'Quant & Research',
-    items: [
-      {
-        text: 'Portfolio Analysis',
-        href: '/quant/portfolio',
-        comingSoon: true,
-        icon: PieChartIcon,
-      },
-      { text: 'Risk Metrics', href: '/quant/risk', comingSoon: true, icon: ActivityLogIcon },
-    ],
-  },
-]
+function buildSidebarSections({ showMemory }: { showMemory: boolean }): SidebarSection[] {
+  const configurationItems: MenuItem[] = [
+    { text: 'Categories', href: '/categories', icon: LayersIcon },
+    { text: 'Budgeting', href: '/budgeting', icon: ViewGridIcon },
+    { text: 'Savings', href: '/savings', icon: ArchiveIcon },
+    { text: 'Skills', href: '/skills', icon: FileTextIcon },
+  ]
+  if (showMemory) {
+    // Operator-only entry; the page itself enforces auth via RequireAdmin.
+    configurationItems.push({ text: 'Memory', href: '/memory', icon: BookmarkIcon })
+  }
+  return [
+    {
+      items: [
+        {
+          text: 'Ask Vestry',
+          href: '/chat?new=1',
+          icon: Pencil2Icon,
+          activeChatRoot: true,
+        },
+        { text: 'Agent Reports', href: '/chat/reports', comingSoon: true, icon: ReaderIcon },
+      ],
+    },
+    {
+      title: 'Core Ledger',
+      items: [
+        { text: 'Overview', href: '/quant', icon: DashboardIcon },
+        { text: 'Transactions', href: '/transactions', icon: ListBulletIcon },
+        { text: 'Accounts', href: '/accounts', icon: TokensIcon },
+        { text: 'Subscriptions', href: '/subscriptions', icon: CalendarIcon },
+        { text: 'Installments', href: '/installments', icon: CardStackIcon },
+      ],
+    },
+    {
+      title: 'Configuration',
+      items: configurationItems,
+    },
+    {
+      title: 'Quant & Research',
+      items: [
+        {
+          text: 'Portfolio Analysis',
+          href: '/quant/portfolio',
+          comingSoon: true,
+          icon: PieChartIcon,
+        },
+        { text: 'Risk Metrics', href: '/quant/risk', comingSoon: true, icon: ActivityLogIcon },
+      ],
+    },
+  ]
+}
 
 function NavIcon({ icon: Icon, className }: { icon: RadixIcon; className?: string }) {
   return (
@@ -109,13 +121,15 @@ function NavIcon({ icon: Icon, className }: { icon: RadixIcon; className?: strin
 function SidebarNavSections({
   pathname,
   onNavigate,
+  sections,
 }: {
   pathname: string
   onNavigate: () => void
+  sections: SidebarSection[]
 }) {
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto px-4 py-4">
-      {SIDEBAR_SECTIONS.map((section, sectionIndex) => (
+      {sections.map((section, sectionIndex) => (
         <div key={section.title ?? `sidebar-block-${sectionIndex}-${section.items[0]?.href}`}>
           {section.title ? (
             <h3 className="globalnav-sidebar-section-title mb-2 px-2">{section.title}</h3>
@@ -329,6 +343,17 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
   const [currentDate, setCurrentDate] = useState('')
   const env = useEnvironmentContext()
   const { allTickerItems, safeIndex } = useHeaderMarketTicker(marketData)
+  const { status: adminStatus, me: adminMe } = useAdminAuth()
+  // Show the Memory entry whenever curated memory isn't *known* to be off.
+  // - loading / unauthed / expired -> show it; clicking lands on /memory and
+  //   RequireAdmin renders the inline login card. Without this, there is no
+  //   discoverable entry point for an operator who hasn't logged in yet.
+  // - authed -> respect the `curated_enabled` feature flag from /admin/auth/me.
+  const showMemoryEntry = adminStatus === 'authed' ? Boolean(adminMe?.curated_enabled) : true
+  const sidebarSections = useMemo(
+    () => buildSidebarSections({ showMemory: showMemoryEntry }),
+    [showMemoryEntry]
+  )
 
   useEffect(() => {
     setCurrentDate(getFormattedDate())
@@ -451,7 +476,13 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
                         </CardDescription>
                       </CardHeader>
                       <CardContent className="flex flex-col gap-2 p-4 pt-0">
-                        <Button type="button" className="w-full" variant="outline" size="sm" asChild>
+                        <Button
+                          type="button"
+                          className="w-full"
+                          variant="outline"
+                          size="sm"
+                          asChild
+                        >
                           <Link to="/chat?new=1">Ask Vestry</Link>
                         </Button>
                       </CardContent>
@@ -481,53 +512,57 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
             </Link>
           </div>
 
-          <SidebarNavSections pathname={location.pathname} onNavigate={closeMobileMenu} />
+          <SidebarNavSections
+            pathname={location.pathname}
+            onNavigate={closeMobileMenu}
+            sections={sidebarSections}
+          />
         </aside>
 
         {/* ==========================================
           MAIN CONTENT AREA (Outlet)
           ========================================== */}
         <div className="relative z-0 flex min-h-0 min-w-0 flex-1 flex-col bg-[#F3F4F3] pr-[30px] pb-6 md:z-10">
-        {/* TopBar: high z on desktop so flex sidebar never paints over the date strip; mobile stays below drawer (z-50) */}
-        <div className="relative z-40 shrink-0 overflow-visible pt-2.5 pb-0 md:z-[100]">
-          {!chatHistoryOpen ? (
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              aria-label="Toggle chat session history"
-              aria-expanded={false}
-              onClick={toggleChatHistory}
-              className={cn(
-                'absolute top-2.5 z-[110] size-10 rounded-[10px] bg-transparent text-zinc-500 hover:bg-transparent hover:text-zinc-900 aria-expanded:bg-transparent dark:hover:bg-transparent',
-                'left-3 translate-x-0 md:left-0 md:-translate-x-[calc(100%+8px)]'
-              )}
-            >
-              <History className="size-4" strokeWidth={1.8} />
-            </Button>
-          ) : null}
-          <div className="mb-3.5 flex w-full min-w-0 flex-row items-center gap-2">
-            <div className="min-w-0 w-full max-w-[479px] shrink-0">
-              <AppLayoutTopBar
-                currentDate={currentDate}
-                env={env}
-                marketLoading={marketLoading}
-                allTickerItems={allTickerItems}
-                safeIndex={safeIndex}
-                onOpenMobileMenu={toggleMobileMenu}
-              />
+          {/* TopBar: high z on desktop so flex sidebar never paints over the date strip; mobile stays below drawer (z-50) */}
+          <div className="relative z-40 shrink-0 overflow-visible pt-2.5 pb-0 md:z-[100]">
+            {!chatHistoryOpen ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                aria-label="Toggle chat session history"
+                aria-expanded={false}
+                onClick={toggleChatHistory}
+                className={cn(
+                  'absolute top-2.5 z-[110] size-10 rounded-[10px] bg-transparent text-zinc-500 hover:bg-transparent hover:text-zinc-900 aria-expanded:bg-transparent dark:hover:bg-transparent',
+                  'left-3 translate-x-0 md:left-0 md:-translate-x-[calc(100%+8px)]'
+                )}
+              >
+                <History className="size-4" strokeWidth={1.8} />
+              </Button>
+            ) : null}
+            <div className="mb-3.5 flex w-full min-w-0 flex-row items-center gap-2">
+              <div className="min-w-0 w-full max-w-[479px] shrink-0">
+                <AppLayoutTopBar
+                  currentDate={currentDate}
+                  env={env}
+                  marketLoading={marketLoading}
+                  allTickerItems={allTickerItems}
+                  safeIndex={safeIndex}
+                  onOpenMobileMenu={toggleMobileMenu}
+                />
+              </div>
+              <AppLayoutSpendToolbar className="ml-auto hidden w-auto min-w-0 shrink-0 md:flex" />
             </div>
-            <AppLayoutSpendToolbar className="ml-auto hidden w-auto min-w-0 shrink-0 md:flex" />
           </div>
-        </div>
 
-        <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-          <main className="relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-[10px] border border-zinc-200/50 bg-white">
-            <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-              <Outlet context={layoutOutletContext} />
-            </div>
-          </main>
-        </div>
+          <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+            <main className="relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-[10px] border border-zinc-200/50 bg-white">
+              <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+                <Outlet context={layoutOutletContext} />
+              </div>
+            </main>
+          </div>
         </div>
       </div>
     </div>

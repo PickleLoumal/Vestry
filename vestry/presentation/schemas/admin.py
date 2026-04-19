@@ -4,6 +4,9 @@ Schemas for admin API endpoints.
 
 from __future__ import annotations
 
+from datetime import datetime
+from uuid import UUID
+
 from pydantic import BaseModel, ConfigDict, Field
 
 
@@ -66,4 +69,159 @@ class DiagMonthResponse(BaseModel):
     per_ledger: list[dict]
     per_currency: list[dict]
     quant_ssot: dict
+
+
+# ---------------------------------------------------------------------------
+# Admin auth (PR A)
+# ---------------------------------------------------------------------------
+
+
+class LoginRequest(BaseModel):
+    """Body for ``POST /admin/auth/login``."""
+
+    model_config = ConfigDict(strict=False)
+
+    token: str = Field(min_length=1, description="The admin bearer token.")
+
+
+class AuthMeResponse(BaseModel):
+    """Response for ``GET /admin/auth/me``.
+
+    Carries enough flag state for the SPA to gate its UI without
+    needing a separate ``/admin/flags`` endpoint.
+    """
+
+    model_config = ConfigDict(strict=False)
+
+    authenticated: bool
+    via: str | None = None
+    expires_in_seconds: int | None = None
+    curated_enabled: bool
+    dream_enabled: bool
+    default_user_id: str = Field(
+        default="default",
+        description=(
+            "Canonical user_id this single-tenant deployment owns. "
+            "MemoryManagerPage pre-selects this in the user combobox so "
+            "operators don't have to guess the magic string."
+        ),
+    )
+
+
+# ---------------------------------------------------------------------------
+# Curated memory (PR B)
+# ---------------------------------------------------------------------------
+
+
+class CuratedMemoryItem(BaseModel):
+    """A single curated-memory row exposed via the admin API.
+
+    Matches the dict shape historically returned by
+    ``admin_list_curated_memory`` so the existing operator tooling and
+    the new orval-generated frontend can share one type.
+    """
+
+    model_config = ConfigDict(strict=False)
+
+    id: UUID
+    user_id: str
+    memory_type: str
+    title: str
+    body: str
+    source: str
+    source_session_id: str | None = None
+    confidence: float
+    superseded_by: UUID | None = None
+    last_referenced_at: datetime | None = None
+    created_at: datetime
+    updated_at: datetime
+
+
+class CuratedMemoryListResponse(BaseModel):
+    """Envelope returned by ``GET /admin/memory/curated``."""
+
+    model_config = ConfigDict(strict=False)
+
+    user_id: str
+    memory_type: str | None = None
+    count: int
+    memories: list[CuratedMemoryItem]
+
+
+class CreateCuratedRequest(BaseModel):
+    """Body for ``POST /admin/memory/curated``."""
+
+    model_config = ConfigDict(strict=False)
+
+    memory_type: str = Field(description="One of MEMORY_TYPES.")
+    title: str = Field(min_length=1, max_length=200)
+    body: str = Field(min_length=1)
+    confidence: float = Field(default=0.7, ge=0.0, le=1.0)
+    source_session_id: str | None = None
+    force: bool = Field(
+        default=False,
+        description=(
+            "Override safety guards. Required to create a "
+            "`financial_state` row from the UI — financial numbers "
+            "should normally come from tools, not from operators."
+        ),
+    )
+
+
+class CreateCuratedResponse(BaseModel):
+    """Response for ``POST /admin/memory/curated``."""
+
+    model_config = ConfigDict(strict=False)
+
+    memory: CuratedMemoryItem
+
+
+class EditCuratedRequest(BaseModel):
+    """Body for ``PATCH /admin/memory/curated/{memory_id}``.
+
+    Edits never UPDATE in place — they call ``curated.supersede`` which
+    inserts a new row and points the old row's ``superseded_by`` at it,
+    preserving the audit chain.
+    """
+
+    model_config = ConfigDict(strict=False)
+
+    new_title: str = Field(min_length=1, max_length=200)
+    new_body: str = Field(min_length=1)
+    confidence: float | None = Field(default=None, ge=0.0, le=1.0)
+
+
+class EditCuratedResponse(BaseModel):
+    """Response for ``PATCH /admin/memory/curated/{memory_id}``."""
+
+    model_config = ConfigDict(strict=False)
+
+    old_id: UUID
+    new: CuratedMemoryItem
+
+
+class CuratedUserSummary(BaseModel):
+    """Per-user roll-up surfaced in the user combobox."""
+
+    model_config = ConfigDict(strict=False)
+
+    user_id: str
+    count: int
+    last_consolidated_at: datetime | None = None
+
+
+class CuratedMemoryUsersResponse(BaseModel):
+    """Response for ``GET /admin/memory/users``."""
+
+    model_config = ConfigDict(strict=False)
+
+    users: list[CuratedUserSummary]
+
+
+class SupersedeChainResponse(BaseModel):
+    """Response for ``GET /admin/memory/curated/{memory_id}/history``."""
+
+    model_config = ConfigDict(strict=False)
+
+    chain: list[CuratedMemoryItem]
 

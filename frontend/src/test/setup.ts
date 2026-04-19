@@ -14,6 +14,18 @@ if (!Element.prototype.scrollTo) {
   Element.prototype.scrollTo = vi.fn()
 }
 
+// Radix UI primitives (Select, Popover, etc.) read element sizes via
+// ResizeObserver, which jsdom doesn't ship. The minimal stub below is
+// enough for them to mount under tests.
+if (typeof globalThis.ResizeObserver === 'undefined') {
+  class ResizeObserverStub {
+    observe(): void {}
+    unobserve(): void {}
+    disconnect(): void {}
+  }
+  globalThis.ResizeObserver = ResizeObserverStub as unknown as typeof ResizeObserver
+}
+
 if (!globalThis.crypto) {
   Object.defineProperty(globalThis, 'crypto', {
     value: {

@@ -28,6 +28,7 @@ from vestry.logging import configure_logging, get_logger
 from vestry.presentation.routers import (
     accounts,
     admin,
+    admin_auth,
     agents,
     budgets,
     categories,
@@ -118,6 +119,7 @@ def create_app() -> FastAPI:
 
     # Include routers
     app.include_router(health.router, tags=["Health"])
+    app.include_router(admin_auth.router)
     app.include_router(admin.router, tags=["Admin"])
     app.include_router(
         transactions.router, prefix="/transactions", tags=["Transactions"]
@@ -293,22 +295,26 @@ async def _logging_middleware(
 
 
 def _configure_cors(app: FastAPI) -> None:
-    """
-    Configure CORS middleware.
+    """Configure CORS middleware.
 
-    Uses ALLOWED_ORIGINS environment variable in production.
-    Falls back to permissive settings only in development.
+    Reads ``settings.cors_allowed_origins`` (env: ``CORS_ALLOWED_ORIGINS``
+    or ``VESTRY_CORS_ORIGINS``). Browsers reject ``allow_origins=["*"]``
+    together with ``allow_credentials=True`` — that combination would
+    silently break the cookie-session admin auth, so we always emit
+    explicit origins.
     """
-    # Add configured origins
-    # (Simplified logic for brevity, relying on defaults for now)
+    origins = list(settings.cors_allowed_origins) or ["http://localhost:5173"]
 
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=["*"],  # Simplified for dev, tighten for prod
+        allow_origins=origins,
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
+        expose_headers=["X-Request-ID"],
     )
+
+    logger.info("cors_configured", allow_origins=origins)
 
 
 def _configure_telemetry(app: FastAPI) -> None:

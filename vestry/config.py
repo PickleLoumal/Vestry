@@ -12,7 +12,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import AliasChoices, Field, field_validator
+from pydantic import AliasChoices, Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # Repo root (parent of `vestry/`). Keeps env_file loading valid even if cwd is not project root.
@@ -332,6 +332,23 @@ class Settings(BaseSettings):
         description="Enable three-tier memory (short/long/entity). "
         "When False, falls back to flat rag_conversations table.",
     )
+    default_user_id: str = Field(
+        default="default",
+        min_length=1,
+        max_length=64,
+        validation_alias=AliasChoices(
+            "default_user_id", "VESTRY_DEFAULT_USER_ID"
+        ),
+        description=(
+            "Single-tenant identity that owns conversation history, "
+            "curated memories, and entity rows. Plumbed into "
+            "MemoryService(default_user_id=…) and surfaced via "
+            "GET /admin/auth/me so the SPA can pre-select it in the "
+            "memory manager. Set VESTRY_DEFAULT_USER_ID to a real name "
+            "(e.g. your handle) so future multi-tenant data isn't all "
+            "stuck under the literal string 'default'."
+        ),
+    )
     use_curated_memory: bool = Field(
         default=False,
         description="Enable agent-curated long-term memory (PR2). When True, "
@@ -475,6 +492,32 @@ class Settings(BaseSettings):
     )
 
     # =====================================================
+    # Admin / CORS
+    # =====================================================
+
+    cors_allowed_origins: list[str] = Field(
+        default_factory=lambda: ["http://localhost:5173", "http://127.0.0.1:5173"],
+        validation_alias=AliasChoices(
+            "cors_allowed_origins",
+            "CORS_ALLOWED_ORIGINS",
+            "VESTRY_CORS_ORIGINS",
+        ),
+        description=(
+            "Allowed origins for CORS, comma-separated when set via env. "
+            "Defaults to local Vite dev. Required for cookie-session admin "
+            "auth: browsers reject `allow_origins=['*']` together with "
+            "`allow_credentials=True`, silently breaking cookie flows."
+        ),
+    )
+
+    @field_validator("cors_allowed_origins", mode="before")
+    @classmethod
+    def _split_cors_origins(cls, value: object) -> object:
+        if isinstance(value, str):
+            return [item.strip() for item in value.split(",") if item.strip()]
+        return value
+
+    # =====================================================
     # Application Configuration
     # =====================================================
 
@@ -503,6 +546,24 @@ class Settings(BaseSettings):
         if len(v) != 3:
             raise ValueError("Currency code must be 3 characters (e.g., USD, HKD)")
         return v
+
+    @model_validator(mode="after")
+    def _enforce_curated_memory_prereqs(self) -> "Settings":
+        """Auto-promote `use_tiered_memory` when curated memory is on.
+
+        Without this, setting only ``USE_CURATED_MEMORY=true`` (or
+        ``DREAM_ENABLED=true``) silently downgrades:
+        ``get_curated_memory_service()`` returns ``None`` and every
+        ``/admin/memory/*`` route 503s with "curated memory or memory
+        service unavailable" — a footgun we hit in prod once already.
+        Tiered memory is the documented prerequisite, so we just turn
+        it on instead of crashing the process.
+        """
+        if (self.use_curated_memory or self.dream_enabled) and not self.use_tiered_memory:
+            object.__setattr__(self, "use_tiered_memory", True)
+        if self.dream_enabled and not self.use_curated_memory:
+            object.__setattr__(self, "use_curated_memory", True)
+        return self
 
     # =====================================================
     # Computed Properties

@@ -22,17 +22,379 @@ import type {
 } from '@tanstack/react-query'
 
 import type {
+  AdminCreateCuratedMemoryAdminMemoryCuratedPostParams,
+  AdminCuratedMemoryHistoryAdminMemoryCuratedMemoryIdHistoryGetParams,
+  AdminDeleteCuratedMemoryAdminMemoryCuratedMemoryIdDelete200,
+  AdminDeleteCuratedMemoryAdminMemoryCuratedMemoryIdDeleteParams,
   AdminDiagMonthAdminDiagMonthGetParams,
+  AdminEditCuratedMemoryAdminMemoryCuratedMemoryIdPatchParams,
+  AdminListCuratedMemoryAdminMemoryCuratedGetParams,
+  AdminRunDreamAdminMemoryDreamPost200,
+  AdminRunDreamAdminMemoryDreamPostParams,
+  AuthMeResponse,
   BodyAdminImportCookieAdminImportCookiePost,
   BodyAdminResetRunAdminResetRunPost,
+  CreateCuratedRequest,
+  CreateCuratedResponse,
+  CuratedMemoryListResponse,
+  CuratedMemoryUsersResponse,
   DiagMonthResponse,
+  EditCuratedRequest,
+  EditCuratedResponse,
   HTTPValidationError,
   ImportCookieResponse,
+  LoginRequest,
   ReconcileOpeningResponse,
   ResetLedgerResponse,
+  SupersedeChainResponse,
 } from '../../model'
 
 import { customFetch } from '../../../fetcher'
+
+/**
+ * Exchange the admin bearer token for a signed session cookie.
+
+Rate-limited per IP to ``5 attempts / minute`` so a leaked log file
+or curious LAN actor can't brute-force the token.
+ * @summary Admin Login
+ */
+export type adminLoginAdminAuthLoginPostResponse200 = {
+  data: AuthMeResponse
+  status: 200
+}
+
+export type adminLoginAdminAuthLoginPostResponse422 = {
+  data: HTTPValidationError
+  status: 422
+}
+
+export type adminLoginAdminAuthLoginPostResponseSuccess =
+  adminLoginAdminAuthLoginPostResponse200 & {
+    headers: Headers
+  }
+export type adminLoginAdminAuthLoginPostResponseError = adminLoginAdminAuthLoginPostResponse422 & {
+  headers: Headers
+}
+
+export type adminLoginAdminAuthLoginPostResponse =
+  | adminLoginAdminAuthLoginPostResponseSuccess
+  | adminLoginAdminAuthLoginPostResponseError
+
+export const getAdminLoginAdminAuthLoginPostUrl = () => {
+  return `/admin/auth/login`
+}
+
+export const adminLoginAdminAuthLoginPost = async (
+  loginRequest: LoginRequest,
+  options?: RequestInit
+): Promise<adminLoginAdminAuthLoginPostResponse> => {
+  return customFetch<adminLoginAdminAuthLoginPostResponse>(getAdminLoginAdminAuthLoginPostUrl(), {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(loginRequest),
+  })
+}
+
+export const getAdminLoginAdminAuthLoginPostMutationOptions = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof adminLoginAdminAuthLoginPost>>,
+    TError,
+    { data: LoginRequest },
+    TContext
+  >
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof adminLoginAdminAuthLoginPost>>,
+  TError,
+  { data: LoginRequest },
+  TContext
+> => {
+  const mutationKey = ['adminLoginAdminAuthLoginPost']
+  const { mutation: mutationOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey } }
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof adminLoginAdminAuthLoginPost>>,
+    { data: LoginRequest }
+  > = (props) => {
+    const { data } = props ?? {}
+
+    return adminLoginAdminAuthLoginPost(data)
+  }
+
+  return { mutationFn, ...mutationOptions }
+}
+
+export type AdminLoginAdminAuthLoginPostMutationResult = NonNullable<
+  Awaited<ReturnType<typeof adminLoginAdminAuthLoginPost>>
+>
+export type AdminLoginAdminAuthLoginPostMutationBody = LoginRequest
+export type AdminLoginAdminAuthLoginPostMutationError = HTTPValidationError
+
+/**
+ * @summary Admin Login
+ */
+export const useAdminLoginAdminAuthLoginPost = <TError = HTTPValidationError, TContext = unknown>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof adminLoginAdminAuthLoginPost>>,
+      TError,
+      { data: LoginRequest },
+      TContext
+    >
+  },
+  queryClient?: QueryClient
+): UseMutationResult<
+  Awaited<ReturnType<typeof adminLoginAdminAuthLoginPost>>,
+  TError,
+  { data: LoginRequest },
+  TContext
+> => {
+  const mutationOptions = getAdminLoginAdminAuthLoginPostMutationOptions(options)
+
+  return useMutation(mutationOptions, queryClient)
+}
+/**
+ * Clear the session cookie. Always 204 — logging out is idempotent.
+ * @summary Admin Logout
+ */
+export type adminLogoutAdminAuthLogoutPostResponse204 = {
+  data: void
+  status: 204
+}
+
+export type adminLogoutAdminAuthLogoutPostResponseSuccess =
+  adminLogoutAdminAuthLogoutPostResponse204 & {
+    headers: Headers
+  }
+
+export type adminLogoutAdminAuthLogoutPostResponse = adminLogoutAdminAuthLogoutPostResponseSuccess
+
+export const getAdminLogoutAdminAuthLogoutPostUrl = () => {
+  return `/admin/auth/logout`
+}
+
+export const adminLogoutAdminAuthLogoutPost = async (
+  options?: RequestInit
+): Promise<adminLogoutAdminAuthLogoutPostResponse> => {
+  return customFetch<adminLogoutAdminAuthLogoutPostResponse>(
+    getAdminLogoutAdminAuthLogoutPostUrl(),
+    {
+      ...options,
+      method: 'POST',
+    }
+  )
+}
+
+export const getAdminLogoutAdminAuthLogoutPostMutationOptions = <
+  TError = unknown,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof adminLogoutAdminAuthLogoutPost>>,
+    TError,
+    void,
+    TContext
+  >
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof adminLogoutAdminAuthLogoutPost>>,
+  TError,
+  void,
+  TContext
+> => {
+  const mutationKey = ['adminLogoutAdminAuthLogoutPost']
+  const { mutation: mutationOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey } }
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof adminLogoutAdminAuthLogoutPost>>,
+    void
+  > = () => {
+    return adminLogoutAdminAuthLogoutPost()
+  }
+
+  return { mutationFn, ...mutationOptions }
+}
+
+export type AdminLogoutAdminAuthLogoutPostMutationResult = NonNullable<
+  Awaited<ReturnType<typeof adminLogoutAdminAuthLogoutPost>>
+>
+
+export type AdminLogoutAdminAuthLogoutPostMutationError = unknown
+
+/**
+ * @summary Admin Logout
+ */
+export const useAdminLogoutAdminAuthLogoutPost = <TError = unknown, TContext = unknown>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof adminLogoutAdminAuthLogoutPost>>,
+      TError,
+      void,
+      TContext
+    >
+  },
+  queryClient?: QueryClient
+): UseMutationResult<
+  Awaited<ReturnType<typeof adminLogoutAdminAuthLogoutPost>>,
+  TError,
+  void,
+  TContext
+> => {
+  const mutationOptions = getAdminLogoutAdminAuthLogoutPostMutationOptions(options)
+
+  return useMutation(mutationOptions, queryClient)
+}
+/**
+ * Report auth state + admin-relevant feature flags to the SPA.
+ * @summary Admin Me
+ */
+export type adminMeAdminAuthMeGetResponse200 = {
+  data: AuthMeResponse
+  status: 200
+}
+
+export type adminMeAdminAuthMeGetResponse422 = {
+  data: HTTPValidationError
+  status: 422
+}
+
+export type adminMeAdminAuthMeGetResponseSuccess = adminMeAdminAuthMeGetResponse200 & {
+  headers: Headers
+}
+export type adminMeAdminAuthMeGetResponseError = adminMeAdminAuthMeGetResponse422 & {
+  headers: Headers
+}
+
+export type adminMeAdminAuthMeGetResponse =
+  | adminMeAdminAuthMeGetResponseSuccess
+  | adminMeAdminAuthMeGetResponseError
+
+export const getAdminMeAdminAuthMeGetUrl = () => {
+  return `/admin/auth/me`
+}
+
+export const adminMeAdminAuthMeGet = async (
+  options?: RequestInit
+): Promise<adminMeAdminAuthMeGetResponse> => {
+  return customFetch<adminMeAdminAuthMeGetResponse>(getAdminMeAdminAuthMeGetUrl(), {
+    ...options,
+    method: 'GET',
+  })
+}
+
+export const getAdminMeAdminAuthMeGetQueryKey = () => {
+  return [`/admin/auth/me`] as const
+}
+
+export const getAdminMeAdminAuthMeGetQueryOptions = <
+  TData = Awaited<ReturnType<typeof adminMeAdminAuthMeGet>>,
+  TError = HTTPValidationError,
+>(options?: {
+  query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof adminMeAdminAuthMeGet>>, TError, TData>>
+}) => {
+  const { query: queryOptions } = options ?? {}
+
+  const queryKey = queryOptions?.queryKey ?? getAdminMeAdminAuthMeGetQueryKey()
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof adminMeAdminAuthMeGet>>> = ({ signal }) =>
+    adminMeAdminAuthMeGet(signal)
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof adminMeAdminAuthMeGet>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData> }
+}
+
+export type AdminMeAdminAuthMeGetQueryResult = NonNullable<
+  Awaited<ReturnType<typeof adminMeAdminAuthMeGet>>
+>
+export type AdminMeAdminAuthMeGetQueryError = HTTPValidationError
+
+export function useAdminMeAdminAuthMeGet<
+  TData = Awaited<ReturnType<typeof adminMeAdminAuthMeGet>>,
+  TError = HTTPValidationError,
+>(
+  options: {
+    query: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof adminMeAdminAuthMeGet>>, TError, TData>
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof adminMeAdminAuthMeGet>>,
+          TError,
+          Awaited<ReturnType<typeof adminMeAdminAuthMeGet>>
+        >,
+        'initialData'
+      >
+  },
+  queryClient?: QueryClient
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
+export function useAdminMeAdminAuthMeGet<
+  TData = Awaited<ReturnType<typeof adminMeAdminAuthMeGet>>,
+  TError = HTTPValidationError,
+>(
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof adminMeAdminAuthMeGet>>, TError, TData>
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof adminMeAdminAuthMeGet>>,
+          TError,
+          Awaited<ReturnType<typeof adminMeAdminAuthMeGet>>
+        >,
+        'initialData'
+      >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
+export function useAdminMeAdminAuthMeGet<
+  TData = Awaited<ReturnType<typeof adminMeAdminAuthMeGet>>,
+  TError = HTTPValidationError,
+>(
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof adminMeAdminAuthMeGet>>, TError, TData>
+    >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
+/**
+ * @summary Admin Me
+ */
+
+export function useAdminMeAdminAuthMeGet<
+  TData = Awaited<ReturnType<typeof adminMeAdminAuthMeGet>>,
+  TError = HTTPValidationError,
+>(
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof adminMeAdminAuthMeGet>>, TError, TData>
+    >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> } {
+  const queryOptions = getAdminMeAdminAuthMeGetQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData>
+  }
+
+  query.queryKey = queryOptions.queryKey
+
+  return query
+}
 
 /**
  * @summary Admin Reconcile Opening
@@ -543,4 +905,1138 @@ export function useAdminDiagMonthAdminDiagMonthGet<
   query.queryKey = queryOptions.queryKey
 
   return query
+}
+
+/**
+ * List active curated memories, optionally filtered by ``user_id``
+and ``memory_type``. Operator-only — surfaces every confidence /
+source / superseded_by field for audit so we deliberately do not
+expose this through the user-facing API.
+ * @summary Admin List Curated Memory
+ */
+export type adminListCuratedMemoryAdminMemoryCuratedGetResponse200 = {
+  data: CuratedMemoryListResponse
+  status: 200
+}
+
+export type adminListCuratedMemoryAdminMemoryCuratedGetResponse422 = {
+  data: HTTPValidationError
+  status: 422
+}
+
+export type adminListCuratedMemoryAdminMemoryCuratedGetResponseSuccess =
+  adminListCuratedMemoryAdminMemoryCuratedGetResponse200 & {
+    headers: Headers
+  }
+export type adminListCuratedMemoryAdminMemoryCuratedGetResponseError =
+  adminListCuratedMemoryAdminMemoryCuratedGetResponse422 & {
+    headers: Headers
+  }
+
+export type adminListCuratedMemoryAdminMemoryCuratedGetResponse =
+  | adminListCuratedMemoryAdminMemoryCuratedGetResponseSuccess
+  | adminListCuratedMemoryAdminMemoryCuratedGetResponseError
+
+export const getAdminListCuratedMemoryAdminMemoryCuratedGetUrl = (
+  params?: AdminListCuratedMemoryAdminMemoryCuratedGetParams
+) => {
+  const normalizedParams = new URLSearchParams()
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : value.toString())
+    }
+  })
+
+  const stringifiedParams = normalizedParams.toString()
+
+  return stringifiedParams.length > 0
+    ? `/admin/memory/curated?${stringifiedParams}`
+    : `/admin/memory/curated`
+}
+
+export const adminListCuratedMemoryAdminMemoryCuratedGet = async (
+  params?: AdminListCuratedMemoryAdminMemoryCuratedGetParams,
+  options?: RequestInit
+): Promise<adminListCuratedMemoryAdminMemoryCuratedGetResponse> => {
+  return customFetch<adminListCuratedMemoryAdminMemoryCuratedGetResponse>(
+    getAdminListCuratedMemoryAdminMemoryCuratedGetUrl(params),
+    {
+      ...options,
+      method: 'GET',
+    }
+  )
+}
+
+export const getAdminListCuratedMemoryAdminMemoryCuratedGetQueryKey = (
+  params?: AdminListCuratedMemoryAdminMemoryCuratedGetParams
+) => {
+  return [`/admin/memory/curated`, ...(params ? [params] : [])] as const
+}
+
+export const getAdminListCuratedMemoryAdminMemoryCuratedGetQueryOptions = <
+  TData = Awaited<ReturnType<typeof adminListCuratedMemoryAdminMemoryCuratedGet>>,
+  TError = HTTPValidationError,
+>(
+  params?: AdminListCuratedMemoryAdminMemoryCuratedGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof adminListCuratedMemoryAdminMemoryCuratedGet>>,
+        TError,
+        TData
+      >
+    >
+  }
+) => {
+  const { query: queryOptions } = options ?? {}
+
+  const queryKey =
+    queryOptions?.queryKey ?? getAdminListCuratedMemoryAdminMemoryCuratedGetQueryKey(params)
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof adminListCuratedMemoryAdminMemoryCuratedGet>>
+  > = ({ signal }) => adminListCuratedMemoryAdminMemoryCuratedGet(params, signal)
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof adminListCuratedMemoryAdminMemoryCuratedGet>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData> }
+}
+
+export type AdminListCuratedMemoryAdminMemoryCuratedGetQueryResult = NonNullable<
+  Awaited<ReturnType<typeof adminListCuratedMemoryAdminMemoryCuratedGet>>
+>
+export type AdminListCuratedMemoryAdminMemoryCuratedGetQueryError = HTTPValidationError
+
+export function useAdminListCuratedMemoryAdminMemoryCuratedGet<
+  TData = Awaited<ReturnType<typeof adminListCuratedMemoryAdminMemoryCuratedGet>>,
+  TError = HTTPValidationError,
+>(
+  params: undefined | AdminListCuratedMemoryAdminMemoryCuratedGetParams,
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof adminListCuratedMemoryAdminMemoryCuratedGet>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof adminListCuratedMemoryAdminMemoryCuratedGet>>,
+          TError,
+          Awaited<ReturnType<typeof adminListCuratedMemoryAdminMemoryCuratedGet>>
+        >,
+        'initialData'
+      >
+  },
+  queryClient?: QueryClient
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
+export function useAdminListCuratedMemoryAdminMemoryCuratedGet<
+  TData = Awaited<ReturnType<typeof adminListCuratedMemoryAdminMemoryCuratedGet>>,
+  TError = HTTPValidationError,
+>(
+  params?: AdminListCuratedMemoryAdminMemoryCuratedGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof adminListCuratedMemoryAdminMemoryCuratedGet>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof adminListCuratedMemoryAdminMemoryCuratedGet>>,
+          TError,
+          Awaited<ReturnType<typeof adminListCuratedMemoryAdminMemoryCuratedGet>>
+        >,
+        'initialData'
+      >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
+export function useAdminListCuratedMemoryAdminMemoryCuratedGet<
+  TData = Awaited<ReturnType<typeof adminListCuratedMemoryAdminMemoryCuratedGet>>,
+  TError = HTTPValidationError,
+>(
+  params?: AdminListCuratedMemoryAdminMemoryCuratedGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof adminListCuratedMemoryAdminMemoryCuratedGet>>,
+        TError,
+        TData
+      >
+    >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
+/**
+ * @summary Admin List Curated Memory
+ */
+
+export function useAdminListCuratedMemoryAdminMemoryCuratedGet<
+  TData = Awaited<ReturnType<typeof adminListCuratedMemoryAdminMemoryCuratedGet>>,
+  TError = HTTPValidationError,
+>(
+  params?: AdminListCuratedMemoryAdminMemoryCuratedGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof adminListCuratedMemoryAdminMemoryCuratedGet>>,
+        TError,
+        TData
+      >
+    >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> } {
+  const queryOptions = getAdminListCuratedMemoryAdminMemoryCuratedGetQueryOptions(params, options)
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData>
+  }
+
+  query.queryKey = queryOptions.queryKey
+
+  return query
+}
+
+/**
+ * Manually create a curated memory.
+
+``financial_state`` is rejected unless ``force=true`` — financial
+numbers should normally come from tools (see AI critic Rule F).
+Operators occasionally need to seed one by hand; the force path
+audit-logs the override.
+ * @summary Admin Create Curated Memory
+ */
+export type adminCreateCuratedMemoryAdminMemoryCuratedPostResponse200 = {
+  data: CreateCuratedResponse
+  status: 200
+}
+
+export type adminCreateCuratedMemoryAdminMemoryCuratedPostResponse422 = {
+  data: HTTPValidationError
+  status: 422
+}
+
+export type adminCreateCuratedMemoryAdminMemoryCuratedPostResponseSuccess =
+  adminCreateCuratedMemoryAdminMemoryCuratedPostResponse200 & {
+    headers: Headers
+  }
+export type adminCreateCuratedMemoryAdminMemoryCuratedPostResponseError =
+  adminCreateCuratedMemoryAdminMemoryCuratedPostResponse422 & {
+    headers: Headers
+  }
+
+export type adminCreateCuratedMemoryAdminMemoryCuratedPostResponse =
+  | adminCreateCuratedMemoryAdminMemoryCuratedPostResponseSuccess
+  | adminCreateCuratedMemoryAdminMemoryCuratedPostResponseError
+
+export const getAdminCreateCuratedMemoryAdminMemoryCuratedPostUrl = (
+  params?: AdminCreateCuratedMemoryAdminMemoryCuratedPostParams
+) => {
+  const normalizedParams = new URLSearchParams()
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : value.toString())
+    }
+  })
+
+  const stringifiedParams = normalizedParams.toString()
+
+  return stringifiedParams.length > 0
+    ? `/admin/memory/curated?${stringifiedParams}`
+    : `/admin/memory/curated`
+}
+
+export const adminCreateCuratedMemoryAdminMemoryCuratedPost = async (
+  createCuratedRequest: CreateCuratedRequest,
+  params?: AdminCreateCuratedMemoryAdminMemoryCuratedPostParams,
+  options?: RequestInit
+): Promise<adminCreateCuratedMemoryAdminMemoryCuratedPostResponse> => {
+  return customFetch<adminCreateCuratedMemoryAdminMemoryCuratedPostResponse>(
+    getAdminCreateCuratedMemoryAdminMemoryCuratedPostUrl(params),
+    {
+      ...options,
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...options?.headers },
+      body: JSON.stringify(createCuratedRequest),
+    }
+  )
+}
+
+export const getAdminCreateCuratedMemoryAdminMemoryCuratedPostMutationOptions = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof adminCreateCuratedMemoryAdminMemoryCuratedPost>>,
+    TError,
+    { data: CreateCuratedRequest; params?: AdminCreateCuratedMemoryAdminMemoryCuratedPostParams },
+    TContext
+  >
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof adminCreateCuratedMemoryAdminMemoryCuratedPost>>,
+  TError,
+  { data: CreateCuratedRequest; params?: AdminCreateCuratedMemoryAdminMemoryCuratedPostParams },
+  TContext
+> => {
+  const mutationKey = ['adminCreateCuratedMemoryAdminMemoryCuratedPost']
+  const { mutation: mutationOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey } }
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof adminCreateCuratedMemoryAdminMemoryCuratedPost>>,
+    { data: CreateCuratedRequest; params?: AdminCreateCuratedMemoryAdminMemoryCuratedPostParams }
+  > = (props) => {
+    const { data, params } = props ?? {}
+
+    return adminCreateCuratedMemoryAdminMemoryCuratedPost(data, params)
+  }
+
+  return { mutationFn, ...mutationOptions }
+}
+
+export type AdminCreateCuratedMemoryAdminMemoryCuratedPostMutationResult = NonNullable<
+  Awaited<ReturnType<typeof adminCreateCuratedMemoryAdminMemoryCuratedPost>>
+>
+export type AdminCreateCuratedMemoryAdminMemoryCuratedPostMutationBody = CreateCuratedRequest
+export type AdminCreateCuratedMemoryAdminMemoryCuratedPostMutationError = HTTPValidationError
+
+/**
+ * @summary Admin Create Curated Memory
+ */
+export const useAdminCreateCuratedMemoryAdminMemoryCuratedPost = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof adminCreateCuratedMemoryAdminMemoryCuratedPost>>,
+      TError,
+      { data: CreateCuratedRequest; params?: AdminCreateCuratedMemoryAdminMemoryCuratedPostParams },
+      TContext
+    >
+  },
+  queryClient?: QueryClient
+): UseMutationResult<
+  Awaited<ReturnType<typeof adminCreateCuratedMemoryAdminMemoryCuratedPost>>,
+  TError,
+  { data: CreateCuratedRequest; params?: AdminCreateCuratedMemoryAdminMemoryCuratedPostParams },
+  TContext
+> => {
+  const mutationOptions = getAdminCreateCuratedMemoryAdminMemoryCuratedPostMutationOptions(options)
+
+  return useMutation(mutationOptions, queryClient)
+}
+/**
+ * Edit a curated memory by *superseding* it.
+
+Inserts a new row and points ``old.superseded_by`` at it — never an
+in-place UPDATE. Same audit semantics as agent edits.
+ * @summary Admin Edit Curated Memory
+ */
+export type adminEditCuratedMemoryAdminMemoryCuratedMemoryIdPatchResponse200 = {
+  data: EditCuratedResponse
+  status: 200
+}
+
+export type adminEditCuratedMemoryAdminMemoryCuratedMemoryIdPatchResponse422 = {
+  data: HTTPValidationError
+  status: 422
+}
+
+export type adminEditCuratedMemoryAdminMemoryCuratedMemoryIdPatchResponseSuccess =
+  adminEditCuratedMemoryAdminMemoryCuratedMemoryIdPatchResponse200 & {
+    headers: Headers
+  }
+export type adminEditCuratedMemoryAdminMemoryCuratedMemoryIdPatchResponseError =
+  adminEditCuratedMemoryAdminMemoryCuratedMemoryIdPatchResponse422 & {
+    headers: Headers
+  }
+
+export type adminEditCuratedMemoryAdminMemoryCuratedMemoryIdPatchResponse =
+  | adminEditCuratedMemoryAdminMemoryCuratedMemoryIdPatchResponseSuccess
+  | adminEditCuratedMemoryAdminMemoryCuratedMemoryIdPatchResponseError
+
+export const getAdminEditCuratedMemoryAdminMemoryCuratedMemoryIdPatchUrl = (
+  memoryId: string,
+  params?: AdminEditCuratedMemoryAdminMemoryCuratedMemoryIdPatchParams
+) => {
+  const normalizedParams = new URLSearchParams()
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : value.toString())
+    }
+  })
+
+  const stringifiedParams = normalizedParams.toString()
+
+  return stringifiedParams.length > 0
+    ? `/admin/memory/curated/${memoryId}?${stringifiedParams}`
+    : `/admin/memory/curated/${memoryId}`
+}
+
+export const adminEditCuratedMemoryAdminMemoryCuratedMemoryIdPatch = async (
+  memoryId: string,
+  editCuratedRequest: EditCuratedRequest,
+  params?: AdminEditCuratedMemoryAdminMemoryCuratedMemoryIdPatchParams,
+  options?: RequestInit
+): Promise<adminEditCuratedMemoryAdminMemoryCuratedMemoryIdPatchResponse> => {
+  return customFetch<adminEditCuratedMemoryAdminMemoryCuratedMemoryIdPatchResponse>(
+    getAdminEditCuratedMemoryAdminMemoryCuratedMemoryIdPatchUrl(memoryId, params),
+    {
+      ...options,
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', ...options?.headers },
+      body: JSON.stringify(editCuratedRequest),
+    }
+  )
+}
+
+export const getAdminEditCuratedMemoryAdminMemoryCuratedMemoryIdPatchMutationOptions = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof adminEditCuratedMemoryAdminMemoryCuratedMemoryIdPatch>>,
+    TError,
+    {
+      memoryId: string
+      data: EditCuratedRequest
+      params?: AdminEditCuratedMemoryAdminMemoryCuratedMemoryIdPatchParams
+    },
+    TContext
+  >
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof adminEditCuratedMemoryAdminMemoryCuratedMemoryIdPatch>>,
+  TError,
+  {
+    memoryId: string
+    data: EditCuratedRequest
+    params?: AdminEditCuratedMemoryAdminMemoryCuratedMemoryIdPatchParams
+  },
+  TContext
+> => {
+  const mutationKey = ['adminEditCuratedMemoryAdminMemoryCuratedMemoryIdPatch']
+  const { mutation: mutationOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey } }
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof adminEditCuratedMemoryAdminMemoryCuratedMemoryIdPatch>>,
+    {
+      memoryId: string
+      data: EditCuratedRequest
+      params?: AdminEditCuratedMemoryAdminMemoryCuratedMemoryIdPatchParams
+    }
+  > = (props) => {
+    const { memoryId, data, params } = props ?? {}
+
+    return adminEditCuratedMemoryAdminMemoryCuratedMemoryIdPatch(memoryId, data, params)
+  }
+
+  return { mutationFn, ...mutationOptions }
+}
+
+export type AdminEditCuratedMemoryAdminMemoryCuratedMemoryIdPatchMutationResult = NonNullable<
+  Awaited<ReturnType<typeof adminEditCuratedMemoryAdminMemoryCuratedMemoryIdPatch>>
+>
+export type AdminEditCuratedMemoryAdminMemoryCuratedMemoryIdPatchMutationBody = EditCuratedRequest
+export type AdminEditCuratedMemoryAdminMemoryCuratedMemoryIdPatchMutationError = HTTPValidationError
+
+/**
+ * @summary Admin Edit Curated Memory
+ */
+export const useAdminEditCuratedMemoryAdminMemoryCuratedMemoryIdPatch = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof adminEditCuratedMemoryAdminMemoryCuratedMemoryIdPatch>>,
+      TError,
+      {
+        memoryId: string
+        data: EditCuratedRequest
+        params?: AdminEditCuratedMemoryAdminMemoryCuratedMemoryIdPatchParams
+      },
+      TContext
+    >
+  },
+  queryClient?: QueryClient
+): UseMutationResult<
+  Awaited<ReturnType<typeof adminEditCuratedMemoryAdminMemoryCuratedMemoryIdPatch>>,
+  TError,
+  {
+    memoryId: string
+    data: EditCuratedRequest
+    params?: AdminEditCuratedMemoryAdminMemoryCuratedMemoryIdPatchParams
+  },
+  TContext
+> => {
+  const mutationOptions =
+    getAdminEditCuratedMemoryAdminMemoryCuratedMemoryIdPatchMutationOptions(options)
+
+  return useMutation(mutationOptions, queryClient)
+}
+/**
+ * Hard-delete a curated memory. Refuses ``user_profile`` rows
+unless ``force=true`` — same guardrail as the dream runner and the
+``/forget`` slash command.
+ * @summary Admin Delete Curated Memory
+ */
+export type adminDeleteCuratedMemoryAdminMemoryCuratedMemoryIdDeleteResponse200 = {
+  data: AdminDeleteCuratedMemoryAdminMemoryCuratedMemoryIdDelete200
+  status: 200
+}
+
+export type adminDeleteCuratedMemoryAdminMemoryCuratedMemoryIdDeleteResponse422 = {
+  data: HTTPValidationError
+  status: 422
+}
+
+export type adminDeleteCuratedMemoryAdminMemoryCuratedMemoryIdDeleteResponseSuccess =
+  adminDeleteCuratedMemoryAdminMemoryCuratedMemoryIdDeleteResponse200 & {
+    headers: Headers
+  }
+export type adminDeleteCuratedMemoryAdminMemoryCuratedMemoryIdDeleteResponseError =
+  adminDeleteCuratedMemoryAdminMemoryCuratedMemoryIdDeleteResponse422 & {
+    headers: Headers
+  }
+
+export type adminDeleteCuratedMemoryAdminMemoryCuratedMemoryIdDeleteResponse =
+  | adminDeleteCuratedMemoryAdminMemoryCuratedMemoryIdDeleteResponseSuccess
+  | adminDeleteCuratedMemoryAdminMemoryCuratedMemoryIdDeleteResponseError
+
+export const getAdminDeleteCuratedMemoryAdminMemoryCuratedMemoryIdDeleteUrl = (
+  memoryId: string,
+  params?: AdminDeleteCuratedMemoryAdminMemoryCuratedMemoryIdDeleteParams
+) => {
+  const normalizedParams = new URLSearchParams()
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : value.toString())
+    }
+  })
+
+  const stringifiedParams = normalizedParams.toString()
+
+  return stringifiedParams.length > 0
+    ? `/admin/memory/curated/${memoryId}?${stringifiedParams}`
+    : `/admin/memory/curated/${memoryId}`
+}
+
+export const adminDeleteCuratedMemoryAdminMemoryCuratedMemoryIdDelete = async (
+  memoryId: string,
+  params?: AdminDeleteCuratedMemoryAdminMemoryCuratedMemoryIdDeleteParams,
+  options?: RequestInit
+): Promise<adminDeleteCuratedMemoryAdminMemoryCuratedMemoryIdDeleteResponse> => {
+  return customFetch<adminDeleteCuratedMemoryAdminMemoryCuratedMemoryIdDeleteResponse>(
+    getAdminDeleteCuratedMemoryAdminMemoryCuratedMemoryIdDeleteUrl(memoryId, params),
+    {
+      ...options,
+      method: 'DELETE',
+    }
+  )
+}
+
+export const getAdminDeleteCuratedMemoryAdminMemoryCuratedMemoryIdDeleteMutationOptions = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof adminDeleteCuratedMemoryAdminMemoryCuratedMemoryIdDelete>>,
+    TError,
+    { memoryId: string; params?: AdminDeleteCuratedMemoryAdminMemoryCuratedMemoryIdDeleteParams },
+    TContext
+  >
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof adminDeleteCuratedMemoryAdminMemoryCuratedMemoryIdDelete>>,
+  TError,
+  { memoryId: string; params?: AdminDeleteCuratedMemoryAdminMemoryCuratedMemoryIdDeleteParams },
+  TContext
+> => {
+  const mutationKey = ['adminDeleteCuratedMemoryAdminMemoryCuratedMemoryIdDelete']
+  const { mutation: mutationOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey } }
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof adminDeleteCuratedMemoryAdminMemoryCuratedMemoryIdDelete>>,
+    { memoryId: string; params?: AdminDeleteCuratedMemoryAdminMemoryCuratedMemoryIdDeleteParams }
+  > = (props) => {
+    const { memoryId, params } = props ?? {}
+
+    return adminDeleteCuratedMemoryAdminMemoryCuratedMemoryIdDelete(memoryId, params)
+  }
+
+  return { mutationFn, ...mutationOptions }
+}
+
+export type AdminDeleteCuratedMemoryAdminMemoryCuratedMemoryIdDeleteMutationResult = NonNullable<
+  Awaited<ReturnType<typeof adminDeleteCuratedMemoryAdminMemoryCuratedMemoryIdDelete>>
+>
+
+export type AdminDeleteCuratedMemoryAdminMemoryCuratedMemoryIdDeleteMutationError =
+  HTTPValidationError
+
+/**
+ * @summary Admin Delete Curated Memory
+ */
+export const useAdminDeleteCuratedMemoryAdminMemoryCuratedMemoryIdDelete = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof adminDeleteCuratedMemoryAdminMemoryCuratedMemoryIdDelete>>,
+      TError,
+      { memoryId: string; params?: AdminDeleteCuratedMemoryAdminMemoryCuratedMemoryIdDeleteParams },
+      TContext
+    >
+  },
+  queryClient?: QueryClient
+): UseMutationResult<
+  Awaited<ReturnType<typeof adminDeleteCuratedMemoryAdminMemoryCuratedMemoryIdDelete>>,
+  TError,
+  { memoryId: string; params?: AdminDeleteCuratedMemoryAdminMemoryCuratedMemoryIdDeleteParams },
+  TContext
+> => {
+  const mutationOptions =
+    getAdminDeleteCuratedMemoryAdminMemoryCuratedMemoryIdDeleteMutationOptions(options)
+
+  return useMutation(mutationOptions, queryClient)
+}
+/**
+ * List every user_id that has at least one active curated memory.
+
+Joined with ``rag_memory_consolidation_log.last_consolidated_at`` so
+the UI can hint when a user is overdue for a dream run. Implemented
+inline against ``memory._connection()`` to avoid spinning up a new
+service surface for a single query.
+ * @summary Admin List Curated Users
+ */
+export type adminListCuratedUsersAdminMemoryUsersGetResponse200 = {
+  data: CuratedMemoryUsersResponse
+  status: 200
+}
+
+export type adminListCuratedUsersAdminMemoryUsersGetResponse422 = {
+  data: HTTPValidationError
+  status: 422
+}
+
+export type adminListCuratedUsersAdminMemoryUsersGetResponseSuccess =
+  adminListCuratedUsersAdminMemoryUsersGetResponse200 & {
+    headers: Headers
+  }
+export type adminListCuratedUsersAdminMemoryUsersGetResponseError =
+  adminListCuratedUsersAdminMemoryUsersGetResponse422 & {
+    headers: Headers
+  }
+
+export type adminListCuratedUsersAdminMemoryUsersGetResponse =
+  | adminListCuratedUsersAdminMemoryUsersGetResponseSuccess
+  | adminListCuratedUsersAdminMemoryUsersGetResponseError
+
+export const getAdminListCuratedUsersAdminMemoryUsersGetUrl = () => {
+  return `/admin/memory/users`
+}
+
+export const adminListCuratedUsersAdminMemoryUsersGet = async (
+  options?: RequestInit
+): Promise<adminListCuratedUsersAdminMemoryUsersGetResponse> => {
+  return customFetch<adminListCuratedUsersAdminMemoryUsersGetResponse>(
+    getAdminListCuratedUsersAdminMemoryUsersGetUrl(),
+    {
+      ...options,
+      method: 'GET',
+    }
+  )
+}
+
+export const getAdminListCuratedUsersAdminMemoryUsersGetQueryKey = () => {
+  return [`/admin/memory/users`] as const
+}
+
+export const getAdminListCuratedUsersAdminMemoryUsersGetQueryOptions = <
+  TData = Awaited<ReturnType<typeof adminListCuratedUsersAdminMemoryUsersGet>>,
+  TError = HTTPValidationError,
+>(options?: {
+  query?: Partial<
+    UseQueryOptions<
+      Awaited<ReturnType<typeof adminListCuratedUsersAdminMemoryUsersGet>>,
+      TError,
+      TData
+    >
+  >
+}) => {
+  const { query: queryOptions } = options ?? {}
+
+  const queryKey = queryOptions?.queryKey ?? getAdminListCuratedUsersAdminMemoryUsersGetQueryKey()
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof adminListCuratedUsersAdminMemoryUsersGet>>
+  > = ({ signal }) => adminListCuratedUsersAdminMemoryUsersGet(signal)
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof adminListCuratedUsersAdminMemoryUsersGet>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData> }
+}
+
+export type AdminListCuratedUsersAdminMemoryUsersGetQueryResult = NonNullable<
+  Awaited<ReturnType<typeof adminListCuratedUsersAdminMemoryUsersGet>>
+>
+export type AdminListCuratedUsersAdminMemoryUsersGetQueryError = HTTPValidationError
+
+export function useAdminListCuratedUsersAdminMemoryUsersGet<
+  TData = Awaited<ReturnType<typeof adminListCuratedUsersAdminMemoryUsersGet>>,
+  TError = HTTPValidationError,
+>(
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof adminListCuratedUsersAdminMemoryUsersGet>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof adminListCuratedUsersAdminMemoryUsersGet>>,
+          TError,
+          Awaited<ReturnType<typeof adminListCuratedUsersAdminMemoryUsersGet>>
+        >,
+        'initialData'
+      >
+  },
+  queryClient?: QueryClient
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
+export function useAdminListCuratedUsersAdminMemoryUsersGet<
+  TData = Awaited<ReturnType<typeof adminListCuratedUsersAdminMemoryUsersGet>>,
+  TError = HTTPValidationError,
+>(
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof adminListCuratedUsersAdminMemoryUsersGet>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof adminListCuratedUsersAdminMemoryUsersGet>>,
+          TError,
+          Awaited<ReturnType<typeof adminListCuratedUsersAdminMemoryUsersGet>>
+        >,
+        'initialData'
+      >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
+export function useAdminListCuratedUsersAdminMemoryUsersGet<
+  TData = Awaited<ReturnType<typeof adminListCuratedUsersAdminMemoryUsersGet>>,
+  TError = HTTPValidationError,
+>(
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof adminListCuratedUsersAdminMemoryUsersGet>>,
+        TError,
+        TData
+      >
+    >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
+/**
+ * @summary Admin List Curated Users
+ */
+
+export function useAdminListCuratedUsersAdminMemoryUsersGet<
+  TData = Awaited<ReturnType<typeof adminListCuratedUsersAdminMemoryUsersGet>>,
+  TError = HTTPValidationError,
+>(
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof adminListCuratedUsersAdminMemoryUsersGet>>,
+        TError,
+        TData
+      >
+    >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> } {
+  const queryOptions = getAdminListCuratedUsersAdminMemoryUsersGetQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData>
+  }
+
+  query.queryKey = queryOptions.queryKey
+
+  return query
+}
+
+/**
+ * Return the full supersede chain containing ``memory_id``.
+
+Walks backward from ``memory_id`` (older versions) and forward via
+``superseded_by`` (newer versions), returning rows in chronological
+order (oldest first).
+ * @summary Admin Curated Memory History
+ */
+export type adminCuratedMemoryHistoryAdminMemoryCuratedMemoryIdHistoryGetResponse200 = {
+  data: SupersedeChainResponse
+  status: 200
+}
+
+export type adminCuratedMemoryHistoryAdminMemoryCuratedMemoryIdHistoryGetResponse422 = {
+  data: HTTPValidationError
+  status: 422
+}
+
+export type adminCuratedMemoryHistoryAdminMemoryCuratedMemoryIdHistoryGetResponseSuccess =
+  adminCuratedMemoryHistoryAdminMemoryCuratedMemoryIdHistoryGetResponse200 & {
+    headers: Headers
+  }
+export type adminCuratedMemoryHistoryAdminMemoryCuratedMemoryIdHistoryGetResponseError =
+  adminCuratedMemoryHistoryAdminMemoryCuratedMemoryIdHistoryGetResponse422 & {
+    headers: Headers
+  }
+
+export type adminCuratedMemoryHistoryAdminMemoryCuratedMemoryIdHistoryGetResponse =
+  | adminCuratedMemoryHistoryAdminMemoryCuratedMemoryIdHistoryGetResponseSuccess
+  | adminCuratedMemoryHistoryAdminMemoryCuratedMemoryIdHistoryGetResponseError
+
+export const getAdminCuratedMemoryHistoryAdminMemoryCuratedMemoryIdHistoryGetUrl = (
+  memoryId: string,
+  params?: AdminCuratedMemoryHistoryAdminMemoryCuratedMemoryIdHistoryGetParams
+) => {
+  const normalizedParams = new URLSearchParams()
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : value.toString())
+    }
+  })
+
+  const stringifiedParams = normalizedParams.toString()
+
+  return stringifiedParams.length > 0
+    ? `/admin/memory/curated/${memoryId}/history?${stringifiedParams}`
+    : `/admin/memory/curated/${memoryId}/history`
+}
+
+export const adminCuratedMemoryHistoryAdminMemoryCuratedMemoryIdHistoryGet = async (
+  memoryId: string,
+  params?: AdminCuratedMemoryHistoryAdminMemoryCuratedMemoryIdHistoryGetParams,
+  options?: RequestInit
+): Promise<adminCuratedMemoryHistoryAdminMemoryCuratedMemoryIdHistoryGetResponse> => {
+  return customFetch<adminCuratedMemoryHistoryAdminMemoryCuratedMemoryIdHistoryGetResponse>(
+    getAdminCuratedMemoryHistoryAdminMemoryCuratedMemoryIdHistoryGetUrl(memoryId, params),
+    {
+      ...options,
+      method: 'GET',
+    }
+  )
+}
+
+export const getAdminCuratedMemoryHistoryAdminMemoryCuratedMemoryIdHistoryGetQueryKey = (
+  memoryId?: string,
+  params?: AdminCuratedMemoryHistoryAdminMemoryCuratedMemoryIdHistoryGetParams
+) => {
+  return [`/admin/memory/curated/${memoryId}/history`, ...(params ? [params] : [])] as const
+}
+
+export const getAdminCuratedMemoryHistoryAdminMemoryCuratedMemoryIdHistoryGetQueryOptions = <
+  TData = Awaited<ReturnType<typeof adminCuratedMemoryHistoryAdminMemoryCuratedMemoryIdHistoryGet>>,
+  TError = HTTPValidationError,
+>(
+  memoryId: string,
+  params?: AdminCuratedMemoryHistoryAdminMemoryCuratedMemoryIdHistoryGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof adminCuratedMemoryHistoryAdminMemoryCuratedMemoryIdHistoryGet>>,
+        TError,
+        TData
+      >
+    >
+  }
+) => {
+  const { query: queryOptions } = options ?? {}
+
+  const queryKey =
+    queryOptions?.queryKey ??
+    getAdminCuratedMemoryHistoryAdminMemoryCuratedMemoryIdHistoryGetQueryKey(memoryId, params)
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof adminCuratedMemoryHistoryAdminMemoryCuratedMemoryIdHistoryGet>>
+  > = ({ signal }) =>
+    adminCuratedMemoryHistoryAdminMemoryCuratedMemoryIdHistoryGet(memoryId, params, signal)
+
+  return { queryKey, queryFn, enabled: !!memoryId, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof adminCuratedMemoryHistoryAdminMemoryCuratedMemoryIdHistoryGet>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData> }
+}
+
+export type AdminCuratedMemoryHistoryAdminMemoryCuratedMemoryIdHistoryGetQueryResult = NonNullable<
+  Awaited<ReturnType<typeof adminCuratedMemoryHistoryAdminMemoryCuratedMemoryIdHistoryGet>>
+>
+export type AdminCuratedMemoryHistoryAdminMemoryCuratedMemoryIdHistoryGetQueryError =
+  HTTPValidationError
+
+export function useAdminCuratedMemoryHistoryAdminMemoryCuratedMemoryIdHistoryGet<
+  TData = Awaited<ReturnType<typeof adminCuratedMemoryHistoryAdminMemoryCuratedMemoryIdHistoryGet>>,
+  TError = HTTPValidationError,
+>(
+  memoryId: string,
+  params: undefined | AdminCuratedMemoryHistoryAdminMemoryCuratedMemoryIdHistoryGetParams,
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof adminCuratedMemoryHistoryAdminMemoryCuratedMemoryIdHistoryGet>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof adminCuratedMemoryHistoryAdminMemoryCuratedMemoryIdHistoryGet>>,
+          TError,
+          Awaited<ReturnType<typeof adminCuratedMemoryHistoryAdminMemoryCuratedMemoryIdHistoryGet>>
+        >,
+        'initialData'
+      >
+  },
+  queryClient?: QueryClient
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
+export function useAdminCuratedMemoryHistoryAdminMemoryCuratedMemoryIdHistoryGet<
+  TData = Awaited<ReturnType<typeof adminCuratedMemoryHistoryAdminMemoryCuratedMemoryIdHistoryGet>>,
+  TError = HTTPValidationError,
+>(
+  memoryId: string,
+  params?: AdminCuratedMemoryHistoryAdminMemoryCuratedMemoryIdHistoryGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof adminCuratedMemoryHistoryAdminMemoryCuratedMemoryIdHistoryGet>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof adminCuratedMemoryHistoryAdminMemoryCuratedMemoryIdHistoryGet>>,
+          TError,
+          Awaited<ReturnType<typeof adminCuratedMemoryHistoryAdminMemoryCuratedMemoryIdHistoryGet>>
+        >,
+        'initialData'
+      >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
+export function useAdminCuratedMemoryHistoryAdminMemoryCuratedMemoryIdHistoryGet<
+  TData = Awaited<ReturnType<typeof adminCuratedMemoryHistoryAdminMemoryCuratedMemoryIdHistoryGet>>,
+  TError = HTTPValidationError,
+>(
+  memoryId: string,
+  params?: AdminCuratedMemoryHistoryAdminMemoryCuratedMemoryIdHistoryGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof adminCuratedMemoryHistoryAdminMemoryCuratedMemoryIdHistoryGet>>,
+        TError,
+        TData
+      >
+    >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
+/**
+ * @summary Admin Curated Memory History
+ */
+
+export function useAdminCuratedMemoryHistoryAdminMemoryCuratedMemoryIdHistoryGet<
+  TData = Awaited<ReturnType<typeof adminCuratedMemoryHistoryAdminMemoryCuratedMemoryIdHistoryGet>>,
+  TError = HTTPValidationError,
+>(
+  memoryId: string,
+  params?: AdminCuratedMemoryHistoryAdminMemoryCuratedMemoryIdHistoryGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof adminCuratedMemoryHistoryAdminMemoryCuratedMemoryIdHistoryGet>>,
+        TError,
+        TData
+      >
+    >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> } {
+  const queryOptions = getAdminCuratedMemoryHistoryAdminMemoryCuratedMemoryIdHistoryGetQueryOptions(
+    memoryId,
+    params,
+    options
+  )
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData>
+  }
+
+  query.queryKey = queryOptions.queryKey
+
+  return query
+}
+
+/**
+ * Trigger a consolidation pass on demand. Respects the per-user
+advisory lock so a manual run racing the background loop never
+double-applies. ``force`` bypasses the time / session minima but
+still refuses to delete ``user_profile`` rows.
+ * @summary Admin Run Dream
+ */
+export type adminRunDreamAdminMemoryDreamPostResponse200 = {
+  data: AdminRunDreamAdminMemoryDreamPost200
+  status: 200
+}
+
+export type adminRunDreamAdminMemoryDreamPostResponse422 = {
+  data: HTTPValidationError
+  status: 422
+}
+
+export type adminRunDreamAdminMemoryDreamPostResponseSuccess =
+  adminRunDreamAdminMemoryDreamPostResponse200 & {
+    headers: Headers
+  }
+export type adminRunDreamAdminMemoryDreamPostResponseError =
+  adminRunDreamAdminMemoryDreamPostResponse422 & {
+    headers: Headers
+  }
+
+export type adminRunDreamAdminMemoryDreamPostResponse =
+  | adminRunDreamAdminMemoryDreamPostResponseSuccess
+  | adminRunDreamAdminMemoryDreamPostResponseError
+
+export const getAdminRunDreamAdminMemoryDreamPostUrl = (
+  params?: AdminRunDreamAdminMemoryDreamPostParams
+) => {
+  const normalizedParams = new URLSearchParams()
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : value.toString())
+    }
+  })
+
+  const stringifiedParams = normalizedParams.toString()
+
+  return stringifiedParams.length > 0
+    ? `/admin/memory/dream?${stringifiedParams}`
+    : `/admin/memory/dream`
+}
+
+export const adminRunDreamAdminMemoryDreamPost = async (
+  params?: AdminRunDreamAdminMemoryDreamPostParams,
+  options?: RequestInit
+): Promise<adminRunDreamAdminMemoryDreamPostResponse> => {
+  return customFetch<adminRunDreamAdminMemoryDreamPostResponse>(
+    getAdminRunDreamAdminMemoryDreamPostUrl(params),
+    {
+      ...options,
+      method: 'POST',
+    }
+  )
+}
+
+export const getAdminRunDreamAdminMemoryDreamPostMutationOptions = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof adminRunDreamAdminMemoryDreamPost>>,
+    TError,
+    { params?: AdminRunDreamAdminMemoryDreamPostParams },
+    TContext
+  >
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof adminRunDreamAdminMemoryDreamPost>>,
+  TError,
+  { params?: AdminRunDreamAdminMemoryDreamPostParams },
+  TContext
+> => {
+  const mutationKey = ['adminRunDreamAdminMemoryDreamPost']
+  const { mutation: mutationOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey } }
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof adminRunDreamAdminMemoryDreamPost>>,
+    { params?: AdminRunDreamAdminMemoryDreamPostParams }
+  > = (props) => {
+    const { params } = props ?? {}
+
+    return adminRunDreamAdminMemoryDreamPost(params)
+  }
+
+  return { mutationFn, ...mutationOptions }
+}
+
+export type AdminRunDreamAdminMemoryDreamPostMutationResult = NonNullable<
+  Awaited<ReturnType<typeof adminRunDreamAdminMemoryDreamPost>>
+>
+
+export type AdminRunDreamAdminMemoryDreamPostMutationError = HTTPValidationError
+
+/**
+ * @summary Admin Run Dream
+ */
+export const useAdminRunDreamAdminMemoryDreamPost = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof adminRunDreamAdminMemoryDreamPost>>,
+      TError,
+      { params?: AdminRunDreamAdminMemoryDreamPostParams },
+      TContext
+    >
+  },
+  queryClient?: QueryClient
+): UseMutationResult<
+  Awaited<ReturnType<typeof adminRunDreamAdminMemoryDreamPost>>,
+  TError,
+  { params?: AdminRunDreamAdminMemoryDreamPostParams },
+  TContext
+> => {
+  const mutationOptions = getAdminRunDreamAdminMemoryDreamPostMutationOptions(options)
+
+  return useMutation(mutationOptions, queryClient)
 }

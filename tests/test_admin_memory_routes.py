@@ -50,6 +50,15 @@ def _admin_app() -> FastAPI:
     return app
 
 
+# PR A: writes now require the X-Vestry-Admin CSRF header in addition
+# to bearer/cookie auth. Tests that exercise write paths layer it on top
+# of the bearer token via this helper.
+_WRITE_HEADERS = {
+    "Authorization": "Bearer test-admin-token",
+    "X-Vestry-Admin": "1",
+}
+
+
 def _row(
     *,
     user_id: str = "default",
@@ -108,10 +117,11 @@ def _patch_providers(
 # ---------------------------------------------------------------------------
 
 
-def test_curated_list_requires_bearer_header() -> None:
+def test_curated_list_requires_admin_credentials() -> None:
     client = TestClient(_admin_app())
     response = client.get("/admin/memory/curated")
-    assert response.status_code == 422  # Authorization header missing
+    # PR A: cookie-or-bearer auth — neither present means 401, not 422.
+    assert response.status_code == 401
 
 
 def test_curated_list_rejects_wrong_token() -> None:
@@ -144,7 +154,7 @@ def test_dream_route_returns_409_when_dream_disabled(monkeypatch) -> None:
     client = TestClient(_admin_app())
     response = client.post(
         "/admin/memory/dream",
-        headers={"Authorization": "Bearer test-admin-token"},
+        headers=_WRITE_HEADERS,
     )
     assert response.status_code == 409
     assert "dream" in response.json()["detail"]
@@ -203,7 +213,7 @@ def test_curated_delete_404_when_id_unknown(monkeypatch) -> None:
     unknown = uuid4()
     response = client.delete(
         f"/admin/memory/curated/{unknown}",
-        headers={"Authorization": "Bearer test-admin-token"},
+        headers=_WRITE_HEADERS,
     )
     assert response.status_code == 404
 
@@ -218,7 +228,7 @@ def test_curated_delete_409_when_user_profile_without_force(monkeypatch) -> None
     client = TestClient(_admin_app())
     response = client.delete(
         f"/admin/memory/curated/{target.id}",
-        headers={"Authorization": "Bearer test-admin-token"},
+        headers=_WRITE_HEADERS,
     )
     assert response.status_code == 409
     assert "force" in response.json()["detail"]
@@ -235,7 +245,7 @@ def test_curated_delete_force_overrides_user_profile_guard(monkeypatch) -> None:
     client = TestClient(_admin_app())
     response = client.delete(
         f"/admin/memory/curated/{target.id}?force=true",
-        headers={"Authorization": "Bearer test-admin-token"},
+        headers=_WRITE_HEADERS,
     )
     assert response.status_code == 200
     assert response.json()["deleted"] is True
@@ -252,7 +262,7 @@ def test_curated_delete_non_profile_proceeds_without_force(monkeypatch) -> None:
     client = TestClient(_admin_app())
     response = client.delete(
         f"/admin/memory/curated/{target.id}",
-        headers={"Authorization": "Bearer test-admin-token"},
+        headers=_WRITE_HEADERS,
     )
     assert response.status_code == 200
     assert response.json()["memory_type"] == "playbook"
@@ -286,7 +296,7 @@ def test_dream_post_invokes_runner_with_force_flag(monkeypatch) -> None:
     client = TestClient(_admin_app())
     response = client.post(
         "/admin/memory/dream?user_id=u-3&force=true",
-        headers={"Authorization": "Bearer test-admin-token"},
+        headers=_WRITE_HEADERS,
     )
     assert response.status_code == 200
     body = response.json()

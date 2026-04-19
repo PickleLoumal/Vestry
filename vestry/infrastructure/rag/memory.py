@@ -1669,6 +1669,13 @@ class MemoryService:
             where_clause = "WHERE session_id != $4"
             params.append(exclude_session_id)
 
+        # NOTE on the `EXP((-1.0) * ($3::float8) * ...)` shape: writing the
+        # decay factor as `EXP(-$3 * ...)` lets asyncpg send $3 as an
+        # untyped parameter, which crashes the planner with
+        # `operator is not unique: - unknown` because PG can't pick which
+        # unary minus to apply. The explicit `::float8` cast plus the
+        # `(-1.0) *` rewrite both pin the type and avoid the unary minus
+        # on an unknown-typed parameter.
         async with self._connection() as conn:
             rows = await conn.fetch(
                 f"""
@@ -1677,7 +1684,7 @@ class MemoryService:
                        query_themes, tool_runtime_state, importance_weight, created_at,
                        session_start, session_end,
                        (1 - (embedding <=> $1::vector))
-                         * EXP(-$3 * EXTRACT(EPOCH FROM (NOW() - created_at)) / 86400.0)
+                         * EXP((-1.0) * ($3::float8) * EXTRACT(EPOCH FROM (NOW() - created_at)) / 86400.0)
                          * importance_weight AS weighted_score
                 FROM rag_memory_long
                 {where_clause}

@@ -138,7 +138,10 @@ def get_memory_service() -> MemoryService | None:
         from vestry.infrastructure.rag import MemoryService
 
         settings = get_settings()
-        service = MemoryService()
+        # Plumb default_user_id from settings so single-tenant deployments
+        # can rename the canonical owner via VESTRY_DEFAULT_USER_ID instead
+        # of being stuck with the literal string "default".
+        service = MemoryService(default_user_id=settings.default_user_id)
         if settings.use_curated_memory and settings.use_tiered_memory:
             curated = _build_curated_for(service)
             if curated is not None:

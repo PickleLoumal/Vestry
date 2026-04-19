@@ -1,4 +1,6 @@
+import { RequireAdmin } from '@/components/admin/RequireAdmin'
 import { Toaster } from '@/components/ui/sonner'
+import { AdminAuthProvider } from '@/contexts/AdminAuthContext'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { BrowserRouter, Route, Routes } from 'react-router-dom'
 import { AppLayout } from './components/layout/AppLayout'
@@ -12,6 +14,7 @@ import {
   ChatPage,
   InstallmentsPage,
   LandingPage,
+  MemoryManagerPage,
   QuantPage,
   RuntimeInspectorPage,
   SavingsPage,
@@ -53,6 +56,18 @@ function AppContent() {
         <Route path="/installments" element={<InstallmentsPage />} />
         <Route path="/subscriptions" element={<SubscriptionsPage />} />
         <Route path="/subscriptions/:id" element={<SubscriptionDetailPage />} />
+        <Route
+          path="/memory"
+          element={
+            <RequireAdmin
+              requireFlag="curated_enabled"
+              loginTitle="Sign in to manage memory"
+              loginDescription="Curated memory is operator-only. Enter your Vestry admin token to continue."
+            >
+              <MemoryManagerPage />
+            </RequireAdmin>
+          }
+        />
       </Route>
     </Routes>
   )
@@ -62,8 +77,10 @@ function App() {
   return (
     <QueryClientProvider client={queryClient}>
       <BrowserRouter>
-        <AppContent />
-        <Toaster />
+        <AdminAuthProvider>
+          <AppContent />
+          <Toaster />
+        </AdminAuthProvider>
       </BrowserRouter>
     </QueryClientProvider>
   )

@@ -67,6 +67,7 @@ from vestry.runtime import (
     ToolResultEvent,
     VerificationEvent,
 )
+from vestry.config import get_settings
 from vestry.orchestrator.runtime_context import set_runtime_identity
 from vestry.runtime.graph_service import GraphRuntimeService
 from vestry.runtime.skills.context import skill_invocation_scope
@@ -847,7 +848,12 @@ class LangGraphChatService:
         emitted_events: list[RuntimeStreamEvent] = []
         final_result: GraphRunResult | None = None
 
-        with set_runtime_identity(user_id=actor, session_id=session_id), \
+        # actor is the bearer-token auth identity; curated/tiered memory
+        # must be scoped to the canonical data tenant (default_user_id) so
+        # the admin UI sees writes back. skill_invocation_scope keeps actor
+        # because that's an auth context, not a data-ownership context.
+        data_user_id = get_settings().default_user_id
+        with set_runtime_identity(user_id=data_user_id, session_id=session_id), \
                 skill_invocation_scope(actor=actor, memory_service=self._memory_service):
             try:
                 async for update in self._runtime_service.stream(request):
@@ -1149,7 +1155,13 @@ class LangGraphChatService:
             "provider": pending.provider,
         }
         tool_output: Any = None
-        with skill_invocation_scope(actor=actor, memory_service=self._memory_service):
+        # Mirror stream(): the permission-resume path also has to install
+        # set_runtime_identity, otherwise the remember tool runs with no
+        # runtime user_id and silently returns "no_runtime_identity" while
+        # the LLM tells the user "已记录".
+        data_user_id = get_settings().default_user_id
+        with set_runtime_identity(user_id=data_user_id, session_id=session_id), \
+                skill_invocation_scope(actor=actor, memory_service=self._memory_service):
             with proposal_runtime_context(session_id=session_id, actor=actor):
                 if approved:
                     if not _has_call_output(loop_input, call_id=pending.call_id):

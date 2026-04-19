@@ -21,10 +21,73 @@ export const healthHealthGetHeader = zod.object({
 export const healthHealthGetResponse = zod.record(zod.string(), zod.unknown())
 
 /**
+ * Exchange the admin bearer token for a signed session cookie.
+
+Rate-limited per IP to ``5 attempts / minute`` so a leaked log file
+or curious LAN actor can't brute-force the token.
+ * @summary Admin Login
+ */
+
+export const adminLoginAdminAuthLoginPostBody = zod
+  .object({
+    token: zod.string().min(1).describe('The admin bearer token.'),
+  })
+  .describe('Body for ``POST /admin/auth/login``.')
+
+export const adminLoginAdminAuthLoginPostResponseDefaultUserIdDefault = 'default'
+
+export const adminLoginAdminAuthLoginPostResponse = zod
+  .object({
+    authenticated: zod.boolean(),
+    via: zod.union([zod.string(), zod.null()]).optional(),
+    expires_in_seconds: zod.union([zod.number(), zod.null()]).optional(),
+    curated_enabled: zod.boolean(),
+    dream_enabled: zod.boolean(),
+    default_user_id: zod
+      .string()
+      .default(adminLoginAdminAuthLoginPostResponseDefaultUserIdDefault)
+      .describe(
+        "Canonical user_id this single-tenant deployment owns. MemoryManagerPage pre-selects this in the user combobox so operators don't have to guess the magic string."
+      ),
+  })
+  .describe(
+    'Response for ``GET /admin/auth/me``.\n\nCarries enough flag state for the SPA to gate its UI without\nneeding a separate ``/admin/flags`` endpoint.'
+  )
+
+/**
+ * Report auth state + admin-relevant feature flags to the SPA.
+ * @summary Admin Me
+ */
+export const adminMeAdminAuthMeGetHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const adminMeAdminAuthMeGetResponseDefaultUserIdDefault = 'default'
+
+export const adminMeAdminAuthMeGetResponse = zod
+  .object({
+    authenticated: zod.boolean(),
+    via: zod.union([zod.string(), zod.null()]).optional(),
+    expires_in_seconds: zod.union([zod.number(), zod.null()]).optional(),
+    curated_enabled: zod.boolean(),
+    dream_enabled: zod.boolean(),
+    default_user_id: zod
+      .string()
+      .default(adminMeAdminAuthMeGetResponseDefaultUserIdDefault)
+      .describe(
+        "Canonical user_id this single-tenant deployment owns. MemoryManagerPage pre-selects this in the user combobox so operators don't have to guess the magic string."
+      ),
+  })
+  .describe(
+    'Response for ``GET /admin/auth/me``.\n\nCarries enough flag state for the SPA to gate its UI without\nneeding a separate ``/admin/flags`` endpoint.'
+  )
+
+/**
  * @summary Admin Reconcile Opening
  */
 export const adminReconcileOpeningAdminAccountsReconcileOpeningPostHeader = zod.object({
-  authorization: zod.string().describe('Bearer token for admin endpoints'),
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+  'X-Vestry-Admin': zod.union([zod.string(), zod.null()]).optional(),
 })
 
 export const adminReconcileOpeningAdminAccountsReconcileOpeningPostResponse = zod
@@ -38,7 +101,8 @@ export const adminReconcileOpeningAdminAccountsReconcileOpeningPostResponse = zo
  * @summary Admin Import Cookie
  */
 export const adminImportCookieAdminImportCookiePostHeader = zod.object({
-  authorization: zod.string().describe('Bearer token for admin endpoints'),
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+  'X-Vestry-Admin': zod.union([zod.string(), zod.null()]).optional(),
 })
 
 export const adminImportCookieAdminImportCookiePostBody = zod.object({
@@ -66,7 +130,8 @@ export const adminResetRunAdminResetRunPostHeader = zod.object({
     .union([zod.string(), zod.null()])
     .optional()
     .describe('Must be RESET when apply=true'),
-  authorization: zod.string().describe('Bearer token for admin endpoints'),
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+  'X-Vestry-Admin': zod.union([zod.string(), zod.null()]).optional(),
 })
 
 export const adminResetRunAdminResetRunPostBodyApplyDefault = false
@@ -120,7 +185,7 @@ export const adminDiagMonthAdminDiagMonthGetQueryParams = zod.object({
 })
 
 export const adminDiagMonthAdminDiagMonthGetHeader = zod.object({
-  authorization: zod.string().describe('Bearer token for admin endpoints'),
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
 })
 
 export const adminDiagMonthAdminDiagMonthGetResponse = zod
@@ -135,6 +200,317 @@ export const adminDiagMonthAdminDiagMonthGetResponse = zod
     quant_ssot: zod.record(zod.string(), zod.unknown()),
   })
   .describe('Response for diagnostic month summary.')
+
+/**
+ * List active curated memories, optionally filtered by ``user_id``
+and ``memory_type``. Operator-only — surfaces every confidence /
+source / superseded_by field for audit so we deliberately do not
+expose this through the user-facing API.
+ * @summary Admin List Curated Memory
+ */
+export const adminListCuratedMemoryAdminMemoryCuratedGetQueryLimitDefault = 200
+export const adminListCuratedMemoryAdminMemoryCuratedGetQueryLimitMax = 500
+
+export const adminListCuratedMemoryAdminMemoryCuratedGetQueryParams = zod.object({
+  user_id: zod.union([zod.string(), zod.null()]).optional(),
+  memory_type: zod.union([zod.string(), zod.null()]).optional(),
+  limit: zod
+    .number()
+    .min(1)
+    .max(adminListCuratedMemoryAdminMemoryCuratedGetQueryLimitMax)
+    .default(adminListCuratedMemoryAdminMemoryCuratedGetQueryLimitDefault),
+})
+
+export const adminListCuratedMemoryAdminMemoryCuratedGetHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const adminListCuratedMemoryAdminMemoryCuratedGetResponse = zod
+  .object({
+    user_id: zod.string(),
+    memory_type: zod.union([zod.string(), zod.null()]).optional(),
+    count: zod.number(),
+    memories: zod.array(
+      zod
+        .object({
+          id: zod.string().uuid(),
+          user_id: zod.string(),
+          memory_type: zod.string(),
+          title: zod.string(),
+          body: zod.string(),
+          source: zod.string(),
+          source_session_id: zod.union([zod.string(), zod.null()]).optional(),
+          confidence: zod.number(),
+          superseded_by: zod.union([zod.string().uuid(), zod.null()]).optional(),
+          last_referenced_at: zod.union([zod.string().datetime({}), zod.null()]).optional(),
+          created_at: zod.string().datetime({}),
+          updated_at: zod.string().datetime({}),
+        })
+        .describe(
+          'A single curated-memory row exposed via the admin API.\n\nMatches the dict shape historically returned by\n``admin_list_curated_memory`` so the existing operator tooling and\nthe new orval-generated frontend can share one type.'
+        )
+    ),
+  })
+  .describe('Envelope returned by ``GET /admin/memory/curated``.')
+
+/**
+ * Manually create a curated memory.
+
+``financial_state`` is rejected unless ``force=true`` — financial
+numbers should normally come from tools (see AI critic Rule F).
+Operators occasionally need to seed one by hand; the force path
+audit-logs the override.
+ * @summary Admin Create Curated Memory
+ */
+export const adminCreateCuratedMemoryAdminMemoryCuratedPostQueryParams = zod.object({
+  user_id: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const adminCreateCuratedMemoryAdminMemoryCuratedPostHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+  'X-Vestry-Admin': zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const adminCreateCuratedMemoryAdminMemoryCuratedPostBodyTitleMax = 200
+
+export const adminCreateCuratedMemoryAdminMemoryCuratedPostBodyConfidenceDefault = 0.7
+export const adminCreateCuratedMemoryAdminMemoryCuratedPostBodyConfidenceMin = 0
+export const adminCreateCuratedMemoryAdminMemoryCuratedPostBodyConfidenceMax = 1
+
+export const adminCreateCuratedMemoryAdminMemoryCuratedPostBodyForceDefault = false
+
+export const adminCreateCuratedMemoryAdminMemoryCuratedPostBody = zod
+  .object({
+    memory_type: zod.string().describe('One of MEMORY_TYPES.'),
+    title: zod.string().min(1).max(adminCreateCuratedMemoryAdminMemoryCuratedPostBodyTitleMax),
+    body: zod.string().min(1),
+    confidence: zod
+      .number()
+      .min(adminCreateCuratedMemoryAdminMemoryCuratedPostBodyConfidenceMin)
+      .max(adminCreateCuratedMemoryAdminMemoryCuratedPostBodyConfidenceMax)
+      .default(adminCreateCuratedMemoryAdminMemoryCuratedPostBodyConfidenceDefault),
+    source_session_id: zod.union([zod.string(), zod.null()]).optional(),
+    force: zod
+      .boolean()
+      .optional()
+      .describe(
+        'Override safety guards. Required to create a `financial_state` row from the UI — financial numbers should normally come from tools, not from operators.'
+      ),
+  })
+  .describe('Body for ``POST /admin/memory/curated``.')
+
+export const adminCreateCuratedMemoryAdminMemoryCuratedPostResponse = zod
+  .object({
+    memory: zod
+      .object({
+        id: zod.string().uuid(),
+        user_id: zod.string(),
+        memory_type: zod.string(),
+        title: zod.string(),
+        body: zod.string(),
+        source: zod.string(),
+        source_session_id: zod.union([zod.string(), zod.null()]).optional(),
+        confidence: zod.number(),
+        superseded_by: zod.union([zod.string().uuid(), zod.null()]).optional(),
+        last_referenced_at: zod.union([zod.string().datetime({}), zod.null()]).optional(),
+        created_at: zod.string().datetime({}),
+        updated_at: zod.string().datetime({}),
+      })
+      .describe(
+        'A single curated-memory row exposed via the admin API.\n\nMatches the dict shape historically returned by\n``admin_list_curated_memory`` so the existing operator tooling and\nthe new orval-generated frontend can share one type.'
+      ),
+  })
+  .describe('Response for ``POST /admin/memory/curated``.')
+
+/**
+ * Edit a curated memory by *superseding* it.
+
+Inserts a new row and points ``old.superseded_by`` at it — never an
+in-place UPDATE. Same audit semantics as agent edits.
+ * @summary Admin Edit Curated Memory
+ */
+export const adminEditCuratedMemoryAdminMemoryCuratedMemoryIdPatchParams = zod.object({
+  memory_id: zod.string().uuid(),
+})
+
+export const adminEditCuratedMemoryAdminMemoryCuratedMemoryIdPatchQueryParams = zod.object({
+  user_id: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const adminEditCuratedMemoryAdminMemoryCuratedMemoryIdPatchHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+  'X-Vestry-Admin': zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const adminEditCuratedMemoryAdminMemoryCuratedMemoryIdPatchBodyNewTitleMax = 200
+
+export const adminEditCuratedMemoryAdminMemoryCuratedMemoryIdPatchBodyConfidenceMinOne = 0
+export const adminEditCuratedMemoryAdminMemoryCuratedMemoryIdPatchBodyConfidenceMaxOne = 1
+
+export const adminEditCuratedMemoryAdminMemoryCuratedMemoryIdPatchBody = zod
+  .object({
+    new_title: zod
+      .string()
+      .min(1)
+      .max(adminEditCuratedMemoryAdminMemoryCuratedMemoryIdPatchBodyNewTitleMax),
+    new_body: zod.string().min(1),
+    confidence: zod
+      .union([
+        zod
+          .number()
+          .min(adminEditCuratedMemoryAdminMemoryCuratedMemoryIdPatchBodyConfidenceMinOne)
+          .max(adminEditCuratedMemoryAdminMemoryCuratedMemoryIdPatchBodyConfidenceMaxOne),
+        zod.null(),
+      ])
+      .optional(),
+  })
+  .describe(
+    "Body for ``PATCH /admin/memory/curated/{memory_id}``.\n\nEdits never UPDATE in place — they call ``curated.supersede`` which\ninserts a new row and points the old row's ``superseded_by`` at it,\npreserving the audit chain."
+  )
+
+export const adminEditCuratedMemoryAdminMemoryCuratedMemoryIdPatchResponse = zod
+  .object({
+    old_id: zod.string().uuid(),
+    new: zod
+      .object({
+        id: zod.string().uuid(),
+        user_id: zod.string(),
+        memory_type: zod.string(),
+        title: zod.string(),
+        body: zod.string(),
+        source: zod.string(),
+        source_session_id: zod.union([zod.string(), zod.null()]).optional(),
+        confidence: zod.number(),
+        superseded_by: zod.union([zod.string().uuid(), zod.null()]).optional(),
+        last_referenced_at: zod.union([zod.string().datetime({}), zod.null()]).optional(),
+        created_at: zod.string().datetime({}),
+        updated_at: zod.string().datetime({}),
+      })
+      .describe(
+        'A single curated-memory row exposed via the admin API.\n\nMatches the dict shape historically returned by\n``admin_list_curated_memory`` so the existing operator tooling and\nthe new orval-generated frontend can share one type.'
+      ),
+  })
+  .describe('Response for ``PATCH /admin/memory/curated/{memory_id}``.')
+
+/**
+ * Hard-delete a curated memory. Refuses ``user_profile`` rows
+unless ``force=true`` — same guardrail as the dream runner and the
+``/forget`` slash command.
+ * @summary Admin Delete Curated Memory
+ */
+export const adminDeleteCuratedMemoryAdminMemoryCuratedMemoryIdDeleteParams = zod.object({
+  memory_id: zod.string().uuid(),
+})
+
+export const adminDeleteCuratedMemoryAdminMemoryCuratedMemoryIdDeleteQueryForceDefault = false
+
+export const adminDeleteCuratedMemoryAdminMemoryCuratedMemoryIdDeleteQueryParams = zod.object({
+  user_id: zod.union([zod.string(), zod.null()]).optional(),
+  force: zod.boolean().optional(),
+})
+
+export const adminDeleteCuratedMemoryAdminMemoryCuratedMemoryIdDeleteHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+  'X-Vestry-Admin': zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const adminDeleteCuratedMemoryAdminMemoryCuratedMemoryIdDeleteResponse = zod.record(
+  zod.string(),
+  zod.unknown()
+)
+
+/**
+ * List every user_id that has at least one active curated memory.
+
+Joined with ``rag_memory_consolidation_log.last_consolidated_at`` so
+the UI can hint when a user is overdue for a dream run. Implemented
+inline against ``memory._connection()`` to avoid spinning up a new
+service surface for a single query.
+ * @summary Admin List Curated Users
+ */
+export const adminListCuratedUsersAdminMemoryUsersGetHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const adminListCuratedUsersAdminMemoryUsersGetResponse = zod
+  .object({
+    users: zod.array(
+      zod
+        .object({
+          user_id: zod.string(),
+          count: zod.number(),
+          last_consolidated_at: zod.union([zod.string().datetime({}), zod.null()]).optional(),
+        })
+        .describe('Per-user roll-up surfaced in the user combobox.')
+    ),
+  })
+  .describe('Response for ``GET /admin/memory/users``.')
+
+/**
+ * Return the full supersede chain containing ``memory_id``.
+
+Walks backward from ``memory_id`` (older versions) and forward via
+``superseded_by`` (newer versions), returning rows in chronological
+order (oldest first).
+ * @summary Admin Curated Memory History
+ */
+export const adminCuratedMemoryHistoryAdminMemoryCuratedMemoryIdHistoryGetParams = zod.object({
+  memory_id: zod.string().uuid(),
+})
+
+export const adminCuratedMemoryHistoryAdminMemoryCuratedMemoryIdHistoryGetQueryParams = zod.object({
+  user_id: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const adminCuratedMemoryHistoryAdminMemoryCuratedMemoryIdHistoryGetHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const adminCuratedMemoryHistoryAdminMemoryCuratedMemoryIdHistoryGetResponse = zod
+  .object({
+    chain: zod.array(
+      zod
+        .object({
+          id: zod.string().uuid(),
+          user_id: zod.string(),
+          memory_type: zod.string(),
+          title: zod.string(),
+          body: zod.string(),
+          source: zod.string(),
+          source_session_id: zod.union([zod.string(), zod.null()]).optional(),
+          confidence: zod.number(),
+          superseded_by: zod.union([zod.string().uuid(), zod.null()]).optional(),
+          last_referenced_at: zod.union([zod.string().datetime({}), zod.null()]).optional(),
+          created_at: zod.string().datetime({}),
+          updated_at: zod.string().datetime({}),
+        })
+        .describe(
+          'A single curated-memory row exposed via the admin API.\n\nMatches the dict shape historically returned by\n``admin_list_curated_memory`` so the existing operator tooling and\nthe new orval-generated frontend can share one type.'
+        )
+    ),
+  })
+  .describe('Response for ``GET /admin/memory/curated/{memory_id}/history``.')
+
+/**
+ * Trigger a consolidation pass on demand. Respects the per-user
+advisory lock so a manual run racing the background loop never
+double-applies. ``force`` bypasses the time / session minima but
+still refuses to delete ``user_profile`` rows.
+ * @summary Admin Run Dream
+ */
+export const adminRunDreamAdminMemoryDreamPostQueryForceDefault = false
+
+export const adminRunDreamAdminMemoryDreamPostQueryParams = zod.object({
+  user_id: zod.union([zod.string(), zod.null()]).optional(),
+  force: zod.boolean().optional(),
+})
+
+export const adminRunDreamAdminMemoryDreamPostHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+  'X-Vestry-Admin': zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const adminRunDreamAdminMemoryDreamPostResponse = zod.record(zod.string(), zod.unknown())
 
 /**
  * Distinct business budget tags from stored transactions, with counts.

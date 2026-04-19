@@ -55,13 +55,30 @@ def test_admin_reset_apply_requires_confirm_header(monkeypatch):
 
     response = client.post(
         "/admin/reset/run",
-        headers={"Authorization": "Bearer expected-token"},
+        headers={
+            "Authorization": "Bearer expected-token",
+            "X-Vestry-Admin": "1",
+        },
         data={"apply": "true"},
         files={"file": ("cookie.csv", b"header\nvalue\n", "text/csv")},
     )
 
     assert response.status_code == 400
     assert "X-Vestry-Admin-Confirm" in response.json()["detail"]
+
+
+def test_admin_writes_require_csrf_header(monkeypatch):
+    """PR A: writes are rejected without X-Vestry-Admin even with valid bearer."""
+    monkeypatch.setenv("VESTRY_API_TOKEN", "expected-token")
+    client = TestClient(_admin_app())
+
+    response = client.post(
+        "/admin/accounts/reconcile-opening",
+        headers={"Authorization": "Bearer expected-token"},
+    )
+
+    assert response.status_code == 403
+    assert "X-Vestry-Admin" in response.json()["detail"]
 
 
 def test_admin_reset_dry_run_works_with_upload(monkeypatch):
@@ -93,7 +110,10 @@ def test_admin_reset_dry_run_works_with_upload(monkeypatch):
 
     response = client.post(
         "/admin/reset/run",
-        headers={"Authorization": "Bearer expected-token"},
+        headers={
+            "Authorization": "Bearer expected-token",
+            "X-Vestry-Admin": "1",
+        },
         data={"apply": "false"},
         files={"file": ("cookie.csv", b"header\nvalue\n", "text/csv")},
     )

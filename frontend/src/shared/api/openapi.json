@@ -53,6 +53,129 @@
         }
       }
     },
+    "/admin/auth/login": {
+      "post": {
+        "tags": [
+          "Admin"
+        ],
+        "summary": "Admin Login",
+        "description": "Exchange the admin bearer token for a signed session cookie.\n\nRate-limited per IP to ``5 attempts / minute`` so a leaked log file\nor curious LAN actor can't brute-force the token.",
+        "operationId": "admin_login_admin_auth_login_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LoginRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthMeResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/auth/logout": {
+      "post": {
+        "tags": [
+          "Admin"
+        ],
+        "summary": "Admin Logout",
+        "description": "Clear the session cookie. Always 204 — logging out is idempotent.",
+        "operationId": "admin_logout_admin_auth_logout_post",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          }
+        }
+      }
+    },
+    "/admin/auth/me": {
+      "get": {
+        "tags": [
+          "Admin"
+        ],
+        "summary": "Admin Me",
+        "description": "Report auth state + admin-relevant feature flags to the SPA.",
+        "operationId": "admin_me_admin_auth_me_get",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_admin_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Admin Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthMeResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/admin/accounts/reconcile-opening": {
       "post": {
         "tags": [
@@ -64,13 +187,50 @@
           {
             "name": "authorization",
             "in": "header",
-            "required": true,
+            "required": false,
             "schema": {
-              "type": "string",
-              "description": "Bearer token for admin endpoints",
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
               "title": "Authorization"
-            },
-            "description": "Bearer token for admin endpoints"
+            }
+          },
+          {
+            "name": "X-Vestry-Admin",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Vestry-Admin"
+            }
+          },
+          {
+            "name": "vestry_admin_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Admin Session"
+            }
           }
         ],
         "responses": {
@@ -108,13 +268,50 @@
           {
             "name": "authorization",
             "in": "header",
-            "required": true,
+            "required": false,
             "schema": {
-              "type": "string",
-              "description": "Bearer token for admin endpoints",
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
               "title": "Authorization"
-            },
-            "description": "Bearer token for admin endpoints"
+            }
+          },
+          {
+            "name": "X-Vestry-Admin",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Vestry-Admin"
+            }
+          },
+          {
+            "name": "vestry_admin_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Admin Session"
+            }
           }
         ],
         "requestBody": {
@@ -180,13 +377,50 @@
           {
             "name": "authorization",
             "in": "header",
-            "required": true,
+            "required": false,
             "schema": {
-              "type": "string",
-              "description": "Bearer token for admin endpoints",
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
               "title": "Authorization"
-            },
-            "description": "Bearer token for admin endpoints"
+            }
+          },
+          {
+            "name": "X-Vestry-Admin",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Vestry-Admin"
+            }
+          },
+          {
+            "name": "vestry_admin_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Admin Session"
+            }
           }
         ],
         "requestBody": {
@@ -258,13 +492,34 @@
           {
             "name": "authorization",
             "in": "header",
-            "required": true,
+            "required": false,
             "schema": {
-              "type": "string",
-              "description": "Bearer token for admin endpoints",
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
               "title": "Authorization"
-            },
-            "description": "Bearer token for admin endpoints"
+            }
+          },
+          {
+            "name": "vestry_admin_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Admin Session"
+            }
           }
         ],
         "responses": {
@@ -274,6 +529,726 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/DiagMonthResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/memory/curated": {
+      "get": {
+        "tags": [
+          "Admin"
+        ],
+        "summary": "Admin List Curated Memory",
+        "description": "List active curated memories, optionally filtered by ``user_id``\nand ``memory_type``. Operator-only — surfaces every confidence /\nsource / superseded_by field for audit so we deliberately do not\nexpose this through the user-facing API.",
+        "operationId": "admin_list_curated_memory_admin_memory_curated_get",
+        "parameters": [
+          {
+            "name": "user_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "User Id"
+            }
+          },
+          {
+            "name": "memory_type",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Memory Type"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 500,
+              "minimum": 1,
+              "default": 200,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_admin_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Admin Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CuratedMemoryListResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Admin"
+        ],
+        "summary": "Admin Create Curated Memory",
+        "description": "Manually create a curated memory.\n\n``financial_state`` is rejected unless ``force=true`` — financial\nnumbers should normally come from tools (see AI critic Rule F).\nOperators occasionally need to seed one by hand; the force path\naudit-logs the override.",
+        "operationId": "admin_create_curated_memory_admin_memory_curated_post",
+        "parameters": [
+          {
+            "name": "user_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "User Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "X-Vestry-Admin",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Vestry-Admin"
+            }
+          },
+          {
+            "name": "vestry_admin_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Admin Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateCuratedRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreateCuratedResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/memory/curated/{memory_id}": {
+      "patch": {
+        "tags": [
+          "Admin"
+        ],
+        "summary": "Admin Edit Curated Memory",
+        "description": "Edit a curated memory by *superseding* it.\n\nInserts a new row and points ``old.superseded_by`` at it — never an\nin-place UPDATE. Same audit semantics as agent edits.",
+        "operationId": "admin_edit_curated_memory_admin_memory_curated__memory_id__patch",
+        "parameters": [
+          {
+            "name": "memory_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Memory Id"
+            }
+          },
+          {
+            "name": "user_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "User Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "X-Vestry-Admin",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Vestry-Admin"
+            }
+          },
+          {
+            "name": "vestry_admin_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Admin Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EditCuratedRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EditCuratedResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Admin"
+        ],
+        "summary": "Admin Delete Curated Memory",
+        "description": "Hard-delete a curated memory. Refuses ``user_profile`` rows\nunless ``force=true`` — same guardrail as the dream runner and the\n``/forget`` slash command.",
+        "operationId": "admin_delete_curated_memory_admin_memory_curated__memory_id__delete",
+        "parameters": [
+          {
+            "name": "memory_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Memory Id"
+            }
+          },
+          {
+            "name": "user_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "User Id"
+            }
+          },
+          {
+            "name": "force",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Force"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "X-Vestry-Admin",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Vestry-Admin"
+            }
+          },
+          {
+            "name": "vestry_admin_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Admin Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Admin Delete Curated Memory Admin Memory Curated  Memory Id  Delete"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/memory/users": {
+      "get": {
+        "tags": [
+          "Admin"
+        ],
+        "summary": "Admin List Curated Users",
+        "description": "List every user_id that has at least one active curated memory.\n\nJoined with ``rag_memory_consolidation_log.last_consolidated_at`` so\nthe UI can hint when a user is overdue for a dream run. Implemented\ninline against ``memory._connection()`` to avoid spinning up a new\nservice surface for a single query.",
+        "operationId": "admin_list_curated_users_admin_memory_users_get",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_admin_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Admin Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CuratedMemoryUsersResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/memory/curated/{memory_id}/history": {
+      "get": {
+        "tags": [
+          "Admin"
+        ],
+        "summary": "Admin Curated Memory History",
+        "description": "Return the full supersede chain containing ``memory_id``.\n\nWalks backward from ``memory_id`` (older versions) and forward via\n``superseded_by`` (newer versions), returning rows in chronological\norder (oldest first).",
+        "operationId": "admin_curated_memory_history_admin_memory_curated__memory_id__history_get",
+        "parameters": [
+          {
+            "name": "memory_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Memory Id"
+            }
+          },
+          {
+            "name": "user_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "User Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_admin_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Admin Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SupersedeChainResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/memory/dream": {
+      "post": {
+        "tags": [
+          "Admin"
+        ],
+        "summary": "Admin Run Dream",
+        "description": "Trigger a consolidation pass on demand. Respects the per-user\nadvisory lock so a manual run racing the background loop never\ndouble-applies. ``force`` bypasses the time / session minima but\nstill refuses to delete ``user_profile`` rows.",
+        "operationId": "admin_run_dream_admin_memory_dream_post",
+        "parameters": [
+          {
+            "name": "user_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "User Id"
+            }
+          },
+          {
+            "name": "force",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Force"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "X-Vestry-Admin",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Vestry-Admin"
+            }
+          },
+          {
+            "name": "vestry_admin_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Admin Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Admin Run Dream Admin Memory Dream Post"
                 }
               }
             }
@@ -2943,10 +3918,10 @@
             "required": true,
             "schema": {
               "type": "string",
-              "description": "week|month|day|year",
+              "description": "week|month|day|year|quarter",
               "title": "Period Type"
             },
-            "description": "week|month|day|year"
+            "description": "week|month|day|year|quarter"
           },
           {
             "name": "period_value",
@@ -2954,10 +3929,10 @@
             "required": true,
             "schema": {
               "type": "string",
-              "description": "2026-W07 | 2026-02 | 2026-02-14 | 2026",
+              "description": "2026-W07 | 2026-02 | 2026-02-14 | 2026 | 2026-Q1",
               "title": "Period Value"
             },
-            "description": "2026-W07 | 2026-02 | 2026-02-14 | 2026"
+            "description": "2026-W07 | 2026-02 | 2026-02-14 | 2026 | 2026-Q1"
           },
           {
             "name": "template_period_value",
@@ -4141,6 +5116,69 @@
         }
       }
     },
+    "/agents/proposal-groups/{group_id}/reject-all": {
+      "post": {
+        "tags": [
+          "Agents"
+        ],
+        "summary": "Reject All Proposal Group",
+        "operationId": "reject_all_proposal_group_agents_proposal_groups__group_id__reject_all_post",
+        "parameters": [
+          {
+            "name": "group_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Group Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Bearer token for authentication",
+              "title": "Authorization"
+            },
+            "description": "Bearer token for authentication"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProposalApproveAllRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProposalGroupResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/agents/proposal-groups/{group_id}/items/{item_id}": {
       "patch": {
         "tags": [
@@ -4554,6 +5592,147 @@
                     "additionalProperties": true
                   },
                   "title": "Response Get Session History Agents Sessions  Session Id  History Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/agents/skills/catalog": {
+      "get": {
+        "tags": [
+          "Agents"
+        ],
+        "summary": "Get Skills Catalog",
+        "description": "List built-in skills with effective enablement for this actor (no filesystem paths).",
+        "operationId": "get_skills_catalog_agents_skills_catalog_get",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Bearer token for authentication",
+              "title": "Authorization"
+            },
+            "description": "Bearer token for authentication"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillCatalogResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/agents/skills/preferences": {
+      "get": {
+        "tags": [
+          "Agents"
+        ],
+        "summary": "Get Skills Preferences",
+        "operationId": "get_skills_preferences_agents_skills_preferences_get",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Bearer token for authentication",
+              "title": "Authorization"
+            },
+            "description": "Bearer token for authentication"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserSkillPreferencesResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Agents"
+        ],
+        "summary": "Put Skills Preferences",
+        "operationId": "put_skills_preferences_agents_skills_preferences_put",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Bearer token for authentication",
+              "title": "Authorization"
+            },
+            "description": "Bearer token for authentication"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UserSkillPreferencesUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserSkillPreferencesResponse"
                 }
               }
             }
@@ -5399,6 +6578,60 @@
         ],
         "title": "AssetBreakdownItem"
       },
+      "AuthMeResponse": {
+        "properties": {
+          "authenticated": {
+            "type": "boolean",
+            "title": "Authenticated"
+          },
+          "via": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Via"
+          },
+          "expires_in_seconds": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires In Seconds"
+          },
+          "curated_enabled": {
+            "type": "boolean",
+            "title": "Curated Enabled"
+          },
+          "dream_enabled": {
+            "type": "boolean",
+            "title": "Dream Enabled"
+          },
+          "default_user_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "title": "Default User Id",
+            "default": "default",
+            "description": "Canonical user_id this single-tenant deployment owns. MemoryManagerPage pre-selects this in the user combobox so operators don't have to guess the magic string."
+          }
+        },
+        "type": "object",
+        "required": [
+          "authenticated",
+          "curated_enabled",
+          "dream_enabled"
+        ],
+        "title": "AuthMeResponse",
+        "description": "Response for ``GET /admin/auth/me``.\n\nCarries enough flag state for the SPA to gate its UI without\nneeding a separate ``/admin/flags`` endpoint."
+      },
       "Body_admin_import_cookie_admin_import_cookie_post": {
         "properties": {
           "file": {
@@ -6095,8 +7328,7 @@
           "icon_key": {
             "anyOf": [
               {
-                "type": "string",
-                "maxLength": 64
+                "type": "string"
               },
               {
                 "type": "null"
@@ -6227,6 +7459,32 @@
             ],
             "title": "Provider Model",
             "description": "Optional provider-native model override. When omitted, the backend resolves the default model for the selected provider."
+          },
+          "current_route": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 512
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current Route",
+            "description": "Frontend route the user is on when this request was issued (e.g. `/budgets/2026-04`). Used by the runtime skill catalog to filter skills whose `paths` frontmatter does not match. Optional for backward compatibility."
+          },
+          "active_ledger_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 128
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Active Ledger Id",
+            "description": "Identifier of the ledger the user is currently viewing. Used by the runtime skill catalog to gate skills whose `paths` frontmatter declares `ledger:<id>`. Optional."
           }
         },
         "additionalProperties": false,
@@ -6242,6 +7500,71 @@
           "query": "How is my portfolio doing compared to inflation?",
           "session_id": "550e8400-e29b-41d4-a716-446655440000"
         }
+      },
+      "CreateCuratedRequest": {
+        "properties": {
+          "memory_type": {
+            "type": "string",
+            "title": "Memory Type",
+            "description": "One of MEMORY_TYPES."
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Title"
+          },
+          "body": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Body"
+          },
+          "confidence": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Confidence",
+            "default": 0.7
+          },
+          "source_session_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Session Id"
+          },
+          "force": {
+            "type": "boolean",
+            "title": "Force",
+            "description": "Override safety guards. Required to create a `financial_state` row from the UI — financial numbers should normally come from tools, not from operators.",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "memory_type",
+          "title",
+          "body"
+        ],
+        "title": "CreateCuratedRequest",
+        "description": "Body for ``POST /admin/memory/curated``."
+      },
+      "CreateCuratedResponse": {
+        "properties": {
+          "memory": {
+            "$ref": "#/components/schemas/CuratedMemoryItem"
+          }
+        },
+        "type": "object",
+        "required": [
+          "memory"
+        ],
+        "title": "CreateCuratedResponse",
+        "description": "Response for ``POST /admin/memory/curated``."
       },
       "CreditCardProfileInput": {
         "properties": {
@@ -6519,6 +7842,184 @@
         "type": "object",
         "title": "CreditCardProfileResponse"
       },
+      "CuratedMemoryItem": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "user_id": {
+            "type": "string",
+            "title": "User Id"
+          },
+          "memory_type": {
+            "type": "string",
+            "title": "Memory Type"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "body": {
+            "type": "string",
+            "title": "Body"
+          },
+          "source": {
+            "type": "string",
+            "title": "Source"
+          },
+          "source_session_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Session Id"
+          },
+          "confidence": {
+            "type": "number",
+            "title": "Confidence"
+          },
+          "superseded_by": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Superseded By"
+          },
+          "last_referenced_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Referenced At"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "user_id",
+          "memory_type",
+          "title",
+          "body",
+          "source",
+          "confidence",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "CuratedMemoryItem",
+        "description": "A single curated-memory row exposed via the admin API.\n\nMatches the dict shape historically returned by\n``admin_list_curated_memory`` so the existing operator tooling and\nthe new orval-generated frontend can share one type."
+      },
+      "CuratedMemoryListResponse": {
+        "properties": {
+          "user_id": {
+            "type": "string",
+            "title": "User Id"
+          },
+          "memory_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Memory Type"
+          },
+          "count": {
+            "type": "integer",
+            "title": "Count"
+          },
+          "memories": {
+            "items": {
+              "$ref": "#/components/schemas/CuratedMemoryItem"
+            },
+            "type": "array",
+            "title": "Memories"
+          }
+        },
+        "type": "object",
+        "required": [
+          "user_id",
+          "count",
+          "memories"
+        ],
+        "title": "CuratedMemoryListResponse",
+        "description": "Envelope returned by ``GET /admin/memory/curated``."
+      },
+      "CuratedMemoryUsersResponse": {
+        "properties": {
+          "users": {
+            "items": {
+              "$ref": "#/components/schemas/CuratedUserSummary"
+            },
+            "type": "array",
+            "title": "Users"
+          }
+        },
+        "type": "object",
+        "required": [
+          "users"
+        ],
+        "title": "CuratedMemoryUsersResponse",
+        "description": "Response for ``GET /admin/memory/users``."
+      },
+      "CuratedUserSummary": {
+        "properties": {
+          "user_id": {
+            "type": "string",
+            "title": "User Id"
+          },
+          "count": {
+            "type": "integer",
+            "title": "Count"
+          },
+          "last_consolidated_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Consolidated At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "user_id",
+          "count"
+        ],
+        "title": "CuratedUserSummary",
+        "description": "Per-user roll-up surfaced in the user combobox."
+      },
       "DiagMonthResponse": {
         "properties": {
           "year": {
@@ -6581,6 +8082,60 @@
         ],
         "title": "DiagMonthResponse",
         "description": "Response for diagnostic month summary."
+      },
+      "EditCuratedRequest": {
+        "properties": {
+          "new_title": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "New Title"
+          },
+          "new_body": {
+            "type": "string",
+            "minLength": 1,
+            "title": "New Body"
+          },
+          "confidence": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 1.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confidence"
+          }
+        },
+        "type": "object",
+        "required": [
+          "new_title",
+          "new_body"
+        ],
+        "title": "EditCuratedRequest",
+        "description": "Body for ``PATCH /admin/memory/curated/{memory_id}``.\n\nEdits never UPDATE in place — they call ``curated.supersede`` which\ninserts a new row and points the old row's ``superseded_by`` at it,\npreserving the audit chain."
+      },
+      "EditCuratedResponse": {
+        "properties": {
+          "old_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Old Id"
+          },
+          "new": {
+            "$ref": "#/components/schemas/CuratedMemoryItem"
+          }
+        },
+        "type": "object",
+        "required": [
+          "old_id",
+          "new"
+        ],
+        "title": "EditCuratedResponse",
+        "description": "Response for ``PATCH /admin/memory/curated/{memory_id}``."
       },
       "ExpenseChartAverages": {
         "properties": {
@@ -6651,14 +8206,26 @@
             "description": "Amount in base currency that day"
           },
           "category_id": {
-            "type": "string",
-            "nullable": true,
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Category Id",
             "description": "Ledger category UUID when known; aligns breakdown with transaction rows"
           },
           "icon_key": {
-            "type": "string",
-            "nullable": true,
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Icon Key",
             "description": "Persisted Lucide icon name from Category row; matches transaction list"
           }
@@ -6695,6 +8262,14 @@
             "type": "array",
             "title": "By Category",
             "description": "Breakdown by category for this day, largest amounts first"
+          },
+          "prior_by_category": {
+            "items": {
+              "$ref": "#/components/schemas/ExpenseOverviewDayCategory"
+            },
+            "type": "array",
+            "title": "Prior By Category",
+            "description": "Category breakdown for the comparison calendar day (30 days earlier)"
           }
         },
         "type": "object",
@@ -7104,6 +8679,100 @@
         "type": "object",
         "title": "ImportCookieResponse",
         "description": "Response for Cookie CSV import."
+      },
+      "IncomeMtdMonthComparison": {
+        "properties": {
+          "current_mtd_income": {
+            "type": "number",
+            "title": "Current Mtd Income",
+            "description": "Sum of income from month-start through today (base currency)",
+            "default": 0.0
+          },
+          "prior_mtd_income": {
+            "type": "number",
+            "title": "Prior Mtd Income",
+            "description": "Sum of income from prior month 1st through the matching calendar day (clamped to that month's length)",
+            "default": 0.0
+          }
+        },
+        "type": "object",
+        "title": "IncomeMtdMonthComparison",
+        "description": "Current calendar month-to-date income vs same day-range in the previous month."
+      },
+      "IncomeOverviewDayPoint": {
+        "properties": {
+          "date": {
+            "type": "string",
+            "title": "Date",
+            "description": "ISO date YYYY-MM-DD"
+          },
+          "income": {
+            "type": "number",
+            "title": "Income",
+            "description": "Income on this calendar day"
+          },
+          "prior_period_income": {
+            "type": "number",
+            "title": "Prior Period Income",
+            "description": "Income on the day 30 calendar days earlier (prior rolling window)"
+          },
+          "by_category": {
+            "items": {
+              "$ref": "#/components/schemas/ExpenseOverviewDayCategory"
+            },
+            "type": "array",
+            "title": "By Category",
+            "description": "Breakdown by category for this day, largest amounts first"
+          },
+          "prior_by_category": {
+            "items": {
+              "$ref": "#/components/schemas/ExpenseOverviewDayCategory"
+            },
+            "type": "array",
+            "title": "Prior By Category",
+            "description": "Category breakdown for the comparison calendar day (30 days earlier)"
+          }
+        },
+        "type": "object",
+        "required": [
+          "date",
+          "income",
+          "prior_period_income"
+        ],
+        "title": "IncomeOverviewDayPoint",
+        "description": "One day in the rolling 30-day income overview (ledger base currency)."
+      },
+      "IncomeOverviewOneMonth": {
+        "properties": {
+          "days": {
+            "items": {
+              "$ref": "#/components/schemas/IncomeOverviewDayPoint"
+            },
+            "type": "array",
+            "title": "Days"
+          },
+          "daily_average_income": {
+            "type": "number",
+            "title": "Daily Average Income",
+            "description": "Mean daily income across the 30-day window",
+            "default": 0.0
+          },
+          "current_window_total_income": {
+            "type": "number",
+            "title": "Current Window Total Income",
+            "description": "Sum of daily income in the current 30-day window",
+            "default": 0.0
+          },
+          "prior_window_total_income": {
+            "type": "number",
+            "title": "Prior Window Total Income",
+            "description": "Sum of daily income in the immediately preceding 30-day window",
+            "default": 0.0
+          }
+        },
+        "type": "object",
+        "title": "IncomeOverviewOneMonth",
+        "description": "Daily income series for the overview 1M tab (mirror of expense overview)."
       },
       "InstallmentAutoPostItem": {
         "properties": {
@@ -7791,6 +9460,16 @@
             ],
             "title": "Source Transaction Id"
           },
+          "conversion_context": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/InstallmentStatementConversionContextRequest"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "auto_post": {
             "type": "boolean",
             "title": "Auto Post",
@@ -7998,6 +9677,16 @@
             ],
             "title": "Source Transaction Id"
           },
+          "conversion_context": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/InstallmentStatementConversionContextRequest"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "auto_post": {
             "type": "boolean",
             "title": "Auto Post",
@@ -8046,6 +9735,17 @@
           "record_first_payment": {
             "type": "boolean",
             "title": "Record First Payment"
+          },
+          "adjustment_transaction_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Adjustment Transaction Id"
           },
           "first_payment_transaction_id": {
             "anyOf": [
@@ -8108,6 +9808,16 @@
             "type": "number",
             "title": "Installment Amount"
           },
+          "fee_total": {
+            "type": "number",
+            "title": "Fee Total",
+            "default": 0.0
+          },
+          "fee_per_period": {
+            "type": "number",
+            "title": "Fee Per Period",
+            "default": 0.0
+          },
           "frequency": {
             "type": "string",
             "enum": [
@@ -8151,6 +9861,18 @@
             ],
             "title": "Next Due Date"
           },
+          "conversion_context": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Conversion Context"
+          },
           "auto_post": {
             "type": "boolean",
             "title": "Auto Post",
@@ -8193,6 +9915,60 @@
         ],
         "title": "InstallmentSettleSummary",
         "description": "Display-friendly summary for preview and confirmation."
+      },
+      "InstallmentStatementConversionContextRequest": {
+        "properties": {
+          "statement_amount": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Statement Amount"
+          },
+          "statement_period_start": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Statement Period Start"
+          },
+          "statement_period_end": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Statement Period End"
+          },
+          "statement_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Statement Note"
+          }
+        },
+        "type": "object",
+        "title": "InstallmentStatementConversionContextRequest",
+        "description": "Optional metadata describing a statement-level conversion."
       },
       "InstallmentTimelineItem": {
         "properties": {
@@ -8587,6 +10363,22 @@
         "type": "object",
         "title": "LedgerUpdateRequest",
         "description": "Request payload for ledger updates."
+      },
+      "LoginRequest": {
+        "properties": {
+          "token": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Token",
+            "description": "The admin bearer token."
+          }
+        },
+        "type": "object",
+        "required": [
+          "token"
+        ],
+        "title": "LoginRequest",
+        "description": "Body for ``POST /admin/auth/login``."
       },
       "MarketDataResponse": {
         "properties": {
@@ -9796,6 +11588,18 @@
             "title": "Account Activity Days",
             "description": "Calendar days of daily account_activity when account_id is set",
             "default": 30
+          },
+          "tag": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tag",
+            "description": "Optional business tag filter (matches stored transaction tags / aliases); omit for all activity."
           }
         },
         "type": "object",
@@ -9994,6 +11798,16 @@
               }
             ]
           },
+          "income_overview_1m": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/IncomeOverviewOneMonth"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "expense_chart_averages": {
             "anyOf": [
               {
@@ -10008,6 +11822,16 @@
             "anyOf": [
               {
                 "$ref": "#/components/schemas/ExpenseMtdMonthComparison"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "income_mtd_month": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/IncomeMtdMonthComparison"
               },
               {
                 "type": "null"
@@ -10479,6 +12303,70 @@
         "title": "ShockCase",
         "description": "Stress test simulation results."
       },
+      "SkillCatalogItem": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Id"
+          },
+          "display_name": {
+            "type": "string",
+            "title": "Display Name"
+          },
+          "description": {
+            "type": "string",
+            "title": "Description",
+            "default": ""
+          },
+          "when_to_use": {
+            "type": "string",
+            "title": "When To Use",
+            "default": ""
+          },
+          "allowed_tools": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Allowed Tools"
+          },
+          "enabled_by_default": {
+            "type": "boolean",
+            "title": "Enabled By Default",
+            "default": true
+          },
+          "user_enabled": {
+            "type": "boolean",
+            "title": "User Enabled",
+            "default": true
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "display_name"
+        ],
+        "title": "SkillCatalogItem"
+      },
+      "SkillCatalogResponse": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/SkillCatalogItem"
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "title": "SkillCatalogResponse"
+      },
       "SubscriptionAutoPostItem": {
         "properties": {
           "subscription_id": {
@@ -10866,6 +12754,23 @@
         "title": "SubscriptionUpdateRequest",
         "description": "Request payload for updating a subscription."
       },
+      "SupersedeChainResponse": {
+        "properties": {
+          "chain": {
+            "items": {
+              "$ref": "#/components/schemas/CuratedMemoryItem"
+            },
+            "type": "array",
+            "title": "Chain"
+          }
+        },
+        "type": "object",
+        "required": [
+          "chain"
+        ],
+        "title": "SupersedeChainResponse",
+        "description": "Response for ``GET /admin/memory/curated/{memory_id}/history``."
+      },
       "SurvivalRunway": {
         "properties": {
           "months": {
@@ -10975,17 +12880,17 @@
           "answers": {
             "anyOf": [
               {
-                "type": "object",
                 "additionalProperties": {
                   "type": "string"
-                }
+                },
+                "type": "object"
               },
               {
                 "type": "null"
               }
             ],
             "title": "Answers",
-            "description": "For ask_user_question only: question text to selected answer."
+            "description": "For ask_user_question only: map of question text -> selected answer (multi-select: comma-separated labels). Ignored for other tools."
           }
         },
         "additionalProperties": false,
@@ -12110,6 +14015,39 @@
         "type": "object",
         "title": "TransactionUpdateRequest",
         "description": "Request schema for updating a transaction."
+      },
+      "UserSkillPreferencesResponse": {
+        "properties": {
+          "disabled_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Disabled Ids"
+          },
+          "version": {
+            "type": "integer",
+            "title": "Version",
+            "default": 1
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "UserSkillPreferencesResponse"
+      },
+      "UserSkillPreferencesUpdate": {
+        "properties": {
+          "disabled_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Disabled Ids"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "UserSkillPreferencesUpdate"
       },
       "ValidationError": {
         "properties": {

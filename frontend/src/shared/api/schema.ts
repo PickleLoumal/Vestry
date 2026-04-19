@@ -27,6 +27,69 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/auth/login": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Admin Login
+         * @description Exchange the admin bearer token for a signed session cookie.
+         *
+         *     Rate-limited per IP to ``5 attempts / minute`` so a leaked log file
+         *     or curious LAN actor can't brute-force the token.
+         */
+        post: operations["admin_login_admin_auth_login_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/auth/logout": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Admin Logout
+         * @description Clear the session cookie. Always 204 — logging out is idempotent.
+         */
+        post: operations["admin_logout_admin_auth_logout_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/auth/me": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Admin Me
+         * @description Report auth state + admin-relevant feature flags to the SPA.
+         */
+        get: operations["admin_me_admin_auth_me_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/accounts/reconcile-opening": {
         parameters: {
             query?: never;
@@ -89,6 +152,139 @@ export interface paths {
         get: operations["admin_diag_month_admin_diag_month_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/memory/curated": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Admin List Curated Memory
+         * @description List active curated memories, optionally filtered by ``user_id``
+         *     and ``memory_type``. Operator-only — surfaces every confidence /
+         *     source / superseded_by field for audit so we deliberately do not
+         *     expose this through the user-facing API.
+         */
+        get: operations["admin_list_curated_memory_admin_memory_curated_get"];
+        put?: never;
+        /**
+         * Admin Create Curated Memory
+         * @description Manually create a curated memory.
+         *
+         *     ``financial_state`` is rejected unless ``force=true`` — financial
+         *     numbers should normally come from tools (see AI critic Rule F).
+         *     Operators occasionally need to seed one by hand; the force path
+         *     audit-logs the override.
+         */
+        post: operations["admin_create_curated_memory_admin_memory_curated_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/memory/curated/{memory_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Admin Delete Curated Memory
+         * @description Hard-delete a curated memory. Refuses ``user_profile`` rows
+         *     unless ``force=true`` — same guardrail as the dream runner and the
+         *     ``/forget`` slash command.
+         */
+        delete: operations["admin_delete_curated_memory_admin_memory_curated__memory_id__delete"];
+        options?: never;
+        head?: never;
+        /**
+         * Admin Edit Curated Memory
+         * @description Edit a curated memory by *superseding* it.
+         *
+         *     Inserts a new row and points ``old.superseded_by`` at it — never an
+         *     in-place UPDATE. Same audit semantics as agent edits.
+         */
+        patch: operations["admin_edit_curated_memory_admin_memory_curated__memory_id__patch"];
+        trace?: never;
+    };
+    "/admin/memory/users": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Admin List Curated Users
+         * @description List every user_id that has at least one active curated memory.
+         *
+         *     Joined with ``rag_memory_consolidation_log.last_consolidated_at`` so
+         *     the UI can hint when a user is overdue for a dream run. Implemented
+         *     inline against ``memory._connection()`` to avoid spinning up a new
+         *     service surface for a single query.
+         */
+        get: operations["admin_list_curated_users_admin_memory_users_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/memory/curated/{memory_id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Admin Curated Memory History
+         * @description Return the full supersede chain containing ``memory_id``.
+         *
+         *     Walks backward from ``memory_id`` (older versions) and forward via
+         *     ``superseded_by`` (newer versions), returning rows in chronological
+         *     order (oldest first).
+         */
+        get: operations["admin_curated_memory_history_admin_memory_curated__memory_id__history_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/memory/dream": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Admin Run Dream
+         * @description Trigger a consolidation pass on demand. Respects the per-user
+         *     advisory lock so a manual run racing the background loop never
+         *     double-applies. ``force`` bypasses the time / session minima but
+         *     still refuses to delete ``user_profile`` rows.
+         */
+        post: operations["admin_run_dream_admin_memory_dream_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1117,6 +1313,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/agents/proposal-groups/{group_id}/reject-all": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Reject All Proposal Group */
+        post: operations["reject_all_proposal_group_agents_proposal_groups__group_id__reject_all_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/agents/proposal-groups/{group_id}/items/{item_id}": {
         parameters: {
             query?: never;
@@ -1237,6 +1450,44 @@ export interface paths {
          */
         get: operations["get_session_history_agents_sessions__session_id__history_get"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/agents/skills/catalog": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Skills Catalog
+         * @description List built-in skills with effective enablement for this actor (no filesystem paths).
+         */
+        get: operations["get_skills_catalog_agents_skills_catalog_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/agents/skills/preferences": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Skills Preferences */
+        get: operations["get_skills_preferences_agents_skills_preferences_get"];
+        /** Put Skills Preferences */
+        put: operations["put_skills_preferences_agents_skills_preferences_put"];
         post?: never;
         delete?: never;
         options?: never;
@@ -1657,6 +1908,31 @@ export interface components {
             /** Allocation */
             allocation: number;
         };
+        /**
+         * AuthMeResponse
+         * @description Response for ``GET /admin/auth/me``.
+         *
+         *     Carries enough flag state for the SPA to gate its UI without
+         *     needing a separate ``/admin/flags`` endpoint.
+         */
+        AuthMeResponse: {
+            /** Authenticated */
+            authenticated: boolean;
+            /** Via */
+            via?: string | null;
+            /** Expires In Seconds */
+            expires_in_seconds?: number | null;
+            /** Curated Enabled */
+            curated_enabled: boolean;
+            /** Dream Enabled */
+            dream_enabled: boolean;
+            /**
+             * Default User Id
+             * @description Canonical user_id this single-tenant deployment owns. MemoryManagerPage pre-selects this in the user combobox so operators don't have to guess the magic string.
+             * @default default
+             */
+            default_user_id: string;
+        };
         /** Body_admin_import_cookie_admin_import_cookie_post */
         Body_admin_import_cookie_admin_import_cookie_post: {
             /**
@@ -2043,6 +2319,51 @@ export interface components {
              * @description Optional provider-native model override. When omitted, the backend resolves the default model for the selected provider.
              */
             provider_model?: string | null;
+            /**
+             * Current Route
+             * @description Frontend route the user is on when this request was issued (e.g. `/budgets/2026-04`). Used by the runtime skill catalog to filter skills whose `paths` frontmatter does not match. Optional for backward compatibility.
+             */
+            current_route?: string | null;
+            /**
+             * Active Ledger Id
+             * @description Identifier of the ledger the user is currently viewing. Used by the runtime skill catalog to gate skills whose `paths` frontmatter declares `ledger:<id>`. Optional.
+             */
+            active_ledger_id?: string | null;
+        };
+        /**
+         * CreateCuratedRequest
+         * @description Body for ``POST /admin/memory/curated``.
+         */
+        CreateCuratedRequest: {
+            /**
+             * Memory Type
+             * @description One of MEMORY_TYPES.
+             */
+            memory_type: string;
+            /** Title */
+            title: string;
+            /** Body */
+            body: string;
+            /**
+             * Confidence
+             * @default 0.7
+             */
+            confidence: number;
+            /** Source Session Id */
+            source_session_id?: string | null;
+            /**
+             * Force
+             * @description Override safety guards. Required to create a `financial_state` row from the UI — financial numbers should normally come from tools, not from operators.
+             * @default false
+             */
+            force: boolean;
+        };
+        /**
+         * CreateCuratedResponse
+         * @description Response for ``POST /admin/memory/curated``.
+         */
+        CreateCuratedResponse: {
+            memory: components["schemas"]["CuratedMemoryItem"];
         };
         /** CreditCardProfileInput */
         CreditCardProfileInput: {
@@ -2103,6 +2424,83 @@ export interface components {
             utilization_pct?: number | null;
         };
         /**
+         * CuratedMemoryItem
+         * @description A single curated-memory row exposed via the admin API.
+         *
+         *     Matches the dict shape historically returned by
+         *     ``admin_list_curated_memory`` so the existing operator tooling and
+         *     the new orval-generated frontend can share one type.
+         */
+        CuratedMemoryItem: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** User Id */
+            user_id: string;
+            /** Memory Type */
+            memory_type: string;
+            /** Title */
+            title: string;
+            /** Body */
+            body: string;
+            /** Source */
+            source: string;
+            /** Source Session Id */
+            source_session_id?: string | null;
+            /** Confidence */
+            confidence: number;
+            /** Superseded By */
+            superseded_by?: string | null;
+            /** Last Referenced At */
+            last_referenced_at?: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /**
+         * CuratedMemoryListResponse
+         * @description Envelope returned by ``GET /admin/memory/curated``.
+         */
+        CuratedMemoryListResponse: {
+            /** User Id */
+            user_id: string;
+            /** Memory Type */
+            memory_type?: string | null;
+            /** Count */
+            count: number;
+            /** Memories */
+            memories: components["schemas"]["CuratedMemoryItem"][];
+        };
+        /**
+         * CuratedMemoryUsersResponse
+         * @description Response for ``GET /admin/memory/users``.
+         */
+        CuratedMemoryUsersResponse: {
+            /** Users */
+            users: components["schemas"]["CuratedUserSummary"][];
+        };
+        /**
+         * CuratedUserSummary
+         * @description Per-user roll-up surfaced in the user combobox.
+         */
+        CuratedUserSummary: {
+            /** User Id */
+            user_id: string;
+            /** Count */
+            count: number;
+            /** Last Consolidated At */
+            last_consolidated_at?: string | null;
+        };
+        /**
          * DiagMonthResponse
          * @description Response for diagnostic month summary.
          */
@@ -2133,6 +2531,34 @@ export interface components {
             quant_ssot: {
                 [key: string]: unknown;
             };
+        };
+        /**
+         * EditCuratedRequest
+         * @description Body for ``PATCH /admin/memory/curated/{memory_id}``.
+         *
+         *     Edits never UPDATE in place — they call ``curated.supersede`` which
+         *     inserts a new row and points the old row's ``superseded_by`` at it,
+         *     preserving the audit chain.
+         */
+        EditCuratedRequest: {
+            /** New Title */
+            new_title: string;
+            /** New Body */
+            new_body: string;
+            /** Confidence */
+            confidence?: number | null;
+        };
+        /**
+         * EditCuratedResponse
+         * @description Response for ``PATCH /admin/memory/curated/{memory_id}``.
+         */
+        EditCuratedResponse: {
+            /**
+             * Old Id
+             * Format: uuid
+             */
+            old_id: string;
+            new: components["schemas"]["CuratedMemoryItem"];
         };
         /**
          * ExpenseChartAverages
@@ -2239,6 +2665,11 @@ export interface components {
              * @description Breakdown by category for this day, largest amounts first
              */
             by_category?: components["schemas"]["ExpenseOverviewDayCategory"][];
+            /**
+             * Prior By Category
+             * @description Category breakdown for the comparison calendar day (30 days earlier)
+             */
+            prior_by_category?: components["schemas"]["ExpenseOverviewDayCategory"][];
         };
         /**
          * ExpenseOverviewOneMonth
@@ -2469,6 +2900,81 @@ export interface components {
             errors?: string[];
             /** Error */
             error?: string | null;
+        };
+        /**
+         * IncomeMtdMonthComparison
+         * @description Current calendar month-to-date income vs same day-range in the previous month.
+         */
+        IncomeMtdMonthComparison: {
+            /**
+             * Current Mtd Income
+             * @description Sum of income from month-start through today (base currency)
+             * @default 0
+             */
+            current_mtd_income: number;
+            /**
+             * Prior Mtd Income
+             * @description Sum of income from prior month 1st through the matching calendar day (clamped to that month's length)
+             * @default 0
+             */
+            prior_mtd_income: number;
+        };
+        /**
+         * IncomeOverviewDayPoint
+         * @description One day in the rolling 30-day income overview (ledger base currency).
+         */
+        IncomeOverviewDayPoint: {
+            /**
+             * Date
+             * @description ISO date YYYY-MM-DD
+             */
+            date: string;
+            /**
+             * Income
+             * @description Income on this calendar day
+             */
+            income: number;
+            /**
+             * Prior Period Income
+             * @description Income on the day 30 calendar days earlier (prior rolling window)
+             */
+            prior_period_income: number;
+            /**
+             * By Category
+             * @description Breakdown by category for this day, largest amounts first
+             */
+            by_category?: components["schemas"]["ExpenseOverviewDayCategory"][];
+            /**
+             * Prior By Category
+             * @description Category breakdown for the comparison calendar day (30 days earlier)
+             */
+            prior_by_category?: components["schemas"]["ExpenseOverviewDayCategory"][];
+        };
+        /**
+         * IncomeOverviewOneMonth
+         * @description Daily income series for the overview 1M tab (mirror of expense overview).
+         */
+        IncomeOverviewOneMonth: {
+            /** Days */
+            days?: components["schemas"]["IncomeOverviewDayPoint"][];
+            /**
+             * Daily Average Income
+             * @description Mean daily income across the 30-day window
+             * @default 0
+             */
+            daily_average_income: number;
+            /**
+             * Current Window Total Income
+             * @description Sum of daily income in the current 30-day window
+             * @default 0
+             */
+            current_window_total_income: number;
+            /**
+             * Prior Window Total Income
+             * @description Sum of daily income in the immediately preceding 30-day window
+             * @default 0
+             */
+            prior_window_total_income: number;
         };
         /**
          * InstallmentAutoPostItem
@@ -2765,6 +3271,7 @@ export interface components {
             category_id?: string | null;
             /** Source Transaction Id */
             source_transaction_id?: string | null;
+            conversion_context?: components["schemas"]["InstallmentStatementConversionContextRequest"] | null;
             /**
              * Auto Post
              * @default false
@@ -2846,6 +3353,7 @@ export interface components {
             category_id?: string | null;
             /** Source Transaction Id */
             source_transaction_id?: string | null;
+            conversion_context?: components["schemas"]["InstallmentStatementConversionContextRequest"] | null;
             /**
              * Auto Post
              * @default false
@@ -2872,6 +3380,8 @@ export interface components {
             installment: components["schemas"]["InstallmentResponse"];
             /** Record First Payment */
             record_first_payment: boolean;
+            /** Adjustment Transaction Id */
+            adjustment_transaction_id?: string | null;
             /** First Payment Transaction Id */
             first_payment_transaction_id?: string | null;
             confirmation: components["schemas"]["InstallmentConfirmationSnapshotResponse"];
@@ -2896,6 +3406,16 @@ export interface components {
             /** Installment Amount */
             installment_amount: number;
             /**
+             * Fee Total
+             * @default 0
+             */
+            fee_total: number;
+            /**
+             * Fee Per Period
+             * @default 0
+             */
+            fee_per_period: number;
+            /**
              * Frequency
              * @enum {string}
              */
@@ -2910,6 +3430,10 @@ export interface components {
             record_first_payment: boolean;
             /** Next Due Date */
             next_due_date?: string | null;
+            /** Conversion Context */
+            conversion_context?: {
+                [key: string]: unknown;
+            } | null;
             /**
              * Auto Post
              * @default false
@@ -2927,6 +3451,20 @@ export interface components {
             exclude_from_ei: boolean;
             /** Notes */
             notes?: string | null;
+        };
+        /**
+         * InstallmentStatementConversionContextRequest
+         * @description Optional metadata describing a statement-level conversion.
+         */
+        InstallmentStatementConversionContextRequest: {
+            /** Statement Amount */
+            statement_amount?: number | null;
+            /** Statement Period Start */
+            statement_period_start?: string | null;
+            /** Statement Period End */
+            statement_period_end?: string | null;
+            /** Statement Note */
+            statement_note?: string | null;
         };
         /**
          * InstallmentTimelineItem
@@ -3045,6 +3583,17 @@ export interface components {
             name?: string | null;
             /** Base Currency */
             base_currency?: string | null;
+        };
+        /**
+         * LoginRequest
+         * @description Body for ``POST /admin/auth/login``.
+         */
+        LoginRequest: {
+            /**
+             * Token
+             * @description The admin bearer token.
+             */
+            token: string;
         };
         /**
          * MarketDataResponse
@@ -3547,6 +4096,11 @@ export interface components {
              * @default 30
              */
             account_activity_days: number;
+            /**
+             * Tag
+             * @description Optional business tag filter (matches stored transaction tags / aliases); omit for all activity.
+             */
+            tag?: string | null;
         };
         /**
          * QuantMetrics
@@ -3589,8 +4143,10 @@ export interface components {
             monthly_snapshots?: components["schemas"]["MonthlySnapshot"][] | null;
             account_activity?: components["schemas"]["AccountActivitySeries"] | null;
             expense_overview_1m?: components["schemas"]["ExpenseOverviewOneMonth"] | null;
+            income_overview_1m?: components["schemas"]["IncomeOverviewOneMonth"] | null;
             expense_chart_averages?: components["schemas"]["ExpenseChartAverages"] | null;
             expense_mtd_month?: components["schemas"]["ExpenseMtdMonthComparison"] | null;
+            income_mtd_month?: components["schemas"]["IncomeMtdMonthComparison"] | null;
         };
         /**
          * QuantReport
@@ -3788,6 +4344,40 @@ export interface components {
              */
             recovery_months: number;
         };
+        /** SkillCatalogItem */
+        SkillCatalogItem: {
+            /** Id */
+            id: string;
+            /** Display Name */
+            display_name: string;
+            /**
+             * Description
+             * @default
+             */
+            description: string;
+            /**
+             * When To Use
+             * @default
+             */
+            when_to_use: string;
+            /** Allowed Tools */
+            allowed_tools?: string[];
+            /**
+             * Enabled By Default
+             * @default true
+             */
+            enabled_by_default: boolean;
+            /**
+             * User Enabled
+             * @default true
+             */
+            user_enabled: boolean;
+        };
+        /** SkillCatalogResponse */
+        SkillCatalogResponse: {
+            /** Items */
+            items: components["schemas"]["SkillCatalogItem"][];
+        };
         /**
          * SubscriptionAutoPostItem
          * @description Single posted subscription event.
@@ -3942,6 +4532,14 @@ export interface components {
             active?: boolean | null;
         };
         /**
+         * SupersedeChainResponse
+         * @description Response for ``GET /admin/memory/curated/{memory_id}/history``.
+         */
+        SupersedeChainResponse: {
+            /** Chain */
+            chain: components["schemas"]["CuratedMemoryItem"][];
+        };
+        /**
          * SurvivalRunway
          * @description Financial runway calculation.
          */
@@ -4004,7 +4602,7 @@ export interface components {
             approved: boolean;
             /**
              * Answers
-             * @description For ask_user_question only: question text to selected answer.
+             * @description For ask_user_question only: map of question text -> selected answer (multi-select: comma-separated labels). Ignored for other tools.
              */
             answers?: {
                 [key: string]: string;
@@ -4363,6 +4961,21 @@ export interface components {
             exclude_from_budget?: boolean | null;
             /** Exclude From Ei */
             exclude_from_ei?: boolean | null;
+        };
+        /** UserSkillPreferencesResponse */
+        UserSkillPreferencesResponse: {
+            /** Disabled Ids */
+            disabled_ids?: string[];
+            /**
+             * Version
+             * @default 1
+             */
+            version: number;
+        };
+        /** UserSkillPreferencesUpdate */
+        UserSkillPreferencesUpdate: {
+            /** Disabled Ids */
+            disabled_ids?: string[];
         };
         /** ValidationError */
         ValidationError: {
@@ -5512,15 +6125,101 @@ export interface operations {
             };
         };
     };
+    admin_login_admin_auth_login_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LoginRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthMeResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    admin_logout_admin_auth_logout_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    admin_me_admin_auth_me_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                vestry_admin_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthMeResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     admin_reconcile_opening_admin_accounts_reconcile_opening_post: {
         parameters: {
             query?: never;
-            header: {
-                /** @description Bearer token for admin endpoints */
-                authorization: string;
+            header?: {
+                authorization?: string | null;
+                "X-Vestry-Admin"?: string | null;
             };
             path?: never;
-            cookie?: never;
+            cookie?: {
+                vestry_admin_session?: string | null;
+            };
         };
         requestBody?: never;
         responses: {
@@ -5547,12 +6246,14 @@ export interface operations {
     admin_import_cookie_admin_import_cookie_post: {
         parameters: {
             query?: never;
-            header: {
-                /** @description Bearer token for admin endpoints */
-                authorization: string;
+            header?: {
+                authorization?: string | null;
+                "X-Vestry-Admin"?: string | null;
             };
             path?: never;
-            cookie?: never;
+            cookie?: {
+                vestry_admin_session?: string | null;
+            };
         };
         requestBody: {
             content: {
@@ -5583,14 +6284,16 @@ export interface operations {
     admin_reset_run_admin_reset_run_post: {
         parameters: {
             query?: never;
-            header: {
+            header?: {
                 /** @description Must be RESET when apply=true */
                 "X-Vestry-Admin-Confirm"?: string | null;
-                /** @description Bearer token for admin endpoints */
-                authorization: string;
+                authorization?: string | null;
+                "X-Vestry-Admin"?: string | null;
             };
             path?: never;
-            cookie?: never;
+            cookie?: {
+                vestry_admin_session?: string | null;
+            };
         };
         requestBody: {
             content: {
@@ -5624,12 +6327,13 @@ export interface operations {
                 year?: number;
                 month?: number;
             };
-            header: {
-                /** @description Bearer token for admin endpoints */
-                authorization: string;
+            header?: {
+                authorization?: string | null;
             };
             path?: never;
-            cookie?: never;
+            cookie?: {
+                vestry_admin_session?: string | null;
+            };
         };
         requestBody?: never;
         responses: {
@@ -5640,6 +6344,275 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DiagMonthResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    admin_list_curated_memory_admin_memory_curated_get: {
+        parameters: {
+            query?: {
+                user_id?: string | null;
+                memory_type?: string | null;
+                limit?: number;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                vestry_admin_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CuratedMemoryListResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    admin_create_curated_memory_admin_memory_curated_post: {
+        parameters: {
+            query?: {
+                user_id?: string | null;
+            };
+            header?: {
+                authorization?: string | null;
+                "X-Vestry-Admin"?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                vestry_admin_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateCuratedRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreateCuratedResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    admin_delete_curated_memory_admin_memory_curated__memory_id__delete: {
+        parameters: {
+            query?: {
+                user_id?: string | null;
+                force?: boolean;
+            };
+            header?: {
+                authorization?: string | null;
+                "X-Vestry-Admin"?: string | null;
+            };
+            path: {
+                memory_id: string;
+            };
+            cookie?: {
+                vestry_admin_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    admin_edit_curated_memory_admin_memory_curated__memory_id__patch: {
+        parameters: {
+            query?: {
+                user_id?: string | null;
+            };
+            header?: {
+                authorization?: string | null;
+                "X-Vestry-Admin"?: string | null;
+            };
+            path: {
+                memory_id: string;
+            };
+            cookie?: {
+                vestry_admin_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EditCuratedRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EditCuratedResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    admin_list_curated_users_admin_memory_users_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                vestry_admin_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CuratedMemoryUsersResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    admin_curated_memory_history_admin_memory_curated__memory_id__history_get: {
+        parameters: {
+            query?: {
+                user_id?: string | null;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                memory_id: string;
+            };
+            cookie?: {
+                vestry_admin_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SupersedeChainResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    admin_run_dream_admin_memory_dream_post: {
+        parameters: {
+            query?: {
+                user_id?: string | null;
+                force?: boolean;
+            };
+            header?: {
+                authorization?: string | null;
+                "X-Vestry-Admin"?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                vestry_admin_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
                 };
             };
             /** @description Validation Error */
@@ -7212,9 +8185,9 @@ export interface operations {
     budget_comparison_budgets_comparison_get: {
         parameters: {
             query: {
-                /** @description week|month|day|year */
+                /** @description week|month|day|year|quarter */
                 period_type: string;
-                /** @description 2026-W07 | 2026-02 | 2026-02-14 | 2026 */
+                /** @description 2026-W07 | 2026-02 | 2026-02-14 | 2026 | 2026-Q1 */
                 period_value: string;
                 /** @description Optional YYYY-MM: repeat that month's saved budgets across each month in the comparison window. Spending still uses the real calendar window. */
                 template_period_value?: string | null;
@@ -7969,6 +8942,44 @@ export interface operations {
             };
         };
     };
+    reject_all_proposal_group_agents_proposal_groups__group_id__reject_all_post: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Bearer token for authentication */
+                authorization: string;
+            };
+            path: {
+                group_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProposalApproveAllRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProposalGroupResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     edit_proposal_group_item_agents_proposal_groups__group_id__items__item_id__patch: {
         parameters: {
             query?: never;
@@ -8213,6 +9224,106 @@ export interface operations {
                     "application/json": {
                         [key: string]: unknown;
                     }[];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_skills_catalog_agents_skills_catalog_get: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Bearer token for authentication */
+                authorization: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SkillCatalogResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_skills_preferences_agents_skills_preferences_get: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Bearer token for authentication */
+                authorization: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserSkillPreferencesResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    put_skills_preferences_agents_skills_preferences_put: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Bearer token for authentication */
+                authorization: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UserSkillPreferencesUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserSkillPreferencesResponse"];
                 };
             };
             /** @description Validation Error */

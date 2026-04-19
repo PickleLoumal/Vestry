@@ -1,16 +1,56 @@
 """
 Authentication dependencies.
+
+Two principals are supported on admin routes:
+
+- **Bearer token** (existing): CLI / curl / scripts pass
+  ``Authorization: Bearer <VESTRY_API_TOKEN>``.
+- **Session cookie** (new, PR4 frontend): the browser exchanges the
+  bearer token at ``POST /admin/auth/login`` for a signed
+  ``vestry_admin_session`` cookie. Subsequent admin requests carry the
+  cookie automatically.
+
+The unified ``verify_admin_principal`` dependency tries the cookie first
+and falls back to the bearer token, so existing automation keeps
+working unchanged. Writes additionally require ``require_csrf_header``
+(``X-Vestry-Admin: 1``) — browsers cannot forge custom headers via
+classic CSRF surfaces (forms / images / links), so combining
+``SameSite=Strict`` cookies + a custom header is sufficient defense for
+this single-tenant admin surface.
 """
 
 from __future__ import annotations
 
+import hmac
 import os
+import time
+from collections import deque
+from dataclasses import dataclass
+from threading import Lock
+from typing import Literal
 
-from fastapi import Header, HTTPException
+from fastapi import Cookie, Header, HTTPException, Request
+from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
 
 from vestry.logging import get_logger
 
 logger = get_logger(__name__)
+
+
+# ---------------------------------------------------------------------------
+# Public constants
+# ---------------------------------------------------------------------------
+
+SESSION_COOKIE_NAME = "vestry_admin_session"
+SESSION_TTL_SECONDS = 12 * 3600
+SESSION_SALT = "vestry.admin.session.v1"
+CSRF_HEADER_NAME = "x-vestry-admin"
+CSRF_HEADER_VALUE = "1"
+
+
+# ---------------------------------------------------------------------------
+# Bearer (legacy)
+# ---------------------------------------------------------------------------
 
 
 def _extract_bearer_token(authorization: str) -> str:
@@ -80,6 +120,167 @@ async def verify_strict_bearer_token(
             status_code=503,
             detail="Admin API unavailable: VESTRY_API_TOKEN is not configured.",
         )
-    if token != expected_token:
+    if not hmac.compare_digest(token, expected_token):
         raise HTTPException(status_code=401, detail="Invalid token")
     return token
+
+
+# ---------------------------------------------------------------------------
+# Cookie session
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class AdminPrincipal:
+    """Identifies an authenticated admin caller."""
+
+    sub: str
+    via: Literal["cookie", "bearer"]
+
+
+def _session_secret() -> str:
+    """Resolve the HMAC secret used to sign session cookies.
+
+    Prefers ``VESTRY_SESSION_SECRET`` for explicit rotation, otherwise
+    falls back to ``VESTRY_API_TOKEN`` so deployments don't need a new
+    env var to enable cookie auth. Returns ``""`` when neither is set;
+    callers MUST treat empty as "cookie auth disabled".
+    """
+    return os.getenv("VESTRY_SESSION_SECRET") or os.getenv("VESTRY_API_TOKEN") or ""
+
+
+def _serializer() -> URLSafeTimedSerializer | None:
+    """Build a serializer keyed off the current secret.
+
+    Re-derived per call (cheap) so a deployment-time env-var change is
+    picked up without a process restart, and so tests can monkeypatch
+    ``VESTRY_API_TOKEN`` between cases.
+    """
+    secret = _session_secret()
+    if not secret:
+        return None
+    return URLSafeTimedSerializer(secret, salt=SESSION_SALT)
+
+
+def issue_session_cookie(*, sub: str = "admin") -> str:
+    """Sign and return the session cookie value for ``sub``.
+
+    Raises ``RuntimeError`` if no secret is configured — callers should
+    surface 503 to clients rather than emit an unsigned cookie.
+    """
+    serializer = _serializer()
+    if serializer is None:
+        raise RuntimeError("session secret not configured")
+    return serializer.dumps({"sub": sub, "iat": int(time.time())})
+
+
+def _verify_session_cookie(value: str | None) -> AdminPrincipal | None:
+    if not value:
+        return None
+    serializer = _serializer()
+    if serializer is None:
+        return None
+    try:
+        payload = serializer.loads(value, max_age=SESSION_TTL_SECONDS)
+    except SignatureExpired:
+        logger.debug("admin_session_expired")
+        return None
+    except BadSignature:
+        logger.debug("admin_session_bad_signature")
+        return None
+    if not isinstance(payload, dict):
+        return None
+    sub = payload.get("sub")
+    if not isinstance(sub, str) or not sub:
+        return None
+    return AdminPrincipal(sub=sub, via="cookie")
+
+
+async def verify_admin_principal(
+    request: Request,
+    authorization: str | None = Header(default=None),
+    session_cookie: str | None = Cookie(default=None, alias=SESSION_COOKIE_NAME),
+) -> AdminPrincipal:
+    """Cookie-first admin auth with bearer fallback.
+
+    Used by every ``/admin/*`` route. Logs which path the principal
+    arrived through so audit logs can distinguish UI actions from CLI
+    automation.
+    """
+    cookie_principal = _verify_session_cookie(session_cookie)
+    if cookie_principal is not None:
+        return cookie_principal
+
+    if authorization is None:
+        # Match starlette's Header(...) behavior so existing 422-on-missing-header
+        # tests continue to pass for bearer-only callers.
+        raise HTTPException(
+            status_code=401,
+            detail="Missing admin credentials (cookie or bearer)",
+        )
+    token = await verify_strict_bearer_token(authorization=authorization)
+    return AdminPrincipal(sub=token[:8] + "...", via="bearer")
+
+
+async def require_csrf_header(
+    x_vestry_admin: str | None = Header(default=None, alias="X-Vestry-Admin"),
+) -> None:
+    """Reject writes that don't carry the custom CSRF header.
+
+    Browsers cannot send custom headers from classic cross-site
+    surfaces (forms / images / links); combined with ``SameSite=Strict``
+    cookies this is sufficient defense for the admin surface. CLI
+    callers add ``-H 'X-Vestry-Admin: 1'`` once.
+    """
+    if x_vestry_admin != CSRF_HEADER_VALUE:
+        raise HTTPException(
+            status_code=403,
+            detail=(
+                f"Missing or invalid {CSRF_HEADER_NAME} header. "
+                "Set 'X-Vestry-Admin: 1' on admin write requests."
+            ),
+        )
+
+
+# ---------------------------------------------------------------------------
+# Login rate limit (in-memory; single-process is fine for admin)
+# ---------------------------------------------------------------------------
+
+
+@dataclass(slots=True)
+class _RateLimitState:
+    timestamps: deque[float]
+
+
+_RATE_LIMIT_WINDOW_SECONDS = 60.0
+_RATE_LIMIT_MAX_ATTEMPTS = 5
+_rate_limit_table: dict[str, _RateLimitState] = {}
+_rate_limit_lock = Lock()
+
+
+def check_login_rate_limit(client_ip: str) -> None:
+    """Allow up to ``_RATE_LIMIT_MAX_ATTEMPTS`` failed logins per IP per
+    rolling minute. Successful logins also count, mirroring most login
+    rate limiters — a happy user only logs in once per session anyway.
+    """
+    now = time.monotonic()
+    cutoff = now - _RATE_LIMIT_WINDOW_SECONDS
+    with _rate_limit_lock:
+        state = _rate_limit_table.get(client_ip)
+        if state is None:
+            state = _RateLimitState(timestamps=deque())
+            _rate_limit_table[client_ip] = state
+        while state.timestamps and state.timestamps[0] < cutoff:
+            state.timestamps.popleft()
+        if len(state.timestamps) >= _RATE_LIMIT_MAX_ATTEMPTS:
+            raise HTTPException(
+                status_code=429,
+                detail="Too many login attempts. Wait a minute and retry.",
+            )
+        state.timestamps.append(now)
+
+
+def reset_login_rate_limit() -> None:
+    """Test helper — clears the in-memory rate-limit table."""
+    with _rate_limit_lock:
+        _rate_limit_table.clear()
